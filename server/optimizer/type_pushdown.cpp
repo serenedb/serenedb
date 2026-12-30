@@ -293,8 +293,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
     binding->analysis.worth_pushing.insert(binding->column_index);
   }
   if (!inserted &&
-      (it->second == nullptr ||
-       it->second->GetReturnType() != expr.GetReturnType() ||
+      (!it->second || it->second->GetReturnType() != expr.GetReturnType() ||
        BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
          *it->second)) != BoundCastExpression::IsTryCast(expr))) {
     // Different target type, or already a conflict.
@@ -322,7 +321,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     // LogicalProjection types are resolved by calling
     // LogicalProjection::ResolveTypes, so we need to check whether types in
     // projection have been resolved, and updated them only if needed.
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -356,7 +355,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
   bound_col_base->SetReturnType(return_type);
   // Same as in CastReplace::VisitReplace(BoundColumnRefExpression)
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);
@@ -370,7 +369,7 @@ CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
 
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
-  return it != analysis.col_to_expr.end() && it->second != nullptr;
+  return it != analysis.col_to_expr.end() && it->second;
 }
 
 void KeepColumns(LogicalOperator& op, Analyses& analyses,

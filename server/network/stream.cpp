@@ -192,7 +192,7 @@ struct TlsGlue {
 
   static int OnNewSession(SSL* ssl, SSL_SESSION* session) {
     auto* stream = static_cast<Stream*>(SSL_get_ex_data(ssl, PeerIndex()));
-    if (stream == nullptr) {
+    if (!stream) {
       return 0;
     }
     if (auto* copy = SSL_SESSION_dup(session)) {
@@ -213,7 +213,7 @@ struct TlsGlue {
 namespace {
 
 int KeyPassword(char* buffer, int size, int, void* data) {
-  if (data == nullptr || size <= 0) {
+  if (!data || size <= 0) {
     return 0;
   }
   const auto& password = *static_cast<const std::string_view*>(data);
@@ -264,7 +264,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     return it->second;
   }
   SSL_CTX* context = SSL_CTX_new(TLS_client_method());
-  if (context == nullptr) {
+  if (!context) {
     error = "SSL: could not create a context";
     return nullptr;
   }
@@ -297,8 +297,8 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
           "SSL: error setting certificate verify locations: CAfile: ",
           options.ca_file));
       }
-    } else if (std::getenv(X509_get_default_cert_file_env()) != nullptr ||
-               std::getenv(X509_get_default_cert_dir_env()) != nullptr) {
+    } else if (std::getenv(X509_get_default_cert_file_env()) ||
+               std::getenv(X509_get_default_cert_dir_env())) {
       SSL_CTX_set_default_verify_paths(context);
     } else {
       const auto* bundle = std::find_if(
@@ -418,7 +418,7 @@ void Stream::LowWater(size_t bytes) noexcept {
 }
 
 std::string EndPointBinding(X509* certificate) {
-  if (certificate == nullptr) {
+  if (!certificate) {
     return {};
   }
   int hash = NID_undef;
@@ -428,7 +428,7 @@ std::string EndPointBinding(X509* certificate) {
     hash = NID_sha256;
   }
   const EVP_MD* digest = EVP_get_digestbynid(hash);
-  if (digest == nullptr) {
+  if (!digest) {
     digest = EVP_sha256();
   }
   unsigned char* der = nullptr;
@@ -456,7 +456,7 @@ Stream::Stream(IoExecutor& io) : _io{io}, _socket{io.Context()} {}
 Stream::~Stream() { Close(); }
 
 void Stream::Close() noexcept {
-  if (_ssl != nullptr) {
+  if (_ssl) {
     SSL_free(_ssl);
     _ssl = nullptr;
   }
@@ -621,7 +621,7 @@ asio_ns::error_code Stream::Open(
   const asio_ns::generic::stream_protocol::endpoint* local) {
   asio_ns::error_code ec;
   _socket.open(endpoint.protocol(), ec);
-  if (!ec && local != nullptr) {
+  if (!ec && local) {
     _socket.bind(*local, ec);
   }
   if (!ec) {
@@ -665,7 +665,7 @@ bool Stream::ConnectUnix(std::string_view path) {
 
 bool Stream::StartSsl(SSL_CTX* context) {
   _ssl = SDB_FAILURE_ARMED("ssl_new_fails") ? nullptr : SSL_new(context);
-  if (_ssl == nullptr) {
+  if (!_ssl) {
     return Fail("SSL: could not create a connection");
   }
   BIO* bio = BIO_new(TlsGlue::Method());
@@ -682,7 +682,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
                       const TlsOptions& options) {
   std::string key;
   SSL_CTX* context = Tls::Get().Context(options, key, _error);
-  if (context == nullptr || !StartSsl(context)) {
+  if (!context || !StartSsl(context)) {
     return false;
   }
   _peer = absl::StrCat(key, "|", host, ":", port);
@@ -760,7 +760,7 @@ size_t Stream::TakeInput(char* out, size_t size) noexcept {
 }
 
 int Stream::ReadCipher(char* out, int size, BIO* bio) {
-  if (_tls_lock == nullptr && _read_armed.load(std::memory_order_acquire)) {
+  if (!_tls_lock && _read_armed.load(std::memory_order_acquire)) {
     BIO_set_retry_read(bio);
     return -1;
   }
@@ -868,7 +868,7 @@ Stream::Status Stream::TryHandshake() {
 
 Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
   read = 0;
-  if (_ssl != nullptr) {
+  if (_ssl) {
     ERR_clear_error();
     _io_errno = 0;
     const int result = SSL_read_ex(_ssl, into.data(), into.size(), &read);
@@ -927,7 +927,7 @@ bool Stream::TlsBuffered() {
 
 Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
                             size_t& skip) {
-  if (_ssl != nullptr) {
+  if (_ssl) {
     if (!_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
       const auto sent =
         ::send(_socket.native_handle(), _output.data() + _output_sent,
@@ -1036,7 +1036,7 @@ Stream::Status Stream::ReadUntil(
   absl::FunctionRef<bool(std::span<const char>)> enough) {
   for (;;) {
     const auto status = TryRead(into, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return Status::Failed;
     }
     if (status != Status::Again) {
@@ -1150,7 +1150,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
     size_t read = 0;
     const auto rest = into.subspan(total);
     const auto status = TryRead(rest, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return total != 0 ? static_cast<ptrdiff_t>(total) : -1;
     }
     switch (status) {
@@ -1172,7 +1172,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
     }
     const auto ec = AwaitRead(rest, read);
     if (ec == asio_ns::error::eof) {
-      if (_ssl == nullptr) {
+      if (!_ssl) {
         return 0;
       }
       continue;
@@ -1191,7 +1191,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
 bool Stream::ReadExactly(std::span<char> into) {
   static const auto page = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
   const bool warming =
-    _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
+    !_ssl && _input_begin == _input_end && into.size() > kWarmBytes;
   char* warmed = into.data();
   while (!into.empty()) {
     auto step = into;
@@ -1215,7 +1215,7 @@ bool Stream::ReadFull(std::span<char> into) {
   while (!into.empty()) {
     size_t read = 0;
     const auto status = TryRead(into, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return false;
     }
     switch (status) {
@@ -1302,7 +1302,7 @@ bool Stream::Alive() {
     return false;
   }
   char byte;
-  if (_ssl != nullptr) {
+  if (_ssl) {
     ERR_clear_error();
     _io_errno = 0;
     size_t read = 0;

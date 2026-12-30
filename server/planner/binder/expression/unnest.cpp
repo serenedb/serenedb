@@ -173,7 +173,7 @@ static void AddUnnestExpression(Binder& binder, BoundUnnestMap& unnests,
     unnest_table_index = unnest_node.index;
     unnest_column_index =
       ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
-    unnests.insert(std::make_pair(current_level, std::move(unnest_node)));
+    unnests.emplace(current_level, std::move(unnest_node));
   } else {
     unnest_table_index = entry->second.index;
     unnest_column_index = ColumnBinding::PushExpression(

@@ -256,7 +256,7 @@ void RenderTree::SanitizeKeyNames() {
     }
     InsertionOrderPreservingMap<ExplainValue> new_map;
     for (auto& entry : nodes[i]->extra_text) {
-      new_map.insert(std::make_pair(DisplayKey(entry.first), entry.second));
+      new_map.insert(DisplayKey(entry.first), entry.second);
     }
     nodes[i]->extra_text = std::move(new_map);
   }

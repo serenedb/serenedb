@@ -249,7 +249,7 @@ class WireSinkContext {
   // the order they got queued, so the splice takes everything in one move.
   std::optional<message::Chain> PopChain() {
     absl::MutexLock lock{_lock};
-    if (_pending.head == nullptr) {
+    if (!_pending.head) {
       return std::nullopt;
     }
     auto chain = std::move(_pending);  // move-ctor leaves _pending empty

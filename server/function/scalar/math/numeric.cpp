@@ -370,7 +370,6 @@ bool SignStatsBounds(const BaseStatistics& input_stats, int8_t& min_sign,
 
 std::unique_ptr<BaseStatistics> PropagateSignStats(
   ClientContext& context, FunctionStatisticsInput& input) {
-  (void)context;
   auto& child_stats = input.child_stats;
   D_ASSERT(child_stats.size() == 1);
   auto& input_stats = child_stats[0];

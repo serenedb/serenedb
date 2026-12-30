@@ -342,7 +342,9 @@ struct MinMaxWidenedValue {
     for (auto entry : input.Values<T>()) {
       if (!entry.IsValid()) {
         writer.WriteNull();
-      } else if (std::is_same_v<T, uint64_t>) {
+        continue;
+      }
+      if constexpr (std::is_same_v<T, uint64_t>) {
         writer.WriteValue(static_cast<int64_t>(
           static_cast<uint64_t>(entry.GetValue()) ^ (uint64_t(1) << 63)));
       } else {

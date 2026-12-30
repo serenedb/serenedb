@@ -86,7 +86,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   query->_estimate_matches = query->_estimate_max;
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
+  if (terms.size() > 1 && !scorer && query->_state.Reader()) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }
 

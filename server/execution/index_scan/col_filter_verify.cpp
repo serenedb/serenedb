@@ -134,7 +134,7 @@ void ClassifySegmentColFilters(
     }
     const auto* column = seg.Column(spec.field);
     if (spec.row_gather) {
-      if (column == nullptr) {
+      if (!column) {
         out.segment_dead = true;
         out.active.clear();
         return;
@@ -143,14 +143,14 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* reader =
-      column != nullptr && !cf.extract_path.empty()
+      column && !cf.extract_path.empty()
         ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
         : column;
-    if (column != nullptr && reader == nullptr) {
+    if (column && !reader) {
       out.active.push_back(spec);
       continue;
     }
-    if (reader == nullptr) {
+    if (!reader) {
       if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
         out.segment_dead = true;
         out.active.clear();
@@ -191,8 +191,7 @@ void ClassifySegmentColFilters(
 }
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
-  return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+  return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {

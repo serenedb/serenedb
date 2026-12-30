@@ -330,9 +330,9 @@ struct LogicalTypeInfo {
     if (immortal) {
       return;
     }
-    auto previous = ref_count.fetch_add(1, std::memory_order_relaxed);
+    [[maybe_unused]] auto previous =
+      ref_count.fetch_add(1, std::memory_order_relaxed);
     D_ASSERT(previous < std::numeric_limits<uint32_t>::max());
-    (void)previous;
   }
   inline void Release() const {
     if (immortal) {
@@ -712,7 +712,7 @@ struct MapType {
 };
 
 struct UnionType {
-  static const idx_t MAX_UNION_MEMBERS = 255;
+  static constexpr idx_t MAX_UNION_MEMBERS = 255;
   static idx_t GetMemberCount(const LogicalType& type);
   static const LogicalType& GetMemberType(const LogicalType& type, idx_t index);
   static const Identifier& GetMemberName(const LogicalType& type, idx_t index);

@@ -94,9 +94,9 @@ void TraverseFilter(Filter::ptr& root, Visit&& visit) {
     if (frame.children_visited) {
       const auto* scorer = (**frame.slot).GetScorer();
       visit(*frame.slot, frame.negated);
-      if (scorer != nullptr && *frame.slot) {
+      if (scorer && *frame.slot) {
         const auto* lowered = (**frame.slot).GetScorer();
-        if (lowered == nullptr || lowered == &DefaultConstScore()) {
+        if (!lowered || lowered == &DefaultConstScore()) {
           (**frame.slot).SetScorer(scorer);
         }
       }

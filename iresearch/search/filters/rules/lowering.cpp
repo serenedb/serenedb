@@ -93,7 +93,7 @@ bool SimplifyPattern(Filter::ptr& slot) {
   auto lowered =
     LowerPattern(irs::utils::downCast<Node>(*slot),
                  [](const FieldTarget&, bytes_view) { return nullptr; });
-  if (lowered == nullptr) {
+  if (!lowered) {
     return false;
   }
   slot = std::move(lowered);
@@ -131,7 +131,7 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& phrase = irs::utils::downCast<ByPhrase>(*slot);
   for (const auto& word : phrase.options()) {
     const auto* const terms = std::get_if<TermSetOptions>(&word.part);
-    if (terms != nullptr && terms->terms.empty()) {
+    if (terms && terms->terms.empty()) {
       slot = std::make_unique<Empty>();
       return true;
     }

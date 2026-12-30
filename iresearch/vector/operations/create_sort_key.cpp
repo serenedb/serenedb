@@ -674,7 +674,7 @@ bool CreateSortKeyInternal(
     GetSortKeyLength(*vector_data, key_lengths);
   }
   // allocate the empty sort keys
-  auto data_pointers = std::unique_ptr<data_ptr_t[]>(new data_ptr_t[row_count]);
+  auto data_pointers = std::make_unique_for_overwrite<data_ptr_t[]>(row_count);
   PrepareSortData(result, row_count, key_lengths, data_pointers.get(),
                   all_constant);
 
@@ -951,7 +951,6 @@ struct DecodeSortKeyData {
   idx_t position{0};
 
   void RequireRemaining(idx_t required, const char* context) const {
-    (void)context;
     D_ASSERT(position <= size);
     D_ASSERT(required <= size - position);
   }

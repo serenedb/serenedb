@@ -1485,7 +1485,6 @@ PhysicalRecursiveCTEStateScan::GetGlobalSourceState(
 std::unique_ptr<GlobalSourceState>
 PhysicalRecursiveCTEStateScan::GetGlobalSourceState(
   ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  (void)partition_info;
   return std::make_unique<RecursiveCTEStateScanGlobalState>();
 }
 

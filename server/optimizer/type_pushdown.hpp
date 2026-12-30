@@ -162,7 +162,7 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(
     irs::containers::FlatHashMap<idx_t, idx_t> listed;
     bool pushed = false;
     for (auto& [column_index, expr] : analysis.col_to_expr) {
-      if (expr == nullptr) {  // Conflict for column
+      if (!expr) {  // Conflict for column
         continue;
       }
       if (listed.empty()) {

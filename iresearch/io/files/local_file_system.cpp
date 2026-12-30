@@ -1214,7 +1214,7 @@ UnixMemoryMappedFile::~UnixMemoryMappedFile() {
 }
 
 void UnixMemoryMappedFile::Sync() {
-  if (data == nullptr || size == 0) {
+  if (!data || size == 0) {
     return;
   }
   if (msync(data, size, MS_SYNC) != 0) {
@@ -1227,7 +1227,7 @@ bool UnixMemoryMappedFile::Trim(idx_t offset, idx_t length) {
 }
 
 void UnixMemoryMappedFile::Close() {
-  if (data != nullptr) {
+  if (data) {
     munmap(data, size + tail);
     data = nullptr;
     size = 0;
@@ -1240,7 +1240,7 @@ void UnixMemoryMappedFile::Close() {
 }
 
 void UnixMemoryMappedFile::Advise(MappedFileAccess access) {
-  if (data == nullptr || size == 0) {
+  if (!data || size == 0) {
     return;
   }
   int advice = MADV_NORMAL;
@@ -2073,7 +2073,7 @@ bool LocalFileSystem::ListFilesExtended(
   }
 
   static constexpr DWORD BUFFER_SIZE = 65536;
-  auto buffer = std::unique_ptr<char[]>(new char[BUFFER_SIZE]);
+  auto buffer = std::make_unique_for_overwrite<char[]>(BUFFER_SIZE);
 
   FILE_INFO_BY_HANDLE_CLASS info_class = FileIdBothDirectoryRestartInfo;
   while (true) {
@@ -2358,7 +2358,7 @@ WindowsMemoryMappedFile::~WindowsMemoryMappedFile() {
 }
 
 void WindowsMemoryMappedFile::Sync() {
-  if (data == nullptr || size == 0) {
+  if (!data || size == 0) {
     return;
   }
   if (!FlushViewOfFile(data, size)) {
@@ -2373,22 +2373,20 @@ void WindowsMemoryMappedFile::Sync() {
 
 bool WindowsMemoryMappedFile::Trim(idx_t offset, idx_t length) {
   // FSCTL_SET_ZERO_DATA on NTFS sparse files would work; not implemented yet.
-  (void)offset;
-  (void)length;
   return false;
 }
 
 void WindowsMemoryMappedFile::Close() {
-  if (data != nullptr) {
+  if (data) {
     UnmapViewOfFile(data);
     data = nullptr;
     size = 0;
   }
-  if (mapping_handle != nullptr) {
+  if (mapping_handle) {
     CloseHandle(mapping_handle);
     mapping_handle = nullptr;
   }
-  if (file_handle != nullptr && file_handle != INVALID_HANDLE_VALUE) {
+  if (file_handle && file_handle != INVALID_HANDLE_VALUE) {
     CloseHandle(file_handle);
     file_handle = nullptr;
   }

@@ -784,7 +784,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
 class StringDeserializeHolder : public AuxiliaryDataHolder {
  public:
   explicit StringDeserializeHolder(idx_t size) {
-    data = std::unique_ptr<data_t[]>(new data_t[size]);
+    data = std::make_unique_for_overwrite<data_t[]>(size);
   }
   std::unique_ptr<data_t[]> data;
 };

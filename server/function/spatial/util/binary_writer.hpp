@@ -51,7 +51,7 @@ class BinaryWriter {
   }
 
   void Copy(const char* buffer, const size_t size) {
-    if (buffer == nullptr) {
+    if (!buffer) {
       D_ASSERT(size == 0);
       return;
     }

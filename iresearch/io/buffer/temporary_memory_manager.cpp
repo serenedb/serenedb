@@ -326,10 +326,9 @@ class ReservationCandidates {
       if (res[i] >= state.GetRemainingSize()) {
         continue;
       }
-      auto entry =
-        group_index.emplace(std::make_pair(state.GetRemainingSize(),
-                                           state.GetMaterializationPenalty()),
-                            groups.size());
+      auto entry = group_index.emplace(
+        std::pair(state.GetRemainingSize(), state.GetMaterializationPenalty()),
+        groups.size());
       if (entry.second) {
         groups.push_back({Size(i), Penalty(i), {}, {}});
       }
@@ -370,7 +369,7 @@ class ReservationCandidates {
 
   void Grow(idx_t i, idx_t delta) {
     auto& group = groups[state_group[i]];
-    group.by_reservation.erase(std::make_pair(res[i], i));
+    group.by_reservation.erase({res[i], i});
     AddToSums(i, -1);
     res[i] += delta;
     AddToSums(i, 1);

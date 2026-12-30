@@ -778,7 +778,7 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
   GlobalTableFunctionState* global_state) {
   auto& global = downCast<GlobalState>(*global_state);
   const auto blob = global.GetNextBlob(context.client);
-  if (blob == nullptr) {
+  if (!blob) {
     return nullptr;
   }
   auto result = std::make_unique<LocalState>();
@@ -788,7 +788,7 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
 
 void Execute(ClientContext& context, TableFunctionInput& input,
              DataChunk& output) {
-  if (input.local_state == nullptr) {
+  if (!input.local_state) {
     return;
   }
 
@@ -803,7 +803,7 @@ void Execute(ClientContext& context, TableFunctionInput& input,
     bool done = local_state.TryRead(output, row_id, capacity);
     if (done) {
       auto next = global_state.GetNextBlob(context);
-      if (next == nullptr) {
+      if (!next) {
         break;
       }
       auto next_block =

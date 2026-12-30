@@ -625,10 +625,10 @@ void DecodePoints(ProtobufReader reader, duckdb::ArenaSpan<Point>& points,
     if (reader.Tag() == Tag(MetricShapeTag::DataPoints)) {
       decode_one(reader.ReadMessage(), arena.Append(points), arena);
     } else if (reader.Tag() == Tag(MetricShapeTag::AggregationTemporality) &&
-               temporality != nullptr) {
+               temporality) {
       *temporality = static_cast<AggregationTemporality>(reader.ReadEnum());
     } else if (reader.Tag() == Tag(MetricShapeTag::IsMonotonic) &&
-               is_monotonic != nullptr) {
+               is_monotonic) {
       *is_monotonic = reader.ReadBool();
     } else {
       reader.Skip();

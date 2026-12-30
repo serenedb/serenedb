@@ -1202,8 +1202,8 @@ static std::string_view GetAttributeOf(const MdBlockView& block
 // Ordered-list markers. Pandoc carries the style and delimiter separately from
 // the number, so a list starting at iii) round-trips as iii) rather than 3.
 static std::string RomanNumeral(int n, bool upper) {
-  static const int values[] = {1000, 900, 500, 400, 100, 90, 50,
-                               40,   10,  9,   5,   4,   1};
+  static constexpr int values[] = {1000, 900, 500, 400, 100, 90, 50,
+                                   40,   10,  9,   5,   4,   1};
   static const char* lower[] = {"m",  "cm", "d",  "cd", "c",  "xc", "l",
                                 "xl", "x",  "ix", "v",  "iv", "i"};
   static const char* upper_s[] = {"M",  "CM", "D",  "CD", "C",  "XC", "L",

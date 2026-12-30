@@ -36,12 +36,12 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs,
     return true;
   }
   // If one is null, then we cant compare them
-  if (lhs == nullptr || rhs == nullptr) {
+  if (!lhs || !rhs) {
     return true;
   }
 
   // Both are not null, so we can compare them
-  D_ASSERT(lhs != nullptr && rhs != nullptr);
+  D_ASSERT(lhs && rhs);
 
   // Compare modifiers
   const auto& lhs_mods = lhs->modifiers;

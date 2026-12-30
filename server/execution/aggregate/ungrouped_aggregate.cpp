@@ -268,7 +268,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 
     for (auto& idx : distinct_info.indices) {
       idx_t table_idx = distinct_info.table_map[idx];
-      if (data.radix_tables[table_idx] == nullptr) {
+      if (!data.radix_tables[table_idx]) {
         // This aggregate has identical input as another aggregate, so no table
         // is created for it
         continue;

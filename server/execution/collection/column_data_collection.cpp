@@ -767,7 +767,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
         if (source_entry.IsInlined()) {
           target_entry = source_entry;
         } else {
-          D_ASSERT(base_heap_ptr != nullptr);
+          D_ASSERT(base_heap_ptr);
           auto target_ptr = base_heap_ptr + heap_offset;
           if (!append_info.source_bytes_are_contiguous) {
             memcpy(target_ptr, source_entry.GetData(), source_entry.GetSize());

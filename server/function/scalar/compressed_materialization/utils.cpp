@@ -18,6 +18,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/operator/functions.hpp"
+#include "server/function/serialization.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -25,16 +26,6 @@
 #include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
-
-static void SerializeNothing(Serializer& serializer,
-                             const optional_ptr<FunctionData> bind_data,
-                             const BoundScalarFunction& function) {}
-
-static std::unique_ptr<FunctionData> TakeReturnType(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.SetReturnType(deserializer.Get<const LogicalType&>());
-  return nullptr;
-}
 
 std::string CMUtils::NameFor(std::string_view prefix, const LogicalType& type) {
   auto name = absl::StrCat(prefix, magic_enum::enum_name(type.id()));
@@ -55,7 +46,6 @@ ScalarFunction CMUtils::Create(std::string name,
   if (signature.GetParameterCount() == 2) {
     signature.GetParameter(1).SetName("min");
   }
-  result.SetSerializeCallback(SerializeNothing);
   result.SetDeserializeCallback(TakeReturnType);
   return result;
 }

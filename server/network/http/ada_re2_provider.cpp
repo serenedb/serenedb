@@ -38,7 +38,7 @@ std::optional<AdaRe2Provider::regex_type> AdaRe2Provider::create_instance(
 
 std::optional<std::vector<std::optional<std::string>>>
 AdaRe2Provider::regex_search(std::string_view input, const regex_type& regex) {
-  if (regex == nullptr) {
+  if (!regex) {
     return std::nullopt;
   }
   const int groups = regex->NumberOfCapturingGroups();
@@ -54,7 +54,7 @@ AdaRe2Provider::regex_search(std::string_view input, const regex_type& regex) {
   matches.reserve(static_cast<size_t>(groups));
   for (int i = 1; i <= groups; ++i) {
     const std::string_view group = submatches[static_cast<size_t>(i)];
-    if (group.data() != nullptr) {
+    if (group.data()) {
       matches.emplace_back(group);
     } else {
       matches.emplace_back(std::nullopt);

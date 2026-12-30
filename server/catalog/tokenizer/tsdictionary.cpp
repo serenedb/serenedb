@@ -285,13 +285,13 @@ class CreateTSDictionaryOptions : public OptionsParser {
       auto raw = OptionsParser::EraseOptionOrDefault<Info>();
       auto parsed =
         magic_enum::enum_cast<Enum>(raw, magic_enum::case_insensitive);
-      SDB_ASSERT(parsed.has_value());
+      SDB_ASSERT(parsed);
       return *parsed;
     }
     auto default_view = Info.GetDefaultValue<std::string>();
     auto parsed =
       magic_enum::enum_cast<Enum>(default_view, magic_enum::case_insensitive);
-    SDB_ASSERT(parsed.has_value());
+    SDB_ASSERT(parsed);
     return *parsed;
   }
 
@@ -335,7 +335,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     } else {
       const auto parsed =
         magic_enum::enum_cast<irs::Case>(convert, magic_enum::case_insensitive);
-      SDB_ASSERT(parsed.has_value());
+      SDB_ASSERT(parsed);
       opts.case_convert = *parsed;
     }
     opts.accent = Value<tokenizer_options::kAccent>();

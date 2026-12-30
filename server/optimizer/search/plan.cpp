@@ -1010,7 +1010,7 @@ bool MarkTextCalls(const duckdb::Expression& expr, PlanIndex& index) {
     const bool offsets = name == connector::kOffsets;
     const bool scores = IsScorerFunctionName(name);
     marked = offsets || scores || name == connector::kExplain ||
-             GetAnnFunctionInfo(func).has_value();
+             GetAnnFunctionInfo(func);
     const auto* anchor = offsets || scores ? AnchorOf(func) : nullptr;
     if (auto* scan = anchor ? index.Column(anchor->Binding()).scan : nullptr) {
       offsets ? scan->MarkOffsets() : scan->MarkScored();

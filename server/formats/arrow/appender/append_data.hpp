@@ -15,6 +15,7 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/arrow.hpp"
@@ -112,5 +113,20 @@ struct ArrowAppendData {
   //! The buffers of the arrow vector
   std::vector<ArrowBuffer> arrow_buffers;
 };
+
+//! Calls append(row, index) for `size` rows, the value of a row is at the index
+template<typename F>
+void ForEachValue(const UnifiedVectorFormat& format, idx_t from, idx_t size,
+                  F&& append) {
+  if (const auto* sel = format.sel->data()) {
+    for (idx_t row = 0; row < size; ++row) {
+      append(row, idx_t{sel[from + row]});
+    }
+  } else {
+    for (idx_t row = 0; row < size; ++row) {
+      append(row, from + row);
+    }
+  }
+}
 
 }  // namespace duckdb

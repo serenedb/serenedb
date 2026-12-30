@@ -184,11 +184,6 @@ void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
   target.Merge(source);
 }
 
-void GeometryStats::Verify(const BaseStatistics& stats, const Vector& vector,
-                           const SelectionVector& sel, idx_t count) {
-  // TODO: Verify stats
-}
-
 const GeometryStatsData& GeometryStats::GetDataUnsafe(
   const BaseStatistics& stats) {
   D_ASSERT(stats.GetStatsType() == StatisticsType::GEOMETRY_STATS);

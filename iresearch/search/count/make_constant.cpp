@@ -266,7 +266,7 @@ Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs) {
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
                               const SegmentView&, const Context& ctx,
                               ScoreMergeType) {
-  if (ctx.table == nullptr) {
+  if (!ctx.table) {
     return MakeTermCount(posting, ctx.partial);
   }
   return MakeTermWalk(posting, ctx);

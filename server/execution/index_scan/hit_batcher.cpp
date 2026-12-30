@@ -62,7 +62,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               ColFilterStateCache* states,
                               std::span<const ColFilterSpec> filters) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
-  SDB_ASSERT(filters.empty() || states != nullptr,
+  SDB_ASSERT(filters.empty() || states,
              "bound filters need the worker's state cache");
   _seg_idx = seg_idx;
   _bound = true;
@@ -115,7 +115,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 
   if (_pk_field_id != irs::field_limits::invalid()) {
     const auto* pk = segment.Column(_pk_field_id);
-    SDB_ASSERT(pk != nullptr);
+    SDB_ASSERT(pk);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
     bind(c, *pk, {});
@@ -125,7 +125,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   for (const auto& p : _projections) {
     const auto* r = segment.Column(static_cast<irs::field_id>(p.column_id));
-    if (r == nullptr) {
+    if (!r) {
       _absent.push_back(p.output_slot);
       continue;
     }
@@ -179,8 +179,8 @@ void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
 
 uint64_t HitBatcher::RgEndFor(uint64_t row) noexcept {
   if (row < _rg_cache_begin || row >= _rg_cache_end) {
-    _rg_cache_end = _rg_col != nullptr ? _rg_col->RowGroupEnd(row)
-                                       : std::numeric_limits<uint64_t>::max();
+    _rg_cache_end = _rg_col ? _rg_col->RowGroupEnd(row)
+                            : std::numeric_limits<uint64_t>::max();
     _rg_cache_begin = row;
   }
   return std::min(_rg_cache_end, row + STANDARD_VECTOR_SIZE);

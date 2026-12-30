@@ -77,7 +77,7 @@ bool ConcreteClauses(std::span<const Term> terms,
     }
     for (size_t i = 0; i != terms.size(); ++i) {
       SDB_ASSERT(CookieOf(terms[i]).docs_count != 0);
-      if (ClauseOf(terms[i], field, scoring.scorer).stats.stats == nullptr) {
+      if (!ClauseOf(terms[i], field, scoring.scorer).stats.stats) {
         return false;
       }
     }

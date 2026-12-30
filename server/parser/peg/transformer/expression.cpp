@@ -1819,7 +1819,7 @@ std::string PEGTransformerFactory::TransformQualifiedOperatorContents(
 std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(
   PEGTransformer& transformer, const std::string& any_all_operator_name,
   const bool& any_or_all) {
-  return std::make_pair(any_all_operator_name, any_or_all);
+  return {any_all_operator_name, any_or_all};
 }
 
 bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer& transformer) {
@@ -3512,7 +3512,7 @@ std::pair<QualifiedColumnName, std::string>
 PEGTransformerFactory::TransformRenameEntry(
   PEGTransformer& transformer, const QualifiedColumnName& exclude_name,
   const Identifier& identifier) {
-  return std::make_pair(exclude_name, identifier.GetIdentifierName());
+  return {exclude_name, identifier.GetIdentifierName()};
 }
 
 bool PEGTransformerFactory::TransformIgnoreNulls(PEGTransformer& transformer) {

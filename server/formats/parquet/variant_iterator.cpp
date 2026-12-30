@@ -490,7 +490,6 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 
 ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
   VariantIterationOrder order) const {
-  (void)order;
   D_ASSERT(kind == Kind::BINARY);
   return ParquetObjectIterator(*state, binary, binary_end);
 }

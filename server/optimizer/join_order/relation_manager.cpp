@@ -1083,8 +1083,8 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           }
         }
       }
-      return std::make_pair(GetJoinRelations(left_bindings, set_manager),
-                            GetJoinRelations(right_bindings, set_manager));
+      return std::pair{GetJoinRelations(left_bindings, set_manager),
+                       GetJoinRelations(right_bindings, set_manager)};
     };
   for (auto& filter_op : filter_operators) {
     auto& f_op = filter_op.get();

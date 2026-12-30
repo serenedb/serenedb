@@ -840,8 +840,7 @@ class StreamTransport : public TransportBase {
     if (_stream.IsTls()) {
       _resume.store(true, std::memory_order_release);
       auto* writer = _writer_task.load(std::memory_order_acquire);
-      if (writer != nullptr &&
-          _sender.load(std::memory_order_relaxed) == Sender::Task) {
+      if (writer && _sender.load(std::memory_order_relaxed) == Sender::Task) {
         writer->RequestRun();
         return;
       }

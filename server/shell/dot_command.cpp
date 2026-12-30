@@ -23,6 +23,7 @@
 #include "linenoise/linenoise.h"
 #include "linenoise/shortcuts.hpp"
 #include "server/app/build.hpp"
+#include "server/shell/docs.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/progress_bar.hpp"
 #include "server/shell/prompt.hpp"

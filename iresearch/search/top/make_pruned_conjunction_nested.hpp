@@ -70,10 +70,10 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     };
     const auto erased = [&](size_t i) -> PrunedClause::ptr {
       const auto& clause = clauses[i];
-      if (clause.phrase != nullptr) {
+      if (clause.phrase) {
         return std::move(plan.phrases[i]);
       }
-      if (clause.constant != nullptr) {
+      if (clause.constant) {
         return std::make_unique<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
           std::forward_as_tuple(size_t{1},

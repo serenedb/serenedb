@@ -296,7 +296,7 @@ class ThriftFileTransport {
 
   uint32_t read(uint8_t* buf, uint32_t len) {
     auto prefetch_buffer = ra_buffer.GetReadHead(location);
-    if (prefetch_buffer != nullptr &&
+    if (prefetch_buffer &&
         location - prefetch_buffer->location + len <= prefetch_buffer->size) {
       D_ASSERT(location - prefetch_buffer->location + len <=
                prefetch_buffer->size);

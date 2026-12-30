@@ -58,7 +58,7 @@ enum class LiteralKind : uint8_t {
 //! binder turns it into a Value.
 struct Literal {
  public:
-  Literal();
+  Literal() : text() {}
   Literal(LiteralKind kind, std::string text);
   Literal(const Literal& other);
   Literal(Literal&& other) noexcept;
@@ -117,8 +117,6 @@ struct Literal {
   static Literal SpelledNumber(std::string_view text, idx_t pos,
                                uint64_t value);
 };
-
-inline Literal::Literal() : text() {}
 
 inline Literal::Literal(bool negative_p, uint64_t magnitude_p)
   : kind(LiteralKind::INTEGER),

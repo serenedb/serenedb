@@ -92,7 +92,7 @@ struct JSONExecutors {
     Bind<OUTPUT>(lstate, matches, result, args.size());
     UnaryExecutor::Execute<string_t, T>(
       args.data[0], result, args.size(), [&](string_t input) {
-        return Match<OUTPUT>(lstate, matches, input, tree).value();
+        return *Match<OUTPUT>(lstate, matches, input, tree);
       });
   }
 
@@ -131,8 +131,8 @@ struct JSONExecutors {
       Walk<OUTPUT>(lstate, matches, inputs[idx], info.tree);
       for (idx_t path = 0; path < num_paths; path++) {
         const auto value = Emit<OUTPUT>(matches, path);
-        if (value.has_value()) {
-          child_data[offset + path] = value.value();
+        if (value) {
+          child_data[offset + path] = *value;
         } else {
           child_validity.SetInvalid(offset + path);
         }

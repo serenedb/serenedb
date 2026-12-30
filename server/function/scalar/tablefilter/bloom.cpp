@@ -462,7 +462,7 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   idx_t range;
   if (!TrySubtractOperator::Operation(max, min, range_typed) ||
       !TryCast::Operation(range_typed, range) ||
-      range >= DEFAULT_STANDARD_VECTOR_SIZE) {
+      range >= STANDARD_VECTOR_SIZE) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
 

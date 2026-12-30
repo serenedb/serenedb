@@ -394,14 +394,14 @@ idx_t SQLFormatter::DetectCompoundClause(
     }
     if (matched) {
       idx_t extra = static_cast<idx_t>(entry.size()) - 1;
-      if (best_match == nullptr || extra > best_extra) {
+      if (!best_match || extra > best_extra) {
         best_extra = extra;
         best_match = &entry;
       }
     }
   }
 
-  if (best_match != nullptr) {
+  if (best_match) {
     compound_text = kw;
     original_text = tokens[i].text;
     for (idx_t k = 1; k <= best_extra; k++) {

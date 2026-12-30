@@ -1922,7 +1922,7 @@ struct JSONPathCapture {
     return simdjson::SUCCESS;
   }
   void Unescaped(std::string_view text) {
-    matches.nul = matches.nul || memchr(text.data(), 0, text.size()) != nullptr;
+    matches.nul = matches.nul || memchr(text.data(), 0, text.size());
   }
   template<typename VALUE>
   void Leaf(VALUE& value, ondemand::json_type type, JSONPathLeaf& leaf) {
@@ -3271,7 +3271,7 @@ bool JSONTreeParser::IsValid(const char* data, idx_t len,
               len)) {
     return true;
   }
-  if (Parse(data, len, error) == nullptr) {
+  if (!Parse(data, len, error)) {
     return false;
   }
   state->lenient = state->lenient ||

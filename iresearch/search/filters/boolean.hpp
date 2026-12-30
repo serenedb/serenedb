@@ -142,8 +142,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   void Add(FilterClause clause) { Add(std::move(clause.filter), clause.occur); }
 
   bool Transparent() const noexcept {
-    return Size(Occur::Should) == 0 && GetScorer() == nullptr &&
-           GetBoost() == kNoBoost;
+    return Size(Occur::Should) == 0 && !GetScorer() && GetBoost() == kNoBoost;
   }
 
   void SpliceInto(BooleanFilter& to) {

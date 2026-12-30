@@ -56,7 +56,7 @@ struct OperatorMetrics {
     final_extra_info_version = 0;
   }
   void AddExtraInfo(std::string key, ExplainValue value) {
-    extra_info.insert(std::make_pair(std::move(key), std::move(value)));
+    extra_info.insert({std::move(key), std::move(value)});
   }
   void SetExtraInfo(InsertionOrderPreservingMap<ExplainValue> info) {
     extra_info = std::move(info);

@@ -466,7 +466,7 @@ std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
     return complete ? std::optional<bool>(true) : std::nullopt;
   }
   const auto line_end = NextNewline(data + offset, size - offset);
-  if (line_end == nullptr && !complete) {
+  if (!line_end && !complete) {
     return std::nullopt;
   }
   JSONParseError error;
@@ -481,7 +481,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
                       bool ignore_errors, JSONTreeParser& parser,
                       JSONFormat& format, JSONRecordType& record_type) {
   auto line_end = NextNewline(data, size);
-  if (line_end != nullptr) {
+  if (line_end) {
     idx_t line_size = line_end - data;
     SkipWhitespace(data, line_size, size);
     JSONParseError error;
@@ -500,7 +500,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
       return true;
     }
   }
-  const bool decided = complete || line_end != nullptr;
+  const bool decided = complete || line_end;
   idx_t offset = 0;
   SkipWhitespace(data, offset, size);
   auto remaining = size - offset;
@@ -510,7 +510,7 @@ bool JsonDetectFormat(const char* data, idx_t size, bool complete,
     idx_t read_size = 0;
     const auto record_end =
       ignore_errors ? NextNewline(data + offset, remaining) : nullptr;
-    if (record_end != nullptr &&
+    if (record_end &&
         !parser.ParsePrefix(data + offset, remaining, read_size, error)) {
       const auto by_line = FollowsBrokenLine(
         record_end, data + size - record_end, complete, parser);

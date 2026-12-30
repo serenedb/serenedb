@@ -41,7 +41,6 @@ void string_t::ForceVerify() const {
 
 void string_t::VerifyUTF8() const {
   auto dataptr = GetData();
-  (void)dataptr;
   D_ASSERT(dataptr);
 
   if (!irs::utf8_utils::IsValid(dataptr, GetSize())) {
@@ -51,7 +50,6 @@ void string_t::VerifyUTF8() const {
 
 void string_t::VerifyCharacters() const {
   auto dataptr = GetData();
-  (void)dataptr;
   D_ASSERT(dataptr);
 
   // verify that the prefix contains the first four characters of the string

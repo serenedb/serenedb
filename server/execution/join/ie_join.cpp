@@ -908,9 +908,9 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
       ResolveInnerJoin(context, result);
       break;
     case IEJoinSourceStage::OUTER:
-      if (left_matches != nullptr) {
+      if (left_matches) {
         ExecuteLeftTask(context, result);
-      } else if (right_matches != nullptr) {
+      } else if (right_matches) {
         ExecuteRightTask(context, result);
       }
       break;

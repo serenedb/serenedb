@@ -507,9 +507,9 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
   }
 
   for (auto& cte_scan : cte_scans) {
-    state.cte_dependencies.insert(
-      std::make_pair(cte_scan, std::reference_wrapper<Pipeline>(
-                                 *child_meta_pipeline.GetBasePipeline())));
+    state.cte_dependencies.emplace(
+      cte_scan,
+      std::reference_wrapper<Pipeline>(*child_meta_pipeline.GetBasePipeline()));
   }
 
   // If the CTE body has side effects, all MetaPipelines created while building

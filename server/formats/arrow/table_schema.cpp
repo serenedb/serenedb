@@ -53,7 +53,7 @@ void ArrowTableSchema::AddColumn(idx_t index, std::shared_ptr<ArrowType> type,
   }
   types[index] = type->GetDuckType(true);
   column_names[index] = name;
-  arrow_convert_data.emplace(std::make_pair(index, std::move(type)));
+  arrow_convert_data.emplace(index, std::move(type));
 }
 
 const arrow_column_map_t& ArrowTableSchema::GetColumns() const {
@@ -406,8 +406,8 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ArrowSchema& schema,
     auto key_type = GetArrowLogicalType(*arrow_struct_type.children[0]);
     auto value_type = GetArrowLogicalType(*arrow_struct_type.children[1]);
     child_list_t<LogicalType> key_value;
-    key_value.emplace_back(std::make_pair("key", key_type->GetDuckType()));
-    key_value.emplace_back(std::make_pair("value", value_type->GetDuckType()));
+    key_value.emplace_back("key", key_type->GetDuckType());
+    key_value.emplace_back("value", value_type->GetDuckType());
 
     auto map_type =
       LogicalType::MAP(key_type->GetDuckType(), value_type->GetDuckType());
@@ -457,8 +457,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       for (idx_t i = 0; i < struct_info.ChildCount(); i++) {
         auto& child = struct_info.GetChild(i);
         auto& child_name = StructType::GetChildName(type, i);
-        new_children.emplace_back(
-          std::make_pair(child_name, child.GetDuckType(true)));
+        new_children.emplace_back(child_name, child.GetDuckType(true));
       }
       if (id == LogicalTypeId::TUPLE) {
         return LogicalType::TUPLE(std::move(new_children));
@@ -488,8 +487,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       for (idx_t i = 0; i < union_info.ChildCount(); i++) {
         auto& child = union_info.GetChild(i);
         auto& child_name = UnionType::GetMemberName(type, i);
-        new_children.emplace_back(
-          std::make_pair(child_name, child.GetDuckType(true)));
+        new_children.emplace_back(child_name, child.GetDuckType(true));
       }
       return LogicalType::UNION(std::move(new_children));
     }

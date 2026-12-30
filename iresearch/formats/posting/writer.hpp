@@ -986,10 +986,9 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
     total_freq += freq;
   };
 
-  SDB_ASSERT(!has_pos || postings.span.pos != nullptr ||
-             postings.pos_blocks != nullptr);
-  SDB_ASSERT(!has_pos || !has_offs || postings.span.offs_start != nullptr ||
-             postings.offs_start_blocks != nullptr);
+  SDB_ASSERT(!has_pos || postings.span.pos || postings.pos_blocks);
+  SDB_ASSERT(!has_pos || !has_offs || postings.span.offs_start ||
+             postings.offs_start_blocks);
   if (has_pos) {
     Resolve(has_offs, [&]<bool HasOffs> IRS_FORCE_INLINE {
       const auto emit_positions =

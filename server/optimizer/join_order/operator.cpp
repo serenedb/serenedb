@@ -145,8 +145,6 @@ static bool IsAssociative(
 
 static bool IsLeftAssociativeCommutative(const JoinOrderOperator& left,
                                          const JoinOrderOperator& right) {
-  (void)left;
-  (void)right;
   // For INNER, LEFT OUTER, ANTI, and SEMI joins every left
   // associative-commutative entry in Table 3 is true.
   return true;

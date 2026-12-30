@@ -67,7 +67,7 @@ Root::ptr Family::MakeNegation(const BooleanQuery& query,
                                const Context& ctx) {
   const auto exclude_terms = query.Terms(Occur::MustNot);
   const auto exclude_filters = query.Queries(Occur::MustNot);
-  if (ctx.table != nullptr) {
+  if (ctx.table) {
     return detail::builder::MakeSparseNegation<Family>(
       exclude_terms, exclude_filters, segment, candidates, ctx);
   }

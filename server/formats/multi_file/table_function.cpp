@@ -636,14 +636,14 @@ TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction& function,
     if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
       return {};
     }
-    return std::make_pair(param.GetName(), param.GetType());
+    return std::pair{param.GetName(), param.GetType()};
   }
   auto option_schema = signature.GetTypedKwargs();
   auto option = option_schema ? option_schema->Find(key) : nullptr;
   if (!option) {
     return {};
   }
-  return std::make_pair(option->name, option->type);
+  return std::pair{option->name, option->type};
 }
 
 bool TableFunctionMultiFileWrapper::ParseNamedParameter(

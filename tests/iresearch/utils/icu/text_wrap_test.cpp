@@ -40,7 +40,8 @@ TEST(text_wrap_test, cuts_between_characters) {
   EXPECT_EQ(CutToWidth("abc", 2), "ab");
   EXPECT_EQ(CutToWidth("a\xE4\xB8\xAD", 2), "a");
   EXPECT_EQ(TruncateToWidth("abcd", 4), "abcd");
-  EXPECT_EQ(TruncateToWidth("abcd", 3), "ab...");
+  EXPECT_EQ(TruncateToWidth("abcd", 3), "ab\u2026");
+  EXPECT_EQ(TruncateToWidth("abcd", 1), "\u2026");
 }
 
 TEST(text_wrap_test, wraps_at_spaces) {

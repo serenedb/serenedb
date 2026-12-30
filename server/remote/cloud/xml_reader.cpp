@@ -32,9 +32,8 @@ constexpr int kOptions = XML_PARSE_NONET | XML_PARSE_NO_SYS_CATALOG |
                          XML_PARSE_NOERROR | XML_PARSE_NOWARNING;
 
 std::string_view View(const xmlChar* text) noexcept {
-  return text == nullptr
-           ? std::string_view{}
-           : std::string_view{reinterpret_cast<const char*>(text)};
+  return !text ? std::string_view{}
+               : std::string_view{reinterpret_cast<const char*>(text)};
 }
 
 }  // namespace

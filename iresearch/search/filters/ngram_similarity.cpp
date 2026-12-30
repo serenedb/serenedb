@@ -120,7 +120,7 @@ PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
 
 void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
                                      explain::StatsIndex& out) const {
-  if (collector == nullptr) {
+  if (!collector) {
     return;
   }
   const auto& ngrams = options().ngrams;

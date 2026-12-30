@@ -1742,7 +1742,7 @@ static bool SingleTextChild(cmark_node* container, std::string& text,
     text.clear();
     return true;
   }
-  if (cmark_node_next(c) != nullptr) {
+  if (cmark_node_next(c)) {
     return false;
   }
   if (cmark_node_get_type(c) != CMARK_NODE_TEXT) {
@@ -1980,7 +1980,7 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
     // only folded would collapse a nested tight list back onto loose -- the
     // same defect in a narrower case, and worse for looking fixed.
     cmark_node* only = cmark_node_first_child(item);
-    const bool lone_para = only && cmark_node_next(only) == nullptr &&
+    const bool lone_para = only && !cmark_node_next(only) &&
                            cmark_node_get_type(only) == CMARK_NODE_PARAGRAPH;
     std::string folded;
     if (is_tight && lone_para &&
@@ -2598,7 +2598,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
   std::vector<std::string_view> titles;
   const MarkdownSection* current = it->second;
 
-  while (current != nullptr) {
+  while (current) {
     titles.push_back(current->title);
     if (current->parent_id.empty()) {
       break;

@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -216,6 +217,7 @@ struct GenericExecutor {
   template<typename RESULT_TYPE, typename... ARGS, typename FUNC>
   static void Execute(const std::array<const Vector*, sizeof...(ARGS)>& inputs,
                       Vector& result, idx_t count, FUNC& fun) {
+    RequireInlineCall<FUNC>();
     const bool constant = absl::c_all_of(inputs, [](const Vector* input) {
       return input->GetVectorType() == VectorType::CONSTANT_VECTOR;
     });

@@ -31,12 +31,12 @@ void ArrowBoolData::Append(ArrowAppendData& append_data, const Vector& input,
   main_buffer.resize((append_data.row_count + size + 7) / 8, 0);
   const auto* values = format.GetData<bool>();
   auto* bits = main_buffer.GetData<uint8_t>();
-  for (idx_t i = 0; i < size; i++) {
-    const auto source = format.sel->get_index(from + i);
-    const auto row = append_data.row_count + i;
-    const bool value = format.validity.RowIsValid(source) && values[source];
-    bits[row / 8] |= static_cast<uint8_t>(value << (row % 8));
-  }
+  const auto first = append_data.row_count;
+  ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+    const auto bit = first + row;
+    const bool value = format.validity.RowIsValid(index) && values[index];
+    bits[bit / 8] |= static_cast<uint8_t>(value << (bit % 8));
+  });
   append_data.row_count += size;
 }
 

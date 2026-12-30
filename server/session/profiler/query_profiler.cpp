@@ -905,15 +905,14 @@ std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(
   auto params = root_p.ParamsToValue();
   info.SetExtraInfo(std::move(params));
 
-  tree_map.insert(
-    std::make_pair(std::reference_wrapper<const PhysicalOperator>(root_p),
-                   std::reference_wrapper<ProfilingNode>(*node)));
+  tree_map.emplace(std::reference_wrapper<const PhysicalOperator>(root_p),
+                   std::reference_wrapper<ProfilingNode>(*node));
   if (root_p.type == PhysicalOperatorType::CTE_SCAN) {
     auto& cte_scan = downCast<PhysicalColumnDataScan>(root_p);
     if (cte_scan.cte_source) {
-      tree_map.insert(std::make_pair(
+      tree_map.emplace(
         std::reference_wrapper<const PhysicalOperator>(*cte_scan.cte_source),
-        std::reference_wrapper<ProfilingNode>(*node)));
+        std::reference_wrapper<ProfilingNode>(*node));
     }
   }
   auto children = root_p.GetChildren();

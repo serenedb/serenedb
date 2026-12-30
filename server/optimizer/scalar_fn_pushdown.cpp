@@ -224,7 +224,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     const LogicalType return_type =
       analysis.get.returned_types[analysis.StorageIndex(column_index)];
     expr.SetReturnType(return_type);
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -261,7 +261,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
   bound_col_base->SetAlias(expr.GetName());
   bound_col_base->SetReturnType(return_type);
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);

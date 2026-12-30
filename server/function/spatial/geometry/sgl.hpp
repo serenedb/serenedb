@@ -474,7 +474,7 @@ class geometry {
     D_ASSERT(part);
 
     const auto tail = get_last_part();
-    if (tail == nullptr) {
+    if (!tail) {
       D_ASSERT(size == 0);
       part->next = part;
     } else {

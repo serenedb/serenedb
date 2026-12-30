@@ -144,7 +144,7 @@ class ListElements {
   ListElements& operator=(const ListElements&) = delete;
 
   const Vector& Lists() const { return *_lists; }
-  bool ComparesKeys() const { return kIsText && _keys.has_value(); }
+  bool ComparesKeys() const { return kIsText && _keys; }
 
   std::span<const T> Of(const list_entry_t& list) {
     if (_is_plain) {

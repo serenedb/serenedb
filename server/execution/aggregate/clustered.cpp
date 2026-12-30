@@ -336,11 +336,11 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
     return nullptr;
   }
   const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
+  if (!dict_data) {
     return nullptr;
   }
   auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  if (run_range.size() == 1 && !run_range[0].sel) {
     return dict_data;
   }
   D_ASSERT(state);

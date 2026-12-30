@@ -472,7 +472,7 @@ class RecordCursor {
           otel::FindAttribute(resource.attributes, otel::kServiceNameKey);
         _shared.has_service = service != nullptr;
         _shared.service_name =
-          service == nullptr ? std::string{} : otel::BodyToText(service);
+          !service ? std::string{} : otel::BodyToText(service);
         _shared.resource_attributes =
           otel::AttributesToJson(resource.attributes);
         _shared.scope_attributes =
@@ -601,7 +601,7 @@ struct LogsSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* record = cursor.Next();
-    if (record == nullptr) {
+    if (!record) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *record); });
@@ -671,7 +671,7 @@ struct TracesSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* span = cursor.Next();
-    if (span == nullptr) {
+    if (!span) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *span); });
@@ -695,11 +695,11 @@ class PointCursor {
   // The next point; `metric` and `data` are its metric and shape data.
   const Point* Next() {
     while (true) {
-      if (_data != nullptr && _point < _data->data_points.size()) {
+      if (_data && _point < _data->data_points.size()) {
         return &_data->data_points[_point++];
       }
       _metric = _metrics.Next();
-      if (_metric == nullptr) {
+      if (!_metric) {
         return nullptr;
       }
       _data = std::get_if<Data>(&_metric->data);
@@ -766,7 +766,7 @@ struct MetricsSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* point = cursor.Next();
-    if (point == nullptr) {
+    if (!point) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *point); });
@@ -908,10 +908,9 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     auto state = std::make_unique<SourceState>();
     const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
     const auto* request =
-      data.request != nullptr
-        ? static_cast<Request*>(data.request)
-        : ConnectionContext::Get(context).GetSideChannel<Request>();
-    if (request == nullptr) {
+      data.request ? static_cast<Request*>(data.request)
+                   : ConnectionContext::Get(context).GetSideChannel<Request>();
+    if (!request) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("OpenTelemetry source functions can only be called by the "

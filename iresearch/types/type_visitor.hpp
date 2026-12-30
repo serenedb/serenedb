@@ -74,10 +74,13 @@ struct TypeVisitor {
       type, [&](const LogicalType& child) { return child.id() == type_id; });
   }
 
+  //! Values with a list of any length, or of one of the other types
+  template<LogicalTypeId... OTHERS>
   static bool HoldsLists(const LogicalType& type) {
     return Contains(type, [](const LogicalType& part) {
       return part.InternalType() == PhysicalType::LIST ||
-             part.id() == LogicalTypeId::VARIANT;
+             part.id() == LogicalTypeId::VARIANT ||
+             (... || (part.id() == OTHERS));
     });
   }
 

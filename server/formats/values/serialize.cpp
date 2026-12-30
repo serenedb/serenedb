@@ -607,13 +607,12 @@ const RecordSerializers& GetSerializersCache(
 
 IRS_FORCE_INLINE const RemoteType* RemoteChild(const RemoteType* remote,
                                                size_t i) noexcept {
-  return remote != nullptr && i < remote->children.size() ? &remote->children[i]
-                                                          : nullptr;
+  return remote && i < remote->children.size() ? &remote->children[i] : nullptr;
 }
 
 IRS_FORCE_INLINE uint32_t RemoteOid(const RemoteType* remote,
                                     uint32_t fallback) noexcept {
-  return remote != nullptr && remote->oid != 0 ? remote->oid : fallback;
+  return remote && remote->oid != 0 ? remote->oid : fallback;
 }
 
 struct RecordBinCore {

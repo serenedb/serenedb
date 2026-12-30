@@ -785,8 +785,7 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
             index_mapping.filter_conversion =
               FilterConversionType::CANNOT_CONVERT;
           }
-          result.global_to_local.insert(
-            std::make_pair(global_idx, std::move(index_mapping)));
+          result.global_to_local.emplace(global_idx, std::move(index_mapping));
           continue;
         }
         case MultiFileReaderVirtualColumnBinding::VirtualColumnBindingType::
@@ -824,8 +823,7 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
       reader_data.expressions.push_back(std::move(expr));
 
       MultiFileColumnMap index_mapping(local_idx, global_type, global_type);
-      result.global_to_local.insert(
-        std::make_pair(global_idx, std::move(index_mapping)));
+      result.global_to_local.emplace(global_idx, std::move(index_mapping));
       reader.column_ids.push_back(local_id);
       reader.column_indexes.push_back(std::move(local_index));
       continue;
@@ -885,8 +883,7 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
     MultiFileColumnMap index_mapping(std::move(*column_map.mapping),
                                      local_column_type, global_column_type,
                                      filter_conversion);
-    result.global_to_local.insert(
-      std::make_pair(global_idx, std::move(index_mapping)));
+    result.global_to_local.emplace(global_idx, std::move(index_mapping));
     reader.column_ids.emplace_back(local_id);
     reader.column_indexes.push_back(std::move(*local_index));
   }

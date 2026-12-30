@@ -255,10 +255,10 @@ void PEGParser::ParseRules(const char* grammar) {
               "Failed to parse grammar - expected a parameter at position %d",
               c);
           }
-          parameters.insert(std::make_pair(
+          parameters.emplace(
             string_t(grammar + parameter_start,
                      UnsafeNumericCast<uint32_t>(c - parameter_start)),
-            parameters.size()));
+            parameters.size());
           if (grammar[c] != ')') {
             throw InternalException(
               "Failed to parse grammar - expected closing bracket at position "

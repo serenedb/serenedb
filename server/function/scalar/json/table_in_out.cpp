@@ -513,16 +513,16 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
 virtual_column_map_t GetJSONTableInOutVirtualColumns(
   ClientContext&, optional_ptr<FunctionData>) {
   virtual_column_map_t result;
-  result.insert(std::make_pair(
+  result.emplace(
     VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::JSON_COLUMN_OFFSET,
-    TableColumn("json", LogicalType::JSON())));
-  result.insert(std::make_pair(
+    TableColumn("json", LogicalType::JSON()));
+  result.emplace(
     VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::ROOT_COLUMN_OFFSET,
-    TableColumn("root", LogicalType::VARCHAR)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY,
-                               TableColumn("", LogicalType::BOOLEAN)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_ROW_ID,
-                               TableColumn("rowid", LogicalType::BIGINT)));
+    TableColumn("root", LogicalType::VARCHAR));
+  result.emplace(COLUMN_IDENTIFIER_EMPTY,
+                 TableColumn("", LogicalType::BOOLEAN));
+  result.emplace(COLUMN_IDENTIFIER_ROW_ID,
+                 TableColumn("rowid", LogicalType::BIGINT));
   return result;
 }
 

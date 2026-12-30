@@ -327,33 +327,11 @@ class AggregateExecutor {
     }
   }
 
-  template<typename OP, typename STATE, typename = void>
-  struct HasClusteredLocalState : std::false_type {};
   template<typename OP, typename STATE>
-  struct HasClusteredLocalState<
-    OP, STATE,
-    std::void_t<typename OP::template ClusteredLocalState<STATE>::Type>>
-    : std::true_type {};
+  static constexpr bool HasClusteredLocalState =
+    requires { typename OP::template ClusteredLocalState<STATE>::Type; };
   template<typename OP, typename STATE>
   using clustered_local_state_t = OP::template ClusteredLocalState<STATE>::Type;
-
-  template<typename OP, typename INPUT, typename LOCAL, typename = void>
-  struct HasClusteredLocalRepeatCount : std::false_type {};
-  template<typename OP, typename INPUT, typename LOCAL>
-  struct HasClusteredLocalRepeatCount<
-    OP, INPUT, LOCAL,
-    std::void_t<decltype(OP::template UpdateClusteredLocal<INPUT, LOCAL>(
-      std::declval<LOCAL&>(), std::declval<const INPUT&>(),
-      std::declval<idx_t>()))>> : std::true_type {};
-
-  template<typename OP, typename INPUT, typename LOCAL, typename = void>
-  struct HasClusteredLocalRun : std::false_type {};
-  template<typename OP, typename INPUT, typename LOCAL>
-  struct HasClusteredLocalRun<
-    OP, INPUT, LOCAL,
-    std::void_t<decltype(OP::template UpdateClusteredLocalRun<INPUT, LOCAL>(
-      std::declval<LOCAL&>(), std::declval<const INPUT*>(),
-      std::declval<idx_t>()))>> : std::true_type {};
 
   template<bool CHECK_VALIDITY, typename LOCAL_TYPE, typename INPUT_TYPE,
            typename OP>
@@ -397,9 +375,10 @@ class AggregateExecutor {
         }
         OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[idx]);
       }
-    } else if constexpr (!CHECK_VALIDITY &&
-                         HasClusteredLocalRun<OP, INPUT_TYPE,
-                                              LOCAL_TYPE>::value) {
+    } else if constexpr (!CHECK_VALIDITY && requires {
+                           OP::template UpdateClusteredLocalRun<INPUT_TYPE>(
+                             local, vals, count);
+                         }) {
       OP::template UpdateClusteredLocalRun<INPUT_TYPE>(local, vals, count);
     } else {
       for (idx_t i = 0; i < count; i++) {
@@ -431,19 +410,17 @@ class AggregateExecutor {
   template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
   static inline void UpdateUnaryClusteredLocalRepeat(LOCAL_TYPE& local,
                                                      const INPUT_TYPE& input,
-                                                     idx_t count,
-                                                     std::true_type) {
-    OP::template UpdateClusteredLocal<INPUT_TYPE, LOCAL_TYPE>(local, input,
-                                                              count);
-  }
-
-  template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UpdateUnaryClusteredLocalRepeat(LOCAL_TYPE& local,
-                                                     const INPUT_TYPE& input,
-                                                     idx_t count,
-                                                     std::false_type) {
-    for (idx_t i = 0; i < count; i++) {
-      OP::template UpdateClusteredLocal<INPUT_TYPE>(local, input);
+                                                     idx_t count) {
+    if constexpr (requires {
+                    OP::template UpdateClusteredLocal<INPUT_TYPE, LOCAL_TYPE>(
+                      local, input, count);
+                  }) {
+      OP::template UpdateClusteredLocal<INPUT_TYPE, LOCAL_TYPE>(local, input,
+                                                                count);
+    } else {
+      for (idx_t i = 0; i < count; i++) {
+        OP::template UpdateClusteredLocal<INPUT_TYPE>(local, input);
+      }
     }
   }
 
@@ -498,7 +475,7 @@ class AggregateExecutor {
     const INPUT_TYPE* vals, const ClusteredAggr& clustered,
     const ValidityMask& validity, const SelectionVector* isel = nullptr,
     const sel_t* cluster_iter = nullptr) {
-    if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>::value) {
+    if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>) {
       if (!validity.CanHaveNull()) {
         OP::template ExecuteFlatI64HugeintSum<STATE_TYPE, INPUT_TYPE>(
           vals, clustered, isel, cluster_iter);
@@ -516,7 +493,7 @@ class AggregateExecutor {
 
   static bool IsDenseSingleRun(const ClusteredAggr& clustered, idx_t count) {
     auto runs = clustered.runs();
-    return runs.size() == 1 && runs[0].count == count && runs[0].sel == nullptr;
+    return runs.size() == 1 && runs[0].count == count && !runs[0].sel;
   }
 
   template<bool SIMPLE_DICT, typename STATE_TYPE, typename INPUT_TYPE,
@@ -565,8 +542,6 @@ class AggregateExecutor {
       return;
     }
     const auto& constant_input = *ConstantVector::GetData<INPUT_TYPE>(input);
-    using has_repeat_count =
-      HasClusteredLocalRepeatCount<OP, INPUT_TYPE, local_type>;
     for (auto& run : clustered.runs()) {
       auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
       local_type local;
@@ -574,7 +549,7 @@ class AggregateExecutor {
       auto run_count = run.count;
       if (run_count != 0) {
         UpdateUnaryClusteredLocalRepeat<local_type, INPUT_TYPE, OP>(
-          local, constant_input, run_count, has_repeat_count{});
+          local, constant_input, run_count);
         OP::template FlushClusteredLocal<STATE_TYPE>(state, local, true);
       } else {
         OP::template FlushClusteredLocal<STATE_TYPE>(state, local, false);
@@ -595,23 +570,14 @@ class AggregateExecutor {
 
   // true if OP defines ClusteredOp (early-exit optimization for
   // first/last/any_value).
-  template<typename OP, typename INPUT_TYPE, typename STATE_TYPE,
-           typename = void>
-  struct HasClusteredOperation : std::false_type {};
   template<typename OP, typename INPUT_TYPE, typename STATE_TYPE>
-  struct HasClusteredOperation<
-    OP, INPUT_TYPE, STATE_TYPE,
-    std::void_t<
-      decltype(&OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>)>>
-    : std::true_type {};
+  static constexpr bool HasClusteredOperation =
+    requires { &OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>; };
 
-  template<typename INPUT_TYPE, typename OP, typename = void>
-  struct HasI64HugeintSumFastPath : std::false_type {};
   template<typename INPUT_TYPE, typename OP>
-  struct HasI64HugeintSumFastPath<
-    INPUT_TYPE, OP, std::void_t<decltype(OP::ClusteredI64HugeintSum)>>
-    : std::integral_constant<bool, std::is_integral_v<INPUT_TYPE> &&
-                                     OP::ClusteredI64HugeintSum> {};
+  static constexpr bool HasI64HugeintSumFastPath =
+    std::is_integral_v<INPUT_TYPE> &&
+    requires { requires OP::ClusteredI64HugeintSum; };
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void ExecuteUnaryClustConstantCustomState(
@@ -635,7 +601,7 @@ class AggregateExecutor {
                                          AggregateInputData& aggr_input_data,
                                          const ClusteredAggr& clustered,
                                          idx_t count) {
-    static_assert(HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>::value,
+    static_assert(HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>,
                   "Expected custom clustered operation");
     if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       ExecuteUnaryClustConstantCustomState<STATE_TYPE, INPUT_TYPE, OP>(
@@ -659,7 +625,7 @@ class AggregateExecutor {
                                     AggregateInputData& aggr_input_data,
                                     const ClusteredAggr& clustered,
                                     idx_t count) {
-    if constexpr (HasClusteredLocalState<OP, STATE_TYPE>::value) {
+    if constexpr (HasClusteredLocalState<OP, STATE_TYPE>) {
       switch (input.GetVectorType()) {
         case VectorType::FLAT_VECTOR:
           ExecuteUnaryClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(input, clustered,
@@ -670,7 +636,7 @@ class AggregateExecutor {
             input, clustered);
           return;
         case VectorType::DICTIONARY_VECTOR: {
-          if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>::value) {
+          if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>) {
             if (clustered.state) {
               auto props = clustered.state->GetDictProps(input);
               if (props && *props) {
@@ -696,7 +662,7 @@ class AggregateExecutor {
           return;
       }
     }
-    if constexpr (HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>::value) {
+    if constexpr (HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>) {
       ExecuteUnaryNoClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(
         input, aggr_input_data, clustered, count);
     } else {
@@ -712,7 +678,7 @@ class AggregateExecutor {
         input, aggr_input_data, *aggr_input_data.clustered, count);
       return;
     }
-    if constexpr (HasSmallInputOperation<OP>::value) {
+    if constexpr (requires { typename OP::SmallInputOperation; }) {
       if (OP::template SmallInputs<INPUT_TYPE>(input, count)) {
         UnaryScatterRows<STATE_TYPE, INPUT_TYPE,
                          typename OP::SmallInputOperation>(
@@ -723,13 +689,6 @@ class AggregateExecutor {
     UnaryScatterRows<STATE_TYPE, INPUT_TYPE, OP>(input, states, aggr_input_data,
                                                  count);
   }
-
-  template<typename OP, typename = void>
-  struct HasSmallInputOperation : std::false_type {};
-  template<typename OP>
-  struct HasSmallInputOperation<OP,
-                                std::void_t<typename OP::SmallInputOperation>>
-    : std::true_type {};
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void UnaryScatterRows(Vector& input, Vector& states,
@@ -812,7 +771,7 @@ class AggregateExecutor {
     b.ToUnifiedFormat(bdata);
     states.ToUnifiedFormat(sdata);
 
-    if constexpr (HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP>::value) {
+    if constexpr (HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP>) {
       auto state_ptrs = (STATE_TYPE**)sdata.data;
       if (count > 0) {
         auto first = state_ptrs[sdata.sel->get_index(0)];
@@ -839,46 +798,13 @@ class AggregateExecutor {
       bdata.validity);
   }
 
-  template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP,
-           typename = void>
-  struct HasBinaryBatchUpdate : std::false_type {};
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
-  struct HasBinaryBatchUpdate<
-    STATE_TYPE, A_TYPE, B_TYPE, OP,
-    std::void_t<
-      decltype(&OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>)>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasRepeatedCombine : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasRepeatedCombine<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::template RepeatedCombine<STATE_TYPE, OP>(
-      std::declval<const STATE_TYPE&>(), std::declval<STATE_TYPE&>(),
-      std::declval<AggregateInputData&>(), std::declval<idx_t>()))>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasInitialize : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasInitialize<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::Initialize(std::declval<STATE_TYPE&>()))>>
-    : std::true_type {};
-
-  template<typename STATE_TYPE, typename OP, typename = void>
-  struct HasDestroy : std::false_type {};
-  template<typename STATE_TYPE, typename OP>
-  struct HasDestroy<
-    STATE_TYPE, OP,
-    std::void_t<decltype(OP::template Destroy<STATE_TYPE>(
-      std::declval<STATE_TYPE&>(), std::declval<AggregateInputData&>()))>>
-    : std::true_type {};
+  static constexpr bool HasBinaryBatchUpdate =
+    requires { &OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>; };
 
   template<typename STATE_TYPE, typename OP>
   static void InitializeState(STATE_TYPE& state) {
-    if constexpr (HasInitialize<STATE_TYPE, OP>::value) {
+    if constexpr (requires { OP::Initialize(state); }) {
       OP::Initialize(state);
     } else {
       memset(&state, 0, sizeof(STATE_TYPE));
@@ -888,7 +814,9 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename OP>
   static void DestroyState(STATE_TYPE& state,
                            AggregateInputData& aggr_input_data) {
-    if constexpr (HasDestroy<STATE_TYPE, OP>::value) {
+    if constexpr (requires {
+                    OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
+                  }) {
       OP::template Destroy<STATE_TYPE>(state, aggr_input_data);
     }
   }
@@ -969,7 +897,10 @@ class AggregateExecutor {
   static void RepeatedCombine(const STATE_TYPE& source, STATE_TYPE& target,
                               AggregateInputData& aggr_input_data,
                               idx_t multiplicity) {
-    if constexpr (HasRepeatedCombine<STATE_TYPE, OP>::value) {
+    if constexpr (requires {
+                    OP::template RepeatedCombine<STATE_TYPE, OP>(
+                      source, target, aggr_input_data, multiplicity);
+                  }) {
       AggregateInputData combine_input(
         aggr_input_data.function, aggr_input_data.bind_data,
         aggr_input_data.allocator, aggr_input_data.combine_type);

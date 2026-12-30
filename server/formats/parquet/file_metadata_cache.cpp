@@ -103,7 +103,7 @@ ParquetCacheValidity ParquetFileMetadataCache::IsValid(
       !FileSystem::IsRemoteFile(info.path)) {
     return ParquetCacheValidity::VALID;
   }
-  if (info.extended_info == nullptr) {
+  if (!info.extended_info) {
     return ParquetCacheValidity::UNKNOWN;
   }
 

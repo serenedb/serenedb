@@ -42,9 +42,8 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
     peak_streaming_bytes =
       std::max<idx_t>(peak_streaming_bytes,
                       read_queue_byte_count + buffer_byte_count + parked_bytes);
-    auto entry =
+    [[maybe_unused]] auto entry =
       blocked_sinks.emplace(batch, BlockedSink{blocked_sink, std::move(unit)});
-    (void)entry;
     D_ASSERT(entry.second);
     return true;
   }

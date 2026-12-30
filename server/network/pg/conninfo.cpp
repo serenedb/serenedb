@@ -754,7 +754,7 @@ std::optional<std::string_view> MatchPassField(std::string_view& line,
 
 std::string HomeFile(std::string_view name) {
   const char* home = std::getenv("HOME");
-  if (home == nullptr || *home == '\0') {
+  if (!home || *home == '\0') {
     return {};
   }
   return absl::StrCat(home, "/", name);

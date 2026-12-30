@@ -272,7 +272,7 @@ class Serializer {
   // Pointer
   template<typename T>
   void WriteValue(this auto& self, const T* ptr) {
-    if (ptr == nullptr) {
+    if (!ptr) {
       self.OnNullableBegin(false);
       self.OnNullableEnd();
     } else {

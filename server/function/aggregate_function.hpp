@@ -630,9 +630,8 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     if (name) {
       result.GetSignature().GetParameter(0).SetName(name);
     }
-    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State>::value ||
-                  AggregateExecutor::HasClusteredOperation<Op, Input,
-                                                           State>::value) {
+    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State> ||
+                  AggregateExecutor::HasClusteredOperation<Op, Input, State>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
@@ -682,11 +681,11 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
 
   template<typename State>
   AggregateFunction& SetPlainStateValue() {
-    static_assert(HasScalarStateLayoutValue<State>::value,
+    static_assert(HasScalarStateLayoutValue<State>,
                   "The layout of the state must hold a single plain value");
     static const auto kRead = AggregateStateValueRead::FromField(
       [] {
-        if constexpr (HasStructStateType<State>::value) {
+        if constexpr (HasStructStateType<State>) {
           return BuildStateField<typename State::STATE_TYPE>();
         } else {
           return BuildStateField<State>();
@@ -826,7 +825,7 @@ class BoundAggregateFunction : public BaseAggregateFunction,
 
 template<typename State>
 void AggregateFunction::WireStructStateType(AggregateFunction& result) {
-  if constexpr (HasStructStateType<State>::value) {
+  if constexpr (HasStructStateType<State>) {
     using Source = State::STATE_TYPE;
     result.SetStructStateExport([](AggregateLayoutInput& input) {
       const auto& bound = input.function;
@@ -839,7 +838,7 @@ void AggregateFunction::WireStructStateType(AggregateFunction& result) {
       AggregateStateField::PopulateListFunctions(layout.type, layout.field);
       return layout;
     });
-  } else if constexpr (HasPrimitiveLogicalType<State>::value) {
+  } else if constexpr (HasPrimitiveLogicalType<State>) {
     result.SetStructStateExport([](AggregateLayoutInput&) {
       return AggregateStateLayout(PrimitiveToLogicalType<State>(),
                                   AlignValue<idx_t>(sizeof(State)));
@@ -852,16 +851,16 @@ LogicalType AggregateFunction::BuildStateLogical(
   const BoundAggregateFunction& bound_function) {
   StateLayoutTypeInfo info{bound_function.GetReturnType(),
                            bound_function.GetArguments()};
-  if constexpr (IsStateListType<Source>::value) {
+  if constexpr (IsStateListType<Source>) {
     using Element = Source::SOURCE_TYPE;
-    if constexpr (IsStateTypeSource<Element>::value) {
+    if constexpr (IsStateTypeSource<Element>) {
       return ResolveStateSourceType<Element>(info);
     } else {
       return LogicalType::LIST(FieldToLogicalType<Element>(info));
     }
-  } else if constexpr (IsOptionalStateType<Source>::value) {
+  } else if constexpr (IsOptionalStateType<Source>) {
     using Inner = Source::value_type;
-    if constexpr (IsStructStateType<Inner>::value) {
+    if constexpr (IsStructStateType<Inner>) {
       return Inner::GetLogicalType(State::STATE_NAMES, info);
     } else {
       return FieldToLogicalType<Inner>(info);

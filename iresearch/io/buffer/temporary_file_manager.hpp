@@ -155,7 +155,7 @@ struct BlockIndexManager {
 // TemporaryFileHandle
 //===--------------------------------------------------------------------===//
 class TemporaryFileHandle {
-  constexpr static idx_t MAX_ALLOWED_INDEX_BASE = 4000;
+  static constexpr idx_t MAX_ALLOWED_INDEX_BASE = 4000;
 
  public:
   TemporaryFileHandle(TemporaryFileManager& manager,

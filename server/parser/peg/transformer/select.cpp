@@ -167,7 +167,7 @@ std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>
 PEGTransformerFactory::TransformSelectSetOpChainTail(
   PEGTransformer& transformer, std::unique_ptr<SetOperationNode> setop_clause,
   std::unique_ptr<SelectStatement> intersect_chain) {
-  return std::make_pair(std::move(setop_clause), std::move(intersect_chain));
+  return {std::move(setop_clause), std::move(intersect_chain)};
 }
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformIntersectChain(
@@ -195,8 +195,7 @@ PEGTransformerFactory::TransformIntersectChainTail(
   PEGTransformer& transformer,
   std::unique_ptr<SetOperationNode> set_intersect_clause,
   std::unique_ptr<SelectStatement> select_atom) {
-  return std::make_pair(std::move(set_intersect_clause),
-                        std::move(select_atom));
+  return {std::move(set_intersect_clause), std::move(select_atom)};
 }
 
 std::unique_ptr<SetOperationNode>
@@ -1715,9 +1714,8 @@ std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(
   PEGTransformer& transformer, const Identifier& col_id,
   const std::optional<optional_idx>& sample_seed) {
-  return std::make_pair(
-    EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
-    sample_seed ? *sample_seed : optional_idx());
+  return {EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
+          sample_seed ? *sample_seed : optional_idx()};
 }
 
 optional_idx PEGTransformerFactory::TransformRepeatableSample(

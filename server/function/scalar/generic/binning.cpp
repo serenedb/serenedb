@@ -24,6 +24,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/scalar/generic/functions.hpp"
+#include "server/function/serialization.hpp"
 
 namespace duckdb {
 namespace {
@@ -472,15 +473,6 @@ void UnsupportedEquiWidth(DataChunk& args, ExpressionState& state, Vector&) {
                         args.data[0].GetType());
 }
 
-void EquiWidthBinSerialize(Serializer&, const optional_ptr<FunctionData>,
-                           const BoundScalarFunction&) {}
-
-std::unique_ptr<FunctionData> EquiWidthBinDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.SetReturnType(deserializer.Get<const LogicalType&>());
-  return nullptr;
-}
-
 }  // namespace
 
 static void AddEquiWidthBinFunction(ScalarFunctionSet& functions,
@@ -509,8 +501,7 @@ ScalarFunctionSet EquiWidthBinsFun::GetFunctions() {
                           LogicalType::ANY_PARAMS(LogicalType::ANY, 150),
                           UnsupportedEquiWidth);
   functions.ApplyToFunctions([](ScalarFunction& function) {
-    function.SetSerializeCallback(EquiWidthBinSerialize);
-    function.SetDeserializeCallback(EquiWidthBinDeserialize);
+    function.SetDeserializeCallback(TakeReturnType);
     function.SetFallible();
   });
   return functions;

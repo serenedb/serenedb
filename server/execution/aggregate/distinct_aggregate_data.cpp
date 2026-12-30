@@ -73,7 +73,7 @@ DistinctAggregateState::DistinctAggregateState(
     }
     D_ASSERT(data.info.table_map.count(i));
     idx_t table_idx = data.info.table_map.at(i);
-    if (data.radix_tables[table_idx] == nullptr) {
+    if (!data.radix_tables[table_idx]) {
       //! This table is unused because the aggregate shares its data with
       //! another
       continue;
@@ -112,7 +112,7 @@ DistinctAggregateData::DistinctAggregateData(
 
     D_ASSERT(info.table_map.count(i));
     idx_t table_idx = info.table_map.at(i);
-    if (radix_tables[table_idx] != nullptr) {
+    if (radix_tables[table_idx]) {
       //! This aggregate shares a table with another aggregate, and the table is
       //! already initialized
       continue;

@@ -953,7 +953,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
     _order{order},
     _cache{&cache},
     _row_group_size{field_options ? field_options->row_group_size
-                                  : uint32_t{DEFAULT_ROW_GROUP_SIZE}} {
+                                  : uint32_t{duckdb::DEFAULT_ROW_GROUP_SIZE}} {
   for (const auto& s : sources) {
     if (!s.col_reader) {
       continue;

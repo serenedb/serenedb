@@ -33,71 +33,66 @@ namespace duckdb::datetime {
 //===--------------------------------------------------------------------===//
 // The order in which the fields that describe a date are tried. The first row
 // whose fields have all been set, and that was set most recently, wins.
-static const int32_t DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_8[] = {CAL_DAY_OF_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_8[] = {CAL_DAY_OF_YEAR, FieldCalendar::RESOLVE_STOP};
 //! if YEAR is set over YEAR_WOY, resolve to DATE
-static const int32_t DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE,
-                                 CAL_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE, CAL_YEAR,
+                              FieldCalendar::RESOLVE_STOP};
 //! if YEAR_WOY is set, resolve based on WEEK_OF_YEAR
-static const int32_t DATE_10[] = {
-  FieldCalendar::RESOLVE_REMAP | CAL_WEEK_OF_YEAR, CAL_YEAR_WOY,
-  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DATE_GROUP_1[] = {DATE_1, DATE_2,  DATE_3, DATE_4,
-                                              DATE_5, DATE_6,  DATE_7, DATE_8,
-                                              DATE_9, DATE_10, nullptr};
+constexpr int32_t DATE_10[] = {FieldCalendar::RESOLVE_REMAP | CAL_WEEK_OF_YEAR,
+                               CAL_YEAR_WOY, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* DATE_GROUP_1[] = {DATE_1, DATE_2,  DATE_3, DATE_4,
+                                           DATE_5, DATE_6,  DATE_7, DATE_8,
+                                           DATE_9, DATE_10, nullptr};
 
-static const int32_t DATE_11[] = {CAL_WEEK_OF_YEAR,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_12[] = {CAL_WEEK_OF_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_13[] = {CAL_DAY_OF_WEEK_IN_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_14[] = {
+constexpr int32_t DATE_11[] = {CAL_WEEK_OF_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_12[] = {CAL_WEEK_OF_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_13[] = {CAL_DAY_OF_WEEK_IN_MONTH,
+                               FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DATE_14[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t DATE_15[] = {
+constexpr int32_t DATE_15[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DATE_GROUP_2[] = {DATE_11, DATE_12, DATE_13,
-                                              DATE_14, DATE_15, nullptr};
+constexpr const int32_t* DATE_GROUP_2[] = {DATE_11, DATE_12, DATE_13,
+                                           DATE_14, DATE_15, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::DATE_PRECEDENCE[] = {
   DATE_GROUP_1, DATE_GROUP_2, nullptr};
 
-static const int32_t YEAR_1[] = {CAL_YEAR, FieldCalendar::RESOLVE_STOP};
-static const int32_t YEAR_2[] = {CAL_EXTENDED_YEAR,
-                                 FieldCalendar::RESOLVE_STOP};
+constexpr int32_t YEAR_1[] = {CAL_YEAR, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t YEAR_2[] = {CAL_EXTENDED_YEAR, FieldCalendar::RESOLVE_STOP};
 //! YEAR_WOY is useless without WEEK_OF_YEAR
-static const int32_t YEAR_3[] = {CAL_YEAR_WOY, CAL_WEEK_OF_YEAR,
-                                 FieldCalendar::RESOLVE_STOP};
-static const int32_t* const YEAR_GROUP[] = {YEAR_1, YEAR_2, YEAR_3, nullptr};
+constexpr int32_t YEAR_3[] = {CAL_YEAR_WOY, CAL_WEEK_OF_YEAR,
+                              FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* YEAR_GROUP[] = {YEAR_1, YEAR_2, YEAR_3, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::YEAR_PRECEDENCE[] = {
   YEAR_GROUP, nullptr};
 
-static const int32_t DOW_1[] = {CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
-static const int32_t DOW_2[] = {CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
-static const int32_t* const DOW_GROUP[] = {DOW_1, DOW_2, nullptr};
+constexpr int32_t DOW_1[] = {CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t DOW_2[] = {CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* DOW_GROUP[] = {DOW_1, DOW_2, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::DOW_PRECEDENCE[] = {
   DOW_GROUP, nullptr};
 
-static const int32_t MONTH_1[] = {CAL_MONTH, FieldCalendar::RESOLVE_STOP};
-static const int32_t MONTH_2[] = {CAL_ORDINAL_MONTH,
-                                  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const MONTH_GROUP[] = {MONTH_1, MONTH_2, nullptr};
+constexpr int32_t MONTH_1[] = {CAL_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t MONTH_2[] = {CAL_ORDINAL_MONTH, FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* MONTH_GROUP[] = {MONTH_1, MONTH_2, nullptr};
 
 const FieldCalendar::ResolutionGroup FieldCalendar::MONTH_PRECEDENCE[] = {
   MONTH_GROUP, nullptr};

@@ -1477,7 +1477,7 @@ bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
   const auto fn = GetDeserialization<VectorSink>(child_type, format);
-  if (fn == nullptr) {
+  if (!fn) {
     return false;
   }
   VectorSink sink{child, index};
@@ -1492,7 +1492,7 @@ bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
 // re-resolving per field. STRUCT uses its field types; MAP its key/value.
 const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   DeserializeContext& ctx, const duckdb::LogicalType& type, VarFormat format) {
-  if (ctx.record_cache == nullptr) {
+  if (!ctx.record_cache) {
     ctx.record_cache = std::make_unique<RecordDeserializers>();
   }
   const auto key = reinterpret_cast<uintptr_t>(&type.GetTypeInfo()) |
@@ -1509,7 +1509,6 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
       const auto& children = duckdb::StructType::GetChildTypes(type);
       fns.reserve(children.size());
       for (const auto& [name, child_type] : children) {
-        (void)name;
         fns.push_back(GetDeserialization<VectorSink>(child_type, format));
       }
     }

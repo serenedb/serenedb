@@ -21,11 +21,11 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
+namespace duckdb {
+
 // Originally intended to be the vector size, but in order to run on
 // vector size = 2, we had to change it.
-#define FIXED_SAMPLE_SIZE 2048
-
-namespace duckdb {
+inline constexpr idx_t FIXED_SAMPLE_SIZE = 2048;
 
 enum class SampleType : uint8_t {
   BLOCKING_SAMPLE = 0,
@@ -143,8 +143,8 @@ class ReservoirSample : public BlockingSample {
  public:
   static constexpr const SampleType TYPE = SampleType::RESERVOIR_SAMPLE;
 
-  constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
-  constexpr static idx_t SPARE_ROWS_DIVISOR = 8;
+  static constexpr idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
+  static constexpr idx_t SPARE_ROWS_DIVISOR = 8;
   // size is small enough, then the threshold to switch
   // The smaller of the std vec size and the fixed sample size.
   // During 'fast' sampling, we want every new vector to have the potential
@@ -152,7 +152,7 @@ class ReservoirSample : public BlockingSample {
   // size, then samples in the sample have a higher weight than new samples
   // coming in. i.e during vector_size=2, 2 new samples will not be significant
   // compared 2048 samples from 204800 tuples.
-  constexpr static idx_t FAST_TO_SLOW_THRESHOLD =
+  static constexpr idx_t FAST_TO_SLOW_THRESHOLD =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
 
   ReservoirSample(Allocator& allocator, idx_t sample_count, int64_t seed = 1);
@@ -229,8 +229,8 @@ class ReservoirSample : public BlockingSample {
 //! The reservoir sample sample_size class maintains a streaming sample of
 //! variable size
 class ReservoirSamplePercentage : public BlockingSample {
-  constexpr static idx_t RESERVOIR_THRESHOLD = 100000;
-  constexpr static idx_t SPARE_ROWS = 2;
+  static constexpr idx_t RESERVOIR_THRESHOLD = 100000;
+  static constexpr idx_t SPARE_ROWS = 2;
 
  public:
   static constexpr const SampleType TYPE =

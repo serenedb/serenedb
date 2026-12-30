@@ -4190,7 +4190,7 @@ struct ST_InteriorRingN {
           ring = ring->get_next();
         }
 
-        D_ASSERT(ring != nullptr);
+        D_ASSERT(ring);
         return lstate.Serialize(result, *ring);
       });
   }

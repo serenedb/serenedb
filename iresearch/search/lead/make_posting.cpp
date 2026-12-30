@@ -52,7 +52,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
           *constant, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   if (!detail::FreqOf(own)) {
     return ResolvePostingDocs<Node::ptr>(

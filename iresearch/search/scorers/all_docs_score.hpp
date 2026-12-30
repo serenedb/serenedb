@@ -50,7 +50,7 @@ inline score_t AllDocsScore(const SegmentView& segment,
                             const AllDocsClause& clause,
                             ColumnArgsFetcher* fetcher) {
   const auto& record = clause.stats;
-  if (record.stats == nullptr) {
+  if (!record.stats) {
     return 0;
   }
   return PrepareScore(ArgsOf(record, fetcher, clause.boost), segment, NoField(),
@@ -77,7 +77,7 @@ inline score_t ConstantTermScore(const SegmentView& segment,
 inline std::optional<score_t> ScorerConstant(const SegmentView& segment,
                                              const TermReader& field,
                                              const ScoreArgs& args) {
-  if (args.scorer == nullptr || args.stats == nullptr) {
+  if (!args.scorer || !args.stats) {
     return score_t{0};
   }
   return args.scorer->Constant({
@@ -110,7 +110,7 @@ inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args,
                                          bool row_scaled) {
-  if (row_scaled && args.scorer != nullptr && args.stats != nullptr) {
+  if (row_scaled && args.scorer && args.stats) {
     return std::nullopt;
   }
   return ConstantOf(segment, field, args);

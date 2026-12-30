@@ -116,9 +116,8 @@ static void VariantExtractFunction(DataChunk& input, ExpressionState& state,
   const auto& variant_vec = input.data[0];
   D_ASSERT(variant_vec.GetType() == LogicalType::VARIANT());
 
-  const auto& path = input.data[1];
+  [[maybe_unused]] const auto& path = input.data[1];
   D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
-  (void)path;
 
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<VariantExtractBindData>(*func_expr.BindInfo());

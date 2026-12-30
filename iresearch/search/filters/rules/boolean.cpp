@@ -153,7 +153,7 @@ BooleanFilter* AsNested(Filter& child, const BooleanFilter& parent, Occur occur,
 void PushDown(BooleanFilter& node) {
   const auto boost = node.GetBoost();
   const auto* const scorer = node.GetScorer();
-  if (boost == kNoBoost && scorer == nullptr) {
+  if (boost == kNoBoost && !scorer) {
     return;
   }
   for (const auto occur : kAllOccur) {
@@ -621,7 +621,7 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   for (const auto occur : kAllOccur) {
     for (auto& child : node.Bucket(occur).filters) {
       const auto* inner = AsNested(*child, node, occur, ctx);
-      if (inner != nullptr && dissolves(occur, *inner)) {
+      if (inner && dissolves(occur, *inner)) {
         nested.emplace_back(occur, std::move(child));
       }
     }

@@ -384,7 +384,7 @@ StandardBufferManager::RegisterPrefetch(
   std::map<block_id_t, std::shared_ptr<BlockHandle>> to_be_loaded;
   for (auto& handle : handles) {
     if (handle->GetMemory().GetState() != BlockState::BLOCK_LOADED) {
-      to_be_loaded.insert(std::make_pair(handle->BlockId(), handle));
+      to_be_loaded.emplace(handle->BlockId(), handle);
     }
   }
   std::vector<PrefetchRun> plan;

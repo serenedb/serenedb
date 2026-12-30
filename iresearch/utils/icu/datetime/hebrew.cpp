@@ -16,7 +16,7 @@
 namespace duckdb::datetime {
 
 //! The length of every month in a deficient, a normal and a complete year
-static const int8_t HEBREW_MONTH_LENGTH[][3] = {
+constexpr int8_t HEBREW_MONTH_LENGTH[][3] = {
   {30, 30, 30},  // Tishri
   {29, 29, 30},  // Heshvan
   {29, 30, 30},  // Kislev
@@ -33,7 +33,7 @@ static const int8_t HEBREW_MONTH_LENGTH[][3] = {
 };
 
 //! The day every month ends on in a year without a leap month
-static const int16_t HEBREW_MONTH_START[][3] = {
+constexpr int16_t HEBREW_MONTH_START[][3] = {
   {0, 0, 0},        // (the day before the year starts)
   {30, 30, 30},     // Tishri
   {59, 59, 60},     // Heshvan
@@ -51,7 +51,7 @@ static const int16_t HEBREW_MONTH_START[][3] = {
 };
 
 //! The day every month ends on in a year with a leap month
-static const int16_t HEBREW_LEAP_MONTH_START[][3] = {
+constexpr int16_t HEBREW_LEAP_MONTH_START[][3] = {
   {0, 0, 0},        // (the day before the year starts)
   {30, 30, 30},     // Tishri
   {59, 59, 60},     // Heshvan

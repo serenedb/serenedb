@@ -21,7 +21,7 @@
 namespace duckdb {
 
 struct ListSegment {
-  constexpr const static uint16_t INITIAL_CAPACITY = 4;
+  constexpr static const uint16_t INITIAL_CAPACITY = 4;
 
   uint16_t count;
   uint16_t capacity;

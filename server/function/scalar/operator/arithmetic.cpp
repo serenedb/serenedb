@@ -1081,7 +1081,7 @@ struct DivisionWrapper {
                                                                       right);
   }
 
-  static bool AddsNulls() { return false; }
+  static constexpr bool ADDS_NULLS = false;
 };
 
 template<typename TA, typename TB, typename TC, typename OP>

@@ -95,12 +95,12 @@ void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
       sink.SetNull();
       return;
     case TupleColKind::Text:
-      if (d.text != nullptr && d.text(dctx, col.data, sink)) {
+      if (d.text && d.text(dctx, col.data, sink)) {
         return;
       }
       break;
     case TupleColKind::Binary:
-      if (d.bin != nullptr && d.bin(dctx, col.data, sink)) {
+      if (d.bin && d.bin(dctx, col.data, sink)) {
         return;
       }
       break;
@@ -376,7 +376,7 @@ std::unique_ptr<duckdb::FunctionData> BindReplSource(
   std::vector<duckdb::Identifier>& names) {
   const ReplBatch* batch =
     ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  if (batch == nullptr || batch->rel == nullptr) {
+  if (!batch || !batch->rel) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("repl_src: no active replication batch"));
   }
@@ -409,7 +409,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
 void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
   auto& g = irs::utils::downCast<ReplSourceGlobalState>(*input.global_state);
-  if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
+  if (g.finished || !g.batch || !g.batch->stream) {
     output.SetCardinalityUnsafe(0);
     return;
   }
@@ -427,7 +427,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   duckdb::idx_t row = 0;
   while (row < STANDARD_VECTOR_SIZE) {
     const PgOutputMessage* m = stream.Current();
-    if (m == nullptr) {
+    if (!m) {
       if (row != 0) {
         break;
       }
@@ -464,7 +464,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     ++row;
   }
   output.SetChildCardinality(row);
-  if (g.batch->retained != nullptr && row != 0) {
+  if (g.batch->retained && row != 0) {
     g.batch->retained->Append(output);
   }
 }

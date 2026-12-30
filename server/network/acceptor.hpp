@@ -103,7 +103,7 @@ class Acceptor final
         }
         if (!opts.unix_group.empty()) {
           const struct group* gr = ::getgrnam(opts.unix_group.c_str());
-          if (gr == nullptr) {
+          if (!gr) {
             SDB_FATAL(GENERAL, "cannot find group '", opts.unix_group,
                       "' for unix socket '", path, "'");
           }

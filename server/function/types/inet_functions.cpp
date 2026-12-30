@@ -892,10 +892,9 @@ static bool IsFlatWithoutNulls(const Vector& vector, idx_t count) {
 static void WriteInetSortKey(VectorWriter<string_t>& writer, uint8_t ip_type,
                              hugeint_t compat_address, uint16_t mask) {
   auto& key = writer.WriteEmptyString(InetSortKeySize(ip_type, compat_address));
-  const auto size = WriteInetSortKey(data_ptr_cast(key.GetDataWriteable()),
-                                     ip_type, compat_address, mask);
+  [[maybe_unused]] const auto size = WriteInetSortKey(
+    data_ptr_cast(key.GetDataWriteable()), ip_type, compat_address, mask);
   D_ASSERT(size == key.GetSize());
-  (void)size;
   key.Finalize();
 }
 

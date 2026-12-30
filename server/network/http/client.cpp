@@ -919,16 +919,14 @@ class Pool {
   void Link(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     connection.older = _newest;
     connection.newer = nullptr;
-    (_newest != nullptr ? _newest->newer : _oldest) = &connection;
+    (_newest ? _newest->newer : _oldest) = &connection;
     _newest = &connection;
     ++_count;
   }
 
   void Unlink(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    (connection.older != nullptr ? connection.older->newer : _oldest) =
-      connection.newer;
-    (connection.newer != nullptr ? connection.newer->older : _newest) =
-      connection.older;
+    (connection.older ? connection.older->newer : _oldest) = connection.newer;
+    (connection.newer ? connection.newer->older : _newest) = connection.older;
     --_count;
   }
 
@@ -969,7 +967,7 @@ Exchange::Exchange(const Request& request, const Options& options)
   : _request{request},
     _options{options},
     _own_budget{options.retries, options.retry_wait, options.retry_backoff},
-    _budget{request.budget != nullptr ? *request.budget : _own_budget},
+    _budget{request.budget ? *request.budget : _own_budget},
     _url{request.url},
     _body_out{request.body},
     _account{duckdb::TaskScheduler::CurrentAccount()},

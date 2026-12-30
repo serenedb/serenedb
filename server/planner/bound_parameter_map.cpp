@@ -97,7 +97,7 @@ void BoundParameterMap::CreateNewParameter(
   const std::string& id,
   const std::shared_ptr<BoundParameterData>& param_data) {
   D_ASSERT(!parameters.count(id));
-  parameters.emplace(std::make_pair(id, param_data));
+  parameters.emplace(id, param_data);
 }
 
 }  // namespace duckdb

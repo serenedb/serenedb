@@ -64,7 +64,7 @@ uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
     return out.AppendAligned({&part, 1});
   }
   const auto* file = source.File();
-  SDB_ASSERT(file != nullptr);
+  SDB_ASSERT(file);
   const auto& blocks = file->Blocks();
   std::vector<duckdb::FilePin> pins;
   std::vector<std::string_view> parts;
@@ -866,7 +866,7 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
 }
 
 void BlockReadAhead::At(size_t block) {
-  if (_file == nullptr || block < _next || _end == _blocks.size()) {
+  if (!_file || block < _next || _end == _blocks.size()) {
     return;
   }
   std::vector<duckdb::FileRange> ranges;

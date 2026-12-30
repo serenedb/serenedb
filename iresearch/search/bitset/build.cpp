@@ -95,7 +95,7 @@ BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
   SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);
   BitsetStorage bits{docs_count};
   FillBitset(buckets, doc, docs_count, bits);
-  if (buckets.masked != nullptr) {
+  if (buckets.masked) {
     ResolveDocsMask(*buckets.masked, [&]<DocsMaskType Mask>(Mask mask) {
       mask.Remove(doc_limits::kMin, bits.End(), bits.Words());
     });

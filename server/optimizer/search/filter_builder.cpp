@@ -2634,7 +2634,7 @@ const SearchColumnInfo* LookupColumnRef(
     return nullptr;
   }
   info->logical_type = irs::analysis::ElementType(info->logical_type);
-  return &ctx.column_cache.emplace(ref.Binding(), std::move(info.value()))
+  return &ctx.column_cache.emplace(ref.Binding(), *std::move(info))
             .first->second;
 }
 

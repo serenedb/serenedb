@@ -76,7 +76,7 @@ inline uint32_t VariantBuilderGetOrCreateIndex(
   auto unsorted_idx = dictionary.size();
   //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
   //! 'to_variant.cpp')
-  return dictionary.emplace(std::make_pair(key, unsorted_idx)).first->second;
+  return dictionary.emplace({key, unsorted_idx}).first->second;
 }
 
 //! Accumulates the canonical representation of a single chunk while traversing

@@ -87,12 +87,12 @@ ProxyResult ParseV2(std::span<const uint8_t> data) {
   const uint8_t family = fam >> 4;
   char buf[INET6_ADDRSTRLEN] = {};
   if (family == 0x1 && addr_len >= 12) {  // AF_INET
-    if (::inet_ntop(AF_INET, data.data() + 16, buf, sizeof(buf)) != nullptr) {
+    if (::inet_ntop(AF_INET, data.data() + 16, buf, sizeof(buf))) {
       out.source_addr = buf;
     }
     out.source_port = absl::big_endian::Load16(data.data() + 24);
   } else if (family == 0x2 && addr_len >= 36) {  // AF_INET6
-    if (::inet_ntop(AF_INET6, data.data() + 16, buf, sizeof(buf)) != nullptr) {
+    if (::inet_ntop(AF_INET6, data.data() + 16, buf, sizeof(buf))) {
       out.source_addr = buf;
     }
     out.source_port = absl::big_endian::Load16(data.data() + 48);

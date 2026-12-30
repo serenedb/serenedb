@@ -81,8 +81,8 @@ PostingClause ClauseOf(const Term& term, const TermReader* field,
     return term;
   } else {
     PostingClause out{TermState{field, term.cookie}};
-    if (scorer != nullptr) {
-      if (term.stats != nullptr) {
+    if (scorer) {
+      if (term.stats) {
         out.stats = {term.stats, scorer};
       }
       out.boost = term.boost * boost;

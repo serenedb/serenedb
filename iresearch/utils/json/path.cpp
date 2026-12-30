@@ -314,7 +314,7 @@ const JSONNode* JSONCommon::GetPath(const JSONNode* val, const char* ptr,
   // Path has been validated at this point
   JSONPathIterator iterator(ptr, len, false);
   JSONPathElement element;
-  while (val != nullptr && iterator.Next(element)) {
+  while (val && iterator.Next(element)) {
     val = GetPathElement(val, element);
   }
   return val;

@@ -49,7 +49,7 @@ void BatchedDataCollection::Append(DataChunk& input, idx_t batch_index) {
     last_collection.batch_index = batch_index;
     new_collection->InitializeAppend(last_collection.append_state);
     collection = new_collection.get();
-    data.insert(std::make_pair(batch_index, std::move(new_collection)));
+    data.emplace(batch_index, std::move(new_collection));
   }
   collection->Append(last_collection.append_state, input);
 }

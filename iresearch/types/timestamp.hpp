@@ -46,9 +46,9 @@ struct TimestampComponents {
 class Timestamp {
  public:
   // min timestamp is 290308-12-22 (BC)
-  constexpr static const int32_t MIN_YEAR = -290308;
-  constexpr static const int32_t MIN_MONTH = 12;
-  constexpr static const int32_t MIN_DAY = 22;
+  static constexpr int32_t MIN_YEAR = -290308;
+  static constexpr int32_t MIN_MONTH = 12;
+  static constexpr int32_t MIN_DAY = 22;
 
  public:
   //! Convert a string where the offset can also be a time zone string: /

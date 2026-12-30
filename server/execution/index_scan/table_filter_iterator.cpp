@@ -227,8 +227,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       continue;
     }
     const auto* column = segment.Column(spec.field);
-    SDB_ASSERT(column != nullptr,
-               "classification resolves filters on absent columns");
+    SDB_ASSERT(column, "classification resolves filters on absent columns");
     const auto* reader = FilteredColumn(*column, spec);
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
@@ -600,9 +599,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
     // Group the ascending docs that fall in one columnstore block: zonemap
     // and the codec filter both work per block.
     const uint32_t anchor = docs[i];
-    const uint64_t rg_end = window_col != nullptr
-                              ? window_col->RowGroupEnd(anchor)
-                              : std::numeric_limits<uint64_t>::max();
+    const uint64_t rg_end = window_col ? window_col->RowGroupEnd(anchor)
+                                       : std::numeric_limits<uint64_t>::max();
     const doc_id_t limit =
       std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
     const auto j = static_cast<duckdb::idx_t>(
@@ -615,8 +613,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
     }
     const auto survivors = FilterWindow(anchor, span, _sel, run, nullptr);
     CompactByOffsets(_sel, run, survivors, anchor, docs + i,
-                     scores != nullptr ? scores + i : nullptr, docs + w,
-                     scores != nullptr ? scores + w : nullptr);
+                     scores ? scores + i : nullptr, docs + w,
+                     scores ? scores + w : nullptr);
     w += survivors;
     i = j;
   }

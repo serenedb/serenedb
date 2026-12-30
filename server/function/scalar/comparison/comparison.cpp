@@ -21,7 +21,6 @@ namespace duckdb {
 template<ExpressionType TYPE>
 void ComparisonFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
 
@@ -51,7 +50,6 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
                        optional_ptr<const SelectionVector> sel,
                        optional_ptr<SelectionVector> true_sel,
                        optional_ptr<SelectionVector> false_sel) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
   auto count = args.size();
@@ -87,7 +85,6 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
 
 template<ExpressionType TYPE>
 ExpressionType ComparisonGetExpressionType(FunctionToStringInput& input) {
-  (void)input;
   return TYPE;
 }
 

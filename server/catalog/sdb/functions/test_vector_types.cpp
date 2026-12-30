@@ -334,7 +334,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
   std::map<LogicalTypeId, TestType> test_type_map;
   for (auto& test_type : test_types) {
     auto type_id = test_type.type.id();
-    test_type_map.insert(std::make_pair(type_id, std::move(test_type)));
+    test_type_map.emplace(type_id, std::move(test_type));
   }
 
   TestVectorInfo info(bind_data.types, test_type_map, result->entries);

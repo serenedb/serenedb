@@ -5912,7 +5912,8 @@ TEST_F(ColNumericCodecTest, AutoDictionaryOfScaledRunsReadsBack) {
 
 TEST_F(ColNumericCodecTest,
        AutoDictionaryOfLongRunsAfterARowGroupOfDistinctValuesReadsBack) {
-  constexpr auto kRowGroup = static_cast<uint32_t>(4 * DEFAULT_ROW_GROUP_SIZE);
+  constexpr auto kRowGroup =
+    static_cast<uint32_t>(4 * duckdb::DEFAULT_ROW_GROUP_SIZE);
   constexpr uint64_t kRows = 2 * uint64_t{kRowGroup};
   const Gen gen = [](uint64_t g) -> std::optional<int64_t> {
     return static_cast<int64_t>(Mix(g < kRowGroup ? g : kRowGroup + g / 8));
@@ -5937,7 +5938,7 @@ TEST_F(ColNumericCodecTest,
 }
 
 TEST_F(ColNumericCodecTest, RunsOfFloatsAcrossSeveralLz4FramesReadBack) {
-  constexpr uint64_t kRows = DEFAULT_ROW_GROUP_SIZE;
+  constexpr uint64_t kRows = duckdb::DEFAULT_ROW_GROUP_SIZE;
   const Gen pairs = [](uint64_t g) -> std::optional<int64_t> {
     return static_cast<int64_t>(g / 2);
   };

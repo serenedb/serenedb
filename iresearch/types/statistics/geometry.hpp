@@ -290,8 +290,6 @@ struct GeometryStats {
 
   static void Update(BaseStatistics& stats, const string_t& value);
   static void Merge(BaseStatistics& stats, const BaseStatistics& other);
-  static void Verify(const BaseStatistics& stats, const Vector& vector,
-                     const SelectionVector& sel, idx_t count);
 
   static GeometryExtent& GetExtent(BaseStatistics& stats);
   static const GeometryExtent& GetExtent(const BaseStatistics& stats);

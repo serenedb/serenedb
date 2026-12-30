@@ -74,7 +74,7 @@ bool StreamsFrames(const duckdb::LogicalType& type) {
 }
 
 ReadContext::ReadContext()
-  : BlockManager{DEFAULT_BLOCK_ALLOC_SIZE, 0},
+  : BlockManager{duckdb::DEFAULT_BLOCK_ALLOC_SIZE, 0},
     _cache{Runtime::Get().Objects()} {}
 
 ReadContext::ReadContext(const SegmentReader& reader, bool random_access)

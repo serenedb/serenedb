@@ -72,22 +72,17 @@ struct ArrowVarcharData {
     // child array
     main_buffer.resize((append_data.row_count + size + 1) * sizeof(BUFTYPE));
     const auto* data = UnifiedVectorFormat::GetData<SRC>(format);
-    const auto* sel = format.sel->data();
-    const auto source_index = [&](idx_t row) {
-      return sel ? sel[from + row] : from + row;
-    };
     auto offsets = main_buffer.GetData<BUFTYPE>() + append_data.row_count;
     const auto appended = aux_buffer.size();
     auto total = appended;
     offsets[0] = static_cast<BUFTYPE>(total);
     const bool all_valid = format.validity.CannotHaveNull();
-    for (idx_t i = 0; i < size; i++) {
-      const auto source_idx = source_index(i);
-      if (all_valid || format.validity.RowIsValid(source_idx)) {
-        total += OP::GetLength(data[source_idx]);
+    ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+      if (all_valid || format.validity.RowIsValid(index)) {
+        total += OP::GetLength(data[index]);
       }
-      offsets[i + 1] = static_cast<BUFTYPE>(total);
-    }
+      offsets[row + 1] = static_cast<BUFTYPE>(total);
+    });
     if (std::is_same_v<BUFTYPE, int32_t> &&
         total > std::numeric_limits<int32_t>::max()) {
       ThrowTooLong(total);
@@ -95,13 +90,13 @@ struct ArrowVarcharData {
     aux_buffer.reserve(total + OP::WRITE_SLACK);
     auto aux = aux_buffer.data();
     auto previous = appended;
-    for (idx_t i = 0; i < size; i++) {
-      const auto current = UnsafeNumericCast<idx_t>(offsets[i + 1]);
+    ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+      const auto current = UnsafeNumericCast<idx_t>(offsets[row + 1]);
       if (current != previous) {
-        OP::WriteData(aux + previous, data[source_index(i)]);
+        OP::WriteData(aux + previous, data[index]);
       }
       previous = current;
-    }
+    });
     aux_buffer.resize(total);
     append_data.row_count += size;
   }
@@ -134,54 +129,54 @@ struct ArrowVarcharToStringViewData {
 
   static void Append(ArrowAppendData& append_data, const Vector& input,
                      idx_t from, idx_t to) {
-    idx_t size = to - from;
+    const auto size = to - from;
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
     append_data.AppendValidity(format, from, to);
-    auto& main_buffer = append_data.GetMainBuffer();
-    auto& aux_buffer = append_data.GetAuxBuffer();
-    main_buffer.resize(main_buffer.size() +
-                       sizeof(arrow_string_view_t) * (size));
-    // resize the offset buffer - the offset buffer holds the offsets into the
-    // child array
-    auto data = UnifiedVectorFormat::GetData<string_t>(format);
-    for (idx_t i = from; i < to; i++) {
-      auto result_idx = append_data.row_count + i - from;
-      auto arrow_data = main_buffer.GetData<arrow_string_view_t>();
-      auto source_idx = format.sel->get_index(i);
-      if (!format.validity.RowIsValid(source_idx)) {
-        // We have to set these bytes to 0, for some reason
-        arrow_data[result_idx] = arrow_string_view_t(0, "");
-        continue;
+    const auto* strings = UnifiedVectorFormat::GetData<string_t>(format);
+
+    auto end = append_data.offset;
+    ForEachValue(format, from, size, [&](idx_t, idx_t index) {
+      if (format.validity.RowIsValid(index) && !strings[index].IsInlined()) {
+        end += strings[index].GetSize();
       }
-      // These two are now the same buffer
-      idx_t string_length = ArrowVarcharConverter::GetLength(data[source_idx]);
-      auto string_data = data[source_idx].GetData();
-      if (string_length <= ArrowStringViewConstants::MAX_INLINED_BYTES) {
-        // This string is inlined
-        //  | Bytes 0-3  | Bytes 4-15                            |
-        //  |------------|---------------------------------------|
-        //  | length     | data (padded with 0)                  |
-        arrow_data[result_idx] = arrow_string_view_t(
-          UnsafeNumericCast<int32_t>(string_length), string_data);
-      } else {
-        // This string is not inlined, we have to check a different buffer and
-        // offsets
-        //  | Bytes 0-3  | Bytes 4-7  | Bytes 8-11 | Bytes 12-15 |
-        //  |------------|------------|------------|-------------|
-        //  | length     | prefix     | buf. index | offset      |
-        arrow_data[result_idx] = arrow_string_view_t(
-          UnsafeNumericCast<int32_t>(string_length), string_data, 0,
-          UnsafeNumericCast<int32_t>(append_data.offset));
-        auto current_offset = append_data.offset + string_length;
-        aux_buffer.reserve(current_offset + ArrowVarcharConverter::WRITE_SLACK);
-        ArrowVarcharConverter::WriteData(aux_buffer.data() + append_data.offset,
-                                         data[source_idx]);
-        append_data.offset = current_offset;
-      }
+    });
+    if (end > std::numeric_limits<int32_t>::max()) {
+      ThrowTooLong(end);
     }
-    aux_buffer.resize(append_data.offset);
+    auto& aux_buffer = append_data.GetAuxBuffer();
+    aux_buffer.reserve(end + ArrowVarcharConverter::WRITE_SLACK);
+    aux_buffer.resize(end);
+
+    auto& main_buffer = append_data.GetMainBuffer();
+    main_buffer.resize(main_buffer.size() + sizeof(arrow_string_view_t) * size);
+    auto* views =
+      main_buffer.GetData<arrow_string_view_t>() + append_data.row_count;
+    auto* text = aux_buffer.data();
+    auto offset = append_data.offset;
+    ForEachValue(format, from, size, [&](idx_t row, idx_t index) {
+      if (!format.validity.RowIsValid(index)) {
+        views[row] = {};
+        return;
+      }
+      const auto& string = strings[index];
+      views[row] =
+        arrow_string_view_t::Of(string, static_cast<int32_t>(offset));
+      if (!string.IsInlined()) {
+        ArrowVarcharConverter::WriteData(text + offset, string);
+        offset += string.GetSize();
+      }
+    });
+    append_data.offset = end;
     append_data.row_count += size;
+  }
+
+  [[noreturn]] static void ThrowTooLong(idx_t total) {
+    throw InvalidInputException(
+      "Arrow Appender: binary views can point to at most %u bytes, but the "
+      "values of one array have %lu.\n* SET arrow_output_version='1.0' to use "
+      "regular binary buffers",
+      std::numeric_limits<int32_t>::max(), total);
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,

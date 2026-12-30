@@ -166,7 +166,7 @@ absl::btree_map<std::string, std::string> HivePartitioning::Parse(
           filename.substr(partition_start, equality_sign - partition_start));
         std::string value(
           filename.substr(equality_sign + 1, c - equality_sign - 1));
-        result.insert(std::make_pair(std::move(key), std::move(value)));
+        result.emplace(std::move(key), std::move(value));
       }
       partition_start = c + 1;
       candidate_partition = true;

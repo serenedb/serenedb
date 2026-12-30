@@ -172,11 +172,11 @@ struct Scorer {
 };
 
 inline bool ScoresPerDoc(const Scorer* scorer) noexcept {
-  return scorer != nullptr && scorer->ScoresPerDoc();
+  return scorer && scorer->ScoresPerDoc();
 }
 
 inline bool HasScoreBounds(const Scorer* scorer) noexcept {
-  return scorer != nullptr && scorer->HasScoreBounds();
+  return scorer && scorer->HasScoreBounds();
 }
 
 template<typename Impl, typename StatsType = void>

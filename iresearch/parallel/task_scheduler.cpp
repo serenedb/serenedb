@@ -102,7 +102,6 @@ static void SetThreadName(const char* name) {
 #elif defined(__APPLE__)
   pthread_setname_np(name);
 #else
-  (void)name;
 #endif
 }
 

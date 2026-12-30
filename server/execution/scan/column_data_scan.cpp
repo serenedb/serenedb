@@ -314,8 +314,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
       // this chunk scan introduces a dependency to the current pipeline
       // namely a dependency on the CTE pipeline to finish
       auto cte_dependency = entry->second.get().shared_from_this();
-      auto cte_sink = state.GetPipelineSink(*cte_dependency);
-      (void)cte_sink;
+      [[maybe_unused]] auto cte_sink = state.GetPipelineSink(*cte_dependency);
       D_ASSERT(cte_sink);
       D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
       current.AddDependency(cte_dependency);

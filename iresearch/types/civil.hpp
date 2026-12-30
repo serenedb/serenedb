@@ -119,4 +119,6 @@ constexpr int64_t AnyCivilToDay(int64_t year, int32_t month,
          CivilToDays(static_cast<int32_t>(year), month, day);
 }
 
+static_assert(CivilToDays(CIVIL_MIN_YEAR, 1) == CIVIL_MIN_DAYS);
+
 }  // namespace duckdb

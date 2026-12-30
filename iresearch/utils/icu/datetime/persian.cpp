@@ -24,16 +24,16 @@ namespace duckdb::datetime {
 static constexpr int32_t PERSIAN_EPOCH = 1948320;
 
 //! The days before every 0-based month
-static const int16_t PERSIAN_DAYS_BEFORE[] = {0,   31,  62,  93,  124, 155,
-                                              186, 216, 246, 276, 306, 336};
-static const int8_t PERSIAN_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
-                                              30, 30, 30, 30, 30, 29};
-static const int8_t PERSIAN_LEAP_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
-                                                   30, 30, 30, 30, 30, 30};
+constexpr int16_t PERSIAN_DAYS_BEFORE[] = {0,   31,  62,  93,  124, 155,
+                                           186, 216, 246, 276, 306, 336};
+constexpr int8_t PERSIAN_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
+                                           30, 30, 30, 30, 30, 29};
+constexpr int8_t PERSIAN_LEAP_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
+                                                30, 30, 30, 30, 30, 30};
 
 //! The years in which the 33 year cycle predicts a leap year that the
 //! astronomical calendar does not have, in ascending order
-static const int16_t PERSIAN_NON_LEAP_YEARS[] = {
+constexpr int16_t PERSIAN_NON_LEAP_YEARS[] = {
   1502, 1601, 1634, 1667, 1700, 1733, 1766, 1799, 1832, 1865, 1898, 1931, 1964,
   1997, 2030, 2059, 2063, 2096, 2129, 2158, 2162, 2191, 2195, 2224, 2228, 2257,
   2261, 2290, 2294, 2323, 2327, 2356, 2360, 2389, 2393, 2422, 2426, 2455, 2459,
@@ -42,7 +42,7 @@ static const int16_t PERSIAN_NON_LEAP_YEARS[] = {
   2855, 2880, 2884, 2888, 2913, 2917, 2921, 2946, 2950, 2954, 2979, 2983, 2987};
 
 //! The first year that needs a correction
-static const int32_t PERSIAN_MIN_CORRECTION = PERSIAN_NON_LEAP_YEARS[0];
+constexpr int32_t PERSIAN_MIN_CORRECTION = PERSIAN_NON_LEAP_YEARS[0];
 
 static bool IsCorrectedYear(int64_t year) {
   if (year < PERSIAN_MIN_CORRECTION ||

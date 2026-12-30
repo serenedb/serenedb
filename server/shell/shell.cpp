@@ -1444,7 +1444,7 @@ FILE* ShellState::OpenOutputFile(const char* zFile, int bTextMode) {
     const std::string expanded_path =
       duckdb::FileSystem::ExpandPath(zFile, /*opener=*/nullptr);
     f = fopen(expanded_path.c_str(), bTextMode ? "w" : "wb");
-    if (f == nullptr) {
+    if (!f) {
       Print(PrintOutput::STDERR,
             absl::StrCat("Error: cannot open \"", zFile, "\"\n"));
     }
@@ -2119,7 +2119,7 @@ bool ShellState::SetOutputFile(std::span<const std::string> args,
     return false;
 #else
     out = popen(zFile.c_str() + 1, "w");
-    if (out == nullptr) {
+    if (!out) {
       Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open pipe \"",
                                               zFile.c_str() + 1, "\"\n"));
       out = stdout;
@@ -3867,7 +3867,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
         }
       }
       if (!memory_database) {
-        if (std::string_view{z} != IN_MEMORY_PATH) {
+        if (std::string_view{z} != ":memory:") {
           data.PrintDatabaseError(absl::StrCat(
             "Invalid Input Error: cannot open \"", z,
             "\": the shell works in memory and opens no database files"));

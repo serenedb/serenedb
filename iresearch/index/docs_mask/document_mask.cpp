@@ -307,7 +307,7 @@ DocumentMask::DocumentMask(std::shared_ptr<const byte_type> frozen,
   : _frozen{std::move(frozen)} {
   const auto* view = roaring::api::roaring_bitmap_frozen_view(
     reinterpret_cast<const char*>(_frozen.get()), size);
-  if (view == nullptr) [[unlikely]] {
+  if (!view) [[unlikely]] {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INDEX_CORRUPTED),
       ERR_MSG("Corrupted frozen document mask of ", size, " byte(s)"));

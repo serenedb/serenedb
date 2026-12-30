@@ -169,11 +169,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
                     const CopyFunctionBatchAnalyzer& batch_analyzer) {
     // move the batch data to the set of prepared batch data
     absl::MutexLock l(lock);
-    auto prepared_data =
-      std::unique_ptr<FixedPreparedBatchData>(new FixedPreparedBatchData{
-        memory_usage, std::move(new_batch), batch_analyzer});
-    auto entry =
-      batch_data.insert(std::make_pair(batch_index, std::move(prepared_data)));
+    auto prepared_data = std::make_unique<FixedPreparedBatchData>(
+      memory_usage, std::move(new_batch), batch_analyzer);
+    auto entry = batch_data.emplace(batch_index, std::move(prepared_data));
     if (!entry.second) {
       throw InternalException(
         "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",
@@ -486,8 +484,7 @@ void PhysicalBatchCopyToFile::AddRawBatchData(
 
   // add the batch index to the set of raw batches
   absl::MutexLock l(gstate.lock);
-  auto entry = gstate.raw_batches.insert(
-    std::make_pair(batch_index, std::move(raw_batch)));
+  auto entry = gstate.raw_batches.emplace(batch_index, std::move(raw_batch));
   if (!entry.second) {
     throw InternalException(
       "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",

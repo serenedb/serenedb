@@ -804,8 +804,10 @@ struct DatePart {
       const auto& offset = input.data[0];
       const auto& timetz = input.data[1];
 
-      auto func = DatePart::TimezoneOperator::Operation<TA, TB, TR>;
-      BinaryExecutor::Execute<TA, TB, TR>(offset, timetz, result, func);
+      BinaryExecutor::Execute<TA, TB, TR>(
+        offset, timetz, result, [](TA interval, TB time) {
+          return TimezoneOperator::Operation<TA, TB, TR>(interval, time);
+        });
     }
 
     template<typename T>
@@ -2938,7 +2940,7 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
       part_codes.emplace_back(part_code);
       const auto part_type =
         IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
-      struct_children.emplace_back(std::make_pair(part_name, part_type));
+      struct_children.emplace_back(part_name, part_type);
     }
   } else {
     throw BinderException("%s can only take constant lists of part names",

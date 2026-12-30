@@ -102,7 +102,6 @@ void SimpleBufferedData::UnblockSinks() {
   if (!cc) {
     return;
   }
-  (void)cc;
 
   if (buffered_count >= BufferSize()) {
     return;

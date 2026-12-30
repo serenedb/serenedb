@@ -412,8 +412,8 @@ size_t Path::ParseFileSchemes(std::string_view input, Path& parsed) {
 size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
   D_ASSERT(input.size() >= 4 && input[0] == '\\' && input[1] == '\\');
 
-  static const char extended_prefix[] = R"(\\?\)";
-  static const char extended_unc_prefix[] = R"(\\?\UNC\)";
+  static constexpr char extended_prefix[] = R"(\\?\)";
+  static constexpr char extended_unc_prefix[] = R"(\\?\UNC\)";
   const bool extended = absl::StartsWith(input, extended_prefix);
   const bool extended_unc =
     extended && absl::StartsWith(input, extended_unc_prefix);

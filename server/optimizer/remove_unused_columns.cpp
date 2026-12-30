@@ -1295,7 +1295,7 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
     entry = all_paths.find(copy);
     if (entry != all_paths.end()) {
       //! Path found, we're done
-      return std::make_pair(entry, depth);
+      return {entry, depth};
     }
     if (!path_iter.get().HasChildren()) {
       break;
@@ -1313,7 +1313,7 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
     copy_iter = copy_iter.get().GetChildIndex(0);
     depth++;
   }
-  return std::make_pair(all_paths.end(), depth);
+  return {all_paths.end(), depth};
 }
 
 void RemoveUnusedColumns::WritePushdownExtractColumns(
@@ -2081,9 +2081,7 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
     ReferencedColumn column;
     column.bindings.emplace_back(col);
     column.child_columns.push_back(std::move(child_column));
-    entry = column_references
-              .emplace(std::make_pair(col.Binding(), std::move(column)))
-              .first;
+    entry = column_references.emplace(col.Binding(), std::move(column)).first;
   } else {
     // column reference already exists - check add the binding
     auto& column = entry->second;

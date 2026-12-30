@@ -1141,7 +1141,7 @@ class Index : public tests::FamilyIndex {
     auto writer = _dir.Session({
       .scorer = layout.bounds,
       .fields =
-        tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+        tests::FieldOptions({}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
                             [](irs::field_id id) { return id + kNormBase; }),
     });
 

@@ -146,15 +146,14 @@ static std::string CastExceptionText(SRC input) {
     return absl::StrCat("BIGNUM value ", ConvertToString::Operation(input),
                         " is out of range for type ",
                         magic_enum::enum_name(GetTypeId<DST>()));
+  } else if constexpr (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
+    return absl::StrCat(
+      "Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
+      ConvertToString::Operation<SRC>(input),
+      " can't be cast because the value is out of range for the destination "
+      "type ",
+      magic_enum::enum_name(GetTypeId<DST>()));
   } else {
-    if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
-      return absl::StrCat(
-        "Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
-        ConvertToString::Operation<SRC>(input),
-        " can't be cast because the value is out of range for "
-        "the destination type ",
-        magic_enum::enum_name(GetTypeId<DST>()));
-    }
     return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
                         " with value ", ConvertToString::Operation<SRC>(input),
                         " can't be cast to the destination type ",

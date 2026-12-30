@@ -113,9 +113,9 @@ void QueryGraphManager::BuildPredicateModel() {
       find_root(binding_to_component[predicate.GetEqualityBinding(true)]);
     auto entry = root_to_equivalence_id.find(root);
     if (entry == root_to_equivalence_id.end()) {
-      entry = root_to_equivalence_id
-                .insert(std::make_pair(root, root_to_equivalence_id.size()))
-                .first;
+      entry =
+        root_to_equivalence_id.emplace(root, root_to_equivalence_id.size())
+          .first;
       equality_class_predicates.emplace_back();
     }
     predicate.SetEqualityClassIndex(optional_idx(entry->second));

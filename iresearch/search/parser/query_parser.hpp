@@ -274,7 +274,7 @@ struct ParserContext {
   }
 
   irs::ByPhrase& EndPhrase() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto& f = *phrase;
     phrase = nullptr;
     f.options().CheckWidth();
@@ -453,7 +453,7 @@ struct ParserContext {
   }
 
   void AddNGram(std::string_view word) {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
     auto& ngrams = ngram->mutable_options()->ngrams;
@@ -466,7 +466,7 @@ struct ParserContext {
   }
 
   irs::ByNGramSimilarity& EndNGram() {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     auto& f = *ngram;
     ngram = nullptr;
     _built_is_blank = f.options().ngrams.empty();
@@ -736,7 +736,7 @@ struct ParserContext {
 
   template<typename Part>
   Part& Emplace() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto* options = phrase->mutable_options();
     auto& part = has_gap ? options->push_back<Part>(offs_min, offs_max)
                          : options->push_back<Part>();

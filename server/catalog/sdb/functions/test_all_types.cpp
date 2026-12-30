@@ -247,20 +247,18 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 
   // structs
   child_list_t<LogicalType> struct_type_list;
-  struct_type_list.emplace_back(std::make_pair("a", LogicalType::INTEGER));
-  struct_type_list.emplace_back(std::make_pair("b", LogicalType::VARCHAR));
+  struct_type_list.emplace_back("a", LogicalType::INTEGER);
+  struct_type_list.emplace_back("b", LogicalType::VARCHAR);
   auto struct_type = LogicalType::STRUCT(struct_type_list);
 
   child_list_t<Value> min_struct_list;
-  min_struct_list.emplace_back(
-    std::make_pair("a", Value(LogicalType::INTEGER)));
-  min_struct_list.emplace_back(
-    std::make_pair("b", Value(LogicalType::VARCHAR)));
+  min_struct_list.emplace_back("a", Value(LogicalType::INTEGER));
+  min_struct_list.emplace_back("b", Value(LogicalType::VARCHAR));
   auto min_struct_val = Value::STRUCT(std::move(min_struct_list));
 
   child_list_t<Value> max_struct_list;
-  max_struct_list.emplace_back(std::make_pair("a", Value::INTEGER(42)));
-  max_struct_list.emplace_back(std::make_pair("b", Value("🦆🦆🦆🦆🦆🦆")));
+  max_struct_list.emplace_back("a", Value::INTEGER(42));
+  max_struct_list.emplace_back("b", Value("🦆🦆🦆🦆🦆🦆"));
   auto max_struct_val = Value::STRUCT(std::move(max_struct_list));
 
   result.emplace_back(struct_type, "struct", min_struct_val, max_struct_val);
@@ -275,19 +273,18 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 
   // structs with lists
   child_list_t<LogicalType> struct_list_type_list;
-  struct_list_type_list.emplace_back(std::make_pair("a", int_list_type));
-  struct_list_type_list.emplace_back(std::make_pair("b", varchar_list_type));
+  struct_list_type_list.emplace_back("a", int_list_type);
+  struct_list_type_list.emplace_back("b", varchar_list_type);
   auto struct_list_type = LogicalType::STRUCT(struct_list_type_list);
 
   child_list_t<Value> min_struct_vl_list;
-  min_struct_vl_list.emplace_back(std::make_pair("a", Value(int_list_type)));
-  min_struct_vl_list.emplace_back(
-    std::make_pair("b", Value(varchar_list_type)));
+  min_struct_vl_list.emplace_back("a", Value(int_list_type));
+  min_struct_vl_list.emplace_back("b", Value(varchar_list_type));
   auto min_struct_val_list = Value::STRUCT(std::move(min_struct_vl_list));
 
   child_list_t<Value> max_struct_vl_list;
-  max_struct_vl_list.emplace_back(std::make_pair("a", int_list));
-  max_struct_vl_list.emplace_back(std::make_pair("b", varchar_list));
+  max_struct_vl_list.emplace_back("a", int_list);
+  max_struct_vl_list.emplace_back("b", varchar_list);
   auto max_struct_val_list = Value::STRUCT(std::move(max_struct_vl_list));
 
   result.emplace_back(struct_list_type, "struct_of_arrays",
@@ -309,11 +306,11 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::MAP(ListType::GetChildType(map_type), std::vector<Value>());
 
   child_list_t<Value> map_struct1;
-  map_struct1.emplace_back(std::make_pair("key", Value("key1")));
-  map_struct1.emplace_back(std::make_pair("value", Value("🦆🦆🦆🦆🦆🦆")));
+  map_struct1.emplace_back("key", Value("key1"));
+  map_struct1.emplace_back("value", Value("🦆🦆🦆🦆🦆🦆"));
   child_list_t<Value> map_struct2;
-  map_struct2.emplace_back(std::make_pair("key", Value("key2")));
-  map_struct2.emplace_back(std::make_pair("value", Value("goose")));
+  map_struct2.emplace_back("key", Value("key2"));
+  map_struct2.emplace_back("value", Value("goose"));
 
   std::vector<Value> map_values;
   map_values.push_back(Value::STRUCT(map_struct1));

@@ -12,12 +12,12 @@
 #pragma once
 
 #include <array>
-#include <functional>
 #include <optional>
 #include <tuple>
 #include <type_traits>
 
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
 
 namespace duckdb {
@@ -31,11 +31,11 @@ struct VariadicLambdaWrapper {
     if constexpr (std::is_same_v<decltype(fun(args...)),
                                  std::optional<RESULT_TYPE>>) {
       auto result = fun(args...);
-      if (!result.has_value()) {
+      if (!result) {
         mask.SetInvalid(idx);
         return RESULT_TYPE();
       }
-      return result.value();
+      return *result;
     } else {
       return fun(args...);
     }
@@ -48,7 +48,9 @@ struct VariadicLambdaAdapter {
     std::is_same_v<std::invoke_result_t<FUN&, const ARGS&...>,
                    std::optional<RESULT_TYPE>>;
 
-  explicit VariadicLambdaAdapter(FUN& fun_p) : fun(fun_p) {}
+  explicit VariadicLambdaAdapter(FUN& fun_p) : fun(fun_p) {
+    RequireInlineCall<FUN>();
+  }
 
   inline RESULT_TYPE Operation(ValidityMask& mask, idx_t idx,
                                const ARGS&... args) {

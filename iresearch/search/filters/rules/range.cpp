@@ -262,11 +262,11 @@ struct FieldKey {
 };
 
 FieldKey KeyOf(const Filter& child) noexcept {
-  if (AsPrefix(child) != nullptr) {
+  if (AsPrefix(child)) {
     const auto& prefix = irs::utils::downCast<ByPrefix>(child);
     return {.field = prefix.field_id(), .dict = prefix.dict()};
   }
-  if (AsRange(child) != nullptr) {
+  if (AsRange(child)) {
     const auto& range = irs::utils::downCast<ByRange>(child);
     return {.field = range.field_id(), .dict = range.dict()};
   }
@@ -288,7 +288,7 @@ bool CoversTerm(const Filter& child, const TermClause& clause) noexcept {
     return AtDistanceZero(*fuzzy, clause.term);
   }
   const auto* range = AsRange(child);
-  return range != nullptr && Accepts(*range, clause.term);
+  return range && Accepts(*range, clause.term);
 }
 
 bool Covers(const Filter& wider, const Filter& narrower) noexcept {
@@ -310,7 +310,7 @@ bool Covers(const Filter& wider, const Filter& narrower) noexcept {
            (fuzzy->starts_with || !other.starts_with);
   }
   const auto* prefix = AsPrefix(wider);
-  return prefix != nullptr && IsFuzzy(narrower) &&
+  return prefix && IsFuzzy(narrower) &&
          bytes_view{FuzzyOptions(narrower).prefix}.starts_with(prefix->term);
 }
 
@@ -381,7 +381,7 @@ class PrefixIndex {
 
   bool Subsumed(const Filter& child, bool required) const noexcept {
     const auto* prefix = AsPrefix(child);
-    if (prefix == nullptr) {
+    if (!prefix) {
       return false;
     }
     const auto [field, dict] = KeyOf(child);
@@ -394,7 +394,7 @@ class PrefixIndex {
 
   bool Covers(const Filter& child) const noexcept {
     const auto* prefix = AsPrefix(child);
-    if (prefix == nullptr) {
+    if (!prefix) {
       return false;
     }
     const bytes_view term{prefix->term};

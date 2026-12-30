@@ -1029,7 +1029,7 @@ void SelectedGroups::Hash() {
 }
 
 std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   _taken_hashes->Flatten();
@@ -1038,7 +1038,7 @@ std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
 }
 
 duckdb::DataChunk& SelectedGroups::GroupsOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   return CountOfRuns() == Count() ? *_taken_groups : _taken_runs->groups;
@@ -1113,7 +1113,7 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
 
 size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                              const std::vector<duckdb::idx_t>& filter) {
-  return _taken_hashes == nullptr
+  return !_taken_hashes
            ? table.AddChunk(*_taken_groups, *_taken_payload, filter)
            : table.AddChunk(*_taken_groups, *_taken_runs, *_taken_hashes,
                             *_taken_payload, filter);

@@ -38,7 +38,6 @@ class InFilterExecutor final : public FilterExecutor {
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final {
-    (void)scan_count;
     if (approved_tuple_count == 0) {
       return 0;
     }

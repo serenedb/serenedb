@@ -74,9 +74,6 @@ const IcebergSnapshotMetricItem SNAPSHOT_METRIC_KEYS[] = {
   {IcebergSnapshotMetricType::ENTRIES_PROCESSED, "entries-processed"},
 };
 
-const idx_t SNAPSHOT_METRIC_KEYS_SIZE =
-  sizeof(SNAPSHOT_METRIC_KEYS) / sizeof(IcebergSnapshotMetricItem);
-
 std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
   for (const auto& item : SNAPSHOT_METRIC_KEYS) {
     if (item.type == type) {

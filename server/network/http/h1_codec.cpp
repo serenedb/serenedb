@@ -130,7 +130,7 @@ int H1Codec::OnBody(llhttp_t* parser, const char* at, size_t length) {
   if (self->_body_bytes > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
   }
-  if (self->_body_out == nullptr) {
+  if (!self->_body_out) {
     return HPE_OK;
   }
   self->_body_out->Write({at, length});

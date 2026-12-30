@@ -193,7 +193,7 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
       std::string error_message;
       Value str_value(value);
       auto new_value = str_value.TryCastAs(context, type, &error_message, true);
-      return new_value.has_value() && error_message.empty();
+      return new_value && error_message.empty();
     }
   }
 }

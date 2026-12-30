@@ -130,8 +130,7 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
     }
     name_set.insert(Identifier(name));
     out_names.push_back(name);
-    out_struct_children.emplace_back(
-      std::make_pair(name, LogicalType::VARCHAR));
+    out_struct_children.emplace_back(name, LogicalType::VARCHAR);
   }
   if (require_constant_pattern) {
     re2::StringPiece const_piece(pattern_string.c_str(), pattern_string.size());
@@ -216,7 +215,7 @@ re2::RE2& RegexPatternCache::Get(re2::StringPiece pattern) {
   } else {
     last_used = next_replaced;
     next_replaced = (next_replaced + 1) % CAPACITY;
-    entries[last_used] = std::make_pair(std::move(key), std::move(re));
+    entries[last_used] = {std::move(key), std::move(re)};
   }
   return *entries[last_used].second;
 }

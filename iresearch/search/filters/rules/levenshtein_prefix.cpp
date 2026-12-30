@@ -109,11 +109,11 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
       if (entry.term.size() <= opts.prefix.size()) {
         continue;
       }
-      if (best == nullptr || entry.term.size() > best->term.size()) {
+      if (!best || entry.term.size() > best->term.size()) {
         best = &entry;
       }
     }
-    if (best == nullptr) {
+    if (!best) {
       continue;
     }
 

@@ -205,7 +205,7 @@ const Index& IndexOf(size_t dictionary) {
   tests::IndexOptions writer_opts;
   writer_opts.scorer = &Bm25();
   writer_opts.fields =
-    tests::FieldOptions({}, DEFAULT_ROW_GROUP_SIZE, {},
+    tests::FieldOptions({}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
                         [](irs::field_id id) { return id + kNormBase; });
   auto writer = dir.Session(std::move(writer_opts));
   auto plain_tokens = spec.make();

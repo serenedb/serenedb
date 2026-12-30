@@ -50,7 +50,7 @@ struct AggregateSortKeyHelpers {
     for (idx_t i = 0; i < count; i++) {
       const auto sidx = sdata.sel->get_index(i);
       if constexpr (IGNORE_NULLS) {
-        if (!input_validity.value().IsValid(i)) {
+        if (!input_validity->IsValid(i)) {
           continue;
         }
       }

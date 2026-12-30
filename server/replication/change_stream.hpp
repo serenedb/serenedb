@@ -76,7 +76,7 @@ class ReplStream {
     _woken = false;
   }
 
-  bool Ready() const noexcept { return Current() != nullptr || Ended(); }
+  bool Ready() const noexcept { return Current() || Ended(); }
   bool Ended() const noexcept { return _eof.load(std::memory_order_acquire); }
   const PgOutputMessage* Current() const noexcept {
     return _msg.load(std::memory_order_acquire);
@@ -96,7 +96,7 @@ class ReplStream {
   bool Park(const duckdb::InterruptState& waiter) noexcept {
     _scan_waiter = waiter;
     _scan_waiting.store(true, std::memory_order_seq_cst);
-    if (_msg.load(std::memory_order_seq_cst) == nullptr &&
+    if (!_msg.load(std::memory_order_seq_cst) &&
         !_eof.load(std::memory_order_seq_cst)) {
       return true;
     }
@@ -113,7 +113,7 @@ class ReplStream {
   }
   void Abort() noexcept {
     _aborted.store(true, std::memory_order_seq_cst);
-    if (_msg.load(std::memory_order_seq_cst) != nullptr) {
+    if (_msg.load(std::memory_order_seq_cst)) {
       _msg.store(nullptr, std::memory_order_release);
       _consumed.Set();
     }

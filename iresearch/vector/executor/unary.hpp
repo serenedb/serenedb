@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <type_traits>
 
@@ -51,11 +50,11 @@ struct UnaryLambdaWrapper {
     if constexpr (std::is_same_v<decltype(data(input)),
                                  std::optional<RESULT_TYPE>>) {
       auto result = data(input);
-      if (!result.has_value()) {
+      if (!result) {
         mask.SetInvalid(idx);
         return RESULT_TYPE();
       }
-      return result.value();
+      return *result;
     } else {
       return data(input);
     }
@@ -195,11 +194,11 @@ struct UnaryExecutor {
       input, result, count, no_data, FunctionErrors::CAN_THROW_RUNTIME_ERROR);
   }
 
-  template<typename INPUT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename RESULT_TYPE, typename FUNC>
   static void Execute(
     const Vector& input, Vector& result, idx_t count, FUNC fun,
     FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
+    RequireInlineCall<FUNC>();
     constexpr bool adds_nulls =
       std::is_same_v<std::invoke_result_t<FUNC&, INPUT_TYPE>,
                      std::optional<RESULT_TYPE>>;
@@ -229,8 +228,7 @@ struct UnaryExecutor {
     Execute<INPUT_TYPE, RESULT_TYPE, OP>(input, result, input.size());
   }
 
-  template<typename INPUT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename RESULT_TYPE, typename FUNC>
   static void Execute(
     const Vector& input, Vector& result, FUNC fun,
     FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
@@ -251,10 +249,11 @@ struct UnaryExecutor {
     ExecuteString<INPUT_TYPE, RESULT_TYPE, OP>(input, result, input.size());
   }
 
-  template<typename INPUT_TYPE, typename FUNC = std::function<bool(INPUT_TYPE)>>
+  template<typename INPUT_TYPE, typename FUNC>
   static idx_t Select(const Vector& input, const SelectionVector* sel,
                       idx_t count, FUNC fun, SelectionVector* true_sel,
                       SelectionVector* false_sel) {
+    RequireInlineCall<FUNC>();
     std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
     UnarySelectAdapter<INPUT_TYPE, FUNC> adapter(fun);
     return ScalarExecutor::Select<SelectPolicy, decltype(adapter), INPUT_TYPE>(

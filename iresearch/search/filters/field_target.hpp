@@ -45,7 +45,7 @@ struct FieldTarget {
     *filter->mutable_field_id() = id;
     *filter->mutable_dict() = dict;
     filter->SetBoost(boost);
-    if (scorer != nullptr) {
+    if (scorer) {
       filter->SetScorer(scorer);
     }
     return filter;

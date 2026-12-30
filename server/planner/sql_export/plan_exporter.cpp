@@ -316,7 +316,7 @@ std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(
   optional_ptr<const SelectNode> plain) {
   auto select = std::make_unique<SelectNode>();
   for (auto& field : fields) {
-    bool found = false;
+    [[maybe_unused]] bool found = false;
     for (idx_t i = 0; i < child.relation.fields.size(); i++) {
       if (field.source_binding != child.relation.fields[i].source_binding) {
         continue;
@@ -331,7 +331,6 @@ std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(
       break;
     }
     D_ASSERT(found);
-    (void)found;
   }
   return select;
 }

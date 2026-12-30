@@ -87,8 +87,7 @@ idx_t FilterCombiner::GetEquivalenceSet(Expression& expr) {
     idx_t index = set_index++;
     equivalence_set_map[expr] = index;
     equivalence_map[index].emplace_back(expr);
-    constant_values.insert(
-      std::make_pair(index, std::vector<ExpressionValueInformation>()));
+    constant_values.emplace(index, std::vector<ExpressionValueInformation>());
     return index;
   } else {
     return entry->second;
@@ -1373,7 +1372,7 @@ FilterResult FilterCombiner::AddBoundComparisonFilter(Expression& expr) {
 
     auto& non_scalar = left_is_scalar ? *right : *left;
     auto transitive_filter = FindTransitiveFilter(non_scalar);
-    if (transitive_filter != nullptr) {
+    if (transitive_filter) {
       // try to add transitive filters
       auto& transitive_cast =
         downCast<BoundFunctionExpression>(*transitive_filter);
@@ -1714,7 +1713,7 @@ FilterResult FilterCombiner::AddTransitiveFilters(
     if (is_root) {
       // now check for remaining transitive filters from the left column
       auto transitive_filter = FindTransitiveFilter(left);
-      if (transitive_filter != nullptr) {
+      if (transitive_filter) {
         // try to add transitive filters
         auto& transitive_cast =
           downCast<BoundFunctionExpression>(*transitive_filter);

@@ -1306,7 +1306,7 @@ constexpr NamedVariable kSettings[] = {
       "inverted indexes over views. Their WITH (row_group_size = ...) "
       "overrides it. Reads from existing ones are unaffected. Default: "
       "122'880.",
-      [] { return duckdb::Value::UINTEGER(DEFAULT_ROW_GROUP_SIZE); },
+      [] { return duckdb::Value::UINTEGER(duckdb::DEFAULT_ROW_GROUP_SIZE); },
       [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
         const auto n = value.GetValue<uint32_t>();
         if (n == 0 || n % STANDARD_VECTOR_SIZE != 0) {

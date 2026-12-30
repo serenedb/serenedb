@@ -472,10 +472,10 @@ template<typename Chunk>
 class GappedLayout {
  public:
   explicit GappedLayout(const DocumentMask* mask) noexcept
-    : _containers{mask != nullptr ? mask->Containers() : nullptr},
-      _keys{mask != nullptr ? mask->Keys() : nullptr},
-      _types{mask != nullptr ? mask->Types() : nullptr},
-      _count{mask != nullptr ? mask->ContainerCount() : 0} {}
+    : _containers{mask ? mask->Containers() : nullptr},
+      _keys{mask ? mask->Keys() : nullptr},
+      _types{mask ? mask->Types() : nullptr},
+      _count{mask ? mask->ContainerCount() : 0} {}
 
   IRS_FORCE_INLINE uint32_t Count() const noexcept { return _count; }
   IRS_FORCE_INLINE uint32_t KeyAt(uint32_t i) const noexcept {

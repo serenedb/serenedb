@@ -534,7 +534,7 @@ ParquetWriter::ParquetWriter(
   }
 
   file_meta_data.num_rows = 0;
-  file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
+  file_meta_data.version = static_cast<int32_t>(options.parquet_version);
 
   file_meta_data.__set_created_by(
     KeepString(absl::StrCat("SereneDB version ", irs::build::Version(),

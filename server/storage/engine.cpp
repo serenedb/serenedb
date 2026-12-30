@@ -61,7 +61,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  if (gInstance == nullptr) {
+  if (!gInstance) {
     gInstance = this;
   }
 }

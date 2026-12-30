@@ -590,7 +590,6 @@ void ManagedAsyncWriteQueue::SchedulePendingWritesInternal(
 }
 
 void ManagedAsyncWriteQueue::UpdateMemoryState(MemoryUpdateMode mode) {
-  (void)mode;
   if (!memory_governor.IsActive()) {
     return;
   }
@@ -668,7 +667,6 @@ AsyncWriteCompletionCallback ManagedAsyncWriteQueue::CreateCompletionAccounting(
 
 void ManagedAsyncWriteQueue::CompleteSubmittedWrite(
   idx_t offset, idx_t size, optional_ptr<const ErrorData> error) {
-  (void)offset;
   bool refill = false;
   {
     absl::MutexLock guard(lock);
@@ -1348,7 +1346,6 @@ ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
 
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(
   idx_t offset, idx_t size, optional_ptr<const ErrorData> error) {
-  (void)offset;
   SDB_IF_FAILURE("async_write_fails_during_handover") {
     const auto last_taken = [&] {
       absl::MutexLock guard(lock);

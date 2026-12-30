@@ -94,7 +94,7 @@ class SlotsScore {
       std::get<ScaleBlockAttr>(_provider.attrs).value = _scales;
     }
     const auto& recipe = _provider.recipe;
-    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
+    SDB_ASSERT(recipe.segment && recipe.field);
     return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
                         _provider);
   }

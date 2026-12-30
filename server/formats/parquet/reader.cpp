@@ -1265,8 +1265,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
       child_list_t<LogicalType> struct_types;
       struct_types.reserve(child_schemas.size());
       for (auto& child_schema : child_schemas) {
-        struct_types.emplace_back(
-          std::make_pair(child_schema.name, child_schema.type));
+        struct_types.emplace_back(child_schema.name, child_schema.type);
       }
 
       LogicalType result_type;

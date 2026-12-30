@@ -463,7 +463,7 @@ duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
     text = category;
   }
   const auto* label = MatchLabel(bind, absl::StripAsciiWhitespace(text));
-  if (label == nullptr) {
+  if (!label) {
     label = MatchLabel(bind, Unquote(text));
   }
   return label ? duckdb::Value{*label}
@@ -490,7 +490,7 @@ duckdb::Value ClassifyLabelsReply(const TextBindData& bind,
     if (item.get_string().get(category) == simdjson::SUCCESS) {
       label = MatchLabel(bind, absl::StripAsciiWhitespace(category));
     }
-    if (label == nullptr) {
+    if (!label) {
       std::ignore = item.raw_json().get(category);
       ThrowBadReply(name, "model returned a category outside the allowed set",
                     MinifyJson(category));

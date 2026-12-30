@@ -1537,7 +1537,7 @@ static void InsertHashesLoop(
           // if the insertion was not successful, the entry was occupied in the
           // meantime, so we have to compare the keys and insert the row to the
           // next entry
-          if (potential_collided_ptr != nullptr) [[unlikely]] {
+          if (potential_collided_ptr) [[unlikely]] {
             // if the entry was occupied, we need to compare the keys and insert
             // the row to the next entry we need to compare the keys and insert
             // the row to the next entry

@@ -303,11 +303,16 @@ void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
   for (const auto index : projection_map) {
     kept.set(index.GetIndex());
   }
+  size_t found = 0;
   for (idx_t i = 0; i < child_bindings.size(); i++) {
-    if (!kept.test(i) && added.contains(child_bindings[i])) {
-      projection_map.emplace_back(i);
+    if (added.contains(child_bindings[i])) {
+      ++found;
+      if (!kept.test(i)) {
+        projection_map.emplace_back(i);
+      }
     }
   }
+  SDB_ENSURE(found >= added.size(), "a column to keep isn't in the child");
 }
 
 std::vector<ColumnBinding> LogicalOperator::MapBindings(

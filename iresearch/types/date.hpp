@@ -91,14 +91,14 @@ class Date {
   static const string_t DAY_NAMES_ABBREVIATED[7];
 
   // min date is 5877642-06-25 (BC) (-2^31+2)
-  constexpr static const int32_t DATE_MIN_YEAR = -5877641;
-  constexpr static const int32_t DATE_MIN_MONTH = 6;
-  constexpr static const int32_t DATE_MIN_DAY = 25;
+  static constexpr int32_t DATE_MIN_YEAR = -5877641;
+  static constexpr int32_t DATE_MIN_MONTH = 6;
+  static constexpr int32_t DATE_MIN_DAY = 25;
   // max date is 5881580-07-10 (2^31-2)
-  constexpr static const int32_t DATE_MAX_YEAR = 5881580;
-  constexpr static const int32_t DATE_MAX_MONTH = 7;
-  constexpr static const int32_t DATE_MAX_DAY = 10;
-  constexpr static const int32_t EPOCH_YEAR = 1970;
+  static constexpr int32_t DATE_MAX_YEAR = 5881580;
+  static constexpr int32_t DATE_MAX_MONTH = 7;
+  static constexpr int32_t DATE_MAX_DAY = 10;
+  static constexpr int32_t EPOCH_YEAR = 1970;
 
  public:
   //! Convert an infinite temporal object to a string

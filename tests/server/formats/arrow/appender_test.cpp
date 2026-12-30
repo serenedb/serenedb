@@ -21,7 +21,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -30,6 +33,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/formats/arrow/appender.hpp"
+#include "server/formats/arrow/string_view_type.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -95,6 +99,66 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
 TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
   CheckListViews<int32_t>(duckdb::ArrowOffsetSize::REGULAR);
   CheckListViews<int64_t>(duckdb::ArrowOffsetSize::LARGE);
+}
+
+TEST(ArrowAppenderTest, binary_views_hold_short_values_and_point_to_long_ones) {
+  const std::vector types{duckdb::LogicalType(duckdb::LogicalType::BLOB)};
+  const std::vector<std::optional<std::string>> values{
+    "ab", std::nullopt, "exactly12byt", "thirteen byte", std::string(100, 'x'),
+    ""};
+  duckdb::DataChunk source;
+  source.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  for (size_t row = 0; row != values.size(); ++row) {
+    source.data[0].SetValue(row, values[row]
+                                   ? duckdb::Value::BLOB_RAW(*values[row])
+                                   : duckdb::Value{types[0]});
+  }
+  source.SetChildCardinality(values.size());
+
+  const std::array<duckdb::sel_t, 4> picked{4, 1, 3, 0};
+  duckdb::SelectionVector sel{picked.size()};
+  for (size_t row = 0; row != picked.size(); ++row) {
+    sel.set_index(row, picked[row]);
+  }
+  duckdb::DataChunk chosen;
+  chosen.InitializeEmpty(types);
+  chosen.Slice(source, sel, picked.size());
+
+  duckdb::ArrowAppender appender{
+    types, values.size() + picked.size(),
+    duckdb::ClientProperties{.arrow_output_version =
+                               duckdb::ArrowFormatVersion::V1_4}};
+  appender.Append(source, 0, 3);
+  appender.Append(source, 3, values.size());
+  appender.Append(chosen, 0, picked.size());
+  auto array = appender.Finalize();
+  const auto& blobs = *array.children[0];
+  ASSERT_EQ(blobs.length, values.size() + picked.size());
+  ASSERT_EQ(blobs.n_buffers, 4);
+  EXPECT_EQ(blobs.null_count, 2);
+  const auto* views =
+    static_cast<const duckdb::arrow_string_view_t*>(blobs.buffers[1]);
+  const auto* text = static_cast<const char*>(blobs.buffers[2]);
+  for (size_t row = 0; row != values.size() + picked.size(); ++row) {
+    SCOPED_TRACE(row);
+    const auto expected =
+      values[row < values.size() ? row : picked[row - values.size()]].value_or(
+        "");
+    const auto& view = views[row];
+    ASSERT_EQ(view.Length(), expected.size());
+    EXPECT_EQ(view.IsInline(), expected.size() <= 12);
+    const std::string_view found{
+      view.IsInline() ? view.GetInlineData() : text + view.ref.offset,
+      expected.size()};
+    EXPECT_EQ(found, expected);
+    if (view.IsInline()) {
+      EXPECT_TRUE(std::ranges::all_of(
+        std::span{view.inlined.data}.subspan(expected.size()),
+        [](char padding) { return padding == 0; }));
+    }
+  }
+  EXPECT_EQ(*static_cast<const int64_t*>(blobs.buffers[3]), 2 * 113);
+  array.release(&array);
 }
 
 TEST(ArrowAppenderTest, the_bitmap_starts_with_the_first_null) {

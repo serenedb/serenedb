@@ -115,8 +115,8 @@ class PlanSignatureColumnIndexMap {
   void Insert(const ProjectionIndex original, const ProjectionIndex canonical) {
     D_ASSERT(to_canonical.find(original) == to_canonical.end());
     D_ASSERT(restore_original.find(canonical) == restore_original.end());
-    to_canonical.emplace(std::make_pair(original, canonical));
-    restore_original.emplace(std::make_pair(canonical, original));
+    to_canonical.emplace(original, canonical);
+    restore_original.emplace(canonical, original);
   }
 
   template<ConversionType TYPE>
@@ -192,9 +192,8 @@ class PlanSignatureTableIndexMap {
                    to_canonical_table_index.end());
           D_ASSERT(restore_original_table_index.find(canonical) ==
                    restore_original_table_index.end());
-          to_canonical_table_index.emplace(std::make_pair(original, canonical));
-          restore_original_table_index.emplace(
-            std::make_pair(canonical, original));
+          to_canonical_table_index.emplace(original, canonical);
+          restore_original_table_index.emplace(canonical, original);
         }
       }
     }

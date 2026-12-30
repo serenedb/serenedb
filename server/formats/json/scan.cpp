@@ -371,7 +371,7 @@ void JSONScan::BindSchema(
 
   // Reading GeoJSON is opt-in, but a .geojson / .geojsonl file name is opt-in
   // enough
-  if (!options.geojson.has_value()) {
+  if (!options.geojson) {
     const auto first_file = files.GetFirstFile().path;
     options.geojson = absl::EndsWithIgnoreCase(first_file, ".geojson") ||
                       absl::EndsWithIgnoreCase(first_file, ".geojsonl");

@@ -75,7 +75,7 @@ class PipelineBuildState {
  public:
   //! How much to increment batch indexes when multiple pipelines share the same
   //! source
-  constexpr static idx_t BATCH_INCREMENT = 10000000000000;
+  static constexpr idx_t BATCH_INCREMENT = 10000000000000;
 
  public:
   PipelineBuildState();

@@ -314,7 +314,7 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   const duckdb::LogicalGet* source, duckdb::ClientContext& context) {
   const auto& fn = agg.Function().GetName().GetIdentifierName();
   const auto fn_info = TsDictFnFor(fn);
-  SDB_ASSERT(fn_info.has_value());
+  SDB_ASSERT(fn_info);
   const auto* col_ref = SingleColumnRefChild(agg);
   if (!col_ref) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

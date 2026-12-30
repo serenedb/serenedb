@@ -110,7 +110,8 @@ static void ReadZone(const uint8_t* base, TZZoneData& zone) {
 
 static std::unique_ptr<TZBlock> Decompress() {
   auto block = std::make_unique<TZBlock>();
-  block->bytes = std::unique_ptr<uint8_t[]>(new uint8_t[TZ_UNCOMPRESSED_SIZE]);
+  block->bytes =
+    std::make_unique_for_overwrite<uint8_t[]>(TZ_UNCOMPRESSED_SIZE);
   std::string error;
   if (!BlockDecompressor().TryDecompress(BlockCodec::ZSTD, TZ_COMPRESSED,
                                          TZ_COMPRESSED_SIZE, block->bytes.get(),

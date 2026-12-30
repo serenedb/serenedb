@@ -357,7 +357,7 @@ void TaskSchedulerQueue::DrainRekeys() {
 
 bool TaskSchedulerQueue::HasListed() const {
   return heap_size.load(std::memory_order_relaxed) != 0 ||
-         inbox.load(std::memory_order_relaxed) != nullptr;
+         inbox.load(std::memory_order_relaxed);
 }
 
 bool TaskSchedulerQueue::HasArrivals() const {

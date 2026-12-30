@@ -658,12 +658,6 @@ void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
     case StatisticsType::ARRAY_STATS:
       ArrayStats::Verify(*this, vector, sel, count);
       break;
-    case StatisticsType::GEOMETRY_STATS:
-      GeometryStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Verify(*this, vector, sel, count);
-      break;
     default:
       break;
   }

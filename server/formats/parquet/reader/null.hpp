@@ -28,9 +28,6 @@ class NullColumnReader : public ColumnReader {
  public:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, uint64_t num_values,
              idx_t result_offset, Vector& result) override {
-    (void)defines;
-    (void)plain_data;
-
     FlatVector::ValidityMutable(result).SetInvalidRange(
       result_offset, result_offset + num_values);
   }

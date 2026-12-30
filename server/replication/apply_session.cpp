@@ -870,7 +870,7 @@ void PgReplicationClient::ReplicationLoop() {
     bool ok = false;
     try {
       const auto* message = _stream.Current();
-      if (message == nullptr) {
+      if (!message) {
         if (!_remote_txn) {
           FlushCommit();
         }

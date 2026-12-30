@@ -49,7 +49,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& segment = g.reader[seg_idx];
     const irs::PrepareContext ctx{
       .collector = collector,
-      .thread = collector != nullptr ? l->thread_slot : 0,
+      .thread = collector ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
       .client = g.client_context};
@@ -57,7 +57,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only
                                                       : MatchAllFilter();
-    g.queries[seg_idx] = g.vector_scorer == nullptr
+    g.queries[seg_idx] = !g.vector_scorer
                            ? irs::PrepareMasked(filter, segment, ctx)
                            : irs::PrepareFilter(*g.filter, segment, ctx);
     if (g.head_prefetch_min != 0) {

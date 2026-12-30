@@ -2017,7 +2017,7 @@ PartitionWriteLease PartitionWriteManager::Acquire(
       auto info = std::make_unique<PartitionWriteInfo>();
       result = info.get();
       info->active_writes = 1;
-      active_writes.insert(std::make_pair(values, std::move(info)));
+      active_writes.emplace(values, std::move(info));
     }
   }
   return PartitionWriteLease(*this, *result);
@@ -4614,8 +4614,7 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(
 
   if (per_thread_output) {
     // already happened in combine
-    if (NumericCast<int64_t>(gstate.rows_copied.load()) == 0 &&
-        sink_state != nullptr) {
+    if (NumericCast<int64_t>(gstate.rows_copied.load()) == 0 && sink_state) {
       // no rows from source, write schema to file
       gstate.RequestFileState(gstate.global_state);
     }

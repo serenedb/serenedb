@@ -363,7 +363,7 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
       const auto* const own = ClauseScorer(scorer, run.front().scorer);
-      if (occur == Occur::MustNot || own == nullptr) {
+      if (occur == Occur::MustNot || !own) {
         compound->Add(nullptr);
         return;
       }
@@ -380,7 +380,7 @@ PrepareCollector::ptr BooleanFilter::MakeCollectorImpl(const Scorer* scorer,
 
 void BooleanFilter::ExplainStats(const PrepareCollector* collector,
                                  explain::StatsIndex& out) const {
-  if (collector == nullptr) {
+  if (!collector) {
     return;
   }
   const auto& compound = utils::downCast<CompoundCollector>(*collector);

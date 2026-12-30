@@ -66,7 +66,7 @@ RawRecipe RecipeOf(const Query& query) {
   return {.column = state.vector_column,
           .reader = state.col_reader,
           .query = query.Query(),
-          .d = state.vector_column != nullptr
+          .d = state.vector_column
                  ? static_cast<uint32_t>(state.vector_column->ArraySize())
                  : state.d,
           .metric = query.Metric(),
@@ -76,7 +76,7 @@ RawRecipe RecipeOf(const Query& query) {
 template<typename Gate, typename Query, typename Emit>
 auto ResolveClusters(const Query& query, Emit&& emit) {
   const auto& state = query.State();
-  SDB_ASSERT(state.reader != nullptr);
+  SDB_ASSERT(state.reader);
   SDB_ASSERT(state.payload);
   SDB_ASSERT(!state.cookies.empty());
 
@@ -107,7 +107,7 @@ auto ResolveVector(const Query& query, score_t edge, probe::Node::ptr inner,
 
 template<typename Query>
 probe::Node::ptr InnerProbe(const Query& query, const QueryBuilder* inner) {
-  if (inner == nullptr) {
+  if (!inner) {
     return {};
   }
   return inner->PlanProbe({}, query.State().estimation);
@@ -128,7 +128,7 @@ Family::Result MakeVectorDocs(const Query& query,
                               score_t edge) {
   using Result = Family::Result;
   auto inner = InnerProbe(query, query.Inner());
-  if (query.Inner() != nullptr && !inner) {
+  if (query.Inner() && !inner) {
     return {};
   }
   return ResolveRescore<Gate>(query, [&]<bool Rescore> {

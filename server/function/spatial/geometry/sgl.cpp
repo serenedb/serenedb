@@ -383,7 +383,7 @@ class vertex_vec {
 
   void reserve(uint32_t new_size) {
     if (new_size > vertex_total) {
-      if (vertex_array == nullptr) {
+      if (!vertex_array) {
         const auto new_total = std::max(new_size, static_cast<uint32_t>(4));
         vertex_array =
           static_cast<char*>(alloc.alloc(new_total * vertex_width));

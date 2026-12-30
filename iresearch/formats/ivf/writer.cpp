@@ -313,7 +313,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {
   SDB_ASSERT(_qw && _vectors && _vectors->Child() && _ctx);
   const size_t cluster = _term_idx++;
-  if (_cluster_centroids != nullptr) {
+  if (_cluster_centroids) {
     const auto it = _cluster_centroids->find(static_cast<uint32_t>(cluster));
     if (it != _cluster_centroids->end()) {
       SDB_ASSERT(it->second.size() == _d);

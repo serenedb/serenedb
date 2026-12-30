@@ -195,7 +195,7 @@ Matcher& MatcherFactory::CreateMatcher(
 }
 
 void MatcherFactory::AddKeywordOverride(const char* name, KeywordInfo info) {
-  keyword_overrides.insert(std::make_pair(name, info));
+  keyword_overrides.emplace(name, info);
 }
 
 void MatcherFactory::AddRuleOverride(const char* name,

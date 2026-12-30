@@ -197,7 +197,7 @@ void IslamicCalendar::HandleComputeFields(int32_t julian_day) {
 //! The observed length of every month of the years 1300 to 1600, one bit per
 //! month with the first month of the year in the most significant of the twelve
 //! bits
-static const uint16_t UMALQURA_MONTH_LENGTHS[] = {
+constexpr uint16_t UMALQURA_MONTH_LENGTHS[] = {
   0x0AAA, 0x0D54, 0x0EC9, 0x06D4, 0x06EA, 0x036C, 0x0AAD, 0x0555, 0x06A9,
   0x0792, 0x0BA9, 0x05D4, 0x0ADA, 0x055C, 0x0D2D, 0x0695, 0x074A, 0x0B54,
   0x0B6A, 0x05AD, 0x04AE, 0x0A4F, 0x0517, 0x068B, 0x06A5, 0x0AD5, 0x02D6,
@@ -233,7 +233,7 @@ static const uint16_t UMALQURA_MONTH_LENGTHS[] = {
   0x0B15, 0x0B4A, 0x0B95, 0x05AA, 0x0AAE, 0x092E, 0x0C8F, 0x0527, 0x0695,
   0x06AA, 0x0AD6, 0x055D, 0x029D};
 
-static const int8_t UMALQURA_YEAR_START_FIX[] = {
+constexpr int8_t UMALQURA_YEAR_START_FIX[] = {
   0,  0, -1, 0,  -1, 0,  0,  0,  0,  0,  -1, 0,  0, 0,  0,  0,  0,  0,  -1,
   0,  1, 0,  1,  1,  0,  0,  0,  0,  1,  0,  0,  0, 0,  0,  0,  0,  1,  0,
   0,  0, 0,  0,  1,  0,  0,  -1, -1, 0,  0,  0,  1, 0,  0,  -1, 0,  0,  0,

@@ -77,7 +77,7 @@ inline ScoreFunction PrepareScore(const ScoreArgs& args,
                                   const SegmentView& segment,
                                   const FieldProperties& field,
                                   const AttributeProvider& attrs) {
-  SDB_ASSERT(args.scorer != nullptr && args.fetcher != nullptr);
+  SDB_ASSERT(args.scorer && args.fetcher);
   return args.scorer->PrepareScorer({
     .segment = segment,
     .field = field,

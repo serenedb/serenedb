@@ -513,10 +513,10 @@ static BaseStatistics WrapTypedValue(
     return typed_value.Copy();
   }
   child_list_t<LogicalType> stats_type;
-  stats_type.emplace_back(std::make_pair("typed_value", typed_value.GetType()));
+  stats_type.emplace_back("typed_value", typed_value.GetType());
   if (untyped_value_index) {
-    stats_type.emplace_back(
-      std::make_pair("untyped_value_index", untyped_value_index->GetType()));
+    stats_type.emplace_back("untyped_value_index",
+                            untyped_value_index->GetType());
   }
   BaseStatistics shredded =
     BaseStatistics::CreateEmpty(LogicalType::STRUCT(std::move(stats_type)));
@@ -844,10 +844,8 @@ void VariantStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
 }
 
 void VariantStats::Copy(BaseStatistics& stats, const BaseStatistics& other) {
-  auto& other_data = VariantStats::GetDataUnsafe(other);
-  auto& data = VariantStats::GetDataUnsafe(stats);
-  (void)other_data;
-  (void)data;
+  [[maybe_unused]] auto& other_data = VariantStats::GetDataUnsafe(other);
+  [[maybe_unused]] auto& data = VariantStats::GetDataUnsafe(stats);
 
   //! This is ensured by the CopyBase method of BaseStatistics
   D_ASSERT(data.shredding_state == other_data.shredding_state);
@@ -859,11 +857,6 @@ void VariantStats::Copy(BaseStatistics& stats, const BaseStatistics& other) {
   } else {
     stats.child_stats[1].type = LogicalType::INVALID;
   }
-}
-
-void VariantStats::Verify(const BaseStatistics& stats, const Vector& vector,
-                          const SelectionVector& sel, idx_t count) {
-  // TODO: Verify stats
 }
 
 const VariantStatsData& VariantStats::GetDataUnsafe(

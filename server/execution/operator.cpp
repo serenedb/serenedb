@@ -191,7 +191,6 @@ std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
 
 std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
   ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  (void)partition_info;
   return GetGlobalSourceState(context);
 }
 
@@ -395,26 +394,13 @@ void PhysicalOperator::Verify() {
 #endif
 }
 
-static bool CanCacheType(const LogicalType& type) {
-  return !TypeVisitor::Contains(type, [](const LogicalType& part) {
-    switch (part.id()) {
-      case LogicalTypeId::LIST:
-      case LogicalTypeId::MAP:
-      case LogicalTypeId::ARRAY:
-      case LogicalTypeId::VARIANT:
-        return true;
-      default:
-        return false;
-    }
-  });
-}
-
 CachingPhysicalOperator::CachingPhysicalOperator(
   PhysicalPlan& physical_plan, PhysicalOperatorType type,
   std::vector<LogicalType> types_p, idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, type, std::move(types_p),
                      estimated_cardinality) {
-  caching_supported = absl::c_all_of(types, CanCacheType);
+  caching_supported =
+    absl::c_none_of(types, TypeVisitor::HoldsLists<LogicalTypeId::ARRAY>);
 }
 
 enum class CachingPhysicalOperatorExecuteMode : uint8_t {

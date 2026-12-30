@@ -58,8 +58,8 @@
 
 namespace duckdb::ext_arrow {
 
-#define ARROW_BATCH_STATS_MIN_ESTIMATE 64
-#define ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT 64
+inline constexpr idx_t ARROW_BATCH_STATS_MIN_ESTIMATE = 64;
+inline constexpr idx_t ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT = 64;
 
 struct ArrowBatchStats {
   // Set by ArrowBatchStatsInit

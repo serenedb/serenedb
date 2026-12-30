@@ -34,42 +34,42 @@ static constexpr int32_t SYNODIC_GAP = 25;
 // The months of this calendar are identified by a month and a leap month flag
 // rather than by a number alone, so a set leap month flag has to select the day
 // of the month.
-static const int32_t CHINESE_DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_4[] = {
-  CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_7[] = {
-  CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL, FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_8[] = {CAL_DAY_OF_YEAR,
-                                         FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_9[] = {
-  FieldCalendar::RESOLVE_REMAP | CAL_DATE, CAL_IS_LEAP_MONTH,
-  FieldCalendar::RESOLVE_STOP};
-static const int32_t* const CHINESE_DATE_GROUP_1[] = {
+constexpr int32_t CHINESE_DATE_1[] = {CAL_DATE, FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_2[] = {CAL_WEEK_OF_YEAR, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_3[] = {CAL_WEEK_OF_MONTH, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_4[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_5[] = {CAL_WEEK_OF_YEAR, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_6[] = {CAL_WEEK_OF_MONTH, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_7[] = {CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_8[] = {CAL_DAY_OF_YEAR,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_9[] = {FieldCalendar::RESOLVE_REMAP | CAL_DATE,
+                                      CAL_IS_LEAP_MONTH,
+                                      FieldCalendar::RESOLVE_STOP};
+constexpr const int32_t* CHINESE_DATE_GROUP_1[] = {
   CHINESE_DATE_1, CHINESE_DATE_2, CHINESE_DATE_3, CHINESE_DATE_4,
   CHINESE_DATE_5, CHINESE_DATE_6, CHINESE_DATE_7, CHINESE_DATE_8,
   CHINESE_DATE_9, nullptr};
 
-static const int32_t CHINESE_DATE_10[] = {CAL_WEEK_OF_YEAR,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_11[] = {CAL_WEEK_OF_MONTH,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_12[] = {CAL_DAY_OF_WEEK_IN_MONTH,
-                                          FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_13[] = {
+constexpr int32_t CHINESE_DATE_10[] = {CAL_WEEK_OF_YEAR,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_11[] = {CAL_WEEK_OF_MONTH,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_12[] = {CAL_DAY_OF_WEEK_IN_MONTH,
+                                       FieldCalendar::RESOLVE_STOP};
+constexpr int32_t CHINESE_DATE_13[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DAY_OF_WEEK,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t CHINESE_DATE_14[] = {
+constexpr int32_t CHINESE_DATE_14[] = {
   FieldCalendar::RESOLVE_REMAP | CAL_DAY_OF_WEEK_IN_MONTH, CAL_DOW_LOCAL,
   FieldCalendar::RESOLVE_STOP};
-static const int32_t* const CHINESE_DATE_GROUP_2[] = {
+constexpr const int32_t* CHINESE_DATE_GROUP_2[] = {
   CHINESE_DATE_10, CHINESE_DATE_11, CHINESE_DATE_12,
   CHINESE_DATE_13, CHINESE_DATE_14, nullptr};
 

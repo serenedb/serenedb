@@ -254,7 +254,7 @@ IRS_FORCE_INLINE inline FillLeaf FillAt(uint32_t len, const byte_type* begin,
     const doc_id_t last = prev + len;
     return {nullptr, 0, last, FillLeaf::Kind::Run};
   }
-  if (holes != nullptr && HoleToken(token)) {
+  if (holes && HoleToken(token)) {
     auto* const bitset = holes;
     const uint32_t offset = prev + 1 - block_codec::BitsetBase(prev);
     if (const auto span = HolesToBitset(begin, len, offset, bitset);

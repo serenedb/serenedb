@@ -252,7 +252,7 @@ void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
     l.score_fetcher.Clear();
     const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
-    SDB_ENSURE(g.scorer_obj != nullptr,
+    SDB_ENSURE(g.scorer_obj,
                "a scan that ranks by score has a scorer to rank with");
     auto plan =
       irs::ann::MakeRoot(seg_query, {.scorer = *g.scorer_obj,

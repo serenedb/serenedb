@@ -175,8 +175,9 @@ template<typename T>
 void ExecuteMakeTimestamp(DataChunk& input, ExpressionState& state,
                           Vector& result) {
   if (input.ColumnCount() == 1) {
-    auto func = MakeTimestampOperator::Operation<T, timestamp_t>;
-    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, func);
+    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, [](T value) {
+      return MakeTimestampOperator::Operation<T, timestamp_t>(value);
+    });
     return;
   }
 
@@ -195,8 +196,9 @@ void ExecuteMakeTimestampNs(DataChunk& input, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
 
-  auto func = MakeTimestampOperator::Operation<T, timestamp_ns_t>;
-  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, func);
+  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, [](T value) {
+    return MakeTimestampOperator::Operation<T, timestamp_ns_t>(value);
+  });
 }
 
 }  // namespace

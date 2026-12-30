@@ -27,7 +27,7 @@ namespace duckdb {
 
 static const int64_t SUPPORTED_UPPER_BOUND =
   std::numeric_limits<uint32_t>::max();
-static const int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
+constexpr int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
 
 static inline void AssertInSupportedRange(idx_t input_size, int64_t offset,
                                           int64_t length) {

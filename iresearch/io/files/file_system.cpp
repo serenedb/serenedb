@@ -286,8 +286,6 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string& path) {
                            &free_bytes)) {
     return optional_idx();
   }
-  (void)total_bytes;
-  (void)free_bytes;
   return NumericCast<idx_t>(available_bytes.QuadPart);
 }
 

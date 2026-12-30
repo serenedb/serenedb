@@ -712,7 +712,7 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,
                             explain::StatsIndex& out) const {
-  if (collector == nullptr) {
+  if (!collector) {
     return;
   }
   std::vector<bytes_view> terms;

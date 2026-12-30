@@ -360,10 +360,6 @@ auto BindLogicalSum(ClientContext& context,
     GetBuiltinAggregateFunction(context, "sum", types), arguments);
 }
 
-void SumNoOverflowSerialize(Serializer& serializer,
-                            const optional_ptr<FunctionData> bind_data,
-                            const BoundAggregateFunction& function) {}
-
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto& context = deserializer.Get<ClientContext&>();
@@ -397,7 +393,6 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
     function.SetName("sum_no_overflow");
     function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
     function.SetBindCallback(SumNoOverflowBind);
-    function.SetSerializeCallback(SumNoOverflowSerialize);
     function.SetDeserializeCallback(SumNoOverflowDeserialize);
     return function;
   });
@@ -408,7 +403,6 @@ AggregateFunction GetSumAggregateNoOverflowDecimal() {
     {}, LogicalTypeId::DECIMAL, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, SumNoOverflowBind);
   aggr.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
-  aggr.SetSerializeCallback(SumNoOverflowSerialize);
   aggr.SetDeserializeCallback(SumNoOverflowDeserialize);
   return aggr;
 }

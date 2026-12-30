@@ -101,19 +101,6 @@ inline void TupleDataWithinListValueStore(const string_t& source,
 }
 
 template<typename T>
-void TupleDataValueVerify(const LogicalType&, const T&) {}
-
-template<>
-inline void TupleDataValueVerify(const LogicalType& type,
-                                 const string_t& value) {
-#ifdef DEBUG
-  if (type.id() == LogicalTypeId::VARCHAR) {
-    value.Verify();
-  }
-#endif
-}
-
-template<typename T>
 static T TupleDataWithinListValueLoad(const data_ptr_t& location, data_ptr_t&) {
   return Load<T>(location);
 }
@@ -1185,8 +1172,6 @@ static void TupleDataTemplatedGatherInternal(
                                      .GetValidityEntryUnsafe(entry_idx),
                                    idx_in_entry)) {
       target_validity.SetInvalid(target_idx);
-    } else {
-      TupleDataValueVerify<T>(target.GetType(), target_data[target_idx]);
     }
   }
 }
@@ -1397,7 +1382,6 @@ static void TupleDataTemplatedWithinCollectionGather(
           target_value = TupleDataWithinListValueLoad<T>(
             source_data_location + child_i * TupleDataWithinListFixedSize<T>(),
             source_heap_location);
-          TupleDataValueVerify(target.GetType(), target_value);
         } else {
           target_validity.SetInvalid(target_offset + child_i);
         }

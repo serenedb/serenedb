@@ -76,12 +76,10 @@ struct PrepareContext {
 
   void Boost(score_t b) noexcept { boost *= b; }
 
-  bool KeepsTerms() const noexcept {
-    return collector != nullptr || needs_terms;
-  }
+  bool KeepsTerms() const noexcept { return collector || needs_terms; }
 
   detail::StatsRecord Record() const noexcept {
-    return collector != nullptr ? collector->Record() : detail::StatsRecord{};
+    return collector ? collector->Record() : detail::StatsRecord{};
   }
 };
 
@@ -149,12 +147,12 @@ class QueryBuilder {
   detail::StatsRecord Stats(const detail::ScoredCtx& ctx) const noexcept {
     return {
       _stats.stats,
-      _stats.scorer != nullptr ? _stats.scorer : ctx.scorer,
+      _stats.scorer ? _stats.scorer : ctx.scorer,
     };
   }
 
   bool Scores() const noexcept {
-    return _stats.scorer != nullptr && !IsUnscored(*_stats.scorer);
+    return _stats.scorer && !IsUnscored(*_stats.scorer);
   }
 
   void SetProfile(QueryProfile& profile, uint32_t node) const noexcept {
@@ -282,11 +280,11 @@ class PreparedCollector {
   PrepareCollector* Get() const noexcept { return _root.get(); }
 
   const Scorer* GetScorer() const noexcept {
-    return _root != nullptr ? _root->GetScorer() : nullptr;
+    return _root ? _root->GetScorer() : nullptr;
   }
 
   void Finish() {
-    if (_root != nullptr) {
+    if (_root) {
       _root->Finish(_stats);
     }
   }

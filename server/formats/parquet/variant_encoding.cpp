@@ -507,7 +507,7 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
       result_index = result_sel->get_index(i);
     }
 
-    bool is_shredded = false;
+    [[maybe_unused]] bool is_shredded = false;
     if (variant.RowIsValid(row) && shredding_state &&
         shredding_state->ValueIsShredded(variant, row, value_index)) {
       shredding_state->SetShredded(row, value_index, result_index);
@@ -528,7 +528,6 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
     if (!blob_length) {
       //! This is only allowed to happen for a shredded OBJECT, where there are
       //! no excess fields to write for the OBJECT
-      (void)is_shredded;
       D_ASSERT(is_shredded);
       validity.SetInvalid(result_index);
       continue;

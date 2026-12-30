@@ -323,7 +323,7 @@ int64_t Date::EpochMilliseconds(date_t date) {
 
 int64_t Date::ExtractJulianDay(date_t date) {
   // Julian Day 0 is (-4713, 11, 24) in the proleptic Gregorian calendar.
-  static const int64_t JULIAN_EPOCH = -2440588;
+  static constexpr int64_t JULIAN_EPOCH = -2440588;
   return date.days - JULIAN_EPOCH;
 }
 

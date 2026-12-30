@@ -95,7 +95,7 @@ class TableWrite : public duckdb::PhysicalOperator {
              : duckdb::PipelineExternalInputSupport::UNSUPPORTED;
   }
   duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
-    return {_order == InsertOrder::Batches, DEFAULT_ROW_GROUP_SIZE};
+    return {_order == InsertOrder::Batches, duckdb::DEFAULT_ROW_GROUP_SIZE};
   }
   bool IsSource() const final { return true; }
   std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(

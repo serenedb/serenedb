@@ -145,8 +145,7 @@ void VariantShredding::WriteTypedObjectValues(
   auto& type = result.GetType();
   D_ASSERT(type.id() == LogicalTypeId::STRUCT);
 
-  auto& validity = FlatVector::ValidityMutable(result);
-  (void)validity;
+  [[maybe_unused]] auto& validity = FlatVector::ValidityMutable(result);
 
   //! Collect the nested data for the objects
   const auto owned_nested_data =

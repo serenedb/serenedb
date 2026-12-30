@@ -91,7 +91,7 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
   for (auto& idx : distinct_indices) {
     idx_t table_idx = table_map[idx];
     auto& radix_table = distinct_data.radix_tables[table_idx];
-    if (radix_table == nullptr) {
+    if (!radix_table) {
       // This aggregate has identical input as another aggregate, so no table is
       // created for it
       continue;

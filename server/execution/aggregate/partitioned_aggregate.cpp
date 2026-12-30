@@ -80,8 +80,7 @@ class PartitionedAggregateGlobalSinkState : public GlobalSinkState {
     auto new_global_state = std::make_unique<GlobalUngroupedAggregateState>(
       BufferAllocator::Get(context), op.aggregates);
     auto& result = *new_global_state;
-    aggregate_states.insert(
-      std::make_pair(partition, std::move(new_global_state)));
+    aggregate_states.emplace(partition, std::move(new_global_state));
     return result;
   }
 

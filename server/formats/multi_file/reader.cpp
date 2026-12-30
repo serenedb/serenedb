@@ -677,15 +677,13 @@ void MultiFileReader::GetVirtualColumns(ClientContext& context,
   if (!bind_data.filename_idx.IsValid() ||
       bind_data.filename_idx == COLUMN_IDENTIFIER_FILENAME) {
     bind_data.filename_idx = COLUMN_IDENTIFIER_FILENAME;
-    result.insert(
-      std::make_pair(COLUMN_IDENTIFIER_FILENAME,
-                     TableColumn("filename", LogicalType::VARCHAR)));
+    result.emplace(COLUMN_IDENTIFIER_FILENAME,
+                   TableColumn("filename", LogicalType::VARCHAR));
   }
-  result.insert(
-    std::make_pair(COLUMN_IDENTIFIER_FILE_INDEX,
-                   TableColumn("file_index", LogicalType::UBIGINT)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY,
-                               TableColumn("", LogicalType::BOOLEAN)));
+  result.emplace(COLUMN_IDENTIFIER_FILE_INDEX,
+                 TableColumn("file_index", LogicalType::UBIGINT));
+  result.emplace(COLUMN_IDENTIFIER_EMPTY,
+                 TableColumn("", LogicalType::BOOLEAN));
 }
 
 void MultiFileReader::AddFileRowNumberColumn(virtual_column_map_t& result) {
@@ -1216,7 +1214,7 @@ bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
       auto entry = detected_types.find(name);
       if (entry == detected_types.end()) {
         // type was not yet detected - insert it
-        detected_types.insert(std::make_pair(name, std::move(detected_type)));
+        detected_types.emplace(name, std::move(detected_type));
       } else {
         // type was already detected - check if the type matches
         // if not promote to VARCHAR
@@ -1227,8 +1225,7 @@ bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
     }
   }
   for (auto& entry : detected_types) {
-    hive_types_schema.insert(
-      std::make_pair(entry.first, std::move(entry.second)));
+    hive_types_schema.emplace(entry.first, std::move(entry.second));
   }
   return true;
 }

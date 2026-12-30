@@ -89,15 +89,14 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
       return expr;
     }
     auto value = GetConstantOrNullBoolean(*expr);
-    if (!value.has_value()) {
+    if (!value) {
       return expr;
     }
 
     auto& func = downCast<BoundFunctionExpression>(*expr);
     if (!ConstantOrNullInputsAreVolatile(func) &&
         ConstantOrNullInputsAreNotNull(input, func, analyzer)) {
-      return std::make_unique<BoundConstantExpression>(
-        Value::BOOLEAN(value.value()));
+      return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(*value));
     }
 
     return expr;
@@ -113,13 +112,12 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
 
   auto value =
     BoundConstantExpression::TryGetBoolean(*not_expr.GetChildren()[0]);
-  if (value.has_value()) {
-    return std::make_unique<BoundConstantExpression>(
-      Value::BOOLEAN(!value.value()));
+  if (value) {
+    return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value));
   }
 
   value = GetConstantOrNullBoolean(*not_expr.GetChildren()[0]);
-  if (!value.has_value()) {
+  if (!value) {
     return expr;
   }
 
@@ -130,13 +128,13 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
   std::vector<std::unique_ptr<Expression>> children;
   children.reserve(func_children.size());
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!value.value())));
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value)));
   for (idx_t child_idx = 1; child_idx < func_children.size(); ++child_idx) {
     children.push_back(std::move(func_children[child_idx]));
   }
 
   return ExpressionRewriter::ConstantOrNull(this->context, std::move(children),
-                                            Value::BOOLEAN(!value.value()));
+                                            Value::BOOLEAN(!*value));
 }
 
 std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
@@ -158,9 +156,9 @@ std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
     expr = SimplifyExpression(*filter.children[0], std::move(expr), analyzer,
                               allow_folding);
     auto value = BoundConstantExpression::TryGetBoolean(*expr);
-    if (!value.has_value()) {
+    if (!value) {
       remaining_expressions.push_back(std::move(expr));
-    } else if (!value.value()) {
+    } else if (!*value) {
       return std::make_unique<LogicalEmptyResult>(std::move(op));
     }
   }

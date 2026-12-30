@@ -230,7 +230,7 @@ using AnnFieldsByColumn =
 // its mutable metadata.
 class IndexFieldOptions {
  public:
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
   ColCodecParams codec_params;
   AnnFieldsByColumn anns;
 
@@ -264,10 +264,10 @@ class IndexFieldOptions {
 // fallback path that never varies, so it always matches.
 inline bool CompatibleFieldOptions(const IndexFieldOptions* prev,
                                    const IndexFieldOptions* next) noexcept {
-  if (next == nullptr || prev == next) {
+  if (!next || prev == next) {
     return true;
   }
-  return prev != nullptr && prev->EqualOptions(*next);
+  return prev && prev->EqualOptions(*next);
 }
 
 // Adapts the std::function providers to IndexFieldOptions; the writer's

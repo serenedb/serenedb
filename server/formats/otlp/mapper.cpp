@@ -152,7 +152,7 @@ struct ExemplarJson {
 template<JsonWriteContext Context>
 void SerdeWrite(Context ctx, const AnyValue* value) {
   auto& sink = ctx.io();
-  if (value == nullptr) {
+  if (!value) {
     sink.WriteNull();
     return;
   }
@@ -180,7 +180,7 @@ std::string AttributesToJson(const KeyValueList& attributes) {
 }
 
 std::string BodyToText(const AnyValue* body) {
-  if (body == nullptr) {
+  if (!body) {
     return {};
   }
   if (const auto* text = std::get_if<std::string_view>(&body->value)) {

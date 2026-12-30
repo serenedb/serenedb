@@ -158,7 +158,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
  public:
   //! The hash table load factor, when a resize is triggered
-  constexpr static double LOAD_FACTOR = 1.5;
+  static constexpr double LOAD_FACTOR = 1.5;
 
   //! Get the layout of this HT
   std::shared_ptr<TupleDataLayout> GetLayoutPtr();

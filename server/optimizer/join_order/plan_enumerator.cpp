@@ -389,7 +389,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
       auto left = join_relations[i];
       for (idx_t j = i + 1; j < join_relations.size(); j++) {
         auto right = join_relations[j];
-        auto key = std::make_pair(&left.get(), &right.get());
+        const std::pair key{&left.get(), &right.get()};
         auto entry = pair_costs.find(key);
         if (entry == pair_costs.end()) {
           PairCost pair_cost;

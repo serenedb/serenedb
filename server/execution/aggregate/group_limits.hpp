@@ -499,7 +499,7 @@ class SelectedGroups {
   duckdb::DataChunk& GroupsOfRuns();
   size_t Count() const { return _taken_groups->size(); }
   size_t CountOfRuns() const {
-    return _taken_hashes == nullptr ? Count() : _taken_runs->count;
+    return !_taken_hashes ? Count() : _taken_runs->count;
   }
   size_t AddTo(duckdb::GroupedAggregateHashTable& table,
                const std::vector<duckdb::idx_t>& filter);

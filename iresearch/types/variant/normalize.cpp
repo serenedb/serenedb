@@ -54,7 +54,7 @@ uint32_t VariantNormalizerState::GetOrCreateIndex(const string_t& key) {
   auto unsorted_idx = dictionary.size();
   //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
   //! 'to_variant.cpp')
-  return dictionary.emplace(std::make_pair(key, unsorted_idx)).first->second;
+  return dictionary.emplace({key, unsorted_idx}).first->second;
 }
 
 void VariantNormalizer::VisitMetadata(VariantLogicalType type_id,

@@ -71,7 +71,7 @@ std::string TruncateToWidth(std::string_view text, size_t width) {
     return std::string{text};
   }
   return absl::StrCat(PrefixOfWidth(text, std::max<size_t>(width, 1) - 1),
-                      "...");
+                      "\u2026");
 }
 
 std::vector<std::string> WordWrap(std::string_view text, size_t width) {

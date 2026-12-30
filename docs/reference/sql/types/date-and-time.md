@@ -22,7 +22,7 @@ import DocCallout from "@site/src/components/DocCallout";
 | `DATE` | | A calendar day: year, month and day |
 | `TIME` | `TIME WITHOUT TIME ZONE` | A time of day |
 | `TIMETZ` | `TIME WITH TIME ZONE` | A time of day with a UTC offset |
-| `TIME_NS` | | A time of day in nanoseconds |
+| `TIME_NS` | `TIME(7)` to `TIME(9)` | A time of day in nanoseconds |
 | `TIMESTAMP` | `TIMESTAMP WITHOUT TIME ZONE`, `DATETIME` | A date and a time of day |
 | `TIMESTAMPTZ` | `TIMESTAMP WITH TIME ZONE` | A moment, shown in the session time zone |
 | `INTERVAL` | | A length of time |
@@ -62,6 +62,8 @@ Offsets can be negative and can have minutes:
 <SqlLogicTest id="reference/sql/types/date-and-time/time_example_005" />
 
 Parquet columns of the type [`TIME` with unit `NANOS`](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#time) are read as `TIME_NS`.
+
+`TIME(p)` with up to six digits and `TIMETZ(p)` ignore the precision `p` and keep microseconds.
 
 <DocCallout type="attention">
 A time of day without a date suits only data where the day plays no part. For most data, use a [timestamp type](#timestamps).

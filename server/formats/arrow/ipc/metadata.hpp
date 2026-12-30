@@ -58,7 +58,6 @@ enum class BlockCodec : uint8_t;
 
 //! The block codec of a compressed IPC body
 BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec);
-const char* ArrowIpcCodecName(ArrowIpcCodec codec);
 
 enum class ArrowIpcValidation : uint8_t {
   //! Buffer spans, buffer sizes and child lengths, which bound every read a

@@ -20,53 +20,49 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
 
+struct ParquetCodec {
+  duckdb_parquet::CompressionCodec::type parquet;
+  BlockCodec block;
+};
+
+inline constexpr ParquetCodec kParquetCodecs[] = {
+  {duckdb_parquet::CompressionCodec::GZIP, BlockCodec::GZIP},
+  {duckdb_parquet::CompressionCodec::LZ4_RAW, BlockCodec::LZ4},
+  {duckdb_parquet::CompressionCodec::LZ4, BlockCodec::LZ4_HADOOP},
+  {duckdb_parquet::CompressionCodec::SNAPPY, BlockCodec::SNAPPY},
+  {duckdb_parquet::CompressionCodec::ZSTD, BlockCodec::ZSTD},
+  {duckdb_parquet::CompressionCodec::BROTLI, BlockCodec::BROTLI},
+};
+
 inline bool TryGetParquetBlockCodec(
   duckdb_parquet::CompressionCodec::type codec, BlockCodec& result) {
-  switch (codec) {
-    case duckdb_parquet::CompressionCodec::GZIP:
-      result = BlockCodec::GZIP;
-      return true;
-    case duckdb_parquet::CompressionCodec::LZ4_RAW:
-      result = BlockCodec::LZ4;
-      return true;
-    case duckdb_parquet::CompressionCodec::LZ4:
-      result = BlockCodec::LZ4_HADOOP;
-      return true;
-    case duckdb_parquet::CompressionCodec::SNAPPY:
-      result = BlockCodec::SNAPPY;
-      return true;
-    case duckdb_parquet::CompressionCodec::ZSTD:
-      result = BlockCodec::ZSTD;
-      return true;
-    case duckdb_parquet::CompressionCodec::BROTLI:
-      result = BlockCodec::BROTLI;
-      return true;
-    default:
-      return false;
+  const auto* const entry = absl::c_find_if(
+    kParquetCodecs,
+    [&](const ParquetCodec& each) { return each.parquet == codec; });
+  if (entry == std::end(kParquetCodecs)) {
+    return false;
   }
+  result = entry->block;
+  return true;
 }
 
 inline duckdb_parquet::CompressionCodec::type ParquetCompressionCodec(
   BlockCodec codec) {
-  switch (codec) {
-    case BlockCodec::GZIP:
-      return duckdb_parquet::CompressionCodec::GZIP;
-    case BlockCodec::LZ4:
-      return duckdb_parquet::CompressionCodec::LZ4_RAW;
-    case BlockCodec::SNAPPY:
-      return duckdb_parquet::CompressionCodec::SNAPPY;
-    case BlockCodec::ZSTD:
-      return duckdb_parquet::CompressionCodec::ZSTD;
-    case BlockCodec::BROTLI:
-      return duckdb_parquet::CompressionCodec::BROTLI;
-    default:
-      throw InternalException("Parquet writes no blocks with this codec");
+  const auto* const entry = absl::c_find_if(
+    kParquetCodecs,
+    [&](const ParquetCodec& each) { return each.block == codec; });
+  if (entry == std::end(kParquetCodecs)) {
+    throw InternalException("Parquet writes no blocks with this codec");
   }
+  return entry->parquet;
 }
 
 }  // namespace duckdb

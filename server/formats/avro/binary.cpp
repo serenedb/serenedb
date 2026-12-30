@@ -20,6 +20,7 @@
 
 #include "server/formats/avro/binary.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
 #include <zlib.h>
@@ -40,6 +41,17 @@ struct AvroHeaderErrors {
 };
 
 using HeaderCursor = ByteCursor<AvroHeaderErrors>;
+
+struct AvroCodec {
+  std::string_view name;
+  BlockCodec codec;
+};
+
+constexpr AvroCodec kAvroCodecs[] = {
+  {"deflate", BlockCodec::DEFLATE},
+  {"snappy", BlockCodec::SNAPPY},
+  {"zstandard", BlockCodec::ZSTD},
+};
 
 int64_t ReadHeaderLong(HeaderCursor& reader) {
   return EncodingUtil::ZigZagDecode(reader.ReadVarint());
@@ -76,35 +88,27 @@ std::optional<BlockCodec> AvroCodecFromName(std::string_view name) {
   if (name == "null") {
     return std::nullopt;
   }
-  if (name == "deflate") {
-    return BlockCodec::DEFLATE;
+  const auto* const entry = absl::c_find_if(
+    kAvroCodecs, [&](const AvroCodec& each) { return each.name == name; });
+  if (entry == std::end(kAvroCodecs)) {
+    throw InvalidInputException(
+      "Unknown codec %s, the supported codecs are null, deflate, snappy and "
+      "zstandard",
+      name);
   }
-  if (name == "snappy") {
-    return BlockCodec::SNAPPY;
-  }
-  if (name == "zstandard") {
-    return BlockCodec::ZSTD;
-  }
-  throw InvalidInputException(
-    "Unknown codec %s, the supported codecs are null, deflate, snappy and "
-    "zstandard",
-    name);
+  return entry->codec;
 }
 
 std::string_view AvroCodecName(std::optional<BlockCodec> codec) {
   if (!codec) {
     return "null";
   }
-  switch (*codec) {
-    case BlockCodec::DEFLATE:
-      return "deflate";
-    case BlockCodec::SNAPPY:
-      return "snappy";
-    case BlockCodec::ZSTD:
-      return "zstandard";
-    default:
-      throw InternalException("Avro has no codec for this block codec");
+  const auto* const entry = absl::c_find_if(
+    kAvroCodecs, [&](const AvroCodec& each) { return each.codec == *codec; });
+  if (entry == std::end(kAvroCodecs)) {
+    throw InternalException("Avro has no codec for this block codec");
   }
+  return entry->name;
 }
 
 bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {

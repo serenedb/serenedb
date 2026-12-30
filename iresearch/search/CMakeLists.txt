@@ -53,6 +53,7 @@ target_sources(
         lead/make_all.cpp
         lead/make_posting.cpp
         match/compiled_phrase.cpp
+        match/phrase_hits.cpp
         match/row_values.cpp
         match/token_phrase.cpp
         plan/profile.cpp

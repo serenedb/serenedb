@@ -22,6 +22,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -276,7 +277,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainTemplatedInternal(ByteBuffer& plain_data,
-                              const uint8_t* __restrict defines,
+                              const uint8_t* IRS_RESTRICT defines,
                               const uint64_t num_values,
                               const idx_t result_offset, Vector& result) {
     auto result_ptr = FlatVector::GetDataMutable<VALUE_TYPE>(result);
@@ -302,7 +303,7 @@ class ColumnReader {
 
   template<typename CONVERSION, bool HAS_DEFINES, bool CHECKED>
   void PlainSkipTemplatedInternal(ByteBuffer& plain_data,
-                                  const uint8_t* __restrict defines,
+                                  const uint8_t* IRS_RESTRICT defines,
                                   const uint64_t num_values,
                                   idx_t row_offset = 0) {
     if (!HAS_DEFINES && CONVERSION::PlainConstantSize() > 0) {
@@ -335,7 +336,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainSelectTemplatedInternal(ByteBuffer& plain_data,
-                                    const uint8_t* __restrict defines,
+                                    const uint8_t* IRS_RESTRICT defines,
                                     const uint64_t num_values, Vector& result,
                                     const SelectionVector& sel,
                                     idx_t approved_tuple_count,

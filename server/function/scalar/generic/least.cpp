@@ -13,6 +13,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -64,8 +65,9 @@ struct DenseLeastGreatestOperator {
 };
 
 template<typename T, typename OP, bool LEFT_CONSTANT, bool RIGHT_CONSTANT>
-void DenseLeastGreatestPair(const T* __restrict left, const T* __restrict right,
-                            T* __restrict result, idx_t count) {
+void DenseLeastGreatestPair(const T* IRS_RESTRICT left,
+                            const T* IRS_RESTRICT right, T* IRS_RESTRICT result,
+                            idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     result[i] = DenseLeastGreatestOperator<OP>::Operation(
       right[RIGHT_CONSTANT ? 0 : i], left[LEFT_CONSTANT ? 0 : i]);
@@ -73,7 +75,7 @@ void DenseLeastGreatestPair(const T* __restrict left, const T* __restrict right,
 }
 
 template<typename T, typename OP, bool CONSTANT>
-void DenseLeastGreatestFold(const T* __restrict input, T* __restrict result,
+void DenseLeastGreatestFold(const T* IRS_RESTRICT input, T* IRS_RESTRICT result,
                             idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     result[i] = DenseLeastGreatestOperator<OP>::Operation(

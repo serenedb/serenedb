@@ -254,8 +254,8 @@ jobs:
 
   rerun-lost:
     name: Rerun the jobs that lost their AWS VM
-    needs: report
-    if: failure()
+    needs: [report, macos]
+    if: failure() || needs.macos.result == 'abandoned'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

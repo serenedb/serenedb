@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <span>
@@ -47,6 +48,24 @@ struct SampledKey {
   uint8_t places;
   uint8_t last_place;
 };
+
+double RareKeys(std::span<const int64_t> keys_in, size_t looks) {
+  static constexpr double kGroupsOfTable = 43690;
+  const auto places = static_cast<double>(looks);
+  const auto once = static_cast<double>(keys_in[1]);
+  const auto twice = static_cast<double>(std::max<int64_t>(keys_in[2], 1));
+  const auto thrice = static_cast<double>(std::max<int64_t>(keys_in[3], 1));
+  const auto known =
+    static_cast<double>(absl::c_accumulate(keys_in.subspan(1), int64_t{0}));
+  const double unknown = (places - 1) / places * once * once / (2 * twice);
+  if (known + unknown >= kGroupsOfTable) {
+    return once;
+  }
+  const double as_rare_as_twice = 2 * (places - 2) / (3 * (places - 1)) *
+                                  twice * twice / thrice *
+                                  (1 + 2 / std::sqrt(thrice));
+  return std::max(once - as_rare_as_twice, 0.0);
+}
 
 }  // namespace
 
@@ -100,18 +119,19 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kSlotsPerRun = 2;
   static constexpr size_t kFrequentKeys = 256;
   KeySample sample;
+  std::vector<const KeyLook*> looks;
   size_t runs = 0;
   double passed_shares = 0;
   for (const auto& [look, read_rows] : _places) {
     if (look) {
-      sample.places += 1;
+      looks.push_back(look.get());
+      runs += look->Runs().size();
       sample.rows += static_cast<double>(look->Rows());
       passed_shares += static_cast<double>(look->PassedRows()) /
                        static_cast<double>(read_rows);
-      runs += look->Runs().size();
     }
   }
-  if (sample.places < kLeastPlaces) {
+  if (looks.size() < kLeastPlaces) {
     return sample;
   }
   std::vector<SampledKey> keys(std::bit_ceil(kSlotsPerRun * runs));
@@ -119,10 +139,7 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   std::vector<const SampledKey*> frequent;
   const size_t runs_of_frequent = runs / kFrequentKeys + 2;
   uint8_t place = 0;
-  for (const auto& [look, read_rows] : _places) {
-    if (!look) {
-      continue;
-    }
+  for (const auto* const look : looks) {
     ++place;
     for (const uint64_t run : look->Runs()) {
       const uint64_t key_of_run = HashRun::KeyOf(run);
@@ -143,17 +160,9 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
       }
     }
   }
-  const auto met = std::span{keys_in}.subspan(1);
-  const auto once = static_cast<double>(met[0]);
-  sample.runs = static_cast<double>(runs);
-  sample.rare_keys = once;
-  sample.twice = static_cast<double>(met[1]);
-  sample.thrice = static_cast<double>(met[2]);
-  sample.groups = static_cast<double>(absl::c_accumulate(met, int64_t{0})) +
-                  (sample.places - 1) / sample.places * once * once /
-                    static_cast<double>(2 * (met[1] + 1));
-  std::erase_if(
-    frequent, [&](const SampledKey* key) { return 2 * key->places <= place; });
+  std::erase_if(frequent, [&](const SampledKey* key) {
+    return 2 * size_t{key->places} <= looks.size();
+  });
   if (frequent.size() > limit) {
     std::ranges::nth_element(frequent, frequent.begin() + limit, std::greater{},
                              &SampledKey::rows);
@@ -162,6 +171,12 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   for (const auto* const key : frequent) {
     sample.rows_of_winners += key->rows;
   }
+  sample.runs = static_cast<double>(runs);
+  sample.rare_keys = RareKeys(keys_in, looks.size());
+  for (size_t i = 0; i < 3; ++i) {
+    sample.raw[i] = static_cast<double>(keys_in[i + 1]);
+  }
+  sample.raw[3] = static_cast<double>(looks.size());
   sample.rows_of_table = passed_shares / static_cast<double>(_count) *
                          static_cast<double>(rows_of_table);
   return sample;

@@ -24,7 +24,7 @@ COPY ordered TO '${__TEST_DIR__}/ordered.parquet' (FORMAT parquet, zzz 1, aaa 2,
 
 
 statement ok
-PREPARE ordered_plus AS SELECT $x::INT + 1;
+PREPARE ordered_plus AS SELECT \$x::INT + 1;
 
 
 statement error identifiers of the excess parameters: aaa, mmm, zzz
@@ -40,7 +40,7 @@ COPY (
 
 
 query
-SELECT json_keys(decode(value)::JSON, '$.columns') AS columns, decode(value)::JSON->>'primary_column' AS primary_column
+SELECT json_keys(decode(value)::JSON->'columns') AS columns, decode(value)::JSON->>'primary_column' AS primary_column
 FROM parquet_kv_metadata('${__TEST_DIR__}/places.parquet') WHERE decode(key) = 'geo';
 ----
 columns	primary_column

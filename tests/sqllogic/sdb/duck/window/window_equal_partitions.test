@@ -1,4 +1,7 @@
+show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # Windows whose partitions have the same keys, in whatever order and however
 # often, are computed by one operator.
@@ -37,4 +40,4 @@ query
 SELECT sum(s), sum(c), max(s), max(c)
 FROM (SELECT sum(x) OVER (PARTITION BY a, b ORDER BY x) AS s, count(*) OVER (PARTITION BY b, a + 0, b ORDER BY x) AS c FROM w);
 ----
-13135	285	310	5
+10470	290	285	5

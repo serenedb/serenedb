@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <numbers>
 #include <numeric>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -304,6 +305,17 @@ struct BitStringBitCntOperator {
   }
 };
 
+struct BytesBitCntOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    TR count = 0;
+    for (const auto byte : std::span{input.GetData(), input.GetSize()}) {
+      count += std::popcount(static_cast<uint8_t>(byte));
+    }
+    return count;
+  }
+};
+
 }  // namespace
 ScalarFunctionSet BitCountFun::GetFunctions() {
   ScalarFunctionSet functions;
@@ -337,6 +349,11 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
                    ScalarFunction::UnaryFunction<string_t, int64_t,
                                                  BitStringBitCntOperator>),
     LogicalType::BIT));
+  functions.AddFunction(NameXArgument(
+    ScalarFunction(
+      {}, LogicalType::BIGINT,
+      ScalarFunction::UnaryFunction<string_t, int64_t, BytesBitCntOperator>),
+    LogicalType::BLOB));
   return functions;
 }
 

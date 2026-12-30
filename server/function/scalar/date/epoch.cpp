@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <bit>
+#include <cmath>
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -24,6 +25,9 @@ struct EpochSecOperator {
   static RESULT_TYPE Operation(INPUT_TYPE sec) {
     int64_t result;
     if (!TryCast::Operation(sec * Interval::MICROS_PER_SEC, result)) {
+      if (std::isinf(sec)) {
+        return sec > 0 ? timestamp_t::infinity() : timestamp_t::ninfinity();
+      }
       throw ConversionException(
         "Epoch seconds out of range for TIMESTAMP WITH TIME ZONE");
     }

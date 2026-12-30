@@ -497,6 +497,8 @@ Expression:
     - CollateExpression
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - AtTimeZoneTail
+    - AtLocalTail
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression

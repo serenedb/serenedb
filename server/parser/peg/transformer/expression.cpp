@@ -1962,10 +1962,18 @@ PEGTransformerFactory::TransformAtTimeZoneExpression(
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformAtTimeZoneExpressionTail(
+PEGTransformerFactory::TransformAtTimeZoneTail(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> collate_expression) {
   return collate_expression;
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAtLocalTail(
+  PEGTransformer& transformer) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(ConstantExpression::String("TimeZone"));
+  return FunctionExpression::Builtin(Identifier{"current_setting"},
+                                     std::move(arguments));
 }
 
 static std::unique_ptr<ParsedExpression> TransformPrefixOperators(

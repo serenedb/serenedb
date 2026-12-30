@@ -22,7 +22,6 @@
 #include "iresearch/io/files/gzip_file_system.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
@@ -31,14 +30,16 @@ namespace duckdb {
 int64_t IcebergUtils::AddFileSizeChecked(int64_t total,
                                          int64_t file_size_in_bytes) {
   if (file_size_in_bytes < 0) {
-    throw InvalidConfigurationException(
-      "Iceberg content file has negative 'file_size_in_bytes': %lld",
-      file_size_in_bytes);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Iceberg content file has negative 'file_size_in_bytes': ",
+              file_size_in_bytes));
   }
   int64_t updated;
   if (!TryAddOperator::Operation(total, file_size_in_bytes, updated)) {
-    throw InvalidConfigurationException(
-      "Iceberg content file sizes exceed the supported BIGINT range");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Iceberg content file sizes exceed the supported BIGINT range"));
   }
   return updated;
 }
@@ -129,10 +130,10 @@ std::string IcebergUtils::GetFullPath(std::string_view iceberg_path,
     return FileSystem::JoinPath(iceberg_path, recorded_path.substr(start));
   }
 
-  throw InvalidConfigurationException(
-    "Could not create full path from Iceberg Path (%s) and the relative path "
-    "(%s)",
-    std::string{iceberg_path}, std::string{recorded_path});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Could not create full path from Iceberg Path (", iceberg_path,
+            ") and the relative path (", recorded_path, ")"));
 }
 
 }  // namespace duckdb

@@ -133,7 +133,8 @@ duckdb::Value EvaluateDefault(duckdb::ClientContext& context,
     return duckdb::Value{type};
   }
   const auto binder = duckdb::Binder::CreateBinder(context);
-  duckdb::ConstantBinder constant{*binder, context, "DEFAULT"};
+  duckdb::ConstantBinder constant{*binder, context, "DEFAULT",
+                                  ERRCODE_FEATURE_NOT_SUPPORTED};
   auto copy = expression->Copy();
   const auto bound = constant.Bind(copy);
   if (!bound->IsFoldable()) {

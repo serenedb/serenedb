@@ -28,7 +28,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"

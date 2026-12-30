@@ -1,0 +1,82 @@
+query
+SELECT input, sql_error_code
+FROM (VALUES (1, 'x'), (2, ''), (3, '1_'), (4, '0x'), (5, '99999999999'), (6, '-99999999999'), (7, '99999999999x'), (8, '0xFFFFFFFFFF')) t(n, input),
+     pg_input_error_info(input, 'integer')
+ORDER BY n;
+----
+input	sql_error_code
+x	22P02
+(empty)	22P02
+1_	22P02
+0x	22P02
+99999999999	22003
+-99999999999	22003
+99999999999x	22003
+0xFFFFFFFFFF	22003
+
+
+query
+SELECT type, input, sql_error_code
+FROM (VALUES (1, 'smallint', '40000'), (2, 'bigint', '99999999999999999999'), (3, 'numeric(3,1)', '1000'), (4, 'numeric', 'x'), (5, 'integer[]', '{1,x}'), (6, 'integer[]', '{1,99999999999}'), (7, 'integer[]', '{1')) t(n, type, input),
+     pg_input_error_info(input, type)
+ORDER BY n;
+----
+type	input	sql_error_code
+smallint	40000	22003
+bigint	99999999999999999999	22003
+numeric(3,1)	1000	22003
+numeric	x	22P02
+integer[]	{1,x}	22P02
+integer[]	{1,99999999999}	22003
+integer[]	{1	22P02
+
+
+query
+SELECT type, input, sql_error_code
+FROM (VALUES (1, 'date', 'abc'), (2, 'date', '2024-02-30'), (3, 'date', '2024-13-01'), (4, 'date', '99999999-01-01'),
+             (5, 'timestamp', 'x'), (6, 'timestamp', '2024-02-30'), (7, 'timestamp', '294277-01-01'), (8, 'timestamp', '2024-01-01 25:00'),
+             (9, 'timestamptz', 'x'), (10, 'timestamptz', '2024-02-30'), (11, 'timestamptz', '2024-01-01 00:00:00 Nope/Zone'),
+             (12, 'interval', 'x'), (13, 'interval', '1 foo'), (14, 'interval', '1 day day')) t(n, type, input),
+     pg_input_error_info(input, type)
+ORDER BY n;
+----
+type	input	sql_error_code
+date	abc	22007
+date	2024-02-30	22008
+date	2024-13-01	22008
+date	99999999-01-01	22008
+timestamp	x	22007
+timestamp	2024-02-30	22008
+timestamp	294277-01-01	22008
+timestamp	2024-01-01 25:00	22008
+timestamptz	x	22007
+timestamptz	2024-02-30	22008
+timestamptz	2024-01-01 00:00:00 Nope/Zone	22023
+interval	x	22007
+interval	1 foo	22007
+interval	1 day day	22007
+
+
+query
+SELECT type, input, sql_error_code
+FROM (VALUES (1, 'time', 'x'), (2, 'time', '12'), (3, 'time', '1.5:00'), (4, 'time', '12:00:00:00'), (5, 'time', '12:00 abc'),
+             (6, 'time', '25:00'), (7, 'time', '12:61'), (8, 'time', '12:00:61'), (9, 'time', '24:00:01'), (10, 'time', '13:00 pm'),
+             (11, 'timetz', 'x'), (12, 'timetz', '12:00+x'), (13, 'timetz', '25:00+01'), (14, 'timetz', '12:00+99')) t(n, type, input),
+     pg_input_error_info(input, type)
+ORDER BY n;
+----
+type	input	sql_error_code
+time	x	22007
+time	12	22007
+time	1.5:00	22007
+time	12:00:00:00	22007
+time	12:00 abc	22007
+time	25:00	22008
+time	12:61	22008
+time	12:00:61	22008
+time	24:00:01	22008
+time	13:00 pm	22008
+timetz	x	22007
+timetz	12:00+x	22007
+timetz	25:00+01	22008
+timetz	12:00+99	22009

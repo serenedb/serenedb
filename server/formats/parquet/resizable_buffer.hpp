@@ -12,8 +12,9 @@
 #pragma once
 
 #include <bit>
-#include <exception>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace duckdb {
@@ -74,7 +75,8 @@ class ByteBuffer {  // on to the 10 thousandth impl
 
   void available(const uint64_t req_len) const {
     if (!check_available(req_len)) {
-      throw std::runtime_error("Out of buffer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Out of buffer"));
     }
   }
 

@@ -14,7 +14,6 @@
 #include <bit>
 
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/aggregate/clustered.hpp"

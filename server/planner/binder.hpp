@@ -42,7 +42,6 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/lookup.hpp"

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -186,7 +187,7 @@ TEST(TableBindReplaceTest, ReplacementRequiredWithoutRegularBind) {
   }
 
   auto error = con.Query("SELECT * FROM bind_replace_demo2(-3)");
-  EXPECT_THROW(error->Fetch(), duckdb::Exception);
+  EXPECT_THROW(error->Fetch(), irs::FeatureNotSupported);
   ASSERT_TRUE(error->HasError());
   EXPECT_TRUE(absl::StrContains(error->GetError(), "for internal use only"))
     << error->GetError();

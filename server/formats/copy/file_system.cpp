@@ -177,7 +177,7 @@ void SereneDBCopyFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
 
 duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
   const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   return filename == kDevStdin || filename == kDevStdout
            ? duckdb::FileExistence::EXISTS
            : duckdb::FileExistence::MISSING;

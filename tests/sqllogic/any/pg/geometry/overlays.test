@@ -249,3 +249,18 @@ FROM (SELECT ST_Rotate('POLYGON((0 0, 7 0, 7 7, 0 7, 0 0))'::geometry, 0.1) AS a
 ----
 shared	off
 48.999999995	0.000000000
+
+
+# Lines of no length.
+query
+SELECT ST_AsText(ST_Union('LINESTRING(1 1, 1 1)'::geometry, 'LINESTRING(0 0, 2 0)'::geometry)) AS with_a_line, ST_AsText(ST_Union('LINESTRING(1 1, 1 1)'::geometry, 'POINT(5 5)'::geometry)) AS with_a_point, ST_AsText(ST_Intersection('LINESTRING(1 1, 1 1)'::geometry, 'POLYGON((0 0, 3 0, 3 3, 0 3, 0 0))'::geometry)) AS in_an_area;
+----
+with_a_line	with_a_point	in_an_area
+MULTILINESTRING((1 1,1 1),(0 0,2 0))	GEOMETRYCOLLECTION(LINESTRING(1 1,1 1),POINT(5 5))	LINESTRING EMPTY
+
+
+query
+SELECT ST_AsText(ST_Union('POLYGON Z((0 0 NaN, 2 0 NaN, 2 2 NaN, 0 0 NaN))'::geometry, 'POLYGON Z((1 0 NaN, 3 0 NaN, 3 2 NaN, 1 0 NaN))'::geometry)) AS without_heights;
+----
+without_heights
+POLYGON Z ((1 0 NaN,0 0 NaN,2 2 NaN,2 1 NaN,3 2 NaN,3 0 NaN,2 0 NaN,1 0 NaN))

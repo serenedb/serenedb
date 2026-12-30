@@ -22,6 +22,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/geo/edge_tree.hpp"
@@ -40,6 +41,9 @@ struct Noding {
   Kind kind = Kind::Exact;
   double size = 0;
 };
+
+inline constexpr std::string_view kNotNoded =
+  "lines still cross each other after they were split where they cross";
 
 template<typename Try>
 bool TryNodings(double grid_size, const Box& bounds, Try&& try_noding) {

@@ -156,3 +156,11 @@ SELECT ST_AsText(ST_MakeValid('POLYGON Z ((0 0 1, 4 0 2, 4 4 3, 0 4 4, 0 0 1), (
 ----
 with_heights
 POLYGON Z ((0 0 1,0 4 4,4 4 3,4 3 5,1 3 8,1 1 5,4 1 4,4 0 2,0 0 1))
+
+
+# A hole without an inside, and a vertex without a place.
+query
+SELECT ST_AsText(ST_MakeValid('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 3 3, 2 2, 2 2))'::geometry, 'method=structure')) AS structure, ST_AsText(ST_MakeValid('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 3 3, 2 2, 2 2))'::geometry)) AS linework, ST_AsText(ST_MakeValid('LINESTRING(1 1, NaN 2, 3 3)'::geometry)) AS without_nan;
+----
+structure	linework	without_nan
+POLYGON((0 0,0 9,9 9,9 0,0 0))	GEOMETRYCOLLECTION(POLYGON((0 0,0 9,9 9,9 0,0 0)),LINESTRING(2 2,3 3))	LINESTRING(1 1,3 3)

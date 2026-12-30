@@ -16,6 +16,8 @@
 
 #include <tuple>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace irs::geo {
 
 void Polygonizer::Read(const LineSet& lines) {
@@ -30,10 +32,7 @@ void Polygonizer::Read(const LineSet& lines) {
     _is_noded = TryNodings(0, bounds, [&](const Noding& noding) {
       return _noder.Split(lines, noding, _pieces) && _graph.Build(_pieces);
     });
-    if (!_is_noded) {
-      _pieces.Clear(lines.HasZ());
-      _graph.Build(_pieces);
-    }
+    SDB_ENSURE(_is_noded, kNotNoded);
   }
   _kept.assign(_graph.HalfCount(), 1);
   DropOpenLines(_graph, _kept);

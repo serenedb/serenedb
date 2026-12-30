@@ -147,10 +147,7 @@ void GlobeBuffer::Split(const Run& run, double step) {
 
 void GlobeBuffer::Compute(const PlaneShape& shape, double radius,
                           const BufferStyle& style) {
-  if (!_buffer.Compute(shape, radius, style, _result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(_function, " failed on the shape"));
-  }
+  _buffer.Compute(shape, radius, style, _result);
 }
 
 template<typename Sink, typename Then>

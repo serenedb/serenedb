@@ -42,19 +42,19 @@ template<size_t Axes>
 struct FloatBox {
   static constexpr auto kInfinity = std::numeric_limits<float>::infinity();
 
-  static constexpr FloatBox Of(float low, float high) noexcept {
+  static consteval FloatBox Of(float low, float high) noexcept {
     FloatBox box;
     box.low.fill(low);
     box.high.fill(high);
     return box;
   }
-  static constexpr FloatBox Nothing() noexcept {
+  static consteval FloatBox Nothing() noexcept {
     return Of(kInfinity, -kInfinity);
   }
-  static constexpr FloatBox Everything() noexcept {
+  static consteval FloatBox Everything() noexcept {
     return Of(-kInfinity, kInfinity);
   }
-  static constexpr FloatBox Nowhere() noexcept {
+  static consteval FloatBox Nowhere() noexcept {
     return Of(kInfinity, kInfinity);
   }
 

@@ -237,3 +237,19 @@ SELECT ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 3, 2 
 ----
 flat_hole	small_hole	as_it_is
 POLYGON((-1 0,-1 10,0 11,10 11,11 10,11 0,10 -1,0 -1,-1 0))	POLYGON((-1 0,-1 10,0 11,10 11,11 10,11 0,10 -1,0 -1,-1 0))	POLYGON((0 0,0 10,10 10,10 0,0 0),(2 2,8 2,8 8,2 8,2 2))
+
+
+# Points have no end to cut off flat.
+query
+SELECT ST_AsText(ST_Buffer('POINT(1 1)'::geometry, 1, 'endcap=flat')) AS of_a_point, ST_AsText(ST_Buffer('MULTIPOINT(1 1, 5 5)'::geometry, 1, 'endcap=flat')) AS of_points, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 'endcap=flat')) AS of_no_line, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 'endcap=square')) AS square;
+----
+of_a_point	of_points	of_no_line	square
+POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY	POLYGON((2 2,2 0,0 0,0 2,2 2))
+
+
+# Mitres at sharp corners, cut at their limit.
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 0.5)'::geometry, 1, 'join=mitre mitre_limit=1.0 quad_segs=1'), 4) AS narrow, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 1)'::geometry, 1, 'join=mitre mitre_limit=2 quad_segs=1'), 4) AS wide, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 0 0.5, 0 0))'::geometry, 1, 'join=mitre mitre_limit=0.5'), 4) AS cut, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 1e-9)'::geometry, 1, 'join=mitre mitre_limit=3 quad_segs=1'), 4) AS back, ST_AsText(ST_Buffer('LINESTRING(0 0, 5 0, 10 1e-15)'::geometry, 1, 'join=mitre mitre_limit=3 endcap=flat'), 4) AS straight;
+----
+narrow	wide	cut	back	straight
+POLYGON((-0.7381 0.2619,-0.9988 0.5499,0.0499 1.4988,11.024 0.95,10.9753 -1,0 -1,-1 0,-0.7381 0.2619))	POLYGON((-0.5025 0.4975,-0.995 1.0995,0.0995 1.995,12.0424 0.8007,11.9526 -1,0 -1,-1 0,-0.5025 0.4975))	POLYGON((-1 0,-1 0.5,0.0499 1.4988,10.5245 0.975,10.4752 -1,0 -1,-1 0))	POLYGON((-1 5.5e-10,-1 1.1e-9,1e-10 1,13 1,13 -1,10 -1,0 -1,-1 0,-1 5.5e-10))	POLYGON((5 1,10 1,10 -1,5 -1,0 -1,0 1,5 1))

@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/point_inside.hpp"
 
@@ -36,9 +38,8 @@ void CoverageCleaner::Node(double snapping) {
   const Noding first{
     .kind = snapping > 0 ? Noding::Kind::Snapped : Noding::Kind::Exact,
     .size = snapping};
-  if (!split(first)) {
-    TryNodings(0, shape.Bounds(), split);
-  }
+  const bool is_noded = split(first) || TryNodings(0, shape.Bounds(), split);
+  SDB_ENSURE(is_noded, kNotNoded);
 }
 
 void CoverageCleaner::FindFaces() {
@@ -90,9 +91,7 @@ void CoverageCleaner::FindParents(uint32_t face) {
   _face.Write(_face_shape, PartOrder::AreasLinesPoints);
   _parents.clear();
   const auto place = PointInside(_face_shape);
-  if (!place) {
-    return;
-  }
+  SDB_ASSERT(place);
   const auto& shape = _coverage->Shape();
   _rows.ForEachLeaf(
     _open, [&](const Box& box) { return box.Covers(place->at); },
@@ -240,7 +239,7 @@ void CoverageCleaner::Clean(const Coverage& coverage, double max_gap,
   CollectBorders();
 }
 
-bool CoverageCleaner::AddRow(uint32_t row, PlaneResult& result) {
+void CoverageCleaner::AddRow(uint32_t row, PlaneResult& result) {
   const auto own =
     std::equal_range(_owned.begin(), _owned.end(), OwnedHalf{row, 0},
                      [](const OwnedHalf& left, const OwnedHalf& right) {
@@ -252,21 +251,18 @@ bool CoverageCleaner::AddRow(uint32_t row, PlaneResult& result) {
     _lines.Close({.area_on_right = 1});
   }
   if (_lines.Lines().empty()) {
-    return true;
+    return;
   }
-  if (!_row_graph.Build(_lines)) {
-    return false;
-  }
+  const bool is_built = _row_graph.Build(_lines);
+  SDB_ENSURE(is_built, kNotNoded);
   _in_area.resize(_row_graph.HalfCount());
   for (uint32_t half = 0; half != _row_graph.HalfCount(); ++half) {
     const auto area = _row_graph.EdgeOf(half).claims[0].area_on_right;
     _in_area[half] = LineGraph::IsForward(half) ? area > 0 : area < 0;
   }
-  if (!_row_rings.Build(_row_graph, _in_area)) {
-    return false;
-  }
+  const bool has_rings = _row_rings.Build(_row_graph, _in_area);
+  SDB_ENSURE(has_rings, kNotNoded);
   _row_rings.AddTo(result);
-  return true;
 }
 
 }  // namespace irs::geo

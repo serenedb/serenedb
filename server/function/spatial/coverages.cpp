@@ -208,10 +208,7 @@ class CleanCoverage {
       return false;
     }
     _result.Clear(coverage.Shape().HasZ());
-    if (!_cleaner.AddRow(row, _result)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(kName, " failed to join the parts of a polygon"));
-    }
+    _cleaner.AddRow(row, _result);
     if (_result.IsEmpty()) {
       writer.Empty({GeometryType::POLYGON, _result.Axes()});
     } else {

@@ -57,10 +57,8 @@ constexpr duckdb::GeometryType PartOf(duckdb::GeometryType type) noexcept {
       return POINT;
     case MULTILINESTRING:
       return LINESTRING;
-    case MULTIPOLYGON:
-      return POLYGON;
     default:
-      return INVALID;
+      return type == MULTIPOLYGON ? POLYGON : INVALID;
   }
 }
 

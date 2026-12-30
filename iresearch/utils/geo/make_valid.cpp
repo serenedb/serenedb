@@ -16,6 +16,7 @@
 
 #include <cmath>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/element_sink.hpp"
 
 namespace irs::geo {
@@ -132,10 +133,11 @@ void MakeValid::AddAreasOfLines() {
   if (rings.Lines().empty()) {
     return;
   }
-  TryNodings(0, bounds, [&](const Noding& noding) {
+  const bool is_filled = TryNodings(0, bounds, [&](const Noding& noding) {
     _lines = rings;
     return FillByWalks(noding);
   });
+  SDB_ENSURE(is_filled, kNotNoded);
 }
 
 void MakeValid::AddAreasOfRings() {
@@ -154,9 +156,9 @@ void MakeValid::AddAreasOfRings() {
     if (ring.IsEmpty() || ring.Runs()[0].size < 4) {
       return;
     }
-    if (_dissolver.Fill(ring, step)) {
-      step.Write(filled, PartOrder::AreasLinesPoints);
-    }
+    const bool is_filled = _dissolver.Fill(ring, step);
+    SDB_ENSURE(is_filled, kNotNoded);
+    step.Write(filled, PartOrder::AreasLinesPoints);
   };
   ForEachPolygon(_shape.Runs(), [&](std::span<const Run> rings) {
     PlaneShapeZ shell;

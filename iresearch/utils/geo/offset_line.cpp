@@ -130,7 +130,7 @@ void OffsetLine::AddSections(std::span<const Point> ring,
   }
 }
 
-bool OffsetLine::Compute(std::span<const Point> line, double distance,
+void OffsetLine::Compute(std::span<const Point> line, double distance,
                          const BufferStyle& style, LineSet& result) {
   constexpr double kGapParts = 10000;
   constexpr int32_t kLeastSegments = 8;
@@ -141,11 +141,11 @@ bool OffsetLine::Compute(std::span<const Point> line, double distance,
     result.Close({});
   };
   if (line.size() < 2) {
-    return true;
+    return;
   }
   if (distance == 0) {
     add(line);
-    return true;
+    return;
   }
   if (line.size() == 2) {
     const auto dx = line[1].x - line[0].x;
@@ -155,7 +155,7 @@ bool OffsetLine::Compute(std::span<const Point> line, double distance,
     const auto uy = distance * dy / length;
     add(std::array{Point{line[0].x - uy, line[0].y + ux},
                    Point{line[1].x - uy, line[1].y + ux}});
-    return true;
+    return;
   }
   auto own_style = style;
   own_style.quadrant_segments =
@@ -168,7 +168,7 @@ bool OffsetLine::Compute(std::span<const Point> line, double distance,
     absl::c_reverse(curve);
   }
   if (curve.empty()) {
-    return true;
+    return;
   }
   PlaneShape shape;
   _xs.clear();
@@ -183,9 +183,7 @@ bool OffsetLine::Compute(std::span<const Point> line, double distance,
               sizeof(double),
               line.size()});
   shape.End();
-  if (!_buffer.Compute(shape, std::abs(distance), own_style, _area)) {
-    return false;
-  }
+  _buffer.Compute(shape, std::abs(distance), own_style, _area);
   _sections.clear();
   uint32_t ring = 0;
   uint32_t largest = 0;
@@ -220,7 +218,6 @@ bool OffsetLine::Compute(std::span<const Point> line, double distance,
   for (const auto& section : _sections) {
     add(section.points);
   }
-  return true;
 }
 
 }  // namespace irs::geo

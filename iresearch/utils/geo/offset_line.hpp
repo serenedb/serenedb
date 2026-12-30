@@ -33,7 +33,7 @@ namespace irs::geo {
 
 class OffsetLine {
  public:
-  bool Compute(std::span<const Point> line, double distance,
+  void Compute(std::span<const Point> line, double distance,
                const BufferStyle& style, LineSet& result);
 
  private:

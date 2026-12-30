@@ -199,3 +199,11 @@ SELECT ST_LineInterpolatePoints('LINESTRING(0 0, 1 0)'::geography, 1e-9);
 
 statement error db error: ERROR: ST_LocateBetween can't offset an area
 SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 1, 2, 1);
+
+
+# Where PostGIS fails: polygons without an area, and points without a weight.
+query
+SELECT ST_AsText(ST_TriangulatePolygon('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry)) AS triangles, ST_AsText(ST_ConcaveHull('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry, 0.5)) AS hull, ST_AsText(ST_GeometricMedian('MULTIPOINT M(0 0 0, 1 0 0)'::geometry)) AS median, ST_AsText(ST_MakeValid('MULTIPOINT(1 1, NaN 2)'::geometry)) AS points;
+----
+triangles	hull	median	points
+GEOMETRYCOLLECTION EMPTY	POLYGON((0 0,1 1,2 2,0 0))	POINT EMPTY	MULTIPOINT((1 1))

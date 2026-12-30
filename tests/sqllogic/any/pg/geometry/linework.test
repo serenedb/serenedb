@@ -182,3 +182,26 @@ SELECT ST_AsText(ST_LineMerge('MULTILINESTRING((0 0, 1 1), (1 1, 1 1), (1 1, 2 0
 ----
 merged	nothing	noded	whole
 LINESTRING(0 0,1 1,2 0)	LINESTRING EMPTY	MULTILINESTRING((1 1,2 2),(1 1,2 0),(0 2,1 1),(0 0,1 1))	LINESTRING(0 0,1 1)
+
+
+# Vertices that differ only in their height are one.
+query
+SELECT ST_AsText(ST_ConvexHull('LINESTRING Z (0 0 1, 0 0 2, 5 5 3, 5 0 1)'::geometry)) AS hull, ST_AsText(ST_LineMerge('MULTILINESTRING Z ((0 0 1, 0 0 2), (0 0 5, 1 1 1))'::geometry)) AS merged, ST_AsText(ST_Node('LINESTRING Z (0 0 1, 1 1 3, 0 1 5, 1 0 6)'::geometry)) AS noded;
+----
+hull	merged	noded
+POLYGON Z ((0 0 1,5 5 3,5 0 1,0 0 1))	LINESTRING Z (0 0 5,1 1 1)	MULTILINESTRING Z ((0 0 1,0.5 0.5 3.75),(0.5 0.5 3.75,1 1 3,0 1 5,0.5 0.5 3.75),(0.5 0.5 3.75,1 0 6))
+
+
+# A ring that crosses itself encloses nothing.
+query
+SELECT ST_AsText(ST_BuildArea('LINESTRING(0 0, 10 10, 10 0, 0 10, 0 0)'::geometry)) AS crossing, ST_AsText(ST_BuildArea('MULTILINESTRING((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 8, 8 2, 2 8, 2 2))'::geometry)) AS in_a_square, ST_AsText(ST_Polygonize(ARRAY['LINESTRING(0 0, 10 10, 10 0, 0 10, 0 0)'::geometry])) AS polygonized;
+----
+crossing	in_a_square	polygonized
+NULL	POLYGON((0 0,0 10,10 10,10 0,0 0))	GEOMETRYCOLLECTION EMPTY
+
+
+query
+SELECT ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 1)'::geometry, 2), 4) AS inside, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 1, 0 1)'::geometry, 3), 4) AS too_far, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 20 0, 20 10, 9 10, 9 1, 11 1, 11 8, 0 8)'::geometry, 1.5, 'quad_segs=2'), 3) AS crossing_left, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 20 0, 20 10, 9 10, 9 1, 11 1, 11 8, 0 8)'::geometry, -1.5, 'quad_segs=2'), 3) AS crossing_right;
+----
+inside	too_far	crossing_left	crossing_right
+LINESTRING(2 2,8 2,8 8,2 8,2 2)	LINESTRING EMPTY	MULTILINESTRING((0 1.5,7.5 1.5),(12.5 1.5,18.5 1.5,18.5 8.5,12.408 8.5),(7.5 6.5,0 6.5))	MULTILINESTRING((0 -1.5,20 -1.5,20.293 -1.471,20.574 -1.386,20.833 -1.247,21.061 -1.061,21.247 -0.833,21.386 -0.574,21.471 -0.293,21.5 0,21.5 10,21.471 10.293,21.386 10.574,21.247 10.833,21.061 11.061,20.833 11.247,20.574 11.386,20.293 11.471,20 11.5,9 11.5,8.707 11.471,8.426 11.386,8.167 11.247,7.939 11.061,7.753 10.833,7.614 10.574,7.529 10.293,7.5 10,7.5 9.5,0 9.5),(7.5 6.5,7.5 1.5),(12.5 1.5,12.5 8,12.471 8.293,12.408 8.5))

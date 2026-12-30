@@ -178,9 +178,7 @@ bool Reach::CoversInside(const PlaneShape& from, const PlaneShape& shape,
                          double distance) {
   constexpr double kSlack = 1 + 1e-9;
   PlaneResult grown;
-  if (!_buffer.Compute(from, distance, {}, grown)) {
-    return false;
-  }
+  _buffer.Compute(from, distance, {}, grown);
   for (const auto& ring : grown.Rings().Lines()) {
     if (!ring.source.is_hole) {
       continue;

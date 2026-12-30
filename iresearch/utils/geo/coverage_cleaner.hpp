@@ -37,7 +37,7 @@ class CoverageCleaner {
   void Clean(const Coverage& coverage, double max_gap, double snapping,
              OverlapMerge merge);
 
-  bool AddRow(uint32_t row, PlaneResult& result);
+  void AddRow(uint32_t row, PlaneResult& result);
 
  private:
   static constexpr uint32_t kNone = static_cast<uint32_t>(-1);

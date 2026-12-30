@@ -35,10 +35,8 @@ namespace irs::geo {
 
 class Buffer {
  public:
-  bool Compute(const PlaneShape& shape, double distance,
+  void Compute(const PlaneShape& shape, double distance,
                const BufferStyle& style, PlaneResult& result);
-
-  const Point& Conflict() const noexcept { return _dissolver.Conflict(); }
 
  private:
   void AddRun(const PlaneShape& shape, uint32_t run);

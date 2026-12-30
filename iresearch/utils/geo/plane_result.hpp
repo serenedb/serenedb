@@ -74,12 +74,9 @@ class PlaneResult {
     return HasZ() ? duckdb::VertexType::XYZ : duckdb::VertexType::XY;
   }
 
-  LineSet& Rings() noexcept { return _rings; }
-  const LineSet& Rings() const noexcept { return _rings; }
-  LineSet& Lines() noexcept { return _lines; }
-  const LineSet& Lines() const noexcept { return _lines; }
-  LineSet& Points() noexcept { return _points; }
-  const LineSet& Points() const noexcept { return _points; }
+  auto& Rings(this auto& self) noexcept { return self._rings; }
+  auto& Lines(this auto& self) noexcept { return self._lines; }
+  auto& Points(this auto& self) noexcept { return self._points; }
 
   void ClosePolygon(uint32_t rings) { _ring_counts.push_back(rings); }
   void Add(const PlaneShape& shape, std::span<const Run> runs);

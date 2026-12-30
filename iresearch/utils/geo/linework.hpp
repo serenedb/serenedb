@@ -45,7 +45,7 @@ class Linework {
              LineSet& backward);
 
  private:
-  bool Read(const PlaneShape& left, const PlaneShape* right);
+  void Read(const PlaneShape& left, const PlaneShape* right);
 
   LineSet _lines;
   LineSet _pieces;

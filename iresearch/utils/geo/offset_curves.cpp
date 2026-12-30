@@ -18,6 +18,8 @@
 #include <numbers>
 #include <optional>
 
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -186,11 +188,9 @@ void OffsetCurves::Next(const Point& point, bool adds_start) {
   _before = _corner;
   _corner = _after;
   _after = point;
+  SDB_ASSERT(_corner != _after);
   _incoming = Moved(_before, _corner, _on_left);
   _outgoing = Moved(_corner, _after, _on_left);
-  if (_corner == _after) {
-    return;
-  }
   const auto side = Side(_before, _corner, _after);
   if (side == 0) {
     TurnBack(adds_start);

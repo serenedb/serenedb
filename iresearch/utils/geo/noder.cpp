@@ -20,6 +20,9 @@
 #include <limits>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -450,14 +453,16 @@ bool Noder::CrossAgain(const LineSet& pieces) {
 bool Noder::Split(const LineSet& lines, const Noding& noding, LineSet& pieces) {
   switch (noding.kind) {
     case Noding::Kind::Exact:
+      SDB_IF_FAILURE("geo_exact_noding") { return false; }
       return SplitExactly(lines, pieces);
     case Noding::Kind::Snapped:
+      SDB_IF_FAILURE("geo_snapped_noding") { return false; }
       return SplitSnapped(lines, noding.size, pieces);
     case Noding::Kind::Grid:
       SplitOnGrid(lines, Grid{noding.size}, pieces);
       return true;
   }
-  return false;
+  SDB_UNREACHABLE();
 }
 
 bool Noder::SplitExactly(const LineSet& lines, LineSet& pieces) {

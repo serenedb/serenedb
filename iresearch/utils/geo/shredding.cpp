@@ -332,7 +332,7 @@ struct PartPrefix {
 
 using PartPrefixes = std::array<PartPrefix, kMostLists + 1>;
 
-constexpr PartPrefixes PrefixesOf(GeometryShape shape, uint8_t lists) noexcept {
+consteval PartPrefixes PrefixesOf(GeometryShape shape, uint8_t lists) noexcept {
   PartPrefixes prefixes{};
   const auto add_header = [&](size_t level, GeometryType type) {
     prefixes[level].type = duckdb::WKBTypeCode::Encode(type, shape.vertex);

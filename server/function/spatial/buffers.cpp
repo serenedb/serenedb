@@ -172,12 +172,8 @@ class Buffers {
     _shape.Read(row);
     _shape.CheckCoordinates(kName);
     const bool turns = style.on_right && _shape.HasLines();
-    if (!_buffer.Compute(_shape, turns ? -distance : distance, style.buffer,
-                         _result)) {
-      const auto& at = _buffer.Conflict();
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(kName, " failed near (", at.x, " ", at.y, ")"));
-    }
+    _buffer.Compute(_shape, turns ? -distance : distance, style.buffer,
+                    _result);
     if (_result.IsEmpty()) {
       _writer.Empty({GeometryType::POLYGON, VertexType::XY});
     } else {
@@ -279,11 +275,7 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
       row.Read(sink);
       curves.Clear(/*has_z=*/false);
       for (const auto& line : sink.lines) {
-        if (!offset.Compute(line, distance, style.buffer, curves.Lines())) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-            ERR_MSG(kName, " takes only lines with finite coordinates"));
-        }
+        offset.Compute(line, distance, style.buffer, curves.Lines());
       }
       if (curves.IsEmpty()) {
         writer.Empty({GeometryType::LINESTRING, VertexType::XY});

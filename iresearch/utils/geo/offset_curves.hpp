@@ -60,7 +60,6 @@ class OffsetCurves {
   void BesideRing(std::span<const Point> ring, bool on_left);
 
   std::span<const Point> Curve() const noexcept { return _curve; }
-  void Clear() noexcept { _curve.clear(); }
 
  private:
   struct Edge {

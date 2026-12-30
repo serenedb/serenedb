@@ -53,7 +53,7 @@ class EdgeOverlay {
 
   void ClipRings(const PlaneShape& areas, const Box& box, PlaneResult& result);
 
-  const Point& Conflict() const noexcept { return _conflict; }
+  const std::optional<Point>& Conflict() const noexcept { return _conflict; }
 
  private:
   enum class Where : uint8_t {
@@ -127,7 +127,7 @@ class EdgeOverlay {
   std::vector<uint8_t> _in_area;
   std::vector<uint32_t> _open;
   RingClipper _clipper;
-  Point _conflict{};
+  std::optional<Point> _conflict;
 };
 
 class ShapeLayers {
@@ -200,7 +200,7 @@ class Overlay {
     double z;
   };
 
-  [[noreturn]] void ThrowCrossing(const Point& near) const;
+  [[noreturn]] void ThrowCrossing(const std::optional<Point>& near) const;
 
   void ComputeEdges(OverlayKind kind, const PlaneShape& left,
                     const PlaneShape* right, double grid_size,

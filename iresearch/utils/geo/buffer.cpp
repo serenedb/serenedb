@@ -19,13 +19,12 @@
 #include <numeric>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace irs::geo {
 namespace {
 
 double SignedArea(std::span<const Point> ring) noexcept {
-  if (ring.size() < 3) {
-    return 0;
-  }
   double sum = 0;
   for (size_t at = 1; at + 1 < ring.size(); ++at) {
     sum += (ring[at].x - ring[0].x) * (ring[at + 1].y - ring[at - 1].y);
@@ -96,10 +95,7 @@ void Buffer::AddCurve(std::span<const Point> curve, int32_t area_on_right) {
   for (const auto& point : curve) {
     _curves.AddUnlessRepeated(point, 0);
   }
-  if (_curves.OpenSize() < 2) {
-    _curves.DropOpen();
-    return;
-  }
+  SDB_ASSERT(_curves.OpenSize() > 1);
   _curves.Close({.area_on_right = area_on_right, .is_ring = true});
 }
 
@@ -187,8 +183,6 @@ void Buffer::AddRingSide(double distance, bool on_left, int32_t area_on_right) {
   OffsetCurves curves{_style, distance};
   if (_line.size() == 1) {
     curves.AroundPoint(_line[0]);
-  } else if (_line.size() == 2) {
-    curves.AroundLine(_line);
   } else {
     curves.BesideRing(_line, on_left);
   }
@@ -230,7 +224,7 @@ void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {
   }
 }
 
-bool Buffer::Compute(const PlaneShape& shape, double distance,
+void Buffer::Compute(const PlaneShape& shape, double distance,
                      const BufferStyle& style, PlaneResult& result) {
   _distance = distance;
   _style = style;
@@ -241,13 +235,10 @@ bool Buffer::Compute(const PlaneShape& shape, double distance,
   }
   result.Clear(/*has_z=*/false);
   if (_curves.Lines().empty()) {
-    return true;
+    return;
   }
-  if (!_dissolver.UniteCurves(_curves, _elements, result)) {
-    return false;
-  }
+  _dissolver.UniteCurves(_curves, _elements, result);
   result.OrderByEast();
-  return true;
 }
 
 }  // namespace irs::geo

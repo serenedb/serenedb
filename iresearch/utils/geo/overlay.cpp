@@ -16,6 +16,7 @@
 
 #include <cmath>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
@@ -127,7 +128,7 @@ bool EdgeOverlay::IsInResult(OverlayKind kind, Where left,
     case OverlayKind::SymmetricDifference:
       return in_left != in_right;
   }
-  return false;
+  SDB_UNREACHABLE();
 }
 
 EdgeOverlay::Where EdgeOverlay::RightOf(uint32_t half,
@@ -557,6 +558,7 @@ bool EdgeOverlay::IsAreaPlausible(OverlayKind kind,
 }
 
 bool EdgeOverlay::Prepare(const Noding& noding) {
+  _conflict.reset();
   bool has_z = false;
   for (size_t input = 0; input != 2; ++input) {
     const auto* shape = _shapes[input];
@@ -742,8 +744,9 @@ void ShapeLayers::CheckCoordinates(const char* function) const {
   }
 }
 
-void Overlay::ThrowCrossing(const Point& near) const {
-  ThrowCrossesItself(_function, _window ? _window->DegreesAt(near) : near);
+void Overlay::ThrowCrossing(const std::optional<Point>& near) const {
+  SDB_ENSURE(near, kNotNoded);
+  ThrowCrossesItself(_function, _window ? _window->DegreesAt(*near) : *near);
 }
 
 void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
@@ -778,7 +781,7 @@ void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
                           noding, /*strict=*/false, result);
   });
   if (!done) {
-    ThrowCrossing(*conflict);
+    ThrowCrossing(conflict);
   }
 }
 

@@ -26,6 +26,8 @@
 #include <cmath>
 #include <tuple>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -198,14 +200,6 @@ bool Dissolver::Fill(const LineSet& rings, FillRule rule, const Noding& noding,
   return Compute(noding, result);
 }
 
-bool Dissolver::Fill(const LineSet& lines, FillRule rule, const Box& bounds,
-                     PlaneResult& result) {
-  _first_conflict.reset();
-  _rule = rule;
-  _lines = lines;
-  return ComputeRobustly(bounds, 0, result);
-}
-
 bool Dissolver::ComputeRobustly(const Box& bounds, double grid_size,
                                 PlaneResult& result) {
   return TryNodings(grid_size, bounds, [&](const Noding& noding) {
@@ -270,7 +264,7 @@ bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
   return UniteLevels(&areas, 0, grid_size, result);
 }
 
-bool Dissolver::UniteCurves(const LineSet& curves,
+void Dissolver::UniteCurves(const LineSet& curves,
                             std::span<const uint32_t> elements,
                             PlaneResult& result) {
   _first_conflict.reset();
@@ -305,10 +299,12 @@ bool Dissolver::UniteCurves(const LineSet& curves,
         _lines.Close(line.source);
       }
     }
-    return ComputeRobustly(bounds, 0, result);
+    const bool is_united = ComputeRobustly(bounds, 0, result);
+    SDB_ENSURE(is_united, kNotNoded);
   };
   if (_items.size() == 1 || (curves.VertexCount() <= kBatch && IsLoose())) {
-    return unite(_items);
+    unite(_items);
+    return;
   }
   Order(curves.Xs(), curves.Ys(), curves.VertexCount());
   auto& next = _levels[1];
@@ -317,14 +313,13 @@ bool Dissolver::UniteCurves(const LineSet& curves,
   const std::span<const Item> items{_items};
   for (size_t at = 0; at != items.size();) {
     const auto size = BatchOf(items.subspan(at));
-    if (!unite(items.subspan(at, size))) {
-      return false;
-    }
+    unite(items.subspan(at, size));
     at += size;
     AddResult(result, next);
   }
   std::swap(_items, _next_items);
-  return UniteLevels(&next, 2, 0, result);
+  const bool is_united = UniteLevels(&next, 2, 0, result);
+  SDB_ENSURE(is_united, kNotNoded);
 }
 
 bool Dissolver::SetDepths(uint32_t outer, int32_t outside) {
@@ -365,6 +360,7 @@ bool Dissolver::SetDepths(uint32_t outer, int32_t outside) {
 }
 
 bool Dissolver::Compute(const Noding& noding, PlaneResult& result) {
+  _conflict.reset();
   if (!_noder.Split(_lines, noding, _pieces) ||
       !_graph.Build(_pieces, /*drops_inner=*/true)) {
     return false;

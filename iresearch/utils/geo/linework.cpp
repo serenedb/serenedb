@@ -26,6 +26,7 @@
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 namespace {
@@ -60,7 +61,7 @@ void AddLinesOf(const PlaneShape& shape, uint8_t input, LineSet& lines) {
   }
 }
 
-bool Linework::Read(const PlaneShape& left, const PlaneShape* right) {
+void Linework::Read(const PlaneShape& left, const PlaneShape* right) {
   _lines.Clear(left.HasZ() || (right && right->HasZ()));
   AddLinesOf(left, 0, _lines);
   auto bounds = left.Bounds();
@@ -68,15 +69,14 @@ bool Linework::Read(const PlaneShape& left, const PlaneShape* right) {
     AddLinesOf(*right, 1, _lines);
     bounds.Add(right->Bounds());
   }
-  return TryNodings(0, bounds, [&](const Noding& noding) {
+  const bool is_noded = TryNodings(0, bounds, [&](const Noding& noding) {
     return _noder.Split(_lines, noding, _pieces) && _graph.Build(_pieces);
   });
+  SDB_ENSURE(is_noded, kNotNoded);
 }
 
 void Linework::Node(const PlaneShape& shape, LineSet& nodes) {
-  if (!Read(shape, nullptr)) {
-    return;
-  }
+  Read(shape, nullptr);
   for (uint32_t edge = 0; edge != _graph.Edges().size(); ++edge) {
     _graph.AddVertices(2 * edge, nodes);
     nodes.Close({});
@@ -85,9 +85,7 @@ void Linework::Node(const PlaneShape& shape, LineSet& nodes) {
 
 bool Linework::Split(const PlaneShape& lines, const PlaneShape& blade,
                      LineSet& parts) {
-  if (!Read(lines, &blade)) {
-    return false;
-  }
+  Read(lines, &blade);
   containers::FlatHashSet<PlaceKey> cuts;
   for (const auto& edge : _graph.Edges()) {
     if (edge.claims[1].kind == EdgeClaim::Kind::None) {
@@ -122,9 +120,7 @@ bool Linework::Split(const PlaneShape& lines, const PlaneShape& blade,
 
 void Linework::Share(const PlaneShape& left, const PlaneShape& right,
                      LineSet& forward, LineSet& backward) {
-  if (!Read(left, &right)) {
-    return;
-  }
+  Read(left, &right);
   for (const bool is_forward : {true, false}) {
     _shared.Clear(_pieces.HasZ());
     for (uint32_t at = 0; at != _graph.Edges().size(); ++at) {

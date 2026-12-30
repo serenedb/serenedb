@@ -240,3 +240,10 @@ SELECT ST_AsText(ST_Scroll('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry, 'POINT(1 
 ----
 scrolled	as_it_was	whole
 LINESTRING(1 1,0 0,1 0,1 1)	LINESTRING(0.1 0.1,1.6 1.6)	LINESTRING(0 0,2 2)
+
+
+query
+SELECT ST_AsText(ST_Normalize('POLYGON((0 0, 20 0, 20 20, 0 20, 0 0), (1 1, 2 1, 2 2, 1 1), (5 5, 6 5, 6 6, 5 5), (3 3, 4 3, 4 4, 3 3))'::geometry)) AS holes_in_order;
+----
+holes_in_order
+POLYGON((0 0,0 20,20 20,20 0,0 0),(5 5,6 5,6 6,5 5),(3 3,4 3,4 4,3 3),(1 1,2 1,2 2,1 1))

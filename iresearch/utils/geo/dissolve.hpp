@@ -48,15 +48,15 @@ class Dissolver {
   bool Fill(const PlaneShape& ring, PlaneResult& result);
   bool Fill(const LineSet& rings, FillRule rule, const Noding& noding,
             PlaneResult& result);
-  bool Fill(const LineSet& lines, FillRule rule, const Box& bounds,
-            PlaneResult& result);
 
-  bool UniteCurves(const LineSet& curves, std::span<const uint32_t> elements,
+  void UniteCurves(const LineSet& curves, std::span<const uint32_t> elements,
                    PlaneResult& result);
 
   bool Unite(const PlaneShape& areas, double grid_size, PlaneResult& result);
 
-  const Point& Conflict() const noexcept { return *_first_conflict; }
+  const std::optional<Point>& Conflict() const noexcept {
+    return _first_conflict;
+  }
 
  private:
   struct Item {
@@ -110,7 +110,7 @@ class Dissolver {
   GraphParts _parts;
   EdgeTree _tree;
   std::vector<EdgeTree::Pair> _open_pairs;
-  Point _conflict{};
+  std::optional<Point> _conflict;
   FillRule _rule = FillRule::Covered;
 };
 

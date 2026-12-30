@@ -232,8 +232,8 @@ struct VariableDescription {
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
-  // The callback acts on the session, or reads an object that can still be
-  // created before the value is set
+  // The callback acts on the session or the server, or reads an object that can
+  // still be created before the value is set
   bool only_when_set = false;
 };
 
@@ -912,6 +912,8 @@ constexpr NamedVariable kSettings[] = {
       // session-scoped and superuser-gated -- and the gate is what makes the
       // mismatch safe: only a superuser can reach the global registry.
       duckdb::SetScope::SESSION,
+      nullptr,
+      true,
     },
   },
 #endif

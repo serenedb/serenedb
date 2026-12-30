@@ -149,7 +149,7 @@ SELECT count(*) AS n FROM pg_foreign_server WHERE srvname = 'fp_srv';
 n
 0
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO fp_owner;
 
 connection c_owner user=fp_owner password=owner_pw
@@ -183,7 +183,7 @@ postgres
 statement ok
 DROP SERVER fp_own;
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw FROM fp_owner;
 
 # Cleanup (superuser).

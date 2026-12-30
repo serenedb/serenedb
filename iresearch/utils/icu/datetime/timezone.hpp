@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -42,9 +45,14 @@ class TimeZone {
   virtual ~TimeZone() = default;
 
   //! Looks up a time zone by identifier - returns nullptr if it is not a known
-  //! zone. Identifiers of the form GMT[+-]hh[:mm[:ss]] describe a zone with a
-  //! fixed offset.
+  //! zone. Identifiers that end in an offset, such as UTC+3, describe a zone
+  //! with a fixed offset. As in POSIX, a positive one is west of Greenwich.
   static std::unique_ptr<TimeZone> TryCreate(std::string_view id);
+  //! The seconds east of Greenwich of an identifier that ends in an offset
+  static std::optional<int32_t> FixedOffset(std::string_view id);
+  //! The identifier of a zone with a fixed offset, as PostgreSQL names it:
+  //! <+03>-03 for three hours east of Greenwich
+  static std::string FixedOffsetId(int32_t seconds);
   //! The identifiers of all known time zones, in lexicographic order
   static const std::vector<std::string>& GetAvailableIds();
   //! The identifiers that refer to the same data as the given zone, including

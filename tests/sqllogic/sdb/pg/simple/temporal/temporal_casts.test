@@ -127,7 +127,7 @@ tstz_ny	tstz_ns_ny	ttz_ny
 
 
 statement ok
-SET TIME ZONE 'GMT+18:00';
+SET TIME ZONE 'GMT-18:00';
 
 
 statement error

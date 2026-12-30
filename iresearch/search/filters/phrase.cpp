@@ -656,6 +656,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     segment, std::move(state), std::move(positions), boost, options.slop(),
     options.max_width());
   query->SetStats(ctx.Record());
+  query->client = ctx.client;
   return query;
 }
 

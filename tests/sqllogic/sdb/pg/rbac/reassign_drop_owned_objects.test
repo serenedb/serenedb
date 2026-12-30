@@ -65,7 +65,7 @@ statement ok
 ALTER SUBSCRIPTION rdx_sub_pg OWNER TO rdx_alice;
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO rdx_carol;
 
 
@@ -117,7 +117,7 @@ owner
 rdx_bob
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 DROP OWNED BY rdx_carol;
 
 

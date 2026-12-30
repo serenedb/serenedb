@@ -955,7 +955,7 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone" />
 
-The zone can also be an offset from UTC with a sign, such as `'+02'` or `'-05:30'`. A plus sign means west of UTC, so `'+02'` is two hours behind UTC, and a minus sign means east of UTC:
+The zone can also be an offset from UTC with a sign, such as `'+02'` or `'-05:30'`. A plus sign means west of UTC, so `'+02'` is two hours behind UTC, and a minus sign means east of UTC. Letters before the sign don't change that: `'UTC+02'` and `'GMT+02'` are two hours behind UTC, too:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone_offsets" />
 
@@ -1046,7 +1046,7 @@ A `TIMESTAMPTZ` is written in the session time zone, and `%Z` writes the name of
 
 ### strptime(text, format)
 
-Returns the `TIMESTAMP` that the text holds in the given format. With `%z` or `%Z` in the format, returns a `TIMESTAMPTZ`. `%z` reads an offset such as `+02:00`, and `%Z` reads a time zone name such as `Europe/Berlin` or an abbreviation such as `PST`.
+Returns the `TIMESTAMP` that the text holds in the given format. With `%z` or `%Z` in the format, returns a `TIMESTAMPTZ`. `%z` reads an offset such as `+02:00`, and `%Z` reads a time zone name such as `Europe/Berlin` or an abbreviation such as `PST`. For `%Z`, unlike everywhere else, `GMT+0200` and `UTC+02` are two hours ahead of UTC, as JavaScript writes dates.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/strptime" />
 

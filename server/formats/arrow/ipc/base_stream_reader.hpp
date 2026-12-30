@@ -21,11 +21,6 @@
 
 namespace duckdb::ext_arrow {
 
-struct ArrowIpcMessagePrefix {
-  uint32_t continuation_token;
-  int32_t metadata_size;
-};
-
 //! Bytes some other object keeps alive
 struct IpcBytes {
   IpcBytes() = default;
@@ -129,7 +124,6 @@ class IPCStreamReader {
   Allocator& allocator;
 
   ArrowIpcMessagePrefix message_prefix{};
-  static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
 };
 
 }  // namespace duckdb::ext_arrow

@@ -68,7 +68,13 @@ enum class ArrowIpcValidation : uint8_t {
   FULL,
 };
 
-static constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
+inline constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
+
+struct ArrowIpcMessagePrefix {
+  uint32_t continuation_token;
+  int32_t metadata_size;
+};
+
 static constexpr int16_t ARROW_IPC_METADATA_V4 = 3;
 static constexpr int16_t ARROW_IPC_METADATA_V5 = 4;
 

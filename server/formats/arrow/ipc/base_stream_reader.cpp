@@ -84,7 +84,7 @@ void IPCStreamReader::SetColumnProjection(
 idx_t IPCStreamReader::DecodeMetadata() {
   // A stream written before Arrow 0.15 has no continuation token: its prefix is
   // the size alone
-  if (message_prefix.continuation_token != kContinuationToken) {
+  if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
     const auto size = static_cast<int32_t>(message_prefix.continuation_token);
     if (size < 0) {
       throw IOException("Expected continuation token (0xFFFFFFFF) but got %u",
@@ -101,9 +101,10 @@ idx_t IPCStreamReader::DecodeMetadata() {
 }
 
 bool IPCStreamReader::DecodeHeaderBuffer(const_data_ptr_t header, idx_t size) {
-  const idx_t prefix = message_prefix.continuation_token == kContinuationToken
-                         ? sizeof(message_prefix)
-                         : sizeof(uint32_t);
+  const idx_t prefix =
+    message_prefix.continuation_token == ARROW_IPC_CONTINUATION
+      ? sizeof(message_prefix)
+      : sizeof(uint32_t);
   header_size_bytes = size;
   if (size <= prefix) {
     finished = true;

@@ -688,9 +688,12 @@ class AggregateExecutor {
                      }
                    });
     const std::span groups{found.data(), found_count};
-    for (const auto* state : groups) {
-      absl::PrefetchToLocalCache(values[OP::Rank(state->best_rank)].GetData());
-      absl::PrefetchToLocalCache(state->value.GetData());
+    if (dictionary.size() >= STANDARD_VECTOR_SIZE) {
+      for (const auto* state : groups) {
+        absl::PrefetchToLocalCache(
+          values[OP::Rank(state->best_rank)].GetData());
+        absl::PrefetchToLocalCache(state->value.GetData());
+      }
     }
     AggregateUnaryInput unary_input(aggr_input_data,
                                     FlatVector::Validity(dictionary));

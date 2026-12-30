@@ -14,6 +14,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -267,8 +268,8 @@ struct StringMinMaxOperation : public StringMinMaxBase {
   }
 
   template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input,
-                      AggregateInputData& input_data) {
+  IRS_FORCE_INLINE static void Execute(STATE& state, INPUT_TYPE input,
+                                       AggregateInputData& input_data) {
     if (COMPARE::template Operation<INPUT_TYPE>(input, state.value)) {
       Assign(state, input, input_data);
     }

@@ -365,6 +365,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     }
     return segment;
   }
+  if (const auto* file = ctx.File()) {
+    file->MarkRead(m.file_offset);
+  }
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
@@ -441,6 +444,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   if (file->IsPaged() &&
       file->Warm(first.file_offset, first_bytes) == first_bytes) {
     duckdb::PageResidency::Invalidate();
+  }
+  if (file->WasRead(first.file_offset) &&
+      !BytesInMemory(*file, first.file_offset, 1)) {
+    duckdb::PageResidency::CountReread();
   }
   if (!sequential) {
     file->Prefetch(first.file_offset, first_bytes);

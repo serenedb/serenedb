@@ -510,7 +510,7 @@ def _cold_search(tmp_path: Path, name: str, body: str, groups: int,
                 expected = conn.execute(query).fetchall()
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
-                fake.latency = 0.05
+                fake.latency = ONE_ROUND_LATENCY
                 fake.log = []
                 rows = conn.execute(query).fetchall()
                 log, fake.log = fake.log, None
@@ -791,7 +791,9 @@ def _write_row_groups(server: _Server, row_groups: int) -> int:
     return rows
 
 
-def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
+@pytest.mark.parametrize("were_read", [pytest.param(True, marks=pytest.mark.faults), False])
+def test_a_scan_begins_with_the_row_groups_in_the_page_cache(
+        tmp_path: Path, were_read: bool) -> None:
     row_groups = 80
     server = _Server(tmp_path / "data")
     try:
@@ -810,20 +812,24 @@ def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> 
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
             conn.execute("SET threads = 2")
+            if were_read:
+                conn.execute("SET sdb_faults = 'mapped_blocks_were_read_before'")
             before = _faults_and_reads(server.proc.pid)[1]
             conn.execute("SELECT bit_xor(v) FROM "
-                         f"(SELECT v FROM t LIMIT {4 * rows // row_groups})").fetchone()
+                         f"(SELECT v FROM t LIMIT {16 * rows // row_groups})").fetchone()
             after_few = _faults_and_reads(server.proc.pid)[1]
             result = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
             after_all = _faults_and_reads(server.proc.pid)[1]
     finally:
         server.stop()
     assert size > rows * 7, size
-    assert (after_few - before) * row_groups < size, (after_few - before, size)
+    of_sixteen = (after_few - before) * row_groups // size
+    assert of_sixteen < 6 if were_read else of_sixteen > 10, of_sixteen
     assert result == expected
     assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)
 
 
+@pytest.mark.faults
 def test_a_numbering_keeps_its_order_whatever_is_in_the_page_cache(tmp_path: Path) -> None:
     server = _Server(tmp_path / "data")
     try:
@@ -838,6 +844,7 @@ def test_a_numbering_keeps_its_order_whatever_is_in_the_page_cache(tmp_path: Pat
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
             conn.execute("SET threads = 2")
+            conn.execute("SET sdb_faults = 'mapped_blocks_were_read_before'")
             numbered = conn.execute(
                 "SELECT count(*), count(*) FILTER (WHERE n = i + 1) FROM "
                 "(SELECT i, count(*) OVER (ROWS UNBOUNDED PRECEDING) AS n FROM t)").fetchone()

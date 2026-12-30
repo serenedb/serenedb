@@ -31,6 +31,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
@@ -260,21 +261,31 @@ size_t ListReadFields(ScanGlobalState& g) {
   return filter_fields;
 }
 
-bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
+bool MostlyPushedOut(const ScanGlobalState& g, ScanLocalState& l) {
   const auto& columns = g.reader[l.unit.seg].Base().Reader();
   const auto* const file = columns.File();
   if (!file || !file->IsPaged()) {
-    return true;
+    return false;
   }
   auto& blocks = l.ahead_extents;
   blocks.clear();
-  const auto bytes =
-    CollectRowGroup(columns, g.read_fields, l.unit.rows, blocks);
+  CollectRowGroup(columns, g.read_fields, l.unit.rows, blocks);
+  uint64_t read = 0;
+  std::erase_if(blocks, [&](const auto& block) {
+    const bool was_read = file->WasRead(block.offset);
+    read += was_read ? block.size : 0;
+    return !was_read;
+  });
   uint64_t in_memory = 0;
   for (const auto& block : blocks) {
-    in_memory += file->IsResident(block.offset, 1) ? block.size : 0;
+    if (duckdb::PageResidency::IsResident(file->Data() + block.offset, 1)) {
+      in_memory += block.size;
+    }
+    if (2 * in_memory >= read) {
+      return false;
+    }
   }
-  return 2 * in_memory >= bytes;
+  return !blocks.empty();
 }
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {

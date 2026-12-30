@@ -138,7 +138,7 @@ bool PageResidency::PollNow() noexcept {
 void PageResidencyMap::Reset(idx_t pages_p) {
   pages = pages_p;
   bits = std::unique_ptr<std::atomic<uint64_t>[]>(
-    new std::atomic<uint64_t>[(pages_p + BITS - 1) / BITS] {});
+    new std::atomic<uint64_t>[2 * Words(pages_p)] {});
   epoch.store(0, std::memory_order_relaxed);
 }
 
@@ -151,7 +151,7 @@ bool PageResidencyMap::Adopt(uint32_t epoch_p) const noexcept {
     if (epoch.compare_exchange_weak(current, CLEARING,
                                     std::memory_order_acq_rel,
                                     std::memory_order_acquire)) {
-      for (idx_t i = 0, n = (pages + BITS - 1) / BITS; i != n; ++i) {
+      for (idx_t i = 0, n = Words(pages); i != n; ++i) {
         bits[i].store(0, std::memory_order_relaxed);
       }
       epoch.store(epoch_p, std::memory_order_release);

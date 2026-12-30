@@ -53,6 +53,12 @@ struct PageResidency {
   }
   //! Ends the epoch: the pages every map knows may be gone
   static void Invalidate() noexcept;
+  static uint64_t Rereads() noexcept {
+    return rereads.load(std::memory_order_relaxed);
+  }
+  static void CountReread() noexcept {
+    rereads.fetch_add(1, std::memory_order_relaxed);
+  }
   //! Counts [bytes] the calling thread trusted to be in memory. Once they pass
   //! what the thread trusts before it looks at its page faults again, it ends
   //! the epoch when it had a major page fault since it last looked, and trusts
@@ -83,6 +89,7 @@ struct PageResidency {
   static bool PollNow() noexcept;
 
   static inline std::atomic<uint32_t> epoch{1};
+  static inline std::atomic<uint64_t> rereads{0};
   static inline thread_local PollState poll_state{
     .trusted = 0, .interval = PollState::MIN_BYTES, .faults = 0, .epoch = 0};
 };
@@ -130,6 +137,18 @@ class PageResidencyMap {
   }
   void Set(idx_t page) const noexcept { Set(page, page); }
 
+  void MarkRead(idx_t page) const noexcept {
+    const auto bit = uint64_t{1} << (page % BITS);
+    if (auto& word = ReadWord(page);
+        (word.load(std::memory_order_relaxed) & bit) == 0) {
+      word.fetch_or(bit, std::memory_order_relaxed);
+    }
+  }
+  bool WasRead(idx_t page) const noexcept {
+    return ((ReadWord(page).load(std::memory_order_relaxed) >> (page % BITS)) &
+            1) != 0;
+  }
+
  private:
   static constexpr idx_t BITS = 64;
   static constexpr uint32_t CLEARING = std::numeric_limits<uint32_t>::max();
@@ -138,6 +157,14 @@ class PageResidencyMap {
     const auto lo = word == first / BITS ? first % BITS : 0;
     const auto hi = word == last / BITS ? last % BITS : BITS - 1;
     return (~uint64_t(0) >> (BITS - 1 - hi + lo)) << lo;
+  }
+
+  static idx_t Words(idx_t pages_p) noexcept {
+    return (pages_p + BITS - 1) / BITS;
+  }
+  std::atomic<uint64_t>& ReadWord(idx_t page) const noexcept {
+    D_ASSERT(page < pages);
+    return bits[Words(pages) + page / BITS];
   }
 
   std::unique_ptr<std::atomic<uint64_t>[]> bits;

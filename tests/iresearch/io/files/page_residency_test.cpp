@@ -114,6 +114,36 @@ TEST_F(PageResidencyTest, CountsConsecutivePagesAcrossWords) {
   check();
 }
 
+TEST_F(PageResidencyTest, RemembersWhatWasReadAcrossEpochs) {
+  using Pages = std::vector<idx_t>;
+  PageResidencyMap map;
+  map.Reset(200);
+  const auto read = [&] {
+    Pages pages;
+    for (idx_t page = 0; page < 200; ++page) {
+      if (map.WasRead(page)) {
+        pages.push_back(page);
+      }
+    }
+    return pages;
+  };
+  EXPECT_EQ(read(), Pages{});
+  ASSERT_TRUE(map.Adopt(1));
+  map.Set(60, 130);
+  EXPECT_EQ(read(), Pages{});
+  for (const idx_t page : {0, 63, 64, 63, 199}) {
+    map.MarkRead(page);
+  }
+  EXPECT_EQ(read(), (Pages{0, 63, 64, 199}));
+  EXPECT_FALSE(map.Test(199));
+  EXPECT_EQ(map.Test(60, 130), 71);
+  ASSERT_TRUE(map.Adopt(2));
+  EXPECT_FALSE(map.Test(63));
+  EXPECT_EQ(read(), (Pages{0, 63, 64, 199}));
+  map.Reset(200);
+  EXPECT_EQ(read(), Pages{});
+}
+
 TEST_F(PageResidencyTest, InvalidationEndsTheEpoch) {
   const auto epoch = PageResidency::Epoch();
   PageResidency::Invalidate();

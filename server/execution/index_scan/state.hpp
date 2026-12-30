@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/call_once.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
@@ -140,7 +141,7 @@ class ScanUnits {
   }
   void Seal(size_t segments, uint32_t workers);
   void Slice();
-  void AllowLeaving();
+  void AllowLeaving() noexcept { _allows_leaving = true; }
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
   template<typename KeysOf>
   void OrderFewRuns(KeysOf&& keys_of) {
@@ -215,12 +216,9 @@ class ScanUnits {
   bool Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
   bool AllowsLeaving(uint32_t worker) const noexcept {
-    return _marks && worker < _workers;
+    return _allows_leaving && worker < _workers;
   }
-  bool Leave(uint32_t unit) noexcept {
-    _has_left.store(true, std::memory_order_relaxed);
-    return _marks[unit].exchange(kLeft, std::memory_order_relaxed) != kPassed;
-  }
+  bool Leave(uint32_t unit);
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _first_round.next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
@@ -389,7 +387,9 @@ class ScanUnits {
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   std::unique_ptr<std::atomic_uint8_t[]> _marks;
+  absl::once_flag _first_leaves;
   std::atomic_bool _has_left{false};
+  bool _allows_leaving = false;
   uint32_t _workers = 1;
   Round _first_round;
   Round _second_round;
@@ -610,6 +610,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
   std::vector<irs::field_id> read_fields;
+  uint64_t rereads_before = 0;
   std::span<const irs::field_id> ahead_fields;
   std::span<const irs::field_id> ahead_projections;
   bool ahead_projected = false;
@@ -894,7 +895,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
 size_t ListReadFields(ScanGlobalState& g);
-bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l);
+bool MostlyPushedOut(const ScanGlobalState& g, ScanLocalState& l);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

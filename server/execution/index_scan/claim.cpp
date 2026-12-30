@@ -31,6 +31,7 @@
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
@@ -212,9 +213,13 @@ void ScanUnits::Slice() {
   _first_round.slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-void ScanUnits::AllowLeaving() {
-  _second_round.slots = std::make_unique<SlotCell[]>(_workers);
-  _marks = std::make_unique<std::atomic_uint8_t[]>(_size);
+bool ScanUnits::Leave(uint32_t unit) {
+  absl::call_once(_first_leaves, [&] {
+    _second_round.slots = std::make_unique<SlotCell[]>(_workers);
+    _marks = std::make_unique<std::atomic_uint8_t[]>(_size);
+    _has_left.store(true, std::memory_order_release);
+  });
+  return _marks[unit].exchange(kLeft, std::memory_order_relaxed) != kPassed;
 }
 
 bool ScanUnits::Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
@@ -222,7 +227,7 @@ bool ScanUnits::Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
   if (Claim(_first_round, own, range, run, finished)) {
     return true;
   }
-  if (!AllowsLeaving(worker) || !_has_left.load(std::memory_order_relaxed)) {
+  if (!AllowsLeaving(worker) || !_has_left.load(std::memory_order_acquire)) {
     return false;
   }
   auto& own_left = _second_round.slots[worker].range;
@@ -894,6 +899,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   } else if (reads_only_columns && !ordered && !g.in_order && g.workers > 1) {
     ListReadFields(g);
+    g.rereads_before = duckdb::PageResidency::Rereads();
     g.units.AllowLeaving();
   }
 }
@@ -1002,8 +1008,9 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 bool LeavesUnit(ScanGlobalState& g, ScanLocalState& l) {
-  return g.units.AllowsLeaving(l.worker) && !l.one_reader &&
-         !l.claimed.was_left && !MostlyInMemory(g, l) &&
+  return duckdb::PageResidency::Rereads() != g.rereads_before &&
+         g.units.AllowsLeaving(l.worker) && !l.one_reader &&
+         !l.claimed.was_left && MostlyPushedOut(g, l) &&
          g.units.Leave(l.claimed.next - 1);
 }
 

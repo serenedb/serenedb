@@ -424,6 +424,18 @@ void InputFile::Evict(idx_t offset, idx_t nr_bytes) const noexcept {
   }
 }
 
+void InputFile::MarkRead(idx_t offset) const noexcept {
+  if (paged && offset < size.load(std::memory_order_relaxed)) {
+    residency.MarkRead(offset / PageResidency::kPageSize);
+  }
+}
+
+bool InputFile::WasRead(idx_t offset) const noexcept {
+  SDB_IF_FAILURE("mapped_blocks_were_read_before") { return true; }
+  return paged && offset < size.load(std::memory_order_relaxed) &&
+         residency.WasRead(offset / PageResidency::kPageSize);
+}
+
 idx_t InputFile::Warm(idx_t offset, idx_t nr_bytes) const noexcept {
   if (!mapping) {
     return GetCache().IsHeld(*this, offset, nr_bytes) ? nr_bytes : 0;

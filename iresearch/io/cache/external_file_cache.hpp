@@ -368,6 +368,8 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
     }
     return IsResidentSlow(offset, nr_bytes);
   }
+  void MarkRead(idx_t offset) const noexcept;
+  bool WasRead(idx_t offset) const noexcept;
   //! How many of the bytes, from [offset] on, the file knows to be in memory
   idx_t Warm(idx_t offset, idx_t nr_bytes) const noexcept;
   //! Remembers the bytes of a mapped file as in memory

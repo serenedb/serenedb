@@ -1208,8 +1208,7 @@ class StateSource {
     const auto& from = _arguments[at];
     const auto& to = target._arguments[at];
     const auto scale = NumberScale(from);
-    const bool same_unit = IsCount() || from == to ||
-                           (scale && scale == NumberScale(to)) ||
+    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
                            (Holds(from) && target.Holds(to));
     return same_unit ? CastOfValues(from, to, UseOf(at)) : StateCast::Refused;
   }

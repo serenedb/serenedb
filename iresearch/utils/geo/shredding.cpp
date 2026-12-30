@@ -948,11 +948,16 @@ void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
 
 void MakeShapes(GeometryType type, duckdb::Vector shapes, idx_t count,
                 duckdb::Vector& result) {
-  const auto data_type = ShreddedType(result.GetType(), shapes.GetType());
   const GeometryShape shape{type, LayoutOf(shapes.GetType()).vertex};
-  ShreddedRows rows{std::move(shapes),
-                    duckdb::Vector{duckdb::Value::UTINYINT(shape.Code()),
-                                   duckdb::count_t{count}},
+  duckdb::Vector kinds{duckdb::Value::UTINYINT(shape.Code()),
+                       duckdb::count_t{count}};
+  MakeShapes(std::move(kinds), std::move(shapes), count, result);
+}
+
+void MakeShapes(duckdb::Vector kinds, duckdb::Vector shapes, idx_t count,
+                duckdb::Vector& result) {
+  const auto data_type = ShreddedType(result.GetType(), shapes.GetType());
+  ShreddedRows rows{std::move(shapes), std::move(kinds),
                     NoOthers(result.GetType(), count)};
   auto data = std::move(rows).Assemble(data_type, count);
   result.Shred(data, count);

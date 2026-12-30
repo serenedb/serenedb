@@ -21,9 +21,13 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
@@ -60,12 +64,48 @@ class EditSink {
 };
 
 struct Editing {
+  static constexpr bool kOfEachVertex = false;
+
   static VertexType AxesOf(VertexType axes) noexcept { return axes; }
 };
+
+struct VertexEditing : Editing {
+  static constexpr bool kOfEachVertex = true;
+};
+
+template<typename... Arguments, typename MakeEdit>
+bool EditAllVertices(std::span<const Vector> args, idx_t count, Vector& result,
+                     irs::geo::ShapeWriter& writer, MakeEdit& make_edit) {
+  if (args[0].GetVectorType() != VectorType::SHREDDED_VECTOR ||
+      !irs::geo::AreConstant(args.subspan(1))) {
+    return false;
+  }
+  return [&]<size_t... I>(std::index_sequence<I...>) {
+    const std::tuple<irs::geo::Argument<Arguments>...> arguments{
+      args[I + 1]...};
+    if (!(std::get<I>(arguments).IsValid(0) && ...)) {
+      return false;
+    }
+    auto edit = make_edit(writer, std::get<I>(arguments)[0]...);
+    return irs::geo::GeometryRows{args[0]}.MapVertices(
+      count, result, [&](const irs::geo::Vertices& vertices) {
+        return edit.Vertices({}, 0, vertices);
+      });
+  }(std::index_sequence_for<Arguments...>{});
+}
 
 template<typename... Arguments, typename MakeEdit>
 void EditShapes(DataChunk& args, Vector& result, MakeEdit&& make_edit) {
   irs::geo::ShapeWriter writer{StringVector::GetStringHeap(result)};
+  using Edit = std::invoke_result_t<MakeEdit&, irs::geo::ShapeWriter&,
+                                    const Arguments&...>;
+  if constexpr (Edit::kOfEachVertex) {
+    if (EditAllVertices<Arguments...>(
+          ArgumentsOf(args).first(sizeof...(Arguments) + 1), args.size(),
+          result, writer, make_edit)) {
+      return;
+    }
+  }
   irs::geo::Evaluate<string_t, irs::geo::GeometryRow, Arguments...>(
     ArgumentsOf(args), args.size(), result,
     [&](const irs::geo::GeometryRow& row, const Arguments&... arguments) {

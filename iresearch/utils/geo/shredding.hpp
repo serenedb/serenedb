@@ -131,6 +131,9 @@ void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
 void MakeShapes(duckdb::GeometryType type, duckdb::Vector shapes,
                 duckdb::idx_t count, duckdb::Vector& result);
 
+void MakeShapes(duckdb::Vector kinds, duckdb::Vector shapes,
+                duckdb::idx_t count, duckdb::Vector& result);
+
 void ChooseShapes(std::span<const duckdb::Vector> choices,
                   const uint8_t* choice_of, const duckdb::ValidityMask& valid,
                   duckdb::idx_t count, duckdb::Vector& result);

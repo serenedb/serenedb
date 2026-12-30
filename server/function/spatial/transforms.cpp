@@ -84,7 +84,7 @@ struct TransformData final : FunctionData {
   std::string to_key;
 };
 
-struct Transformed : Editing {
+struct Transformed : VertexEditing {
   irs::geo::Vertices Vertices(GeometryShape, uint32_t,
                               const irs::geo::Vertices& vertices) {
     Reproject(reprojection, vertices, columns, kName);

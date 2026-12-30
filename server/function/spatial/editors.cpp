@@ -60,7 +60,7 @@ using irs::geo::Vertices;
 using enum GeometryType;
 
 template<VertexType Axes>
-struct Forced {
+struct Forced : Editing {
   static VertexType AxesOf(VertexType) noexcept { return Axes; }
   static const irs::geo::Vertices& Vertices(
     GeometryShape, uint32_t, const irs::geo::Vertices& vertices) noexcept {
@@ -89,7 +89,7 @@ void Force4d(DataChunk& args, ExpressionState&, Vector& result) {
                              });
 }
 
-struct Permuted : Editing {
+struct Permuted : VertexEditing {
   irs::geo::Vertices Vertices(GeometryShape, uint32_t,
                               const irs::geo::Vertices& vertices) const {
     std::array<const_data_ptr_t, kAxes> axes{};
@@ -216,7 +216,7 @@ struct Matrix {
   std::array<double, 3> offset;
 };
 
-struct Moved : Editing {
+struct Moved : VertexEditing {
   irs::geo::Vertices Vertices(GeometryShape, uint32_t,
                               const irs::geo::Vertices& vertices) {
     columns.Clear();
@@ -366,7 +366,7 @@ void RotateAroundPoint(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-struct Shifted : Editing {
+struct Shifted : VertexEditing {
   irs::geo::Vertices Vertices(GeometryShape, uint32_t,
                               const irs::geo::Vertices& vertices) {
     columns.Clear();

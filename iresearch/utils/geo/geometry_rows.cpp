@@ -22,6 +22,12 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/struct.hpp"
 
@@ -75,24 +81,21 @@ std::optional<LineColumns> GeometryRows::Lines() const {
                      .ys = arrays.axes[1]};
 }
 
-std::optional<VertexColumns> GeometryRows::AllVertices(
-  duckdb::idx_t count, ScratchVector<uint32_t>* ends) const {
-  if (!_rows || !_rows->HaveSameAxes()) {
+std::optional<GeometryRows::Spans> GeometryRows::Shapes::SpansOf(
+  duckdb::idx_t count) const {
+  if (!HaveSameAxes() || arrays.rows.sel->IsSet() ||
+      arrays.rows.validity.CanHaveNull()) {
     return std::nullopt;
   }
-  const auto& arrays = _rows->arrays;
-  if (arrays.rows.sel->IsSet() || arrays.rows.validity.CanHaveNull()) {
-    return std::nullopt;
-  }
-  if (ends) {
-    ends->resize(count);
-    absl::c_iota(*ends, 1U);
-  }
-  duckdb::idx_t first = 0;
-  auto last = count;
-  for (uint8_t level = 0; level != arrays.layout.lists && first != last;
-       ++level) {
-    const auto* entries = arrays.lists[level];
+  Spans spans;
+  spans[0] = {0, count};
+  for (uint8_t level = 0; level != arrays.layout.lists; ++level) {
+    const auto [first, last] = spans[level];
+    if (first == last) {
+      spans[level + 1] = {0, 0};
+      continue;
+    }
+    const auto* const entries = arrays.lists[level];
     const auto start = entries[first].offset;
     auto next = start;
     for (auto at = first; at != last; ++at) {
@@ -101,7 +104,25 @@ std::optional<VertexColumns> GeometryRows::AllVertices(
       }
       next += entries[at].length;
     }
-    if (ends) {
+    spans[level + 1] = {start, next};
+  }
+  return spans;
+}
+
+std::optional<VertexColumns> GeometryRows::AllVertices(
+  duckdb::idx_t count, ScratchVector<uint32_t>* ends) const {
+  const auto spans = _rows ? _rows->SpansOf(count) : std::nullopt;
+  if (!spans) {
+    return std::nullopt;
+  }
+  const auto& arrays = _rows->arrays;
+  if (ends) {
+    ends->resize(count);
+    absl::c_iota(*ends, 1U);
+    for (uint8_t level = 0; level != arrays.layout.lists; ++level) {
+      const auto first = (*spans)[level].first;
+      const auto start = (*spans)[level + 1].first;
+      const auto* const entries = arrays.lists[level];
       for (auto& end : *ends) {
         if (end != 0) {
           const auto& entry = entries[first + end - 1];
@@ -109,14 +130,69 @@ std::optional<VertexColumns> GeometryRows::AllVertices(
         }
       }
     }
-    first = start;
-    last = next;
   }
+  const auto [first, last] = (*spans)[arrays.layout.lists];
   VertexColumns columns{.axes = arrays.axes, .size = last - first};
   for (auto& axis : columns.axes) {
     axis = axis ? axis + first : nullptr;
   }
   return columns;
+}
+
+bool GeometryRows::MapVertices(
+  duckdb::idx_t count, duckdb::Vector& result,
+  absl::FunctionRef<Vertices(const Vertices&)> map) const {
+  const auto spans = _rows ? _rows->SpansOf(count) : std::nullopt;
+  if (!spans) {
+    return false;
+  }
+  const auto& arrays = _rows->arrays;
+  const auto axes = duckdb::GeometryAxes::Of(arrays.layout.vertex);
+  const auto [first, last] = (*spans)[arrays.layout.lists];
+  const auto size = last - first;
+  std::array<duckdb::const_data_ptr_t, kAxes> from{};
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    if (HasAxis(arrays.layout.vertex, axis)) {
+      if (!arrays.axes[axis]) {
+        return false;
+      }
+      from[axis] = duckdb::const_data_ptr_cast(arrays.axes[axis] + first);
+    }
+  }
+  const auto mapped = map(Vertices{from, sizeof(double), size});
+  SDB_ASSERT(mapped.size() == size && mapped.Stride() == sizeof(double));
+  std::vector<duckdb::Vector> nested;
+  nested.reserve(kMostLists + 1);
+  auto& vertices = nested.emplace_back(ShapeType(0, axes), size);
+  duckdb::FlatVector::SetSize(vertices, size);
+  size_t entry = 0;
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    if (from[axis]) {
+      auto& values = duckdb::StructVector::GetEntries(vertices)[entry++];
+      absl::c_copy(std::span{mapped.Column(axis), size},
+                   duckdb::FlatVector::GetDataMutable<double>(values));
+    }
+  }
+  for (auto level = arrays.layout.lists; level-- != 0;) {
+    const auto [begin, end] = (*spans)[level];
+    const auto [start, stop] = (*spans)[level + 1];
+    const auto& parts = nested.back();
+    auto& lists = nested.emplace_back(
+      ShapeType(static_cast<uint8_t>(arrays.layout.lists - level), axes),
+      end - begin);
+    duckdb::FlatVector::SetSize(lists, end - begin);
+    auto* const entries =
+      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+    for (auto at = begin; at != end; ++at) {
+      const auto& [offset, length] = arrays.lists[level][at];
+      entries[at - begin] = {offset - start, length};
+    }
+    duckdb::ListVector::GetChildMutable(lists).Reference(parts);
+    duckdb::ListVector::SetListSize(lists, stop - start);
+  }
+  MakeShapes(duckdb::Vector::Ref(_rows->parts.kinds), std::move(nested.back()),
+             count, result);
+  return true;
 }
 
 const duckdb::Vector* GeometryRows::PointAxis(size_t axis) const {

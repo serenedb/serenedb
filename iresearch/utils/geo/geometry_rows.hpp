@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
 #include <array>
 #include <cmath>
@@ -264,13 +265,25 @@ class GeometryRows {
   std::optional<VertexColumns> AllVertices(
     duckdb::idx_t count, ScratchVector<uint32_t>* ends = nullptr) const;
 
+  bool MapVertices(duckdb::idx_t count, duckdb::Vector& result,
+                   absl::FunctionRef<Vertices(const Vertices&)> map) const;
+
   std::optional<LineColumns> Lines() const;
 
  private:
+  struct Span {
+    duckdb::idx_t first;
+    duckdb::idx_t last;
+  };
+
+  using Spans = std::array<Span, kMostLists + 1>;
+
   struct Shapes {
     explicit Shapes(const duckdb::Vector& rows);
 
     bool HaveSameAxes() const;
+
+    std::optional<Spans> SpansOf(duckdb::idx_t count) const;
 
     duckdb::idx_t PlaceOf(duckdb::idx_t row) const {
       return arrays.rows.sel->get_index(row);

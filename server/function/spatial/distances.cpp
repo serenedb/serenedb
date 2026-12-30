@@ -18,7 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <vector>
 
@@ -86,9 +89,8 @@ struct PlaneState final : FunctionLocalState {
   irs::geo::NearestEdge edges;
 };
 
-template<typename Result, typename OnSquared, typename OnNothing>
-bool EvaluatePoints(const DataChunk& args, Vector& result,
-                    OnSquared&& on_squared, OnNothing&& on_nothing) {
+template<typename Result, typename OnColumns>
+bool WithPoints(const DataChunk& args, Vector& result, OnColumns&& on_columns) {
   if (irs::geo::AreConstant(ArgumentsOf(args).first(2))) {
     return false;
   }
@@ -102,22 +104,79 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
     return false;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto* out = FlatVector::GetDataMutableUnsafe<Result>(result);
-  auto& valid = result.BufferMutable().GetValidityMask();
-  for (idx_t row = 0; row != count; ++row) {
-    if (!left.IsValid(row) || !right.IsValid(row)) {
-      valid.SetInvalid(row);
-      continue;
-    }
-    const auto squared = irs::geo::SquaredGap(left.At(row), right.At(row));
-    if (!(squared < std::numeric_limits<double>::infinity())) [[unlikely]] {
-      on_nothing(out, valid, row);
-    } else {
-      out[row] = on_squared(squared);
-    }
-  }
+  on_columns(left, right, FlatVector::GetDataMutableUnsafe<Result>(result),
+             result.BufferMutable().GetValidityMask());
   FlatVector::SetSize(result, count);
   return true;
+}
+
+template<typename Result, typename OnSquared, typename OnNothing>
+bool EvaluatePoints(const DataChunk& args, Vector& result,
+                    OnSquared&& on_squared, OnNothing&& on_nothing) {
+  return WithPoints<Result>(
+    args, result,
+    [&](const PointColumn& left, const PointColumn& right, Result* out,
+        ValidityMask& valid) {
+      for (idx_t row = 0; row != args.size(); ++row) {
+        if (!left.IsValid(row) || !right.IsValid(row)) {
+          valid.SetInvalid(row);
+          continue;
+        }
+        const auto squared = irs::geo::SquaredGap(left.At(row), right.At(row));
+        if (!(squared < std::numeric_limits<double>::infinity())) [[unlikely]] {
+          on_nothing(out, valid, row);
+        } else {
+          out[row] = on_squared(squared);
+        }
+      }
+    });
+}
+
+template<typename Finish>
+bool EvaluatePointsOnGlobe(const DataChunk& args, Vector& result,
+                           const Globe& globe, bool use_spheroid,
+                           Finish&& finish) {
+  const auto is_constant = [&](size_t side) {
+    return args.data[side].GetVectorType() == VectorType::CONSTANT_VECTOR;
+  };
+  return WithPoints<double>(
+    args, result,
+    [&](const PointColumn& left, const PointColumn& right, double* out,
+        ValidityMask& valid) {
+      constexpr idx_t kAtOnce = 256;
+      std::array<irs::geo::Point, kAtOnce> from;
+      std::array<irs::geo::Point, kAtOnce> to;
+      std::array<double, kAtOnce> meters;
+      std::array<idx_t, kAtOnce> rows;
+      const auto count = args.size();
+      for (idx_t begin = 0; begin < count; begin += kAtOnce) {
+        size_t found = 0;
+        for (auto row = begin; row != std::min(count, begin + kAtOnce); ++row) {
+          if (!left.IsValid(row) || !right.IsValid(row) ||
+              PointColumn::IsEmpty(left.At(row)) ||
+              PointColumn::IsEmpty(right.At(row))) {
+            valid.SetInvalid(row);
+            continue;
+          }
+          from[found] = left.At(row);
+          to[found] = right.At(row);
+          rows[found++] = row;
+        }
+        if (found == 0) {
+          continue;
+        }
+        if (is_constant(1)) {
+          globe.Distances({to.data(), 1}, {from.data(), found}, use_spheroid,
+                          meters.data());
+        } else {
+          globe.Distances({from.data(), is_constant(0) ? 1 : found},
+                          {to.data(), found}, use_spheroid, meters.data());
+        }
+        for (size_t at = 0; at != found; ++at) {
+          out[rows[at]] = finish(meters[at]);
+        }
+      }
+    });
 }
 
 std::optional<double> DistanceOf(const Nearest& nearest) {
@@ -237,7 +296,15 @@ std::optional<double> GlobeDistanceOf(GlobeState& own,
 }
 
 void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
-  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
+  const auto& globe = GlobeData::Get(state);
+  if (const auto option = ArgumentsOf(args).subspan(2, 1);
+      irs::geo::AreConstant(option) && !ConstantVector::IsNull(option[0]) &&
+      EvaluatePointsOnGlobe(args, result, globe,
+                            *ConstantVector::GetData<bool>(option[0]),
+                            Globe::Rounded)) {
+    return;
+  }
+  irs::geo::GlobeMeter meter{globe};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow, bool>(
     ArgumentsOf(args), args.size(), result,
@@ -251,7 +318,12 @@ void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 void SphereDistances(DataChunk& args, ExpressionState& state, Vector& result) {
-  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
+  const auto& globe = GlobeData::Get(state);
+  if (EvaluatePointsOnGlobe(args, result, globe, /*use_spheroid=*/false,
+                            std::identity{})) {
+    return;
+  }
+  irs::geo::GlobeMeter meter{globe};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -380,7 +452,12 @@ void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {
 
 void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
+  const auto& globe = GlobeData::Get(state);
+  if (EvaluatePointsOnGlobe(args, result, globe, /*use_spheroid=*/false,
+                            Globe::Rounded)) {
+    return;
+  }
+  irs::geo::GlobeMeter meter{globe};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -406,6 +483,10 @@ void DistanceSpheroid(DataChunk& args, ExpressionState& state, Vector& result) {
   };
   if (args.ColumnCount() == 2) {
     const auto& globe = GlobeData::Get(state);
+    if (EvaluatePointsOnGlobe(args, result, globe, /*use_spheroid=*/true,
+                              std::identity{})) {
+      return;
+    }
     Evaluate<double, GeometryRow, GeometryRow>(
       ArgumentsOf(args), args.size(), result,
       [&](const GeometryRow& left, const GeometryRow& right) {

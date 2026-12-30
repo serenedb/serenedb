@@ -1,0 +1,194 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+
+# With holes
+onlyif duckdb
+query
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)'),
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 3 3)')
+        ]
+    )
+) AS st_astext;
+----
+st_astext
+POLYGON ((0 0, 0 10, 10 0, 0 0), (1 1, 1 2, 2 2, 2 1, 1 1), (3 3, 3 4, 4 4, 4 3, 3 3))
+
+
+skipif duckdb
+query
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)'),
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 3 3)')
+        ]
+    )
+) AS st_astext;
+----
+st_astext
+POLYGON((0 0,0 10,10 0,0 0),(1 1,1 2,2 2,2 1,1 1),(3 3,3 4,4 4,4 3,3 3))
+
+
+# A NULL argument returns NULL
+query
+SELECT ST_MakePolygon(ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'), NULL) AS st_makepolygon;
+----
+st_makepolygon
+NULL
+
+
+# NULL rings are ignored
+onlyif duckdb
+query
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            NULL,
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 3 3)'),
+            NULL
+        ]
+    )
+) AS st_astext;
+----
+st_astext
+POLYGON ((0 0, 0 10, 10 0, 0 0), (3 3, 3 4, 4 4, 4 3, 3 3))
+
+
+skipif duckdb
+query
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            NULL,
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 3 3)'),
+            NULL
+        ]
+    )
+) AS st_astext;
+----
+st_astext
+POLYGON((0 0,0 10,10 0,0 0),(3 3,3 4,4 4,4 3,3 3))
+
+
+# Rings require at least 4 vertices
+onlyif duckdb
+statement error ST_MakePolygon hole #1 requires at least 4 vertices
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4)')
+        ]
+    )
+);
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4)')
+        ]
+    )
+);
+----
+db error: ERROR: ST_MakePolygon: a hole must have at least 4 points
+
+
+# Rings must be closed
+onlyif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 5 5)')
+        ]
+    )
+);
+----
+<slt:ignore>ST_MakePolygon hole #1 must be closed (first and last vertex must be equal)<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 5 5)')
+        ]
+    )
+);
+----
+db error: ERROR: ST_MakePolygon: a hole must be closed
+
+
+onlyif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)'),
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 5 5)')
+        ]
+    )
+);
+----
+<slt:ignore>ST_MakePolygon hole #2 must be closed (first and last vertex must be equal)<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)'),
+            ST_GeomFromText('LINESTRING(3 3, 3 4, 4 4, 4 3, 5 5)')
+        ]
+    )
+);
+----
+db error: ERROR: ST_MakePolygon: a hole must be closed
+
+
+# Rings must be lines
+onlyif duckdb
+statement error ST_MakePolygon hole #1 is not a LINESTRING geometry
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_Point(3, 3),
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)')
+        ]
+    )
+);
+
+
+skipif duckdb
+statement error
+SELECT ST_AsText(
+    ST_MakePolygon(
+        ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
+        [
+            ST_Point(3, 3),
+            ST_GeomFromText('LINESTRING(1 1, 1 2, 2 2, 2 1, 1 1)')
+        ]
+    )
+);
+----
+db error: ERROR: ST_MakePolygon: a hole is not a line

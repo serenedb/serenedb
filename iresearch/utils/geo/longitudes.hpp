@@ -20,12 +20,18 @@
 
 #pragma once
 
+#include <cmath>
+
 namespace irs::geo {
 
 inline constexpr double kWestmost = -180;
 inline constexpr double kEastmost = 180;
 inline constexpr double kFullCircle = 360;
 inline constexpr double kLongitudeSlack = 1e-9;
+
+inline double Wrapped(double degrees) noexcept {
+  return degrees - kFullCircle * std::nearbyint(degrees * (1 / kFullCircle));
+}
 
 constexpr double Eastward(double from, double to) noexcept {
   const auto degrees = to - from;
@@ -38,9 +44,9 @@ constexpr double Eastward(double from, double to) noexcept {
 constexpr double ShorterTurn(double from, double to) noexcept {
   const auto degrees = to - from;
   if (degrees > kEastmost) {
-    return degrees - kFullCircle;
+    return (to - kEastmost) - (from - kWestmost);
   }
-  return degrees < kWestmost ? degrees + kFullCircle : degrees;
+  return degrees < kWestmost ? (to - kWestmost) - (from - kEastmost) : degrees;
 }
 
 struct Longitudes {

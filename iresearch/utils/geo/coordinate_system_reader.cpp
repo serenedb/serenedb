@@ -297,7 +297,7 @@ double MetresPerUnit(double factor) noexcept {
 }
 
 struct Units {
-  double angle = kDegree;
+  double angle = kRadian;
   double length = 1;
 };
 
@@ -442,7 +442,7 @@ class Builder {
   std::vector<Parameter> _parameters;
   std::optional<ProjectionSpec> _written;
   Datum _datum;
-  double _angle_unit = kDegree;
+  double _angle_unit = kRadian;
   double _length_unit = 1;
   Area _area;
   std::optional<uint16_t> _method;
@@ -460,7 +460,7 @@ void Builder::SetShift(std::string_view method,
     "Scale difference"};
   constexpr size_t kFirstTurn = 3;
   constexpr size_t kScale = 6;
-  constexpr double kSecond = kDegree / 3600;
+  constexpr double kSecond = kRadian / 3600;
   constexpr double kMillion = 1e6;
   constexpr double kClose = 1e-8;
   const bool is_frame = method.starts_with("Coordinate Frame");
@@ -805,7 +805,7 @@ class WktReader {
     const auto* axis = node.Child("AXIS");
     const auto unit =
       FactorOf(node).value_or((axis ? FactorOf(*axis) : std::nullopt)
-                                .value_or(is_geocentric ? 1 : kDegree));
+                                .value_or(is_geocentric ? 1 : kRadian));
     if (is_geocentric) {
       _builder.SetGeocentric();
       _builder.SetLengthUnit(unit);
@@ -819,7 +819,7 @@ class WktReader {
           node.Child("DATUM", "GEODETICDATUM", "TRF", "ENSEMBLE")) {
       ReadDatum(*datum);
     }
-    const auto angle = is_geocentric ? kDegree : unit;
+    const auto angle = is_geocentric ? kRadian : unit;
     if (const auto* meridian = node.Child("PRIMEM", "PRIMEMERIDIAN")) {
       _builder.SetMeridian(meridian->TextAt(0), meridian->NumberAt(1),
                            FactorOf(*meridian).value_or(angle));
@@ -962,7 +962,7 @@ class JsonReader {
 
   static std::optional<double> FactorOf(const Node& unit) noexcept {
     if (unit.type == duckdb::JSONValueType::STRING) {
-      return unit.GetString() == "degree" ? kDegree : 1;
+      return unit.GetString() == "degree" ? kRadian : 1;
     }
     const auto factor = NumberOf(unit, "conversion_factor");
     return factor > 0 ? std::optional{factor} : std::nullopt;
@@ -1016,10 +1016,10 @@ class JsonReader {
     if (longitude.type == duckdb::JSONValueType::OBJECT) {
       _builder.SetMeridian(
         TextOf(meridian, "name"), NumberOf(longitude, "value"),
-        FactorOf(Member(longitude, "unit")).value_or(kDegree));
+        FactorOf(Member(longitude, "unit")).value_or(kRadian));
     } else {
       _builder.SetMeridian(TextOf(meridian, "name"),
-                           NumberOf(meridian, "longitude"), kDegree);
+                           NumberOf(meridian, "longitude"), kRadian);
     }
   }
 

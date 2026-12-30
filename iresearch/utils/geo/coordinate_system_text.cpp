@@ -60,10 +60,10 @@ struct Unit {
   static Unit Of(uint8_t index) noexcept {
     const auto& row = tables::kUnits[index];
     if (row.code == kDegreeUnit || row.code == kWrittenDegree) {
-      return {kWrittenDegree, "degree", kDegree};
+      return {kWrittenDegree, "degree", kRadian};
     }
     return {row.code, tables::Text(row.name),
-            row.factor == 0 ? kDegree : row.factor};
+            row.factor == 0 ? kRadian : row.factor};
   }
 
   uint16_t code;
@@ -197,7 +197,7 @@ class Wkt1Writer {
     _text.Close();
     _text.Open("PRIMEM");
     _text.Quoted(tables::Text(meridian.name));
-    _text.Value(meridian.longitude * Unit::Of(meridian.unit).factor / kDegree);
+    _text.Value(meridian.longitude * Unit::Of(meridian.unit).factor / kRadian);
     Authority(meridian.code > kLastOfEpsg ? "ESRI" : "EPSG", meridian.code);
     _text.Close();
     WriteUnit(Unit::Of(axes[0].unit));
@@ -547,7 +547,7 @@ class Wkt2Writer {
       if (axis.meridian != tables::kNoMeridian) {
         _text.Open("MERIDIAN");
         _text.Value(axis.meridian);
-        WriteUnit("ANGLEUNIT", {0, "degree", kDegree});
+        WriteUnit("ANGLEUNIT", {0, "degree", kRadian});
         _text.Close();
       }
       if (rows.size() != 1) {

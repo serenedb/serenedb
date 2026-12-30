@@ -78,13 +78,11 @@ SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
 db error: ERROR: BOX2D_construct: arguments must be points
 
 
-
 skipif postgres
 statement error
 SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
 ----
 db error: ERROR: ST_MakeBox2D takes only points
-
 
 
 query
@@ -99,6 +97,13 @@ SELECT ST_XMin(box) AS x_min, ST_YMin(box) AS y_min, ST_XMax(box) AS x_max, ST_Y
 ----
 x_min	y_min	x_max	y_max
 1	2	4	5
+
+
+query
+SELECT Box2D('LINESTRING(0.1 -0.2, 100000 1e300)'::geometry)::text AS large, ST_NPoints('BOX(0 0, 2 3)'::box2d) AS vertices, ST_AsText(ST_FlipCoordinates('BOX(1 2, 3 4)'::box2d)) AS flipped;
+----
+large	vertices	flipped
+BOX(0.1 -0.2,100000 1e+300)	5	POLYGON((2 1,4 1,4 3,2 3,2 1))
 
 
 # Boxes turn into shapes and into each other
@@ -124,13 +129,11 @@ SELECT 'BOX(1 2, 3)'::box2d;
 db error: ERROR: box2d parser - couldn't parse.  It should look like: BOX(xmin ymin,xmax ymax)
 
 
-
 skipif postgres
 statement error
 SELECT 'BOX(1 2, 3)'::box2d;
 ----
 db error: ERROR: invalid input syntax for type box2d: "BOX(1 2, 3)"
-
 
 
 onlyif postgres
@@ -140,13 +143,11 @@ SELECT 'nothing'::box3d;
 db error: ERROR: BOX3D parser - doesn't start with BOX3D(
 
 
-
 skipif postgres
 statement error
 SELECT 'nothing'::box3d;
 ----
 db error: ERROR: invalid input syntax for type box3d: "nothing"
-
 
 
 # The operators compare boxes, not shapes
@@ -342,3 +343,38 @@ SELECT ST_Expand('BOX(0 0, 2 2)'::box2d, -5)::text AS box, ST_Expand('BOX3D(0 0 
 ----
 box	box_with_heights	shape	shape_with_heights
 NULL	NULL	POLYGON EMPTY	POLYGON Z EMPTY
+
+
+# The numbers of a box are written as those of WKT are.
+query
+SELECT i, Box2D(line)::text AS box, ST_AsText(line) AS line FROM (SELECT i, ST_MakeLine(ST_Point(a, b), ST_Point(c, d)) AS line FROM (VALUES (1, 0.0000001, 0, 1.0::float8 / 3, 1), (2, 1e-16, 1e-15, 1e15, 1e14), (3, 123456789.123456789, -0.1, 1e20, 1e16), (4, -1e-7, -1e300, 0.30000000000000004, 100000.00000000001), (5, 1234567.891, 0.1234567890123456, 999999999999999.9, 0.000123456789012345678), (6, 1.0::float8 / 3, 9.123456789012345, 10.123456789012345, 0.00001)) v(i, a, b, c, d)) AS lines ORDER BY i;
+----
+i	box	line
+1	BOX(0.0000001 0,0.333333333333333 1)	LINESTRING(0.0000001 0,0.333333333333333 1)
+2	BOX(1e-16 1e-15,1e+15 100000000000000)	LINESTRING(1e-16 1e-15,1e+15 100000000000000)
+3	BOX(123456789.12345679 -0.1,1e+20 1e+16)	LINESTRING(123456789.12345679 -0.1,1e+20 1e+16)
+4	BOX(-0.0000001 -1e+300,0.3 100000.00000000001)	LINESTRING(-0.0000001 -1e+300,0.3 100000.00000000001)
+5	BOX(1234567.891 0.000123456789012,999999999999999.9 0.123456789012346)	LINESTRING(1234567.891 0.123456789012346,999999999999999.9 0.000123456789012)
+6	BOX(0.333333333333333 0.00001,10.123456789012344 9.123456789012344)	LINESTRING(0.333333333333333 9.123456789012344,10.123456789012344 0.00001)
+
+
+query
+SELECT ST_3DMakeBox(ST_MakePoint(1.0::float8 / 3, 1e-7, 0.1), ST_MakePoint(1e15, 1e14, 2.0::float8 / 3))::text AS made, ST_Extent(ST_Point(x, 1.0::float8 / x))::text AS extent, ST_3DExtent(ST_MakePoint(x, 1e-7 * x, 1.0::float8 / x))::text AS extent_with_heights FROM generate_series(3, 7) AS t(x);
+----
+made	extent	extent_with_heights
+BOX3D(0.333333333333333 0.0000001 0.1,1e+15 100000000000000 0.666666666666667)	BOX(3 0.142857142857143,7 0.333333333333333)	BOX3D(3 0.0000003 0.142857142857143,7 0.0000007 0.333333333333333)
+
+
+statement ok
+SET extra_float_digits = -5;
+
+
+query
+SELECT Box2D('LINESTRING(0.0000001 0, 0.3333333333333333 1)'::geometry)::text AS box, (1.0::float8 / 3)::text AS number;
+----
+box	number
+BOX(0.0000001 0,0.333333333333333 1)	0.3333333333
+
+
+statement ok
+RESET extra_float_digits;

@@ -123,3 +123,10 @@ SELECT ST_AsText(ST_Centroid('POINT EMPTY'::geography)) AS of_empty, ST_AsText(S
 ----
 of_empty	of_polygon
 POINT EMPTY	POINT(19.5346 10.2951)
+
+
+query
+SELECT ST_Length('LINESTRING EMPTY'::geography) AS line, round(ST_Length('MULTILINESTRING(EMPTY, (0 0, 1 0))'::geography)::numeric, 6) AS one_of_two, ST_Area('POLYGON EMPTY'::geography) AS area, ST_Length('LINESTRING EMPTY'::geography, false) AS on_a_sphere;
+----
+line	one_of_two	area	on_a_sphere
+0	111319.490793	0	0

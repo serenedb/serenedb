@@ -2012,7 +2012,13 @@ bool Recv(std::string_view data, Polygon& value) {
 
 // Text and binary output.
 
-template<bool kShortest>
+enum class Numbers : uint8_t {
+  Shortest,
+  Digits,
+  Rounded,
+};
+
+template<Numbers kNumbers>
 class TextWriter {
  public:
   TextWriter(int digits, absl::FunctionRef<void(std::string_view)> write)
@@ -2022,13 +2028,17 @@ class TextWriter {
 
   void Number(double value) {
     char buffer[kNumberStrMaxLen];
-    const char* end;
-    if constexpr (kShortest) {
-      end = duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
-        value, buffer);
-    } else {
-      end = duckdb::WritePostgresFloatDigits(value, _digits, buffer);
-    }
+    const char* const end = [&] {
+      if constexpr (kNumbers == Numbers::Shortest) {
+        return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
+          value, buffer);
+      } else if constexpr (kNumbers == Numbers::Digits) {
+        return duckdb::WritePostgresFloatDigits(value, _digits, buffer);
+      } else {
+        constexpr int kDecimals = 15;
+        return duckdb::NumberText::WriteRounded(value, kDecimals, buffer);
+      }
+    }();
     _write({buffer, static_cast<size_t>(end - buffer)});
   }
 
@@ -2982,7 +2992,11 @@ template<Geometric K, bool kShortest>
 void WriteText(const duckdb::RecursiveUnifiedVectorFormat& value,
                duckdb::idx_t index, int digits,
                absl::FunctionRef<void(std::string_view)> write) {
-  TextWriter<kShortest> writer{digits, write};
+  constexpr auto kNumbers = K == Geometric::Box2d || K == Geometric::Box3d
+                              ? Numbers::Rounded
+                            : kShortest ? Numbers::Shortest
+                                        : Numbers::Digits;
+  TextWriter<kNumbers> writer{digits, write};
   Write(writer, Read<typename Kind<K>::View>(value, index));
 }
 

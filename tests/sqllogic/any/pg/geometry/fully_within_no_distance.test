@@ -17,3 +17,12 @@ SELECT ST_DFullyWithin(rings, inner_shape, 4) AS at_4, ST_DFullyWithin(rings, in
 ----
 at_4	at_6
 f	t
+
+
+# A line that is nowhere holds nothing, and the one beside it is still there.
+skipif postgres
+query
+SELECT ST_DFullyWithin(ST_Collect(nowhere, 'LINESTRING(0 0, 1 1)'::geometry), area, 5) AS beside_a_line, ST_DFullyWithin(nowhere, area, 5) AS alone FROM (SELECT ST_MakeLine(ST_MakePoint('nan', 1), ST_MakePoint('nan', 2)) AS nowhere, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry AS area) AS shapes;
+----
+beside_a_line	alone
+t	f

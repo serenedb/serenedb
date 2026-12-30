@@ -65,6 +65,14 @@ bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
               error);
 }
 
+bool ReadFirstGeoJSON(irs::geo::GeoJsonReader& reader, std::string_view text,
+                      Vector& target, string_t& result) {
+  auto& heap = StringVector::GetStringHeap(target);
+  std::string error;
+  return reader.ReadFirstPlain(text, heap, result) &&
+         Fits(target.GetType(), /*srid=*/0, heap, result, error);
+}
+
 bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, JSONTreeParser& parser,
                  const string_t& text, Vector& target, string_t& result,
                  std::string& error) {

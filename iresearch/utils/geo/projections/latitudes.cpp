@@ -14,6 +14,7 @@
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
 #include <span>
+#include <utility>
 
 namespace irs::geo {
 namespace {
@@ -189,7 +190,21 @@ Figure::Figure(double flattening) noexcept
     _polar{Authalic(1)},
     _conformal{LatitudeSeries::Way::ConformalToGeographic, flattening},
     _to_authalic{LatitudeSeries::Way::GeographicToAuthalic, flattening},
-    _authalic{LatitudeSeries::Way::AuthalicToGeographic, flattening} {}
+    _authalic{LatitudeSeries::Way::AuthalicToGeographic, flattening} {
+  double before = 0;
+  double term = _e;
+  double grown = _e;
+  double power = 1;
+  for (auto& shift : _shift) {
+    shift = term * grown;
+    grown *= _e2;
+    const auto next =
+      ((2 * power * power + _e2) * term - (power - 2) * (power - 1) * before) /
+      ((power + 1) * (power + 2));
+    before = std::exchange(term, next);
+    power += 2;
+  }
+}
 
 MeridianArc::MeridianArc(double flattening) noexcept
   : _rectifying{LatitudeSeries::Way::GeographicToRectifying, flattening},

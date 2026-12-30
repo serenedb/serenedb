@@ -1128,14 +1128,20 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
       return true;
     }
     case JsonShape::OBJECT: {
-      auto root =
-        parser.ParseValue(value, value.raw_json_token().data(), document_end);
+      const auto* const text = value.raw_json_token().data();
+      auto& result = reinterpret_cast<string_t*>(state.data)[row];
+      if (ReadFirstGeoJSON(geojson, {text, document_end}, *state.target,
+                           result)) {
+        state.any_object = true;
+        state.validity->SetValid(row);
+        return true;
+      }
+      auto root = parser.ParseValue(value, text, document_end);
       if (!root) {
         return false;
       }
       state.any_object = true;
       std::string message;
-      auto& result = reinterpret_cast<string_t*>(state.data)[row];
       if (ReadGeoJSON(geojson, *root, *state.target, result, message)) {
         state.validity->SetValid(row);
         return true;

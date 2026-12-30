@@ -598,6 +598,37 @@ SELECT * FROM read_arrow('${__TEST_DIR__}/ggo_list.arrow');
 db error: ERROR: Invalid GeoArrow metadata: not a JSON object
 
 
+# Lines and polygons without a vertex between others, and a file of nothing else
+statement ok
+COPY (SELECT i AS id, CASE WHEN i % 3 = 0 THEN [] ELSE [gga_xy(i, 1), gga_xy(i + 1, 2 * i)] END AS g FROM generate_series(1, 7) t(i))
+TO '${__TEST_DIR__}/ggo_lines.arrow' (FORMAT arrow, FIELD_METADATA gga_type('linestring'));
+
+
+query
+SELECT id, ST_XMin(g) AS west, ST_XMax(g) AS east, ST_YMax(g) AS north, ST_NPoints(g) AS corners FROM read_arrow('${__TEST_DIR__}/ggo_lines.arrow') ORDER BY id;
+----
+id	west	east	north	corners
+1	1	2	2	2
+2	2	3	4	2
+3	NULL	NULL	NULL	0
+4	4	5	8	2
+5	5	6	10	2
+6	NULL	NULL	NULL	0
+7	7	8	14	2
+
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i < 0 THEN [[gga_xy(i, 1)]] ELSE [] END AS g FROM generate_series(1, 7) t(i))
+TO '${__TEST_DIR__}/ggo_nothing.arrow' (FORMAT arrow, FIELD_METADATA gga_type('multilinestring'));
+
+
+query
+SELECT count(*) AS rows, count(ST_XMin(g)) AS with_west, sum(ST_NPoints(g)) AS corners, min(ST_AsText(g)) AS shape, count(ST_XMin(ST_Translate(g, 1, 1))) AS moved FROM read_arrow('${__TEST_DIR__}/ggo_nothing.arrow');
+----
+rows	with_west	corners	shape	moved
+7	0	0	MULTILINESTRING EMPTY	0
+
+
 foreach name authority number default name_only projjson null arcs ellipsoid planar other
 
 

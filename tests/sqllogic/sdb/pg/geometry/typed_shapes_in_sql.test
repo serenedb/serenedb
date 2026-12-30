@@ -86,6 +86,30 @@ statement ok
 DROP TABLE typed;
 
 
+# A cast to the type of one kind is an error for the others, which TRY_CAST turns into NULL.
+query
+SELECT id, ST_AsText(TRY_CAST(shape AS geometry(Point))) AS point, ST_AsText(TRY_CAST(shape AS geometry(LineString))) AS line, ST_AsText(TRY_CAST(shape AS geometry(Polygon))) AS polygon, ST_AsText(TRY_CAST(shape AS geometry(PointZ))) AS point_z
+FROM (VALUES (1, 'POINT(1 2)'::geometry), (2, 'POINT EMPTY'), (3, 'LINESTRING(1 2, 3 4)'), (4, 'LINESTRING EMPTY'), (5, 'POLYGON((0 0, 1 0, 1 1, 0 0))'), (6, 'POLYGON EMPTY'), (7, 'MULTIPOINT(1 2)'), (8, 'POINT Z (1 2 3)'), (9, NULL)) t(id, shape)
+ORDER BY id;
+----
+id	point	line	polygon	point_z
+1	POINT(1 2)	NULL	NULL	NULL
+2	POINT EMPTY	NULL	NULL	NULL
+3	NULL	LINESTRING(1 2,3 4)	NULL	NULL
+4	NULL	LINESTRING EMPTY	NULL	NULL
+5	NULL	NULL	POLYGON((0 0,1 0,1 1,0 0))	NULL
+6	NULL	NULL	POLYGON EMPTY	NULL
+7	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	POINT Z (1 2 3)
+9	NULL	NULL	NULL	NULL
+
+
+statement error
+SELECT 'LINESTRING(1 2, 3 4)'::geometry::geometry(Point);
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
 # A VARIANT knows whether it holds a GEOMETRY or a GEOGRAPHY.
 query
 SELECT shape, variant_typeof(shape) AS type, shape::text AS text FROM (VALUES ('POINT(1 2)'::geometry::variant), ('POINT(1 2)'::geography::variant)) AS v(shape) ORDER BY type;

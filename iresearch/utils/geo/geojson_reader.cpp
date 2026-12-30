@@ -197,6 +197,14 @@ bool PlainGeoJson::TakeLines(uint32_t least, bool is_ring) {
 }
 
 bool PlainGeoJson::Scan(std::string_view text) {
+  if (!ScanFirst(text)) {
+    return false;
+  }
+  SkipSpace();
+  return _at == _end;
+}
+
+bool PlainGeoJson::ScanFirst(std::string_view text) {
   constexpr uint32_t kLeastOfLine = 2;
   constexpr uint32_t kLeastOfRing = 4;
   _at = text.data();
@@ -223,13 +231,9 @@ bool PlainGeoJson::Scan(std::string_view text) {
                }) != 0;
     }
   };
-  if (!Take('{') || !Take(R"("type")") || !Take(':') || !TakeType() ||
-      !Take(',') || !Take(R"("coordinates")") || !Take(':') ||
-      !take_coordinates() || !Take('}')) {
-    return false;
-  }
-  SkipSpace();
-  return _at == _end;
+  return Take('{') && Take(R"("type")") && Take(':') && TakeType() &&
+         Take(',') && Take(R"("coordinates")") && Take(':') &&
+         take_coordinates() && Take('}');
 }
 
 void PlainGeoJson::Write(ShapeWriter& writer) const {
@@ -484,15 +488,30 @@ bool GeoJsonReader::Read(const duckdb::JSONNode& value,
   return true;
 }
 
+void GeoJsonReader::TakePlain(duckdb::StringHeap& heap,
+                              duckdb::string_t& result) {
+  _writer.Clear();
+  _plain.Write(_writer);
+  const auto shape = _writer.View();
+  result = heap.AddBlob(shape.data(), shape.size());
+}
+
 bool GeoJsonReader::ReadPlain(std::string_view text, duckdb::StringHeap& heap,
                               duckdb::string_t& result) {
   if (!_plain.Scan(text)) {
     return false;
   }
-  _writer.Clear();
-  _plain.Write(_writer);
-  const auto shape = _writer.View();
-  result = heap.AddBlob(shape.data(), shape.size());
+  TakePlain(heap, result);
+  return true;
+}
+
+bool GeoJsonReader::ReadFirstPlain(std::string_view text,
+                                   duckdb::StringHeap& heap,
+                                   duckdb::string_t& result) {
+  if (!_plain.ScanFirst(text)) {
+    return false;
+  }
+  TakePlain(heap, result);
   return true;
 }
 

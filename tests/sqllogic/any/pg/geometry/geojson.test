@@ -430,3 +430,23 @@ statement error
 SELECT ST_GeomFromGeoJSON('{"type":"MultiLineString","coordinates":[[[0,0],[1,1]],[[1,2]]]}');
 ----
 db error: ERROR: Invalid GeoJSON: MultiLineString needs at least 2 positions in a line
+
+
+# A wrong member of a collection, numbers that are no JSON, long and negative ones.
+statement error Invalid GeoJSON|not a valid|The 'coordinates' in GeoJSON|[Mm]alformed|must
+SELECT ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]},{"type":"Point","coordinates":"here"}]}');
+
+
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[-0,1234567890123456789]}')) AS point, ST_AsText(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[-0.0,0e5],[12345678901234567890,-1.0000000000000000000001]]}')) AS line;
+----
+point	line
+POINT(0 1.234567890123457e+18)	LINESTRING(0 0,1.234567890123457e+19 -1)
+
+
+# JSON has no infinity, which PostGIS writes all the same.
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(ST_MakePoint('Infinity', 1), 9, 1);
+----
+db error: ERROR: GeoJSON has no number for the coordinate inf

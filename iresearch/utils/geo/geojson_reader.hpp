@@ -37,6 +37,7 @@ namespace irs::geo {
 class PlainGeoJson {
  public:
   bool Scan(std::string_view text);
+  bool ScanFirst(std::string_view text);
   void Write(ShapeWriter& writer) const;
 
  private:
@@ -72,6 +73,8 @@ class GeoJsonReader {
                 duckdb::string_t& result, std::string& error);
   bool ReadPlain(std::string_view text, duckdb::StringHeap& heap,
                  duckdb::string_t& result);
+  bool ReadFirstPlain(std::string_view text, duckdb::StringHeap& heap,
+                      duckdb::string_t& result);
 
  private:
   bool Shape(const duckdb::JSONNode& value);
@@ -82,6 +85,7 @@ class GeoJsonReader {
   bool Positions(const duckdb::JSONNode& positions, std::string_view name);
   bool Position(const duckdb::JSONNode& position, std::string_view name);
   bool Fail(std::string_view message);
+  void TakePlain(duckdb::StringHeap& heap, duckdb::string_t& result);
 
   PlainGeoJson _plain;
   duckdb::JSONTreeParser _parser;

@@ -94,3 +94,15 @@ FROM (SELECT ST_Point(x, y) AS p FROM generate_series(0, 30) AS x, generate_seri
 ----
 distances	near	rows
 0	0	961
+
+
+# So near to a line of large coordinates that rounding decides, the distance is 0 or tiny, never negative or far.
+query
+SELECT i, ST_Distance(p, line) < 1e-8 AS near, ST_DWithin(p, line, 1e-8) AS within, ST_Distance(p, line) = ST_Distance(line, p) AS same FROM (SELECT i, ST_Point(500000.5 + i * 1e-10, 5500000.5) AS p, 'LINESTRING(500000 5500000, 500001 5500001, 500002 5500001)'::geometry AS line FROM generate_series(0, 4) AS t(i)) AS places ORDER BY i;
+----
+i	near	within	same
+0	t	t	t
+1	t	t	t
+2	t	t	t
+3	t	t	t
+4	t	t	t

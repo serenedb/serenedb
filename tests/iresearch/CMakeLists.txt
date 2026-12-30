@@ -290,6 +290,7 @@ add_library(
     utils/geo/box_tree_test.cpp
     utils/geo/cells_test.cpp
     utils/geo/coordinate_system_test.cpp
+    utils/geo/elementary_test.cpp
     utils/geo/globe_test.cpp
     utils/geo/plane_test.cpp
     utils/geo/s2_headers_test.cpp
@@ -361,6 +362,7 @@ target_link_libraries(
         search-benchmark-common
 )
 sdb_precompile_headers(iresearch-tests REUSE_FROM iresearch-test-support)
+sdb_unfused_sources(iresearch-tests "utils/geo/")
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(

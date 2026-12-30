@@ -210,7 +210,7 @@ S2Point PointAt(const Point& degrees) {
 }
 
 Point DegreesOf(const S2Point& point) noexcept {
-  const auto degrees = [](const Direction& direction) {
+  const auto degrees = [](const Turn& direction) {
     constexpr double kNoise = 1e-14;
     const auto value = direction.Degrees();
     return std::abs(value) < kNoise ? 0 : value;

@@ -295,3 +295,19 @@ turn	valid	area
 
 statement ok
 DROP TABLE squares;
+
+
+# Groups of shapes with heights beside groups without them
+query
+SELECT ST_NumGeometries(united) AS parts, round(ST_Area(united)::numeric, 3) AS area, ST_ZMin(united) AS lowest, ST_ZMax(united) AS highest, count_of FROM (SELECT ST_Union(g) AS united, count(*) AS count_of FROM (SELECT ST_Force3D(ST_MakeEnvelope(1000 + i % 300, i / 300, 1000 + i % 300 + 1.5, i / 300 + 1.5), 5) AS g FROM generate_series(1, 20000) AS t(i) UNION ALL SELECT ST_Force3D(ST_MakeEnvelope(i % 300, i / 300, i % 300 + 1.5, i / 300 + 1.5), 5) FROM generate_series(1, 20000) AS t(i)) AS shapes) AS u;
+----
+parts	area	lowest	highest	count_of
+2	40367.500	5	5	40000
+
+
+skipif postgres
+query
+SELECT ST_NumGeometries(united) AS parts, round(ST_Area(united)::numeric, 3) AS area, ST_ZMin(united) AS lowest, ST_ZMax(united) AS highest FROM (SELECT ST_Union(g) AS united FROM (SELECT ST_Force3D(ST_MakeEnvelope(1000 + i % 300, i / 300, 1000 + i % 300 + 1.5, i / 300 + 1.5), 5) AS g FROM generate_series(1, 20000) AS t(i) UNION ALL SELECT ST_MakeEnvelope(i % 300, i / 300, i % 300 + 1.5, i / 300 + 1.5) FROM generate_series(1, 20000) AS t(i)) AS shapes) AS u;
+----
+parts	area	lowest	highest
+2	40367.500	5	5

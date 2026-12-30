@@ -9,6 +9,14 @@ esri	with_heights	projjson	by_number
 GEOMETRY('EPSG:4258')	GEOMETRY('EPSG:4258')	GEOMETRY('EPSG:4326')	GEOMETRY('EPSG:4267')
 
 
+# A client gets the number of the system with the shape.
+query
+SELECT 'POINT(1 2)'::geometry('OGC:CRS84') AS crs84, 'POINT(1 2)'::geometry('EPSG:3857') AS mercator;
+----
+crs84	mercator
+0101000020E6100000000000000000F03F0000000000000040	0101000020110F0000000000000000F03F0000000000000040
+
+
 # Another one stays as it is, and so does one with an identifier of its own.
 query
 SELECT typeof('POINT(1 2)'::geometry('PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator"],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]')) AS type;

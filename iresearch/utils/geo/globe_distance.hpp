@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <optional>
+#include <span>
 
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/nearest_edge.hpp"
@@ -52,6 +53,14 @@ class Globe {
 
   double Distance(const Point& from, const Point& to,
                   bool use_spheroid) const noexcept;
+  void Distances(std::span<const Point> from, std::span<const Point> to,
+                 bool use_spheroid, double* meters) const noexcept {
+    if (use_spheroid) {
+      _spheroid.Distances(from, to, meters);
+    } else {
+      _sphere.Distances(from, to, meters);
+    }
+  }
 
   double ShortestPerRadian(bool use_spheroid) const noexcept;
   double LongestPerRadian(bool use_spheroid) const noexcept;

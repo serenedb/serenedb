@@ -48,8 +48,8 @@ WHERE population > 600000
 ORDER BY 2;
 ----
 name	meters_to_paris
-Berlin	877402.0219405396
-Oslo	1341589.1736385315
+Berlin	877402.0219405399
+Oslo	1341589.1736385322
 
 # DOCS_TEST: create_table
 

@@ -337,7 +337,7 @@ struct Eckert6 {
 class Winkel1 {
  public:
   explicit Winkel1(const ProjectionSpec& spec) noexcept
-    : _cos{std::cos(spec.true_scale.value_or(0) * kDegree)} {}
+    : _cos{std::cos(spec.true_scale.value_or(0) * kRadian)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     return {turn * (_cos + std::cos(latitude)) / 2, latitude};
@@ -354,7 +354,7 @@ class Winkel1 {
 class Winkel2 {
  public:
   explicit Winkel2(const ProjectionSpec& spec) noexcept
-    : _cos{std::cos(spec.first_parallel * kDegree)} {}
+    : _cos{std::cos(spec.first_parallel * kRadian)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     const auto at = MollweideShape::Half(kPi, latitude);
@@ -396,7 +396,7 @@ struct Aitoff {
 class WinkelTripel {
  public:
   explicit WinkelTripel(const ProjectionSpec& spec) noexcept
-    : _aitoff{spec}, _cos{std::cos(spec.first_parallel * kDegree)} {}
+    : _aitoff{spec}, _cos{std::cos(spec.first_parallel * kRadian)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     const auto [x, y] = _aitoff.Forward(turn, latitude);
@@ -498,7 +498,7 @@ struct Robinson {
   }};
 
   Place Forward(double turn, double latitude) const noexcept {
-    const auto degrees = std::abs(latitude) / kDegree;
+    const auto degrees = std::abs(latitude) / kRadian;
     const auto node =
       std::min(static_cast<size_t>(degrees / 5 + 1e-14), kNodes);
     const auto rest = degrees - 5 * static_cast<double>(node);
@@ -532,7 +532,7 @@ struct Robinson {
       return {kNoPlace, kNoPlace};
     }
     return {turn,
-            std::copysign((5 * static_cast<double>(node) + rest) * kDegree, y)};
+            std::copysign((5 * static_cast<double>(node) + rest) * kRadian, y)};
   }
 };
 
@@ -696,7 +696,7 @@ struct VanDerGrinten {
 class Loximuthal {
  public:
   explicit Loximuthal(const ProjectionSpec& spec) noexcept
-    : _latitude{spec.first_parallel * kDegree},
+    : _latitude{spec.first_parallel * kRadian},
       _cos{std::cos(_latitude)},
       _tan{std::tan(kQuarterPi + _latitude / 2)} {}
 
@@ -799,6 +799,7 @@ class GoodeLobes {
     double centre;
     Shared to_west{};
     Shared to_east{};
+    bool has_east = true;
   };
 
   GoodeLobes(std::span<const Lobe> north, std::span<const Lobe> south) noexcept
@@ -843,12 +844,12 @@ class GoodeLobes {
   }
 
  private:
-  static constexpr double kSeam = (40 + 44.0 / 60 + 11.8 / 3600) * kDegree;
+  static constexpr double kSeam = (40 + 44.0 / 60 + 11.8 / 3600) * kRadian;
 
   Lobe LobeAt(double x, double y) const noexcept {
     const auto lobes = y >= 0 ? _north : _south;
     for (const auto& lobe : lobes.first(lobes.size() - 1)) {
-      if (x <= lobe.east) {
+      if (lobe.has_east ? x <= lobe.east : x < lobe.east) {
         return lobe;
       }
     }
@@ -862,31 +863,31 @@ class GoodeLobes {
 };
 
 struct Goode : GoodeLobes {
-  static constexpr Shared kGreenland{30 * kDegree, 60 * kDegree};
-  static constexpr Shared kEastGreenland{10 * kDegree, 60 * kDegree};
-  static constexpr Shared kSiberia{20 * kDegree, 50 * kDegree};
+  static constexpr Shared kGreenland{30 * kRadian, 60 * kRadian};
+  static constexpr Shared kEastGreenland{10 * kRadian, 60 * kRadian};
+  static constexpr Shared kSiberia{20 * kRadian, 50 * kRadian};
   static constexpr Lobe kNorth[] = {
-    {-40 * kDegree, -100 * kDegree, {}, kGreenland},
-    {180 * kDegree, 30 * kDegree, kEastGreenland, kSiberia}};
-  static constexpr Lobe kSouth[] = {{-100 * kDegree, -160 * kDegree},
-                                    {-20 * kDegree, -60 * kDegree},
-                                    {80 * kDegree, 20 * kDegree},
-                                    {180 * kDegree, 140 * kDegree}};
+    {-40 * kRadian, -100 * kRadian, {}, kGreenland},
+    {180 * kRadian, 30 * kRadian, kEastGreenland, kSiberia}};
+  static constexpr Lobe kSouth[] = {{-100 * kRadian, -160 * kRadian},
+                                    {-20 * kRadian, -60 * kRadian},
+                                    {80 * kRadian, 20 * kRadian},
+                                    {180 * kRadian, 140 * kRadian}};
 
   explicit Goode(const ProjectionSpec&) noexcept : GoodeLobes{kNorth, kSouth} {}
 };
 
 struct GoodeOcean : GoodeLobes {
-  static constexpr Shared kBering{20 * kDegree, 50 * kDegree};
-  static constexpr Shared kKerguelen{10 * kDegree, 40 * kDegree};
+  static constexpr Shared kBering{20 * kRadian, 50 * kRadian};
+  static constexpr Shared kKerguelen{10 * kRadian, 40 * kRadian};
   static constexpr Lobe kNorth[] = {
-    {-90 * kDegree, -140 * kDegree, kBering},
-    {60 * kDegree, -10 * kDegree},
-    {180 * kDegree, 130 * kDegree, {}, kBering}};
+    {-90 * kRadian, -140 * kRadian, kBering},
+    {60 * kRadian, -10 * kRadian, {}, {}, /*has_east=*/false},
+    {180 * kRadian, 130 * kRadian, {}, kBering}};
   static constexpr Lobe kSouth[] = {
-    {-60 * kDegree, -110 * kDegree},
-    {90 * kDegree, 20 * kDegree, {}, kKerguelen},
-    {180 * kDegree, 150 * kDegree}};
+    {-60 * kRadian, -110 * kRadian},
+    {90 * kRadian, 20 * kRadian, {}, kKerguelen, /*has_east=*/false},
+    {180 * kRadian, 150 * kRadian}};
 
   explicit GoodeOcean(const ProjectionSpec&) noexcept
     : GoodeLobes{kNorth, kSouth} {}
@@ -957,9 +958,9 @@ class Spilhaus {
   explicit Spilhaus(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _square{spec},
-      _rotation{spec.rectified.value_or(0) * kDegree} {
-    const Turn latitude{spec.latitude * kDegree};
-    const Turn azimuth{spec.azimuth.value_or(0) * kDegree};
+      _rotation{spec.rectified.value_or(0) * kRadian} {
+    const Turn latitude{spec.latitude * kRadian};
+    const Turn azimuth{spec.azimuth.value_or(0) * kRadian};
     const auto tan = _figure.ConformalTangent(latitude);
     const auto cos = 1 / std::sqrt(1 + tan * tan);
     const auto sin = -cos * azimuth.cos;

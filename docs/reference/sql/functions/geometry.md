@@ -1855,6 +1855,11 @@ Calling one of these reports that the function does not exist.
 ### Functions with other results
 
 -   **Broken coordinates**: a distance or a line between shapes that have no vertex with numbers is `NULL`, and functions that need all vertices raise an error, where PostGIS returns arbitrary numbers. A `GEOGRAPHY` with one is an error.
+-   **WKB** has nothing after its end, where PostGIS ignores what follows, and a number in WKT may have a `+`.
+-   **Empty points** give `NULL` in `ST_Azimuth` and `ST_MakeBox2D`, an error in PostGIS. `ST_MakePolygon` leaves out a hole that is `NULL`.
+-   **`ST_DWithin(a, b, ST_Distance(a, b))`** is true for every two shapes. Rounding makes it false in PostGIS for many pairs of a `GEOGRAPHY`.
+-   **A line without length** has every fraction of it at its place, also for `ST_LineInterpolatePoints`. A fraction that is not a number is an error.
+-   **`ST_TileEnvelope`** is right for the last tiles of zoom level 31 too.
 -   **`ST_Buffer` of a closed line that crosses itself** covers everything within the radius. PostGIS leaves parts of it out.
 -   **`ST_Buffer` and `ST_Intersection` of a `GEOGRAPHY`** compute on the globe, where PostGIS projects both to one flat plane.
 -   **`ST_Area` of a `GEOGRAPHY` on a sphere** is that of the sphere, 0.2% more exact.

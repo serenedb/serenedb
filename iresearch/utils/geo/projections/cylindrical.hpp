@@ -17,6 +17,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/projection_spec.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
@@ -27,16 +29,18 @@ class Mercator {
   explicit Mercator(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _scale{spec.true_scale
-               ? _figure.ParallelRadius(Turn{*spec.true_scale * kDegree})
+               ? _figure.ParallelRadius(Turn{*spec.true_scale * kRadian})
                : spec.scale} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
-    return {_scale * turn,
-            _scale * std::asinh(_figure.ConformalTangent(Turn{latitude}))};
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+    return {
+      _scale * turn,
+      _scale * HyperbolicArcsine(_figure.ConformalTangent(Turn{latitude}))};
   }
 
-  Place Inverse(double x, double y) const noexcept {
-    return {x / _scale, _figure.LatitudeOfConformal(std::sinh(y / _scale))};
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+    return {x / _scale,
+            _figure.LatitudeOfConformal(HyperbolicSine(y / _scale))};
   }
 
  private:
@@ -53,40 +57,38 @@ class TransverseMercator {
       _to_conformal{LatitudeSeries::Way::RectifyingToConformal,
                     spec.flattening},
       _scale{spec.scale * MeridianArc{spec.flattening}.Radius()} {
-    _origin = Forward(0, spec.latitude * kDegree).y;
+    _origin = Forward(0, spec.latitude * kRadian).y;
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
     const auto tan = _figure.ConformalTangent(Turn{latitude});
     const Turn across{turn};
-    const auto size = std::sqrt(tan * tan + across.cos * across.cos);
-    const auto sinh = across.sin / size;
+    const auto per = 1 / std::sqrt(tan * tan + across.cos * across.cos);
+    const auto sinh = across.sin * per;
     const auto cosh = std::sqrt(1 + sinh * sinh);
     const auto change =
-      _to_rectifying.At(tan / size, across.cos / size, sinh, cosh);
-    const auto east = std::asinh(sinh);
-    if (!(std::abs(east) <= kFarthest)) {
-      return {kNoPlace, kNoPlace};
-    }
-    return {_scale * (east + change.y),
-            _scale * (std::atan2(tan, across.cos) + change.x) - _origin};
+      _to_rectifying.At(tan * per, across.cos * per, sinh, cosh);
+    const auto east = HyperbolicArcsine(sinh);
+    const auto scale = std::abs(east) <= kFarthest ? _scale : kNoPlace;
+    return {scale * (east + change.y),
+            scale * (Arctangent(tan, across.cos) + change.x) - _origin};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
     const auto along = (y + _origin) / _scale;
-    const auto across = x / _scale;
-    if (!(std::abs(across) <= kFarthest)) {
-      return {kNoPlace, kNoPlace};
-    }
-    const auto grown = std::exp(across);
+    const auto east = x / _scale;
+    const auto across = std::abs(east) <= kFarthest ? east : kNoPlace;
+    const auto grown = Exponential(across);
+    const auto shrunk = 1 / grown;
+    const Turn rectifying{along};
     const auto change =
-      _to_conformal.At(std::sin(along), std::cos(along),
-                       (grown - 1 / grown) / 2, (grown + 1 / grown) / 2);
+      _to_conformal.At(rectifying.sin, rectifying.cos, (grown - shrunk) / 2,
+                       (grown + shrunk) / 2);
     const Turn conformal{along + change.x};
-    const auto sinh = std::sinh(across + change.y);
+    const auto sinh = HyperbolicSine(across + change.y);
     const auto tan =
       conformal.sin / std::sqrt(sinh * sinh + conformal.cos * conformal.cos);
-    return {std::atan2(sinh, conformal.cos), _figure.LatitudeOfConformal(tan)};
+    return {Arctangent(sinh, conformal.cos), _figure.LatitudeOfConformal(tan)};
   }
 
  private:
@@ -103,7 +105,7 @@ class ZonedMercator {
  public:
   explicit ZonedMercator(const ProjectionSpec& spec) noexcept
     : _mercator{spec},
-      _width{spec.zone_width * kDegree},
+      _width{spec.zone_width * kRadian},
       _step{1000000 / spec.radius} {}
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -133,7 +135,7 @@ class ObliqueMercator {
     : _figure{spec.flattening} {
     constexpr double kEquator = 1e-10;
     const auto e2 = _figure.SquaredEccentricity();
-    const auto latitude = spec.latitude * kDegree;
+    const auto latitude = spec.latitude * kRadian;
     const auto polar = std::sqrt(1 - e2);
     double d = 1;
     double f = 1;
@@ -155,29 +157,29 @@ class ObliqueMercator {
     double rectified = 0;
     if (spec.azimuth || spec.rectified) {
       if (spec.azimuth) {
-        azimuth = *spec.azimuth * kDegree;
+        azimuth = *spec.azimuth * kRadian;
         skew = Arcsine(std::sin(azimuth) / d);
-        rectified = spec.rectified ? *spec.rectified * kDegree : azimuth;
+        rectified = spec.rectified ? *spec.rectified * kRadian : azimuth;
       } else {
-        rectified = *spec.rectified * kDegree;
+        rectified = *spec.rectified * kRadian;
         skew = rectified;
         azimuth = Arcsine(d * std::sin(skew));
       }
       _shift = -Arcsine((f - 1 / f) / 2 * std::tan(skew)) / _b;
     } else {
-      const auto h = Power(spec.first_parallel * kDegree);
-      const auto l = Power(spec.second_parallel * kDegree);
+      const auto h = Power(spec.first_parallel * kRadian);
+      const auto l = Power(spec.second_parallel * kRadian);
       const auto grown = _e / h;
       const auto p = (l - h) / (l + h);
       const auto j = (_e * _e - l * h) / (_e * _e + l * h);
-      const auto first = spec.first_longitude * kDegree;
+      const auto first = spec.first_longitude * kRadian;
       const auto apart = std::remainder(
-        spec.first_longitude * kDegree - spec.second_longitude * kDegree,
+        spec.first_longitude * kRadian - spec.second_longitude * kRadian,
         2 * std::numbers::pi);
       const auto centre =
         first - apart / 2 - std::atan(j * std::tan(_b * apart / 2) / p) / _b;
       _shift =
-        std::remainder(centre - spec.longitude * kDegree, 2 * std::numbers::pi);
+        std::remainder(centre - spec.longitude * kRadian, 2 * std::numbers::pi);
       skew = std::atan(
         2 *
         std::sin(_b * std::remainder(first - centre, 2 * std::numbers::pi)) /
@@ -270,7 +272,7 @@ class SwissMercator {
  public:
   explicit SwissMercator(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening} {
-    const Turn origin{spec.latitude * kDegree};
+    const Turn origin{spec.latitude * kRadian};
     const auto e2 = _figure.SquaredEccentricity();
     _power = std::sqrt(1 + e2 * Square(Square(origin.cos)) / (1 - e2));
     const auto sin = origin.sin / _power;
@@ -315,7 +317,7 @@ class SwissMercator {
 class LabordeMercator {
  public:
   explicit LabordeMercator(const ProjectionSpec& spec) noexcept
-    : _figure{spec.flattening}, _latitude{spec.latitude * kDegree} {
+    : _figure{spec.flattening}, _latitude{spec.latitude * kRadian} {
     const Turn origin{_latitude};
     const auto normal = _figure.NormalRadius(origin.sin);
     const auto meridian = _figure.MeridianRadius(origin.sin);
@@ -324,7 +326,7 @@ class LabordeMercator {
     _power = origin.sin / std::sin(_sphere);
     _constant = std::asinh(std::tan(_sphere)) -
                 _power * std::asinh(_figure.ConformalTangent(origin));
-    const auto twice = 2 * spec.azimuth.value_or(0) * kDegree;
+    const auto twice = 2 * spec.azimuth.value_or(0) * kRadian;
     const auto part = 1 / (12 * _scale * _scale);
     _ca = (1 - std::cos(twice)) * part;
     _cb = std::sin(twice) * part;
@@ -377,7 +379,7 @@ class CylindricalEqualArea {
   explicit CylindricalEqualArea(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _scale{spec.true_scale
-               ? _figure.ParallelRadius(Turn{*spec.true_scale * kDegree})
+               ? _figure.ParallelRadius(Turn{*spec.true_scale * kRadian})
                : spec.scale} {}
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -403,8 +405,8 @@ class Equirectangular {
   explicit Equirectangular(const ProjectionSpec& spec) noexcept
     : _arc{spec.flattening},
       _scale{Figure{spec.flattening}.ParallelRadius(
-        Turn{spec.true_scale.value_or(0) * kDegree})},
-      _origin{_arc.To(spec.latitude * kDegree)} {}
+        Turn{spec.true_scale.value_or(0) * kRadian})},
+      _origin{_arc.To(spec.latitude * kRadian)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     return {_scale * turn, _arc.To(latitude) - _origin};
@@ -425,7 +427,7 @@ class Cassini {
   explicit Cassini(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _arc{spec.flattening},
-      _origin{_arc.To(spec.latitude * kDegree)},
+      _origin{_arc.To(spec.latitude * kRadian)},
       _is_hyperbolic{spec.is_variant} {}
 
   Place Forward(double turn, double latitude) const noexcept {

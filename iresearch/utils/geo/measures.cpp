@@ -20,14 +20,18 @@
 
 #include "iresearch/utils/geo/measures.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 
 namespace irs::geo {
@@ -62,8 +66,8 @@ IRS_FORCE_INLINE double SumOf(idx_t count, Term&& term) noexcept {
 }
 
 template<typename Function>
-IRS_FORCE_INLINE double WithXY(const Vertices& vertices,
-                               Function&& function) noexcept {
+IRS_FORCE_INLINE auto WithXY(const Vertices& vertices,
+                             Function&& function) noexcept {
   if (vertices.Stride() == sizeof(double)) {
     const auto* xs = vertices.Column(0);
     const auto* ys = vertices.Column(1);
@@ -155,8 +159,8 @@ class Surface {
  private:
   void AddExactly(double term) noexcept {
     const auto sum = _sum + term;
-    _error += std::abs(_sum) >= std::abs(term) ? (_sum - sum) + term
-                                               : (term - sum) + _sum;
+    const auto added = sum - _sum;
+    _error += (_sum - (sum - added)) + (term - added);
     _sum = sum;
   }
 
@@ -166,36 +170,78 @@ class Surface {
   bool _crossed = false;
 };
 
-struct Strip {
-  double area;
-  double eastward;
-};
-
 class SpheroidSurface {
  public:
-  explicit SpheroidSurface(const Spheroid& spheroid) noexcept
-    : _spheroid{spheroid} {}
+  struct Place {
+    double sin;
+    double parallel;
+    double stretch;
+    double strip;
+  };
 
-  Spheroid::Position At(double longitude, double latitude) const noexcept {
-    return _spheroid.At(longitude, latitude);
+  explicit SpheroidSurface(const Spheroid& spheroid) noexcept
+    : _spheroid{spheroid} {
+    const auto equatorial = spheroid.EquatorialRadius();
+    const auto polar = equatorial * (1 - spheroid.Flattening());
+    _radius = equatorial;
+    _e2 = spheroid.Flattening() * (2 - spheroid.Flattening());
+    _up = equatorial * (1 - _e2);
+    _strip = polar * polar / 2;
+    _near = _e2 < kMostSquared ? kNear : 0;
   }
 
-  Strip Under(const Spheroid::Position& from,
-              const Spheroid::Position& to) const noexcept {
-    const auto edge = _spheroid.Connect(from, to, /*with_area=*/true);
-    return {edge.area, edge.eastward};
+  IRS_FORCE_INLINE Place At(double latitude) const noexcept {
+    const auto [sin, cos] = Turn::OfDegrees(latitude);
+    const auto squared = _e2 * sin * sin;
+    const auto stretch = 1 / std::sqrt(1 - squared);
+    constexpr std::array kTerms = {1.0,      1.0 / 3,  1.0 / 5,
+                                   1.0 / 7,  1.0 / 9,  1.0 / 11,
+                                   1.0 / 13, 1.0 / 15, 1.0 / 17};
+    return {
+      .sin = sin,
+      .parallel = _radius * cos * stretch,
+      .stretch = stretch,
+      .strip = _strip * sin * (stretch * stretch + Polynomial(squared, kTerms)),
+    };
+  }
+
+  IRS_FORCE_INLINE double Under(const Place& from, const Place& to,
+                                double turn) const noexcept {
+    const auto angle = turn * kRadian;
+    const auto east = (from.parallel + to.parallel) / 2 * angle;
+    const auto out = to.parallel - from.parallel;
+    const auto up = _up * (to.sin * to.stretch - from.sin * from.stretch);
+    const auto east2 = east * east;
+    const auto north2 = out * out + up * up;
+    const auto near = _near * std::min(from.parallel, to.parallel);
+    const auto bulge = (from.sin + to.sin) / 24 * (east2 + 3 * north2);
+    return east2 + north2 <= near * near
+             ? angle * ((from.strip + to.strip) / 2 + bulge)
+             : std::numeric_limits<double>::quiet_NaN();
+  }
+
+  double UnderLong(const Point& from, const Point& to) const noexcept {
+    return _spheroid
+      .Connect(_spheroid.At(from.x, from.y), _spheroid.At(to.x, to.y),
+               /*with_area=*/true)
+      .area;
   }
 
  private:
+  static constexpr double kNear = 1e-3;
+  static constexpr double kMostSquared = 0.02;
+
   const Spheroid& _spheroid;
+  double _radius;
+  double _e2;
+  double _up;
+  double _strip;
+  double _near;
 };
 
 class AuthalicSphere {
  public:
-  struct Position {
-    double longitude;
-    Direction height;
-  };
+  using Place = Turn;
 
   explicit AuthalicSphere(const Spheroid& spheroid) noexcept
     : _squared_radius{spheroid.Surface() / (4 * std::numbers::pi)} {
@@ -208,8 +254,8 @@ class AuthalicSphere {
     _six_times = -(e6 * 383 / 45360);
   }
 
-  Position At(double longitude, double latitude) const noexcept {
-    const auto [sin, cos] = Direction::OfDegrees(latitude);
+  IRS_FORCE_INLINE Place At(double latitude) const noexcept {
+    const auto [sin, cos] = Turn::OfDegrees(latitude);
     const auto sin2 = 2 * sin * cos;
     const auto cos2 = cos * cos - sin * sin;
     const auto sin4 = 2 * sin2 * cos2;
@@ -218,16 +264,13 @@ class AuthalicSphere {
     const auto squared = shift * shift;
     const auto sin_shift = shift * (1 - squared / 6 * (1 - squared / 20));
     const auto cos_shift = 1 - squared / 2 * (1 - squared / 12);
-    return {
-      longitude,
-      {sin * cos_shift + cos * sin_shift, cos * cos_shift - sin * sin_shift}};
+    return {sin * cos_shift + cos * sin_shift,
+            cos * cos_shift - sin * sin_shift};
   }
 
-  Strip Under(const Position& from, const Position& to) const noexcept {
-    const auto turn = ShorterTurn(from.longitude, to.longitude);
-    return {
-      AreaToEquator(HalfTurn(turn), from.height, to.height) * _squared_radius,
-      turn};
+  IRS_FORCE_INLINE double Under(const Place& from, const Place& to,
+                                double turn) const noexcept {
+    return AreaToEquator(turn, from, to) * _squared_radius;
   }
 
  private:
@@ -236,6 +279,42 @@ class AuthalicSphere {
   double _four_times;
   double _six_times;
 };
+
+template<typename Ground>
+double AreaOnGround(const Ground& ground, const Vertices& ring,
+                    double whole) noexcept {
+  constexpr idx_t kAtOnce = 64;
+  std::array<double, kAtOnce + 1> longitudes;
+  std::array<typename Ground::Place, kAtOnce + 1> places;
+  std::array<double, kAtOnce> turns;
+  std::array<double, kAtOnce> areas;
+  const auto surface = ground;
+  Surface sum{whole};
+  for (idx_t begin = 0; begin + 1 < ring.size(); begin += kAtOnce) {
+    const auto edges = std::min(kAtOnce, ring.size() - 1 - begin);
+    WithXY(ring, [&](auto x, auto y) IRS_FORCE_INLINE {
+      for (idx_t at = 0; at != edges + 1; ++at) {
+        longitudes[at] = x(begin + at);
+        places[at] = surface.At(y(begin + at));
+      }
+    });
+    for (idx_t at = 0; at != edges; ++at) {
+      turns[at] = ShorterTurn(longitudes[at], longitudes[at + 1]);
+      areas[at] = surface.Under(places[at], places[at + 1], turns[at]);
+    }
+    for (idx_t at = 0; at != edges; ++at) {
+      if constexpr (requires { ground.UnderLong({}, {}); }) {
+        if (const auto vertex = begin + at; std::isnan(areas[at])) {
+          areas[at] =
+            ground.UnderLong({ring.X(vertex), ring.Y(vertex)},
+                             {ring.X(vertex + 1), ring.Y(vertex + 1)});
+        }
+      }
+      sum.Add(areas[at], longitudes[at], longitudes[at + 1], turns[at]);
+    }
+  }
+  return sum.SmallerSide();
+}
 
 template<typename Globe, typename Ground>
 class OnGlobe {
@@ -248,41 +327,28 @@ class OnGlobe {
       _with_heights{with_heights} {}
 
   double LengthOf(const Vertices& line) const noexcept {
+    if (line.size() < 2) {
+      return 0;
+    }
     double length = 0;
     const bool has_heights = _with_heights && line.Has(2);
-    ForEachEdge(_globe, line, [&](idx_t at, const auto& from, const auto& to) {
+    auto from = _globe.At(line.X(0), line.Y(0));
+    for (idx_t at = 1; at != line.size(); ++at) {
+      const auto to = _globe.At(line.X(at), line.Y(at));
       const auto distance = _globe.Distance(from, to);
       const auto height =
         has_heights ? line.At(2, at) - line.At(2, at - 1) : 0.0;
       length += height == 0 ? distance : std::hypot(distance, height);
-    });
+      from = to;
+    }
     return length;
   }
 
   double AreaOf(const Vertices& ring) const noexcept {
-    Surface surface{_surface};
-    ForEachEdge(_ground, ring, [&](idx_t at, const auto& from, const auto& to) {
-      const auto strip = _ground.Under(from, to);
-      surface.Add(strip.area, ring.X(at - 1), ring.X(at), strip.eastward);
-    });
-    return surface.SmallerSide();
+    return AreaOnGround(_ground, ring, _surface);
   }
 
  private:
-  template<typename On, typename OnEdge>
-  static void ForEachEdge(const On& on, const Vertices& line,
-                          OnEdge&& on_edge) noexcept {
-    if (line.size() < 2) {
-      return;
-    }
-    auto from = on.At(line.X(0), line.Y(0));
-    for (idx_t at = 1; at != line.size(); ++at) {
-      const auto to = on.At(line.X(at), line.Y(at));
-      on_edge(at, from, to);
-      from = to;
-    }
-  }
-
   const Globe& _globe;
   const Ground& _ground;
   double _surface;

@@ -149,3 +149,7 @@ i	relation	other_way
 5	0F2FF1FF2	0FFFFF212
 6	1F2001FF2	10FF0F212
 7	FF2101FF2	F1FF0F212
+
+
+statement error Invalid intersection matrix|Unknown dimension symbol
+SELECT ST_Relate('POINT(1 1)'::geometry, 'POINT(1 1)'::geometry, 'T*F**F**X');

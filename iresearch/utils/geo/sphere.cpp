@@ -194,33 +194,22 @@ bool AllOnGlobe(const duckdb::Vector& geometries, idx_t count) {
 
 }  // namespace
 
-double Sphere::Distance(const Position& from,
-                        const Position& to) const noexcept {
-  const auto turn = HalfTurn(ShorterTurn(from.longitude, to.longitude));
-  const auto across = from.height.cos * to.height.cos;
-  const auto climb = std::sin((to.latitude - from.latitude) * (kRadian / 2));
-  const auto apart = climb * climb + across * turn.sin * turn.sin;
-  if (apart <= 0.5) {
-    return 2 * std::asin(std::sqrt(apart)) * _radius;
+void Sphere::Distances(std::span<const Point> from, std::span<const Point> to,
+                       double* lengths) const noexcept {
+  const auto sphere = *this;
+  const auto fill = [&](const auto& start) IRS_FORCE_INLINE {
+    for (size_t at = 0; at != to.size(); ++at) {
+      lengths[at] = sphere.Distance(start(at), sphere.At(to[at].x, to[at].y));
+    }
+  };
+  if (from.size() == 1) {
+    const auto start = At(from[0].x, from[0].y);
+    fill([&](size_t) IRS_FORCE_INLINE { return start; });
+  } else {
+    SDB_ASSERT(from.size() == to.size());
+    fill([&](size_t at)
+           IRS_FORCE_INLINE { return sphere.At(from[at].x, from[at].y); });
   }
-  const auto sum = std::sin((to.latitude + from.latitude) * (kRadian / 2));
-  const auto rest = sum * sum + across * turn.cos * turn.cos;
-  return (std::numbers::pi - 2 * std::asin(std::sqrt(std::min(rest, 1.0)))) *
-         _radius;
-}
-
-Direction HalfTurn(double degrees) noexcept {
-  const auto radians = degrees * (kRadian / 2);
-  return {std::sin(radians), std::cos(radians)};
-}
-
-double AreaToEquator(const Direction& half_turn, const Direction& from,
-                     const Direction& to) noexcept {
-  const auto from_part = 1 + from.cos;
-  const auto to_part = 1 + to.cos;
-  return 2 *
-         std::atan2(half_turn.sin * (from.sin * to_part + to.sin * from_part),
-                    half_turn.cos * (from_part * to_part + from.sin * to.sin));
 }
 
 double BulgeOf(double turn) noexcept {
@@ -349,9 +338,8 @@ void SphereBox::AddLine(const Vertices& vertices) noexcept {
     for_each_edge([&](idx_t from, idx_t to) {
       const auto turn = ShorterTurn(vertices.X(from), vertices.X(to));
       winding += turn;
-      area +=
-        AreaToEquator(HalfTurn(turn), Direction::OfDegrees(vertices.Y(from)),
-                      Direction::OfDegrees(vertices.Y(to)));
+      area += AreaToEquator(turn, Turn::OfDegrees(vertices.Y(from)),
+                            Turn::OfDegrees(vertices.Y(to)));
     });
     const auto turns = std::round(winding / kFullCircle);
     if (turns == 0) {

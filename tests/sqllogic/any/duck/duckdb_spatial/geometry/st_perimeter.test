@@ -1,0 +1,112 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+
+# Polygons
+query
+SELECT ST_Perimeter(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))')) AS st_perimeter;
+----
+st_perimeter
+4
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('POLYGON((-1 -1, -1 0, 0 0, 0 -1, -1 -1))')) AS st_perimeter;
+----
+st_perimeter
+4
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25))')) AS st_perimeter;
+----
+st_perimeter
+6
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('POLYGON EMPTY')) AS st_perimeter;
+----
+st_perimeter
+0
+
+
+# MultiPolygons
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(((0 0, 0 1, 1 1, 1 0, 0 0)), ((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)))')) AS st_perimeter
+----
+st_perimeter
+6
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(((0 0, 0 1, 1 1, 1 0, 0 0)), ((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)), ((-1 -1, -1 0, 0 0, 0 -1, -1 -1)))')) AS st_perimeter
+----
+st_perimeter
+10
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON EMPTY')) AS st_perimeter;
+----
+st_perimeter
+0
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(EMPTY, ((0 0, 0 1, 1 1, 1 0, 0 0)))')) AS st_perimeter
+----
+st_perimeter
+4
+
+
+# GeometryCollections
+query
+SELECT ST_Perimeter(ST_GeomFromText('GEOMETRYCOLLECTION(POLYGON((0 0, 0 1, 1 1, 1 0, 0 0)), POLYGON((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)))')) AS st_perimeter
+----
+st_perimeter
+6
+
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')) AS st_perimeter
+----
+st_perimeter
+0
+
+
+# Boxes
+query
+SELECT ST_Perimeter(ST_MakeBox2D(ST_Point(0, 0), ST_Point(1, 1))) AS st_perimeter;
+----
+st_perimeter
+4
+
+
+query
+SELECT ST_Perimeter(ST_MakeBox2D(ST_Point(-1, -1), ST_Point(0, 0))) AS st_perimeter;
+----
+st_perimeter
+4
+
+
+query
+SELECT ST_Perimeter(ST_MakeBox2D(ST_Point(0, 0), ST_Point(1, 2))) AS st_perimeter;
+----
+st_perimeter
+6
+
+
+query
+SELECT ST_Perimeter(ST_MakeBox2D(ST_Point(-1, -2), ST_Point(0, 0))) AS st_perimeter;
+----
+st_perimeter
+6
+
+
+query
+SELECT ST_Perimeter(ST_MakeBox2D(ST_Point(0, 0), ST_Point(0, 0))) AS st_perimeter;
+----
+st_perimeter
+0

@@ -60,3 +60,34 @@ SELECT round(ST_Distance(a, b)::numeric, 9) AS distance, round((SELECT min(ST_Di
 ----
 distance	by_pairs	near
 3.323401872	3.323401872	f
+
+
+# With a distance of 0 only equal places are together, and empty points are in no cluster.
+query
+SELECT id, ST_AsText(g) AS place, ST_ClusterDBSCAN(g, 0, 2) OVER () IS NOT NULL AS has_cluster FROM (SELECT i AS id, CASE WHEN i % 3 = 0 THEN 'POINT EMPTY'::geometry ELSE ST_Point(i % 4, 0) END AS g FROM generate_series(1, 9) AS t(i)) AS places ORDER BY id;
+----
+id	place	has_cluster
+1	POINT(1 0)	t
+2	POINT(2 0)	f
+3	POINT EMPTY	f
+4	POINT(0 0)	t
+5	POINT(1 0)	t
+6	POINT EMPTY	f
+7	POINT(3 0)	f
+8	POINT(0 0)	t
+9	POINT EMPTY	f
+
+
+# Two crowds too far from each other, and the same with one point between them
+query
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.04 * (i % 16)) END AS g FROM generate_series(1, 600) AS t(i)) AS places) AS found;
+----
+crowds	rows
+2	600
+
+
+query
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) WHEN i = 601 THEN ST_Point(0.6, 0.3) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.04 * (i % 16)) END AS g FROM generate_series(1, 601) AS t(i)) AS places) AS found;
+----
+crowds	rows
+1	601

@@ -66,6 +66,21 @@ shared	of_nothing
 POLYGON((4 0,2 0,2 4,4 4,4 0))	NULL
 
 
+# A polygon that crosses itself is its own intersection, and has none with others.
+query
+SELECT ST_AsText(ST_Intersection(g)) AS alone FROM (VALUES ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY)) t(g);
+----
+alone
+POLYGON((0 0,10 10,10 0,0 10,0 0))
+
+
+statement error
+SELECT ST_Intersection(g) FROM (VALUES ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
+----
+db error: ERROR: ST_Intersection: the boundary of a shape crosses itself near (5 5)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.
+
+
 query
 SELECT octet_length(ST_AsMVT({'geom': g})) > 0 AS written FROM (VALUES ('POINT(1 1)'::GEOMETRY)) t(g);
 ----

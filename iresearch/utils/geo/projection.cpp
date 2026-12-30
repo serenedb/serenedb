@@ -26,6 +26,8 @@
 #include <cmath>
 #include <utility>
 
+#include "iresearch/utils/geo/elementary.hpp"
+#include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/projections/azimuthal.hpp"
 #include "iresearch/utils/geo/projections/conic.hpp"
 #include "iresearch/utils/geo/projections/cylindrical.hpp"
@@ -36,10 +38,6 @@ namespace irs::geo {
 namespace {
 
 using Kind = ProjectionSpec::Kind;
-
-double Turned(double degrees) noexcept {
-  return std::abs(degrees) <= 180 ? degrees : std::remainder(degrees, 360);
-}
 
 struct Position {
   double longitude;
@@ -54,8 +52,8 @@ struct Point {
 };
 
 Point ToEarth(const Position& at, double radius, double e2) noexcept {
-  const Turn latitude{at.latitude * kDegree};
-  const Turn longitude{at.longitude * kDegree};
+  const Turn latitude{at.latitude * kRadian};
+  const Turn longitude{at.longitude * kRadian};
   const auto normal = radius / std::sqrt(1 - e2 * latitude.sin * latitude.sin);
   const auto flat = (normal + at.height) * latitude.cos;
   return {flat * longitude.cos, flat * longitude.sin,
@@ -76,14 +74,14 @@ Position FromEarth(const Point& at, double radius, double e2) noexcept {
   const auto slope = std::hypot(up, along);
   const auto sin_latitude = up / slope;
   const auto cos_latitude = along / slope;
-  return {std::atan2(at.y, at.x) / kDegree, std::atan2(up, along) / kDegree,
+  return {std::atan2(at.y, at.x) / kRadian, std::atan2(up, along) / kRadian,
           flat * cos_latitude + at.z * sin_latitude -
             radius * std::sqrt(1 - e2 * sin_latitude * sin_latitude)};
 }
 
 Point Shifted(const Point& at, const DatumShift& shift,
               bool is_backwards) noexcept {
-  constexpr double kSecond = kDegree / 3600;
+  constexpr double kSecond = kRadian / 3600;
   const auto [tx, ty, tz, turn_x, turn_y, turn_z, ppm] = shift.values;
   const auto rx = turn_x * kSecond;
   const auto ry = turn_y * kSecond;
@@ -181,7 +179,7 @@ class LonLat final : public Projection {
     const auto meridian = _meridian;
     const auto unit = _unit;
     for (size_t at = 0; at != count; ++at) {
-      xs[at] = Turned(xs[at] - meridian) / unit;
+      xs[at] = Wrapped(xs[at] - meridian) / unit;
       ys[at] /= unit;
     }
   }
@@ -194,7 +192,7 @@ class LonLat final : public Projection {
     const auto meridian = _meridian;
     const auto unit = _unit;
     for (size_t at = 0; at != count; ++at) {
-      xs[at] = Turned(xs[at] * unit + meridian);
+      xs[at] = Wrapped(xs[at] * unit + meridian);
       ys[at] *= unit;
     }
   }
@@ -256,17 +254,19 @@ class Flat final : public Projection {
 
   void FromLonLat(double* xs, double* ys, double*,
                   size_t count) const noexcept final {
+    const auto formula = _formula;
     const auto centre = _centre;
-    const auto size = _size;
+    const auto radius = _size;
     const auto easting = _easting;
     const auto northing = _northing;
     for (size_t at = 0; at != count; ++at) {
-      const auto turn = Turned(xs[at] - centre) * kDegree;
-      const auto place = std::abs(ys[at]) <= 90
-                           ? _formula.Forward(turn, ys[at] * kDegree)
-                           : Place{kNoPlace, kNoPlace};
-      xs[at] = place.x * size + easting;
-      ys[at] = place.y * size + northing;
+      const bool is_on_globe = std::abs(ys[at]) <= 90;
+      const auto latitude = is_on_globe ? ys[at] : 0;
+      const auto size = is_on_globe ? radius : kNoPlace;
+      const auto [x, y] =
+        formula.Forward(Wrapped(xs[at] - centre) * kRadian, latitude * kRadian);
+      xs[at] = x * size + easting;
+      ys[at] = y * size + northing;
     }
     Arrange(_axes, xs, ys, count);
   }
@@ -274,15 +274,16 @@ class Flat final : public Projection {
   void ToLonLat(double* xs, double* ys, double*,
                 size_t count) const noexcept final {
     Arrange(Back(_axes), xs, ys, count);
+    const auto formula = _formula;
     const auto centre = _centre;
     const auto size = _size;
     const auto easting = _easting;
     const auto northing = _northing;
     for (size_t at = 0; at != count; ++at) {
       const auto [turn, latitude] =
-        _formula.Inverse((xs[at] - easting) / size, (ys[at] - northing) / size);
-      xs[at] = Turned(turn / kDegree + centre);
-      ys[at] = latitude / kDegree;
+        formula.Inverse((xs[at] - easting) / size, (ys[at] - northing) / size);
+      xs[at] = Wrapped(turn / kRadian + centre);
+      ys[at] = latitude / kRadian;
     }
   }
 
@@ -461,7 +462,7 @@ double Overlap(const Area& left, const Area& right) noexcept {
     width +=
       between(left.west, left_east, right.west + turn, right_east + turn);
   }
-  constexpr double kUnit = kDegree / 100;
+  constexpr double kUnit = kRadian / 100;
   return width * kUnit * (std::sin(north * kUnit) - std::sin(south * kUnit));
 }
 

@@ -33,10 +33,12 @@ namespace {
 using std::numbers::pi;
 
 constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
-constexpr double kTiny = 0x1p-511;
 constexpr double kRootEpsilon = 0x1p-26;
 constexpr double kStrip = 200 * kEpsilon;
 constexpr double kCut = 1000 * kRootEpsilon;
+constexpr double kSmall = 0x1p-60;
+constexpr double kShortChord = 1e-3;
+constexpr double kCertain = 1.5e-14;
 constexpr int kNewtonSteps = 20;
 constexpr int kSteps = kNewtonSteps + std::numeric_limits<double>::digits + 10;
 
@@ -67,9 +69,7 @@ constexpr double kC4[] = {
   -128,   135135, -2560, 832,   405405, 128,    99099,
 };
 
-constexpr double Square(double x) noexcept { return x * x; }
-
-double Polynomial(const double* coefficients, int order, double x) noexcept {
+double Horner(const double* coefficients, int order, double x) noexcept {
   auto y = *coefficients++;
   while (order-- > 0) {
     y = y * x + *coefficients++;
@@ -77,12 +77,39 @@ double Polynomial(const double* coefficients, int order, double x) noexcept {
   return y;
 }
 
+template<size_t N>
+IRS_FORCE_INLINE double HighestFirst(const double* coefficients,
+                                     double x) noexcept {
+  std::array<double, N> terms;
+  for (size_t at = 0; at != N; ++at) {
+    terms[at] = coefficients[N - 1 - at];
+  }
+  return Polynomial(x, terms);
+}
+
+template<size_t N>
+IRS_FORCE_INLINE double SumOfWaves(
+  const Turn& arc, double middle,
+  const std::array<double, N>& heights) noexcept {
+  double sum = 0;
+  double sin = arc.sin;
+  double sin_before = 0;
+  double cos = middle;
+  double cos_before = 1;
+  for (const auto height : heights) {
+    sum += height * sin * cos;
+    sin_before = std::exchange(sin, 2 * arc.cos * sin - sin_before);
+    cos_before = std::exchange(cos, 2 * middle * cos - cos_before);
+  }
+  return 2 * sum;
+}
+
 class Table {
  public:
   explicit Table(const double* next) noexcept : _next{next} {}
 
   double Next(int order, double x, double factor = 1) noexcept {
-    const auto value = factor * Polynomial(_next, order, x);
+    const auto value = factor * Horner(_next, order, x);
     _next += order + 1;
     return value / *_next++;
   }
@@ -103,8 +130,7 @@ void Fourier(const double* table, double expansion,
 }
 
 template<bool Sine, int Terms>
-double SeriesAt(const Direction& angle,
-                const Spheroid::Series& series) noexcept {
+double SeriesAt(const Turn& angle, const Spheroid::Series& series) noexcept {
   const auto [sin, cos] = angle;
   const auto twice = 2 * (cos - sin) * (cos + sin);
   auto at = Terms + (Sine ? 1 : 0);
@@ -118,7 +144,7 @@ double SeriesAt(const Direction& angle,
 }
 
 template<bool Sine, int Terms>
-double SeriesBetween(const Direction& from, const Direction& to,
+double SeriesBetween(const Turn& from, const Turn& to,
                      const Spheroid::Series& series) noexcept {
   return SeriesAt<Sine, Terms>(to, series) -
          SeriesAt<Sine, Terms>(from, series);
@@ -138,27 +164,27 @@ double ExpansionOf(double squared) noexcept {
   return squared / (2 * (1 + std::sqrt(1 + squared)) + squared);
 }
 
-Direction Unit(const Direction& direction) noexcept {
-  const auto length = std::sqrt(Square(direction.sin) + Square(direction.cos));
+double LengthOf(double x, double y) noexcept {
+  return std::sqrt(Square(x) + Square(y));
+}
+
+Turn Unit(const Turn& direction) noexcept {
+  const auto length = LengthOf(direction.sin, direction.cos);
   return {direction.sin / length, direction.cos / length};
 }
 
-Direction OfRadians(double radians) noexcept {
-  return {std::sin(radians), std::cos(radians)};
-}
-
-Direction Sum(const Direction& left, const Direction& right) noexcept {
+Turn Sum(const Turn& left, const Turn& right) noexcept {
   return {left.sin * right.cos + left.cos * right.sin,
           left.cos * right.cos - left.sin * right.sin};
 }
 
-double ArcBetween(const Direction& from, const Direction& to) noexcept {
-  return std::atan2(std::max(0.0, from.cos * to.sin - from.sin * to.cos) + 0.0,
+double ArcBetween(const Turn& from, const Turn& to) noexcept {
+  return Arctangent(std::max(0.0, from.cos * to.sin - from.sin * to.cos) + 0.0,
                     from.cos * to.cos + from.sin * to.sin);
 }
 
-double SurfaceLength(double expansion, double arc, const Direction& from,
-                     const Direction& to) noexcept {
+double SurfaceLength(double expansion, double arc, const Turn& from,
+                     const Turn& to) noexcept {
   Spheroid::Series series;
   Fourier(kC1, expansion, series);
   return LengthScale(expansion) *
@@ -178,11 +204,6 @@ ExactSum AddExactly(double left, double right) noexcept {
           sum != 0 ? 0 - ((left_part - left) + (right_part - right)) : sum};
 }
 
-double Wrapped(double degrees) noexcept {
-  return std::abs(degrees) <= kEastmost ? degrees
-                                        : std::remainder(degrees, kFullCircle);
-}
-
 ExactSum TurnBetween(double from, double to) noexcept {
   const auto rough = AddExactly(Wrapped(-from), Wrapped(to));
   auto turn = AddExactly(Wrapped(rough.value), rough.error);
@@ -200,26 +221,15 @@ double Rounded(double degrees) noexcept {
   return std::copysign(rest > 0 ? kNearZero - rest : size, degrees);
 }
 
-Direction OfTurn(const ExactSum& turn) noexcept {
+Turn OfTurn(const ExactSum& turn) noexcept {
+  SDB_ASSERT(!(turn.value < 0) && !(turn.value > kEastmost));
   const auto quarters = std::rint(turn.value / 90);
   const auto rest = Rounded(turn.value - quarters * 90 + turn.error);
-  const auto [sin, cos] = OfRadians(rest * (pi / 180));
-  auto direction = [&] -> Direction {
-    switch (std::isnan(quarters) ? 0 : static_cast<int>(quarters) & 3) {
-      case 0:
-        return {sin, cos};
-      case 1:
-        return {cos, 0 - sin};
-      case 2:
-        return {-sin, 0 - cos};
-      default:
-        return {-cos, sin + 0.0};
-    }
-  }();
-  if (direction.sin == 0) {
-    direction.sin = std::copysign(direction.sin, turn.value);
+  const auto [sin, cos] = Turn{rest * kRadian};
+  if (quarters == 1) {
+    return {cos, 0 - sin};
   }
-  return direction;
+  return quarters == 2 ? Turn{0 - sin, 0 - cos} : Turn{sin, cos};
 }
 
 double Astroid(double x, double y) noexcept {
@@ -238,7 +248,7 @@ double Astroid(double x, double y) noexcept {
     const auto t = std::cbrt(t3);
     u += t + (t != 0 ? r2 / t : 0);
   } else {
-    const auto angle = std::atan2(std::sqrt(-discriminant), -(s + r3));
+    const auto angle = Arctangent(std::sqrt(-discriminant), -(s + r3));
     u += 2 * r * std::cos(angle / 3);
   }
   const auto v = std::sqrt(Square(u) + q);
@@ -248,21 +258,6 @@ double Astroid(double x, double y) noexcept {
 }
 
 }  // namespace
-
-Direction Direction::OfDegrees(double degrees) noexcept {
-  return OfTurn({Wrapped(degrees), 0});
-}
-
-double Direction::Degrees() const noexcept {
-  const bool steep = std::abs(sin) > std::abs(cos);
-  const auto y = steep ? cos : sin;
-  const auto x = steep ? sin : cos;
-  const auto angle = std::atan2(y, std::abs(x)) / (pi / 180);
-  if (steep) {
-    return std::signbit(x) ? -90 + angle : 90 - angle;
-  }
-  return std::signbit(x) ? std::copysign(kEastmost, y) - angle : angle;
-}
 
 std::optional<Spheroid> Spheroid::Read(std::string_view text) {
   constexpr std::string_view kName = "SPHEROID";
@@ -328,7 +323,7 @@ const Spheroid& Spheroid::Wgs84() {
 double Spheroid::Surface() const noexcept { return 4 * pi * _c2; }
 
 double Spheroid::A3(double expansion) const noexcept {
-  return Polynomial(_a3.data(), kOrder - 1, expansion);
+  return Horner(_a3.data(), kOrder - 1, expansion);
 }
 
 void Spheroid::C3(double expansion, Series& series) const noexcept {
@@ -337,7 +332,7 @@ void Spheroid::C3(double expansion, Series& series) const noexcept {
   for (int l = 1; l < kOrder; ++l) {
     const auto order = kOrder - l - 1;
     power *= expansion;
-    series[l] = power * Polynomial(coefficients, order, expansion);
+    series[l] = power * Horner(coefficients, order, expansion);
     coefficients += order + 1;
   }
 }
@@ -347,20 +342,10 @@ void Spheroid::C4(double expansion, Series& series) const noexcept {
   const auto* coefficients = _c4.data();
   for (int l = 0; l < kOrder; ++l) {
     const auto order = kOrder - l - 1;
-    series[l] = power * Polynomial(coefficients, order, expansion);
+    series[l] = power * Horner(coefficients, order, expansion);
     coefficients += order + 1;
     power *= expansion;
   }
-}
-
-Spheroid::Position Spheroid::At(double longitude,
-                                double latitude) const noexcept {
-  const auto rounded = Rounded(latitude);
-  const auto [sin, cos] = Direction::OfDegrees(rounded);
-  auto reduced = Unit({sin * _f1, cos});
-  reduced.cos = std::max(kTiny, reduced.cos);
-  return {longitude, rounded, reduced,
-          std::sqrt(1 + _ep2 * Square(reduced.sin))};
 }
 
 double Spheroid::ReducedLength(const Ends& ends,
@@ -395,12 +380,12 @@ Spheroid::Guess Spheroid::Start(const Ends& ends) const noexcept {
     auto middle = Square(sin1 + sin2);
     middle /= middle + Square(cos1 + cos2);
     guess.stretch = std::sqrt(1 + _ep2 * middle);
-    omega = OfRadians(ends.longitude / (_f1 * guess.stretch));
+    omega = Turn{ends.longitude / (_f1 * guess.stretch)};
   }
   const auto bend = cos2 * sin1 * Square(omega.sin);
-  Direction first{cos2 * omega.sin, omega.cos >= 0
-                                      ? sin_apart + bend / (1 + omega.cos)
-                                      : sin_sum - bend / (1 - omega.cos)};
+  Turn first{cos2 * omega.sin, omega.cos >= 0
+                                 ? sin_apart + bend / (1 + omega.cos)
+                                 : sin_sum - bend / (1 - omega.cos)};
   const auto sin_arc = std::sqrt(Square(first.sin) + Square(first.cos));
   const auto cos_arc = sin1 * sin2 + cos1 * cos2 * omega.cos;
   if (near && sin_arc < _short_arc) {
@@ -409,9 +394,9 @@ Spheroid::Guess Spheroid::Start(const Ends& ends) const noexcept {
             sin_apart - cos1 * sin2 *
                           (omega.cos >= 0 ? Square(omega.sin) / (1 + omega.cos)
                                           : 1 - omega.cos)});
-    guess.arc = std::atan2(sin_arc, cos_arc);
+    guess.arc = Arctangent(sin_arc, cos_arc);
   } else if (_n <= 0.1 && cos_arc < 0 && sin_arc < 6 * _n * pi * Square(cos1)) {
-    const auto rest = std::atan2(-ends.turn.sin, -ends.turn.cos);
+    const auto rest = Arctangent(-ends.turn.sin, -ends.turn.cos);
     const auto longitude_scale =
       _f * cos1 * A3(ExpansionOf(Square(sin1) * _ep2)) * pi;
     const auto x = rest / longitude_scale;
@@ -421,23 +406,21 @@ Spheroid::Guess Spheroid::Start(const Ends& ends) const noexcept {
       first.cos = -std::sqrt(1 - Square(first.sin));
     } else {
       const auto k = Astroid(x, y);
-      const auto [sin, cos] = OfRadians(longitude_scale * (-x * k / (1 + k)));
+      const auto [sin, cos] = Turn{longitude_scale * (-x * k / (1 + k))};
       first = {cos2 * sin, sin_sum - cos2 * sin1 * Square(sin) / (1 + cos)};
     }
   }
-  guess.first = first.sin <= 0 ? Direction{1, 0} : Unit(first);
+  guess.first = first.sin <= 0 ? Turn{1, 0} : Unit(first);
   return guess;
 }
 
-Spheroid::Arc Spheroid::Follow(const Ends& ends,
-                               Direction first) const noexcept {
+Spheroid::Arc Spheroid::Follow(const Ends& ends, Turn first) const noexcept {
   const auto [sin1, cos1] = ends.first;
   const auto [sin2, cos2] = ends.second;
   if (sin1 == 0 && first.cos == 0) {
     first.cos = -kTiny;
   }
-  const Direction equator{first.sin * cos1,
-                          std::hypot(first.cos, first.sin * sin1)};
+  const Turn equator{first.sin * cos1, LengthOf(first.cos, first.sin * sin1)};
   const bool same_height = cos2 == cos1;
   Arc arc;
   arc.second = {
@@ -449,8 +432,8 @@ Spheroid::Arc Spheroid::Follow(const Ends& ends,
                                 : (sin1 - sin2) * (sin1 + sin2))) /
           cos2,
   };
-  const Direction omega1{equator.sin * sin1, first.cos * cos1};
-  const Direction omega2{equator.sin * sin2, arc.second.cos * cos2};
+  const Turn omega1{equator.sin * sin1, first.cos * cos1};
+  const Turn omega2{equator.sin * sin2, arc.second.cos * cos2};
   arc.from = Unit({sin1, omega1.cos});
   arc.to = Unit({sin2, omega2.cos});
   arc.length = ArcBetween(arc.from, arc.to);
@@ -458,7 +441,7 @@ Spheroid::Arc Spheroid::Follow(const Ends& ends,
     std::max(0.0, omega1.cos * omega2.sin - omega1.sin * omega2.cos) + 0.0;
   const auto cos_omega = omega1.cos * omega2.cos + omega1.sin * omega2.sin;
   const auto eta =
-    std::atan2(sin_omega * ends.turn.cos - cos_omega * ends.turn.sin,
+    Arctangent(sin_omega * ends.turn.cos - cos_omega * ends.turn.sin,
                cos_omega * ends.turn.cos + sin_omega * ends.turn.sin);
   arc.expansion = ExpansionOf(Square(equator.cos) * _ep2);
   Series series;
@@ -477,10 +460,9 @@ double Spheroid::Slope(const Ends& ends, const Arc& arc) const noexcept {
   return ReducedLength(ends, arc) * (_f1 / (arc.second.cos * ends.second.cos));
 }
 
-Spheroid::Arc Spheroid::Solve(const Ends& ends,
-                              Direction& first) const noexcept {
-  Direction low{kTiny, 1};
-  Direction high{kTiny, -1};
+Spheroid::Arc Spheroid::Solve(const Ends& ends, Turn& first) const noexcept {
+  Turn low{kTiny, 1};
+  Turn high{kTiny, -1};
   bool converged = false;
   bool bisected = false;
   for (int step = 0;; ++step) {
@@ -501,7 +483,7 @@ Spheroid::Arc Spheroid::Solve(const Ends& ends,
       const auto slope = Slope(ends, arc);
       const auto turn = -arc.miss / slope;
       if (slope > 0 && std::abs(turn) < pi) {
-        if (const auto next = Sum(first, OfRadians(turn)); next.sin > 0) {
+        if (const auto next = Sum(first, Turn{turn}); next.sin > 0) {
           first = Unit(next);
           converged = std::abs(arc.miss) <= 16 * kEpsilon;
           continue;
@@ -513,6 +495,147 @@ Spheroid::Arc Spheroid::Solve(const Ends& ends,
     bisected =
       std::abs(low.sin - first.sin) + (low.cos - first.cos) < kEpsilon ||
       std::abs(first.sin - high.sin) + (first.cos - high.cos) < kEpsilon;
+  }
+}
+
+IRS_FORCE_INLINE Spheroid::Estimate Spheroid::Estimated(
+  const Turn& from, const Turn& to, double turn) const noexcept {
+  const auto sines = 2 * from.sin * to.sin;
+  const auto change = [](const GreatArc& arc, double equator,
+                         double per) IRS_FORCE_INLINE {
+    return (arc.along - equator * equator * arc.angle.cos) * per;
+  };
+  const auto nearly = [&] IRS_FORCE_INLINE {
+    const GreatArc arc{from, to, turn};
+    const auto per = 1 / (arc.angle.sin + kTiny);
+    const auto equator = arc.across * per;
+    const auto polar = 1 - equator * equator;
+    const auto k2 = _ep2 * polar;
+    const auto expansion = k2 * (0.25 - k2 * 0.125);
+    const auto wave =
+      _c3[4] * _ep2 / 2 * arc.angle.sin * (polar * arc.angle.cos - sines);
+    const auto excess =
+      _f * equator * (1 + _a3[4] * expansion) * (arc.length + wave);
+    return turn + excess / (1 - _f * (equator * equator +
+                                      arc.length * change(arc, equator, per)));
+  }();
+
+  const GreatArc arc{from, to, nearly};
+  const auto per = 1 / (arc.angle.sin + kTiny);
+  const auto equator = arc.across * per;
+  const auto polar = std::max(1 - equator * equator, 0.0);
+  const auto k2 = _ep2 * polar;
+  const auto divisor = 2 * (1 + std::sqrt(1 + k2)) + k2;
+  const auto not_zero = polar + kSmall;
+  const auto per_both = 1 / (divisor * not_zero);
+  const auto expansion = k2 * not_zero * per_both;
+  const auto middle =
+    std::clamp(arc.angle.cos - sines * divisor * per_both, -1.0, 1.0);
+  const auto e2 = expansion * expansion;
+  const auto e3 = e2 * expansion;
+  const auto e4 = e2 * e2;
+  const auto e5 = e4 * expansion;
+  const auto excess =
+    _f * equator * HighestFirst<6>(&_a3[0], expansion) *
+    (arc.length +
+     SumOfWaves(
+       arc.angle, middle,
+       std::array{expansion * HighestFirst<5>(&_c3[0], expansion),
+                  e2 * HighestFirst<4>(&_c3[5], expansion),
+                  e3 * HighestFirst<3>(&_c3[9], expansion),
+                  e4 * HighestFirst<2>(&_c3[12], expansion), e5 * _c3[14]}));
+  const auto miss = nearly - excess - turn;
+
+  constexpr std::array kScale = {1.0, 1.0 / 4, 1.0 / 64, 1.0 / 256};
+  constexpr std::array kFirst = {-1.0 / 2, 3.0 / 16, -1.0 / 32};
+  constexpr std::array kSecond = {-1.0 / 16, 1.0 / 32, -9.0 / 2048};
+  constexpr std::array kThird = {-1.0 / 48, 3.0 / 256};
+  constexpr std::array kFourth = {-5.0 / 512, 3.0 / 512};
+  constexpr double kFifth = -7.0 / 1280;
+  constexpr double kSixth = -7.0 / 2048;
+  const auto length =
+    Polynomial(e2, kScale) / (1 - expansion) *
+    (arc.length + SumOfWaves(arc.angle, middle,
+                             std::array{expansion * Polynomial(e2, kFirst),
+                                        e2 * Polynomial(e2, kSecond),
+                                        e3 * Polynomial(e2, kThird),
+                                        e4 * Polynomial(e2, kFourth),
+                                        e5 * kFifth, e3 * e3 * kSixth}));
+  const auto by_turn = change(arc, equator, per);
+  return {
+    .length = _b * length - _a * miss * (equator - by_turn * miss / 2),
+    .doubt = miss * miss * (1 + std::abs(by_turn)),
+  };
+}
+
+double Spheroid::Distance(const Position& from,
+                          const Position& to) const noexcept {
+  constexpr double kMostDegrees = 1;
+  const auto degrees =
+    std::abs(ShorterTurn(Wrapped(from.longitude), Wrapped(to.longitude)));
+  const auto turn = degrees * kRadian;
+  if (degrees <= kMostDegrees &&
+      std::abs(from.latitude - to.latitude) <= kMostDegrees) {
+    const auto half = turn / 2;
+    const auto half2 = Square(half);
+    const auto sine =
+      half * (1 - half2 / 6 * (1 - half2 / 20 * (1 - half2 / 42)));
+    const auto east2 = 4 * from.reduced.cos * to.reduced.cos * Square(sine);
+    const auto north2 = Square(from.reduced.cos - to.reduced.cos) +
+                        Square(_f1 * (from.reduced.sin - to.reduced.sin));
+    const auto chord2 = east2 + north2;
+    if (chord2 <= Square(kShortChord)) {
+      const auto stretch = (from.stretch + to.stretch) / 2;
+      const auto bend = (east2 + north2 / Square(_f1 * stretch)) / stretch;
+      const auto chord = std::sqrt(chord2);
+      return chord == 0 ? 0 : _a * chord * (1 + Square(bend / chord) / 24);
+    }
+  }
+  const auto [length, doubt] = Estimated(from.reduced, to.reduced, turn);
+  return doubt < kCertain ? length
+                          : Connect(from, to, /*with_area=*/false).length;
+}
+
+template<typename From>
+IRS_FORCE_INLINE void Spheroid::Fill(const From& from,
+                                     std::span<const Point> to,
+                                     double* lengths) const noexcept {
+  constexpr size_t kAtOnce = 64;
+  std::array<double, kAtOnce> doubts;
+  const auto spheroid = *this;
+  for (size_t begin = 0; begin < to.size(); begin += kAtOnce) {
+    const auto count = std::min(kAtOnce, to.size() - begin);
+    for (size_t at = 0; at != count; ++at) {
+      const Position start = from(spheroid, begin + at);
+      const auto end = spheroid.At(to[begin + at].x, to[begin + at].y);
+      const auto degrees =
+        std::abs(ShorterTurn(Wrapped(start.longitude), Wrapped(end.longitude)));
+      const auto [length, doubt] =
+        spheroid.Estimated(start.reduced, end.reduced, degrees * kRadian);
+      lengths[begin + at] = length;
+      doubts[at] = doubt;
+    }
+    const auto shortest = 2 * kShortChord * _a;
+    for (size_t at = 0; at != count; ++at) {
+      const auto row = begin + at;
+      if (!(doubts[at] < kCertain) || lengths[row] < shortest) {
+        lengths[row] = Distance(from(spheroid, row), At(to[row].x, to[row].y));
+      }
+    }
+  }
+}
+
+void Spheroid::Distances(std::span<const Point> from, std::span<const Point> to,
+                         double* lengths) const noexcept {
+  if (from.size() == 1) {
+    const auto start = At(from[0].x, from[0].y);
+    Fill([&](const Spheroid&, size_t) IRS_FORCE_INLINE { return start; }, to,
+         lengths);
+  } else {
+    SDB_ASSERT(from.size() == to.size());
+    Fill([&](const Spheroid& spheroid, size_t at)
+           IRS_FORCE_INLINE { return spheroid.At(from[at].x, from[at].y); },
+         to, lengths);
   }
 }
 
@@ -535,7 +658,7 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
     .first_stretch = high.stretch,
     .second = {low.reduced.sin * north, low.reduced.cos},
     .second_stretch = low.stretch,
-    .longitude = turn.value * (pi / 180),
+    .longitude = turn.value * kRadian,
     .turn = OfTurn(turn),
   };
   if (ends.first.cos < -ends.first.sin) {
@@ -554,11 +677,11 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
                     .eastward = eastward};
   auto& [length, start, end, area, _] = geodesic;
   const bool meridian = std::abs(high.latitude) == 90 || ends.turn.sin == 0;
-  Direction omega{0, 0};
+  Turn omega{0, 0};
   if (meridian) {
     start = ends.turn;
     end = {0, 1};
-    const Direction arc_start{ends.first.sin, start.cos * ends.first.cos};
+    const Turn arc_start{ends.first.sin, start.cos * ends.first.cos};
     const auto arc = ArcBetween(arc_start, ends.second);
     length = _b * SurfaceLength(_n, arc, arc_start, ends.second);
     if (arc < 3 * kTiny || (arc < kEpsilon && length < 0)) {
@@ -569,20 +692,20 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
     start = {1, 0};
     end = {1, 0};
     length = _a * ends.longitude;
-    omega = OfRadians(ends.longitude / _f1);
+    omega = Turn{ends.longitude / _f1};
   } else {
     const auto guess = Start(ends);
     start = guess.first;
     if (guess.arc >= 0) {
       end = guess.second;
       length = guess.arc * _b * guess.stretch;
-      omega = OfRadians(ends.longitude / (_f1 * guess.stretch));
+      omega = Turn{ends.longitude / (_f1 * guess.stretch)};
     } else {
       const auto arc = Solve(ends, start);
       end = arc.second;
       length = _b * SurfaceLength(arc.expansion, arc.length, arc.from, arc.to);
       if (with_area) {
-        const auto [sin, cos] = OfRadians(arc.excess);
+        const auto [sin, cos] = Turn{arc.excess};
         omega = {ends.turn.sin * cos - ends.turn.cos * sin,
                  ends.turn.cos * cos + ends.turn.sin * sin};
       }
@@ -591,8 +714,8 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
   length += 0.0;
 
   if (with_area) {
-    const Direction equator{start.sin * ends.first.cos,
-                            std::hypot(start.cos, start.sin * ends.first.sin)};
+    const Turn equator{start.sin * ends.first.cos,
+                       LengthOf(start.cos, start.sin * ends.first.sin)};
     if (equator.cos != 0 && equator.sin != 0) {
       const auto arc_start = Unit({ends.first.sin, start.cos * ends.first.cos});
       const auto arc_end = Unit({ends.second.sin, end.cos * ends.second.cos});
@@ -606,7 +729,7 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
           ends.second.sin - ends.first.sin < 1.75) {
         const auto first = 1 + ends.first.cos;
         const auto second = 1 + ends.second.cos;
-        return 2 * std::atan2(
+        return 2 * Arctangent(
                      omega.sin *
                        (ends.first.sin * second + ends.second.sin * first),
                      (1 + omega.cos) *
@@ -614,8 +737,8 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
       }
       const auto sin = end.sin * start.cos - end.cos * start.sin;
       const auto cos = end.cos * start.cos + end.sin * start.sin;
-      return sin == 0 && cos < 0 ? std::atan2(kTiny * start.cos, -1.0)
-                                 : std::atan2(sin, cos);
+      return sin == 0 && cos < 0 ? Arctangent(kTiny * start.cos, -1.0)
+                                 : Arctangent(sin, cos);
     }();
     area = (area + _c2 * turned) * east * north + 0.0;
   }
@@ -630,24 +753,24 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
 
 GeodesicLine::GeodesicLine(const Spheroid& spheroid,
                            const Spheroid::Position& from,
-                           Direction azimuth) noexcept
-  : _b{spheroid._b},
-    _f{spheroid._f},
-    _f1{spheroid._f1},
+                           Turn azimuth) noexcept
+  : _b{spheroid.EquatorialRadius() * (1 - spheroid.Flattening())},
+    _f{spheroid.Flattening()},
+    _f1{1 - spheroid.Flattening()},
     _longitude{from.longitude} {
   const auto [sin, cos] = from.reduced;
-  _equator = {azimuth.sin * cos, std::hypot(azimuth.cos, azimuth.sin * sin)};
+  _equator = {azimuth.sin * cos, LengthOf(azimuth.cos, azimuth.sin * sin)};
   _from_longitude = {_equator.sin * sin,
                      sin != 0 || azimuth.cos != 0 ? cos * azimuth.cos : 1};
   _from = Unit({sin, _from_longitude.cos});
-  _k2 = Square(_equator.cos) * spheroid._ep2;
+  _k2 = Square(_equator.cos) * spheroid.SecondEccentricity2();
   const auto expansion = ExpansionOf(_k2);
   _a1 = LengthScale(expansion);
   Fourier(kC1, expansion, _c1);
   Fourier(kC1p, expansion, _c1p);
   spheroid.C3(expansion, _c3);
   _b1 = SeriesAt<true, Spheroid::kOrder>(_from, _c1);
-  _tau = Sum(_from, OfRadians(_b1));
+  _tau = Sum(_from, Turn{_b1});
   _a3 = -_f * _equator.sin * spheroid.A3(expansion);
   _b3 = SeriesAt<true, Spheroid::kOrder - 1>(_from, _c3);
 }
@@ -655,14 +778,14 @@ GeodesicLine::GeodesicLine(const Spheroid& spheroid,
 GeodesicLine::Reached GeodesicLine::Reach(double distance) const noexcept {
   const auto tau = distance / (_b * _a1);
   const auto reverted =
-    SeriesAt<true, Spheroid::kOrder>(Sum(_tau, OfRadians(tau)), _c1p);
+    SeriesAt<true, Spheroid::kOrder>(Sum(_tau, Turn{tau}), _c1p);
   auto arc = tau - (-reverted - _b1);
-  auto to = Sum(_from, OfRadians(arc));
+  auto to = Sum(_from, Turn{arc});
   if (_f > 0.01) {
     const auto correction = SeriesAt<true, Spheroid::kOrder>(to, _c1);
     const auto error = _a1 * (arc + (correction - _b1)) - distance / _b;
     arc -= error / std::sqrt(1 + _k2 * Square(to.sin));
-    to = Sum(_from, OfRadians(arc));
+    to = Sum(_from, Turn{arc});
   }
   return {arc, to};
 }
@@ -692,20 +815,20 @@ GeodesicLine::Spread GeodesicLine::SpreadAt(double distance) const noexcept {
 
 GeodesicLine::Stop GeodesicLine::At(double distance) const noexcept {
   auto [arc, to] = Reach(distance);
-  auto cos_latitude = std::hypot(_equator.sin, _equator.cos * to.cos);
+  auto cos_latitude = LengthOf(_equator.sin, _equator.cos * to.cos);
   if (cos_latitude == 0) {
-    cos_latitude = to.cos = kTiny;
+    cos_latitude = to.cos = Spheroid::kTiny;
   }
-  const Direction to_longitude{_equator.sin * to.sin, to.cos};
-  const auto omega = std::atan2(to_longitude.sin * _from_longitude.cos -
+  const Turn to_longitude{_equator.sin * to.sin, to.cos};
+  const auto omega = Arctangent(to_longitude.sin * _from_longitude.cos -
                                   to_longitude.cos * _from_longitude.sin,
                                 to_longitude.cos * _from_longitude.cos +
                                   to_longitude.sin * _from_longitude.sin);
   const auto longitude =
     omega + _a3 * (arc + (SeriesAt<true, Spheroid::kOrder - 1>(to, _c3) - _b3));
   return {
-    .longitude = Wrapped(Wrapped(_longitude) + Wrapped(longitude / (pi / 180))),
-    .latitude = Direction{_equator.cos * to.sin, _f1 * cos_latitude}.Degrees(),
+    .longitude = Wrapped(Wrapped(_longitude) + Wrapped(longitude / kRadian)),
+    .latitude = Turn{_equator.cos * to.sin, _f1 * cos_latitude}.Degrees(),
     .azimuth = {_equator.sin, _equator.cos * to.cos},
   };
 }

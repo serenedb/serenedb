@@ -80,7 +80,6 @@ class Triangulation {
   }
 
   const Point& At(uint32_t vertex) const noexcept { return _points[vertex]; }
-  uint32_t Same(uint32_t vertex) const noexcept { return _same[vertex]; }
   std::span<const uint32_t> Chain() const noexcept { return _order; }
 
   void FindDepths(std::vector<int32_t>& depths) const;

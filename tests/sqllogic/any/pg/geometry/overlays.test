@@ -242,6 +242,15 @@ HINT: Such a shape is not valid. ST_MakeValid repairs it.
 
 
 
+# One that only touches itself has an inside, and one that crosses itself stays as it is where it is not in the way.
+query
+SELECT ST_AsText(ST_Normalize(ST_Intersection('POLYGON((0 0, 10 0, 5 5, 10 10, 0 10, 5 5, 0 0))'::geometry, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::geometry))) AS touches_itself,
+       ST_AsText(ST_Normalize(ST_Union('POLYGON((0 0, 10 10, 10 0, 0 10, 0 0))'::geometry, 'POLYGON((20 20, 30 20, 30 30, 20 30, 20 20))'::geometry))) AS crosses_itself;
+----
+touches_itself	crosses_itself
+POLYGON((0 0,4 4,4 0,0 0))	MULTIPOLYGON(((20 20,20 30,30 30,30 20,20 20)),((0 0,0 10,10 0,10 10,0 0)))
+
+
 # Crossings that a double cannot hold.
 query
 SELECT round(ST_Area(ST_Intersection(a, b))::numeric, 9) AS shared, round((ST_Area(ST_Union(a, b)) + ST_Area(ST_Intersection(a, b)) - ST_Area(a) - ST_Area(b))::numeric, 9) AS off

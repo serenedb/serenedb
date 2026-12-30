@@ -1,0 +1,7 @@
+# Distance between JFK and AMS in meters, of geometries and of geographies on the sphere
+query
+SELECT round(ST_DistanceSphere(ST_Point(-73.778889, 40.639722), ST_Point(4.765, 52.3))::numeric, 3) AS geometries,
+       round(ST_Distance(ST_Point(-73.778889, 40.639722)::GEOGRAPHY, ST_Point(4.765, 52.3)::GEOGRAPHY, false)::numeric, 3) AS geographies;
+----
+geometries	geographies
+5847942.603	5847942.603

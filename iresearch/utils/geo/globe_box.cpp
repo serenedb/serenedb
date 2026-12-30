@@ -38,7 +38,7 @@ struct Interval {
 
 Interval CosinesOf(double from, double to) noexcept {
   const auto [low, high] =
-    std::minmax({Direction::OfDegrees(from).cos, Direction::OfDegrees(to).cos});
+    std::minmax({Turn::OfDegrees(from).cos, Turn::OfDegrees(to).cos});
   const auto passes = [&](double degrees) {
     return degrees + std::ceil((from - degrees) / kFullCircle) * kFullCircle <=
            to;
@@ -79,8 +79,8 @@ FloatBox<3> BoxInSpace(const duckdb::GeometryExtent& on_sphere) noexcept {
   return Rounded(
     {{Scaled(CosinesOf(west, east), widths),
       Scaled(CosinesOf(west - kQuarterTurn, east - kQuarterTurn), widths),
-      {Direction::OfDegrees(on_sphere.y_min).sin,
-       Direction::OfDegrees(on_sphere.y_max).sin}}},
+      {Turn::OfDegrees(on_sphere.y_min).sin,
+       Turn::OfDegrees(on_sphere.y_max).sin}}},
     kSlack);
 }
 

@@ -121,13 +121,11 @@ SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 1.5);
 db error: ERROR: line_interpolate_point: 2nd arg isn't within [0,1]
 
 
-
 skipif postgres
 statement error
 SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 1.5);
 ----
 db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
-
 
 
 onlyif postgres
@@ -137,13 +135,11 @@ SELECT ST_LineInterpolatePoint('POINT(0 0)'::geometry, 0.5);
 db error: ERROR: line_interpolate_point: 1st arg isn't a line
 
 
-
 skipif postgres
 statement error
 SELECT ST_LineInterpolatePoint('POINT(0 0)'::geometry, 0.5);
 ----
 db error: ERROR: ST_LineInterpolatePoint takes only lines
-
 
 
 onlyif postgres
@@ -153,13 +149,11 @@ SELECT ST_LineSubstring('LINESTRING(0 0, 1 1)'::geometry, 0.7, 0.2);
 db error: ERROR: 2nd arg must be smaller then 3rd arg
 
 
-
 skipif postgres
 statement error
 SELECT ST_LineSubstring('LINESTRING(0 0, 1 1)'::geometry, 0.7, 0.2);
 ----
 db error: ERROR: ST_LineSubstring: the first fraction must not be larger than the second
-
 
 
 onlyif postgres
@@ -169,13 +163,11 @@ SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1
 db error: ERROR: line_locate_point: 2nd arg isn't a point
 
 
-
 skipif postgres
 statement error
 SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
 ----
 db error: ERROR: ST_LineLocatePoint: the second argument must be a point
-
 
 
 query
@@ -201,13 +193,11 @@ SELECT ST_LocateAlong('LINESTRING(0 0, 1 1)'::geometry, 1);
 db error: ERROR: Input geometry does not have a measure dimension
 
 
-
 skipif postgres
 statement error
 SELECT ST_LocateAlong('LINESTRING(0 0, 1 1)'::geometry, 1);
 ----
 db error: ERROR: ST_LocateAlong: the geometry has no M
-
 
 
 onlyif postgres
@@ -217,13 +207,11 @@ SELECT ST_LocateBetween('LINESTRING(0 0, 1 1)'::geometry, 1, 2);
 db error: ERROR: This function only accepts geometries that have an M dimension.
 
 
-
 skipif postgres
 statement error
 SELECT ST_LocateBetween('LINESTRING(0 0, 1 1)'::geometry, 1, 2);
 ----
 db error: ERROR: ST_LocateBetween: the geometry has no M
-
 
 
 query
@@ -247,13 +235,11 @@ SELECT ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, -1);
 db error: ERROR: lwline_extend: distances must be non-negative
 
 
-
 skipif postgres
 statement error
 SELECT ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, -1);
 ----
 db error: ERROR: ST_LineExtend: a distance must not be negative
-
 
 
 query
@@ -272,13 +258,11 @@ SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 5);
 db error: ERROR: LWGEOM_addpoint: Invalid offset
 
 
-
 skipif postgres
 statement error
 SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 5);
 ----
 db error: ERROR: There is no point 5 in a line of 2 points, counted from 0
-
 
 
 onlyif postgres
@@ -288,13 +272,11 @@ SELECT ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 3);
 db error: ERROR: Point index out of range (0..2)
 
 
-
 skipif postgres
 statement error
 SELECT ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 3);
 ----
 db error: ERROR: There is no point 3 in a line of 3 points, counted from 0
-
 
 
 onlyif postgres
@@ -304,13 +286,11 @@ SELECT ST_RemovePoint('LINESTRING(0 0, 1 1)'::geometry, 0);
 db error: ERROR: Can't remove points from a single segment line
 
 
-
 skipif postgres
 statement error
 SELECT ST_RemovePoint('LINESTRING(0 0, 1 1)'::geometry, 0);
 ----
 db error: ERROR: ST_RemovePoint: a line keeps at least 2 points
-
 
 
 onlyif postgres
@@ -320,13 +300,11 @@ SELECT ST_SetPoint('LINESTRING(0 0, 1 1)'::geometry, 2, 'POINT(9 9)'::geometry);
 db error: ERROR: abs(Point index) out of range (-)(0..1)
 
 
-
 skipif postgres
 statement error
 SELECT ST_SetPoint('LINESTRING(0 0, 1 1)'::geometry, 2, 'POINT(9 9)'::geometry);
 ----
 db error: ERROR: There is no point 2 in a line of 2 points, counted from 0
-
 
 
 onlyif postgres
@@ -336,13 +314,11 @@ SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 db error: ERROR: ptarray_scroll_in_place: input POINTARRAY is not closed
 
 
-
 skipif postgres
 statement error
 SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 ----
 db error: ERROR: ST_Scroll takes only closed lines
-
 
 
 # A line without a length: its measures rise from point to point.
@@ -448,10 +424,33 @@ SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometr
 db error: ERROR: Input geometry is empty
 
 
-
 skipif postgres
 query
 SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometry) AS no_vertex;
 ----
 no_vertex
 NULL
+
+
+# Every fraction of a line without length is at its place.
+skipif postgres
+query
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(5 5, 5 5)'::geometry, 0.25, true)) AS repeated, ST_AsText(ST_LineInterpolatePoint('LINESTRING(5 5, 5 5)'::geometry, 0.5)) AS one;
+----
+repeated	one
+MULTIPOINT((5 5),(5 5),(5 5),(5 5))	POINT(5 5)
+
+
+skipif postgres
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 'nan');
+----
+db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 'nan')) AS point;
+----
+point
+POINT(1 1)

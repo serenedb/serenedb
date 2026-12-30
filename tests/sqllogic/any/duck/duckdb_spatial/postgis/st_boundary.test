@@ -1,0 +1,69 @@
+# Example taken from the PostGIS manual @ http://postgis.net, licensed under the Creative Commons Attribution-Share Alike 3.0 License.
+onlyif duckdb
+statement ok
+LOAD spatial
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('LINESTRING(1 1,0 0, -1 1)'))) AS st_astext;
+----
+st_astext
+MULTIPOINT (1 1, -1 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('LINESTRING(1 1,0 0, -1 1)'))) AS st_astext;
+----
+st_astext
+MULTIPOINT((1 1),(-1 1))
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('POLYGON((1 1,0 0, -1 1, 1 1))'))) AS st_astext;
+----
+st_astext
+LINESTRING (1 1, 0 0, -1 1, 1 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('POLYGON((1 1,0 0, -1 1, 1 1))'))) AS st_astext;
+----
+st_astext
+LINESTRING(1 1,0 0,-1 1,1 1)
+
+
+# With Z
+onlyif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('POLYGON Z((1 1 1,0 0 1, -1 1 1, 1 1 1))'))) AS st_astext;
+----
+st_astext
+LINESTRING Z (1 1 1, 0 0 1, -1 1 1, 1 1 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('POLYGON Z((1 1 1,0 0 1, -1 1 1, 1 1 1))'))) AS st_astext;
+----
+st_astext
+LINESTRING Z (1 1 1,0 0 1,-1 1 1,1 1 1)
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('MULTILINESTRING Z((1 1 1,0 0 0.5, -1 1 1),(1 1 0.5,0 0 0.5, -1 1 0.5, 1 1 0.5) )'))) AS st_astext;
+----
+st_astext
+MULTIPOINT Z (-1 1 1, 1 1 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_Boundary(ST_GeomFromText('MULTILINESTRING Z((1 1 1,0 0 0.5, -1 1 1),(1 1 0.5,0 0 0.5, -1 1 0.5, 1 1 0.5) )'))) AS st_astext;
+----
+st_astext
+MULTIPOINT Z ((1 1 1),(-1 1 1))

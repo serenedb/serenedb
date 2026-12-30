@@ -17,6 +17,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/projection_spec.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
@@ -30,16 +32,16 @@ struct Cone {
     double turn;
   };
 
-  Place Around(double radius, double turn) const noexcept {
+  IRS_FORCE_INLINE Place Around(double radius, double turn) const noexcept {
     const Turn across{constant * turn};
     return {radius * across.sin, origin - radius * across.cos};
   }
 
-  Ray At(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Ray At(double x, double y) const noexcept {
     const auto side = constant < 0 ? -1.0 : 1.0;
     const auto down = origin - y;
     return {side * std::sqrt(x * x + down * down),
-            std::atan2(side * x, side * down) / constant};
+            Arctangent(side * x, side * down) / constant};
   }
 
   double constant = 1;
@@ -50,8 +52,8 @@ class LambertConic {
  public:
   explicit LambertConic(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening} {
-    const auto first = spec.first_parallel * kDegree;
-    const auto second = spec.second_parallel * kDegree;
+    const auto first = spec.first_parallel * kRadian;
+    const auto second = spec.second_parallel * kRadian;
     const Turn at{first};
     const auto radius = _figure.ParallelRadius(at);
     const auto shrinking = _figure.Shrinking(at);
@@ -64,28 +66,29 @@ class LambertConic {
     }
     const auto constant = _cone.constant;
     _scale = spec.scale * radius / constant * std::pow(shrinking, -constant);
-    _cone.origin = Radius(spec.latitude * kDegree);
+    _cone.origin = Radius(spec.latitude * kRadian);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
     return _cone.Around(Radius(latitude), turn);
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     const auto constant = _cone.constant;
+    const auto tan = HyperbolicSine(-Logarithm(radius / _scale) / constant);
     return {turn, radius == 0 ? std::copysign(kHalfPi, constant)
-                              : _figure.LatitudeOfShrinking(
-                                  std::pow(radius / _scale, 1 / constant))};
+                              : _figure.LatitudeOfConformal(tan)};
   }
 
  private:
-  double Radius(double latitude) const noexcept {
+  IRS_FORCE_INLINE double Radius(double latitude) const noexcept {
     const auto constant = _cone.constant;
-    if (std::abs(latitude) >= kHalfPi) {
-      return latitude * constant > 0 ? 0 : kNoPlace;
-    }
-    return _scale * std::pow(_figure.Shrinking(Turn{latitude}), constant);
+    const auto tan = _figure.ConformalTangent(Turn{latitude});
+    const auto radius =
+      _scale * Exponential(-constant * HyperbolicArcsine(tan));
+    const auto at_pole = latitude * constant > 0 ? 0 : kNoPlace;
+    return std::abs(latitude) >= kHalfPi ? at_pole : radius;
   }
 
   Figure _figure;
@@ -97,8 +100,8 @@ class AlbersConic {
  public:
   explicit AlbersConic(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening} {
-    const auto first = spec.first_parallel * kDegree;
-    const auto second = spec.second_parallel * kDegree;
+    const auto first = spec.first_parallel * kRadian;
+    const auto second = spec.second_parallel * kRadian;
     const Turn at{first};
     const auto radius = _figure.ParallelRadius(at);
     const auto authalic = _figure.Authalic(at.sin);
@@ -111,7 +114,7 @@ class AlbersConic {
                        (_figure.Authalic(other.sin) - authalic);
     }
     _size = radius * radius + _cone.constant * authalic;
-    _cone.origin = Radius(std::sin(spec.latitude * kDegree));
+    _cone.origin = Radius(std::sin(spec.latitude * kRadian));
   }
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -147,8 +150,8 @@ class EquidistantConic {
   explicit EquidistantConic(const ProjectionSpec& spec) noexcept
     : _arc{spec.flattening} {
     const Figure figure{spec.flattening};
-    const auto first = spec.first_parallel * kDegree;
-    const auto second = spec.second_parallel * kDegree;
+    const auto first = spec.first_parallel * kRadian;
+    const auto second = spec.second_parallel * kRadian;
     const Turn at{first};
     const auto radius = figure.ParallelRadius(at);
     const auto arc = _arc.To(first);
@@ -157,7 +160,7 @@ class EquidistantConic {
                        : (radius - figure.ParallelRadius(Turn{second})) /
                            (_arc.To(second) - arc);
     _apex = arc + radius / _cone.constant;
-    _cone.origin = _apex - _arc.To(spec.latitude * kDegree);
+    _cone.origin = _apex - _arc.To(spec.latitude * kRadian);
   }
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -180,7 +183,7 @@ class LambertNearConformal {
   explicit LambertNearConformal(const ProjectionSpec& spec) noexcept
     : _arc{spec.flattening}, _scale{spec.scale} {
     const Figure figure{spec.flattening};
-    const auto latitude = spec.latitude * kDegree;
+    const auto latitude = spec.latitude * kRadian;
     const Turn at{latitude};
     const auto normal = figure.NormalRadius(at.sin);
     _cone.constant = at.sin;
@@ -220,7 +223,7 @@ class Polyconic {
   explicit Polyconic(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _arc{spec.flattening},
-      _origin{_arc.To(spec.latitude * kDegree)} {}
+      _origin{_arc.To(spec.latitude * kRadian)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     if (std::abs(latitude) <= kEquator) {
@@ -282,7 +285,7 @@ class Bonne {
  public:
   explicit Bonne(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening}, _arc{spec.flattening} {
-    const auto parallel = spec.first_parallel * kDegree;
+    const auto parallel = spec.first_parallel * kRadian;
     const Turn at{parallel};
     _side = std::copysign(1.0, parallel);
     _radius = _figure.ParallelRadius(at) / at.sin;
@@ -330,11 +333,11 @@ class Krovak {
   explicit Krovak(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _size{spec.radius},
-      _axis{spec.azimuth.value_or(30.28813975277778) * kDegree},
+      _axis{spec.azimuth.value_or(30.28813975277778) * kRadian},
       _is_modified{spec.is_variant} {
-    const auto latitude = spec.latitude * kDegree;
+    const auto latitude = spec.latitude * kRadian;
     const auto pseudo_parallel =
-      (spec.first_parallel == 0 ? 78.5 : spec.first_parallel) * kDegree;
+      (spec.first_parallel == 0 ? 78.5 : spec.first_parallel) * kRadian;
     const Turn origin{latitude};
     const auto e2 = _figure.SquaredEccentricity();
     _power = std::sqrt(1 + e2 * Square(Square(origin.cos)) / (1 - e2));

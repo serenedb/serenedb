@@ -20,14 +20,14 @@
 #include <limits>
 #include <numbers>
 
-namespace irs::geo {
+#include "iresearch/utils/geo/elementary.hpp"
 
-inline constexpr double kDegree = std::numbers::pi / 180;
+namespace irs::geo {
 
 inline double DegreesPerUnit(double radians) noexcept {
   constexpr double kGrad = 0.9;
   constexpr double kClose = 1e-8;
-  const auto degrees = radians / kDegree;
+  const auto degrees = radians / kRadian;
   if (std::abs(degrees - 1) < kClose) {
     return 1;
   }
@@ -41,17 +41,6 @@ struct Place {
   double x;
   double y;
 };
-
-struct Turn {
-  explicit Turn(double angle) noexcept
-    : sin{std::sin(angle)}, cos{std::cos(angle)} {}
-  Turn(double sin, double cos) noexcept : sin{sin}, cos{cos} {}
-
-  double sin;
-  double cos;
-};
-
-inline double Square(double x) noexcept { return x * x; }
 
 inline double Arcsine(double sin) noexcept {
   return std::asin(std::clamp(sin, -1.0, 1.0));
@@ -98,7 +87,7 @@ class LatitudeSeries {
 
   LatitudeSeries(Way way, double flattening) noexcept;
 
-  double At(const Turn& angle) const noexcept {
+  IRS_FORCE_INLINE double At(const Turn& angle) const noexcept {
     const auto twice = 2 * (angle.cos - angle.sin) * (angle.cos + angle.sin);
     double sum = 0;
     double before = 0;
@@ -110,7 +99,8 @@ class LatitudeSeries {
     return 2 * angle.sin * angle.cos * sum;
   }
 
-  Place At(double sin, double cos, double sinh, double cosh) const noexcept {
+  IRS_FORCE_INLINE Place At(double sin, double cos, double sinh,
+                            double cosh) const noexcept {
     const Turn twice{2 * sin * cos, (cos - sin) * (cos + sin)};
     const auto sinh2 = 2 * sinh * cosh;
     const auto cosh2 = 1 + 2 * sinh * sinh;
@@ -158,16 +148,16 @@ class Figure {
     return latitude.cos * NormalRadius(latitude.sin);
   }
 
-  double ConformalTangent(const Turn& latitude) const noexcept {
-    const auto tan = latitude.sin / latitude.cos;
-    const auto shift = std::sinh(_e * std::atanh(_e * latitude.sin));
-    return tan * std::sqrt(1 + shift * shift) -
-           shift * std::sqrt(1 + tan * tan);
+  IRS_FORCE_INLINE double ConformalTangent(
+    const Turn& latitude) const noexcept {
+    const auto shift =
+      latitude.sin * Polynomial(latitude.sin * latitude.sin, _shift);
+    return (latitude.sin * std::sqrt(1 + shift * shift) - shift) / latitude.cos;
   }
 
-  double LatitudeOfConformal(double tan) const noexcept {
+  IRS_FORCE_INLINE double LatitudeOfConformal(double tan) const noexcept {
     const auto cos = 1 / std::sqrt(1 + tan * tan);
-    return std::atan(tan) + _conformal.At({tan * cos, cos});
+    return Arctangent(tan, 1) + _conformal.At({tan * cos, cos});
   }
 
   double Shrinking(const Turn& latitude) const noexcept {
@@ -200,6 +190,7 @@ class Figure {
   double _e2;
   double _e;
   double _polar;
+  std::array<double, 24> _shift;
   LatitudeSeries _conformal;
   LatitudeSeries _to_authalic;
   LatitudeSeries _authalic;

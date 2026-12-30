@@ -56,7 +56,7 @@ inline Sighting Sighting::Of(const Turn& origin, double turn,
 
 inline Turn OriginOf(const ProjectionSpec& spec) noexcept {
   const auto side = SideOfPole(spec.latitude);
-  return side != 0 ? Turn{side, 0} : Turn{spec.latitude * kDegree};
+  return side != 0 ? Turn{side, 0} : Turn{spec.latitude * kRadian};
 }
 
 class LambertAzimuthal {
@@ -64,7 +64,7 @@ class LambertAzimuthal {
   explicit LambertAzimuthal(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _side{SideOfPole(spec.latitude)},
-      _latitude{spec.latitude * kDegree} {
+      _latitude{spec.latitude * kRadian} {
     const auto polar = _figure.PolarAuthalic();
     if (_side != 0) {
       _scale = std::sqrt(2 * polar);
@@ -135,12 +135,12 @@ class Stereographic {
         _scale = 2 * spec.scale /
                  std::sqrt(std::pow(1 + e, 1 + e) * std::pow(1 - e, 1 - e));
       } else {
-        const Turn at{std::abs(parallel) * kDegree};
+        const Turn at{std::abs(parallel) * kRadian};
         _scale = _figure.ParallelRadius(at) / _figure.Shrinking(at);
       }
       return;
     }
-    const Turn at{spec.latitude * kDegree};
+    const Turn at{spec.latitude * kRadian};
     _origin = Conformal(at);
     _scale = 2 * spec.scale * _figure.ParallelRadius(at) / _origin.cos;
   }
@@ -199,7 +199,7 @@ class ObliqueStereographic {
  public:
   explicit ObliqueStereographic(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening} {
-    const Turn at{spec.latitude * kDegree};
+    const Turn at{spec.latitude * kRadian};
     const auto e2 = _figure.SquaredEccentricity();
     _power = std::sqrt(1 + e2 * Square(Square(at.cos)) / (1 - e2));
     const auto sin = at.sin / _power;
@@ -259,7 +259,7 @@ class AzimuthalEquidistant {
       return {radius * across.sin, -_side * radius * across.cos};
     }
     const auto way = _spheroid.Connect(
-      _origin, _spheroid.At(turn / kDegree, latitude / kDegree), false);
+      _origin, _spheroid.At(turn / kRadian, latitude / kRadian), false);
     return {way.length * way.start.sin, way.length * way.start.cos};
   }
 
@@ -273,11 +273,11 @@ class AzimuthalEquidistant {
               _side * _arc.Latitude(_arc.To(kHalfPi) - radius)};
     }
     if (radius < kCentre) {
-      return {0, _origin.latitude * kDegree};
+      return {0, _origin.latitude * kRadian};
     }
     const auto stop =
       GeodesicLine{_spheroid, _origin, {x / radius, y / radius}}.At(radius);
-    return {stop.longitude * kDegree, stop.latitude * kDegree};
+    return {stop.longitude * kRadian, stop.latitude * kRadian};
   }
 
  private:
@@ -292,7 +292,7 @@ class Guam {
   explicit Guam(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
       _arc{spec.flattening},
-      _latitude{spec.latitude * kDegree},
+      _latitude{spec.latitude * kRadian},
       _origin{_arc.To(_latitude)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -326,9 +326,9 @@ class Orthographic {
     : _figure{spec.flattening},
       _side{SideOfPole(spec.latitude)},
       _scale{spec.scale},
-      _latitude{spec.latitude * kDegree},
+      _latitude{spec.latitude * kRadian},
       _origin{OriginOf(spec)},
-      _rotation{spec.azimuth.value_or(0) * kDegree},
+      _rotation{spec.azimuth.value_or(0) * kRadian},
       _normal{_figure.NormalRadius(_origin.sin)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
@@ -398,7 +398,7 @@ class Gnomonic {
                             : Place{x / cos, y / cos};
     }
     const auto way = _spheroid.Connect(
-      _centre, _spheroid.At(turn / kDegree, latitude / kDegree), false);
+      _centre, _spheroid.At(turn / kRadian, latitude / kRadian), false);
     const auto spread =
       GeodesicLine{_spheroid, _centre, way.start}.SpreadAt(way.length);
     if (spread.scale <= 0) {
@@ -411,7 +411,7 @@ class Gnomonic {
   Place Inverse(double x, double y) const noexcept {
     const auto radius = std::hypot(x, y);
     if (radius < kCentre) {
-      return {0, _centre.latitude * kDegree};
+      return {0, _centre.latitude * kRadian};
     }
     if (_spheroid.Flattening() == 0) {
       return Sighting::Back(_origin, x, y, radius, Turn{std::atan(radius)});
@@ -425,7 +425,7 @@ class Gnomonic {
                      : (goal * reduced - scale) * reduced;
     });
     const auto stop = line.At(distance);
-    return {stop.longitude * kDegree, stop.latitude * kDegree};
+    return {stop.longitude * kRadian, stop.latitude * kRadian};
   }
 
  private:
@@ -438,11 +438,11 @@ class Perspective {
  public:
   explicit Perspective(const ProjectionSpec& spec) noexcept
     : _origin{OriginOf(spec)},
-      _latitude{spec.latitude * kDegree},
+      _latitude{spec.latitude * kRadian},
       _height{spec.height / spec.radius},
       _distance{1 + _height},
-      _azimuth{spec.azimuth.value_or(0) * kDegree},
-      _tilt{spec.tilt * kDegree} {}
+      _azimuth{spec.azimuth.value_or(0) * kRadian},
+      _tilt{spec.tilt * kRadian} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     auto [cos, x, y] = Sighting::Of(_origin, turn, latitude);
@@ -552,11 +552,11 @@ class Geostationary {
 class TwoPointEquidistant {
  public:
   explicit TwoPointEquidistant(const ProjectionSpec& spec) noexcept
-    : _first{spec.first_parallel * kDegree},
-      _second{spec.second_parallel * kDegree} {
+    : _first{spec.first_parallel * kRadian},
+      _second{spec.second_parallel * kRadian} {
     const auto apart =
       std::remainder(spec.second_longitude - spec.first_longitude, 360) *
-      kDegree;
+      kRadian;
     const Turn between{apart};
     const auto x = _second.cos * between.sin;
     const auto y =
@@ -630,7 +630,7 @@ class ColombiaUrban {
  public:
   explicit ColombiaUrban(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening},
-      _latitude{spec.latitude * kDegree},
+      _latitude{spec.latitude * kRadian},
       _height{spec.height / spec.radius} {
     const auto sin = std::sin(_latitude);
     const auto normal = _figure.NormalRadius(sin);
@@ -670,7 +670,7 @@ class ColombiaUrban {
 class NewZealandGrid {
  public:
   explicit NewZealandGrid(const ProjectionSpec& spec) noexcept
-    : _latitude{spec.latitude * kDegree} {}
+    : _latitude{spec.latitude * kRadian} {}
 
   Place Forward(double turn, double latitude) const noexcept {
     constexpr double kIsometric[] = {
@@ -711,7 +711,7 @@ class NewZealandGrid {
   }
 
  private:
-  static constexpr double kUnit = 100000 * kDegree / 3600;
+  static constexpr double kUnit = 100000 * kRadian / 3600;
 
   struct Value {
     Place value;

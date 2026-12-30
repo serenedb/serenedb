@@ -98,11 +98,6 @@ class PointClusters::Crowd {
       return is_left(from) != is_left(to) &&
              SquaredGap(_points[from], _points[to]) <= squared;
     };
-    for (uint32_t at = 0; at != _points.size(); ++at) {
-      if (meet(at, _mesh.Same(at))) {
-        return true;
-      }
-    }
     if (_mesh.IsFlat()) {
       const auto chain = _mesh.Chain();
       for (size_t at = 1; at < chain.size(); ++at) {

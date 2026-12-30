@@ -27,6 +27,10 @@ CREATE TABLE gsh_across AS SELECT printf('LINESTRING(170 10, -170 %f)', 20 - i *
 
 
 statement ok
+CREATE TABLE gsh_gaps AS SELECT CASE WHEN i % 9 = 0 THEN 'LINESTRING EMPTY' ELSE printf('LINESTRING(%f 10, %f 11)', i * 0.1, i * 0.1 + 0.5) END::geography AS g FROM range(100) t(i);
+
+
+statement ok
 CREATE TABLE gsh_cap AS SELECT printf('POLYGON((0 80, 90 80, 180 80, -90 %f, 0 80))', 80 + i * 0.01)::geography AS g FROM range(100) t(i);
 
 
@@ -59,7 +63,7 @@ statement ok
 CREATE TABLE gsh_variants AS SELECT i, printf('POINT(%f 1)', i * 0.05)::geography::variant AS g FROM range(3000) t(i);
 
 
-foreach table points multipoints bulge across cap mixed from_plane variants
+foreach table points multipoints bulge across gaps cap mixed from_plane variants
 
 
 statement ok
@@ -123,6 +127,14 @@ SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FR
 ----
 x_min	x_max	y_min	y_max
 170.0	-170.0	10.0	20.0
+
+
+# Lines without a vertex don't widen the box of the others.
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 6) AS y_max, (SELECT count(*) FROM gsh_gaps WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_gaps LIMIT 1);
+----
+x_min	x_max	y_min	y_max	found
+0.1	10.3	10.0	11.000000	9
 
 
 query

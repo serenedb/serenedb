@@ -1,0 +1,32 @@
+query
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')));
+----
+st_astext
+LINESTRING(0 0,1 0,1 1,0 1,0 0)
+
+
+query
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON EMPTY')));
+----
+st_astext
+LINESTRING EMPTY
+
+
+query
+SELECT st_astext(st_exteriorring(st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))')));
+----
+st_astext
+LINESTRING(0 0,1 0,1 1,0 1,0 0)
+
+
+query
+SELECT st_astext(st_exteriorring(geom)) FROM (VALUES
+    (st_geomfromtext('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
+    (st_geomfromtext('POLYGON EMPTY')),
+    (st_geomfromtext('POLYGON((0 0, 2 0, 1 1, 0 2, 0 0), (0.25 0.25, 0.75 0.25, 0.75 0.75, 0.25 0.75, 0.25 0.25))'))
+ ) AS t(geom) ORDER BY 1;
+----
+st_astext
+LINESTRING EMPTY
+LINESTRING(0 0,1 0,1 1,0 1,0 0)
+LINESTRING(0 0,2 0,1 1,0 2,0 0)

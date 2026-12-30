@@ -271,7 +271,7 @@ std::optional<ProjectionSpec> ProjectionParameters::Spec(
       if (code == 9830) {
         spec.northing += std::copysign(
           datum.radius *
-            Figure{datum.flattening}.ParallelRadius(Turn{parallel * kDegree}),
+            Figure{datum.flattening}.ParallelRadius(Turn{parallel * kRadian}),
           parallel);
       }
       break;

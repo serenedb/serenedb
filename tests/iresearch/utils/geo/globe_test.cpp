@@ -45,8 +45,10 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/geo/spheroid.hpp"
 #include "iresearch/utils/geo/statistics.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -443,6 +445,137 @@ TEST(GeographyTests, ArcsStayInTheCoverOfTheirVertices) {
       ASSERT_GE(plane.x_max, longitude);
       ASSERT_LE(plane.y_min, latitude);
       ASSERT_GE(plane.y_max, latitude);
+    }
+  }
+}
+
+TEST(GeographyTests, ShortEdgesAreAsExactAsLongOnes) {
+  using irs::geo::Measure;
+  using irs::geo::Spheroid;
+  constexpr double kNoiseOfArea = 1e-4;
+  constexpr double kNoiseOfSum = 0.02;
+  constexpr double kNoiseOfLength = 4e-8;
+  const std::array spheroids{
+    Spheroid{6378137, 1 / 298.257223563},
+    Spheroid{6378206.4, 1 / 294.978698213898},
+    Spheroid{6371000, 0},
+  };
+  Globe globe{31};
+  for (const auto& spheroid : spheroids) {
+    for (int round = 0; round != 4000; ++round) {
+      const auto radius = std::pow(10, globe.Between(-5.5, -0.5));
+      auto ring = globe.Star(3 + globe.Pick(10), radius);
+      ring.push_back(ring.front());
+      double area = 0;
+      double length = 0;
+      double turned = 0;
+      double around = 0;
+      for (size_t at = 1; at != ring.size(); ++at) {
+        const auto& from = ring[at - 1];
+        const auto& to = ring[at];
+        const auto edge =
+          spheroid.Connect(spheroid.At(from.longitude, from.latitude),
+                           spheroid.At(to.longitude, to.latitude),
+                           /*with_area=*/true);
+        area += edge.area;
+        length += edge.length;
+        const auto turn = irs::geo::ShorterTurn(from.longitude, to.longitude);
+        turned += turn;
+        around += std::abs(turn) * irs::geo::kRadian;
+      }
+      if (std::abs(turned) > 1) {
+        continue;
+      }
+      const std::vector rows{Wkb(GeometryType::POLYGON, ring)};
+      std::vector<duckdb::Vector> args;
+      args.push_back(Blobs(duckdb::LogicalType::GEOGRAPHY(), rows));
+      args.emplace_back(duckdb::Value::BOOLEAN(true), duckdb::count_t{1});
+      const auto measure = [&](Measure what) {
+        duckdb::Vector result{duckdb::LogicalType::DOUBLE};
+        irs::geo::MeasureOnGlobe(what, spheroid, args, 1, result);
+        return result.GetValue(0).GetValue<double>();
+      };
+      const auto size = radius * irs::geo::kRadian * spheroid.MeanRadius();
+      EXPECT_NEAR(measure(Measure::Area), std::abs(area),
+                  1e-9 * size * size +
+                    kNoiseOfArea * static_cast<double>(ring.size()) +
+                    kNoiseOfSum * around)
+        << Show(ring);
+      EXPECT_NEAR(measure(Measure::Perimeter), length,
+                  kNoiseOfLength * static_cast<double>(ring.size()))
+        << Show(ring);
+    }
+  }
+}
+
+TEST(GeographyTests, DistancesOfManyPointsAreThoseOfEachPair) {
+  using irs::geo::Point;
+  using irs::geo::Sphere;
+  using irs::geo::Spheroid;
+  constexpr double kNoise = 4e-8;
+  constexpr size_t kPairs = 1000;
+  const std::array spheroids{
+    Spheroid{6378137, 1 / 298.257223563},
+    Spheroid{6378206.4, 1 / 294.978698213898},
+    Spheroid{71492000, 1 / 15.4144},
+    Spheroid{6371000, 0},
+  };
+  Globe globe{37};
+  for (const auto& spheroid : spheroids) {
+    const auto noise = kNoise * spheroid.EquatorialRadius() / 6378137;
+    const Sphere sphere{spheroid.MeanRadius()};
+    for (int round = 0; round != 20; ++round) {
+      std::vector<Point> from;
+      std::vector<Point> to;
+      for (size_t at = 0; at != kPairs; ++at) {
+        const auto start = globe.Anywhere();
+        const auto end = [&] -> Position {
+          switch (globe.Pick(4)) {
+            case 0:
+              return globe.Near(start, globe.Size());
+            case 1: {
+              const auto away = globe.Size();
+              const auto opposite = globe.Near(start, away);
+              return {std::remainder(opposite.longitude + 180, 360),
+                      -opposite.latitude};
+            }
+            default:
+              return globe.Anywhere();
+          }
+        }();
+        from.push_back({start.longitude, start.latitude});
+        to.push_back({end.longitude, end.latitude});
+      }
+      std::vector<double> lengths(kPairs);
+      std::vector<double> back(kPairs);
+      std::vector<double> from_one(kPairs);
+      spheroid.Distances(from, to, lengths.data());
+      spheroid.Distances(to, from, back.data());
+      spheroid.Distances({from.data(), 1}, to, from_one.data());
+      const auto one = spheroid.At(from[0].x, from[0].y);
+      for (size_t at = 0; at != kPairs; ++at) {
+        const auto start = spheroid.At(from[at].x, from[at].y);
+        const auto end = spheroid.At(to[at].x, to[at].y);
+        const auto pair =
+          absl::StrFormat("%.17g %.17g, %.17g %.17g", from[at].x, from[at].y,
+                          to[at].x, to[at].y);
+        ASSERT_NEAR(lengths[at],
+                    spheroid.Connect(start, end, /*with_area=*/false).length,
+                    noise)
+          << pair;
+        ASSERT_EQ(lengths[at], spheroid.Distance(start, end)) << pair;
+        ASSERT_EQ(lengths[at], back[at]) << pair;
+        ASSERT_EQ(from_one[at], spheroid.Distance(one, end)) << pair;
+      }
+      sphere.Distances(from, to, lengths.data());
+      sphere.Distances(to, from, back.data());
+      for (size_t at = 0; at != kPairs; ++at) {
+        const S1Angle angle{
+          S2LatLng::FromDegrees(from[at].y, from[at].x).ToPoint(),
+          S2LatLng::FromDegrees(to[at].y, to[at].x).ToPoint()};
+        ASSERT_NEAR(lengths[at], angle.radians() * sphere.Radius(), noise);
+        ASSERT_EQ(lengths[at], back[at]);
+      }
     }
   }
 }

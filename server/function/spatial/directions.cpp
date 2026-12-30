@@ -32,11 +32,11 @@
 namespace duckdb {
 namespace {
 
-using irs::geo::Direction;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::kRadian;
 using irs::geo::ShapeWriter;
+using irs::geo::Turn;
 using irs::geo::Vertex;
 using std::numbers::pi;
 
@@ -231,7 +231,7 @@ void ExtendOnPlane(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 string_t ProjectOnGlobe(ShapeWriter& writer, const irs::geo::Globe& globe,
-                        Vertex vertex, double distance, Direction azimuth) {
+                        Vertex vertex, double distance, Turn azimuth) {
   const auto farthest = globe.OfSphere().Radius() * pi;
   if (std::abs(distance) > farthest) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -258,8 +258,9 @@ void ProjectFromPoint(DataChunk& args, ExpressionState& state, Vector& result) {
       if (vertex.empty) {
         return std::nullopt;
       }
-      return ProjectOnGlobe(writer, globe, vertex, distance,
-                            Direction::OfDegrees(azimuth / kRadian));
+      return ProjectOnGlobe(
+        writer, globe, vertex, distance,
+        Turn::OfDegrees(std::remainder(azimuth / kRadian, 360)));
     });
 }
 

@@ -22,22 +22,25 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <cmath>
 #include <cstdint>
-#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::geo {
 
-inline constexpr double kRadian = std::numbers::pi / 180;
 inline constexpr double kPole = 90;
 
 class Sphere {
@@ -45,27 +48,40 @@ class Sphere {
   struct Position {
     double longitude;
     double latitude;
-    Direction height;
+    Turn height;
   };
 
   explicit Sphere(double radius) noexcept : _radius{radius} {}
 
   double Radius() const noexcept { return _radius; }
 
-  Position At(double longitude, double latitude) const noexcept {
-    return {longitude, latitude, Direction::OfDegrees(latitude)};
+  IRS_FORCE_INLINE Position At(double longitude,
+                               double latitude) const noexcept {
+    return {longitude, latitude, Turn::OfDegrees(latitude)};
   }
 
-  double Distance(const Position& from, const Position& to) const noexcept;
+  IRS_FORCE_INLINE double Distance(const Position& from,
+                                   const Position& to) const noexcept {
+    const auto degrees =
+      std::abs(ShorterTurn(Wrapped(from.longitude), Wrapped(to.longitude)));
+    return GreatArc{from.height, to.height, degrees * kRadian}.length * _radius;
+  }
+
+  void Distances(std::span<const Point> from, std::span<const Point> to,
+                 double* lengths) const noexcept;
 
  private:
   double _radius;
 };
 
-Direction HalfTurn(double degrees) noexcept;
-
-double AreaToEquator(const Direction& half_turn, const Direction& from,
-                     const Direction& to) noexcept;
+inline double AreaToEquator(double turn, const Turn& from,
+                            const Turn& to) noexcept {
+  const auto half = Turn::OfDegrees(turn / 2);
+  const auto from_part = 1 + from.cos;
+  const auto to_part = 1 + to.cos;
+  return 2 * Arctangent(half.sin * (from.sin * to_part + to.sin * from_part),
+                        half.cos * (from_part * to_part + from.sin * to.sin));
+}
 
 double BulgeOf(double turn) noexcept;
 

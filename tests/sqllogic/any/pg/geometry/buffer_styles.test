@@ -166,3 +166,10 @@ radius	holes_of_a_line	holes_of_a_polygon
 3.5	0	0
 3.9	0	0
 4.5	0	0
+
+
+query
+SELECT round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'side=both'))::numeric, 6) = round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1))::numeric, 6) AS both_is_the_default;
+----
+both_is_the_default
+t

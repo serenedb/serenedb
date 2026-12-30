@@ -79,6 +79,24 @@ area
 5.15
 
 
+# A line shorter than a millionth is still a line
+query
+SELECT ST_Distance('POINT(0 0)'::geometry, line) AS at_its_start, ST_Distance('POINT(1 0)'::geometry, line) AS point_to_line, ST_Distance(line, 'POINT(1 0)'::geometry) AS line_to_point FROM (SELECT 'LINESTRING(0 0, 0.0000008 0)'::geometry AS line) AS short;
+----
+at_its_start	point_to_line	line_to_point
+0	0.9999992	0.9999992
+
+
+# A line of one vertex is where its vertex is, and one of none nowhere
+query
+SELECT id, ST_Length(line) AS length, ST_AsText(ST_Centroid(line)) AS centroid, ST_Distance(line, 'POINT(3 4)'::geometry) AS line_to_point, ST_Distance('POINT(3 4)'::geometry, line) AS point_to_line, ST_NPoints(line) AS points
+FROM (VALUES (1, ST_MakeLine(ARRAY['POINT(0 0)'::geometry])), (2, 'LINESTRING EMPTY'::geometry)) AS lines (id, line) ORDER BY id;
+----
+id	length	centroid	line_to_point	point_to_line	points
+1	0	POINT(0 0)	5	5	1
+2	0	POINT EMPTY	NULL	NULL	0
+
+
 # Between places that lie almost opposite each other on the globe, on poles and next to each other.
 query
 SELECT i, round(ST_Distance(a::geography, b::geography)::numeric, 4) AS distance, round(ST_Azimuth(a::geography, b::geography)::numeric, 7) AS azimuth, round(ST_DistanceSpheroid(a::geometry, b::geometry, 'SPHEROID["round",6378137,298.257223563]')::numeric, 4) AS on_spheroid FROM (VALUES

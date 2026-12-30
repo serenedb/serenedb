@@ -43,14 +43,10 @@ inline const FileCompressionType& ReadCompression(const OpenFileInfo& file,
                                             : flags.Compression();
 }
 
-inline FileCompressionType CompressionCandidate(std::string_view path,
-                                                const FileCompressionType& mode,
-                                                QueryContext context,
-                                                bool anonymous = false) {
-  if (!mode.IsAutoDetect() || anonymous) {
-    return mode;
-  }
-  return ParseFileNameExtensions(FileNameForRead(path, context)).compression;
-}
+class FileSystem;
+class CompressedFileSystem;
+optional_ptr<CompressedFileSystem> CompressionCandidate(
+  FileSystem& fs, const std::string& path, const FileCompressionType& mode,
+  QueryContext context);
 
 }  // namespace duckdb

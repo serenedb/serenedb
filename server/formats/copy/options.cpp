@@ -981,7 +981,7 @@ FileCompressionType ParseFileCompressionOption(const Value& value,
     if (codecs.GetCompressedFileSystem(type, {})) {
       return type;
     }
-  } catch (const NotImplementedException&) {
+  } catch (const InvalidInputException&) {
   }
   throw InvalidInputException(
     "Unknown %s '%s'. Expected auto, none, gzip or zstd",

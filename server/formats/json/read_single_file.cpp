@@ -182,11 +182,10 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
                           file_input.schema_only);
   } else {
     const auto& file = result->file;
+    auto& fs = FileSystem::GetFileSystem(context);
     result->seekable =
-      CompressionCandidate(file.path, file.ReadCompression(), context)
-        .IsUncompressed() &&
-      (FileSystem::IsRemoteFile(file.path) ||
-       !FileSystem::GetFileSystem(context).IsPipe(file.path));
+      !CompressionCandidate(fs, file.path, file.ReadCompression(), context) &&
+      (FileSystem::IsRemoteFile(file.path) || !fs.IsPipe(file.path));
   }
   return std::move(result);
 }

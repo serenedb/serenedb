@@ -601,7 +601,6 @@ class FakeCompressFileSystem final : public duckdb::CompressedFileSystem {
     return path.ends_with(".compress");
   }
 
-  std::unique_ptr<duckdb::StreamWrapper> CreateStream() final { return {}; }
   idx_t InBufferSize() final { return 0; }
   idx_t OutBufferSize() final { return 0; }
   std::string GetName() const final { return "FakeCompress"; }
@@ -619,6 +618,10 @@ TEST_F(FileSystemTest, CompressionRegistrationAndLookup) {
   }
   VirtualFileSystem vfs;
   vfs.RegisterCompressionFilesystem(std::make_unique<FakeCompressFileSystem>());
+  EXPECT_TRUE(vfs.GetCompressedFileSystem(FileCompressionType::AUTO_DETECT,
+                                          "https://host/file.COMPRESS?sig=x"));
+  EXPECT_FALSE(
+    vfs.GetCompressedFileSystem(FileCompressionType::UNCOMPRESSED, path));
   FileOpenFlags flags{FileFlags::FILE_FLAGS_READ};
   for (const auto& compression : {FileCompressionType::AUTO_DETECT,
                                   FileCompressionType{"fake_compress"}}) {

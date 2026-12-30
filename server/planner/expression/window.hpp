@@ -74,7 +74,9 @@ class BoundWindowExpression : public Expression {
   WindowBoundary& WindowEndMutable() { return end; }
   WindowExcludeMode WindowExclude() const { return exclude_clause; }
   WindowExcludeMode& WindowExcludeMutable() { return exclude_clause; }
+  bool FramesStartWithPartitions() const;
   bool FramesArePartitions() const;
+  bool ArgumentsDecide(const std::vector<BoundOrderByNode>& keys) const;
   const std::unique_ptr<Expression>& StartExpr() const { return start_expr; }
   std::unique_ptr<Expression>& StartExprMutable() { return start_expr; }
   const std::unique_ptr<Expression>& EndExpr() const { return end_expr; }

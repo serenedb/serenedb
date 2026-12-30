@@ -101,10 +101,14 @@ class WindowAggregator {
     }
   }
 
-  explicit WindowAggregator(const BoundWindowExpression& wexpr);
   WindowAggregator(const BoundWindowExpression& wexpr,
-                   WindowSharedExpressions& shared);
+                   WindowSharedExpressions& shared,
+                   bool arguments_in_sink = false);
   virtual ~WindowAggregator();
+
+  DataChunk& Arguments(DataChunk& sink_chunk, DataChunk& coll_chunk) const {
+    return arguments_in_sink ? sink_chunk : coll_chunk;
+  }
 
   // Threading states
   virtual std::unique_ptr<GlobalSinkState> GetGlobalState(
@@ -118,6 +122,8 @@ class WindowAggregator {
                     DataChunk& coll_chunk, idx_t input_idx,
                     optional_ptr<SelectionVector> filter_sel, idx_t filtered,
                     OperatorSinkInput& sink);
+  virtual void KeepMasked(GlobalSinkState& gstate, idx_t begin,
+                          idx_t end) const {}
   virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
                         const FrameStats& stats, OperatorSinkInput& sink);
 
@@ -138,7 +144,8 @@ class WindowAggregator {
   const idx_t state_size;
   //! The window exclusion clause
   const WindowExcludeMode exclude_mode;
-  //! Partition collection column indices
+  const bool arguments_in_sink;
+  //! The column indices of the arguments
   std::vector<column_t> child_idx;
 };
 

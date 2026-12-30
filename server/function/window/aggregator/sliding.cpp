@@ -164,17 +164,14 @@ void WindowSlidingGlobalState::Build(WindowCursor& cursor,
   Allocate(width);
 
   constexpr idx_t SUBTREE_LEVELS = 3;
-  steps.Run(BUILD_SUBTREES, (count + BUILD_ROWS - 1) / BUILD_ROWS,
-            [&](const idx_t unit) {
-              const auto begin = unit * BUILD_ROWS;
-              const auto end = std::min(begin + BUILD_ROWS, count);
-              BuildRows(cursor, arena, begin, end);
-              for (idx_t level = 1;
-                   level < std::min<idx_t>(SUBTREE_LEVELS, levels.size());
-                   ++level) {
-                BuildLevel(arena, level, begin, end);
-              }
-            });
+  steps.RunRows(
+    BUILD_SUBTREES, count, BUILD_ROWS, [&](const idx_t begin, const idx_t end) {
+      BuildRows(cursor, arena, begin, end);
+      for (idx_t level = 1;
+           level < std::min<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
+        BuildLevel(arena, level, begin, end);
+      }
+    });
   steps.Run(BUILD_TOP, 1, [&](idx_t) {
     for (idx_t level = SUBTREE_LEVELS; level < levels.size(); ++level) {
       BuildLevel(arena, level, 0, count);

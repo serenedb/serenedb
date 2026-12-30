@@ -23,12 +23,14 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
+#include <algorithm>
 #include <atomic>
 #include <vector>
 
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/sync/relax.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -46,6 +48,16 @@ class SharedSteps {
       const absl::ReaderMutexLock guard(lock, absl::Condition(&IsOver, &step));
     }
     ThrowIfFailed();
+  }
+
+  template<typename OP>
+  void RunRows(const idx_t step_idx, const idx_t count, const idx_t unit_rows,
+               OP&& operation) {
+    Run(step_idx, irs::math::DivCeil64(count, unit_rows),
+        [&](const idx_t unit) {
+          const auto begin = unit * unit_rows;
+          operation(begin, std::min(begin + unit_rows, count));
+        });
   }
 
   template<typename OP>

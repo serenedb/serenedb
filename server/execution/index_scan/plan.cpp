@@ -308,8 +308,6 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       state.score_dynamic_filter = std::move(dyn);
     }
   };
-  const bool remembers =
-    duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context);
   for (const auto& entry : filters) {
     const duckdb::idx_t proj_idx = entry.GetIndex();
     if (proj_idx == state.score_output_idx) {
@@ -356,9 +354,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
               .column_indexes));
         cf.filter = per_row.get();
       }
-      if (remembers) {
-        cf.lasting = ToLastingFilter(expr);
-      }
+      cf.pushed = &expr;
     }
   }
 }
@@ -552,6 +548,24 @@ void DecodeExtractPath(const duckdb::ColumnIndex& column_index,
     SDB_ASSERT(node->ChildIndexCount() == 1);
     node = &node->GetChildIndex(0);
   }
+}
+
+bool FindLastingFilters(ScanGlobalState& state) {
+  if (absl::c_none_of(state.reader,
+                      [](const irs::SegmentView& segment) {
+                        return irs::FilterMemory::Fits(segment.Docs());
+                      }) ||
+      !duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context)) {
+    return false;
+  }
+  bool found = false;
+  for (auto& cf : state.col_filters) {
+    if (cf.pushed) {
+      cf.lasting = ToLastingFilter(*cf.pushed);
+      found |= cf.lasting != nullptr;
+    }
+  }
+  return found;
 }
 
 void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,

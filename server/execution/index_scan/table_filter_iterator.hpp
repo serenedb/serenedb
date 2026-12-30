@@ -120,6 +120,8 @@ struct ColFilterSpec {
 void CollectLastingFilters(std::span<const ColFilterSpec> specs,
                            std::vector<FilterOnColumn>& filters);
 
+class ColFilterChain;
+
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
 // replacements live for the query). duckdb builds these once per scan
@@ -129,6 +131,9 @@ void CollectLastingFilters(std::span<const ColFilterSpec> specs,
 // every use goes through Reset(), so one per filter is enough.
 class ColFilterStateCache {
  public:
+  void Noting(ColFilterChain& chain) noexcept { _noting = &chain; }
+  void FinishNotes();
+
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
   bool AdmitsNull(duckdb::ClientContext& context,
@@ -152,6 +157,7 @@ class ColFilterStateCache {
   Entry& Find(const duckdb::TableFilter& filter);
 
   std::vector<Entry> _entries;
+  ColFilterChain* _noting = nullptr;
 };
 
 // One segment's bound `.col` filters plus the per-block filter chain shared
@@ -194,7 +200,7 @@ class ColFilterChain {
     // end holds no value and fails the filter.
     bool row_gather = false;
     const LastingFilter* lasting = nullptr;
-    bool slow = false;
+    uint64_t known = 0;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
@@ -226,6 +232,8 @@ class ColFilterChain {
     _cols.clear();
     _rows.clear();
     _known = nullptr;
+    _live_rows = 0;
+    _remembers = Remembers::Nothing;
     _lasting.clear();
     _empty = {};
   }
@@ -281,6 +289,8 @@ class ColFilterChain {
   // CheckZonemapSegments) instead of emitting and dropping window by window.
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
   uint64_t DeadUntil(uint64_t row);
+
+  void FinishNotes();
 
   // Compacts docs[0..n) (and scores[0..n) when non-null, ascending) in place
   // to the rows passing every bound filter, block by block: groups the docs
@@ -357,11 +367,27 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
-  template<bool Remembers>
+  enum class Remembers : uint8_t {
+    Nothing,
+    Vectors,
+    Pieces,
+  };
+
+  template<Remembers R>
   duckdb::idx_t ApplyFilters(uint64_t anchor, duckdb::idx_t span,
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t survivors,
                              duckdb::DataChunk* output);
+  duckdb::idx_t FilterAndNote(uint64_t anchor, duckdb::idx_t span,
+                              duckdb::SelectionVector& sel,
+                              duckdb::idx_t survivors,
+                              duckdb::DataChunk* output);
+  duckdb::idx_t LeaveOut(Col& f, uint64_t anchor, duckdb::idx_t span,
+                         duckdb::SelectionVector& sel,
+                         duckdb::idx_t survivors) const;
+  const Col& AppliedFirst() const noexcept {
+    return _cols[_adaptive ? _adaptive->GetPermutation().front() : 0];
+  }
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -372,6 +398,10 @@ class ColFilterChain {
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   const EmptyRows* _known = nullptr;
+  uint64_t _live_begin = 0;
+  uint64_t _live_rows = 0;
+  Remembers _remembers = Remembers::Nothing;
+  bool _all_last = false;
   std::vector<FilterOnColumn> _lasting;
   EmptyNotes _empty;
   duckdb::FilterExecutor* _dense = nullptr;

@@ -57,6 +57,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
 void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,
                          const ScanBindData& bind_data);
 
+bool FindLastingFilters(ScanGlobalState& state);
+
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                     const ScanBindData& bind_data);
 

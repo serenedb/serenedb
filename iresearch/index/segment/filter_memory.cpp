@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <mutex>
 #include <utility>
 
 #include "iresearch/formats/column/patch.hpp"
@@ -36,7 +35,8 @@
 namespace irs {
 namespace {
 
-constexpr auto kPieceRows = FilterMemory::kPieceRows;
+constexpr auto kPieceRows = EmptyPlaces::kPieceRows;
+constexpr uint64_t kVectorRows = 64 * kPieceRows;
 
 template<typename Visit>
 void VisitWords(uint64_t first, uint64_t last, Visit visit) {
@@ -47,31 +47,31 @@ void VisitWords(uint64_t first, uint64_t last, Visit visit) {
   }
 }
 
-uint64_t Vectors(uint64_t rows) noexcept {
-  return math::DivCeil64(rows, 64 * kPieceRows);
+uint64_t VectorsOf(uint64_t rows) noexcept {
+  return math::DivCeil64(rows, kVectorRows);
 }
 
-uint64_t Words(uint64_t rows) noexcept {
-  return Vectors(rows) + math::DivCeil64(Vectors(rows), 64);
+uint64_t WordsOf(uint64_t rows) noexcept {
+  return math::DivCeil64(VectorsOf(rows), 64);
 }
 
-void AddPieces(std::atomic<uint64_t>* words, uint64_t rows, uint64_t vector,
-               uint64_t pieces) noexcept {
-  auto& known = words[vector];
-  if ((known.load(std::memory_order_relaxed) & pieces) != pieces &&
-      (known.fetch_or(pieces, std::memory_order_relaxed) | pieces) ==
-        ~uint64_t{0}) {
-    words[Vectors(rows) + vector / 64].fetch_or(uint64_t{1} << (vector % 64),
-                                                std::memory_order_relaxed);
-  }
+uint64_t EndOfPieces(uint64_t end, uint64_t rows) noexcept {
+  return end == rows ? VectorsOf(rows) * kVectorRows : end;
 }
 
-uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters, uint64_t word) {
-  static_assert(ColumnPatch::kChunkRows == 64 * kPieceRows);
+bool Updates(std::span<const FilterOnColumn> filters) noexcept {
+  return absl::c_any_of(filters, [](const FilterOnColumn& filter) {
+    return filter.updates != nullptr;
+  });
+}
+
+uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters,
+                       uint64_t vector) {
+  static_assert(ColumnPatch::kChunkRows == kVectorRows);
   uint64_t pieces = 0;
   for (const auto& filter : filters) {
     const auto* rows =
-      filter.updates ? filter.updates->FindChunk(word) : nullptr;
+      filter.updates ? filter.updates->FindChunk(vector) : nullptr;
     if (rows) {
       for (const auto row : rows->offsets) {
         pieces |= uint64_t{1} << (row / kPieceRows);
@@ -82,6 +82,54 @@ uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters, uint64_t word) {
 }
 
 }  // namespace
+
+EmptyPlaces::EmptyPlaces(uint64_t rows)
+  : _vectors(WordsOf(rows)), _pieces(WordsOf(rows)) {}
+
+EmptyPlaces::~EmptyPlaces() {
+  for (auto& pieces : _pieces) {
+    delete[] pieces.load(std::memory_order_relaxed);
+  }
+}
+
+uint64_t EmptyPlaces::Pieces(uint64_t vector) const noexcept {
+  if (Vectors(vector / 64) >> (vector % 64) & 1) {
+    return ~uint64_t{0};
+  }
+  const auto* pieces = _pieces[vector / 64].load(std::memory_order_acquire);
+  return pieces ? pieces[vector % 64].load(std::memory_order_relaxed) : 0;
+}
+
+void EmptyPlaces::AddVectors(uint64_t word, uint64_t vectors) noexcept {
+  if ((Vectors(word) & vectors) != vectors) {
+    _vectors[word].fetch_or(vectors, std::memory_order_relaxed);
+  }
+}
+
+void EmptyPlaces::AddPieces(uint64_t vector, uint64_t pieces) {
+  if (pieces != ~uint64_t{0}) {
+    auto& known = PiecesOf(vector / 64)[vector % 64];
+    if ((known.load(std::memory_order_relaxed) & pieces) == pieces ||
+        (known.fetch_or(pieces, std::memory_order_relaxed) | pieces) !=
+          ~uint64_t{0}) {
+      return;
+    }
+  }
+  AddVectors(vector / 64, uint64_t{1} << (vector % 64));
+}
+
+EmptyPlaces::Word* EmptyPlaces::PiecesOf(uint64_t word) {
+  auto* pieces = _pieces[word].load(std::memory_order_acquire);
+  if (!pieces) {
+    auto fresh = std::make_unique<Word[]>(64);
+    if (_pieces[word].compare_exchange_strong(pieces, fresh.get(),
+                                              std::memory_order_acq_rel,
+                                              std::memory_order_acquire)) {
+      pieces = fresh.release();
+    }
+  }
+  return pieces;
+}
 
 bool FilterMemory::CameBefore(uint64_t filters_hash) noexcept {
   static std::array<std::atomic<uint64_t>, 4096> last;
@@ -116,64 +164,85 @@ bool FilterMemory::Entry::HasAll(std::span<const FilterOnColumn> others) const {
   });
 }
 
-FilterMemory::Known FilterMemory::Recall(
-  std::span<const FilterOnColumn> filters, uint64_t rows) {
-  Known known;
-  if (Empty()) {
-    return known;
+uint64_t FilterMemory::Bytes(size_t filters, uint64_t rows) noexcept {
+  return sizeof(Entry) + filters * sizeof(Filter) + sizeof(EmptyPlaces) +
+         (VectorsOf(rows) + 2 * WordsOf(rows)) * sizeof(uint64_t);
+}
+
+bool FilterMemory::Fits(std::span<const FilterOnColumn> filters,
+                        uint64_t rows) {
+  return Bytes(filters.size(), rows) <= rows / 8 &&
+         absl::c_all_of(filters, [](const FilterOnColumn& filter) {
+           return filter.filter->Bytes() <= kMostFilterBytes;
+         });
+}
+
+FilterMemory::Recalled FilterMemory::Recall(
+  std::span<const FilterOnColumn> filters, uint64_t rows, NotesFor notes_for) {
+  Recalled recalled;
+  auto& [known, all_filters, notes] = recalled;
+  const bool each = notes_for == NotesFor::EachFilter && filters.size() > 1;
+  if (notes_for != NotesFor::Nothing) {
+    notes.resize(each ? 1 + filters.size() : 1);
   }
-  {
+  if (!Empty()) {
     const absl::MutexLock lock{&_mutex};
     for (auto& entry : _entries) {
-      if (entry.FollowsFrom(filters)) {
-        entry.last_used = duckdb::TimePoint::Now();
-        known.entries.push_back(entry.pieces);
-        if (entry.HasAll(filters)) {
-          known.all_filters = entry.pieces.get();
+      if (!entry.FollowsFrom(filters)) {
+        continue;
+      }
+      entry.last_used = duckdb::TimePoint::Now();
+      uint64_t about = 0;
+      for (size_t i = 0; i != filters.size(); ++i) {
+        about |= uint64_t{entry.HasAll(filters.subspan(i, 1))} << (i % 64);
+      }
+      known.push_back({entry.places, about});
+      if (entry.HasAll(filters)) {
+        all_filters = entry.places.get();
+        if (!notes.empty()) {
+          notes.front() = entry.places;
         }
+      } else if (each && entry.filters.size() == 1) {
+        const auto at = absl::c_find_if(filters, [&](const auto& filter) {
+          return entry.HasAll({&filter, 1});
+        });
+        SDB_ASSERT(at != filters.end());
+        notes[1 + (at - filters.begin())] = entry.places;
       }
     }
   }
-  if (known.entries.empty() || absl::c_none_of(filters, [](const auto& filter) {
-        return filter.updates;
-      })) {
-    return known;
+  for (size_t i = 0; i != notes.size(); ++i) {
+    if (!notes[i] && Fits(i == 0 ? filters : filters.subspan(i - 1, 1), rows)) {
+      notes[i] = std::make_shared<EmptyPlaces>(rows);
+    }
   }
-  auto still_empty = std::make_shared<std::atomic<uint64_t>[]>(Words(rows));
-  for (uint64_t vector = 0; vector != Vectors(rows); ++vector) {
-    AddPieces(still_empty.get(), rows, vector,
-              known.Union(vector) & ~UpdatedPieces(filters, vector));
+  if (known.empty() || !Updates(filters)) {
+    return recalled;
   }
-  known.all_filters = nullptr;
-  known.entries.assign(1, std::move(still_empty));
-  return known;
+  auto still_empty = std::make_shared<EmptyPlaces>(rows);
+  for (uint64_t vector = 0; vector != VectorsOf(rows); ++vector) {
+    uint64_t pieces = 0;
+    for (const auto& entry : known) {
+      pieces |= entry.places->Pieces(vector);
+    }
+    if (pieces &= ~UpdatedPieces(filters, vector); pieces != 0) {
+      still_empty->AddPieces(vector, pieces);
+    }
+  }
+  all_filters = nullptr;
+  known.assign(1, {std::move(still_empty), ~uint64_t{0}});
+  return recalled;
 }
 
-bool FilterMemory::Remember(std::span<const FilterOnColumn> filters,
-                            uint64_t rows, Pieces& pieces) {
-  const std::unique_lock lock{_mutex, std::try_to_lock};
-  if (!lock) {
-    return false;
+void FilterMemory::Keep(std::span<const FilterOnColumn> filters,
+                        const Places& places, uint64_t rows) {
+  if (places->kept.exchange(true, std::memory_order_relaxed)) {
+    return;
   }
-  const auto known = absl::c_find_if(_entries, [&](const Entry& entry) {
-    return entry.HasAll(filters) && entry.FollowsFrom(filters);
-  });
-  if (known != _entries.end()) {
-    pieces = known->pieces;
-    return true;
-  }
-  const auto words = Words(rows);
   Entry entry{.first_hash = filters.front().filter->hash,
-              .bytes = sizeof(Entry) + filters.size() * sizeof(Filter) +
-                       words * sizeof(uint64_t),
+              .places = places,
+              .bytes = Bytes(filters.size(), rows),
               .last_used = duckdb::TimePoint::Now()};
-  const auto limit = rows / 8;
-  if (entry.bytes > limit ||
-      absl::c_any_of(filters, [](const FilterOnColumn& filter) {
-        return filter.filter->Bytes() > kMostFilterBytes;
-      })) {
-    return true;
-  }
   entry.filters.reserve(filters.size());
   for (const auto& filter : filters) {
     entry.filters.push_back({
@@ -182,140 +251,25 @@ bool FilterMemory::Remember(std::span<const FilterOnColumn> filters,
       .path = {filter.path.begin(), filter.path.end()},
     });
   }
-  entry.pieces = std::make_shared<std::atomic<uint64_t>[]>(words);
-  pieces = entry.pieces;
+  std::vector<Entry> dropped;
+  const absl::MutexLock lock{&_mutex};
+  if (absl::c_any_of(_entries, [&](const Entry& known) {
+        return known.HasAll(filters) && known.FollowsFrom(filters);
+      })) {
+    return;
+  }
   _bytes += entry.bytes;
-  while (_bytes > limit) {
+  while (_bytes > rows / 8) {
     const auto oldest =
       absl::c_min_element(_entries, [](const Entry& left, const Entry& right) {
         return left.last_used < right.last_used;
       });
     _bytes -= oldest->bytes;
+    dropped.push_back(std::move(*oldest));
     _entries.erase(oldest);
   }
   _entries.push_back(std::move(entry));
   _empty.store(false, std::memory_order_relaxed);
-  return true;
-}
-
-void EmptyRows::Recall(FilterMemory& memory,
-                       std::span<const FilterOnColumn> filters, uint64_t rows,
-                       bool records) {
-  _records = records ? &memory : nullptr;
-  _known = memory.Recall(filters, rows);
-  _rows = _known.entries.empty() ? 0 : rows;
-}
-
-uint64_t EmptyRows::Word(uint64_t vector) const noexcept {
-  const auto pieces = _known.Union(vector);
-  if (pieces == ~uint64_t{0} && _known.all_filters) {
-    AddPieces(_known.all_filters, _rows, vector, pieces);
-  }
-  return pieces;
-}
-
-uint64_t EmptyRows::NextVector(uint64_t vector, uint64_t end) const noexcept {
-  auto others = ~uint64_t{0} << (vector % 64);
-  for (auto word = vector / 64; word * 64 < end; ++word) {
-    others &= ~_known.Union(Vectors(_rows) + word);
-    if (others != 0) {
-      return word * 64 + std::countr_zero(others);
-    }
-    others = ~uint64_t{0};
-  }
-  return end;
-}
-
-uint64_t EmptyRows::Next(uint64_t row, uint64_t end) const noexcept {
-  if (row >= end) {
-    return row;
-  }
-  const auto piece = row / kPieceRows;
-  const auto vectors = Vectors(end);
-  auto vector = piece / 64;
-  auto others = ~Word(vector) & (~uint64_t{0} << (piece % 64));
-  while (others == 0) {
-    vector = NextVector(vector + 1, vectors);
-    if (vector >= vectors) {
-      return end;
-    }
-    others = ~Word(vector);
-  }
-  const auto next = vector * 64 + std::countr_zero(others);
-  return next == piece ? row : std::min(next * kPieceRows, end);
-}
-
-bool EmptyRows::Hold(uint64_t begin, uint64_t end) const noexcept {
-  const auto vectors = Vectors(end);
-  return end <= _rows &&
-         NextVector(begin / STANDARD_VECTOR_SIZE, vectors) >= vectors;
-}
-
-uint64_t EmptyRows::SkipVectors(uint64_t row, uint64_t end) const noexcept {
-  end = std::min(end, _rows);
-  const auto next = Next(row, end);
-  return next == end ? next : next - (next - row) % STANDARD_VECTOR_SIZE;
-}
-
-uint64_t EmptyRows::CountPieces(uint64_t first, uint64_t last) const noexcept {
-  uint64_t pieces = 0;
-  VisitWords(first, last, [&](uint64_t word, uint64_t bits) {
-    pieces += std::popcount(Word(word) & bits);
-  });
-  return pieces;
-}
-
-uint64_t EmptyRows::CountOthers(uint64_t begin, uint64_t end) const noexcept {
-  SDB_ASSERT(end <= _rows);
-  return end - begin -
-         kPieceRows *
-           CountPieces(math::DivCeil64(begin, kPieceRows), end / kPieceRows);
-}
-
-EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
-                                        duckdb::SelectionVector& sel,
-                                        duckdb::idx_t count) const {
-  const auto end = anchor + span;
-  SDB_ASSERT(end <= _rows);
-  constexpr uint64_t kPiecesWorthASelection = 8;
-  const auto first_word = anchor / kPieceRows / 64;
-  std::array<uint64_t, 2> live{};
-  uint64_t empty = 0;
-  VisitWords(anchor / kPieceRows, math::DivCeil64(end, kPieceRows),
-             [&](uint64_t word, uint64_t bits) {
-               const auto pieces = Word(word) & bits;
-               live[word - first_word] = bits & ~pieces;
-               empty += std::popcount(pieces);
-             });
-  if (empty < kPiecesWorthASelection) {
-    return {.offered = span, .kept = count};
-  }
-  Others others;
-  duckdb::idx_t i = 0;
-  for (uint64_t word = 0; word != live.size(); ++word) {
-    for (auto pieces = live[word]; pieces != 0; pieces &= pieces - 1) {
-      const auto row =
-        ((first_word + word) * 64 + std::countr_zero(pieces)) * kPieceRows;
-      const auto first =
-        static_cast<duckdb::idx_t>(std::max(row, anchor) - anchor);
-      const auto last =
-        static_cast<duckdb::idx_t>(std::min(row + kPieceRows, end) - anchor);
-      others.offered += last - first;
-      if (count == span) {
-        for (auto kept = first; kept != last; ++kept) {
-          sel.set_index(others.kept++, kept);
-        }
-        continue;
-      }
-      while (i < count && sel.get_index(i) < first) {
-        ++i;
-      }
-      for (; i < count && sel.get_index(i) < last; ++i) {
-        sel.set_index(others.kept++, sel.get_index(i));
-      }
-    }
-  }
-  return others;
 }
 
 WholePieces::WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
@@ -338,49 +292,240 @@ WholePieces::WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
   }
 }
 
-bool EmptyNotes::Open() {
-  if (!_pieces && _memory && _memory->Remember(_filters, _rows, _pieces) &&
-      !_pieces) {
-    _memory = nullptr;
+EmptyNotes::EmptyNotes(FilterMemory& memory,
+                       std::span<const FilterOnColumn> filters,
+                       const FilterMemory::Places& places,
+                       uint64_t rows) noexcept
+  : _memory{&memory},
+    _filters{filters},
+    _places{places ? &places : nullptr},
+    _rows{rows},
+    _updated{Updates(filters)} {}
+
+EmptyPlaces& EmptyNotes::Open() {
+  auto& places = **_places;
+  if (!places.kept.load(std::memory_order_relaxed)) {
+    _memory->Keep(_filters, *_places, _rows);
   }
-  return static_cast<bool>(_pieces);
+  return places;
+}
+
+void EmptyNotes::AddPieces(uint64_t vector, uint64_t pieces) {
+  if (_updated) {
+    pieces &= ~UpdatedPieces(_filters, vector);
+  }
+  if (pieces != 0) {
+    Open().AddPieces(vector, pieces);
+  }
+}
+
+void EmptyNotes::WritePieces(uint64_t begin, uint64_t end) {
+  VisitWords(
+    math::DivCeil64(begin, kPieceRows), end / kPieceRows,
+    [&](uint64_t vector, uint64_t pieces) { AddPieces(vector, pieces); });
+}
+
+void EmptyNotes::Write() {
+  if (_begin >= _end) {
+    return;
+  }
+  const auto end = EndOfPieces(_end, _rows);
+  const auto first = VectorsOf(_begin);
+  const auto last = end / kVectorRows;
+  if (_updated || first >= last) {
+    if (_updated || _notes_pieces) {
+      WritePieces(_begin, end);
+    }
+  } else {
+    auto& places = Open();
+    VisitWords(first, last, [&](uint64_t word, uint64_t vectors) {
+      places.AddVectors(word, vectors);
+    });
+    if (_notes_pieces) {
+      WritePieces(_begin, first * kVectorRows);
+      WritePieces(last * kVectorRows, end);
+    }
+  }
+  _begin = std::max(_begin, last * kVectorRows);
 }
 
 void EmptyNotes::Note(uint64_t anchor, duckdb::idx_t span,
                       const duckdb::SelectionVector& sel, duckdb::idx_t passed,
                       const std::optional<WholePieces>& whole) {
-  if (!_memory || (passed != 0 && !_notes_pieces) ||
-      passed * kPieceRows >= span) {
-    return;
-  }
+  SDB_ASSERT(_notes_pieces && (whole || passed != 0));
+  Write();
   const auto first = anchor == _end && !whole ? _begin : anchor;
   _end = anchor + span;
-  const auto last = _end == _rows ? Vectors(_end) * 64 : _end / kPieceRows;
+  _begin = whole ? _end : anchor + sel.get_index(passed - 1) + 1;
+  if (passed * kPieceRows >= span) {
+    return;
+  }
   duckdb::idx_t i = 0;
-  VisitWords(math::DivCeil64(first, kPieceRows), last,
-             [&](uint64_t word, uint64_t bits) {
+  VisitWords(math::DivCeil64(first, kPieceRows),
+             EndOfPieces(_end, _rows) / kPieceRows,
+             [&](uint64_t vector, uint64_t pieces) {
                if (whole) {
-                 bits &= whole->InWord(word);
+                 pieces &= whole->InWord(vector);
                }
                for (; i < passed; ++i) {
                  const auto piece = (anchor + sel.get_index(i)) / kPieceRows;
-                 if (piece / 64 > word) {
+                 if (piece / 64 > vector) {
                    break;
                  }
-                 bits &= ~(uint64_t{piece / 64 == word} << (piece % 64));
+                 pieces &= ~(uint64_t{piece / 64 == vector} << (piece % 64));
                }
-               bits &= ~UpdatedPieces(_filters, word);
-               if (bits != 0 && Open()) {
-                 AddPieces(_pieces.get(), _rows, word, bits);
-               }
+               AddPieces(vector, pieces);
              });
-  if (whole) {
-    _begin = _end;
-  } else if (passed != 0) {
-    _begin = anchor + sel.get_index(passed - 1) + 1;
-  } else {
-    _begin = _pieces ? std::max(first, last * kPieceRows) : first;
+}
+
+void EmptyRows::Recall(FilterMemory& memory,
+                       std::span<const FilterOnColumn> filters, uint64_t rows,
+                       NotesFor notes_for) {
+  if (filters.empty()) {
+    return;
   }
+  _memory = &memory;
+  _rows = rows;
+  _recalled = memory.Recall(filters, rows, notes_for);
+}
+
+EmptyNotes EmptyRows::Notes(std::span<const FilterOnColumn> filters,
+                            size_t at) const noexcept {
+  SDB_ASSERT(at < _recalled.notes.size() && at <= filters.size());
+  return {*_memory, at == 0 ? filters : filters.subspan(at - 1, 1),
+          _recalled.notes[at], _rows};
+}
+
+uint64_t EmptyRows::KnownFor(size_t filter) const noexcept {
+  const auto bit = uint64_t{1} << (filter % 64);
+  return absl::c_any_of(
+           _recalled.known,
+           [&](const auto& entry) { return (entry.filters & bit) != 0; })
+           ? bit
+           : 0;
+}
+
+uint64_t EmptyRows::Vectors(uint64_t word) const noexcept {
+  uint64_t vectors = 0;
+  for (const auto& entry : _recalled.known) {
+    vectors |= entry.places->Vectors(word);
+  }
+  return vectors;
+}
+
+uint64_t EmptyRows::Pieces(uint64_t vector, uint64_t filters) const noexcept {
+  uint64_t pieces = 0;
+  for (const auto& entry : _recalled.known) {
+    if ((entry.filters & filters) != 0) {
+      pieces |= entry.places->Pieces(vector);
+    }
+  }
+  if (pieces == ~uint64_t{0} && _recalled.all_filters) {
+    _recalled.all_filters->AddVectors(vector / 64,
+                                      uint64_t{1} << (vector % 64));
+  }
+  return pieces;
+}
+
+uint64_t EmptyRows::NextVector(uint64_t vector, uint64_t end) const noexcept {
+  auto others = ~uint64_t{0} << (vector % 64);
+  for (auto word = vector / 64; word * 64 < end; ++word) {
+    others &= ~Vectors(word);
+    if (others != 0) {
+      return word * 64 + std::countr_zero(others);
+    }
+    others = ~uint64_t{0};
+  }
+  return end;
+}
+
+uint64_t EmptyRows::Next(uint64_t row, uint64_t end) const noexcept {
+  if (row >= end) {
+    return row;
+  }
+  const auto piece = row / kPieceRows;
+  const auto vectors = VectorsOf(end);
+  auto vector = piece / 64;
+  auto others = ~Pieces(vector) & (~uint64_t{0} << (piece % 64));
+  while (others == 0) {
+    vector = NextVector(vector + 1, vectors);
+    if (vector >= vectors) {
+      return end;
+    }
+    others = ~Pieces(vector);
+  }
+  const auto next = vector * 64 + std::countr_zero(others);
+  return next == piece ? row : std::min(next * kPieceRows, end);
+}
+
+bool EmptyRows::Hold(uint64_t begin, uint64_t end) const noexcept {
+  const auto vectors = VectorsOf(end);
+  return end <= _rows && NextVector(begin / kVectorRows, vectors) >= vectors;
+}
+
+uint64_t EmptyRows::LiveUntil(uint64_t row) const noexcept {
+  const auto vector = row / kVectorRows;
+  const auto known = Vectors(vector / 64) >> (vector % 64);
+  const auto live = known != 0 ? std::countr_zero(known) : 64 - vector % 64;
+  return std::max(row, (vector + live) * kVectorRows);
+}
+
+uint64_t EmptyRows::SkipVectors(uint64_t row, uint64_t end) const noexcept {
+  end = std::min(end, _rows);
+  const auto next = Next(row, end);
+  return next == end ? next : next - (next - row) % kVectorRows;
+}
+
+uint64_t EmptyRows::CountOthers(uint64_t begin, uint64_t end,
+                                uint64_t filters) const noexcept {
+  uint64_t count = 0;
+  VisitWords(begin / kPieceRows, math::DivCeil64(end, kPieceRows),
+             [&](uint64_t vector, uint64_t pieces) {
+               count += std::popcount(~Pieces(vector, filters) & pieces);
+             });
+  return count * kPieceRows;
+}
+
+EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
+                                        duckdb::SelectionVector& sel,
+                                        duckdb::idx_t count,
+                                        uint64_t filters) const {
+  const auto end = anchor + span;
+  SDB_ASSERT(end <= _rows);
+  constexpr uint64_t kPiecesWorthASelection = 8;
+  const auto first_vector = anchor / kVectorRows;
+  std::array<uint64_t, 2> live{};
+  uint64_t empty = 0;
+  VisitWords(anchor / kPieceRows, math::DivCeil64(end, kPieceRows),
+             [&](uint64_t vector, uint64_t pieces) {
+               const auto known = Pieces(vector, filters) & pieces;
+               live[vector - first_vector] = pieces & ~known;
+               empty += std::popcount(known);
+             });
+  if (empty < kPiecesWorthASelection) {
+    return {.left_out = 0, .kept = count};
+  }
+  duckdb::idx_t kept = 0;
+  if (count != span) {
+    for (duckdb::idx_t i = 0; i != count; ++i) {
+      const auto row = sel.get_index(i);
+      const auto piece = (anchor + row) / kPieceRows;
+      sel.set_index(kept, row);
+      kept += live[piece / 64 - first_vector] >> (piece % 64) & 1;
+    }
+    return {.left_out = empty * kPieceRows, .kept = kept};
+  }
+  for (uint64_t at = 0; at != live.size(); ++at) {
+    for (auto pieces = live[at]; pieces != 0; pieces &= pieces - 1) {
+      const auto first =
+        ((first_vector + at) * 64 + std::countr_zero(pieces)) * kPieceRows;
+      const auto last = std::min(first + kPieceRows, end);
+      for (auto row = std::max(first, anchor); row != last; ++row) {
+        sel.set_index(kept++, row - anchor);
+      }
+    }
+  }
+  return {.left_out = empty * kPieceRows, .kept = kept};
 }
 
 }  // namespace irs

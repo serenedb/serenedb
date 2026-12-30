@@ -1078,6 +1078,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
+  l.filter_states.FinishNotes();
   ++l.finished;
   if (!g.units.Finish(l.unit)) {
     return false;

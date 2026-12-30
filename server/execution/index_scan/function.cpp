@@ -107,8 +107,8 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
   }
 }
 
-bool RecordsEmptyRows(const ScanGlobalState& g,
-                      irs::ColFilterStateCache& states) {
+irs::NotesFor NotesOfScan(const ScanGlobalState& g,
+                          irs::ColFilterStateCache& states) {
   uint64_t filters = 0;
   bool fast = true;
   for (const auto& cf : g.col_filters) {
@@ -119,7 +119,11 @@ bool RecordsEmptyRows(const ScanGlobalState& g,
                                states.State(*g.client_context, *cf.filter)));
     }
   }
-  return irs::FilterMemory::CameBefore(filters) || !fast;
+  const bool came_before = irs::FilterMemory::CameBefore(filters);
+  if (!fast) {
+    return irs::NotesFor::EachFilter;
+  }
+  return came_before ? irs::NotesFor::AllFilters : irs::NotesFor::Nothing;
 }
 
 void ClassifySegments(ScanGlobalState& g) {
@@ -138,13 +142,10 @@ void ClassifySegments(ScanGlobalState& g) {
   g.segment_order.reserve(g.total_segments);
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
-  const bool lasts = absl::c_any_of(
-    g.col_filters, [](const auto& cf) { return cf.lasting != nullptr; });
-  const bool records = lasts && RecordsEmptyRows(g, init_states);
+  const bool lasts = FindLastingFilters(g);
+  const auto notes =
+    lasts ? NotesOfScan(g, init_states) : irs::NotesFor::Nothing;
   std::vector<irs::FilterOnColumn> lasting;
-  if (lasts) {
-    g.known_empty.resize(g.total_segments);
-  }
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     const auto& segment = g.reader[si];
     ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
@@ -152,9 +153,10 @@ void ClassifySegments(ScanGlobalState& g) {
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
       auto& memory = segment.Base().Reader().Filters();
-      if (records || (lasts && !memory.Empty())) {
+      if (notes != irs::NotesFor::Nothing || (lasts && !memory.Empty())) {
+        g.known_empty.resize(g.total_segments);
         irs::CollectLastingFilters(cls.active, lasting);
-        g.known_empty[si].Recall(memory, lasting, segment.Docs(), records);
+        g.known_empty[si].Recall(memory, lasting, segment.Docs(), notes);
       }
     }
   }

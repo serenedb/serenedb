@@ -266,6 +266,7 @@ void RunStreamScan(duckdb::ClientContext& ctx,
         }
         continue;
       }
+      l.filter_states.FinishNotes();
       break;
     }
     l.started = false;

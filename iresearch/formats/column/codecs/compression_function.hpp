@@ -135,8 +135,8 @@ struct ColumnScanState {
   uint64_t last_offset = 0;
   uint64_t rows_read = 0;
   uint64_t rows_expected = 0;
-  uint64_t rows_offered = 0;
   uint64_t rows_to_come = 0;
+  uint64_t rows_left_out = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
   bool strings_follow = false;

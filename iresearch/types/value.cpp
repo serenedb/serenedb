@@ -707,14 +707,22 @@ hash_t Value::Hash() const {
   if (IsNull()) {
     return 0;
   }
-  Vector input(*this, count_t(1));
-  Vector result(LogicalType::HASH, 1);
-  VectorOperations::Hash(input, result);
+  return irs::ResolveOr<PrimitiveTypes>(
+    type_.InternalType(),
+    [&]<typename T> {
+      using Hashed = std::conditional_t<std::is_same_v<T, bool>, int8_t, T>;
+      return duckdb::Hash<Hashed>(GetValueUnsafe<T>());
+    },
+    [&] {
+      Vector input(*this, count_t(1));
+      Vector result(LogicalType::HASH, 1);
+      VectorOperations::Hash(input, result);
 
-  if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return *ConstantVector::GetData<hash_t>(result);
-  }
-  return FlatVector::GetData<hash_t>(result)[0];
+      if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+        return *ConstantVector::GetData<hash_t>(result);
+      }
+      return FlatVector::GetData<hash_t>(result)[0];
+    });
 }
 
 std::string Value::ToString() const {

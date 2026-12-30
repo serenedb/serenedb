@@ -292,7 +292,6 @@ class PrimitiveDictionary {
 
   //! Pointers to allocated regions for convenience
   primitive_dictionary_entry_t* dictionary;
-
 };
 
 }  // namespace duckdb

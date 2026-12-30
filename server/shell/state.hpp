@@ -369,7 +369,7 @@ struct ShellState {
   //! help-section layout, and (for PSQL) the auto-ATTACH wiring after
   //! option parsing.
   ShellSubcommand subcommand = ShellSubcommand::SHELL;
-  int columns = 0;      /* Column-wise DuckBox rendering */
+  int columns = 0; /* Column-wise DuckBox rendering */
   //! psql `-1`/`--single-transaction`: when a -c/-f is queued, wrap the
   //! whole batch in BEGIN/COMMIT.
   bool psql_single_transaction = false;

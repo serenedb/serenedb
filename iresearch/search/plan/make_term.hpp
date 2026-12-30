@@ -74,8 +74,8 @@ Family::Result MakeConstantRows(const MultiTermQuery& query,
     return {};
   }
   const TermScoring absorb{
-    .recipe = builder::RecipeOf<Family>(query.Segment(), ctx),
     .merge = merge,
+    .recipe = builder::RecipeOf<Family>(query.Segment(), ctx),
   };
   return builder::MakeWindowDisjunction<Family>(
     std::span<const MultiTermState::Entry>{}, &field, DocOf(field), rows,

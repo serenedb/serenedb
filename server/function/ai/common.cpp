@@ -181,7 +181,7 @@ std::string ProviderError(std::string_view body) {
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_REMOTE(), ERR_CODE(code), ERR_MSG(message));
   }
   ThrowRowError(std::move(message));
 }
@@ -886,9 +886,8 @@ void Replies::ForEach(absl::FunctionRef<void(size_t)> fn) const {
   for (size_t k = 0; k != _responses.size(); ++k) {
     try {
       fn(k);
-    } catch (const irs::SqlException& e) {
-      if (ThrowOnError() ||
-          e.error().errcode != ERRCODE_EXTERNAL_ROUTINE_EXCEPTION) {
+    } catch (const irs::ExternalRoutineException&) {
+      if (ThrowOnError()) {
         throw;
       }
     }

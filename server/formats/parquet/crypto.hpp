@@ -15,7 +15,9 @@
 #include <stdint.h>
 
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -32,7 +34,6 @@ class ClientContext;
 struct FunctionParameters;
 
 class ThriftFileTransport;
-class WriteStream;
 using duckdb_parquet::PageType;
 class Allocator;
 
@@ -50,6 +51,13 @@ class ParquetKeys {
     ABSL_GUARDED_BY(mutex);
 };
 
+struct ParquetModule {
+  int8_t type;
+  optional_idx row_group;
+  optional_idx column;
+  optional_idx page;
+};
+
 struct CryptoMetaData {
   CryptoMetaData(Allocator& allocator);
   void Initialize(std::string_view unique_file_identifier_p,
@@ -59,6 +67,7 @@ struct CryptoMetaData {
     additional_authenticated_data = nullptr;
   }
   void SetModule(int8_t module_p) { module = module_p; }
+  std::string AuthenticatedData(const ParquetModule& written);
   bool IsEmpty() const { return unique_file_identifier.empty(); }
 
  public:
@@ -130,10 +139,6 @@ class ParquetCrypto {
   static constexpr uint32_t FRAMING_BYTES =
     LENGTH_BYTES + NONCE_BYTES + TAG_BYTES;
 
-  //! Block size we encrypt/decrypt
-  static constexpr idx_t CRYPTO_BLOCK_SIZE = 4096;
-  static constexpr idx_t BLOCK_SIZE = 16;
-
   // Module types for encryption
   static constexpr int8_t FOOTER = 0;
   static constexpr int8_t DATA_PAGE = 2;
@@ -158,9 +163,10 @@ class ParquetCrypto {
                            const data_ptr_t buffer, const uint32_t buffer_size,
                            const std::string& key,
                            const CryptoMetaData& crypto_meta_data);
-  //! Encrypts [buffer_size] bytes into a module written to [out]
-  static uint32_t WriteData(WriteStream& out, const const_data_ptr_t buffer,
-                            const uint32_t buffer_size, const std::string& key);
+  //! Encrypts [plain] into a module of FRAMING_BYTES more at [out]
+  static void Encrypt(std::span<const data_t> plain, const std::string& key,
+                      std::string_view authenticated_data, data_ptr_t out);
+  static std::string NewFileIdentifier();
   //! The AAD prefix that a file stores and its own identifier
   static std::string UniqueFileIdentifier(
     const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm);

@@ -47,3 +47,105 @@ SELECT nextval('esl_calls') AS call;
 ----
 call
 4
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT nextval('esl_calls') FROM esl_t x WHERE x.a > o.a LIMIT 1);
+----
+outer_rows
+99
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT DISTINCT nextval('esl_calls'), x.a FROM esl_t x WHERE x.a > o.a);
+----
+outer_rows
+99
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT DISTINCT ON (x.a) x.a, nextval('esl_calls') FROM esl_t x WHERE x.a > o.a ORDER BY x.a, nextval('esl_calls'));
+----
+outer_rows
+99
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE NOT EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a ORDER BY nextval('esl_calls') LIMIT 3);
+----
+outer_rows
+1
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a GROUP BY x.a, nextval('esl_calls'));
+----
+outer_rows
+99
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT o.a FROM esl_t x ORDER BY o.a + x.a LIMIT 5);
+----
+outer_rows
+100
+
+query
+SELECT CASE WHEN EXISTS (SELECT nextval('esl_calls') FROM esl_t LIMIT 1) THEN 'yes' END AS limited, CASE WHEN EXISTS (SELECT DISTINCT nextval('esl_calls') FROM esl_t) THEN 'yes' END AS distinct_values, CASE WHEN EXISTS (SELECT 1 FROM esl_t ORDER BY nextval('esl_calls')) THEN 'yes' END AS ordered, CASE WHEN EXISTS (SELECT nextval('esl_calls') FROM esl_t GROUP BY 1) THEN 'yes' END AS grouped;
+----
+limited	distinct_values	ordered	grouped
+yes	yes	yes	yes
+
+query
+SELECT nextval('esl_calls') AS call;
+----
+call
+5
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a LIMIT 0);
+----
+outer_rows
+0
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a OFFSET 10);
+----
+outer_rows
+89
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a ORDER BY x.a LIMIT 1 OFFSET 10);
+----
+outer_rows
+89
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT count(*) FROM esl_t x WHERE x.a > o.a);
+----
+outer_rows
+100
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a % 2 FROM esl_t x WHERE x.a > o.a GROUP BY x.a % 2 HAVING count(*) > 10);
+----
+outer_rows
+79
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a GROUP BY GROUPING SETS ((x.a), ()));
+----
+outer_rows
+100
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT DISTINCT count(*) FROM esl_t x WHERE x.a > o.a LIMIT 1);
+----
+outer_rows
+100
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS ((SELECT x.a FROM esl_t x WHERE x.a > o.a LIMIT 1) UNION ALL (SELECT 1 WHERE o.a = 100 LIMIT 1));
+----
+outer_rows
+100
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT generate_series(1, 0) FROM esl_t x WHERE x.a > o.a);
+----
+outer_rows
+0

@@ -16,6 +16,8 @@
 
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
@@ -374,8 +376,9 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   if (entry != shared_state->data_file_partitions.end()) {
     return entry->second;
   }
-  throw InvalidConfigurationException(
-    "Could not find data file '%s' in manifest entries", file_path);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
@@ -400,18 +403,21 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
   absl::MutexLock guard(shared_state->lock);
   auto delete_context = GetDeletePlanningContext();
   IcebergFilePruner pruner(context, GetMetadata(), GetSchema(), table_filters);
+  const auto known_manifests = delete_manifests.size();
   for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
-    if (delete_file.manifest_idx >= delete_manifests.size()) {
-      throw InternalException(
-        "Delete manifest index %llu is out of bounds for %llu manifests",
-        delete_file.manifest_idx, delete_manifests.size());
+    if (delete_file.manifest_idx >= known_manifests) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest index ", delete_file.manifest_idx,
+                " is out of bounds for ", known_manifests, " manifests"));
     }
     auto& delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
     auto& entries = delete_manifest.GetManifestEntries();
     if (delete_file.entry_idx >= entries.size()) {
-      throw InternalException(
-        "Delete manifest entry index %llu is out of bounds for manifest %llu",
-        delete_file.entry_idx, delete_file.manifest_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest entry index ", delete_file.entry_idx,
+                " is out of bounds for manifest ", delete_file.manifest_idx));
     }
     auto& delete_entry = entries[delete_file.entry_idx];
     if (IcebergDeletePlanner::DeleteEntryMatchesFilters(

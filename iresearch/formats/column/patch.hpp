@@ -109,7 +109,7 @@ class ColumnPatch final {
 
   class Builder {
    public:
-    explicit Builder(duckdb::LogicalType type);
+    explicit Builder(duckdb::LogicalType type) : _type{std::move(type)} {}
 
     void Add(std::span<const uint64_t> rows, const duckdb::Vector& values);
     std::shared_ptr<const ColumnPatch> Finish() &&;

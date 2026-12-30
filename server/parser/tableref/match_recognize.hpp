@@ -134,7 +134,7 @@ class MatchRecognizeRef : public TableRef {
   std::unique_ptr<MatchRecognizeConfig> config;
 
  private:
-  MatchRecognizeRef();
+  MatchRecognizeRef() : TableRef(TableReferenceType::MATCH_RECOGNIZE) {}
 
  public:
   MatchRecognizeRef(std::unique_ptr<TableRef> input_p,

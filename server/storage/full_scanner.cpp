@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -123,7 +124,7 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
 
-  if (live != nullptr) {
+  if (live) {
     if (live_count == 0) {
       return 0;
     }
@@ -133,12 +134,12 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   }
   if (_filters.LetsAllPass()) {
     _selection = live;
-    return live != nullptr ? live_count : count;
+    return live ? live_count : count;
   }
 
-  duckdb::idx_t survivors = live != nullptr ? live_count : count;
+  duckdb::idx_t survivors = live ? live_count : count;
   _sel.Initialize(_sel_data);
-  if (live != nullptr) {
+  if (live) {
     std::memcpy(_sel.data(), live->data(), survivors * sizeof(duckdb::sel_t));
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
@@ -166,7 +167,7 @@ duckdb::idx_t FullScanner::PutBack(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
-  if (_selection == nullptr) {
+  if (!_selection) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];
@@ -212,10 +213,10 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
 
 irs::ColumnReader::ScanState* FullScanner::OnlyColumn(uint64_t row) noexcept {
   _scanned_end = std::max(_scanned_end, row);
-  for (auto& filter : _filters.Cols()) {
-    if (!filter.output_slots.empty()) {
-      return &filter.scan;
-    }
+  if (auto* filter = irs::FindIf(_filters.Cols(), [](const auto& f) {
+        return !f.output_slots.empty();
+      })) {
+    return &filter->scan;
   }
   return _bound.empty() ? nullptr : _bound.front().state.get();
 }

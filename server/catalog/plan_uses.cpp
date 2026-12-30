@@ -195,10 +195,6 @@ void PlanUses::NoteRight(const RoleAccess& role, const Object& relation,
   }
 }
 
-void PlanUses::NoteRemote(Oid server, uint64_t number) {
-  _remotes.emplace_back(server, number);
-}
-
 void PlanUses::NoteWrittenInPlace(
   const Object& table, std::span<const duckdb::PhysicalIndex> columns) {
   _written_in_place.emplace_back(

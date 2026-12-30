@@ -68,8 +68,6 @@ void ScanBarrier::Release(duckdb::TableFunctionInput& input) {
   }
 }
 
-void ScanBarrier::Abandon() noexcept { Finish(State::Failed); }
-
 bool ScanBarrier::Park(duckdb::TableFunctionInput& input) {
   absl::MutexLock guard{input.blockable->lock};
   if (Released() || !input.blockable->BlockTask(*input.interrupt_state)) {

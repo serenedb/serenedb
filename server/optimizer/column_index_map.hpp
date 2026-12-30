@@ -31,7 +31,7 @@ struct ColumnIndexHashFunction {
       auto& current = to_hash.front();
       auto& children = current.get().GetChildIndexes();
       for (auto& child : children) {
-        to_hash.push(child);
+        to_hash.emplace(child);
       }
 
       if (current.get().HasPrimaryIndex()) {

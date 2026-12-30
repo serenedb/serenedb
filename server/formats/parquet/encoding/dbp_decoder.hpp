@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/bits/prefix_sum.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 
 namespace duckdb {
@@ -27,14 +28,11 @@ class DbpDecoder {
       number_of_values_in_a_miniblock(block_size_in_values /
                                       number_of_miniblocks_per_block),
       total_value_count(ParquetDecodeUtils::VarintDecode<uint64_t>(buffer_)),
-      previous_value(ParquetDecodeUtils::ZigzagToInt(
+      previous_value(EncodingUtil::ZigZagDecode(
         ParquetDecodeUtils::VarintDecode<uint64_t>(buffer_))),
       // init state to something sane
-      is_first_value(true),
-      read_values(0),
       min_delta(std::numeric_limits<int64_t>::max()),
       miniblock_index(number_of_miniblocks_per_block - 1),
-      list_of_bitwidths_of_miniblocks(nullptr),
       miniblock_offset(number_of_values_in_a_miniblock) {
     if (!(block_size_in_values % number_of_miniblocks_per_block == 0 &&
           number_of_values_in_a_miniblock %
@@ -98,12 +96,12 @@ class DbpDecoder {
     D_ASSERT(target_values_ptr || SKIP_READ);
 
     T* target_values = nullptr;
-    if (!SKIP_READ) {
+    if constexpr (!SKIP_READ) {
       target_values = reinterpret_cast<T*>(target_values_ptr);
     }
     idx_t target_values_offset = 0;
     if (is_first_value) {
-      if (!SKIP_READ) {
+      if constexpr (!SKIP_READ) {
         target_values[0] = static_cast<T>(previous_value);
       }
       target_values_offset++;
@@ -129,7 +127,7 @@ class DbpDecoder {
         miniblock_offset = 0;
         if (++miniblock_index == number_of_miniblocks_per_block) {
           // <min delta> <list of bitwidths of miniblocks> <miniblocks>
-          min_delta = ParquetDecodeUtils::ZigzagToInt(
+          min_delta = EncodingUtil::ZigZagDecode(
             ParquetDecodeUtils::VarintDecode<uint64_t>(buffer_));
           buffer_.available(number_of_miniblocks_per_block);
           list_of_bitwidths_of_miniblocks = buffer_.ptr;
@@ -159,7 +157,7 @@ class DbpDecoder {
 
   template<typename T, bool SKIP_READ>
   void Accumulate(T* target, idx_t count) {
-    using U = typename std::make_unsigned<T>::type;
+    using U = std::make_unsigned_t<T>;
     auto* to = reinterpret_cast<U*>(target);
     const auto delta = static_cast<U>(min_delta);
     auto sum = static_cast<U>(previous_value);
@@ -187,14 +185,14 @@ class DbpDecoder {
   const idx_t total_value_count;
   int64_t previous_value;
 
-  bool is_first_value;
+  bool is_first_value{true};
   bool unpacked_wide = false;
-  idx_t read_values;
+  idx_t read_values{0};
 
   //! Block stuff
   int64_t min_delta;
   idx_t miniblock_index;
-  bitpacking_width_t* list_of_bitwidths_of_miniblocks;
+  bitpacking_width_t* list_of_bitwidths_of_miniblocks{nullptr};
   idx_t miniblock_offset;
   alignas(uint64_t) data_t unpacked_data[UNPACK_BATCH_SIZE * sizeof(uint64_t)];
   idx_t unpacked_count = 0;

@@ -135,9 +135,6 @@ void WindowCollection::CopyValidity(const idx_t task, const idx_t tasks) {
   }
 }
 
-WindowBuilder::WindowBuilder(WindowCollection& collection)
-  : collection(collection) {}
-
 void WindowBuilder::Sink(DataChunk& chunk, idx_t input_idx) {
   // Check whether we need a a new collection
   if (!sink.second || input_idx < sink.first ||

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -21,6 +22,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -54,10 +56,8 @@
 namespace duckdb {
 
 class Allocator;
-struct hugeint_t;
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;
@@ -66,7 +66,6 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
                            const ParquetColumnSchema& schema_p)
   : column_schema(schema_p),
     reader(reader),
-    page_rows_available(0),
     dictionary_decoder(*this),
     delta_binary_packed_decoder(*this),
     rle_decoder(*this),
@@ -76,11 +75,7 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
     aad_crypto_metadata(reader.allocator),
     header_arena(reader.allocator) {}
 
-ColumnReader::~ColumnReader() = default;
-
 Allocator& ColumnReader::GetAllocator() { return reader.allocator; }
-
-const ParquetReader& ColumnReader::Reader() { return reader; }
 
 void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
                                     bool allow_merge) {
@@ -91,9 +86,8 @@ void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
 }
 
 std::unique_ptr<BaseStatistics> ColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
-  return Schema().Stats(*reader.GetFileMetadata(), reader.parquet_options,
-                        row_group_idx_p, columns);
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  return Schema().Stats(row_group, row_group_idx, reader.parquet_options);
 }
 
 std::unique_ptr<BaseStatistics> ColumnReader::PageStats(
@@ -158,8 +152,6 @@ idx_t ColumnReader::FileOffset() const {
   return min_offset;
 }
 
-idx_t ColumnReader::GroupRowsAvailable() { return group_rows_available; }
-
 bool ColumnReader::AllValuesAreNull() const {
   // for repeated columns the null_count/num_values statistics do not reliably
   // indicate that every value is NULL (num_values counts leaf slots, not rows),
@@ -185,12 +177,6 @@ void ColumnReader::Plain(ByteBuffer& plain_data, uint8_t* defines,
                          idx_t num_values,  // NOLINT
                          idx_t result_offset, Vector& result) {
   throw NotImplementedException("Plain not implemented");
-}
-
-void ColumnReader::Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
-                         uint8_t* defines, idx_t num_values,
-                         idx_t result_offset, Vector& result) {
-  Plain(*plain_data, defines, num_values, result_offset, result);
 }
 
 void ColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
@@ -443,8 +429,6 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
   ResetPage();
 }
 
-void ColumnReader::ResetPage() {}
-
 void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   D_ASSERT(page_hdr.type == PageType::DATA_PAGE_V2);
 
@@ -666,8 +650,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.repetition_levels_byte_length;
     block->available(rep_length);
     repeated_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, rep_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxRepeat()));
+      block->ptr, rep_length, std::bit_width(MaxRepeat()));
     block->inc(rep_length);
   } else if (is_v2 && v2_header.repetition_levels_byte_length > 0) {
     block->inc(v2_header.repetition_levels_byte_length);
@@ -678,8 +661,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.definition_levels_byte_length;
     block->available(def_length);
     defined_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, def_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxDefine()));
+      block->ptr, def_length, std::bit_width(MaxDefine()));
     block->inc(def_length);
   } else if (is_v2 && v2_header.definition_levels_byte_length > 0) {
     block->inc(v2_header.definition_levels_byte_length);
@@ -792,10 +774,8 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
   }
   if (page_is_filtered_out) {
     // page is filtered out - emit NULL for any rows
-    auto& validity = FlatVector::ValidityMutable(result);
-    for (idx_t i = 0; i < read_now; i++) {
-      validity.SetInvalid(result_offset + i);
-    }
+    FlatVector::ValidityMutable(result).SetInvalidRange(
+      result_offset, result_offset + read_now);
     page_rows_available -= read_now;
     return;
   }
@@ -810,9 +790,7 @@ void ColumnReader::ReadData(idx_t read_now, data_ptr_t define_out,
       // we own the entire vector - emit a constant NULL
       ConstantVector::SetNull(result, count_t(read_now));
     } else {
-      for (idx_t i = 0; i < read_now; i++) {
-        FlatVector::SetNull(result, result_offset + i, true);
-      }
+      FlatVector::SetNulls(result, result_offset, result_offset + read_now);
     }
     page_rows_available -= read_now;
     return;
@@ -1039,8 +1017,6 @@ void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
                                          approved_tuple_count);
 }
 
-void ColumnReader::Skip(idx_t num_values) { pending_skips += num_values; }
-
 void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
                                      data_ptr_t repeat_out) {
   if (pending_skips == 0) {
@@ -1105,27 +1081,17 @@ void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
 template<typename T>
 static std::unique_ptr<ColumnReader> CreateDecimalReader(
   const ParquetReader& reader, const ParquetColumnSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
+  return irs::ResolveOr<DecimalTypes>(
+    schema.type.InternalType(),
+    [&]<typename V> -> std::unique_ptr<ColumnReader> {
       return std::make_unique<
-        TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT32:
-      return std::make_unique<
-        TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT64:
-      return std::make_unique<
-        TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    case PhysicalType::INT128:
-      return std::make_unique<
-        TemplatedColumnReader<hugeint_t, TemplatedParquetValueConversion<T>>>(
-        reader, schema);
-    default:
+        TemplatedColumnReader<V, TemplatedParquetValueConversion<T>>>(reader,
+                                                                      schema);
+    },
+    [&] {
       throw NotImplementedException(
         "Unimplemented internal type for CreateDecimalReader");
-  }
+    });
 }
 
 static_assert(ParquetTimestampLogicalType(ParquetExtraTypeInfo::UNIT_NS) !=

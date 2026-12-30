@@ -45,11 +45,16 @@ struct ScanSamplingInfo {
   }
   //! Whether a row-count based sample keeps the row at row_idx; a rate of 1
   //! keeps every row, which callers skip
-  bool KeepsRow(idx_t row_idx) const;
-  bool KeepsAnyRow(idx_t start_row, idx_t count) const;
+  bool KeepsRow(idx_t row_idx) const { return KeepsAnyRow(row_idx, 1); }
+  bool KeepsAnyRow(idx_t start_row, idx_t count) const {
+    return KeptBefore(start_row + count) > KeptBefore(start_row);
+  }
   //! Select the rows a row-count based sample keeps of the count rows from
   //! start_row on - returns how many
   idx_t SelectRows(idx_t start_row, idx_t count, SelectionVector& sel) const;
+
+ private:
+  double KeptBefore(idx_t row_idx) const;
 };
 
 }  // namespace duckdb

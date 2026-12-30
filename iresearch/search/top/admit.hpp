@@ -28,6 +28,7 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

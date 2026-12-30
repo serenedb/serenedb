@@ -45,15 +45,15 @@ namespace {
 using namespace tests::merge;
 
 std::unique_ptr<Writer> MakeWriter(const tests::IndexDir& dir) {
-  return OpenWriter(dir,
-                    WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
+  return OpenWriter(
+    dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
 }
 
 SegmentPtr MergeAll(const tests::IndexDir& out,
                     std::span<const irs::SegmentView* const> inputs,
                     bool& flushed, size_t threads = 1) {
   const auto field_options =
-    tests::FieldOptions(SketchedColumns, DEFAULT_ROW_GROUP_SIZE);
+    tests::FieldOptions(SketchedColumns, duckdb::DEFAULT_ROW_GROUP_SIZE);
   const irs::SegmentWriterOptions options{
     .field_options = field_options.get(),
   };

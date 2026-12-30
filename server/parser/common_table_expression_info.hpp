@@ -21,13 +21,11 @@
 namespace duckdb {
 
 class QueryNode;
-class SelectStatement;
 class Serializer;
 class Deserializer;
 
 struct CommonTableExpressionInfo {
   CommonTableExpressionInfo() = default;
-  ~CommonTableExpressionInfo();
 
   std::vector<Identifier> aliases;
   std::vector<std::unique_ptr<ParsedExpression>> payload_aggregates;

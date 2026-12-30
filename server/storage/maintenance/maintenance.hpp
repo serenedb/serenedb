@@ -33,10 +33,10 @@ namespace sdb::search {
 
 // Maintenance cadence, read by the background loops while an ALTER rewrites it.
 struct TasksSettings {
-  std::atomic_size_t compaction_interval_msec{};
-  std::atomic_size_t compaction_max_segments{};
-  std::atomic_size_t compaction_max_segments_bytes{};
-  std::atomic_size_t compaction_floor_segment_bytes{};
+  std::atomic_size_t compaction_interval_msec;
+  std::atomic_size_t compaction_max_segments;
+  std::atomic_size_t compaction_max_segments_bytes;
+  std::atomic_size_t compaction_floor_segment_bytes;
 };
 
 // Outcome of a best-effort background compaction or cleanup: the *Impl worker

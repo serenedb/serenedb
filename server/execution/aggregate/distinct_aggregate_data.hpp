@@ -42,7 +42,7 @@ struct DistinctAggregateCollectionInfo {
  public:
   static std::unique_ptr<DistinctAggregateCollectionInfo> Create(
     std::vector<std::unique_ptr<Expression>>& aggregates);
-  const std::vector<idx_t>& Indices() const;
+  const std::vector<idx_t>& Indices() const { return this->indices; }
 
  private:
   //! Returns the amount of tables that are occupied
@@ -51,8 +51,10 @@ struct DistinctAggregateCollectionInfo {
 
 struct DistinctAggregateData {
  public:
+  //! Persistent + shared (read-only) data for the distinct aggregates
   DistinctAggregateData(const DistinctAggregateCollectionInfo& info,
-                        TupleDataValidityType distinct_validity);
+                        TupleDataValidityType distinct_validity)
+    : DistinctAggregateData(info, {}, nullptr, distinct_validity) {}
   DistinctAggregateData(
     const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
     const std::vector<std::unique_ptr<Expression>>* group_expressions,

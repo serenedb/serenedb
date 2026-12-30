@@ -90,7 +90,7 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
   }
   return MakeTermPredicate([separator = bstring{separator},
                             word = std::move(pattern)](bytes_view term) {
-    return term.find(separator) == bytes_view::npos && word->Accepts(term);
+    return !term.contains(separator) && word->Accepts(term);
   });
 }
 

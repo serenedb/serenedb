@@ -23,4 +23,16 @@ enum class FilterPropagateResult : uint8_t {
   FILTER_FALSE_OR_NULL = 4,
 };
 
+//! A condition that is true for every row, except that it can be NULL
+constexpr FilterPropagateResult TrueUnlessNull(bool can_have_null) {
+  return can_have_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL
+                       : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+}
+
+//! A condition that is false for every row, except that it can be NULL
+constexpr FilterPropagateResult FalseUnlessNull(bool can_have_null) {
+  return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL
+                       : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+}
+
 }  // namespace duckdb

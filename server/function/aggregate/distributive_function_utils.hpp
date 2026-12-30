@@ -18,7 +18,7 @@ namespace duckdb {
 struct ClusteredStateCopy {
   template<typename STATE>
   struct ClusteredLocalState {
-    typedef STATE Type;
+    using Type = STATE;
   };
 
   template<typename STATE>
@@ -106,10 +106,6 @@ struct CountFunctionBase {
   static std::unique_ptr<Expression> AddCounts(
     std::unique_ptr<Expression> counts);
 };
-
-struct FirstFunctionGetter {};
-
-struct LastFunctionGetter {};
 
 struct MinFunction {
   static AggregateFunction GetFunction();

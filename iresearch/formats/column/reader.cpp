@@ -390,11 +390,11 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
                              const ScanColumn& column,
                              ScanState* s) const noexcept {
   const auto* file = ctx.File();
-  if (ctx.RandomAccess() || file == nullptr) {
+  if (ctx.RandomAccess() || !file) {
     return;
   }
   const auto& first = _segments[block];
-  if (s == nullptr) {
+  if (!s) {
     if (file->IsPaged() && Functions(block, column).prefix_bytes) {
       file->Hint(first.file_offset, 1);
       return;

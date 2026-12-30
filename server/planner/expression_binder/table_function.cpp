@@ -28,16 +28,6 @@
 
 namespace duckdb {
 
-TableFunctionBinder::TableFunctionBinder(Binder& binder, ClientContext& context,
-                                         std::string table_function_name_p,
-                                         std::string clause_p,
-                                         bool identifiers_are_strings_p)
-  : ExpressionBinder(binder, context),
-    identifiers_are_strings(identifiers_are_strings_p),
-    names_are_values(identifiers_are_strings_p),
-    table_function_name(std::move(table_function_name_p)),
-    clause(std::move(clause_p)) {}
-
 BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression& expr,
                                                     idx_t depth) {
   D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
@@ -147,10 +137,6 @@ BindResult TableFunctionBinder::BindExpression(
            (saved && (name == "row" || name == "list_value" || name == "map"));
   }();
   return ExpressionBinder::BindExpression(expr_ptr, depth);
-}
-
-std::string TableFunctionBinder::UnsupportedAggregateMessage() {
-  return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 }  // namespace duckdb

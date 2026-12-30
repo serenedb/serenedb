@@ -19,7 +19,6 @@
 
 namespace duckdb {
 
-class ClientContext;
 class Task;
 struct ProducerToken;
 

@@ -67,7 +67,7 @@ class BufferedData {
   BufferedData(Type type, sdb::ConnectionContext& context,
                ResultLifetime lifetime, ResultFormatContext format_context,
                std::shared_ptr<ResultFormat> format);
-  virtual ~BufferedData();
+  virtual ~BufferedData() = default;
 
  public:
   //! The retention this buffer serves. UNDECIDED until the consumer's first
@@ -152,7 +152,9 @@ class BufferedData {
   virtual bool ReplenishSatisfied() = 0;
   //! Pops below this mark restart blocked sinks. The floor keeps it reachable
   //! for tiny buffers
-  static idx_t LowWaterMark(idx_t capacity);
+  static idx_t LowWaterMark(idx_t capacity) {
+    return std::max<idx_t>(capacity / 2, 1);
+  }
 
  protected:
   //! This is weak to avoid a cyclical reference

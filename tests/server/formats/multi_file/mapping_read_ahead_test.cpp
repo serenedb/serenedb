@@ -30,7 +30,9 @@
 #include <vector>
 
 #include "iresearch/io/files/file_list.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/async_result.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
@@ -53,12 +55,14 @@ class MappingReader final : public BaseFileReader {
   MappingReader() : BaseFileReader{OpenFileInfo{"mapping-test"}} {}
   bool TryInitializeScan(ClientContext&, GlobalTableFunctionState&,
                          LocalTableFunctionState&) final {
-    throw InternalException("Mapping does not scan");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Mapping does not scan"));
   }
   AsyncResult Scan(ClientContext&, GlobalTableFunctionState&,
                    LocalTableFunctionState&, DataChunk&,
                    optional_ptr<const InterruptState>) final {
-    throw InternalException("Mapping does not scan");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Mapping does not scan"));
   }
   std::string GetReaderType() const final { return "mapping test"; }
 };
@@ -98,7 +102,7 @@ class FieldMappingTest : public ::testing::Test {
     try {
       Map();
       FAIL() << "expected missing field error";
-    } catch (const InvalidInputException& error) {
+    } catch (const irs::BadCopyFileFormat& error) {
       EXPECT_TRUE(std::string_view{error.what()}.contains(
         "(field id 42) is missing from the file schema and has no default "
         "expression"))
@@ -180,7 +184,8 @@ TEST_F(ReadAheadScanTest, CancelledOpenSettlesWithoutRunning) {
   std::atomic<int> settled{0};
   {
     ScanReadAhead ahead{*con.context, 1, 0, nullptr};
-    ahead.PushError(ErrorData{"injected read-ahead error"});
+    ahead.PushError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR),
+                                   ERR_MSG("injected read-ahead error")));
     ahead.ScheduleFileOpen([&] { ++opened; }, [&] { ++settled; });
   }
   EXPECT_EQ(opened.load(), 0);

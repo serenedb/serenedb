@@ -15,7 +15,6 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"

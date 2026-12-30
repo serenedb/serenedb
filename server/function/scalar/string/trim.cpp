@@ -12,7 +12,6 @@
 #include <string.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/fast_trim.hpp"

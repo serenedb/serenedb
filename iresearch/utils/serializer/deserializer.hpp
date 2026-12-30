@@ -34,7 +34,6 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -110,7 +109,7 @@ class Deserializer {
 
  public:
   [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
-    throw SerializationException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(error));
   }
 
   // Read into an existing value
@@ -493,7 +492,8 @@ class Deserializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual bool ReadBool() = 0;
   virtual char ReadChar() {
-    throw NotImplementedException("ReadChar not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ReadChar not implemented"));
   }
   virtual int8_t ReadSignedInt8() = 0;
   virtual uint8_t ReadUnsignedInt8() = 0;

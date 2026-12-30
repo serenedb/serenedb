@@ -15,7 +15,8 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/date_trunc_fast.hpp"
@@ -47,7 +48,8 @@ void DateTruncFunction(DataChunk& args, ExpressionState& state,
   if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     // Common case of constant part.
     if (ConstantVector::IsNull(part_arg)) {
-      throw InternalException("DateTrunc called with constant NULL part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("DateTrunc called with constant NULL part"));
     }
     const auto type = GetDatePartSpecifier(
       ConstantVector::GetData<string_t>(part_arg)->GetString());
@@ -139,7 +141,8 @@ std::unique_ptr<FunctionData> DateTruncBind(BindScalarFunctionInput& input) {
         DateTruncFast::Callback<date_t, timestamp_t>(part_code));
       break;
     default:
-      throw NotImplementedException("Temporal argument type for DATETRUNC");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Temporal argument type for DATETRUNC"));
   }
 
   return nullptr;

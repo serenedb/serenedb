@@ -17,7 +17,8 @@
 #include <vector>
 
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/types.hpp"
 #include "server/function/type_constructor.hpp"
@@ -33,7 +34,8 @@ std::string UnboundTypeInfo::ToString() const {
 }
 
 void UnboundTypeInfo::Serialize(Serializer&) const {
-  throw InternalException("A type is stored after its name is looked up");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("A type is stored after its name is looked up"));
 }
 
 bool UnboundTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
@@ -50,8 +52,9 @@ namespace {
 
 LogicalType TryDefaultBindTypeExpression(const ParsedExpression& expr) {
   if (expr.GetExpressionType() != ExpressionType::TYPE) {
-    throw InvalidInputException(
-      "Cannot default bind unbound type with non-type expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot default bind unbound type with non-type expression"));
   }
   const auto& type_expr = downCast<TypeExpression>(expr);
   const auto& name = type_expr.GetQualifiedName();
@@ -78,9 +81,9 @@ LogicalType TryDefaultBindTypeExpression(const ParsedExpression& expr) {
           arg->GetQueryLocation());
         break;
       default:
-        throw InvalidInputException(
-          "Cannot default bind unbound type with non-type, non-expression "
-          "parameter");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Cannot default bind unbound type with "
+                                "non-type, non-expression parameter"));
     }
   }
   return definition->constructors.Bind(nullptr, definition->type, arguments);

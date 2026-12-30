@@ -236,6 +236,26 @@ def test_missing_privilege_is_forbidden(conn):
             pg.execute(f"DROP ROLE {role}")
 
 
+def test_a_refused_row_is_a_bad_request(conn):
+    body = (FIXTURES / "logs/basic.json").read_text()
+    refused = body.replace('"checkout"', '"drv_refused"')
+    assert refused != body
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(
+            "ALTER TABLE otel_logs ADD CONSTRAINT drv_service "
+            "CHECK (service_name <> 'drv_refused')"
+        )
+        try:
+            status, payload = _post(conn, "/v1/logs", refused)
+            assert status == 400, payload
+            assert json.loads(payload)["code"] == 3, payload
+            assert "drv_service" in json.loads(payload)["message"], payload
+            status, payload = _post(conn, "/v1/logs", body)
+            assert status == 200, payload
+        finally:
+            pg.execute("ALTER TABLE otel_logs DROP CONSTRAINT drv_service")
+
+
 def test_dropped_table_is_reported_missing(conn):
     body = (FIXTURES / "logs/basic.json").read_bytes()
     status, payload = _post(conn, "/v1/logs", body)

@@ -20,6 +20,7 @@
 
 #include <string>
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/formats/parquet/variant_decoder.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -45,7 +46,7 @@ TEST(variant_decoder_test, keys_of_the_dictionary) {
   ASSERT_EQ("ab", metadata.Key(0));
   ASSERT_EQ("", metadata.Key(1));
   ASSERT_EQ("cde", metadata.Key(2));
-  ASSERT_THROW(metadata.Key(3), duckdb::IOException);
+  ASSERT_THROW(metadata.Key(3), irs::BadCopyFileFormat);
   ASSERT_EQ(bytes.size() - 5, metadata.TotalSize());
 }
 
@@ -87,9 +88,9 @@ TEST(variant_decoder_test, children_of_objects_and_arrays) {
   ASSERT_EQ(1, items.Count());
   ASSERT_EQ(Data(array) + 7, items.Child(0));
   ASSERT_THROW(VariantChildren(Data(array), Data(array) + 6),
-               duckdb::IOException);
+               irs::BadCopyFileFormat);
   ASSERT_THROW(VariantChildren(Data(array), Data(array) + 7).Child(0),
-               duckdb::IOException);
+               irs::BadCopyFileFormat);
 }
 
 }  // namespace

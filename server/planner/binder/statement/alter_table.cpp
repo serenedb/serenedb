@@ -36,7 +36,6 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -195,7 +194,7 @@ void DropDefault(Change& change, const Object& table,
   const auto& column = sdb::catalog::RequireColumn(
     table, TopLevel(set.column, "Setting a default value on a nested field"));
   if (column.IsGenerated()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("cannot set a default for generated column \"",
                             column.name, "\""));
   }
@@ -504,10 +503,7 @@ class TableAlteration final {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
       return true;
-    } catch (const std::exception& e) {
-      if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return false;
     }
   }
@@ -643,7 +639,7 @@ class TableAlteration final {
     auto& column = ColumnToChange(
       TopLevel(set.column, "Setting a default value on a nested field"));
     if (column.IsGenerated()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("cannot set a default for generated column \"",
                               column.name, "\""));
     }

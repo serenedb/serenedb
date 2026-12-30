@@ -329,6 +329,37 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   return row;
 }
 
+std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
+  const StarExpression& star) {
+  if (!StarExpression::IsRow(star)) {
+    return nullptr;
+  }
+  ColumnRefExpression table{star.RelationName()};
+  table.node = star.node;
+  table.SetQueryLocation(star.GetQueryLocation());
+  auto row = WholeRow(table);
+  return row ? std::move(row) : ResolveUnqualified(table).expression;
+}
+
+void ColumnQualifier::TakeColumnsOfRows(FunctionExpression& row) {
+  std::vector<FunctionArgument> arguments;
+  for (auto& argument : row.GetArgumentsMutable()) {
+    const auto& value = argument.GetExpression();
+    auto fields = value.GetExpressionClass() == ExpressionClass::STAR
+                    ? WholeRow(downCast<StarExpression>(value))
+                    : nullptr;
+    if (!fields || RowNames(*fields).empty()) {
+      arguments.push_back(std::move(argument));
+      continue;
+    }
+    for (auto& field :
+         downCast<FunctionExpression>(*fields).GetArgumentsMutable()) {
+      arguments.emplace_back(std::move(field.GetExpressionMutable()));
+    }
+  }
+  row.GetArgumentsMutable() = std::move(arguments);
+}
+
 void ColumnQualifier::RecordTable(const ColumnRefExpression& column,
                                   size_t table_parts,
                                   const Binding& table) const {
@@ -790,6 +821,9 @@ void ColumnQualifier::QualifyColumnNames(
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         QualifyFunction(function, lambda_params);
       }
+      if (function.FunctionName() == "row") {
+        TakeColumnsOfRows(function);
+      }
       children_within_function = true;
       break;
     }
@@ -803,9 +837,16 @@ void ColumnQualifier::QualifyColumnNames(
     default:
       break;
   }
+  const bool counts_rows = Binder::CountedRelation(*expression) != nullptr;
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-      QualifyColumnNames(child, lambda_params, children_within_function);
+      if (child->GetExpressionClass() != ExpressionClass::STAR) {
+        QualifyColumnNames(child, lambda_params, children_within_function);
+      } else if (!counts_rows) {
+        if (auto row = WholeRow(downCast<StarExpression>(*child))) {
+          child = std::move(row);
+        }
+      }
     });
   if (auto column = ColumnOfRow(*expression)) {
     replace(std::move(column));

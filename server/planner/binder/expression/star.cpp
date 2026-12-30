@@ -107,6 +107,9 @@ StarExpressionType Binder::FindStarExpression(
         return StarExpressionType::STAR;
       }
 
+      if (!in_columns && StarExpression::IsRow(*expr)) {
+        return StarExpressionType::NONE;
+      }
       if (!in_columns) {
         // '*' can only appear inside COLUMNS or at the root level
         THROW_SQL_ERROR(
@@ -426,26 +429,6 @@ optional_ptr<ParsedExpression> Binder::GetResolvedColumnExpression(
   return expr;
 }
 
-static bool IsQualifiedStar(const ParsedExpression& expr) {
-  if (!StarExpression::IsStar(expr)) {
-    return false;
-  }
-  auto& star = downCast<StarExpression>(expr);
-  if (star.RelationName().empty()) {
-    return false;
-  }
-  if (!star.ExcludeList().empty()) {
-    return false;
-  }
-  if (!star.ReplaceList().empty()) {
-    return false;
-  }
-  if (!star.RenameList().empty()) {
-    return false;
-  }
-  return true;
-}
-
 static bool IsCount(const Identifier& function_name, bool distinct) {
   return function_name == "count" && !distinct;
 }
@@ -475,7 +458,7 @@ static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
 
 const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
   const auto* counted = WhatIsCounted(expr);
-  return counted && IsQualifiedStar(*counted)
+  return counted && StarExpression::IsRow(*counted)
            ? &downCast<StarExpression>(*counted).RelationName()
            : nullptr;
 }
@@ -576,7 +559,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
     return nullptr;
   }
   std::unique_ptr<ParsedExpression> count_argument;
-  const bool is_star = IsQualifiedStar(*counted);
+  const bool is_star = StarExpression::IsRow(*counted);
   if (is_star) {
     count_argument =
       GetCountStarArgument(*this, downCast<StarExpression>(*counted), reader);

@@ -43,3 +43,33 @@ SELECT * FROM star_audit;
 id	val
 1	a
 1	a
+
+
+# Inside of an expression each is one value
+
+statement ok
+TRUNCATE star_audit;
+
+
+statement ok
+CREATE TRIGGER star_changed AFTER UPDATE ON star_rows FOR EACH ROW
+    INSERT INTO star_audit SELECT NEW.id, to_json(OLD.*)::TEXT || ' ' || to_json(NEW.*)::TEXT WHERE OLD.* IS DISTINCT FROM NEW.*;
+
+
+statement ok
+INSERT INTO star_rows VALUES (3, 'c');
+
+
+statement ok
+TRUNCATE star_audit;
+
+
+statement ok
+UPDATE star_rows SET val = CASE WHEN id = 2 THEN 'b' ELSE val END;
+
+
+query
+SELECT * FROM star_audit;
+----
+id	val
+2	{"id":2,"val":null} {"id":2,"val":"b"}

@@ -7,7 +7,7 @@ query
 EXPLAIN (COSTS OFF, FORMAT compact) SELECT b FROM exo_t WHERE a > 5;
 ----
 QUERY PLAN
-IRESEARCH_SCAN Table: exo_t; Projections: b; Column Filter: a > 5
+IRESEARCH_SCAN Table: exo_t; Projections: b; Column Filter: (a > 5)
 
 
 query
@@ -44,27 +44,93 @@ QUERY PLAN
 
 
 query
-EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) SELECT count(*) FROM exo_t WHERE b <> 'v7';
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) SELECT b FROM exo_t LIMIT 7;
 ----
 QUERY PLAN
+╭─ STREAMING_LIMIT ──────╮
+│ Limit: 7               │
+│ 7 rows                 │
+╰────────────┒┎──────────╯
+╭─ TABLE_SCAN ┖──────────╮
+│ Table: exo_t           │
+│ Projections: b         │
+│                        │
+├─ Index Filter Prepare ─┤
+│                        │
+│ Segments: 1 of 1       │
+│                        │
+├────────────────────────┤
+│ 100 rows               │
+╰────────────────────────╯
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT b FROM exo_t;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (est=100, rows=100) Table: exo_t; Projections: b
+      Index Filter Prepare: Segments: 1 of 1
 
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, COSTS OFF, FORMAT compact) SELECT b FROM exo_t;
 ----
 QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_SCAN (rows=100) Table: exo_t; Projections: b
+      Index Filter Prepare: Segments: 1 of 1
 
 
 query
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT json) SELECT b FROM exo_t;
 ----
 QUERY PLAN
+{
+    "operator": [
+        {
+            "extra_info": {},
+            "intermediate_rows": 0,
+            "intermediate_size_bytes": 0,
+            "type": "RESULT_COLLECTOR",
+            "children": [
+                {
+                    "extra_info": {},
+                    "intermediate_rows": 0,
+                    "intermediate_size_bytes": 0,
+                    "type": "EXPLAIN_ANALYZE",
+                    "children": [
+                        {
+                            "extra_info": {
+                                "Table": "exo_t",
+                                "Projections": "b",
+                                "Index Filter Prepare": "Segments: 1 of 1"
+                            },
+                            "intermediate_rows": 100,
+                            "intermediate_size_bytes": 1600,
+                            "row_groups_scanned": 1,
+                            "rows_scanned": 100,
+                            "total_row_groups_to_scan": 0,
+                            "type": "TABLE_SCAN"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
 
 
 query
-EXPLAIN (ANALYZE, SUMMARY OFF) SELECT 1;
+EXPLAIN (ANALYZE, SUMMARY OFF, FORMAT compact) SELECT 1;
 ----
 QUERY PLAN
+<REGEX>:RESULT_COLLECTOR \(rows=0, time=[0-9.]+s\)
+<REGEX>:  EXPLAIN_ANALYZE \(rows=0, time=[0-9.]+s\)
+<REGEX>:    PROJECTION \(est=1, rows=1, time=[0-9.]+s\) Projections: 1
+<REGEX>:      DUMMY_SCAN \(rows=1, time=[0-9.]+s\)
 
 
 # The options stay with the statement.

@@ -443,6 +443,7 @@ Expression:
     - TableFunctionCall
     - ExplainOptionValue
     - ExplainBooleanKeyword
+    - ExplainKeywordValue
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression

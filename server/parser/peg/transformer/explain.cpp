@@ -168,6 +168,12 @@ PEGTransformerFactory::TransformExplainBooleanKeyword(
   return ConstantExpression::String("on");
 }
 
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformExplainKeywordValue(
+  PEGTransformer& transformer, const Identifier& explain_option_name) {
+  return ConstantExpression::String(explain_option_name.GetIdentifierName());
+}
+
 GenericCopyOption PEGTransformerFactory::TransformExplainOption(
   PEGTransformer& transformer, const Identifier& explain_option_name,
   std::optional<std::unique_ptr<ParsedExpression>> explain_option_value) {

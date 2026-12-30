@@ -147,7 +147,7 @@ query
 EXPLAIN (COSTS OFF, FORMAT compact) SELECT name FROM tbl WHERE id > 3;
 ----
 QUERY PLAN
-IRESEARCH_SCAN Table: tbl; Projections: name; Column Filter: id > 3
+IRESEARCH_SCAN Table: tbl; Projections: name; Column Filter: (id > 3)
 
 # DOCS_TEST: statement_001
 

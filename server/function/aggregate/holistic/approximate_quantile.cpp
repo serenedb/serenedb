@@ -19,6 +19,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -65,8 +66,9 @@ struct ApproxQuantileCoding {
     if constexpr (std::is_same_v<TARGET_TYPE, hugeint_t> ||
                   std::signed_integral<TARGET_TYPE>) {
       if (type.id() == LogicalTypeId::DECIMAL) {
-        const auto largest = Hugeint::Cast<TARGET_TYPE>(
-          Hugeint::POWERS_OF_TEN[DecimalType::GetWidth(type)] - hugeint_t(1));
+        const auto largest = static_cast<TARGET_TYPE>(
+          kPowersOfTen<TARGET_TYPE>[DecimalType::GetWidth(type)] -
+          TARGET_TYPE{1});
         target =
           std::clamp(target, static_cast<TARGET_TYPE>(-largest), largest);
       }

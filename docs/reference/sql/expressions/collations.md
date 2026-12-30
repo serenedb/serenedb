@@ -98,6 +98,10 @@ A column gets a collation in `CREATE TABLE`. Comparisons and sorts of the column
 
 <SqlLogicTest id="reference/sql/expressions/collations/column" />
 
+The result of a function or a cast keeps the collation of its text, so `left(email, 1)` and `email::text` match in any letter case too. A [domain](../statements/create-domain.md) with a `COLLATE` gives its collation to every column of its type:
+
+<SqlLogicTest id="reference/sql/expressions/collations/domain" />
+
 A `PRIMARY KEY` or `UNIQUE` column with a collation rejects a value that the collation finds equal to a stored one. This `INSERT` fails with `duplicate key value violates unique constraint "users_pkey"`:
 
 <SqlLogicTest id="reference/sql/expressions/collations/column_duplicate" hideResult />

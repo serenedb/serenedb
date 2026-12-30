@@ -1655,8 +1655,11 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
     }
     duckdb::ConstantBinder constant{binder, binder.context,
                                     std::string{info.name}};
-    return duckdb::ExpressionExecutor::EvaluateScalar(
-      binder.context, *constant.Bind(argument->GetExpressionMutable()));
+    const auto bound = constant.Bind(argument->GetExpressionMutable());
+    if (bound->HasParameter()) {
+      throw irs::ParameterNotResolved{};
+    }
+    return duckdb::ExpressionExecutor::EvaluateScalar(binder.context, *bound);
   };
   auto words = pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),
                                value_of(pg::tokenizer_options::kStopwordsPath),

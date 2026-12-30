@@ -35,6 +35,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -379,6 +380,9 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   }
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
+  if (expression->HasParameter()) {
+    throw irs::ParameterNotResolved{};
+  }
   return std::make_unique<BoundAtClause>(
     at_clause->Unit(),
     ExpressionExecutor::EvaluateScalar(context, *expression));

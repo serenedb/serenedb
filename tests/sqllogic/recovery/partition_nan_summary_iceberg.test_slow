@@ -91,8 +91,26 @@ statement ok
 CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.f (id INTEGER, p REAL)
 PARTITIONED BY (p) WITH ('format-version' = 2);
 
+statement ok
+BEGIN;
+
 statement count 2
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.f VALUES (1, '-NaN'::REAL), (2, NULL);
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE p > 5;
+----
+id
+1
+
+statement ok
+COMMIT;
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE p > 5;
+----
+id
+1
 
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.f WHERE id = 1;

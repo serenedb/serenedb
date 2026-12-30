@@ -224,6 +224,14 @@ def test_a_grant_never_gives_the_credentials_of_the_server(lake: _Lake) -> None:
         assert set(lake.signers()) == {"server"}
 
 
+@pytest.mark.parametrize("half", ["KEY_ID 'lake'", "SECRET 'secret'"])
+def test_half_a_key_is_not_completed_from_the_server(lake: _Lake, half: str) -> None:
+    with lake.connect() as admin:
+        _create_lake(admin, half)
+        assert _count(admin, "'s3://lake/orders.csv'") == 2
+        assert "server" not in lake.signers()
+
+
 def test_a_granted_secret_may_assume_a_role(lake: _Lake) -> None:
     lake.store.replace("", "", ASSUMED_ROLE)
     with lake.connect() as admin, lake.connect("analyst") as analyst:

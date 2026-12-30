@@ -140,8 +140,12 @@ struct VectorSink {
                                          vec, params)) {
       return false;
     }
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
+    SetBit(result);
     return true;
+  }
+
+  void SetBit(duckdb::string_t result) {
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
   }
 
   template<typename Read>

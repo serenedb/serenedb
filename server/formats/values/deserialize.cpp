@@ -1245,27 +1245,33 @@ struct BitText {
 struct BitBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    // PG bit binary: int32 nbits + ceil(nbits/8) bytes, bits MSB-first from
-    // bit 0 with trailing zero padding in the last byte. Read them out into a
-    // "0101" string and let the bit cast build the DuckDB bitstring.
-    if (data.size() < 4) {
+    if (data.size() < sizeof(int32_t)) {
       return false;
     }
     const auto nbits = absl::big_endian::Load<int32_t>(data.data());
     if (nbits < 0) {
       return false;
     }
-    const size_t nbytes = (static_cast<size_t>(nbits) + 7) / 8;
-    if (data.size() < 4 + nbytes) {
+    data.remove_prefix(sizeof(nbits));
+    const auto size = duckdb::Bit::ComputeBitstringLen(nbits);
+    if (data.size() < size - 1) {
       return false;
     }
-    std::string bits;
-    bits.reserve(static_cast<size_t>(nbits));
-    for (int32_t b = 0; b < nbits; ++b) {
-      const auto byte = static_cast<uint8_t>(data[4 + b / 8]);
-      bits += ((byte >> (7 - b % 8)) & 1) ? '1' : '0';
+    const std::span input{duckdb::const_data_ptr_cast(data.data()), size - 1};
+    if constexpr (std::is_same_v<Sink, VectorSink>) {
+      auto bits = duckdb::StringVector::EmptyString(sink.vec, size);
+      duckdb::Bit::FromLeftAligned(input, nbits, bits.GetDataWriteable());
+      bits.Finalize();
+      sink.SetBit(bits);
+    } else {
+      std::string bits;
+      bits.resize_and_overwrite(size, [&](char* out, size_t) {
+        duckdb::Bit::FromLeftAligned(input, nbits, out);
+        return size;
+      });
+      sink.out = duckdb::Value::BLOB_RAW(std::move(bits)).WithType(sink.type);
     }
-    return sink.Bit(bits);
+    return true;
   }
 };
 

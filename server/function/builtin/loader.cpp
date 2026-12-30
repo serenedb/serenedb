@@ -25,7 +25,10 @@
 
 #include <type_traits>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin_text.hpp"
 #include "server/catalog/types/oids.hpp"
 #include "server/function/builtin/list.hpp"
@@ -114,8 +117,9 @@ D& BuiltinFunctions::Merge(Set functions, std::string_view alias_of) {
     }
   }
   if (!definition->functions.Merge(std::move(functions))) {
-    throw InternalException(
-      "A function %s with the same parameters is already registered", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A function ", SQLQuotedIdentifier::ToString(name),
+                            " with the same parameters is already registered"));
   }
   return *definition;
 }
@@ -211,8 +215,9 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
              [](const auto& l, const auto& r) { return l.type == r.type; });
   };
   if (absl::c_any_of(_state->entries[macro.name], takes_the_same)) {
-    throw InternalException(
-      "A macro %s with the same parameters is already registered", macro.name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A macro ", macro.name,
+                            " with the same parameters is already registered"));
   }
   auto& added = *definition;
   Add(Kind::Function, macro.name, std::move(definition));
@@ -294,8 +299,9 @@ void BuiltinFunctions::Add(Kind kind, std::string_view name,
                            std::shared_ptr<catalog::Definition> definition,
                            catalog::Oid oid) {
   if (kind != Kind::Function && FindEntry(kind, name)) {
-    throw InternalException("%s \"%s\" is already registered",
-                            magic_enum::enum_name(kind), name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(magic_enum::enum_name(kind), " \"", name,
+                            "\" is already registered"));
   }
   _state->entries[name].push_back(
     {.schema = _schema, .kind = kind, .definition = definition});

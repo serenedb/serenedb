@@ -163,3 +163,23 @@ statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/rcc_values.csv', dateformat := '%d', date_format := '%m');
 ----
 <slt:ignore>was already supplied under another name<slt:ignore>
+
+
+# comment lines after the first rows don't stop the detection
+statement ok
+COPY (SELECT CASE WHEN i % 1000 = 999 THEN '# note, with, commas' ELSE i || ',' || i * 2 END FROM range(10000) r(i) ORDER BY i)
+TO '${__TEST_DIR__}/rcc_comments.csv' (FORMAT csv, QUOTE '', DELIMITER E'\t', HEADER false);
+
+
+query
+SELECT count(*) AS rows, sum(column0) AS a, sum(column1) AS b FROM read_csv('${__TEST_DIR__}/rcc_comments.csv', comment := '#');
+----
+rows	a	b
+9990	49940010	99880020
+
+
+query
+SELECT count(*) AS rows, sum(column0) AS a, sum(column1) AS b FROM read_csv('${__TEST_DIR__}/rcc_comments.csv');
+----
+rows	a	b
+9990	49940010	99880020

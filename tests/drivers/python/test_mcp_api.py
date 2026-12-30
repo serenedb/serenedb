@@ -435,7 +435,7 @@ def test_check_sql_takes_a_statement_without_a_plan(conn, sql):
 def test_check_sql_reports_the_server_error(conn):
     text, is_error = call_tool(conn, "check_sql", {"sql": "SELEC 1"})
     assert not is_error
-    assert text.startswith("Invalid: Parser Error")
+    assert text.startswith("Invalid: syntax error at or near")
     assert "LINE 1: SELEC 1" in text
 
 
@@ -458,7 +458,7 @@ def test_check_sql_never_runs_the_statement(conn):
                         "(ANALYZE) DELETE FROM drv_mcp_kept",
                         "analyze verbose DELETE FROM drv_mcp_kept"):
                 text, _ = call_tool(conn, "check_sql", {"sql": sql})
-                assert text.startswith("Invalid: Parser Error"), (sql, text)
+                assert text.startswith("Invalid: syntax error at or near"), (sql, text)
             kept = pg.execute("SELECT count(*) FROM drv_mcp_kept").fetchone()[0]
             assert kept == 1
         finally:

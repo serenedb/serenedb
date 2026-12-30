@@ -28,7 +28,8 @@
 #include <utility>
 
 #include "iresearch/io/buffer/memory_budget.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -66,8 +67,9 @@ std::unique_ptr<FunctionData> OffsetSumBind(BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   D_ASSERT(arguments.size() == 2);
   if (!arguments[1]->IsFoldable()) {
-    throw InvalidInputException(
-      "offset_sum: the offset argument must be constant");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("offset_sum: the offset argument must be constant"));
   }
   Value offset_val =
     ExpressionExecutor::EvaluateScalar(input.GetClientContext(), *arguments[1]);
@@ -76,8 +78,9 @@ std::unique_ptr<FunctionData> OffsetSumBind(BindAggregateFunctionInput& input) {
 
 idx_t OffsetSumSize(AggregateStateInput& input) {
   if (!input.bind_data) {
-    throw InternalException(
-      "offset_sum: state size callback received no bind data");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("offset_sum: state size callback received no bind data"));
   }
   return sizeof(OffsetSumState);
 }
@@ -333,9 +336,8 @@ TEST(AggregateCallbacksTest,
         gStop = stage;
         auto failed = con.Query(sql);
         ASSERT_TRUE(failed->HasError());
-        EXPECT_EQ(failed->GetErrorType(), interrupt
-                                            ? ExceptionType::INTERRUPT
-                                            : ExceptionType::OUT_OF_MEMORY);
+        EXPECT_EQ(failed->GetErrorObject().errcode,
+                  interrupt ? ERRCODE_QUERY_CANCELED : ERRCODE_OUT_OF_MEMORY);
         EXPECT_EQ(gHeld.load(), 0);
       }
     }

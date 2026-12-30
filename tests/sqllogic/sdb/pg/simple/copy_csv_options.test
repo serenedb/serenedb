@@ -266,6 +266,60 @@ TRUNCATE cco_faulty;
 endloop
 
 
+# every rejected row keeps the message of its own value
+statement ok
+CREATE TABLE cco_lists (id int, a int[]);
+
+
+statement ok
+COPY (SELECT encode(E'1,"{1,x}"\n2,"{2}"\n3,"{3,y}"\n4,"{4,z}"\n')) TO '${__TEST_DIR__}/cco_lists.csv' (FORMAT blob);
+
+
+statement ok
+COPY cco_lists FROM '${__TEST_DIR__}/cco_lists.csv' (FORMAT csv, STORE_REJECTS, REJECTS_TABLE 'cco_errors_lists',
+  REJECTS_SCAN 'cco_scans_lists');
+
+
+query
+SELECT line, column_name, error_type, error_message FROM cco_errors_lists ORDER BY line;
+----
+line	column_name	error_type	error_message
+1	a	CAST	invalid input syntax for type integer[]: "{1,x}"
+3	a	CAST	invalid input syntax for type integer[]: "{3,y}"
+4	a	CAST	invalid input syntax for type integer[]: "{4,z}"
+
+
+# a line over MAX_LINE_SIZE fails, or is skipped when asked for
+statement ok
+COPY (SELECT encode(E'1,2\n3,a line that is too long\n5,6')) TO '${__TEST_DIR__}/cco_long.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',', MAX_LINE_SIZE 10);
+----
+db error: ERROR: line is longer than MAX_LINE_SIZE (10 bytes)
+
+
+statement ok
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',', MAX_LINE_SIZE 10, IGNORE_ERRORS);
+
+
+query
+SELECT * FROM cco_faulty ORDER BY a;
+----
+a	b
+1	2
+5	6
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+endloop
+
+
 # skipped lines are plain lines, a quote or a backslash in them means nothing
 statement ok
 COPY (SELECT encode(E'Sizes in 5" steps\\\na,b\n1,2\n"3","4"')) TO '${__TEST_DIR__}/cco_title.csv' (FORMAT blob);
@@ -542,6 +596,12 @@ statement error
 COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, DELIMITER ',', COMMENT ',');
 ----
 db error: ERROR: COPY comment must differ from the delimiter and the quote
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, COMMENT E'\n');
+----
+db error: ERROR: COPY comment cannot be newline or carriage return
 
 
 statement error

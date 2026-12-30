@@ -26,6 +26,7 @@
 #include <simdutf.h>
 
 #include <bit>
+#include <utility>
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/buffer/manager.hpp"
@@ -39,6 +40,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_map.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -394,7 +397,7 @@ bool LeanUnescapeText(const LeanSource& source, const char* value, idx_t size,
   try {
     text = UnescapePostgresText(std::string_view(value, size),
                                 target.GetDataWriteable(), escaped_high_or_nul);
-  } catch (const Exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (escaped_high_or_nul &&
@@ -655,7 +658,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
   const idx_t size = input->size;
   num_columns = source.state_machine->dialect_options.num_cols;
   if (num_columns == 0) {
-    throw InternalException("CSV scan of \"%s\" without columns", source.path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("CSV scan of \"", source.path, "\" without columns"));
   }
   RowSource* rows = &input->Rows();
   if (!stream && !input->mapped && size <= manager.GetBufferSize()) {
@@ -778,7 +783,7 @@ void CsvScanGlobal::MatchHeader(RowSource& rows, CsvPosition header) const {
   const auto& names = copy ? copy->names : source.names;
   const CsvNullMatcher nulls{options.null_str, false};
   const auto fail = [&](std::string_view line, const auto&... why) {
-    ThrowCopyError("22P04", absl::StrCat(why...),
+    ThrowCopyError(ERRCODE_BAD_COPY_FILE_FORMAT, absl::StrCat(why...),
                    CopyContext(copy ? absl::StrCat("COPY ", copy->table)
                                     : absl::StrCat("\"", source.path, "\""),
                                header.lines + 1, {}, true, CopyPrintout(line)));
@@ -1179,17 +1184,17 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets,
       row_cursor.file_start = file_start;
       row_cursor.after_cr = after_cr;
       if (!lexer.Feed(row_cursor, arena, arena_base, stop, true, &fields)) {
-        throw InternalException(
-          "CSV row lexer refused the row at byte %llu of \"%s\"", offset,
-          source.path);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("CSV row lexer refused the row at byte ",
+                                offset, " of \"", source.path, "\""));
       }
     }
     CsvRangeEntry entry;
     if (!cut && !lexer.Finish(row_cursor, arena, arena_base, stop, eof, &fields,
                               CSVState::RECORD_SEPARATOR, entry)) {
-      throw InternalException(
-        "CSV row lexer refused the row at byte %llu of \"%s\"", offset,
-        source.path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("CSV row lexer refused the row at byte ", offset,
+                              " of \"", source.path, "\""));
     }
     merged.quotes = merged.quotes || row_cursor.quotes;
     merged.doubled = merged.doubled || row_cursor.doubled;
@@ -1319,7 +1324,9 @@ CsvRowError CsvScan::CastFailure(const CsvScanColumn& column, idx_t position,
     error.message = absl::StrCat("invalid input syntax for type ",
                                  irs::pg::TypeName(global.context, column.type),
                                  ": \"", value, "\"");
-    error.sqlstate = column.type.IsTemporal() ? "22007" : "22P02";
+    error.errcode = column.type.IsTemporal()
+                      ? ERRCODE_INVALID_DATETIME_FORMAT
+                      : ERRCODE_INVALID_TEXT_REPRESENTATION;
     error.value = CopyPrintout(value);
     error.has_value = true;
   } else if (!global.ignore_errors) {
@@ -1343,11 +1350,11 @@ bool CsvScan::TakeCopyDefault(const CsvScanColumn& column, Vector& vector,
   }
   error = {
     .type = CSVErrorType::INVALID_STATE,
+    .errcode = ERRCODE_BAD_COPY_FILE_FORMAT,
     .column = column.file_column,
     .position = position,
     .message = "unexpected default marker in COPY data",
   };
-  error.sqlstate = "22P04";
   error.detail =
     absl::StrCat("Column \"", global.copy->names[column.file_column],
                  "\" has no default value.");
@@ -1403,15 +1410,14 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
         return copy_buffer.data();
       },
       value);
-  } catch (const Exception& ex) {
-    const ErrorData data(ex);
+  } catch (const irs::SqlError& ex) {
     error = {
       .type = CSVErrorType::INVALID_STATE,
+      .errcode = ex.Code(),
       .column = column.file_column,
       .position = position,
-      .message = data.RawMessage(),
+      .message = ex.Message(),
     };
-    error.sqlstate = data.ExtraInfo().at("sqlstate");
     error.value = CopyPrintout(raw);
     error.has_value = true;
     error.line_error = true;
@@ -1522,7 +1528,7 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
   auto& copy = *global.copy;
   CSVError result(error.message, error.type,
                   LinesPerBoundary(range, LeanLinesAt(row.end)));
-  result.sqlstate = error.sqlstate;
+  result.errcode = error.errcode;
   result.detail = error.detail;
   result.hint = error.hint;
   result.copy_table = copy.table;
@@ -1530,50 +1536,50 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
   switch (error.type) {
     case CSVErrorType::TOO_MANY_COLUMNS:
       result.error_message = "extra data after last expected column";
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::TOO_FEW_COLUMNS:
       result.error_message = absl::StrCat("missing data for column \"",
                                           copy.names[error.column + 1], "\"");
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::UNTERMINATED_QUOTES:
       result.error_message = "unterminated CSV quoted field";
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::MAXIMUM_LINE_SIZE:
       result.error_message =
         absl::StrCat("line is longer than MAX_LINE_SIZE (",
                      options.maximum_line_size.GetValue(), " bytes)");
-      result.sqlstate = "54000";
+      result.errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       line_value = true;
       break;
     case CSVErrorType::INVALID_ENCODING: {
       const idx_t at = error.position - bytes->offset;
       result.error_message =
         CopyInvalidUtf8(std::string_view(bytes->data + at, bytes->size - at));
-      result.sqlstate = "22021";
+      result.errcode = ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
       break;
     }
     case CSVErrorType::CAST_ERROR:
-      if (result.sqlstate.empty()) {
-        result.sqlstate = "22P02";
+      if (!result.errcode) {
+        result.errcode = ERRCODE_INVALID_TEXT_REPRESENTATION;
       }
       result.copy_column = copy.names[error.column];
       result.copy_has_value = true;
       result.copy_value = error.value;
       break;
     default:
-      if (result.sqlstate.empty()) {
+      if (!result.errcode) {
         result.error_message = global.postgres_fields
                                  ? "unterminated CSV quoted field"
                                : grammar.new_line == NewLineIdentifier::SINGLE_N
                                  ? "unquoted carriage return found in data"
                                  : "unquoted newline found in data";
-        result.sqlstate = "22P04";
+        result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
         line_value = true;
         break;
       }
@@ -1709,7 +1715,8 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
         }
         break;
       default:
-        throw InvalidInputException("CSV Error not allowed when inserting row");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("CSV Error not allowed when inserting row"));
     }
     csv_error.first_of_row = &error == errors.data();
     const bool force =
@@ -1724,9 +1731,10 @@ void CsvScan::Report(idx_t row, CSVError& error, bool force) {
     source.error_handler->Error(error, force);
     return;
   }
-  throw InvalidInputException(
-    "Could not read the CSV row at byte %llu of \"%s\": %s",
-    lookup_offsets[lookup_rows[row]], source.path, error.error_message);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Could not read the CSV row at byte ",
+                          lookup_offsets[lookup_rows[row]], " of \"",
+                          source.path, "\": ", error.error_message));
 }
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn& column) {
@@ -1765,7 +1773,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
   auto& column = global.columns[column_idx];
   auto& parse = parse_chunk.data[parse_slots[column_idx]];
   auto& result = output.data[column.output_column];
-  ErrorData decode_error;
+  irs::pg::SqlErrorData decode_error;
   if (decoders[column_idx]->Decode(parse, result, from, count, decode_error)) {
     return;
   }
@@ -1780,21 +1788,19 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
     }
     const idx_t row = SourceRow(i);
     if (global.copy) {
+      if (!std::exchange(first, false) && options.store_rejects.GetValue()) {
+        decoders[column_idx]->Decode(parse, result, i, 1, decode_error);
+      }
       const auto value = FlatVector::GetData<string_t>(parse)[i];
       CsvRowError row_error{
         .type = CSVErrorType::CAST_ERROR,
+        .errcode = decode_error.errcode,
         .column = column.file_column,
         .position = 0,
-        .message = decode_error.RawMessage(),
+        .message = std::move(decode_error.errmsg),
+        .detail = std::move(decode_error.errdetail),
+        .hint = std::move(decode_error.errhint),
       };
-      auto& extra_info = decode_error.ExtraInfo();
-      const auto extra = [&](const char* key) {
-        const auto entry = extra_info.find(key);
-        return entry == extra_info.end() ? std::string() : entry->second;
-      };
-      row_error.sqlstate = extra("sqlstate");
-      row_error.detail = extra("detail");
-      row_error.hint = extra("hint");
       row_error.value = CopyPrintout(value.AsView());
       row_error.has_value = true;
       if (value_errors.empty()) {
@@ -2225,11 +2231,11 @@ void CsvScan::ReportCopyTail(idx_t row) {
   reader.ResetLines();
   CsvRowError error{
     .type = CSVErrorType::INVALID_STATE,
+    .errcode = ERRCODE_BAD_COPY_FILE_FORMAT,
     .column = 0,
     .position = 0,
     .message = "end-of-copy marker is followed by data",
   };
-  error.sqlstate = "22P04";
   auto csv_row = LeanRow(row);
   csv_row.lines = LeanLinesAt(csv_row.start);
   row_errors.clear();
@@ -2377,7 +2383,7 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
                    carriage ? "carriage return" : "newline", " found in data"),
   };
   error.from_lexer = true;
-  error.sqlstate = "22P04";
+  error.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
   if (text) {
     error.hint = carriage ? "Use \"\\r\" to represent carriage return."
                           : "Use \"\\n\" to represent newline.";

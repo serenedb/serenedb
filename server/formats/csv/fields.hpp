@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "server/formats/copy/options.hpp"
 
@@ -125,7 +126,8 @@ CopyFieldKind ReadCopyFieldInto(const CopyFieldRules& rules,
     value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
     if (escaped_high_or_nul &&
         !simdutf::validate_utf8_text(value.data(), value.size())) {
-      ThrowCopyError("22021", CopyInvalidUtf8(value));
+      ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
+                     CopyInvalidUtf8(value));
     }
   }
   return CopyFieldKind::VALUE;

@@ -261,6 +261,7 @@ TEST(PgWire, ParseErrorResponse) {
   EXPECT_EQ(error.errdetail, "detail");
   EXPECT_EQ(error.errhint, "hint");
   EXPECT_EQ(error.context, "context");
+  EXPECT_TRUE(error.remote);
   EXPECT_EQ(ParseErrorResponse(Diagnostic({{'C', "bad"}})).errcode,
             ERRCODE_INTERNAL_ERROR);
 }

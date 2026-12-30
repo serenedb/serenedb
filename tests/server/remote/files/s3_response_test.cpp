@@ -31,10 +31,9 @@
 #include <vector>
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/cloud/xml_reader.hpp"
 #include "server/remote/files/glob.hpp"
-#include "server/remote/files/http_exception.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/file_opener.hpp"
 #include "tests/server/remote/files/remote_file_test_helpers.hpp"
@@ -180,7 +179,7 @@ TEST_F(S3ListingTest, a_throttled_parallel_prefix_is_reissued_once) {
         EXPECT_EQ(glob.GetFirstFile().path, "s3://bucket/a/file");
         EXPECT_EQ(attempts, 7);
       } else {
-        EXPECT_THROW(glob.GetFirstFile(), duckdb::HTTPException);
+        EXPECT_THROW(glob.GetFirstFile(), irs::SqlError);
         EXPECT_EQ(attempts, 12);
       }
     });
@@ -225,7 +224,7 @@ TEST(S3ResponseTest, malformed_success_and_status_share_list_retry_budget) {
     }};
     auto store = LocalStore(server, 1);
     ListPage page;
-    EXPECT_THROW(store->List("", false, "", 0, page), duckdb::IOException);
+    EXPECT_THROW(store->List("", false, "", 0, page), irs::ProtocolViolation);
     EXPECT_EQ(server.Requests(), 2);
   }
 }
@@ -244,7 +243,7 @@ TEST(S3ResponseTest, query_deadline_cancels_the_wait_after_malformed_pages) {
   auto store = LocalStore(server, 2);
   store->MutableOptions().retry_wait = std::chrono::milliseconds{1};
   ListPage page;
-  EXPECT_THROW(store->List("", false, "", 0, page), duckdb::InterruptException);
+  EXPECT_THROW(store->List("", false, "", 0, page), irs::QueryCanceled);
   account->interrupts.SetDeadline({});
   EXPECT_EQ(server.Requests(), 2);
 }
@@ -287,7 +286,7 @@ TEST(S3ResponseTest, retries_stop_at_the_limit) {
       }};
       auto store = LocalStore(server, retries);
       ListPage page;
-      EXPECT_THROW(store->List("", false, "", 0, page), duckdb::Exception);
+      EXPECT_THROW(store->List("", false, "", 0, page), irs::SqlError);
       EXPECT_EQ(server.Requests(), retries + 1);
     }
   }
@@ -302,7 +301,7 @@ TEST(S3ResponseTest, generic_or_malformed_bad_request_is_terminal) {
     }};
     auto store = LocalStore(server, 2);
     ListPage page;
-    EXPECT_THROW(store->List("", false, "", 0, page), duckdb::HTTPException);
+    EXPECT_THROW(store->List("", false, "", 0, page), irs::FdwError);
     EXPECT_EQ(server.Requests(), 1);
   }
 }
@@ -319,7 +318,7 @@ TEST(S3ResponseTest, list_rejects_malformed_metadata) {
     }};
     auto store = LocalStore(server);
     ListPage page;
-    EXPECT_THROW(store->List("", false, "", 0, page), duckdb::IOException);
+    EXPECT_THROW(store->List("", false, "", 0, page), irs::ProtocolViolation);
     EXPECT_TRUE(page.objects.empty());
   }
 }
@@ -343,7 +342,7 @@ TEST(S3ResponseTest, bulk_delete_escapes_keys_and_reports_all_errors) {
   try {
     store->DeleteMany(keys);
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::IoError& error) {
     const std::string_view message = error.what();
     EXPECT_TRUE(message.contains("a&b")) << message;
     EXPECT_TRUE(message.contains("Denied: first")) << message;

@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -36,7 +36,7 @@ class ValueDecoder {
   virtual ~ValueDecoder() = default;
 
   virtual bool Decode(Vector& text, Vector& out, idx_t offset, idx_t count,
-                      ErrorData& error) = 0;
+                      irs::pg::SqlErrorData& error) = 0;
 };
 
 ValueRendering ValueRenderingFromString(std::string_view name,

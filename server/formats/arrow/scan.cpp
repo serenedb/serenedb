@@ -19,6 +19,8 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/buffer.hpp"
@@ -42,7 +44,8 @@ void ArrowTableFunction::PopulateArrowTableSchema(
        col_idx++) {
     const auto& schema = *arrow_schema.children[col_idx];
     if (!schema.release) {
-      throw InvalidInputException("arrow_scan: released schema passed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("arrow_scan: released schema passed"));
     }
     const auto name = absl::NullSafeStringView(schema.name);
     names.push_back(name.empty() ? absl::StrCat("v", col_idx)
@@ -56,7 +59,8 @@ void ArrowTableFunction::PopulateArrowTableSchema(
        col_idx++) {
     auto& schema = *arrow_schema.children[col_idx];
     if (!schema.release) {
-      throw InvalidInputException("arrow_scan: released schema passed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("arrow_scan: released schema passed"));
     }
     auto arrow_type = ArrowType::GetArrowLogicalType(schema);
     arrow_table.AddColumn(col_idx, std::move(arrow_type), names[col_idx]);
@@ -76,7 +80,9 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   if (!input.ref.bind_info) {
-    throw BinderException("arrow_scan requires an ArrowScanFactory bind input");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("arrow_scan requires an ArrowScanFactory bind input"));
   }
   auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
   auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
@@ -86,8 +92,9 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   return_types = res->arrow_table.GetTypes();
   res->all_types = return_types;
   if (return_types.empty()) {
-    throw InvalidInputException(
-      "Provided table/dataframe must have at least one column");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Provided table/dataframe must have at least one column"));
   }
   return std::move(res);
 }
@@ -283,8 +290,9 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
 OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
   if (input.partition_info.RequiresPartitionColumns()) {
-    throw InternalException(
-      "ArrowTableFunction::GetPartitionData: partition columns not supported");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ArrowTableFunction::GetPartitionData: partition "
+                            "columns not supported"));
   }
   auto& state = downCast<ArrowScanLocalState>(*input.local_state);
   return OperatorPartitionData(state.batch_index);

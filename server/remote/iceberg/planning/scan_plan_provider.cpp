@@ -53,8 +53,10 @@ ScanPlanningMode GetScanPlanningMode(const IcebergScanInfo& scan_info) {
   if (absl::EqualsIgnoreCase(mode, "server")) {
     return ScanPlanningMode::SERVER_SIDE_ONLY;
   }
-  throw InvalidConfigurationException(
-    "Table's config 'scan-planning-mode' has unrecognized option: %s", mode);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Table's config 'scan-planning-mode' has unrecognized option: ",
+            mode));
 }
 
 rest_api_objects::PlanTableScanRequest BuildRequest(
@@ -133,11 +135,11 @@ std::unique_ptr<IcebergScanPlanProvider> TryPlanOnServer(
                                std::move(plan->storage_credentials));
     }
     return std::make_unique<ServerSideScanPlanProvider>(std::move(*plan));
-  } catch (const std::exception& error) {
+  } catch (const irs::SqlError& error) {
     context.context.InterruptCheck();
     DUCKDB_LOG_WARNING(context.context,
                        "Scan planning failed, Plan resulted in error: %s",
-                       ErrorData(error).Message());
+                       irs::pg::FullMessage(error.Error()));
     return nullptr;
   }
 }
@@ -170,10 +172,11 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(
     }
   }
   if (mode == ScanPlanningMode::SERVER_SIDE_ONLY) {
-    throw BinderException(
-      "Unable to plan scan for table %s, but table's config disabled "
-      "non-server-side scan planning",
-      absl::StrJoin(scan_info.table->path, "."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unable to plan scan for table ",
+              absl::StrJoin(scan_info.table->path, "."),
+              ", but table's config disabled non-server-side scan planning"));
   }
   return std::make_unique<ClientSideScanPlanProvider>(shared_state, context);
 }

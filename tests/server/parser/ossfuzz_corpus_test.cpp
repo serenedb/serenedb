@@ -23,7 +23,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/parse_iterator.hpp"
 
@@ -42,7 +42,7 @@ void CheckEncodingError(std::string_view sql) {
   try {
     ParseIterator iterator{*connection.context, sql};
     FAIL() << "Invalid UTF-8 reached tokenization";
-  } catch (const ParserException& error) {
+  } catch (const irs::CharacterNotInRepertoire& error) {
     EXPECT_TRUE(
       std::string_view{error.what()}.contains("Invalid UTF-8 in query"))
       << error.what();

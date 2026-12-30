@@ -77,10 +77,10 @@ struct CsvRowError {
   bool line_value = false;
   bool line_error = false;
   bool from_lexer = false;
+  int errcode = 0;
   idx_t column;
   idx_t position;
   std::string message;
-  std::string sqlstate;
   std::string detail;
   std::string hint;
   std::string value;

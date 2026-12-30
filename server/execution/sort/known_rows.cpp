@@ -35,17 +35,28 @@
 
 namespace irs {
 
-void KnownRows::Add(std::vector<Point>& points) {
-  constexpr size_t kBoundsPerLimit = 64;
+void KnownRows::TryAdd(std::vector<Point>& points) {
   if (points.empty()) {
     return;
   }
-  const std::unique_lock guard{_mutex, std::try_to_lock};
-  if (!guard) {
+  if (const std::unique_lock guard{_mutex, std::try_to_lock}) {
+    _mutex.AssertHeld();
+    AddLocked(points);
+  }
+}
+
+void KnownRows::Add(std::vector<Point>& points) {
+  if (points.empty()) {
     return;
   }
+  const absl::MutexLock guard{_mutex};
+  AddLocked(points);
+}
+
+void KnownRows::AddLocked(std::vector<Point>& points) {
+  constexpr size_t kBoundsPerLimit = 64;
   for (Point& point : points) {
-    Take(point);
+    AddLocked(point);
   }
   points.clear();
   if (_rows >= _limit && _unpublished > _limit / kBoundsPerLimit) {
@@ -54,7 +65,7 @@ void KnownRows::Add(std::vector<Point>& points) {
   }
 }
 
-void KnownRows::Take(Point& point) {
+void KnownRows::AddLocked(Point& point) {
   if (_rows >= _limit && point.key >= _points.front().key) {
     return;
   }

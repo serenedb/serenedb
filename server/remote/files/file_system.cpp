@@ -168,7 +168,7 @@ class Targets {
   void Advance() {
     ++_index;
     _offset = 0;
-    if (_publishing && _index > _told) {
+    if (_publishing && _index > _told && _index != _targets.size()) {
       _told = _index;
       _progress->Filled(_index);
     }

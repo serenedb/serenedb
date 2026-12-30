@@ -320,31 +320,35 @@ bool BuildProbeSideOptimizer::IsWorthBuildingOnOuterRows(
          MatchesAtMostOneRow(subquery_join);
 }
 
-bool BuildProbeSideOptimizer::OuterRowsBoundLargeScan(
+RangeOfLargeScan BuildProbeSideOptimizer::FindRangeOfLargeScan(
   LogicalComparisonJoin& join, const idx_t outer_rows,
   const idx_t searched_rows) {
+  auto result = RangeOfLargeScan::NONE;
   if ((join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) ||
       join.looks_up_outer_rows ||
       !JoinFilterPushdownOptimizer::IsFiltering(*join.children[0], filtering)) {
-    return false;
+    return result;
   }
-  return absl::c_any_of(
-    FindDynamicFilterTargets(join, 1,
-                             JoinFilterPushdownUtil::IsRangeComparison),
-    [&](const PushdownFilterTarget& target) {
-      auto& scan = target.get;
-      if (!scan.has_estimated_cardinality ||
-          scan.estimated_cardinality /
-              JoinFilterBuildSideHeuristics::RANGE_FILTER_TARGET_RATIO <
-            std::max({outer_rows, searched_rows, idx_t{1}})) {
-        return false;
-      }
-      return absl::c_all_of(target.columns, [&](const auto& column) {
-        return ShareWithinKnownBounds(context, join, scan, column) *
-                 static_cast<double>(scan.estimated_cardinality) >=
-               static_cast<double>(outer_rows);
-      });
-    });
+  for (const auto& [scan, columns] : FindDynamicFilterTargets(
+         join, 1, JoinFilterPushdownUtil::IsRangeComparison)) {
+    if (!scan.has_estimated_cardinality ||
+        scan.estimated_cardinality /
+            JoinFilterBuildSideHeuristics::RANGE_FILTER_TARGET_RATIO <
+          std::max({outer_rows, searched_rows, idx_t{1}})) {
+      continue;
+    }
+    double share = 1;
+    for (const auto& column : columns) {
+      share =
+        std::min(share, ShareWithinKnownBounds(context, join, scan, column));
+    }
+    if (share * static_cast<double>(scan.estimated_cardinality) >=
+        static_cast<double>(outer_rows)) {
+      return RangeOfLargeScan::DYNAMIC;
+    }
+    result = RangeOfLargeScan::KNOWN;
+  }
+  return result;
 }
 
 bool BuildProbeSideOptimizer::CanFlip(const LogicalComparisonJoin& join) {
@@ -399,7 +403,9 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
       left_side_build_cost /=
         DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
     }
-    if (join.join_type == JoinType::SEMI &&
+    const auto range =
+      FindRangeOfLargeScan(join, lhs_cardinality, rhs_cardinality);
+    if (join.join_type == JoinType::SEMI && range != RangeOfLargeScan::KNOWN &&
         JoinFilterPushdownOptimizer::IsFiltering(*join.children[0],
                                                  filtering)) {
       // SEMI joins often have a filtered domain on the LHS and a larger RHS
@@ -417,8 +423,7 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
         swap = true;
       }
     }
-    bounds_large_scan =
-      OuterRowsBoundLargeScan(join, lhs_cardinality, rhs_cardinality);
+    bounds_large_scan = range == RangeOfLargeScan::DYNAMIC;
     swap |= bounds_large_scan;
   }
 

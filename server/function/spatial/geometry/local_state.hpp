@@ -31,10 +31,13 @@ class GeometryLocalState final : public FunctionLocalState {
   explicit GeometryLocalState(ClientContext& context);
 
   static std::unique_ptr<FunctionLocalState> Init(
-    ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
+    return std::make_unique<GeometryLocalState>(state.GetContext());
+  }
   static std::unique_ptr<FunctionLocalState> InitCast(
-    CastLocalStateParameters& parameters);
+    CastLocalStateParameters& parameters) {
+    return std::make_unique<GeometryLocalState>(*parameters.context);
+  }
 
   static GeometryLocalState& ResetAndGet(ExpressionState& state);
   static GeometryLocalState& ResetAndGet(CastParameters& parameters);

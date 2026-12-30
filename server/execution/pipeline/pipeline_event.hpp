@@ -18,12 +18,15 @@ namespace duckdb {
 //! A PipelineEvent is responsible for scheduling a pipeline
 class PipelineEvent : public BasePipelineEvent {
  public:
-  explicit PipelineEvent(std::shared_ptr<Pipeline> pipeline);
+  explicit PipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
+    : BasePipelineEvent(std::move(pipeline_p)) {}
 
  public:
   void Schedule() override;
-  bool AutoFinishWithoutTasks() const override;
-  void FinishEvent() override;
+  bool AutoFinishWithoutTasks() const override {
+    return !pipeline->IsExternalInput();
+  }
+  void FinishEvent() override {}
 };
 
 }  // namespace duckdb

@@ -59,8 +59,6 @@ char* Put(char* out, std::string_view text) {
 
 }  // namespace
 
-TextEscaping::TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
-
 TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
                            char delimiter_p, bool controls_p)
   : quote(std::move(quote_p)),
@@ -88,10 +86,6 @@ TextEscaping TextEscaping::InArray() const {
                       backslashes * 2, delimiter, controls);
 }
 
-TextEscaping TextEscaping::InRecord() const {
-  return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
-}
-
 idx_t TextEscaping::EscapedLength(std::string_view raw) const {
   return EscapedSize(raw, specials, [&](char c) -> idx_t {
     if (c == '"') {
@@ -117,10 +111,6 @@ char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
     cursor[1] = controls && IsControl(c) ? ControlLetter(c) : c;
     return cursor + 2;
   });
-}
-
-idx_t TextEscaping::Size(std::string_view raw) const {
-  return identity ? raw.size() : EscapedLength(raw);
 }
 
 char* TextEscaping::Write(char* out, std::string_view raw) const {

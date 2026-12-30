@@ -79,9 +79,6 @@ void RenameReferences(ParsedExpression& expr,
 
 }  // namespace
 
-LambdaExpression::LambdaExpression()
-  : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA) {}
-
 LambdaExpression::LambdaExpression(std::vector<std::string> named_parameters_p,
                                    std::unique_ptr<ParsedExpression> expr)
   : ParsedExpression(ExpressionType::LAMBDA, ExpressionClass::LAMBDA),
@@ -135,12 +132,6 @@ bool LambdaExpression::IsLambdaParameter(
   const ColumnRefExpression& column) {
   return !column.resolved &&
          IsLambdaParameter(lambda_params, column.ColumnNames().front());
-}
-
-bool LambdaExpression::IsLambdaParameter(
-  const std::vector<identifier_set_t>& lambda_params,
-  const Identifier& parameter_name) {
-  return FindParameter(lambda_params, parameter_name) != nullptr;
 }
 
 const Identifier* LambdaExpression::FindParameter(

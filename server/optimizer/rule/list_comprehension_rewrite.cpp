@@ -12,8 +12,10 @@
 #include "server/optimizer/rule/list_comprehension_rewrite.hpp"
 
 #include <optional>
+#include <ranges>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,12 +39,9 @@ bool IsStructPack(const BoundFunctionExpression& expr) {
 optional_ptr<const Expression> FindStructPackChildByName(
   const BoundFunctionExpression& struct_pack, const std::string& name) {
   D_ASSERT(struct_pack.GetReturnType().id() == LogicalTypeId::STRUCT);
-  for (auto& child : struct_pack.GetChildren()) {
-    if (child->GetAlias() == name) {
-      return child.get();
-    }
-  }
-  return nullptr;
+  return irs::FindIf(struct_pack.GetChildren(), [&](const auto& child) {
+    return child->GetAlias() == name;
+  });
 }
 
 bool UsesIndexParameter(const Expression& expr) {
@@ -93,17 +92,9 @@ bool MatchesStructFieldProjection(const Expression& expr,
     return false;
   }
 
-  auto& field_arg = extract_expr.GetChildren()[1];
-  if (field_arg->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& field_constant = downCast<BoundConstantExpression>(*field_arg);
-  if (field_constant.GetValue().IsNull() ||
-      field_constant.GetValue().type() != LogicalTypeId::VARCHAR) {
-    return false;
-  }
-
-  return StringValue::Get(field_constant.GetValue()) == field_name;
+  const auto* name =
+    BoundConstantExpression::TryGetText(*extract_expr.GetChildren()[1]);
+  return name && *name == field_name;
 }
 
 struct ListComprehensionMatch {
@@ -268,9 +259,7 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(
   // the lambda keeps its argument position, the captures follow it
   apply_children.push_back(
     MakeLambdaChild(*apply_lambda, false, std::move(lambda_parameter_names)));
-  for (auto& captured_child : match.captured_children) {
-    apply_children.push_back(std::move(captured_child));
-  }
+  apply_children.append_range(std::views::as_rvalue(match.captured_children));
 
   auto apply_bind_info = std::make_unique<ListLambdaBindData>(
     apply_return_type, std::move(apply_lambda));

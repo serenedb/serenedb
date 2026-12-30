@@ -287,13 +287,13 @@ class SortedIndexTestCase : public tests::IndexTestBase {
  protected:
   std::unique_ptr<Writer> OpenSorted(const std::vector<irs::SortKey>& spec) {
     dir().Clear();
-    return OpenWriter(
-      dir(), WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec));
+    return OpenWriter(dir(), WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                           SketchedColumns, spec));
   }
 
   std::unique_ptr<Writer> OpenPlain(const tests::IndexDir& dir) {
-    return OpenWriter(dir,
-                      WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
+    return OpenWriter(
+      dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, SketchedColumns));
   }
 
   void WriteJson(const Writer& writer) {
@@ -565,8 +565,9 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
-    auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,
-                                 sorted ? spec : std::vector<irs::SortKey>{});
+    auto options =
+      WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, SketchedColumns,
+                    sorted ? spec : std::vector<irs::SortKey>{});
     options.limits.memory = kLimit;
     const auto dir = MemoryDir();
     const auto writer = OpenWriter(dir, std::move(options));
@@ -606,7 +607,8 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
     keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   }
   constexpr auto kRowBytes = kKeys * sizeof(int64_t) + sizeof(uint32_t);
-  auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
+  auto options =
+    WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
   options.limits.memory = kLimit;
   const auto dir = MemoryDir();
   const auto writer = OpenWriter(dir, std::move(options));

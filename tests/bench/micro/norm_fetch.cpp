@@ -40,6 +40,7 @@
 #include "iresearch/formats/norm/reader_impl.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/bench/search-benchmark-game/executor.hpp"
 #include "tests/iresearch/memory_output.hpp"

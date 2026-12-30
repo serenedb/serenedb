@@ -19,8 +19,8 @@
 
 namespace duckdb {
 
-typedef std::function<std::unique_ptr<ProgressBarDisplay>()>
-  progress_bar_display_create_func_t;
+using progress_bar_display_create_func_t =
+  std::function<std::unique_ptr<ProgressBarDisplay>()>;
 
 struct QueryProgress {
   friend class ProgressBar;
@@ -29,9 +29,9 @@ struct QueryProgress {
   QueryProgress();
   void Initialize();
   void Restart();
-  double GetPercentage();
-  uint64_t GetRowsProcessed();
-  uint64_t GetTotalRowsToProcess();
+  double GetPercentage() { return percentage; }
+  uint64_t GetRowsProcessed() { return rows_processed; }
+  uint64_t GetTotalRowsToProcess() { return total_rows_to_process; }
 
  private:
   double percentage;
@@ -52,11 +52,11 @@ class ProgressBar {
   void Start();
   //! Updates the progress bar and prints it to the screen
   void Update(bool final);
-  QueryProgress GetDetailedQueryProgress();
+  QueryProgress GetDetailedQueryProgress() { return query_progress; }
   void PrintProgress(double percentage);
   void FinishProgressBarPrint();
   bool ShouldPrint(bool final) const;
-  bool PrintEnabled() const;
+  bool PrintEnabled() const { return display != nullptr; }
 
  private:
   //! The executor

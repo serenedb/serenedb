@@ -32,6 +32,14 @@ one	two	back
 NULL	NULL	-2 mons
 
 
+# Before 1970 half a millisecond is not enough to complete the day
+query
+SELECT age(TIMESTAMPTZ '1969-12-31 18:59:59.9995', TIMESTAMPTZ '1969-12-01 19:00:00') AS before_the_hour;
+----
+before_the_hour
+29 days 23:59:59.9995
+
+
 statement ok
 RESET calendar;
 

@@ -27,19 +27,19 @@
 namespace duckdb {
 
 //! Align value (ceiling) (not for pointer types)
-template<typename T, T val = 8,
-         typename = typename std::enable_if<!std::is_pointer<T>::value>::type>
-static inline T AlignValue(T n) {
+template<typename T, T val = 8>
+constexpr T AlignValue(T n) {
+  static_assert(!std::is_pointer_v<T>);
   return ((n + (val - 1)) / val) * val;
 }
 
 template<typename T>
-static T AlignValue(T n, T val) {
+constexpr T AlignValue(T n, T val) {
   return ((n + (val - 1)) / val) * val;
 }
 
 template<typename T, T val = 8>
-constexpr inline T AlignValueFloor(T n) {
+constexpr T AlignValueFloor(T n) {
   return (n / val) * val;
 }
 

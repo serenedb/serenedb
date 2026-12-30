@@ -35,7 +35,9 @@ namespace duckdb {
 
 class LogicalWrite : public LogicalOperator {
  public:
-  idx_t EstimateCardinality(ClientContext& context) final;
+  idx_t EstimateCardinality(ClientContext& context) final {
+    return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
+  }
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;

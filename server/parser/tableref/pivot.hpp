@@ -62,8 +62,7 @@ class PivotRef : public TableRef {
   static constexpr const TableReferenceType TYPE = TableReferenceType::PIVOT;
 
  public:
-  explicit PivotRef()
-    : TableRef(TableReferenceType::PIVOT), include_nulls(false) {}
+  explicit PivotRef() : TableRef(TableReferenceType::PIVOT) {}
 
   //! The source table of the pivot
   std::unique_ptr<TableRef> source;
@@ -77,7 +76,7 @@ class PivotRef : public TableRef {
   //! in the pivots/aggregate are chosen.
   std::vector<Identifier> groups;
   //! Whether or not to include nulls in the result (UNPIVOT only)
-  bool include_nulls;
+  bool include_nulls{false};
   //! The set of values to pivot on (bound pivot only)
   std::vector<PivotValueElement> bound_pivot_values;
   //! The set of bound group names (bound pivot only)

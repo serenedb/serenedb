@@ -39,7 +39,8 @@ class Sort {
  public:
   Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
        std::span<const LogicalType> input_types,
-       std::span<const idx_t> projection_map);
+       std::span<const idx_t> projection_map)
+    : Sort(context, orders, input_types, projection_map, std::nullopt) {}
   Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
        std::span<const LogicalType> input_types,
        std::span<const idx_t> projection_map, std::optional<SortTop> top);
@@ -69,7 +70,9 @@ class Sort {
   std::unique_ptr<LocalSourceState> GetLocalSourceState(
     ExecutionContext& context, GlobalSourceState& gstate) const;
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context, GlobalSinkState& sink) const;
+    ClientContext&, GlobalSinkState& sink) const {
+    return GetBatchedSourceState(sink, optional_idx());
+  }
   std::unique_ptr<GlobalSourceState> GetBatchedSourceState(
     GlobalSinkState& sink, optional_idx batch_size) const;
   void ReadAhead(ClientContext& context, GlobalSourceState& gstate,

@@ -16,8 +16,6 @@
 
 namespace duckdb {
 
-struct SelectBindState;
-
 //! The QUALIFY binder is responsible for binding an expression within the
 //! QUALIFY clause of a SQL statement
 class QualifyBinder : public BaseSelectBinder {
@@ -32,7 +30,9 @@ class QualifyBinder : public BaseSelectBinder {
   ColumnAliasBinder column_alias_binder;
 
  public:
-  bool ClaimsAlias(ColumnRefExpression& colref) override;
+  bool ClaimsAlias(ColumnRefExpression& colref) override {
+    return column_alias_binder.DoesColumnAliasExist(binder, colref);
+  }
 };
 
 }  // namespace duckdb

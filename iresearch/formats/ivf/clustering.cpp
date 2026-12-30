@@ -409,7 +409,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
 void AssignNearest(VectorMetric metric, const float* data, size_t n,
                    const float* centroids, uint32_t k, uint32_t d,
                    std::vector<uint32_t>& out) {
-  Resolve(metric, [&]<VectorMetric Metric>() {
+  Resolve(metric, [&]<VectorMetric Metric> {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }

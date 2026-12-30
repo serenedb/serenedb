@@ -162,10 +162,6 @@ bool Path::IsRemote(std::string_view path) {
 #endif
 }
 
-std::string_view Path::WithoutQuery(std::string_view path) {
-  return IsRemote(path) ? path.substr(0, path.find('?')) : path;
-}
-
 std::string Path::ToString() const {
   const std::string_view separator_text(&separator, 1);
   auto result = absl::StrCat(
@@ -178,18 +174,12 @@ std::string Path::ToString() const {
   return result;
 }
 
-std::string Path::GetBase() const {
-  return absl::StrCat(scheme, authority, anchor);
-}
-
 std::string Path::GetPath() const {
   if (segments.empty()) {
     return (scheme.empty() && anchor.empty()) ? "." : "";
   }
   return absl::StrJoin(segments, std::string_view(&separator, 1));
 }
-
-bool Path::HasDrive() const { return GetDriveChar() != 0; }
 
 char Path::GetDriveChar() const {
   const auto size = anchor.size();
@@ -225,8 +215,7 @@ Path Path::Join(const Path& rhs) const {
   const auto seg_prefix = std::ranges::starts_with(rhs.segments, lhs.segments);
 #endif
   if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
-    lhs.segments.insert(lhs.segments.end(), rhs.segments.begin(),
-                        rhs.segments.end());
+    lhs.segments.append_range(rhs.segments);
     std::vector<std::string> result;
     result.reserve(lhs.segments.size());
     for (auto& seg : lhs.segments) {
@@ -252,10 +241,6 @@ Path Path::Join(const Path& rhs) const {
   }
   lhs.has_trailing_separator = rhs.has_trailing_separator;
   return lhs;
-}
-
-Path Path::Join(const std::string& rhs) const {
-  return Join(Path::FromString(rhs));
 }
 
 // NOTE: instead of chopping off segments, apply '..'; this guards against traps
@@ -413,8 +398,8 @@ size_t Path::ParseFileSchemes(std::string_view input, Path& parsed) {
 size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
   D_ASSERT(input.size() >= 4 && input[0] == '\\' && input[1] == '\\');
 
-  static const char extended_prefix[] = R"(\\?\)";
-  static const char extended_unc_prefix[] = R"(\\?\UNC\)";
+  static constexpr char extended_prefix[] = R"(\\?\)";
+  static constexpr char extended_unc_prefix[] = R"(\\?\UNC\)";
   const bool extended = absl::StartsWith(input, extended_prefix);
   const bool extended_unc =
     extended && absl::StartsWith(input, extended_unc_prefix);
@@ -446,11 +431,5 @@ size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
                                                                : pos + 1;
 }
 #endif
-
-std::string Path::AddSuffixToPath(const std::string& path,
-                                  const std::string& suffix) {
-  const auto file = WithoutQuery(path);
-  return absl::StrCat(file, suffix, std::string_view(path).substr(file.size()));
-}
 
 }  // namespace duckdb

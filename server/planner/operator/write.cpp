@@ -33,10 +33,6 @@
 
 namespace duckdb {
 
-idx_t LogicalWrite::EstimateCardinality(ClientContext& context) {
-  return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
-}
-
 std::string LogicalWrite::GetName() const {
 #ifdef DEBUG
   if (RuntimeOptions::debug_print_bindings) {

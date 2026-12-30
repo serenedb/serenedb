@@ -252,8 +252,8 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
   }
   std::vector<catalog::Oid> sorted_by;
   for (const auto& key : table.sort) {
-    absl::c_move(catalog::UsesOf(*key.expression),
-                 std::back_inserter(sorted_by));
+    sorted_by.append_range(
+      std::views::as_rvalue(catalog::UsesOf(*key.expression)));
   }
   const auto row = RowOf(table);
   const auto layout = StoreOf(local).CurrentLayout();
@@ -431,8 +431,8 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
             column->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(column));
       }
-      absl::c_move(RowIdReferences(merge, input),
-                   std::back_inserter(result->expressions));
+      result->expressions.append_range(
+        std::views::as_rvalue(RowIdReferences(merge, input)));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
       update.update_is_del_and_insert = action.update_is_del_and_insert;

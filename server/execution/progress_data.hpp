@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -23,6 +25,22 @@ struct ProgressData {
   bool invalid = false;
 
  public:
+  //! `done` of `total` steps, which is everything if there are none
+  static ProgressData Of(idx_t done, idx_t total) {
+    if (total == 0) {
+      return {.done = 1.0, .total = 1.0};
+    }
+    return {.done = double(std::min(done, total)), .total = double(total)};
+  }
+  //! The progress of a scan over rows, whose number isn't known before it
+  //! starts
+  static ProgressData OfRows(bool finished, idx_t rows, idx_t total_rows) {
+    return finished || total_rows == 0 ? Of(finished, 1) : Of(rows, total_rows);
+  }
+  static ProgressData Unknown() {
+    return {.done = 0.0, .total = 1.0, .invalid = true};
+  }
+
   double ProgressDone() const {
     // ProgressDone requires a valid state
     D_ASSERT(IsValid());
@@ -50,15 +68,16 @@ struct ProgressData {
       SetInvalid();
     }
   }
-  void SetInvalid() {
-    invalid = true;
-    done = 0.0;
-    total = 1.0;
-  }
+  void SetInvalid() { *this = Unknown(); }
   bool IsValid() const {
     return (!invalid) && (done >= 0.0) && (done <= total) && (total >= 0.0);
   }
 };
+
+//! `done` of `total` steps in percent
+inline double Percent(idx_t done, idx_t total) {
+  return 100.0 * ProgressData::Of(done, total).ProgressDone();
+}
 
 //! Keeps an estimated progress from decreasing, for operators whose total is
 //! only known once they finish. The highest fraction reported so far is kept as
@@ -108,9 +127,7 @@ struct TaskProgress {
     result.total = static_cast<double>(weight_of_tasks);
     result.done = static_cast<double>(units.load(std::memory_order_relaxed)) /
                   static_cast<double>(UNITS_PER_TASK);
-    if (result.done > result.total) {
-      result.done = result.total;
-    }
+    result.done = std::min(result.done, result.total);
     return result;
   }
   void Reset() { units.store(0, std::memory_order_relaxed); }

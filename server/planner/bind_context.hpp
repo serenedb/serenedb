@@ -135,12 +135,6 @@ class BindContext {
   Binding& AddBinding(std::unique_ptr<Binding> binding);
   void ReadWritten(TableIndex target, std::unique_ptr<Binding> rows);
   const Binding* Written() const noexcept { return written; }
-  void AddTableFunction(TableIndex index, const Identifier& alias,
-                        const std::vector<Identifier>& names,
-                        const std::vector<LogicalType>& types,
-                        std::vector<ColumnIndex>& bound_column_ids,
-                        virtual_column_map_t virtual_columns,
-                        std::vector<column_t> row_id_columns = {});
   Binding& AddSubquery(TableIndex index, const Identifier& alias,
                        const std::vector<Identifier>& column_aliases,
                        BoundStatement& subquery);

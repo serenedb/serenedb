@@ -22,8 +22,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -132,7 +132,7 @@ void ClockTimestamp(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 bool ReloadConfiguration(duckdb::ClientContext& context) {
   auto errors = network::pg::ReloadAuthConfig();
-  absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
+  errors.append_range(std::views::as_rvalue(network::ReloadListenerTls()));
   for (const auto& error : errors) {
     context.WarnUser(error);
   }
@@ -224,7 +224,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto values = args.data[1].Values<duckdb::string_t>();
   const auto locals = args.data[2].Values<bool>();
-  const auto apply = [&](duckdb::idx_t row) {
+  const auto apply = [&](duckdb::idx_t row) -> std::string {
     const auto name = names[row];
     if (!name.IsValid()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -233,27 +233,28 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     const auto setting = name.GetValue().AsView();
     if constexpr (Restricted) {
       ThrowCannotSet(setting, "security-restricted operation");
-    }
-    if (session.lookup.ActsAs().security_definer) {
-      if (const auto access = SessionSettings::GetAccess(setting);
-          access && access->session_identity) {
-        ThrowCannotSet(setting, "security-definer function");
-      }
-    }
-    const auto local = locals[row];
-    const auto scope = local.IsValid() && local.GetValue()
-                         ? duckdb::SetScope::LOCAL
-                         : duckdb::SetScope::AUTOMATIC;
-    if (const auto value = values[row]; value.IsValid()) {
-      SessionSettings::Change(context, setting, scope,
-                              duckdb::Value{value.GetValue().AsView()},
-                              &caller);
     } else {
-      SessionSettings::Reset(context, setting, scope, &caller);
+      if (session.lookup.ActsAs().security_definer) {
+        if (const auto access = SessionSettings::GetAccess(setting);
+            access && access->session_identity) {
+          ThrowCannotSet(setting, "security-definer function");
+        }
+      }
+      const auto local = locals[row];
+      const auto scope = local.IsValid() && local.GetValue()
+                           ? duckdb::SetScope::LOCAL
+                           : duckdb::SetScope::AUTOMATIC;
+      if (const auto value = values[row]; value.IsValid()) {
+        SessionSettings::Change(context, setting, scope,
+                                duckdb::Value{value.GetValue().AsView()},
+                                &caller);
+      } else {
+        SessionSettings::Reset(context, setting, scope, &caller);
+      }
+      SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
+      return SessionSettings::FindText(context, session.scope, setting)
+        .value_or(std::string{});
     }
-    SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
-    return SessionSettings::FindText(context, session.scope, setting)
-      .value_or(std::string{});
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {
         return vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;

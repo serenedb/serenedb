@@ -25,11 +25,6 @@
 
 namespace sdb::connector {
 
-std::unique_ptr<duckdb::MultiFileReader> IcebergFilesReader::Create(
-  const duckdb::BoundTableFunction& function) {
-  return std::make_unique<IcebergFilesReader>(function.function_info);
-}
-
 bool IcebergFilesReader::Bind(duckdb::MultiFileOptions&, duckdb::MultiFileList&,
                               std::vector<duckdb::LogicalType>& types,
                               std::vector<duckdb::Identifier>& names,

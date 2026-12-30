@@ -70,8 +70,10 @@ struct DocRemoval {
 
 class DocRemovalBuilder {
  public:
-  void Add(uint32_t index, doc_id_t doc);
-  void AddRange(uint32_t index, doc_id_t first, doc_id_t last);
+  void Add(uint32_t index, doc_id_t doc) { Group(index).Add(doc); }
+  void AddRange(uint32_t index, doc_id_t first, doc_id_t last) {
+    Group(index).AddRange(first, last);
+  }
   DocumentMaskBuilder& Group(uint32_t index);
   static DocRemovalBuilder Union(std::span<DocRemovalBuilder> parts,
                                  Parallel parallel = Serial);

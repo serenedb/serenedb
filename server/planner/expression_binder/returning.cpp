@@ -22,10 +22,6 @@
 
 namespace duckdb {
 
-ReturningBinder::ReturningBinder(Binder& binder, ClientContext& context,
-                                 TableBinding& rows)
-  : ExpressionBinder(binder, context), _rows{rows} {}
-
 BindResult ReturningBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {

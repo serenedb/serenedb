@@ -79,7 +79,9 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
+  }
 
   score_t mu() const noexcept { return _mu; }
 

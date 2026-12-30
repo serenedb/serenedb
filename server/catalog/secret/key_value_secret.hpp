@@ -35,9 +35,12 @@
 #include "iresearch/runtime/setting_info.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
+#include "server/network/http/client.hpp"
+#include "server/remote/cloud/token.hpp"
 
 namespace duckdb {
 
@@ -77,16 +80,32 @@ class KeyValueSecret final {
   absl::Time Expiration() const;
   bool ClaimRenewal() const;
   void WaitWithRenewal() const;
+  //! What gives tokens for the values of this secret. All statements share it
+  //! as long as the secret has these values, except those that use another
+  //! proxy than the first one.
+  template<typename Make>
+  std::shared_ptr<irs::cloud::TokenSource> Tokens(const irs::http::Proxy& proxy,
+                                                  Make&& make) const {
+    const auto& shared =
+      _tokens.Get([&] { return ProxiedTokens{proxy, make()}; });
+    return shared.proxy == proxy ? shared.source : make();
+  }
 
   identifier_tree_t<Value> secret_map;
   identifier_set_t redact_keys;
 
  private:
+  struct ProxiedTokens {
+    irs::http::Proxy proxy;
+    std::shared_ptr<irs::cloud::TokenSource> source;
+  };
+
   std::vector<std::string> _scope;
   Identifier _type;
   Identifier _provider;
   Identifier _name;
   mutable std::atomic<int64_t> _renew_after{0};
+  irs::Lazy<ProxiedTokens> _tokens;
 };
 
 class KeyValueSecretReader {

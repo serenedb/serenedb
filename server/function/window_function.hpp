@@ -230,7 +230,19 @@ class WindowFunction : public BaseWindowFunction, public SimpleFunction {
                  window_local_function_t local = nullptr,
                  window_sink_function_t sink = nullptr,
                  window_finalize_function_t finalize = nullptr,
-                 window_evaluate_function_t evaluate = nullptr);
+                 window_evaluate_function_t evaluate = nullptr)
+    : WindowFunction{Identifier{},
+                     std::move(arguments),
+                     std::move(return_type),
+                     window_enum,
+                     bind,
+                     bounds,
+                     sharing,
+                     global,
+                     local,
+                     sink,
+                     finalize,
+                     evaluate} {}
 
   std::unique_ptr<BoundWindowExpression> Bind(
     ClientContext& context,
@@ -243,9 +255,15 @@ class BoundWindowFunction : public BaseWindowFunction,
                             public BoundSimpleFunction {
  public:
   explicit BoundWindowFunction(const WindowFunction& function);
-  explicit BoundWindowFunction(std::shared_ptr<const WindowFunction> function);
+  explicit BoundWindowFunction(std::shared_ptr<const WindowFunction> function)
+    : BaseWindowFunction{*function},
+      BoundSimpleFunction{*function},
+      window_enum{function->window_enum},
+      _definition{std::move(function)} {}
 
-  bool operator==(const BoundWindowFunction& other) const;
+  bool operator==(const BoundWindowFunction& other) const {
+    return window_enum == other.window_enum && HasSameCall(other);
+  }
 
   const std::shared_ptr<const WindowFunction>& GetDefinition() const noexcept {
     return _definition;

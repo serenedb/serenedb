@@ -20,7 +20,6 @@
 
 #include "server/network/stream.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
@@ -941,25 +940,26 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
         }
       }
     }
-    while (!rest.empty() && _output.empty()) {
-      const auto& piece = rest.front();
-      if (skip == piece.size()) {
-        rest = rest.subspan(1);
-        skip = 0;
-        continue;
+    char gathered[SSL3_RT_MAX_PLAIN_LENGTH];
+    Advance(rest, skip, 0);
+    size_t left = asio_ns::buffer_size(rest) - skip;
+    ERR_clear_error();
+    _io_errno = 0;
+    while (left != 0 && _output.empty()) {
+      size_t size = std::min(left, sizeof(gathered));
+      if (size == left && size > _last_record) {
+        size -= _last_record;
       }
-      ERR_clear_error();
-      _io_errno = 0;
+      left -= size;
+      auto record = rest.front() + skip;
+      if (record.size() < size) {
+        const asio_ns::mutable_buffer target{gathered, size};
+        const auto copied = asio_ns::buffer_copy(target, record);
+        asio_ns::buffer_copy(target + copied, rest.subspan(1));
+        record = target;
+      }
       size_t written = 0;
-      const size_t left = piece.size() - skip;
-      size_t bytes = std::min(left, kInputSize);
-      if (bytes == left && bytes > _last_record &&
-          absl::c_all_of(rest.subspan(1),
-                         [](const auto& next) { return next.size() == 0; })) {
-        bytes -= _last_record;
-      }
-      const int result = SSL_write_ex(
-        _ssl, static_cast<const char*>(piece.data()) + skip, bytes, &written);
+      const int result = SSL_write_ex(_ssl, record.data(), size, &written);
       if (result != 1) {
         const auto status = RunTls(result);
         if (status != Status::End) {
@@ -968,7 +968,7 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
         Fail("Send failure: connection closed");
         return Status::Failed;
       }
-      skip += written;
+      Advance(rest, skip, written);
     }
     return rest.empty() && _output.empty() ? Status::Done : Status::Again;
   }

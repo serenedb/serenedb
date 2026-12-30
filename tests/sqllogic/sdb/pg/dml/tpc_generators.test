@@ -56,3 +56,27 @@ SELECT (SELECT count(*) FROM store_sales_ds) AS store_sales, (SELECT count(*) FR
 ----
 store_sales	store_returns	inventory	date_dim
 28810	2829	23490	73049
+
+
+# A table that is there already keeps its checks. One that changes the session runs row after row.
+statement ok
+CREATE TABLE orders_checked (o_orderkey BIGINT NOT NULL CHECK (set_config('tpc.o' || o_orderkey % 8, o_orderkey::text, false) IS NOT NULL), o_custkey BIGINT NOT NULL, o_orderstatus VARCHAR NOT NULL, o_totalprice DECIMAL(15,2) NOT NULL, o_orderdate DATE NOT NULL, o_orderpriority VARCHAR NOT NULL, o_clerk VARCHAR NOT NULL, o_shippriority INTEGER NOT NULL, o_comment VARCHAR NOT NULL);
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+CALL dbgen(sf = 0.05, suffix = '_checked');
+
+
+query
+SELECT count(*) AS n, max(o_orderkey) FILTER (o_orderkey % 8 = 1)::text = current_setting('tpc.o1') AS last_1, max(o_orderkey) FILTER (o_orderkey % 8 = 7)::text = current_setting('tpc.o7') AS last_7 FROM orders_checked;
+----
+n	last_1	last_7
+75000	t	t
+
+
+statement ok
+RESET threads;

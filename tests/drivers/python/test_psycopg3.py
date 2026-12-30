@@ -81,6 +81,21 @@ def test_smoke_select_one(conn: psycopg.Connection):
         assert cur.fetchone() == (1,)
 
 
+def test_values_near_the_largest_variant(conn: psycopg.Connection):
+    scale = 1 if os.getenv("SDB_LONG_TESTS") else 1000
+    sizes = tuple(size // scale for size in (2_000_000_000, 2_000_000_000, 294_867_278))
+    conn.execute(
+        "CREATE TEMP TABLE variant_boundary AS "
+        "SELECT repeat('a', %s) a, repeat('b', %s) b, repeat('c', %s) c",
+        sizes,
+    )
+    try:
+        result = conn.execute("SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM variant_boundary")
+        assert result.fetchone() == (True,)
+    finally:
+        conn.execute("DROP TABLE variant_boundary")
+
+
 def test_smoke_version(conn: psycopg.Connection):
     with conn.cursor() as cur:
         cur.execute("SELECT version()")

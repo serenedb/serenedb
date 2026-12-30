@@ -1,0 +1,27 @@
+# A window aggregate whose states grow with the frame stops soon after its time is up.
+statement ok
+CREATE TABLE wst_rows AS SELECT i, (i * 7919) % 100003 AS x, 'text number ' || i AS s FROM range(1, 60001) AS t(i);
+
+statement ok
+CREATE TABLE wst_began AS SELECT clock_timestamp() AS at;
+
+statement ok
+SET statement_timeout = '200ms';
+
+statement error (57014)
+SELECT count(l) FROM (SELECT string_agg(s, ',' ORDER BY x) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS l FROM wst_rows) AS q;
+
+statement error (57014)
+SELECT count(l) FROM (SELECT list(s) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW) AS l FROM wst_rows) AS q;
+
+statement error (57014)
+SELECT count(l) FROM (SELECT json_group_object(s, x) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS l FROM wst_rows) AS q;
+
+statement ok
+RESET statement_timeout;
+
+query
+SELECT clock_timestamp() - at < INTERVAL '30 seconds' AS soon FROM wst_began;
+----
+soon
+t

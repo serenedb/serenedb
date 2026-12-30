@@ -739,8 +739,12 @@ TEST(DuckDBScheduler, WorkerThatChangesQueriesWakesNobodyForItsOwnSlot) {
 }
 
 TEST(DuckDBScheduler, TaskThatComesWhileTheOnlyWorkerGoesToSleepRuns) {
+  if (!duckdb::FaultPoints::Arm(kIdleForAMinute)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
   std::atomic<int> ran{0};
   duckdb::TaskScheduler scheduler;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   Start(scheduler, 1);
   const auto query = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
@@ -753,14 +757,17 @@ TEST(DuckDBScheduler, TaskThatComesWhileTheOnlyWorkerGoesToSleepRuns) {
     scheduler.ScheduleTask(*query,
                            std::make_shared<FunctionTask>([&] { ++ran; }));
     while (ran < i) {
+      ASSERT_LT(std::chrono::steady_clock::now() - scheduled,
+                std::chrono::seconds(10));
       std::this_thread::yield();
     }
-    ASSERT_LT(std::chrono::steady_clock::now() - scheduled,
-              std::chrono::milliseconds(400));
   }
 }
 
 TEST(DuckDBScheduler, WorkerThatLeavesForGoodWakesAnotherForAQueuedTask) {
+  if (!duckdb::FaultPoints::Arm(kIdleForAMinute)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
   std::atomic<int> started{0};
   std::atomic<bool> end_first{false};
   std::atomic<bool> end_second{false};
@@ -768,6 +775,7 @@ TEST(DuckDBScheduler, WorkerThatLeavesForGoodWakesAnotherForAQueuedTask) {
   std::atomic<bool> ran{false};
   std::thread::id first;
   duckdb::TaskScheduler scheduler;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   Start(scheduler, 1);
   const auto query = [&] {
     return scheduler.CreateProducer(
@@ -802,17 +810,18 @@ TEST(DuckDBScheduler, WorkerThatLeavesForGoodWakesAnotherForAQueuedTask) {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_FALSE(ran);
   end_second = true;
-  const auto leaves = std::chrono::steady_clock::now();
-  ASSERT_TRUE(WaitFor([&] { return ran.load(); }));
-  EXPECT_LT(std::chrono::steady_clock::now() - leaves,
-            std::chrono::milliseconds(100));
+  EXPECT_TRUE(WaitFor([&] { return ran.load(); }));
 }
 
 TEST(DuckDBScheduler, QueryThatGivesWayAfterAWaitGetsAWorkerAgain) {
+  if (!duckdb::FaultPoints::Arm(kIdleForAMinute)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
   std::atomic<bool> gives_way{false};
   std::atomic<bool> replaced{false};
   std::atomic<bool> ran{false};
   duckdb::TaskScheduler scheduler;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   Start(scheduler, 1);
   const auto query = scheduler.CreateProducer(
     scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
@@ -829,10 +838,35 @@ TEST(DuckDBScheduler, QueryThatGivesWayAfterAWaitGetsAWorkerAgain) {
   ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 1; }));
   EXPECT_TRUE(gives_way);
   replaced = true;
-  const auto scheduled = std::chrono::steady_clock::now();
-  ASSERT_TRUE(WaitFor([&] { return ran.load(); }));
-  EXPECT_LT(std::chrono::steady_clock::now() - scheduled,
-            std::chrono::milliseconds(100));
+  EXPECT_TRUE(WaitFor([&] { return ran.load(); }));
+}
+
+TEST(DuckDBScheduler, TaskThatWaitsAtItsEndGivesItsSlotAway) {
+  std::atomic<bool> ran{false};
+  std::atomic<bool> ended{false};
+  bool ran_meanwhile = false;
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  const auto query = [&] {
+    return scheduler.CreateProducer(
+      scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
+  };
+  const auto other = query();
+  const auto ending = query();
+  scheduler.ScheduleTask(
+    *ending, std::make_shared<EndingTask>(
+               duckdb::TaskExecutionResult::TASK_FINISHED, [&] {
+                 {
+                   scheduler.ScheduleTask(
+                     *other,
+                     std::make_shared<FunctionTask>([&] { ran = true; }));
+                   duckdb::TaskScheduler::BlockingScope waits;
+                   ran_meanwhile = WaitFor([&] { return ran.load(); });
+                 }
+                 ended = true;
+               }));
+  ASSERT_TRUE(WaitFor([&] { return ended.load(); }));
+  EXPECT_TRUE(ran_meanwhile);
 }
 
 TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {

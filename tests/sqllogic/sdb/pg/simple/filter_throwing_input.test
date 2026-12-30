@@ -91,5 +91,5 @@ d
 2023-01-01
 
 
-statement error (22P02)
+statement error (22007)
 WITH extracted AS (SELECT {'d': s} AS g FROM fti_dates) SELECT (g).d::DATE AS d FROM extracted;

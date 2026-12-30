@@ -18,6 +18,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -275,6 +277,11 @@ void PhysicalPlan::SeedSamples(RandomEngine& random) {
   }
 }
 
+void PhysicalPlan::Include(const PhysicalPlan& other) {
+  samples.append_range(other.samples);
+  parallel_unsafe |= other.parallel_unsafe;
+}
+
 OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
   PhysicalOperator& op) {
   if (op.IsSource()) {
@@ -447,8 +454,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
     case LogicalOperatorType::LOGICAL_MERGE_INTO:
       return CreatePlan(downCast<LogicalMergeInto>(op));
     case LogicalOperatorType::LOGICAL_TRIGGER:
-      throw InternalException(
-        "LogicalTrigger must be rewritten before physical planning");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("LogicalTrigger must be rewritten before physical planning"));
     case LogicalOperatorType::LOGICAL_COMMAND:
       return CreatePlan(downCast<LogicalCommand>(op));
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
@@ -484,10 +492,12 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
     case LogicalOperatorType::LOGICAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_INVALID: {
-      throw NotImplementedException("Unimplemented logical operator type!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented logical operator type!"));
     }
   }
-  throw InternalException("Physical plan generator - no plan generated");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Physical plan generator - no plan generated"));
 }
 
 }  // namespace duckdb

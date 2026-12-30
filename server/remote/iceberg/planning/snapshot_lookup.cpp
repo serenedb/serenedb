@@ -12,7 +12,8 @@
 #include "server/remote/iceberg/planning/snapshot_lookup.hpp"
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -23,11 +24,12 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromTimestamp(
                .DefaultCastAs(LogicalType::TIMESTAMP_MS)
                .GetValue<timestamp_ms_t>();
   if (snapshot_timestamp > now) {
-    throw InvalidInputException(
-      "Can not time travel to '%s', it lies in the future (the current "
-      "timestamp is '%s')",
-      Value::TIMESTAMPMS(snapshot_timestamp).ToString(),
-      Value::TIMESTAMPMS(now).ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Can not time travel to '",
+              Value::TIMESTAMPMS(snapshot_timestamp).ToString(),
+              "', it lies in the future (the current timestamp is '",
+              Value::TIMESTAMPMS(now).ToString(), "')"));
   }
   return IcebergSnapshotLookup(SnapshotFromTimestamp(snapshot_timestamp));
 }
@@ -42,8 +44,10 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(
   auto& value = at->GetValue();
 
   if (value.IsNull()) {
-    throw InvalidInputException(
-      "NULL values can not be used as the 'unit' of a time travel clause");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG(
+        "NULL values can not be used as the 'unit' of a time travel clause"));
   }
   if (unit == "VERSION") {
     return FromSnapshotId(
@@ -52,10 +56,10 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(
     return FromTimestamp(value.DefaultCastAs(LogicalType::TIMESTAMP_MS)
                            .GetValue<timestamp_ms_t>());
   } else {
-    throw InvalidInputException(
-      "Unit '%s' for time travel is not valid, supported options are 'VERSION' "
-      "and 'TIMESTAMP'",
-      unit.GetIdentifierName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Unit '", unit.GetIdentifierName(),
+                            "' for time travel is not valid, supported options "
+                            "are 'VERSION' and 'TIMESTAMP'"));
   }
 }
 

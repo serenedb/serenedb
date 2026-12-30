@@ -1,0 +1,153 @@
+# Rows read back from the log were checked when they were written: a check that was added later, or that depends on the session, doesn't keep a table from being read after a crash.
+
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE DOMAIN idr_later AS BIGINT;
+
+
+statement ok
+CREATE TABLE idr_t (a BIGINT, b TEXT);
+
+
+statement ok
+CREATE INDEX idr_t_inverted ON idr_t USING inverted ((a::idr_later));
+
+
+statement ok
+CREATE UNIQUE INDEX idr_t_unique ON idr_t ((a::idr_later));
+
+
+statement count 3
+INSERT INTO idr_t VALUES (500, 'above'), (5, 'below'), (NULL, 'none');
+
+
+statement ok
+ALTER DOMAIN idr_later ADD CONSTRAINT idr_below_100 CHECK (VALUE < 100) NOT VALID;
+
+
+statement ok
+SET idr.max = 1000;
+
+
+statement ok
+CREATE DOMAIN idr_session AS BIGINT CHECK (VALUE < current_setting('idr.max')::BIGINT);
+
+
+statement ok
+CREATE TABLE idr_s (a BIGINT);
+
+
+statement ok
+CREATE INDEX idr_s_inverted ON idr_s USING inverted ((a::idr_session));
+
+
+statement count 100
+INSERT INTO idr_s SELECT i FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE idr_j (a JSON);
+
+
+statement ok
+CREATE TYPE idr_mood AS ENUM ('good', 'bad');
+
+
+statement ok
+CREATE INDEX idr_j_inverted ON idr_j USING inverted ((json_transform(a, '{"x": "idr_session"}').x), (json_transform(a, '{"y": "idr_mood"}').y::TEXT));
+
+
+statement count 2
+INSERT INTO idr_j VALUES ('{"x": 1}'), ('{"x": 2, "y": "bad"}');
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT a, b FROM idr_t ORDER BY a;
+----
+a	b
+5	below
+500	above
+NULL	none
+
+
+connection after_crash
+query
+SELECT b FROM idr_t WHERE a::idr_later = 5;
+----
+b
+below
+
+
+connection after_crash
+statement error
+INSERT INTO idr_t VALUES (600, 'above');
+----
+db error: ERROR: value for domain idr_later violates check constraint "idr_below_100"
+
+
+connection after_crash
+statement error
+INSERT INTO idr_t VALUES (5, 'twice');
+----
+db error: ERROR: duplicate key value violates unique constraint "idr_t_unique"
+<slt:ignore>
+
+
+connection after_crash
+statement count 1
+INSERT INTO idr_t VALUES (6, 'below');
+
+
+connection after_crash
+query
+SELECT count(*) AS rows, sum(a) AS total FROM idr_s;
+----
+rows	total
+100	4950
+
+
+connection after_crash
+statement ok
+SET idr.max = 10;
+
+
+connection after_crash
+statement error
+INSERT INTO idr_s VALUES (50);
+----
+db error: ERROR: value for domain idr_session violates check constraint "idr_session_check"
+
+
+connection after_crash
+statement count 1
+INSERT INTO idr_s VALUES (7);
+
+
+connection after_crash
+statement ok
+SET search_path = pg_catalog;
+
+
+connection after_crash
+statement count 1
+INSERT INTO public.idr_j VALUES ('{"x": 3, "y": "good"}');
+
+
+connection after_crash
+query
+SELECT a FROM public.idr_j ORDER BY a::TEXT;
+----
+a
+{"x": 1}
+{"x": 2, "y": "bad"}
+{"x": 3, "y": "good"}

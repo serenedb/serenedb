@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <cmath>
 #include <limits>
 
@@ -37,7 +39,7 @@ bool TryCastBoolToDecimal(bool input, DST& result, CastParameters& parameters,
     HandleCastError::AssignError(
       absl::StrCat("Could not cast value true to DECIMAL(", width, ",", scale,
                    ")"),
-      parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   result = input ? kPowersOfTen<DST>[scale] : DST{0};
@@ -55,7 +57,7 @@ bool StandardNumericToDecimalCast(SRC input, DST& result,
     std::string error = absl::StrCat("Could not cast value ", input,
                                      " to DECIMAL(", width, ",", scale, ")");
     HandleCastError::AssignError(error, parameters,
-                                 HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   result = UnsafeNumericCast<DST>(DST(input) * kPowersOfTen<int64_t>[scale]);
@@ -76,7 +78,7 @@ bool WideNumericToDecimalCast(SRC input, DST& result,
     std::string error = absl::StrCat("Could not cast value ", input.ToString(),
                                      " to DECIMAL(", width, ",", scale, ")");
     HandleCastError::AssignError(error, parameters,
-                                 HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   using Convert =
@@ -93,12 +95,12 @@ bool DoubleToDecimalCast(SRC input, DST& result, CastParameters& parameters,
   if (roundedValue <= -kPowersOfTen<double>[width] ||
       roundedValue >= kPowersOfTen<double>[width] ||
       !Value::IsFinite(roundedValue)) {
-    std::string error = StringUtil::Format(
+    std::string error = absl::StrFormat(
       "Could not cast value %f to DECIMAL(%d,%d)", input, width, scale);
-    HandleCastError::AssignError(
-      error, parameters,
-      Value::IsNan(input) ? HandleCastError::FEATURE_NOT_SUPPORTED
-                          : HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+    HandleCastError::AssignError(error, parameters,
+                                 Value::IsNan(input)
+                                   ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                   : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   // For some reason PG does not use statistical rounding here (even though it
@@ -123,7 +125,8 @@ struct TryCastToDecimal {
     } else if constexpr (std::is_floating_point_v<SRC>) {
       return DoubleToDecimalCast(input, result, parameters, width, scale);
     } else if constexpr (!TypeIsNumber<SRC>()) {
-      throw NotImplementedException("Unimplemented type for TryCastToDecimal!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for TryCastToDecimal!"));
     } else if constexpr (!std::is_integral_v<SRC>) {
       return WideNumericToDecimalCast(input, result, parameters, width, scale);
     } else if constexpr (std::is_same_v<DST, hugeint_t>) {
@@ -163,7 +166,8 @@ bool TryCastDecimalToNumeric(SRC input, DST& result, CastParameters& parameters,
     std::string error = absl::StrCat(
       "Failed to cast decimal value ", ConvertToString::Operation(scaled_value),
       " to type ", magic_enum::enum_name(GetTypeId<DST>()));
-    HandleCastError::AssignError(error, parameters);
+    HandleCastError::AssignError(error, parameters,
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   return true;
@@ -220,8 +224,8 @@ struct TryCastFromDecimal {
       result = CastDecimalToFloatingPoint<SRC, DST>(input, scale);
       return true;
     } else if constexpr (!TypeIsNumber<DST>()) {
-      throw NotImplementedException(
-        "Unimplemented type for TryCastFromDecimal!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for TryCastFromDecimal!"));
     } else {
       return TryCastDecimalToNumeric(input, result, parameters, scale);
     }

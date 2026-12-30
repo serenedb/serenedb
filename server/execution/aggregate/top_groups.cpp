@@ -235,13 +235,11 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
   if (read.rows_to_come < _least_rows) {
     return 0;
   }
-  auto& next = _shared->next_look;
-  size_t due = next.load(std::memory_order_relaxed);
-  auto& taken = _shared->looks_taken;
-  if (taken.load(std::memory_order_relaxed) < kFirstLooks &&
-      taken.fetch_add(1, std::memory_order_relaxed) < kFirstLooks) {
+  if (_shared->looks.Count() < kFirstLooks) {
     return KeyLook::kRows;
   }
+  auto& next = _shared->next_look;
+  size_t due = next.load(std::memory_order_relaxed);
   const bool is_due =
     read.rows >= std::max(due, 4 * kRowsOfLaterLook) &&
     next.compare_exchange_strong(due, 2 * read.rows, std::memory_order_relaxed);
@@ -260,15 +258,21 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
     if (trial.rows_to_look_at == 0) {
       return false;
     }
-  }
-  if (!trial.look) {
-    trial.look = std::make_unique<KeyLook>(context, _input_keys, _limit);
+    if (trial.look) {
+      trial.look->Restart();
+    } else {
+      trial.look = std::make_unique<KeyLook>(context, _input_keys, _limit);
+    }
   }
   if (trial.look->Add(chunk) < trial.rows_to_look_at) {
     return false;
   }
-  trial.rows_to_look_at = 0;
+  const bool is_first =
+    std::exchange(trial.rows_to_look_at, 0) == KeyLook::kRows;
   trial.next_look = trial.chunks + 1;
+  if (is_first && _shared->looks.Count() >= kFirstLooks) {
+    return false;
+  }
   const auto met = _shared->looks.Add(*trial.look);
   const auto memory = static_cast<double>(
     duckdb::BufferManager::GetBufferManager(context).GetOperatorMemoryLimit());

@@ -101,7 +101,7 @@ size_t KeyLooks::RunsOfTop(const KeyLook& look, const KeysMet& met) {
   return std::accumulate(frequent.begin(), frequent.begin() + count, size_t{0});
 }
 
-KeysMet KeyLooks::Add(KeyLook& look) {
+KeysMet KeyLooks::Add(const KeyLook& look) {
   for (size_t word = 0; word < look._met.size(); ++word) {
     uint64_t keys = look._met[word];
     for (size_t times = 0; keys != 0 && times < _met.size(); ++times) {
@@ -125,7 +125,6 @@ KeysMet KeyLooks::Add(KeyLook& look) {
     met.twice += std::popcount(twice & ~often);
   }
   met.runs_of_top = static_cast<double>(RunsOfTop(look, met));
-  look.Restart();
   return met;
 }
 

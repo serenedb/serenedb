@@ -41,11 +41,10 @@ class KeyLook {
   KeyLook(duckdb::ClientContext& context, const GroupKeys& keys, size_t top);
 
   size_t Add(duckdb::DataChunk& chunk);
+  void Restart();
 
  private:
   friend class KeyLooks;
-
-  void Restart();
 
   static constexpr size_t kLoads = size_t{1} << 11;
 
@@ -73,7 +72,8 @@ struct KeysMet {
 
 class KeyLooks {
  public:
-  KeysMet Add(KeyLook& look);
+  KeysMet Add(const KeyLook& look);
+  size_t Count() const { return _looks.load(std::memory_order_relaxed); }
 
  private:
   size_t RunsOfTop(const KeyLook& look, const KeysMet& met);

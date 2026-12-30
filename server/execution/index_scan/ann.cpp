@@ -295,13 +295,11 @@ void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
   auto* table = BeginVerify(l.col_verify, seg, g, l);
   const bool conditional = absl::c_any_of(
     g.col_filters, [](const auto& filter) { return filter.is_score; });
-  const bool approximate =
-    g.vector_scorer->quant != irs::VectorQuantization::None;
   const auto append = [&](bool decided) {
     l.rescore_docs.clear();
     l.rescore_scores.clear();
     for (const auto& bound : l.maxsim.Group(0)) {
-      if (decided == (!conditional || (bound.found_by_all && !approximate))) {
+      if (decided == (!conditional || bound.exact)) {
         l.rescore_docs.push_back(bound.doc);
         l.rescore_scores.push_back(bound.upper);
       }

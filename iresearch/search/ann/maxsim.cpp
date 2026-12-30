@@ -32,8 +32,11 @@
 
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
+#include "iresearch/search/match/vector_slots.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
@@ -53,6 +56,44 @@ std::vector<doc_id_t> NullVectors(const AnnEntries& entries,
   return rows;
 }
 
+void MaxSimCandidates::ScoreRows(uint32_t d, const SegmentView& segment,
+                                 const AnnEntries& entries,
+                                 detail::LazyBitset& admitted, size_t rows,
+                                 std::span<const float> vectors,
+                                 std::span<const uint32_t> group_ends) {
+  SDB_IF_FAILURE("irs::MaxSimScoresEveryRow") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  detail::RawVectorReader reader{entries.Vectors(), segment.Base().Reader(), d};
+  reader.SetMaxSim({}, entries);
+  _bounds.resize(rows * group_ends.size());
+  size_t row = 0;
+  for (auto doc = admitted.Probe(doc_limits::kMin); !doc_limits::eof(doc);
+       doc = admitted.Probe(doc + 1)) {
+    if (entries.First(doc) == entries.End(doc)) {
+      continue;
+    }
+    size_t first = 0;
+    for (size_t group = 0; group < group_ends.size(); ++group) {
+      const auto end = size_t{group_ends[group]} * d;
+      const auto score =
+        reader.MaxSim(doc, vectors.subspan(first, end - first));
+      _bounds[group * rows + row] = {
+        .doc = doc,
+        .upper =
+          std::isnan(score) ? std::numeric_limits<score_t>::lowest() : score,
+        .exact = true,
+      };
+      first = end;
+    }
+    ++row;
+  }
+  SDB_ASSERT(row == rows);
+  for (size_t group = 0; group < group_ends.size(); ++group) {
+    _group_first[group + 1] = (group + 1) * rows;
+  }
+}
+
 void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
                               const PrepareContext& ctx,
                               const VectorFilterOptions& opts, uint32_t effort,
@@ -69,6 +110,10 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
       !PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
     return;
   }
+  const auto count = static_cast<uint32_t>(vectors.size() / d);
+  SDB_ASSERT(!group_ends.empty() && group_ends.back() == count);
+  uint64_t rows = 0;
+  uint64_t held = 0;
   std::optional<detail::LazyBitset> admitted;
   std::optional<detail::BitsetStorage> token_mask;
   if (inner) {
@@ -77,20 +122,32 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
     auto* words = token_mask->Words();
     for (auto doc = admitted->Probe(doc_limits::kMin); !doc_limits::eof(doc);
          doc = admitted->Probe(doc + 1)) {
-      roaring::internal::bitset_set_range(words, entries->First(doc),
-                                          entries->End(doc));
+      const auto first = entries->First(doc);
+      const auto end = entries->End(doc);
+      roaring::internal::bitset_set_range(words, first, end);
+      rows += first != end;
+      held += end - first;
     }
   }
   absl::c_copy_if(
     entries->InvalidRows(), std::back_inserter(_null_vectors),
     [&](doc_id_t doc) { return !admitted || admitted->Contains(doc); });
-  const TokenRows tokens{*entries, token_mask ? token_mask->Words() : nullptr};
+  const bool fits =
+    group_ends.size() == 1 ||
+    rows * group_ends.size() <= uint64_t{count} * opts.maxsim_depth;
+  const TokenRows tokens{
+    .entries = *entries,
+    .admitted = token_mask ? token_mask->Words() : nullptr,
+    .rows = fits ? rows : 0,
+    .held = held,
+  };
   const QueryBatch batch{.vectors = vectors, .d = d, .tokens = &tokens};
-  const auto count = batch.Size();
-  SDB_ASSERT(!group_ends.empty() && group_ends.back() == count);
   const auto collectors = _tokens.Reset(count, opts.maxsim_depth,
                                         std::numeric_limits<score_t>::lowest());
-  SearchBatch(segment, ctx, opts, batch, effort, collectors);
+  if (!SearchBatch(segment, ctx, opts, batch, effort, collectors)) {
+    ScoreRows(d, segment, *entries, *admitted, rows, vectors, group_ends);
+    return;
+  }
   size_t group = 0;
   uint32_t first = 0;
   for (const auto end : group_ends) {
@@ -135,15 +192,19 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
         row.incomplete += !complete;
       }
     }
+    const bool bounded =
+      incomplete == 0 || absl::c_all_of(_reached, [&](const auto& row) {
+        return row.second.incomplete == incomplete;
+      });
     const auto from = _bounds.size();
     containers::ReserveMore(_bounds, _reached.size());
     for (const auto& [doc, row] : _reached) {
       _bounds.push_back({
         .doc = doc,
-        .upper = row.incomplete == incomplete
-                   ? base + row.excess
-                   : std::numeric_limits<score_t>::infinity(),
-        .found_by_all = row.found == end - first,
+        .upper = bounded ? base + row.excess
+                         : std::numeric_limits<score_t>::infinity(),
+        .exact = bounded && row.found == end - first &&
+                 opts.quant == VectorQuantization::None,
       });
     }
     absl::c_sort(

@@ -197,11 +197,11 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
     return opts;
   }
 
-  void RemoveEveryThird() {
+  void Remove(const std::function<bool(irs::doc_id_t)>& removed) {
     irs::DocRemovalBuilder removal;
     for (irs::doc_id_t doc = 0; doc < static_cast<irs::doc_id_t>(kRows);
          ++doc) {
-      if (doc % 3 == 0) {
+      if (removed(doc)) {
         removal.Add(0, doc);
       }
     }
@@ -327,8 +327,34 @@ TEST_P(MaxSimTest, FilterAdmitsRows) {
 }
 
 TEST_P(MaxSimTest, RemovalsDropRows) {
-  RemoveEveryThird();
+  Remove([](irs::doc_id_t doc) { return doc % 3 == 0; });
   ExpectExhaustive(2, [](irs::doc_id_t doc) { return doc % 3 != 0; });
+}
+
+TEST_P(MaxSimTest, FewRowsAreScoredWhateverTheEffort) {
+  const auto kept = [](uint32_t row) { return row % 100 == 1; };
+  Remove([&](irs::doc_id_t doc) { return !kept(doc); });
+  const auto& segment = _reader[0];
+  irs::ann::MaxSimCandidates candidates;
+  const auto ends = Ends(2);
+  candidates.Search(kDim, segment, {}, Options(), 4, _queries, ends);
+  for (uint32_t g = 0; g < ends.size(); ++g) {
+    const auto queries = std::span<const float>{_queries}.subspan(
+      size_t{g} * 2 * kDim, size_t{2} * kDim);
+    std::vector<irs::doc_id_t> found;
+    for (const auto& bound : candidates.Group(g)) {
+      found.push_back(bound.doc);
+      EXPECT_NEAR(BruteForce(bound.doc, queries), bound.upper, 1e-4f);
+      EXPECT_TRUE(bound.exact);
+    }
+    std::vector<irs::doc_id_t> expected;
+    for (uint32_t row = 0; row < kRows; ++row) {
+      if (kept(row) && !Tokens(row).empty()) {
+        expected.push_back(static_cast<irs::doc_id_t>(row));
+      }
+    }
+    EXPECT_EQ(expected, found) << "group " << g;
+  }
 }
 
 TEST_P(MaxSimTest, RescoreReadsEveryVectorOfTheRow) {

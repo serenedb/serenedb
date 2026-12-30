@@ -27,6 +27,7 @@
 #include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -35,7 +36,7 @@ namespace irs::ann {
 struct MaxSimBound {
   doc_id_t doc;
   score_t upper;
-  bool found_by_all;
+  bool exact;
 };
 
 std::vector<doc_id_t> NullVectors(const AnnEntries& entries,
@@ -64,6 +65,11 @@ class MaxSimCandidates {
     uint32_t found = 0;
     uint32_t incomplete = 0;
   };
+
+  void ScoreRows(uint32_t d, const SegmentView& segment,
+                 const AnnEntries& entries, detail::LazyBitset& admitted,
+                 size_t rows, std::span<const float> vectors,
+                 std::span<const uint32_t> group_ends);
 
   BatchCollectors _tokens;
   irs::containers::FlatHashMap<doc_id_t, score_t> _best;

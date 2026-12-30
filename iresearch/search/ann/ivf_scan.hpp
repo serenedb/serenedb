@@ -100,7 +100,7 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      std::span<IvfQueryScan> scans,
                      std::span<Collector> collectors, const uint64_t* admitted);
 
-void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
+bool IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
                     const PrepareContext& ctx, const VectorFilterOptions& opts,
                     const QueryBatch& batch, uint32_t effort,
                     std::span<Collector> collectors, const uint64_t* admitted);

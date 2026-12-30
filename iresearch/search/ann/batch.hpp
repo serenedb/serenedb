@@ -36,6 +36,8 @@ namespace irs::ann {
 struct TokenRows {
   const AnnEntries& entries;
   const uint64_t* admitted;
+  uint64_t rows = 0;
+  uint64_t held = 0;
 };
 
 inline bool Admitted(const uint64_t* words, uint32_t id) noexcept {
@@ -73,7 +75,7 @@ inline bool HasIndex(const SegmentView& segment, field_id ann) {
   return segment.Hnsw(ann) || segment.Centroids(ann);
 }
 
-void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
+bool SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,
                  uint32_t effort, std::span<Collector> collectors);
 

@@ -39,7 +39,6 @@
 namespace irs::ann {
 namespace {
 
-constexpr double kVectorDecodeFloats = 1024;
 constexpr double kExactSkipCost = 0.5;
 
 double ScanCost(const QueryBuilder* prefilter, double docs,
@@ -54,7 +53,7 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
     query, ctx, [&](const QueryBuilder& inner, const QueryBuilder* index_part) {
       const auto docs = static_cast<double>(query.Segment().Docs());
       const auto rows_per_decode =
-        std::max(1.0, kVectorDecodeFloats /
+        std::max(1.0, double{irs::detail::kVectorDecodeFloats} /
                         static_cast<double>(query.Column().ArraySize()));
       if (ScanCost(&inner, docs, rows_per_decode) <=
           ScanCost(index_part, docs, rows_per_decode)) {

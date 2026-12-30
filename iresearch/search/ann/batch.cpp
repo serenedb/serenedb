@@ -120,17 +120,17 @@ void NormalizeQuery(std::span<const float> query,
   duckdb::L2NormalizeOp::Operation(query.data(), out.data(), query.size());
 }
 
-void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
+bool SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,
                  uint32_t effort, std::span<Collector> collectors) {
   SDB_ASSERT(batch.d != 0 && collectors.size() == batch.Size());
   SDB_ASSERT(opts.maxsim == (batch.tokens != nullptr));
   if (collectors.empty() || !segment.LiveDocs()) {
-    return;
+    return true;
   }
   QueryBuilder::ptr inner;
   if (!batch.tokens && !PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
-    return;
+    return true;
   }
   if (const auto* hnsw = segment.Hnsw(opts.ann_id)) {
     HnswSearchEach(*hnsw, segment, ctx, opts, batch, std::move(inner),
@@ -144,8 +144,10 @@ void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
     const auto* words = batch.tokens ? batch.tokens->admitted
                         : admitted   ? admitted->Words()
                                      : nullptr;
-    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors, words);
+    return IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors,
+                          words);
   }
+  return true;
 }
 
 }  // namespace irs::ann

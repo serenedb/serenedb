@@ -1292,13 +1292,15 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info =
     *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
-  const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
-  if (IsNativeCopyFormat(format)) {
-    duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                     bound_info->options),
-      true);
+  if (!sdb::connector::HasComputedCopyOption(copy_info)) {
+    const auto bound_info =
+      sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
+    if (IsNativeCopyFormat(format)) {
+      duckdb::CheckCopyFormatOptions(
+        duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
+                                       bound_info->options),
+        true);
+    }
   }
   const auto copy_columns =
     copy_info.select_list.empty()
@@ -2007,10 +2009,7 @@ void PgWireSession::DescribePortal(Portal& portal) {
   Session().OpenImplicitBlock();
   const auto plan =
     ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  const auto shape = [&] {
-    const auto internal = _connection_ctx->InternalStatements();
-    return plan->Describe(portal.bind_info.param_values);
-  }();
+  const auto shape = plan->Describe(portal.bind_info.param_values);
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
@@ -2156,7 +2155,9 @@ yaclib::Task<> PgWireSession::RunCopy(
     // COPY FROM STDIN: RunCopyFromStdin brings the feeder live before the
     // sniff.
     co_await RunCopyFromStdin(std::move(statement));
-  } else if (IsNativeCopyFormat(copy.format)) {
+  } else if (IsNativeCopyFormat(copy.format) &&
+             !sdb::connector::HasComputedCopyOption(
+               *irs::utils::downCast<duckdb::CopyStatement>(*statement).info)) {
     // Inner query through the wire collector (parallel + PGCOPY/text
     // framing), instead of the single-threaded CopyFunction.
     co_await RunCopyToStdout(std::move(statement), copy.format);

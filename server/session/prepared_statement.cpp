@@ -144,7 +144,9 @@ std::shared_ptr<const PreparedStatementData> PreparedStatement::Describe(
   if (_plan->properties.bound_all_parameters) {
     return _plan;
   }
-  const auto described = RequireContext()->Prepare(ExecuteWith(values));
+  const auto context = RequireContext();
+  const auto internal = context->InternalStatements();
+  const auto described = context->Prepare(ExecuteWith(values));
   if (described->HasError()) {
     described->GetErrorObject().Throw();
   }

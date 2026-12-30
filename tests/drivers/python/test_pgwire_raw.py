@@ -4569,13 +4569,37 @@ def test_copy_text_rejects_unknown_option(conn):
         conn.run_ok("drop table if exists smoke_copy_txtopt")
 
 
-@pytest.mark.parametrize("copy", ["(SELECT 1 AS a, 2 AS b) TO STDOUT", "smoke_copy_query FROM STDIN"])
-def test_copy_option_that_asks_for_the_running_query(conn, copy):
-    conn.run_ok("drop table if exists smoke_copy_query")
-    conn.run_ok("create table smoke_copy_query(a int, b int)")
-    m = conn.run(f"COPY {copy} (FORMAT csv, DELIMITER (left(current_query(), 1)))")
-    assert sqlstates(m) == ["22004"], (types(m), errors(m))
-    conn.run_ok("drop table smoke_copy_query")
+@pytest.mark.parametrize("copy_format", ["text", "csv"])
+@pytest.mark.parametrize("option,delimiter", [
+    ("current_query()", b"C"),
+    ("json_serialize_plan('PIVOT copy_pivoted ON q USING sum(a)')::text", b"{"),
+])
+def test_copy_computes_its_options_as_part_of_its_query(conn, option, delimiter, copy_format):
+    _pivot_setup(conn, "copy_pivoted")
+    conn.run_ok("DROP TABLE IF EXISTS copy_computed")
+    conn.run_ok("CREATE TABLE copy_computed (a int, b int)")
+    options = f"(FORMAT {copy_format}, DELIMITER (left({option}, 1)))"
+    row = b"1" + delimiter + b"2\n"
+    conn.send("Q", _cstr(f"COPY copy_computed FROM STDIN {options}"))
+    assert conn.read_msg()[0] == "G"
+    conn.send("d", row)
+    conn.send("c")
+    m = conn.drain_to_ready()
+    assert tags(m) == [b"COPY 1"], errors(m)
+    m = conn.run_ok(f"COPY copy_computed TO STDOUT {options}")
+    assert types(m) == ["H", "d", "c", "C", "Z"] and m[1][1] == row, m
+    conn.run_ok("DROP TABLE copy_computed, copy_pivoted")
+
+
+@pytest.mark.parametrize("copy", ["(SELECT 1) TO STDOUT", "copy_limited FROM STDIN"])
+def test_copy_computes_its_options_no_longer_than_the_time_limit(conn, copy):
+    conn.run_ok("DROP TABLE IF EXISTS copy_limited")
+    conn.run_ok("CREATE TABLE copy_limited (a int)")
+    conn.run_ok("SET statement_timeout = '100ms'")
+    m = conn.run(f"COPY {copy} (DELIMITER (CASE WHEN pg_sleep(0.5) IS NULL THEN ',' ELSE '|' END))")
+    assert sqlstates(m) == ["57014"], (types(m), errors(m))
+    conn.run_ok("RESET statement_timeout")
+    conn.run_ok("DROP TABLE copy_limited")
 
 
 def test_application_name_ascii_sanitized():

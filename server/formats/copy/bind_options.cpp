@@ -22,7 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/formats/copy/options.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -30,10 +33,25 @@ namespace sdb::connector {
 
 std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info) {
+  SDB_ASSERT(!HasComputedCopyOption(info));
   auto bound = info.Copy();
   ConnectionContext::Get(context).RunFunctionInTransaction(
     [&] { duckdb::Binder::CreateBinder(context)->BindCopyOptions(*bound); });
   return bound;
+}
+
+bool HasComputedCopyOption(const duckdb::CopyInfo& info) {
+  bool computed = false;
+  for (const auto& [_, option] : info.parsed_options) {
+    if (option) {
+      duckdb::ParsedExpressionIterator::VisitExpression<
+        duckdb::FunctionExpression>(
+        *option, [&](const duckdb::FunctionExpression& call) {
+          computed |= call.FunctionName() != "row";
+        });
+    }
+  }
+  return computed;
 }
 
 bool HasEncodingOption(const duckdb::CopyInfo& info) {

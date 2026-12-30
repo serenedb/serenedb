@@ -20,7 +20,10 @@
 
 #include <gtest/gtest.h>
 
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/planner/planner.hpp"
 #include "server/session/connection_context.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -32,6 +35,10 @@ TEST(ConnectionContextTest, ItsHeadersLeaveMultiplyAddFused) {
 #endif
   const volatile double x = 1 + 0x1p-52;
   EXPECT_EQ(MultiplyAdd(x, x, -(1 + 0x1p-51)), 0x1p-104);
+}
+
+TEST(ConnectionContextTest, SqlIsPlannedOnlyWhileAQueryRuns) {
+  EXPECT_THROW(duckdb::Planner{sdb::test::EngineContext()}, irs::SqlException);
 }
 
 }  // namespace

@@ -15,8 +15,9 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -46,7 +47,10 @@ namespace duckdb {
 
 Planner::Planner(ClientContext& context)
   : context(context), binder(Binder::CreateBinder(context)) {
-  SDB_ASSERT(sdb::ConnectionContext::Get(context).HasActiveQuery());
+  if (!sdb::ConnectionContext::Get(context).HasActiveQuery()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("SQL can only be planned while a query runs"));
+  }
 }
 
 static void RenderSQLExplain(std::unique_ptr<LogicalOperator>& op,

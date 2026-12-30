@@ -725,6 +725,8 @@ BufferHandle& TupleDataAllocator::PinRowBlock(TupleDataPinState& pin_state,
     D_ASSERT(row_block_index < row_blocks.size());
     auto& row_block = row_blocks[row_block_index];
     D_ASSERT(row_block.handle);
+    D_ASSERT(pin_state.properties != TupleDataPinProperties::ALREADY_PINNED ||
+             row_block.handle->GetMemory().GetReaders() != 0);
     it =
       pin_state.row_handles
         .emplace(row_block_index, buffer_manager.Pin(context, row_block.handle))
@@ -740,6 +742,8 @@ BufferHandle& TupleDataAllocator::PinHeapBlock(
     D_ASSERT(heap_block_index < heap_blocks.size());
     auto& heap_block = heap_blocks[heap_block_index];
     D_ASSERT(heap_block.handle);
+    D_ASSERT(pin_state.properties != TupleDataPinProperties::ALREADY_PINNED ||
+             heap_block.handle->GetMemory().GetReaders() != 0);
     it = pin_state.heap_handles
            .emplace(heap_block_index,
                     buffer_manager.Pin(context, heap_block.handle))

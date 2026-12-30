@@ -183,6 +183,7 @@ def parse_args(argv):
 
 
 def build_units(ctx, args, suites, skips):
+    sqllogic.prepare_tests(ctx, args, suites)
     units = []
     if "sqllogic" in suites or "internet" in suites:
         units += [u for u in sqllogic.sqllogic_units(ctx, args, skips) if u.suite in suites]

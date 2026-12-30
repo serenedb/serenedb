@@ -66,10 +66,8 @@ def _sqlsmith_run(ctx, seconds):
 
 
 def _cancellable_files(ctx):
-    base = sqllogic.sqllogic_dir(ctx)
     files = []
-    for path in sqllogic.find_tests(base / "sdb", True):
-        rel = str(path.relative_to(base))
+    for path, rel in sqllogic.sdb_tests(ctx, True):
         if sqllogic.CORPUS in rel or path.name.endswith(".gen.test"):
             continue
         try:

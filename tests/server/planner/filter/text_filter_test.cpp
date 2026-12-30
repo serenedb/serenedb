@@ -368,7 +368,7 @@ TEST_F(TextFilterTest,
                                 ", every ", pass.stride, " rows"));
       for (const auto& cached : CacheKeys(r, *col)) {
         cache.Delete<irs::codecs::DecodedDictionary>(
-          irs::Runtime::Get().Objects(), cached);
+          irs::Runtime::Get().DecodedData(), cached);
       }
       cache.SetMaxMemory(pass.room ? room : cache.GetCurrentMemory());
       auto filter_state =
@@ -616,7 +616,7 @@ TEST_F(TextFilterTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
       SCOPED_TRACE(with_room ? "cache with room" : "cache without room");
       for (const auto& key : CacheKeys(r, *col)) {
         cache.Delete<irs::codecs::DecodedDictionary>(
-          irs::Runtime::Get().Objects(), key);
+          irs::Runtime::Get().DecodedData(), key);
       }
       cache.SetMaxMemory(with_room ? room : cache.GetCurrentMemory());
       auto filter_state =

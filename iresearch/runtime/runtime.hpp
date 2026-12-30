@@ -62,6 +62,9 @@ class Runtime {
   const duckdb::GlobalObjectCache::Handle& Objects() const noexcept {
     return _objects;
   }
+  const duckdb::GlobalObjectCache::Handle& DecodedData() const noexcept {
+    return _decoded_data;
+  }
   duckdb::FileSystem& Files() noexcept { return _files; }
   duckdb::FileSystem& InternalFiles() noexcept { return _internal_files; }
   duckdb::FileSystem& LocalFiles() noexcept { return _local_files; }
@@ -105,6 +108,9 @@ class Runtime {
   duckdb::RuntimeConfig _config;
   duckdb::GlobalObjectCache::Scope _object_cache;
   duckdb::GlobalObjectCache::Handle _objects{_object_cache};
+  duckdb::GlobalObjectCache::Scope _decoded_cache{
+    duckdb::GlobalObjectCache::Content::DecodedData};
+  duckdb::GlobalObjectCache::Handle _decoded_data{_decoded_cache};
   duckdb::MemoryFileSystem& _memory_files;
   duckdb::RuntimeFileSystem _files{true};
   duckdb::RuntimeFileSystem _internal_files{false};

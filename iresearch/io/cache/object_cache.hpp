@@ -86,12 +86,17 @@ class GlobalObjectCache final {
   friend class ObjectCache;
 
  public:
+  enum class Content : uint8_t {
+    Objects,
+    DecodedData,
+  };
+
   class Handle;
   class Scope final {
     friend class Handle;
 
    public:
-    Scope();
+    explicit Scope(Content content = Content::Objects);
     ~Scope();
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
@@ -155,6 +160,8 @@ class GlobalObjectCache final {
   bool HoldsTooMuch(const SessionMemory& session) const;
 
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
+  idx_t EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
+                         const Handle& requester);
   size_t GetEntryCount(const Handle& target) const;
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
@@ -169,7 +176,9 @@ class GlobalObjectCache final {
   }
 
   idx_t GetMaxMemory() const { return max_memory.load(); }
-  idx_t GetCurrentMemory() const { return current_memory.load(); }
+  idx_t GetCurrentMemory() const {
+    return object_memory.load() + decoded_memory.load();
+  }
   std::optional<idx_t> ExplicitMaxMemory() const;
   void SetMaxMemory(idx_t max_memory);
   void SetMaxMemory(std::optional<idx_t> max_memory);
@@ -185,7 +194,7 @@ class GlobalObjectCache final {
 
   GlobalObjectCache();
   void UpdateMaxMemory(idx_t bytes, LimitMode mode);
-  std::shared_ptr<ObjectCache> Register();
+  std::shared_ptr<ObjectCache> Register(Content content);
   void Unregister(const std::shared_ptr<ObjectCache>& cache);
   std::shared_ptr<void> GetPersistent(const Handle& target,
                                       object_cache::KeyView key);
@@ -198,7 +207,8 @@ class GlobalObjectCache final {
                  std::shared_ptr<ObjectCacheEntry> value);
   void DeleteObject(const Handle& target, object_cache::KeyView key);
   idx_t Excess() const;
-  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes);
+  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes,
+              bool only_decoded = false);
 
   using Caches = std::vector<std::shared_ptr<ObjectCache>>;
   mutable absl::Mutex mutex;
@@ -207,7 +217,8 @@ class GlobalObjectCache final {
   size_t next = 0;
   bool explicit_max_memory = false;
   std::atomic<idx_t> max_memory;
-  std::atomic<idx_t> current_memory{0};
+  std::atomic<idx_t> object_memory{0};
+  std::atomic<idx_t> decoded_memory{0};
   std::atomic<idx_t> held_memory{0};
 };
 

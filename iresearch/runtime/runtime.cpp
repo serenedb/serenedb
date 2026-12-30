@@ -113,6 +113,7 @@ Runtime::~Runtime() {
   gStarted = nullptr;
   log::SetLogger(nullptr);
   _object_cache.Close();
+  _decoded_cache.Close();
   _memory_files.Clear();
 }
 

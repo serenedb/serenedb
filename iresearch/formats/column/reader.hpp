@@ -313,7 +313,7 @@ class ColumnReader {
   codecs::BlockEntries Entries(ScanState& s, uint64_t row,
                                duckdb::TableFilterState* filter_state) const;
 
-  bool Changed(size_t block, const ScanState& s) const noexcept;
+  bool HasChanges(size_t block, const ScanState& s) const noexcept;
   bool HasCodes(size_t block, const ScanState& s) const noexcept {
     return Functions(block, s.column).codes;
   }

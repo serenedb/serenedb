@@ -309,8 +309,7 @@ size_t EstimateLiveWindows(ScanGlobalState& g, duckdb::ClientContext& context,
     if (next < groups.Count()) {
       ClassifySegmentColFilters(segment, g, g.col_filters, states, classified);
       checks.Clear();
-      BuildRowGroupChecks(g, segment, classified.active, context, states,
-                          checks);
+      BuildRowGroupChecks(g, seg, classified.active, context, states, checks);
     }
     for (; next < groups.Count(); next += step) {
       const auto rg = static_cast<uint32_t>(next);

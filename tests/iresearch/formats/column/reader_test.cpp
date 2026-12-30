@@ -3198,7 +3198,7 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   for (size_t b = 0; b != blocks.size(); ++b) {
     const auto block_row = b * c.row_group;
     const auto entries = col.Entries(changed, block_row, nullptr);
-    ASSERT_EQ(col.Changed(b, changed), b % 2 == 1);
+    ASSERT_EQ(col.HasChanges(b, changed), b % 2 == 1);
     ASSERT_TRUE(col.HasCodes(b, changed));
     if (b % 2 == 0) {
       continue;

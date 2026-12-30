@@ -438,7 +438,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       return;
     }
     if (first.byte_size > duckdb::InputFile::HINT_CHUNK &&
-        Functions(block, column).codes_range && !Changed(block, *s)) {
+        Functions(block, column).codes_range && !HasChanges(block, *s)) {
       file->Hint(first.file_offset, codecs::kMostHeaderBytes);
       if (first.shared_size != 0) {
         file->Hint(first.shared_offset, first.shared_size);
@@ -588,7 +588,7 @@ void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,
     const auto block_end = m.file_offset + m.byte_size;
     auto codes_begin = block_end;
     auto codes_end = block_end;
-    if (Functions(b, s.column).codes_range && !Changed(b, s)) {
+    if (Functions(b, s.column).codes_range && !HasChanges(b, s)) {
       const auto from =
         m.file_offset + static_cast<uint64_t>(begin * m.byte_size);
       const auto to = m.file_offset + static_cast<uint64_t>(end * m.byte_size);
@@ -625,7 +625,7 @@ void ColumnReader::PrefetchEntries(size_t block, const ReadContext& ctx,
   const auto see = [&](size_t b) {
     const auto& m = _segments[b];
     const auto& function = Functions(b, s.column);
-    if (!function.codes_range || Changed(b, s)) {
+    if (!function.codes_range || HasChanges(b, s)) {
       return;
     }
     const auto range = function.codes_range(
@@ -981,7 +981,7 @@ bool ColumnReader::FilterRuns(ScanState& s, const codecs::PickedRuns& picked,
   return true;
 }
 
-bool ColumnReader::Changed(size_t block, const ScanState& s) const noexcept {
+bool ColumnReader::HasChanges(size_t block, const ScanState& s) const noexcept {
   const auto begin = _offsets[block];
   const auto end = _offsets[block + 1];
   return (s.deleted && s.deleted->CountInRange(begin, end) != 0) ||

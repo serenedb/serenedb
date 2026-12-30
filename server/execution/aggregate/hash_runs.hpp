@@ -176,7 +176,7 @@ struct KeyCount {
   uint64_t count;
 };
 
-using KeyCandidates = TopCandidates<KeyCount>;
+using KeyCandidates = TopByAmount<KeyCount>;
 
 inline void CompactCounts(KeyCandidates& candidates, size_t parts) {
   const auto place = [bits = std::countr_zero(parts)](const KeyCount& key) {

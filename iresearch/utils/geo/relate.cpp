@@ -21,6 +21,8 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/utils/debug/unreachable.hpp"
+
 namespace irs::geo {
 namespace {
 

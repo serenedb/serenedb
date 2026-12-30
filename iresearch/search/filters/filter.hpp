@@ -54,6 +54,11 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 
+namespace duckdb {
+
+class ClientContext;
+
+}  // namespace duckdb
 namespace irs {
 
 struct PreparedStateVisitor;

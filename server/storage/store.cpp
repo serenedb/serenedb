@@ -267,13 +267,13 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
   : _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::FileSystem::IsRemoteFile(path)},
+    _id{id},
     _serial{NextStoreSerial()},
     _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
-    _layout{layout},
-    _id{id} {
+    _layout{layout} {
   SDB_ASSERT(id != 0);
   ApplyOptions(layout->Options());
   auto& fs = catalog::StorageFileSystem();

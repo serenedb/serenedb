@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -26,8 +28,11 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -97,4 +102,73 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
 TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
   CheckListViews<int32_t>(duckdb::ArrowOffsetSize::REGULAR);
   CheckListViews<int64_t>(duckdb::ArrowOffsetSize::LARGE);
+}
+
+TEST(ArrowAppenderTest, list_and_map_ranges_across_appends) {
+  const duckdb::LogicalType integer = duckdb::LogicalType::INTEGER;
+  const std::vector types{duckdb::LogicalType::LIST(integer),
+                          duckdb::LogicalType::MAP(integer, integer)};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  for (int32_t i = 0; i < 4; ++i) {
+    const std::vector<duckdb::Value> keys{i * 2, i * 2 + 1};
+    chunk.data[0].SetValue(i, duckdb::Value::LIST(integer, keys));
+    chunk.data[1].SetValue(
+      i, duckdb::Value::MAP(integer, integer, keys,
+                            {i + 10, duckdb::Value{integer}}));
+  }
+  chunk.SetChildCardinality(4);
+  duckdb::ArrowAppender appender{types, 5, {}, {}};
+  appender.Append(chunk, 1, 3, chunk.size());
+  std::array<duckdb::sel_t, 3> selected{3, 0, 3};
+  chunk.Slice(duckdb::SelectionVector{selected.data(), selected.size()},
+              selected.size());
+  appender.Append(chunk, 0, chunk.size(), chunk.size());
+  auto array = appender.Finalize();
+  absl::Cleanup release = [&] { array.release(&array); };
+  const auto data = [](const auto& column, size_t count) {
+    return std::span{static_cast<const int32_t*>(column.buffers[1]), count};
+  };
+  const auto& lists = *array.children[0];
+  const auto& maps = *array.children[1];
+  const auto& entries = *maps.children[0];
+  const std::array offsets{0, 2, 4, 6, 8, 10};
+  const std::array keys{2, 3, 4, 5, 6, 7, 0, 1, 6, 7};
+  EXPECT_TRUE(std::ranges::equal(data(lists, 6), offsets));
+  EXPECT_TRUE(std::ranges::equal(data(maps, 6), offsets));
+  ASSERT_EQ(lists.children[0]->length, keys.size());
+  ASSERT_EQ(entries.length, keys.size());
+  EXPECT_TRUE(std::ranges::equal(data(*lists.children[0], 10), keys));
+  EXPECT_TRUE(std::ranges::equal(data(*entries.children[0], 10), keys));
+  const auto& values = *entries.children[1];
+  EXPECT_EQ(values.null_count, 5);
+  const auto* valid = static_cast<const uint8_t*>(values.buffers[0]);
+  const auto numbers = data(values, 10);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    EXPECT_EQ((valid[i / 8] >> (i % 8)) & 1, i % 2 == 0);
+    if (i % 2 == 0) {
+      EXPECT_EQ(numbers[i], keys[i] / 2 + 10);
+    }
+  }
+}
+
+TEST(ArrowAppenderTest, repeated_lists_exceed_regular_offsets) {
+  constexpr size_t kRows = 2048;
+  constexpr size_t kLength = 1 << 20;
+  const std::vector types{
+    duckdb::LogicalType::LIST(duckdb::LogicalType::TINYINT)};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, kRows);
+  auto& lists = chunk.data[0];
+  duckdb::ListVector::SetListSize(lists, kLength);
+  auto& child = duckdb::ListVector::GetChildMutable(lists);
+  duckdb::FlatVector::ValidityMutable(child).SetAllInvalid(kLength);
+  auto* rows = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+  for (size_t i = 0; i < kRows; ++i) {
+    rows[i] = {0, kLength};
+  }
+  chunk.SetChildCardinality(kRows);
+  duckdb::ArrowAppender appender{types, kRows, {}, {}};
+  EXPECT_THROW(appender.Append(chunk, 0, kRows, kRows),
+               duckdb::InvalidInputException);
 }

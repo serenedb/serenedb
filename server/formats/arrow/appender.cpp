@@ -357,9 +357,9 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
           append_data.options.arrow_output_version >=
             ArrowFormatVersion::V1_4) {
         if (append_data.options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-          InitializeAppenderForType<ArrowListViewData<>>(append_data);
+          InitializeAppenderForType<ArrowListData<int64_t, true>>(append_data);
         } else {
-          InitializeAppenderForType<ArrowListViewData<int32_t>>(append_data);
+          InitializeAppenderForType<ArrowListData<int32_t, true>>(append_data);
         }
       } else {
         if (append_data.options.arrow_offset_size == ArrowOffsetSize::LARGE) {

@@ -15,7 +15,6 @@
 #include "server/formats/arrow/appender/enum_data.hpp"
 #include "server/formats/arrow/appender/fixed_size_list_data.hpp"
 #include "server/formats/arrow/appender/list_data.hpp"
-#include "server/formats/arrow/appender/list_view_data.hpp"
 #include "server/formats/arrow/appender/map_data.hpp"
 #include "server/formats/arrow/appender/null_data.hpp"
 #include "server/formats/arrow/appender/scalar_data.hpp"

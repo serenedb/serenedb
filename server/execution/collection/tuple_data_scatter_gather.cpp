@@ -1821,13 +1821,12 @@ static void TupleDataCastToArray(Vector& cast_vector, Vector& target,
   if (scan_count == 0) {
     return;
   }
-  // the cast overwrites the validity of the whole target, so it can only be
-  // used if no NULLs were set
-  bool identity = FlatVector::Validity(target).CannotHaveNull();
-  for (idx_t i = 0; i < scan_count && identity; i++) {
-    identity = target_sel.get_index(i) == i;
+  bool whole_target = scan_count == FlatVector::GetCapacity(target) &&
+                      FlatVector::Validity(target).CannotHaveNull();
+  for (idx_t i = 0; whole_target && target_sel.IsSet() && i < scan_count; ++i) {
+    whole_target = target_sel.get_index(i) == i;
   }
-  if (identity) {
+  if (whole_target) {
     VectorOperations::DefaultCast(cast_vector, target, scan_count);
     return;
   }

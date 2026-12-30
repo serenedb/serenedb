@@ -181,7 +181,7 @@ def generate(gen):
              modin, modout, analyze, align, storage, collation, basetype,
              relid, typmod, notnull, default) in types])
     gen.write('builtin_procs.gen.inc', [
-        f'{{{cpp_str(name)}, {oid}, {nargs}, {rettype}, '
+        f'{{{oid}, {cpp_str(name)}, {nargs}, {rettype}, '
         f'{{{", ".join(map(str, argtypes))}}}, {cpp_char(kind)}, '
         f'{cpp_bool(retset)}, {cpp_char(volatility)}, {cpp_bool(strict)}, '
         f'{lang}, {cpp_str(src)}}},'

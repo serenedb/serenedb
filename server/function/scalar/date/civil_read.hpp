@@ -84,8 +84,8 @@ class ReadPlanner {
   std::array<Place, 2 * kSegmentBytes> _places;
   size_t _size = 0;
   uint32_t _slots = 0;
-  bool _half_day = false;
   ShortYears _years;
+  bool _half_day = false;
 };
 
 class PlansBySize {

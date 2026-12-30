@@ -2507,9 +2507,9 @@ TEST(sq8_quantizer_test, level_bound_prunes_only_rows_below_the_threshold) {
     }
     const QuantizerLevelBound bound{.width = kWidth,
                                     .query_step = kStep,
-                                    .row_stride = kTails,
                                     .query = q_tails,
-                                    .rows = tails.data()};
+                                    .rows = tails.data(),
+                                    .row_stride = kTails};
     std::vector<score_t> full(n);
     if (!reader->ComputeGatheredBounded(f.codes.data(), f.record_size, ids,
                                         bound, kNoPrune, full.data())) {

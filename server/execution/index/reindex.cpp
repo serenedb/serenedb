@@ -119,10 +119,10 @@ struct Refreshed {
 struct ReindexRun {
   catalog::Oid place_oid = 0;
   catalog::Oid index_oid = 0;
-  bool manual = false;
   std::string place;
   std::string schema;
   std::string name;
+  bool manual = false;
   duckdb::timestamp_t start;
   duckdb::timestamp_t finish;
   std::optional<Refreshed> done;
@@ -564,10 +564,10 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   ReindexRun run{
     .place_oid = place,
     .index_oid = oid,
-    .manual = connection.job_depth == 0,
     .place = place == 0 ? std::string{} : view.Get(place).header.name,
     .schema = view.Get(view.SchemaOf(index)).header.name,
     .name = index.header.name,
+    .manual = connection.job_depth == 0,
     .start = duckdb::Timestamp::GetCurrentTimestamp(),
   };
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");

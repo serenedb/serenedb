@@ -201,6 +201,8 @@ class CsvScanGlobal {
   std::shared_ptr<RowSource> whole;
   std::unique_ptr<RowRanges> ranges;
   idx_t num_columns = 0;
+  bool count_only = false;
+  bool lean_batches = false;
   std::vector<CsvScanColumn> columns;
   std::vector<CsvScanFilter> filters;
   std::vector<bool> filtered;
@@ -210,8 +212,6 @@ class CsvScanGlobal {
   bool ignore_errors = false;
   bool print_line = true;
   bool skip_bom = false;
-  bool count_only = false;
-  bool lean_batches = false;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
   CsvNullMatcher extra_nulls;

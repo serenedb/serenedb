@@ -457,7 +457,6 @@ class ConnectionContext final
   catalog::Oid pending_copy_relid = 0;
 
   uint32_t job_depth = 0;
-  bool replays_rows = false;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
 
@@ -489,6 +488,7 @@ class ConnectionContext final
     prepared_statements;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
+  bool replays_rows = false;
 
  private:
   class NestedQuery;

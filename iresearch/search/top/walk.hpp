@@ -91,8 +91,8 @@ class ConstantWalk : public Root {
   explicit ConstantWalk(Table table, bool prune, score_t score, Args&&... args)
     : _node{std::forward<Args>(args)...},
       _score{score},
-      _prune{prune},
-      _admit{table} {}
+      _admit{table},
+      _prune{prune} {}
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     if (_prune && !collector.Admits(_score)) {
@@ -117,8 +117,8 @@ class ConstantWalk : public Root {
  private:
   Node _node;
   score_t _score;
-  bool _prune;
   [[no_unique_address]] Admit<Table> _admit;
+  bool _prune;
 };
 
 }  // namespace irs::top

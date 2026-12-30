@@ -135,8 +135,8 @@ class PhraseCheck final : public TokenConsumer {
     std::vector<Walk> _forks;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
-    bool _overran = false;
     uint64_t _steps = 0;
+    bool _overran = false;
   };
 
   class AutomatonMatch {

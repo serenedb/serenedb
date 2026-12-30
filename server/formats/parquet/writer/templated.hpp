@@ -111,6 +111,9 @@ class StandardWriterPageState : public ColumnWriterPageState {
       dict_encoder(dict_bit_width) {}
   duckdb_parquet::Encoding::type encoding;
 
+  bool dbp_initialized{false};
+  bool dlba_initialized{false};
+  bool bss_initialized{false};
   DbpEncoder dbp_encoder;
 
   DlbaEncoder dlba_encoder;
@@ -119,9 +122,6 @@ class StandardWriterPageState : public ColumnWriterPageState {
 
   const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
   const uint32_t* dictionary_indices;
-  bool dbp_initialized{false};
-  bool bss_initialized{false};
-  bool dlba_initialized{false};
   bool dict_written_value{false};
   uint32_t dict_bit_width;
   RleBpEncoder dict_encoder;

@@ -444,10 +444,10 @@ class AsOfHashGroup {
   HashGroupPtr right_group;
   absl::Mutex merge_lock;
   bool merges_started = false;
-  // The processing stage for this group
-  AsOfJoinSourceStage stage{AsOfJoinSourceStage::INIT};
   //! The right outer join markers
   OuterJoinMarker right_outer;
+  // The processing stage for this group
+  AsOfJoinSourceStage stage{AsOfJoinSourceStage::INIT};
   //! The the number of blocks per thread.
   idx_t per_thread = 0;
   //! The the number of tasks per stage.

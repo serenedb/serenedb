@@ -148,8 +148,8 @@ class SearchSinkInsertBaseImpl {
     // stores nothing.
     irs::field_id store_column{irs::field_limits::invalid()};
     irs::IndexFeatures index_features;
-    bool keyword = false;
     irs::DictRef dict;
+    bool keyword = false;
   };
 
   [[noreturn]] void FieldFailed(irs::field_id id) const;

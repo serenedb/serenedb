@@ -1765,11 +1765,11 @@ class WideDictionaryReader {
   std::optional<WideReader<W, DictionaryReader<uint64_t>>> _parts;
   duckdb::const_data_ptr_t _entries = nullptr;
   uint32_t _count = 0;
-  uint32_t _accepted = 0;
   FrameHeader _frames;
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
   std::vector<uint8_t> _verdicts;
+  uint32_t _accepted = 0;
   std::shared_ptr<duckdb::SelectionVector> _sel;
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
 };

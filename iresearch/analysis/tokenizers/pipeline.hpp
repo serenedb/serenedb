@@ -270,12 +270,12 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     const duckdb::string_t* _data = nullptr;
     const TokenBatch* _src = nullptr;
     DocRuns _src_runs{};
+    doc_id_t _first_doc = 0;
     ChainPos _pos;
     ChildPos _cp;
     std::unique_ptr<TokenSink> _scratch;
     Rebase _rebase;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
-    doc_id_t _first_doc = 0;
     doc_id_t _open_doc = doc_limits::kInvalid;
     uint32_t _cur_parent = 0;
     uint32_t _parent_inc = 0;

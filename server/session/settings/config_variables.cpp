@@ -224,16 +224,16 @@ using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
 struct VariableDescription {
   duckdb::SettingAccess access;
   LogicalTypeId type;
-  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-  // The callback acts on the session or the server, or reads an object that can
-  // still be created before the value is set
-  bool only_when_set = false;
   std::string_view description;
   duckdb::Value (*default_value)() = nullptr;
   SetVariableCallback set_callback = nullptr;
   ResetVariableCallback reset_callback = nullptr;
+  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
+  // The callback acts on the session or the server, or reads an object that can
+  // still be created before the value is set
+  bool only_when_set = false;
 };
 
 struct NamedVariable {
@@ -611,268 +611,280 @@ constexpr NamedVariable kSettings[] = {
   {
     "sdb_ai_text_default_secret",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Name of the openai secret used by ai_generate, ai_classify, "
-        "ai_classify_labels, ai_extract, ai_filter, ai_translate, ai_redact, "
-        "ai_score, ai_rerank, ai_agg and ai_summarize_agg when the call does "
-        "not pass secret_name. Default: '' (no default).",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = CheckDefaultSecret,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "Name of the openai secret used by ai_generate, ai_classify, "
+      "ai_classify_labels, ai_extract, ai_filter, ai_translate, ai_redact, "
+      "ai_score, ai_rerank, ai_agg and ai_summarize_agg when the call does "
+      "not pass secret_name. Default: '' (no default).",
+      [] { return duckdb::Value{""}; },
+      CheckDefaultSecret,
     },
   },
   {
     "sdb_ai_embedding_default_secret",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Name of the openai secret used by ai_embed and ai_similarity when "
-        "the call does not pass secret_name. Default: '' (no default).",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = CheckDefaultSecret,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "Name of the openai secret used by ai_embed and ai_similarity when "
+      "the call does not pass secret_name. Default: '' (no default).",
+      [] { return duckdb::Value{""}; },
+      CheckDefaultSecret,
     },
   },
   {
     "sdb_ai_system_one_default_secret",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Name of the typesafe secret used by ai_system_one when the call does "
-        "not pass secret_name. Default: '' (no default).",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = CheckDefaultSecret,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "Name of the typesafe secret used by ai_system_one when the call does "
+      "not pass secret_name. Default: '' (no default).",
+      [] { return duckdb::Value{""}; },
+      CheckDefaultSecret,
     },
   },
   {
     "sdb_ai_throw_on_error",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, a row whose AI function request fails fails the query; "
-        "when false, that row returns NULL. Authentication, not-found, "
-        "validation (422) and exhausted-quota (429 insufficient_quota) errors "
-        "always fail the query. Default: true.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(true); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, a row whose AI function request fails fails the query; "
+      "when false, that row returns NULL. Authentication, not-found, "
+      "validation (422) and exhausted-quota (429 insufficient_quota) errors "
+      "always fail the query. Default: true.",
+      [] { return duckdb::Value::BOOLEAN(true); },
     },
   },
   {
     "sdb_ai_throw_on_quota_exceeded",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, exceeding sdb_ai_max_api_calls_per_query or "
-        "sdb_ai_max_output_tokens_per_query fails the query; when false, the "
-        "remaining rows return NULL. Default: true.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(true); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, exceeding sdb_ai_max_api_calls_per_query or "
+      "sdb_ai_max_output_tokens_per_query fails the query; when false, the "
+      "remaining rows return NULL. Default: true.",
+      [] { return duckdb::Value::BOOLEAN(true); },
     },
   },
   {
     "sdb_ai_max_api_calls_per_query",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Maximum number of AI provider requests a single query may send. "
-        "0 = unlimited. Default: 0.",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum number of AI provider requests a single query may send. "
+      "0 = unlimited. Default: 0.",
+      [] { return duckdb::Value::UINTEGER(0); },
     },
   },
   {
     "sdb_ai_max_output_tokens_per_query",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Maximum number of output tokens, as reported by the provider, a "
-        "single query may consume; checked before each request, so requests "
-        "already in flight may exceed it. 0 = unlimited. Default: 0.",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum number of output tokens, as reported by the provider, a "
+      "single query may consume; checked before each request, so requests "
+      "already in flight may exceed it. 0 = unlimited. Default: 0.",
+      [] { return duckdb::Value::UINTEGER(0); },
     },
   },
   {
     "sdb_ai_max_retries",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "How many times an AI provider request is retried after a connection "
-        "error or HTTP 408, 429, 5xx or 529. Default: 3.",
-      .default_value = [] { return duckdb::Value::UINTEGER(3); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many times an AI provider request is retried after a connection "
+      "error or HTTP 408, 429, 5xx or 529. Default: 3.",
+      [] { return duckdb::Value::UINTEGER(3); },
     },
   },
   {
     "sdb_ai_retry_initial_delay_ms",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Delay before the first AI provider retry, in milliseconds; each "
-        "further retry doubles it, up to 60 seconds. A Retry-After response "
-        "header overrides it, up to 60 "
-        "seconds. Default: 500.",
-      .default_value = [] { return duckdb::Value::UINTEGER(500); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Delay before the first AI provider retry, in milliseconds; each "
+      "further retry doubles it, up to 60 seconds. A Retry-After response "
+      "header overrides it, up to 60 "
+      "seconds. Default: 500.",
+      [] { return duckdb::Value::UINTEGER(500); },
     },
   },
   {
     "sdb_ai_request_timeout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Timeout of a single AI provider request, in seconds. Default: 120.",
-      .default_value = [] { return duckdb::Value::UINTEGER(120); },
-      .set_callback = RejectZero<"sdb_ai_request_timeout">,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Timeout of a single AI provider request, in seconds. Default: 120.",
+      [] { return duckdb::Value::UINTEGER(120); },
+      RejectZero<"sdb_ai_request_timeout">,
     },
   },
   {
     "sdb_ai_max_concurrent_requests",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Maximum number of AI provider requests a query has in flight, across "
-        "all of its AI calls and threads. Requests are sent by async tasks "
-        "(async_threads) and by the threads that evaluate the calls. "
-        "Default: 16.",
-      .default_value = [] { return duckdb::Value::UINTEGER(16); },
-      .set_callback = RejectZero<"sdb_ai_max_concurrent_requests">,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum number of AI provider requests a query has in flight, across "
+      "all of its AI calls and threads. Requests are sent by async tasks "
+      "(async_threads) and by the threads that evaluate the calls. "
+      "Default: 16.",
+      [] { return duckdb::Value::UINTEGER(16); },
+      RejectZero<"sdb_ai_max_concurrent_requests">,
     },
   },
   {
     "sdb_ai_embedding_max_batch_size",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Maximum number of texts ai_embed and ai_similarity send in one "
-        "embeddings request. Default: 100.",
-      .default_value = [] { return duckdb::Value::UINTEGER(100); },
-      .set_callback = RejectZero<"sdb_ai_embedding_max_batch_size">,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum number of texts ai_embed and ai_similarity send in one "
+      "embeddings request. Default: 100.",
+      [] { return duckdb::Value::UINTEGER(100); },
+      RejectZero<"sdb_ai_embedding_max_batch_size">,
     },
   },
   {
     "sdb_ai_allow_insecure_endpoint",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When false, AI functions refuse a secret whose base_url sends "
-        "requests over plain http:// to a host other than localhost, "
-        "127.0.0.0/8 or ::1, because the prompts and the API key would "
-        "travel unencrypted. Default: false.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+      kSuperuserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When false, AI functions refuse a secret whose base_url sends "
+      "requests over plain http:// to a host other than localhost, "
+      "127.0.0.0/8 or ::1, because the prompts and the API key would "
+      "travel unencrypted. Default: false.",
+      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {
     "extra_float_digits",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Sets the number of digits displayed for floating-point values.",
-      .default_value = [] { return duckdb::Value{"1"}; },
-      .set_callback = InRange<"extra_float_digits", -15, 3>,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Sets the number of digits displayed for floating-point values.",
+      [] { return duckdb::Value{"1"}; },
+      InRange<"extra_float_digits", -15, 3>,
     },
   },
   {
     "bytea_output",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the output format for bytea.",
-      .default_value = [] { return duckdb::Value{"hex"}; },
-      .set_callback = OneOfEnum<irs::pg::ByteaOutput, "bytea_output">,
-      .number = duckdb::SettingNumber<irs::pg::ByteaOutput>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the output format for bytea.",
+      [] { return duckdb::Value{"hex"}; },
+      OneOfEnum<irs::pg::ByteaOutput, "bytea_output">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<irs::pg::ByteaOutput>,
     },
   },
   {
     "xmloption",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Sets whether XML data in implicit parsing and serialization "
-        "operations is to be considered as documents or content fragments.",
-      .default_value = [] { return duckdb::Value{"content"}; },
-      .set_callback = OneOfEnum<irs::pg::XmlOption, "xmloption">,
-      .number = duckdb::SettingNumber<irs::pg::XmlOption>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets whether XML data in implicit parsing and serialization "
+      "operations is to be considered as documents or content fragments.",
+      [] { return duckdb::Value{"content"}; },
+      OneOfEnum<irs::pg::XmlOption, "xmloption">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<irs::pg::XmlOption>,
     },
   },
   {
     "hba",
     {
-      .access = kSecretSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
-        "string: one rule per line, first match wins, applied to connections "
-        "opened after the SET. An un-removable local + loopback rule for the "
-        "bootstrap superuser is force-prepended so a bad ruleset cannot lock "
-        "you out; it asks for the superuser's password once it has one. An "
-        "empty value restores the default (SCRAM for every role). "
-        "Server-global.",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          if (const auto error =
-                network::pg::hba::SetHbaFromTextString(value.ToString());
-              !error.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid hba ruleset: ", error));
-          }
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          if (const auto error = network::pg::hba::SetHbaFromTextString("");
-              !error.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
-          }
-        },
+      kSecretSetting,
+      LogicalTypeId::VARCHAR,
+      "Host-based authentication ruleset (pg_hba.conf syntax) as a single "
+      "string: one rule per line, first match wins, applied to connections "
+      "opened after the SET. An un-removable local + loopback rule for the "
+      "bootstrap superuser is force-prepended so a bad ruleset cannot lock "
+      "you out; it asks for the superuser's password once it has one. An "
+      "empty value restores the default (SCRAM for every role). "
+      "Server-global.",
+      [] { return duckdb::Value{""}; },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        if (const auto error =
+              network::pg::hba::SetHbaFromTextString(value.ToString());
+            !error.empty()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("invalid hba ruleset: ", error));
+        }
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        if (const auto error = network::pg::hba::SetHbaFromTextString("");
+            !error.empty()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
+        }
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     "sdb_ident",
     {
-      .access = kSecretSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "User name maps (pg_ident.conf syntax) as a single string: one "
-        "\"map system-user role\" line per mapping, used by the map= option "
-        "of ident, peer, cert, oauth and jwt rules in hba; applied to "
-        "connections opened after the SET. Empty means no maps. "
-        "Server-global.",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          if (const auto error =
-                network::pg::hba::SetIdentFromTextString(value.ToString());
-              !error.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid ident map: ", error));
-          }
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          if (const auto error = network::pg::hba::SetIdentFromTextString("");
-              !error.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
-          }
-        },
+      kSecretSetting,
+      LogicalTypeId::VARCHAR,
+      "User name maps (pg_ident.conf syntax) as a single string: one "
+      "\"map system-user role\" line per mapping, used by the map= option "
+      "of ident, peer, cert, oauth and jwt rules in hba; applied to "
+      "connections opened after the SET. Empty means no maps. "
+      "Server-global.",
+      [] { return duckdb::Value{""}; },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        if (const auto error =
+              network::pg::hba::SetIdentFromTextString(value.ToString());
+            !error.empty()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("invalid ident map: ", error));
+        }
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        if (const auto error = network::pg::hba::SetIdentFromTextString("");
+            !error.empty()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(error));
+        }
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
 #ifdef SDB_FAULT_INJECTION
   {
     "sdb_faults",
     {
-      .access = kHiddenSetting,
-      .type = LogicalTypeId::VARCHAR,
+      kHiddenSetting,
+      LogicalTypeId::VARCHAR,
+      "Fault injection control. SET sdb_faults = 'name' to add a failure "
+      "point, SET sdb_faults = 'name=value' to add one with a value in "
+      "place of its earlier value, SET sdb_faults = '-name' to remove one, "
+      "RESET sdb_faults to clear all and release parked threads. Superuser "
+      "only: the "
+      "failure-point registry is "
+      "process-global, so an armed point fires for every session.",
+      [] { return duckdb::Value{""}; },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        auto s = value.ToString();
+        if (s.starts_with('-')) {
+          if (!duckdb::FaultPoints::Disarm(std::string_view{s}.substr(1))) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("failure point '", s, "' not set"));
+          }
+        } else {
+          if (!duckdb::FaultPoints::Arm(s)) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("failure point '", s, "' already set"));
+          }
+          SDB_WARN(GENERAL, "activating intentional failure point '", s,
+                   "'. the server will misbehave!");
+        }
+        auto points = duckdb::FaultPoints::List();
+        value = duckdb::Value(absl::StrJoin(points, ","));
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        duckdb::FaultPoints::Clear();
+      },
       // SESSION scope, though the registry behind it is process-global: it
       // is the only scope that works. GLOBAL is refused inside a
       // transaction, and every crash-recovery test arms its fault inside an
@@ -880,38 +892,9 @@ constexpr NamedVariable kSettings[] = {
       // give. PG's PGC_SUSET developer knobs are declared the same way --
       // session-scoped and superuser-gated -- and the gate is what makes the
       // mismatch safe: only a superuser can reach the global registry.
-      .scope = duckdb::SetScope::SESSION,
-      .only_when_set = true,
-      .description =
-        "Fault injection control. SET sdb_faults = 'name' to add a failure "
-        "point, SET sdb_faults = 'name=value' to add one with a value in "
-        "place of its earlier value, SET sdb_faults = '-name' to remove one, "
-        "RESET sdb_faults to clear all and release parked threads. Superuser "
-        "only: the "
-        "failure-point registry is "
-        "process-global, so an armed point fires for every session.",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          auto s = value.ToString();
-          if (s.starts_with('-')) {
-            if (!duckdb::FaultPoints::Disarm(std::string_view{s}.substr(1))) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                              ERR_MSG("failure point '", s, "' not set"));
-            }
-          } else {
-            if (!duckdb::FaultPoints::Arm(s)) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                              ERR_MSG("failure point '", s, "' already set"));
-            }
-            SDB_WARN(GENERAL, "activating intentional failure point '", s,
-                     "'. the server will misbehave!");
-          }
-          auto points = duckdb::FaultPoints::List();
-          value = duckdb::Value(absl::StrJoin(points, ","));
-        },
-      .reset_callback = [](duckdb::ClientContext&,
-                           duckdb::SetScope) { duckdb::FaultPoints::Clear(); },
+      duckdb::SetScope::SESSION,
+      nullptr,
+      true,
     },
   },
 #endif
@@ -919,24 +902,20 @@ constexpr NamedVariable kSettings[] = {
   {
     "debug_verification",
     {
-      .access = kHiddenSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Toggle the engine's debug Verify() calls. SET debug_verification = "
-        "false to disable verification projections in EXPLAIN and speed "
-        "up tests in debug builds. Default: false.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          duckdb::g_debug_verify_enabled.store(value.GetValue<bool>(),
-                                               std::memory_order_relaxed);
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          duckdb::g_debug_verify_enabled.store(false,
-                                               std::memory_order_relaxed);
-        },
+      kHiddenSetting,
+      LogicalTypeId::BOOLEAN,
+      "Toggle the engine's debug Verify() calls. SET debug_verification = "
+      "false to disable verification projections in EXPLAIN and speed "
+      "up tests in debug builds. Default: false.",
+      [] { return duckdb::Value::BOOLEAN(false); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        duckdb::g_debug_verify_enabled.store(value.GetValue<bool>(),
+                                             std::memory_order_relaxed);
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        duckdb::g_debug_verify_enabled.store(false, std::memory_order_relaxed);
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
 #endif
@@ -947,940 +926,907 @@ constexpr NamedVariable kSettings[] = {
   {
     "sdb_ivf_search_nprobe",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Number of IVF cluster lists each segment scans per vector-similarity "
-        "query. Higher values improve recall at the cost of latency. A value "
-        "is used as written. -1 (the default) lets the engine choose per "
-        "segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is "
-        "the segment's rows over the index's posting size, so the lists "
-        "scanned grow with the LIMIT and the segment size.",
-      .default_value = [] { return duckdb::Value::INTEGER(-1); },
-      .set_callback = PositiveOrMinusOne<"sdb_ivf_search_nprobe">,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Number of IVF cluster lists each segment scans per vector-similarity "
+      "query. Higher values improve recall at the cost of latency. A value "
+      "is used as written. -1 (the default) lets the engine choose per "
+      "segment: 1.3 * log10(max(LIMIT, 10)) * sqrt(lists), where lists is "
+      "the segment's rows over the index's posting size, so the lists "
+      "scanned grow with the LIMIT and the segment size.",
+      [] { return duckdb::Value::INTEGER(-1); },
+      PositiveOrMinusOne<"sdb_ivf_search_nprobe">,
     },
   },
   {
     "sdb_maxsim_overfetch",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "How many index entries each query vector of a maxsim() search keeps, "
-        "as a multiple of the LIMIT. Rows reached by no kept entry are not "
-        "candidates, so a larger value raises recall at the cost of latency.",
-      .default_value = [] { return duckdb::Value::UINTEGER(10); },
-      .set_callback = RejectZero<"sdb_maxsim_overfetch">,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many index entries each query vector of a maxsim() search keeps, "
+      "as a multiple of the LIMIT. Rows reached by no kept entry are not "
+      "candidates, so a larger value raises recall at the cost of latency.",
+      [] { return duckdb::Value::UINTEGER(10); },
+      RejectZero<"sdb_maxsim_overfetch">,
     },
   },
   {
     "sdb_ivf_max_search_fanout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Upper bound on the beam of the descent through a multi-level IVF "
-        "centroid tree, where each level keeps the beam\'s worth of its "
-        "nearest centroids and scores only their children. The beam follows "
-        "sdb_ivf_search_nprobe as the query resolves it; a narrower one "
-        "scores fewer centroids at some recall cost. Applied after "
-        "sdb_ivf_min_search_fanout. -1 (the default) leaves the beam "
-        "unbounded.",
-      .default_value = [] { return duckdb::Value::INTEGER(-1); },
-      .set_callback = PositiveOrMinusOne<"sdb_ivf_max_search_fanout">,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Upper bound on the beam of the descent through a multi-level IVF "
+      "centroid tree, where each level keeps the beam\'s worth of its "
+      "nearest centroids and scores only their children. The beam follows "
+      "sdb_ivf_search_nprobe as the query resolves it; a narrower one "
+      "scores fewer centroids at some recall cost. Applied after "
+      "sdb_ivf_min_search_fanout. -1 (the default) leaves the beam "
+      "unbounded.",
+      [] { return duckdb::Value::INTEGER(-1); },
+      PositiveOrMinusOne<"sdb_ivf_max_search_fanout">,
     },
   },
   {
     "sdb_ivf_min_search_fanout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Lower bound on the beam of the descent through a multi-level IVF "
-        "centroid tree, where each level keeps the beam\'s worth of its "
-        "nearest centroids and scores only their children. The beam follows "
-        "sdb_ivf_search_nprobe as the query resolves it; a wider one reaches "
-        "clusters a narrow descent misses, and one as wide as the segment\'s "
-        "list count makes the descent exact. -1 (the default) leaves the "
-        "beam unbounded.",
-      .default_value = [] { return duckdb::Value::INTEGER(-1); },
-      .set_callback = PositiveOrMinusOne<"sdb_ivf_min_search_fanout">,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Lower bound on the beam of the descent through a multi-level IVF "
+      "centroid tree, where each level keeps the beam\'s worth of its "
+      "nearest centroids and scores only their children. The beam follows "
+      "sdb_ivf_search_nprobe as the query resolves it; a wider one reaches "
+      "clusters a narrow descent misses, and one as wide as the segment\'s "
+      "list count makes the descent exact. -1 (the default) leaves the "
+      "beam unbounded.",
+      [] { return duckdb::Value::INTEGER(-1); },
+      PositiveOrMinusOne<"sdb_ivf_min_search_fanout">,
     },
   },
   {
     "sdb_hnsw_ef_search",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Search-time beam width (ef) of each segment's HNSW search. Higher "
-        "values improve recall at the cost of latency. A value is used as "
-        "written, floored only at what a segment must return for the query's "
-        "LIMIT. -1 (the default) lets the engine choose: the index's "
-        "ef_construction or the LIMIT, whichever is larger, so an untuned "
-        "query keeps its recall at any LIMIT. With a quantized index every "
-        "hit of the beam is rescored exactly.",
-      .default_value = [] { return duckdb::Value::INTEGER(-1); },
-      .set_callback = PositiveOrMinusOne<"sdb_hnsw_ef_search">,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Search-time beam width (ef) of each segment's HNSW search. Higher "
+      "values improve recall at the cost of latency. A value is used as "
+      "written, floored only at what a segment must return for the query's "
+      "LIMIT. -1 (the default) lets the engine choose: the index's "
+      "ef_construction or the LIMIT, whichever is larger, so an untuned "
+      "query keeps its recall at any LIMIT. With a quantized index every "
+      "hit of the beam is rescored exactly.",
+      [] { return duckdb::Value::INTEGER(-1); },
+      PositiveOrMinusOne<"sdb_hnsw_ef_search">,
     },
   },
   {
     "sdb_hnsw_filter_mode",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "How an HNSW vector index answers a query with a WHERE: 'auto' picks "
-        "by the predicate's estimated selectivity, and walks as 'twohop' "
-        "where a vector's code is long enough that crossing a rejected row "
-        "costs less than scoring it; 'scan' scores every row "
-        "the predicate admits; 'walk' walks the graph scoring every "
-        "neighbour and passing through rejected rows; 'prune' walks scoring "
-        "and expanding admitted rows only; 'twohop' walks expanding a "
-        "rejected row's neighbours in its place; 'bridge' walks scoring every "
-        "neighbour but expanding a rejected row into admitted ones only. "
-        "Default 'auto'.",
-      .default_value = [] { return duckdb::Value{"auto"}; },
-      .set_callback = OneOfEnum<irs::HnswFilterMode, "sdb_hnsw_filter_mode">,
-      .number = duckdb::SettingNumber<irs::HnswFilterMode>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "How an HNSW vector index answers a query with a WHERE: 'auto' picks "
+      "by the predicate's estimated selectivity, and walks as 'twohop' "
+      "where a vector's code is long enough that crossing a rejected row "
+      "costs less than scoring it; 'scan' scores every row "
+      "the predicate admits; 'walk' walks the graph scoring every "
+      "neighbour and passing through rejected rows; 'prune' walks scoring "
+      "and expanding admitted rows only; 'twohop' walks expanding a "
+      "rejected row's neighbours in its place; 'bridge' walks scoring every "
+      "neighbour but expanding a rejected row into admitted ones only. "
+      "Default 'auto'.",
+      [] { return duckdb::Value{"auto"}; },
+      OneOfEnum<irs::HnswFilterMode, "sdb_hnsw_filter_mode">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<irs::HnswFilterMode>,
     },
   },
   {
     "sdb_hnsw_column_filter",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "How an HNSW graph walk answers a predicate the columnstore can "
-        "evaluate: 'fold' evaluates one only the columnstore answers over the "
-        "whole segment before the walk, and takes one the index answers from "
-        "the index; 'read' reads the columns of each row the walk reaches, "
-        "including for predicates the index answers; 'auto' reads while the "
-        "walk is expected to reach few enough rows for that to cost less than "
-        "the fold, or than the index where the index answers the predicate, "
-        "weighing what one read costs in the columns' encodings. Default "
-        "'auto'.",
-      .default_value = [] { return duckdb::Value{"auto"}; },
-      .set_callback =
-        OneOfEnum<irs::HnswColumnFilter, "sdb_hnsw_column_filter">,
-      .number = duckdb::SettingNumber<irs::HnswColumnFilter>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "How an HNSW graph walk answers a predicate the columnstore can "
+      "evaluate: 'fold' evaluates one only the columnstore answers over the "
+      "whole segment before the walk, and takes one the index answers from "
+      "the index; 'read' reads the columns of each row the walk reaches, "
+      "including for predicates the index answers; 'auto' reads while the "
+      "walk is expected to reach few enough rows for that to cost less than "
+      "the fold, or than the index where the index answers the predicate, "
+      "weighing what one read costs in the columns' encodings. Default "
+      "'auto'.",
+      [] { return duckdb::Value{"auto"}; },
+      OneOfEnum<irs::HnswColumnFilter, "sdb_hnsw_column_filter">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<irs::HnswColumnFilter>,
     },
   },
   {
     "sdb_rendering",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "The text form of the values in query results sent as text: "
-        "'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans "
-        "as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true "
-        "and false). COPY takes its RENDERING option instead. Default "
-        "'postgres'.",
-      .default_value = [] { return duckdb::Value{"postgres"}; },
-      .set_callback = OneOfEnum<Rendering, "sdb_rendering">,
-      .number = duckdb::SettingNumber<Rendering>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "The text form of the values in query results sent as text: "
+      "'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans "
+      "as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true "
+      "and false). COPY takes its RENDERING option instead. Default "
+      "'postgres'.",
+      [] { return duckdb::Value{"postgres"}; },
+      OneOfEnum<Rendering, "sdb_rendering">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<Rendering>,
     },
   },
   {
     "sdb_ann_force_exact",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, a vector search (ORDER BY <distance> LIMIT k, or a "
-        "distance "
-        "range) returns the exact answer instead of walking the ANN index, "
-        "split across the "
-        "scan's workers. Every row with a vector is considered; where an hnsw "
-        "index stores 8-bit codes, a row's stored vector is read only if its "
-        "code leaves it a chance at the top k. Default false, which leaves the "
-        "choice to the engine.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, a vector search (ORDER BY <distance> LIMIT k, or a "
+      "distance "
+      "range) returns the exact answer instead of walking the ANN index, "
+      "split across the "
+      "scan's workers. Every row with a vector is considered; where an hnsw "
+      "index stores 8-bit codes, a row's stored vector is read only if its "
+      "code leaves it a chance at the top k. Default false, which leaves the "
+      "choice to the engine.",
+      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {
     "sdb_ivf_sample_factor",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::DOUBLE,
-      .description =
-        "Fraction of rows used to train the IVF centroid tree "
-        "(sample_size = sample_factor * N), captured into the index config at "
-        "CREATE INDEX. Any value in (0, 1]. Default 0.2.",
-      .default_value = [] { return duckdb::Value::DOUBLE(0.2); },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          auto f = value.GetValue<double>();
-          if (f <= 0.0 || f > 1.0) {
-            duckdb::Settings::ThrowInvalidValue("sdb_ivf_sample_factor",
-                                                value.ToString());
-          }
-        },
+      kUserSetting,
+      LogicalTypeId::DOUBLE,
+      "Fraction of rows used to train the IVF centroid tree "
+      "(sample_size = sample_factor * N), captured into the index config at "
+      "CREATE INDEX. Any value in (0, 1]. Default 0.2.",
+      [] { return duckdb::Value::DOUBLE(0.2); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        auto f = value.GetValue<double>();
+        if (f <= 0.0 || f > 1.0) {
+          duckdb::Settings::ThrowInvalidValue("sdb_ivf_sample_factor",
+                                              value.ToString());
+        }
+      },
     },
   },
   {
     "sdb_ivf_posting_size",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Target IVF posting-list size (leaf cap t), captured into the index "
-        "config at CREATE INDEX. Smaller values force deeper multi-level "
-        "centroid trees (useful for testing). Default 1024.",
-      .default_value = [] { return duckdb::Value::INTEGER(1024); },
-      .set_callback = InRange<"sdb_ivf_posting_size", 1>,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Target IVF posting-list size (leaf cap t), captured into the index "
+      "config at CREATE INDEX. Smaller values force deeper multi-level "
+      "centroid trees (useful for testing). Default 1024.",
+      [] { return duckdb::Value::INTEGER(1024); },
+      InRange<"sdb_ivf_posting_size", 1>,
     },
   },
   {
     "sdb_ann_rescore_width",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::DOUBLE,
-      .description =
-        "Rescore width z for a quantized vector-similarity query, HNSW and "
-        "IVF alike: the search runs on quantized codes, and a candidate from "
-        "any segment is read back at full precision while its code score plus "
-        "z times the code's estimated error could still beat the k-th best "
-        "full-precision score found so far, so a segment holding many of the "
-        "nearest neighbours gets more of them rescored and a segment holding "
-        "none gets none. A larger z rescores more and misses fewer: a "
-        "neighbour sitting exactly at the k-th score is missed with the "
-        "probability that a normal error exceeds z standard deviations. 0 "
-        "disables the rescore: the query answers from the codes, which is "
-        "faster and caps recall at whatever the codes can tell apart. -1 (the "
-        "default) uses 2 for sq8 and 1-bit rabitq, 3 for tq and multi-bit "
-        "rabitq, 4 for usq8, 5 for sq4, 6 for usq4, 7 for osq at 4 or more "
-        "bits, and 0 for fp16 and bf16, which answer from their codes; pq uses "
-        "2 on an ivf index and 3 on an hnsw index, bq 1 and 3, and osq at 1 or "
-        "2 bits 3 and 2. "
-        "Unquantized (quant = \'none\') indexes are never rescored.",
-      .default_value = [] { return duckdb::Value::DOUBLE(-1); },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          auto n = value.GetValue<double>();
-          if (!std::isfinite(n) || (n < 0.0 && n != -1.0)) {
-            duckdb::Settings::ThrowInvalidValue("sdb_ann_rescore_width",
-                                                value.ToString());
-          }
-        },
+      kUserSetting,
+      LogicalTypeId::DOUBLE,
+      "Rescore width z for a quantized vector-similarity query, HNSW and "
+      "IVF alike: the search runs on quantized codes, and a candidate from "
+      "any segment is read back at full precision while its code score plus "
+      "z times the code's estimated error could still beat the k-th best "
+      "full-precision score found so far, so a segment holding many of the "
+      "nearest neighbours gets more of them rescored and a segment holding "
+      "none gets none. A larger z rescores more and misses fewer: a "
+      "neighbour sitting exactly at the k-th score is missed with the "
+      "probability that a normal error exceeds z standard deviations. 0 "
+      "disables the rescore: the query answers from the codes, which is "
+      "faster and caps recall at whatever the codes can tell apart. -1 (the "
+      "default) uses 2 for sq8 and 1-bit rabitq, 3 for tq and multi-bit "
+      "rabitq, 4 for usq8, 5 for sq4, 6 for usq4, 7 for osq at 4 or more "
+      "bits, and 0 for fp16 and bf16, which answer from their codes; pq uses "
+      "2 on an ivf index and 3 on an hnsw index, bq 1 and 3, and osq at 1 or "
+      "2 bits 3 and 2. "
+      "Unquantized (quant = \'none\') indexes are never rescored.",
+      [] { return duckdb::Value::DOUBLE(-1); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        auto n = value.GetValue<double>();
+        if (!std::isfinite(n) || (n < 0.0 && n != -1.0)) {
+          duckdb::Settings::ThrowInvalidValue("sdb_ann_rescore_width",
+                                              value.ToString());
+        }
+      },
     },
   },
   {
     "sdb_levenshtein_max_terms",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "The maximum number of dictionary terms a fuzzy predicate "
-        "(`ts_levenshtein`) expands to per index segment. Terms closest to the "
-        "query survive; the rest neither match nor contribute to scoring. "
-        "Higher values improve recall on wide expansions at the cost of "
-        "per-query work. 0 removes the cap, so every term within the edit "
-        "distance matches. Default 50.",
-      .default_value = [] { return duckdb::Value::INTEGER(50); },
-      .set_callback = InRange<"sdb_levenshtein_max_terms", 0>,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "The maximum number of dictionary terms a fuzzy predicate "
+      "(`ts_levenshtein`) expands to per index segment. Terms closest to the "
+      "query survive; the rest neither match nor contribute to scoring. "
+      "Higher values improve recall on wide expansions at the cost of "
+      "per-query work. 0 removes the cap, so every term within the edit "
+      "distance matches. Default 50.",
+      [] { return duckdb::Value::INTEGER(50); },
+      InRange<"sdb_levenshtein_max_terms", 0>,
     },
   },
   {
     "sdb_pattern_cache_size",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and "
-        "fused alternations over an inverted index) kept across queries, so "
-        "a pattern is compiled once per server rather than once per query. "
-        "The least recently used patterns are dropped first; a pattern in use "
-        "by a running query stays alive until it finishes. 0, the default, "
-        "keeps nothing: a pattern is compiled again once no running query uses "
-        "it. Server-global.",
-      .default_value =
-        [] {
-          return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
-        },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          irs::PatternCache::Instance().SetCapacity(value.GetValue<uint64_t>());
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          irs::PatternCache::Instance().SetCapacity(
-            irs::PatternCache::kDefaultCapacity);
-        },
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and "
+      "fused alternations over an inverted index) kept across queries, so "
+      "a pattern is compiled once per server rather than once per query. "
+      "The least recently used patterns are dropped first; a pattern in use "
+      "by a running query stays alive until it finishes. 0, the default, "
+      "keeps nothing: a pattern is compiled again once no running query uses "
+      "it. Server-global.",
+      [] {
+        return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        irs::PatternCache::Instance().SetCapacity(value.GetValue<uint64_t>());
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        irs::PatternCache::Instance().SetCapacity(
+          irs::PatternCache::kDefaultCapacity);
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kMaxWalSizeSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Size of the write-ahead log (WAL) written since the last snapshot at "
-        "which the server writes a new snapshot and removes the WAL files it "
-        "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
-        "of it a restart replays. Default '1GB'. Server-global.",
-      .default_value = [] { return duckdb::Value{"1GB"}; },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          catalog::Transactions::Get().SetMaxLogBytes(
-            ParseMaxWalSize(value.ToString()));
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          catalog::Transactions::Get().SetMaxLogBytes(
-            catalog::Transactions::kDefaultMaxLogBytes);
-        },
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "Size of the write-ahead log (WAL) written since the last snapshot at "
+      "which the server writes a new snapshot and removes the WAL files it "
+      "covers, such as '1GB' or '64MB'. Bounds the WAL on disk and the part "
+      "of it a restart replays. Default '1GB'. Server-global.",
+      [] { return duckdb::Value{"1GB"}; },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        catalog::Transactions::Get().SetMaxLogBytes(
+          ParseMaxWalSize(value.ToString()));
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        catalog::Transactions::Get().SetMaxLogBytes(
+          catalog::Transactions::kDefaultMaxLogBytes);
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     "sdb_job_history_size",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Number of recent job runs, across all jobs, that sdb_job_runs() "
-        "returns; the oldest run is dropped first. 0 keeps none. Default "
-        "1024. Server-global.",
-      .default_value =
-        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Number of recent job runs, across all jobs, that sdb_job_runs() "
+      "returns; the oldest run is dropped first. 0 keeps none. Default "
+      "1024. Server-global.",
+      [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     "sdb_reindex_history_size",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Number of recent REINDEX passes, across all indexes, that "
-        "sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps "
-        "none. Default 1024. Server-global.",
-      .default_value =
-        [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Number of recent REINDEX passes, across all indexes, that "
+      "sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps "
+      "none. Default 1024. Server-global.",
+      [] { return duckdb::Value::UBIGINT(utils::kDefaultRunHistorySize); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     "sdb_job_max_depth",
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Maximum number of job runs in one chain of EXECUTE JOB calls, where "
-        "a job's body executes another job; a run that would go deeper fails. "
-        "Default 16. Server-global.",
-      .default_value = [] { return duckdb::Value::UINTEGER(16); },
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum number of job runs in one chain of EXECUTE JOB calls, where "
+      "a job's body executes another job; a run that would go deeper fails. "
+      "Default 16. Server-global.",
+      [] { return duckdb::Value::UINTEGER(16); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     "sdb_stack_trace_timeout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "How long sdb_stack_trace() waits for each thread to report its "
-        "stack, in milliseconds, from 1 to 10000; a thread that does not "
-        "report in time is returned with no frames. Default: 100.",
-      .default_value = [] { return duckdb::Value::UINTEGER(100); },
-      .set_callback = StackTraceTimeout,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "How long sdb_stack_trace() waits for each thread to report its "
+      "stack, in milliseconds, from 1 to 10000; a thread that does not "
+      "report in time is returned with no frames. Default: 100.",
+      [] { return duckdb::Value::UINTEGER(100); },
+      StackTraceTimeout,
     },
   },
   {
     "sdb_disable_top_k_optimization",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
-        "LIMIT k` into the inverted-index scan, so block-max score pruning "
-        "never engages. Default: false (optimization on).",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, the optimizer skips pulling `ORDER BY <scorer>(...) DESC "
+      "LIMIT k` into the inverted-index scan, so block-max score pruning "
+      "never engages. Default: false (optimization on).",
+      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {
     "sdb_index_profile_nodes",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, a profiled inverted-index scan also times the nested "
-        "parts of its execution plans, at a cost per document. Default: "
-        "false.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, a profiled inverted-index scan also times the nested "
+      "parts of its execution plans, at a cost per document. Default: "
+      "false.",
+      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {
     "sdb_lookup_join_source_hop",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "When true, a LOOKUP_JOIN over an inverted index that returns only "
-        "source columns reads the row keys from the index in one LOOKUP_JOIN "
-        "and the source columns in a second one. Default: false.",
-      .default_value = [] { return duckdb::Value::BOOLEAN(false); },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, a LOOKUP_JOIN over an inverted index that returns only "
+      "source columns reads the row keys from the index in one LOOKUP_JOIN "
+      "and the source columns in a second one. Default: false.",
+      [] { return duckdb::Value::BOOLEAN(false); },
     },
   },
   {
     "sdb_compact_target_segments",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "How many segments VACUUM (COMPACT_*) leaves in a table. 0 or "
-        "1 (default) merges every segment into one; a larger N splits the "
-        "segments into N disjoint groups, merges each group into one segment "
-        "and stops there, so no single merge holds the whole table. A table "
-        "with N segments or fewer is left as it is. Default 1.",
-      .default_value = [] { return duckdb::Value::UINTEGER(1); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many segments VACUUM (COMPACT_*) leaves in a table. 0 or "
+      "1 (default) merges every segment into one; a larger N splits the "
+      "segments into N disjoint groups, merges each group into one segment "
+      "and stops there, so no single merge holds the whole table. A table "
+      "with N segments or fewer is left as it is. Default 1.",
+      [] { return duckdb::Value::UINTEGER(1); },
     },
   },
   {
     kRowGroupSizeSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Default columnstore row-group size for newly created tables and "
-        "inverted indexes over views. Their WITH (row_group_size = ...) "
-        "overrides it. Reads from existing ones are unaffected. Default: "
-        "122'880.",
-      .default_value =
-        [] { return duckdb::Value::UINTEGER(duckdb::DEFAULT_ROW_GROUP_SIZE); },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          const auto n = value.GetValue<uint32_t>();
-          if (n == 0 || n % STANDARD_VECTOR_SIZE != 0) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                            ERR_MSG("invalid value for parameter "
-                                    "\"row_group_size\": \"",
-                                    value.ToString(),
-                                    "\" (must be a positive multiple of the "
-                                    "vector size ",
-                                    STANDARD_VECTOR_SIZE, ")"));
-          }
-        },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Default columnstore row-group size for newly created tables and "
+      "inverted indexes over views. Their WITH (row_group_size = ...) "
+      "overrides it. Reads from existing ones are unaffected. Default: "
+      "122'880.",
+      [] { return duckdb::Value::UINTEGER(duckdb::DEFAULT_ROW_GROUP_SIZE); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        const auto n = value.GetValue<uint32_t>();
+        if (n == 0 || n % STANDARD_VECTOR_SIZE != 0) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("invalid value for parameter "
+                                  "\"row_group_size\": \"",
+                                  value.ToString(),
+                                  "\" (must be a positive multiple of the "
+                                  "vector size ",
+                                  STANDARD_VECTOR_SIZE, ")"));
+        }
+      },
     },
   },
   {
     kReindexIntervalSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Periodic reindex interval (ms) for newly created VIEW-backed "
-        "inverted indexes: a non-zero value creates a job named after the "
-        "index that runs the ordinary REINDEX road (up_to_date / delta / "
-        "rebuild) as the index owner, AFTER the interval. Per-index "
-        "WITH (reindex_interval = ...) overrides; ALTER INDEX SET "
-        "retunes, creates or drops the job. 0 disables it. Hint-less iceberg "
-        "sources refresh from the background only when the GLOBAL "
-        "unsafe_enable_version_guessing is set. Default: 0.",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Periodic reindex interval (ms) for newly created VIEW-backed "
+      "inverted indexes: a non-zero value creates a job named after the "
+      "index that runs the ordinary REINDEX road (up_to_date / delta / "
+      "rebuild) as the index owner, AFTER the interval. Per-index "
+      "WITH (reindex_interval = ...) overrides; ALTER INDEX SET "
+      "retunes, creates or drops the job. 0 disables it. Hint-less iceberg "
+      "sources refresh from the background only when the GLOBAL "
+      "unsafe_enable_version_guessing is set. Default: 0.",
+      [] { return duckdb::Value::UINTEGER(0); },
     },
   },
   {
     kCompactionIntervalSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Background compaction interval (ms) for newly created tables and "
-        "inverted indexes over views. Their WITH (compaction_interval = ...) "
-        "overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 "
-        "disables background compaction; VACUUM (COMPACT_*) still merges on "
-        "demand. Default: 1000.",
-      .default_value = [] { return duckdb::Value::UINTEGER(1000); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Background compaction interval (ms) for newly created tables and "
+      "inverted indexes over views. Their WITH (compaction_interval = ...) "
+      "overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 "
+      "disables background compaction; VACUUM (COMPACT_*) still merges on "
+      "demand. Default: 1000.",
+      [] { return duckdb::Value::UINTEGER(1000); },
     },
   },
   {
     kSearchBackfillGroupBytesSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .description =
-        "Bytes of existing segments a CREATE INDEX on a table rewrites "
-        "before swapping them in and moving on. Bounds the build's peak disk "
-        "(~2x one group) and the length of each publish; a value above the "
-        "table's size means a single swap. 0 = no limit (one swap for the "
-        "whole table). Default 1073741824 (1GB).",
-      .default_value = [] { return duckdb::Value::UBIGINT(uint64_t{1} << 30); },
+      kUserSetting,
+      LogicalTypeId::UBIGINT,
+      "Bytes of existing segments a CREATE INDEX on a table rewrites "
+      "before swapping them in and moving on. Bounds the build's peak disk "
+      "(~2x one group) and the length of each publish; a value above the "
+      "table's size means a single swap. 0 = no limit (one swap for the "
+      "whole table). Default 1073741824 (1GB).",
+      [] { return duckdb::Value::UBIGINT(uint64_t{1} << 30); },
     },
   },
   {
     kObjectCacheSizeSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Bytes all databases share for cached objects such as decoded "
-        "columnstore dictionaries and idle tokenizers. The least recently "
-        "used objects leave first. The default 0 uses an eighth of "
-        "memory_limit, at least 256 MB. Only a superuser may change it.",
-      .default_value = [] { return duckdb::Value::UBIGINT(0); },
-      .set_callback = [](duckdb::ClientContext&, duckdb::SetScope,
-                         duckdb::Value& value) { SetObjectCacheSize(value); },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          SetObjectCacheSize(duckdb::Value::UBIGINT(0));
-        },
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Bytes all databases share for cached objects such as decoded "
+      "columnstore dictionaries and idle tokenizers. The least recently "
+      "used objects leave first. The default 0 uses an eighth of "
+      "memory_limit, at least 256 MB. Only a superuser may change it.",
+      [] { return duckdb::Value::UBIGINT(0); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        SetObjectCacheSize(value);
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        SetObjectCacheSize(duckdb::Value::UBIGINT(0));
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kSegmentMemoryMaxSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .description =
-        "In-memory bytes of committed rows, deletes and in-place updates a "
-        "table holds before writing them to disk, and the bytes a parallel "
-        "write to a table or "
-        "the segment writer of an inverted index over a view fills before "
-        "rolling over to a new on-disk segment (also the CREATE INDEX "
-        "backfill commit cadence). Their WITH "
-        "(segment_memory_max = ...) overrides it. A write to a table holds "
-        "up to compaction_floor_segment_bytes of its own rows in memory; more "
-        "go to disk as segments of their own, and to a segment of its own "
-        "when the table already holds this much. Below 4294967296. Default "
-        "268435456 (256MB).",
-      .default_value =
-        [] {
-          return duckdb::Value::UBIGINT(
-            search::StoreOptions{}.segment_memory_max);
-        },
-      .set_callback = SegmentMemoryMax,
+      kUserSetting,
+      LogicalTypeId::UBIGINT,
+      "In-memory bytes of committed rows, deletes and in-place updates a "
+      "table holds before writing them to disk, and the bytes a parallel "
+      "write to a table or "
+      "the segment writer of an inverted index over a view fills before "
+      "rolling over to a new on-disk segment (also the CREATE INDEX "
+      "backfill commit cadence). Their WITH "
+      "(segment_memory_max = ...) overrides it. A write to a table holds "
+      "up to compaction_floor_segment_bytes of its own rows in memory; more "
+      "go to disk as segments of their own, and to a segment of its own "
+      "when the table already holds this much. Below 4294967296. Default "
+      "268435456 (256MB).",
+      [] {
+        return duckdb::Value::UBIGINT(
+          search::StoreOptions{}.segment_memory_max);
+      },
+      SegmentMemoryMax,
     },
   },
   {
     kSegmentDocsMaxSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Document count at which the segment writer of an inverted index over "
-        "a view rolls over to a new on-disk segment. The index's WITH "
-        "(segment_docs_max = ...) overrides it. 0 = unlimited (memory limit "
-        "governs).",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Document count at which the segment writer of an inverted index over "
+      "a view rolls over to a new on-disk segment. The index's WITH "
+      "(segment_docs_max = ...) overrides it. 0 = unlimited (memory limit "
+      "governs).",
+      [] { return duckdb::Value::UINTEGER(0); },
     },
   },
   {
     kCompactionMaxSegmentsSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .description =
-        "Maximum segments of a table or of an inverted index over a view "
-        "merged by one background compaction. Their WITH "
-        "(compaction_max_segments = ...) overrides it. Default 10.",
-      .default_value =
-        [] {
-          return duckdb::Value::UINTEGER(
-            search::StoreOptions{}.compaction_max_segments);
-        },
-      .set_callback = RejectZero<"compaction_max_segments">,
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "Maximum segments of a table or of an inverted index over a view "
+      "merged by one background compaction. Their WITH "
+      "(compaction_max_segments = ...) overrides it. Default 10.",
+      [] {
+        return duckdb::Value::UINTEGER(
+          search::StoreOptions{}.compaction_max_segments);
+      },
+      RejectZero<"compaction_max_segments">,
     },
   },
   {
     kCompactionThreadsSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Caps the threads each background merge of a table or of an inverted "
-        "index over a view runs on: background compaction and the writes of "
-        "rows held in memory to disk, vector index builds included, and the "
-        "snapshots of background checkpoints. More threads finish a merge "
-        "sooner, fewer leave more CPU to queries. VACUUM runs on the threads "
-        "of its session. 0 = half of threads, at least 1. At most 1024. "
-        "Default 0. Server-global.",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
-      .set_callback = CompactionThreads,
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "Caps the threads each background merge of a table or of an inverted "
+      "index over a view runs on: background compaction and the writes of "
+      "rows held in memory to disk, vector index builds included, and the "
+      "snapshots of background checkpoints. More threads finish a merge "
+      "sooner, fewer leave more CPU to queries. VACUUM runs on the threads "
+      "of its session. 0 = half of threads, at least 1. At most 1024. "
+      "Default 0. Server-global.",
+      [] { return duckdb::Value::UINTEGER(0); },
+      CompactionThreads,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kCompactionMaxMergesSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Limits how much background compaction of tables and of inverted "
-        "indexes over views adds to a busy server: while this many merges run "
-        "at once, in any database, background compaction checks no further "
-        "table. Every merge counts, but only background compaction waits: "
-        "merges that VACUUM runs, the rewrite of the segment with the most "
-        "deletes, and writes and merges of a table's in-memory rows start at "
-        "once. Rows a write or an index build puts on disk as segments of "
-        "their own are not merges and do not count. 0 = no limit. Default 0. "
-        "Server-global.",
-      .default_value = [] { return duckdb::Value::UINTEGER(0); },
-      .set_callback = [](duckdb::ClientContext&, duckdb::SetScope,
-                         duckdb::Value&) {},
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "Limits how much background compaction of tables and of inverted "
+      "indexes over views adds to a busy server: while this many merges run "
+      "at once, in any database, background compaction checks no further "
+      "table. Every merge counts, but only background compaction waits: "
+      "merges that VACUUM runs, the rewrite of the segment with the most "
+      "deletes, and writes and merges of a table's in-memory rows start at "
+      "once. Rows a write or an index build puts on disk as segments of "
+      "their own are not merges and do not count. 0 = no limit. Default 0. "
+      "Server-global.",
+      [] { return duckdb::Value::UINTEGER(0); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kSdbMergesHistorySizeSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Number of recent merges, across all tables and inverted indexes over "
-        "views, that sdb_merges_history returns; the oldest merge is dropped "
-        "first. 0 keeps none. Default 256. Server-global.",
-      .default_value = [] { return duckdb::Value::UBIGINT(256); },
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Number of recent merges, across all tables and inverted indexes over "
+      "views, that sdb_merges_history returns; the oldest merge is dropped "
+      "first. 0 keeps none. Default 256. Server-global.",
+      [] { return duckdb::Value::UBIGINT(256); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kCompactionMaxSegmentsBytesSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .description =
-        "Byte budget of one background compaction of a table or of an "
-        "inverted index over a view (the tier target size). Their WITH "
-        "(compaction_max_segments_bytes = ...) overrides it. Default "
-        "5368709120 (5GB).",
-      .default_value =
-        [] {
-          return duckdb::Value::UBIGINT(
-            search::StoreOptions{}.compaction_max_segments_bytes);
-        },
-      .set_callback = RejectZero<"compaction_max_segments_bytes">,
+      kUserSetting,
+      LogicalTypeId::UBIGINT,
+      "Byte budget of one background compaction of a table or of an "
+      "inverted index over a view (the tier target size). Their WITH "
+      "(compaction_max_segments_bytes = ...) overrides it. Default "
+      "5368709120 (5GB).",
+      [] {
+        return duckdb::Value::UBIGINT(
+          search::StoreOptions{}.compaction_max_segments_bytes);
+      },
+      RejectZero<"compaction_max_segments_bytes">,
     },
   },
   {
     kCompactionFloorSegmentBytesSetting,
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::UBIGINT,
-      .description =
-        "Segments of a table or of an inverted index over a view below this "
-        "size count as equal-sized for compaction candidate selection. Their "
-        "WITH (compaction_floor_segment_bytes = ...) overrides it. Default "
-        "2097152 (2MB).",
-      .default_value =
-        [] {
-          return duckdb::Value::UBIGINT(
-            search::StoreOptions{}.compaction_floor_segment_bytes);
-        },
-      .set_callback = RejectZero<"compaction_floor_segment_bytes">,
+      kUserSetting,
+      LogicalTypeId::UBIGINT,
+      "Segments of a table or of an inverted index over a view below this "
+      "size count as equal-sized for compaction candidate selection. Their "
+      "WITH (compaction_floor_segment_bytes = ...) overrides it. Default "
+      "2097152 (2MB).",
+      [] {
+        return duckdb::Value::UBIGINT(
+          search::StoreOptions{}.compaction_floor_segment_bytes);
+      },
+      RejectZero<"compaction_floor_segment_bytes">,
     },
   },
   {
     "client_encoding",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the client's character set encoding.",
-      .default_value = [] { return duckdb::Value{"UTF8"}; },
-      .set_callback = SetClientEncoding,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the client's character set encoding.",
+      [] { return duckdb::Value{"UTF8"}; },
+      SetClientEncoding,
     },
   },
   {
     "application_name",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Sets the application name to be reported in statistics and logs.",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = CheckApplicationName,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the application name to be reported in statistics and logs.",
+      [] { return duckdb::Value{""}; },
+      CheckApplicationName,
     },
   },
   {
     "in_hot_standby",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Shows whether hot standby is currently active.",
-      .default_value = [] { return duckdb::Value{false}; },
+      kInternalSetting,
+      LogicalTypeId::BOOLEAN,
+      "Shows whether hot standby is currently active.",
+      [] { return duckdb::Value{false}; },
+      nullptr,
     },
   },
   {
     "integer_datetimes",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Shows whether datetimes are integer based.",
-      .default_value = [] { return duckdb::Value{true}; },
-      .set_callback = NoOverwrite<"integer_datetimes">,
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "Shows whether datetimes are integer based.",
+      [] { return duckdb::Value{true}; },
+      NoOverwrite<"integer_datetimes">,
     },
   },
   {
     "createrole_self_grant",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description =
-        "Sets whether a CREATEROLE user automatically grants the role to "
-        "themselves, and with which options.",
-      .default_value = [] { return duckdb::Value{""}; },
-      .set_callback = SetCreateroleSelfGrant,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets whether a CREATEROLE user automatically grants the role to "
+      "themselves, and with which options.",
+      [] { return duckdb::Value{""}; },
+      SetCreateroleSelfGrant,
     },
   },
   {
     "password_encryption",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Chooses the algorithm for encrypting passwords.",
-      .default_value = [] { return duckdb::Value{"scram-sha-256"}; },
-      .set_callback = OneOfEnum<PasswordEncryption, "password_encryption">,
-      .number = duckdb::SettingNumber<PasswordEncryption>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Chooses the algorithm for encrypting passwords.",
+      [] { return duckdb::Value{"scram-sha-256"}; },
+      OneOfEnum<PasswordEncryption, "password_encryption">,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<PasswordEncryption>,
     },
   },
   {
     "scram_iterations",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description = "Sets the iteration count for SCRAM secret generation.",
-      .default_value = [] { return duckdb::Value{"4096"}; },
-      .set_callback = NoOverwrite<"scram_iterations">,
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Sets the iteration count for SCRAM secret generation.",
+      [] { return duckdb::Value{"4096"}; },
+      NoOverwrite<"scram_iterations">,
     },
   },
   {
     "server_encoding",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Shows the server (database) character set encoding.",
-      .default_value = [] { return duckdb::Value{"UTF8"}; },
+      kInternalSetting,
+      LogicalTypeId::VARCHAR,
+      "Shows the server (database) character set encoding.",
+      [] { return duckdb::Value{"UTF8"}; },
+      nullptr,
     },
   },
   {
     "server_version",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Shows the server version.",
-      .default_value = [] { return duckdb::Value{pg::kPgServerVersion}; },
+      kInternalSetting,
+      LogicalTypeId::VARCHAR,
+      "Shows the server version.",
+      [] { return duckdb::Value{pg::kPgServerVersion}; },
+      nullptr,
     },
   },
   {
     "server_version_num",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description = "Shows the server version as an integer.",
-      .default_value =
-        [] { return duckdb::Value::INTEGER(pg::kPgServerVersionNum); },
+      kInternalSetting,
+      LogicalTypeId::INTEGER,
+      "Shows the server version as an integer.",
+      [] { return duckdb::Value::INTEGER(pg::kPgServerVersionNum); },
+      nullptr,
     },
   },
   {
     "archive_mode",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{"off"}; },
+      kInternalSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{"off"}; },
+      nullptr,
     },
   },
   {
     "archive_command",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{""}; },
+      kInternalSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{""}; },
+      nullptr,
     },
   },
   {
     "checkpoint_timeout",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value::INTEGER(300); },
+      kInternalSetting,
+      LogicalTypeId::INTEGER,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value::INTEGER(300); },
+      nullptr,
     },
   },
   {
     "max_parallel_workers_per_gather",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value::INTEGER(2); },
+      kUserSetting,
+      LogicalTypeId::INTEGER,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value::INTEGER(2); },
     },
   },
   {
     "standard_conforming_strings",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Causes '...' strings to treat backslashes literally.",
-      .default_value = [] { return duckdb::Value{true}; },
-      .set_callback = NoOverwrite<"standard_conforming_strings">,
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "Causes '...' strings to treat backslashes literally.",
+      [] { return duckdb::Value{true}; },
+      NoOverwrite<"standard_conforming_strings">,
     },
   },
   {
     "client_min_messages",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the message levels that are sent to the client.",
-      .default_value = [] { return duckdb::Value{"notice"}; },
-      .set_callback = ClientMinMessages,
-      .number = duckdb::SettingNumber<MessageLevel>,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the message levels that are sent to the client.",
+      [] { return duckdb::Value{"notice"}; },
+      ClientMinMessages,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<MessageLevel>,
     },
   },
   {
     "lock_timeout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{"0"}; },
-      .set_callback = NoOverwrite<"lock_timeout">,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{"0"}; },
+      NoOverwrite<"lock_timeout">,
     },
   },
   {
     "idle_in_transaction_session_timeout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{"0"}; },
-      .set_callback = NoOverwrite<"idle_in_transaction_session_timeout">,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{"0"}; },
+      NoOverwrite<"idle_in_transaction_session_timeout">,
     },
   },
   {
     "transaction_timeout",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{"0"}; },
-      .set_callback = NoOverwrite<"transaction_timeout">,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{"0"}; },
+      NoOverwrite<"transaction_timeout">,
     },
   },
   {
     "check_function_bodies",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description =
-        "Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.",
-      .default_value = [] { return duckdb::Value{true}; },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.",
+      [] { return duckdb::Value{true}; },
     },
   },
   {
     "row_security",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{true}; },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{true}; },
     },
   },
   {
     "default_table_access_method",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{"heap"}; },
-      .set_callback = NoOverwrite<"default_table_access_method">,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{"heap"}; },
+      NoOverwrite<"default_table_access_method">,
     },
   },
   {
     "synchronize_seqscans",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Not used. Added for PostgreSQL compatibility only.",
-      .default_value = [] { return duckdb::Value{true}; },
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "Not used. Added for PostgreSQL compatibility only.",
+      [] { return duckdb::Value{true}; },
     },
   },
   {
     kWalReceiverTimeoutSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "Terminates a logical replication worker whose publisher sent "
-        "nothing for this long (milliseconds without a unit); 0 disables the "
-        "timeout. Server-wide, superuser only.",
-      .default_value = [] { return duckdb::Value{"1min"}; },
-      .set_callback = SetServerDuration<"wal_receiver_timeout", 1>,
-      .number = DurationNumber,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "Terminates a logical replication worker whose publisher sent "
+      "nothing for this long (milliseconds without a unit); 0 disables the "
+      "timeout. Server-wide, superuser only.",
+      [] { return duckdb::Value{"1min"}; },
+      SetServerDuration<"wal_receiver_timeout", 1>,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
+      DurationNumber,
     },
   },
   {
     kWalReceiverStatusIntervalSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "How often a logical replication worker reports its position to the "
-        "publisher (seconds without a unit); 0 disables the periodic "
-        "reports. Server-wide, superuser only.",
-      .default_value = [] { return duckdb::Value{"10s"}; },
-      .set_callback = SetServerDuration<"wal_receiver_status_interval", 1000>,
-      .number = DurationNumber,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "How often a logical replication worker reports its position to the "
+      "publisher (seconds without a unit); 0 disables the periodic "
+      "reports. Server-wide, superuser only.",
+      [] { return duckdb::Value{"10s"}; },
+      SetServerDuration<"wal_receiver_status_interval", 1000>,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
+      DurationNumber,
     },
   },
   {
     kWalRetrieveRetryIntervalSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "How long a failed logical replication worker waits before it "
-        "reconnects (milliseconds without a unit). Server-wide, superuser "
-        "only.",
-      .default_value = [] { return duckdb::Value{"5s"}; },
-      .set_callback = SetServerDuration<"wal_retrieve_retry_interval", 1>,
-      .number = DurationNumber,
+      kSuperuserSetting,
+      LogicalTypeId::VARCHAR,
+      "How long a failed logical replication worker waits before it "
+      "reconnects (milliseconds without a unit). Server-wide, superuser "
+      "only.",
+      [] { return duckdb::Value{"5s"}; },
+      SetServerDuration<"wal_retrieve_retry_interval", 1>,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
+      DurationNumber,
     },
   },
   {
     kMaxSyncWorkersPerSubscriptionSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "How many tables one subscription copies at the same time during "
-        "its initial synchronization. Server-wide, superuser only.",
-      .default_value = [] { return duckdb::Value::UINTEGER(2); },
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many tables one subscription copies at the same time during "
+      "its initial synchronization. Server-wide, superuser only.",
+      [] { return duckdb::Value::UINTEGER(2); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
     kMaxLogicalReplicationWorkersSetting,
     {
-      .access = kSuperuserSetting,
-      .type = LogicalTypeId::UINTEGER,
-      .scope = duckdb::SetScope::GLOBAL,
-      .description =
-        "How many logical replication workers run at once: each "
-        "subscription's apply worker and each table synchronization worker "
-        "takes one. Server-wide, superuser only.",
-      .default_value =
-        [] {
-          return duckdb::Value::UINTEGER(
-            replication::DefaultMaxLogicalReplicationWorkers());
-        },
-      .set_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-          replication::WorkerSlots::Get().SetLimit(value.GetValue<uint32_t>());
-        },
-      .reset_callback =
-        [](duckdb::ClientContext&, duckdb::SetScope) {
-          replication::WorkerSlots::Get().SetLimit(
-            replication::DefaultMaxLogicalReplicationWorkers());
-        },
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many logical replication workers run at once: each "
+      "subscription's apply worker and each table synchronization worker "
+      "takes one. Server-wide, superuser only.",
+      [] {
+        return duckdb::Value::UINTEGER(
+          replication::DefaultMaxLogicalReplicationWorkers());
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+        replication::WorkerSlots::Get().SetLimit(value.GetValue<uint32_t>());
+      },
+      [](duckdb::ClientContext&, duckdb::SetScope) {
+        replication::WorkerSlots::Get().SetLimit(
+          replication::DefaultMaxLogicalReplicationWorkers());
+      },
+      duckdb::SetScope::GLOBAL,
     },
   },
   {
@@ -1901,10 +1847,10 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kSessionIdentitySetting,
       .type = LogicalTypeId::VARCHAR,
-      .only_when_set = true,
       .description = "Sets the current role.",
       .default_value = [] { return duckdb::Value{"none"}; },
       .set_callback = SetRoleCallback,
+      .only_when_set = true,
     },
   },
   {
@@ -1912,12 +1858,12 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kSessionIdentitySetting,
       .type = LogicalTypeId::VARCHAR,
-      .only_when_set = true,
       .description = "Sets the current session's user name.",
       .default_value =
         [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
       .set_callback = SetSessionAuthCallback,
       .reset_callback = ResetSessionAuthCallback,
+      .only_when_set = true,
     },
   },
   {
@@ -1925,13 +1871,13 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kUserSetting,
       .type = LogicalTypeId::VARCHAR,
-      .only_when_set = true,
       .description =
         "The claims of the token the session logged in with, as JSON, "
         "which such a session cannot change. Other sessions may set it.",
       .default_value =
         [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
       .set_callback = SetJwtClaims,
+      .only_when_set = true,
     },
   },
   {
@@ -1939,42 +1885,43 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kUserSetting,
       .type = LogicalTypeId::VARCHAR,
-      .only_when_set = true,
       .description =
         "The tablespace tables and inverted indexes on views are created in "
         "when CREATE names none. Default: '' (the database's own "
         "tablespace).",
       .default_value = [] { return duckdb::Value{""}; },
       .set_callback = SetDefaultTablespace,
+      .only_when_set = true,
     },
   },
   {
     "is_superuser",
     {
-      .access = kHiddenInternalSetting,
-      .type = LogicalTypeId::BOOLEAN,
-      .description = "Shows whether the current session's user is a superuser.",
-      .default_value = [] { return duckdb::Value{true}; },
+      kHiddenInternalSetting,
+      LogicalTypeId::BOOLEAN,
+      "Shows whether the current session's user is a superuser.",
+      [] { return duckdb::Value{true}; },
+      nullptr,
     },
   },
   {
     "DateStyle",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the display format for date and time values.",
-      .default_value = [] { return duckdb::Value{"ISO, MDY"}; },
-      .set_callback = CheckDateStyle,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the display format for date and time values.",
+      [] { return duckdb::Value{"ISO, MDY"}; },
+      CheckDateStyle,
     },
   },
   {
     "IntervalStyle",
     {
-      .access = kUserSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Sets the display format for interval values.",
-      .default_value = [] { return duckdb::Value{"postgres"}; },
-      .set_callback = CheckIntervalStyle,
+      kUserSetting,
+      LogicalTypeId::VARCHAR,
+      "Sets the display format for interval values.",
+      [] { return duckdb::Value{"postgres"}; },
+      CheckIntervalStyle,
     },
   },
   {
@@ -1991,32 +1938,30 @@ constexpr NamedVariable kSettings[] = {
   {
     "max_identifier_length",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Shows the maximum identifier length. SereneDB keeps longer "
-        "identifiers in full.",
-      .default_value = [] { return duckdb::Value::INTEGER(63); },
+      kInternalSetting,
+      LogicalTypeId::INTEGER,
+      "Shows the maximum identifier length. SereneDB keeps longer "
+      "identifiers in full.",
+      [] { return duckdb::Value::INTEGER(63); },
     },
   },
   {
     "max_index_keys",
     {
-      .access = kInternalSetting,
-      .type = LogicalTypeId::INTEGER,
-      .description =
-        "Shows the maximum number of index keys. Clients read it as the bound "
-        "of index and constraint key arrays, such as pg_index.indkey and "
-        "pg_constraint.conkey.",
-      .default_value = [] { return duckdb::Value::INTEGER(32); },
+      kInternalSetting,
+      LogicalTypeId::INTEGER,
+      "Shows the maximum number of index keys. Clients read it as the bound "
+      "of index and constraint key arrays, such as pg_index.indkey and "
+      "pg_constraint.conkey.",
+      [] { return duckdb::Value::INTEGER(32); },
     },
   },
   {
     "data_directory",
     {
-      .access = kSuperuserReadInternalSetting,
-      .type = LogicalTypeId::VARCHAR,
-      .description = "Shows the server directory.",
+      kSuperuserReadInternalSetting,
+      LogicalTypeId::VARCHAR,
+      "Shows the server directory.",
     },
   },
 };
@@ -2080,10 +2025,10 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
       .name = name,
       .description = setting.description,
       .type = setting.type,
-      .access = setting.access,
       .scope = setting.scope == duckdb::SetScope::GLOBAL
                  ? duckdb::SettingScopeTarget::GLOBAL_ONLY
                  : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
+      .access = setting.access,
       .no_reset_all =
         setting.access.context == duckdb::SettingContext::INTERNAL ||
         setting.access.session_identity,
@@ -2130,6 +2075,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
     .config = irs::Runtime::Get().Config(),
     .option = *option,
     .context = &context,
+    .scope = duckdb::SetScope::AUTOMATIC,
   };
   SettingCallback(info, result);
   return result;

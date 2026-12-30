@@ -140,12 +140,12 @@ class WindowBoundariesState {
   const ExpressionType type;
   const WindowBoundary start_boundary;
   const WindowBoundary end_boundary;
-  const OrderType range_sense;
   const idx_t input_size;
   const idx_t boundary_start_idx;
   const idx_t boundary_end_idx;
   const size_t partition_count;
   const size_t order_count;
+  const OrderType range_sense;
   const idx_t range_idx;
 
   // Carried between chunks

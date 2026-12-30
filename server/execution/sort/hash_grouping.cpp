@@ -110,13 +110,13 @@ HashGrouping::HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
     batches(std::move(batches_p)),
     max_sort_rows(
       std::min<idx_t>(max_sort_rows, std::numeric_limits<int32_t>::max())),
+    has_single_hash(has_single_hash),
     count(rows.Count()),
     unit_rows(RowsPerUnit(count, this->max_sort_rows, thread_rows_left)),
     units(irs::math::DivCeil64(count, unit_rows)),
     hash_offset(
       rows.GetLayout().GetOffsets()[hashed_sort.payload_types.size()]),
-    steps(STEP_COUNT),
-    has_single_hash(has_single_hash) {}
+    steps(STEP_COUNT) {}
 
 bool HashGrouping::Run() {
   if (units == 1 && claimed.exchange(true)) {

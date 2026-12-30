@@ -151,6 +151,7 @@ struct RunView {
 
   const byte_type* multi_bits;
   const byte_type* stream_bits;
+  bool best;
   Packed firsts;
   Packed single_excess;
   Packed best_freqs;
@@ -173,7 +174,6 @@ struct RunView {
   uint64_t pos_start;
   uint64_t pay_start;
   uint64_t vec_base;
-  bool best;
   uint32_t count;
   uint32_t multis;
   uint32_t streams;

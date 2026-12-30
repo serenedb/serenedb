@@ -28,7 +28,7 @@ def qualify(sql, names):
 def entry(schema, name, oid, row_type, row_array_type, rule, superuser,
           options, body):
     head = (f'{{"{schema}", "{name}", {oid}, {row_type}, {row_array_type}, '
-            f'{cpp_bool(superuser)}, {rule}, "{options}",')
+            f'{rule}, {cpp_bool(superuser)}, "{options}",')
     if body is None:
         return f'{head} {{}}}},'
     lines = dedent(body)

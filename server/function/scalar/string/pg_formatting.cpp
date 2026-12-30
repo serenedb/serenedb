@@ -976,9 +976,9 @@ struct TmToChar {
   int32_t tm_mday = 1;
   int32_t tm_mon = 1;
   int32_t tm_year = 0;
-  int32_t fsec = 0;
   duckdb::date_t date;
   int64_t tm_gmtoff = 0;
+  int32_t fsec = 0;
   std::string_view tzn;
 };
 

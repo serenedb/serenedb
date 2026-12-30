@@ -1236,8 +1236,8 @@ class LaneRun {
 
   Kernel& _kernel;
   const DistanceBatch _batch;
-  const bool _lower;
   int32_t _middles;
+  const bool _lower;
   bool _valid = false;
   std::optional<uint32_t> _low;
   SharedPattern _shared;

@@ -732,8 +732,8 @@ class PhraseMatcher {
   }
 
   Positions _pos;
-  [[no_unique_address]] utils::Need<HasBoost, score_t> _phrase_boost{};
   uint32_t _phrase_freq = 0;
+  [[no_unique_address]] utils::Need<HasBoost, score_t> _phrase_boost{};
   uint32_t _freq_scale = 1;
   bool _reversed = false;
 };

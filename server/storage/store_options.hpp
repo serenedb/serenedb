@@ -34,10 +34,10 @@ struct StoreOptions {
   uint32_t block_size = 262'144;
   uint32_t compaction_interval_ms = 1'000;
   uint32_t compaction_max_segments = 10;
-  uint32_t segment_docs_max = 0;
   uint64_t compaction_max_segments_bytes = uint64_t{5} << 30;
   uint64_t compaction_floor_segment_bytes = uint64_t{2} << 20;
   uint64_t segment_memory_max = uint64_t{256} << 20;
+  uint32_t segment_docs_max = 0;
   std::string optimize_top_k;
 };
 

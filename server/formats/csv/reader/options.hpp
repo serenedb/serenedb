@@ -63,8 +63,6 @@ struct CSVReaderOptions {
   //! Thousands separator option (to be able to accept "100,000.220" as a double
   //! or decimal.
   char thousands_separator = '\0';
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
   //! Rejects table name (Name of the table the store rejects errors)
   CSVOption<std::string> rejects_table_name = {"reject_errors"};
   //! Rejects Scan name  (Name of the table the store rejects scans)
@@ -92,6 +90,8 @@ struct CSVReaderOptions {
   std::vector<LogicalType> sql_type_list;
   //! User-defined name list
   std::vector<Identifier> name_list;
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
   //! Types considered as candidates for auto-detection ordered by ascending
   //! specificity (~ from low to high)
   std::vector<LogicalType> auto_type_candidates = {

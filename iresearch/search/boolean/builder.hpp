@@ -226,9 +226,9 @@ TermScoring ScoringOf(const SegmentView& segment, const Ctx& ctx,
                       ScoreMergeType merge, Terms uniformity = Terms::Mixed) {
   return {.scorer = nullptr,
           .boost = kNoBoost,
-          .merge = merge,
           .uniformity = uniformity,
-          .recipe = RecipeOf<Family>(segment, ctx)};
+          .recipe = RecipeOf<Family>(segment, ctx),
+          .merge = merge};
 }
 
 template<typename Family, typename P = NoPins, typename Term, typename Scoring,

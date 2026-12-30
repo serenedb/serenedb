@@ -131,6 +131,9 @@ class IPCFileStreamReader final : public IPCStreamReader {
   void SetMessages(StreamMessages messages);
 
  private:
+  //! Pipes and character devices must keep the sequential read
+  bool positional = false;
+  bool remote = false;
   BufferedFileReader file_reader;
   AllocatedData message_header;
   std::shared_ptr<void> message_body;
@@ -163,9 +166,6 @@ class IPCFileStreamReader final : public IPCStreamReader {
   //! Whether a column without dictionaries bounds a batch's length, so a count
   //! reads no body
   bool countable = false;
-  //! Pipes and character devices must keep the sequential read
-  bool positional = false;
-  bool remote = false;
   //! The footer, its size and the magic, for claim readers to take the schema
   //! from
   AllocatedData footer_window;

@@ -552,8 +552,6 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   //! sink (UNION ALL / recursive CTE); disables dict-surviving because the
   //! first-chunk layout election is unsound there.
   bool build_side_multi_source = false;
-  //! Preserve the finalized build-side state across recursive CTE iterations
-  bool preserve_build_for_reuse = false;
   ClientContext& context;
   const PhysicalHashJoin& op;
 
@@ -613,6 +611,8 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
 
   //! Whether or not we have started scanning data using GetData
   std::atomic<bool> scanned_data;
+  //! Preserve the finalized build-side state across recursive CTE iterations
+  bool preserve_build_for_reuse = false;
 
   std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 

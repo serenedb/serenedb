@@ -79,8 +79,8 @@ struct Emit {
 struct Candidate {
   uint32_t segment;
   irs::doc_id_t doc;
-  uint32_t query;
   size_t slot;
+  uint32_t query;
 };
 
 constexpr uint32_t kRescoreRound = 8;
@@ -340,8 +340,8 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
       for (; slot < end && pool[slot].score >= bar; ++slot) {
         l.candidates.push_back({.segment = pool[slot].segment_idx,
                                 .doc = pool[slot].doc,
-                                .query = q,
-                                .slot = slot});
+                                .slot = slot,
+                                .query = q});
       }
     }
     if (l.candidates.empty()) {

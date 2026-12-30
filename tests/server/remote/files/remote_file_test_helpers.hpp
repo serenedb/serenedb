@@ -48,8 +48,8 @@ inline std::shared_ptr<s3::S3Store> LocalStore(const http::test::Server& server,
     .automatic = false,
     .style = s3::Style::Path,
     .endpoint = s3::Endpoint::Parse(server.Url("/base/"), false)};
-  http::Options options{.retry_wait = std::chrono::milliseconds{0},
-                        .retries = retries};
+  http::Options options{.retries = retries,
+                        .retry_wait = std::chrono::milliseconds{0}};
   return std::make_shared<s3::S3Store>(
     std::move(config), "bucket", std::move(options), nullptr, "s3://bucket/");
 }

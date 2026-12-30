@@ -96,9 +96,9 @@ struct AggregatedStatsVisitor : util::Noncopyable {
   BlendedTermsCollector* collector;
   uint32_t thread;
   bool positions;
-  score_t boost{kNoBoost};
   const byte_type* stats;
   bytes_view term;
+  score_t boost{kNoBoost};
 };
 
 class LevenshteinIterator : public WrappedTermIterator {

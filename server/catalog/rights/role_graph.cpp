@@ -136,8 +136,8 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
     builder.Add({
       .role = role,
       .options = own,
-      .superuser = Has(own, RoleOption::Superuser),
       .predefined = duckdb::PredefinedRoleOf(role),
+      .superuser = Has(own, RoleOption::Superuser),
     });
     if (role != owner && EdgesOf(edges, role).empty()) {
       builder.NoLists();
@@ -175,8 +175,8 @@ RoleList CommonOf(const RoleList& list, Find&& find) {
     builder.Add({
       .role = access.role,
       .options = access.options & other.options,
-      .superuser = access.superuser && other.superuser,
       .predefined = access.predefined & other.predefined,
+      .superuser = access.superuser && other.superuser,
     });
     for (const auto members : kLists) {
       builder.Common(access.*members, other.*members);

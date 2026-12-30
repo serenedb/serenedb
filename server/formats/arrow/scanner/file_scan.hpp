@@ -109,10 +109,10 @@ class ArrowFile {
   bool indexed_stream = false;
   bool stream_claims = false;
   bool stream_done = false;
-  bool count_without_bodies = false;
   std::atomic<bool> taken{false};
   idx_t stream_threads = 1;
   std::vector<BlockRange> claims;
+  bool count_without_bodies = false;
   std::vector<idx_t> batch_starts;
   absl::Mutex batch_starts_lock;
   idx_t file_size = 0;

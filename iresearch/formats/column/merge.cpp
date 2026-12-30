@@ -670,8 +670,6 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   std::vector<uint64_t> _last;
   std::vector<std::unique_ptr<OrderedInput>> _cursors;
   std::vector<uint32_t> _active;
-  bool _fresh;
-  uint32_t _step;
   ColumnReader::VectorScratch _staging;
   std::optional<duckdb::Vector> _owned;
   std::optional<duckdb::Vector> _result;
@@ -688,6 +686,8 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   bool _nulls = false;
   bool _run_open = false;
   bool _flushed = false;
+  bool _fresh;
+  uint32_t _step;
 };
 
 class ColumnMerger::PermutedCursor final : public Cursor {

@@ -99,8 +99,8 @@ void AddSchemas(const catalog::CatalogView& view, const catalog::Object* place,
           .name = std::string{name},
           .database_oid = oid,
           .oid = schema->header.oid,
-          .temporary = catalog::IsSession(oid),
           .view = &view,
+          .temporary = catalog::IsSession(oid),
         });
       }
     });
@@ -125,8 +125,8 @@ void AddServer(ClientContext& context, const catalog::Object& server,
         .database = header.name,
         .name = found->path.back(),
         .database_oid = header.oid,
-        .temporary = catalog::IsSession(header.oid),
         .server = &server,
+        .temporary = catalog::IsSession(header.oid),
       });
     });
 }
@@ -266,8 +266,8 @@ ListedCatalog ListCatalog(ClientContext& context,
       .name = std::string{catalog::kTemporarySchema},
       .database_oid = temporary,
       .oid = temporary,
-      .temporary = true,
       .view = &view,
+      .temporary = true,
     });
   }
 

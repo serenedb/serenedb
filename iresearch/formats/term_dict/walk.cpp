@@ -283,12 +283,12 @@ class AcceptorIterator : public SeekTermIterator {
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
+      _by_literal{MatchesByLiteral(a)},
       _cursor{field},
       _masks{field.Index(), a},
       _plan{field, _masks, a, _trie},
       _filter{MakeFilter(a)},
-      _targets{a, field.KeyPrefix().size()},
-      _by_literal{MatchesByLiteral(a)} {
+      _targets{a, field.KeyPrefix().size()} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -782,8 +782,8 @@ class AcceptorIterator : public SeekTermIterator {
 
   struct Level {
     Level* up;
-    PrefixTrie::Run run;
     uint32_t node;
+    PrefixTrie::Run run;
     uint32_t seps;
     uint32_t end;
     bool known;
@@ -900,8 +900,8 @@ class AcceptorIterator : public SeekTermIterator {
       const auto child_live = LiveRangeOf(*_a, next);
       Level below{
         .up = &here,
-        .run = {.first = 0, .base = 0},
         .node = child,
+        .run = {.first = 0, .base = 0},
         .seps = 0,
         .end = 0,
         .known = false,
@@ -1106,8 +1106,8 @@ class AcceptorIterator : public SeekTermIterator {
             const auto level = static_cast<uint32_t>(_frames.size() - 1);
             Level top{
               .up = nullptr,
-              .run = f.run,
               .node = f.node,
+              .run = f.run,
               .seps = f.seps,
               .end = f.end,
               .known = true,
@@ -1238,6 +1238,8 @@ class AcceptorIterator : public SeekTermIterator {
   const A* _a;
   const PrefixTrie* _trie;
   size_t _k;
+  bool _by_literal;
+  A::PayloadType _payload{};
   Position _position = Position::Before;
   TermAttr _term;
   mutable Cursor _cursor;
@@ -1252,10 +1254,8 @@ class AcceptorIterator : public SeekTermIterator {
   PaddedKey _probe;
   Region _region{};
   HoldingCursor _holding;
-  size_t _valid = 0;
-  A::PayloadType _payload{};
-  bool _by_literal;
   uint32_t _at = 0;
+  size_t _valid = 0;
   Cur _cur = Cur::kNone;
   Exit _exit = Exit::kNoTarget;
   bool _check = true;

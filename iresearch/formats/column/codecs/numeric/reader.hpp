@@ -863,16 +863,15 @@ class FrameReader {
   ByteCodec _leaf;
   uint32_t _meta_size;
   uint32_t _per_frame = 0;
-  bool _scan = false;
-  uint32_t _source_frame = kNoFrame;
-  uint32_t _source_opens = 0;
-  uint8_t _code_base_bytes = sizeof(uint32_t);
   uint64_t _begin = 0;
   uint64_t _end = 0;
   uint64_t _next = 0;
+  bool _scan = false;
   const uint8_t* _view = nullptr;
   std::shared_ptr<DecodedFrame> _held;
   std::shared_ptr<DecodedFrame> _view_held;
+  uint32_t _source_frame = kNoFrame;
+  uint32_t _source_opens = 0;
   size_t _source_len = 0;
   const uint8_t* _source = nullptr;
   uint64_t _fetched = std::numeric_limits<uint64_t>::max();
@@ -880,6 +879,7 @@ class FrameReader {
   uint64_t _steps_block = kNoRow;
   size_t _steps_summed = 0;
   U _steps_sum = 0;
+  uint8_t _code_base_bytes = sizeof(uint32_t);
 
  private:
   template<typename V>
@@ -955,13 +955,13 @@ class FrameReader {
   ReadContext::CacheSlot _slot;
   std::string _segment_key;
   std::string _key;
+  int8_t _admit = -1;
   std::shared_ptr<DecodedFrame> _source_held;
   ScratchVector<U> _rows;
   ScratchVector<uint8_t> _raw;
   ScratchVector<uint8_t> _shuffled;
   ScratchVector<uint64_t> _words;
   BitpackingFrame _bitpacking;
-  int8_t _admit = -1;
   uint32_t _bitpacking_frame = kNoFrame;
   uint32_t _bounds_frame = kNoFrame;
   U _bounds_limit = 0;

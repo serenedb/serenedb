@@ -227,8 +227,8 @@ IRS_FORCE_INLINE void EmitFixedGrams(const Options& options,
 template<TokenLayout Layout, bool Identity>
 struct VariableGramRuns {
   GramSink<Layout, Identity> grams;
-  size_t max_gram;
   uint32_t nsym;
+  size_t max_gram;
   uint32_t min_sym;
   uint32_t start;
 
@@ -243,7 +243,7 @@ struct VariableGramRuns {
     if constexpr (Identity) {
       return EmitRun{begin, first, count, pos};
     } else {
-      return EmitRunEnds{grams.bounds + first, begin, count, pos};
+      return EmitRunEnds{begin, grams.bounds + first, count, pos};
     }
   }
 };
@@ -263,7 +263,7 @@ IRS_FORCE_INLINE void EmitVariableGrams(const Options& options,
     const size_t full = total > max_gram ? total - max_gram : 0;
     const size_t tail = (total - min_sym) - full;
     const size_t k = full * (max_gram - min_sym + 1) + tail * (tail + 1) / 2;
-    VariableGramRuns<Layout, Identity> runs{grams, max_gram, nsym, min_sym, 0};
+    VariableGramRuns<Layout, Identity> runs{grams, nsym, max_gram, min_sym, 0};
     grams.sink.template EmitRuns<Layout>(k, max_gram - min_sym + 1, base,
                                          base + grams.data_size, runs);
   } else {

@@ -31,8 +31,8 @@
 namespace sdb::pg {
 
 struct BuiltinProc {
-  std::string_view name;
   int32_t oid;
+  std::string_view name;
   int16_t nargs;
   int32_t rettype;
   std::array<int32_t, 3> argtypes;

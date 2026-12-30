@@ -19,7 +19,8 @@ ANNOTATION = re.compile(r"\b(?:alignas|decltype|[A-Z][A-Z0-9_]+)\s*\([^()]*\)|\[
 TEMPLATE_ARGUMENTS = re.compile(r"<[^<>]*>")
 NOT_A_MEMBER = re.compile(r"(?:using|typedef|friend|static|constexpr|inline|template|enum|class|struct|union|namespace|"
                           r"extern|return)\b|.*\boperator\b", re.S)
-WRAPPED = re.compile(r"\bstd::(?:(?:array|atomic|optional)<\s*([\w:]+)\s*(?:,[^<>]*)?>|atomic_(\w+))\s*\w+$")
+WRAPPED = re.compile(r"\b(?:std::(?:array|atomic|optional)<\s*([\w:]+)\s*(?:,[^<>]*)?>|std::atomic_(\w+)"
+                     r"|Need<[^<>,]*,\s*([\w:]+)\s*>)\s*\w+$")
 MEMBER = re.compile(r"(?:(?:mutable|const|volatile)\s+)*(?P<type>[\w:]+)(?P<rest>.*?)(?P<name>\w+)"
                     r"(?:\s*:\s*\w+|(?P<array>\s*\[[^\]]*\]))?$", re.S)
 
@@ -102,7 +103,8 @@ def is_small(kind):
 
 def data_members(kind, declarations):
     """The members that take part in the layout: (offset of the name, access where it is small, name), without the
-    ones that may fill a gap: arrays, atomics and optionals of a small type, and types of an ambiguous name."""
+    ones that may fill a gap: arrays, atomics, optionals and utils::Need of a small type, and types of an ambiguous
+    name."""
     access = "public" if kind == "struct" else "private"
     for begin, text in declarations:
         access = (ACCESS.findall(text) or [access])[-1]
@@ -113,7 +115,7 @@ def data_members(kind, declarations):
             if re.search(r"\}\s*\w+\s*$", kept) or re.search(r"\(\s*\*", plain):
                 yield begin, None, ""
             continue
-        if (wrapped := WRAPPED.search(declared)) and is_small(wrapped[1] or wrapped[2]) is not False:
+        if (wrapped := WRAPPED.search(declared)) and is_small(next(filter(None, wrapped.groups()))) is not False:
             continue
         member = MEMBER.match(plain)
         if not member or "<" in declared or re.search(r"[*&]", member["rest"]):

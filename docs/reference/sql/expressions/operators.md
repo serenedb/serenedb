@@ -89,7 +89,7 @@ Lists compare element by element, and a list that ends first is the smaller one.
 
 <SqlLogicTest id="reference/sql/expressions/operators/between_types" />
 
-In `BETWEEN` and `NOT BETWEEN`, a `NULL` value or bound gives `NULL`, unless the other bound decides the result alone: `5 BETWEEN 6 AND NULL` is `false`, because `5` is less than `6`. `BETWEEN ASYMMETRIC` is the same as `BETWEEN`.
+In `BETWEEN` and `NOT BETWEEN`, a `NULL` value or bound gives `NULL`, unless the other bound decides the result alone: `5 BETWEEN 6 AND NULL` is `false`, because `5` is less than `6`. With `SYMMETRIC`, a `NULL` bound always gives `NULL`. `BETWEEN ASYMMETRIC` is the same as `BETWEEN`.
 
 For timestamps, a bound without a time of day means midnight at the start of that day. To include all of the last day, compare with `<` and the next day:
 
@@ -125,8 +125,7 @@ Two rows of the same length, written `(a, b)` or `ROW(a, b)`, compare pair by pa
 - `=` is `false` when a pair differs, `true` when all pairs are equal, and `NULL` otherwise. `<>` returns the opposite.
 - The ordering operators, such as `<`, compare the pairs from left to right, and the first pair that differs decides. When a pair with a `NULL` comes before any pair that differs, the result is `NULL`.
 - `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` treat `NULL` elements as equal.
-- `BETWEEN` compares the row with each bound.
-- `BETWEEN SYMMETRIC` compares rows as whole values, in the [order of structs](#order-of-values), so a `NULL` field doesn't make the result `NULL`.
+- `BETWEEN` compares the row with each bound, and `BETWEEN SYMMETRIC` does that for both orders of the bounds.
 
 <SqlLogicTest id="reference/sql/expressions/operators/rows" />
 

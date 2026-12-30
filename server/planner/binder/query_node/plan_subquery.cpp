@@ -10,9 +10,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -630,6 +632,40 @@ static void ForgetVolatileValues(LogicalOperator& plan) {
         std::make_unique<BoundConstantExpression>(Value(expr->GetReturnType()));
     }
   }
+}
+
+static bool HasRowsIfItsChildHas(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+      return true;
+    case LogicalOperatorType::LOGICAL_LIMIT: {
+      const auto& limit = downCast<LogicalLimit>(op);
+      return limit.offset_val.Type() == LimitNodeType::UNSET &&
+             limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+             limit.limit_val.GetConstantValue() > 0;
+    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      const auto& aggregate = downCast<LogicalAggregate>(op);
+      return !aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1 &&
+             (aggregate.expressions.empty() || aggregate.removes_duplicates);
+    }
+    default:
+      return false;
+  }
+}
+
+static void KeepOnlyRows(std::unique_ptr<LogicalOperator>& plan) {
+  auto* rows = &plan;
+  while (HasRowsIfItsChildHas(**rows)) {
+    const auto type = (*rows)->type;
+    rows = &(*rows)->children[0];
+    if (type != LogicalOperatorType::LOGICAL_PROJECTION) {
+      plan = std::move(*rows);
+      rows = &plan;
+    }
+  }
+  ForgetVolatileValues(*plan);
 }
 
 static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
@@ -1915,7 +1951,7 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
   if (expr.GetSubqueryType() == SubqueryType::EXISTS) {
-    ForgetVolatileValues(*plan);
+    KeepOnlyRows(plan);
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
@@ -1936,22 +1972,118 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   return result_expression;
 }
 
-void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr_ptr,
-                            std::unique_ptr<LogicalOperator>& root) {
-  if (!expr_ptr) {
-    return;
-  }
-  auto& expr = *expr_ptr;
-  // first visit the children of the node, if any
-  ExpressionIterator::EnumerateChildren(
-    expr,
-    [&](std::unique_ptr<Expression>& expr) { PlanSubqueries(expr, root); });
+namespace {
 
-  // check if this is a subquery node
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = downCast<BoundSubqueryExpression>(expr);
-    // subquery node! plan it
-    expr_ptr = PlanSubquery(subquery, root);
+struct EarlierAnswer {
+  const Expression* expression;
+  ExpressionType comparison;
+  std::optional<bool> value;
+
+  std::unique_ptr<Expression> Test() const {
+    return BoundComparisonExpression::Create(
+      comparison, expression->Copy(),
+      std::make_unique<BoundConstantExpression>(
+        value ? Value::BOOLEAN(*value) : Value{expression->GetReturnType()}));
+  }
+};
+
+}  // namespace
+
+class SubqueryPlanner final {
+ public:
+  SubqueryPlanner(Binder& binder, std::unique_ptr<LogicalOperator>& root)
+    : _binder{binder}, _root{root} {}
+
+  void Plan(std::unique_ptr<Expression>& expr) {
+    using enum ExpressionType;
+    switch (expr->GetExpressionType()) {
+      case CONJUNCTION_AND:
+        PlanInTurn(
+          downCast<BoundConjunctionExpression>(*expr).GetChildrenMutable(),
+          COMPARE_DISTINCT_FROM, false);
+        return;
+      case CONJUNCTION_OR:
+        PlanInTurn(
+          downCast<BoundConjunctionExpression>(*expr).GetChildrenMutable(),
+          COMPARE_DISTINCT_FROM, true);
+        return;
+      case OPERATOR_COALESCE:
+        PlanInTurn(
+          downCast<BoundOperatorExpression>(*expr).GetChildrenMutable(),
+          COMPARE_NOT_DISTINCT_FROM, std::nullopt);
+        return;
+      case CASE_EXPR:
+        PlanCase(downCast<BoundCaseExpression>(*expr));
+        return;
+      default:
+        ExpressionIterator::EnumerateChildren(
+          *expr, [&](std::unique_ptr<Expression>& child) { Plan(child); });
+    }
+    if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
+      auto& subquery = downCast<BoundSubqueryExpression>(*expr);
+      GuardOperands(subquery);
+      expr = _binder.PlanSubquery(subquery, _root);
+    }
+  }
+
+ private:
+  void PlanInTurn(std::vector<std::unique_ptr<Expression>>& children,
+                  ExpressionType comparison, std::optional<bool> value) {
+    const auto outer = _answers.size();
+    for (auto& child : children) {
+      Plan(child);
+      _answers.push_back({child.get(), comparison, value});
+    }
+    _answers.resize(outer);
+  }
+
+  void PlanCase(BoundCaseExpression& expr) {
+    const auto outer = _answers.size();
+    for (auto& check : expr.CaseChecksMutable()) {
+      Plan(check.when_expr);
+      _answers.push_back({check.when_expr.get(),
+                          ExpressionType::COMPARE_NOT_DISTINCT_FROM, true});
+      Plan(check.then_expr);
+      _answers.back().comparison = ExpressionType::COMPARE_DISTINCT_FROM;
+    }
+    Plan(expr.ElseMutable());
+    _answers.resize(outer);
+  }
+
+  void GuardOperands(BoundSubqueryExpression& subquery) const {
+    if (_answers.empty()) {
+      return;
+    }
+    for (auto& operand : subquery.GetChildrenMutable()) {
+      if (!operand->IsObservable()) {
+        continue;
+      }
+      auto needed = std::make_unique<BoundConjunctionExpression>(
+        ExpressionType::CONJUNCTION_AND);
+      for (const auto& answer : _answers) {
+        if (!answer.expression->IsVolatile()) {
+          needed->GetChildrenMutable().push_back(answer.Test());
+        }
+      }
+      if (needed->GetChildren().empty()) {
+        return;
+      }
+      auto unknown = std::make_unique<BoundConstantExpression>(
+        Value{operand->GetReturnType()});
+      operand = std::make_unique<BoundCaseExpression>(
+        std::move(needed), std::move(operand), std::move(unknown));
+    }
+  }
+
+  Binder& _binder;
+  std::unique_ptr<LogicalOperator>& _root;
+  absl::InlinedVector<EarlierAnswer, 8> _answers;
+};
+
+void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr,
+                            std::unique_ptr<LogicalOperator>& root) {
+  if (expr) {
+    SubqueryPlanner{*this, root}.Plan(expr);
   }
 }
 

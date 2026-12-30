@@ -60,8 +60,10 @@ std::unique_ptr<LogicalOperator> Binder::PlanFilter(
   std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> root) {
   ReadNullAs(NullAnswer::ReadAsFalse, *condition);
-  PlanSubqueries(condition, root);
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+  for (auto& conjunct : filter->expressions) {
+    PlanSubqueries(conjunct, root);
+  }
   filter->AddChild(std::move(root));
   return std::move(filter);
 }
@@ -369,12 +371,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.having) {
-    ReadNullAs(NullAnswer::ReadAsFalse, *statement.having);
-    PlanSubqueries(statement.having, root);
-    auto having = std::make_unique<LogicalFilter>(std::move(statement.having));
-
-    having->AddChild(std::move(root));
-    root = std::move(having);
+    root = PlanFilter(std::move(statement.having), std::move(root));
   }
 
   if (!statement.windows.empty()) {
@@ -390,13 +387,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.qualify) {
-    ReadNullAs(NullAnswer::ReadAsFalse, *statement.qualify);
-    PlanSubqueries(statement.qualify, root);
-    auto qualify =
-      std::make_unique<LogicalFilter>(std::move(statement.qualify));
-
-    qualify->AddChild(std::move(root));
-    root = std::move(qualify);
+    root = PlanFilter(std::move(statement.qualify), std::move(root));
   }
 
   plan_unnests(statement.unnests.SelectList());

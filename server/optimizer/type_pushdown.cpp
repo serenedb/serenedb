@@ -38,7 +38,6 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -128,12 +127,6 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_BUILD_INDEX:
       if (!casts) {
-        return;
-      }
-      break;
-    case LogicalOperatorType::LOGICAL_EXPLAIN:
-      if (downCast<LogicalExplain>(op).explain_type ==
-          ExplainType::EXPLAIN_SQL) {
         return;
       }
       break;

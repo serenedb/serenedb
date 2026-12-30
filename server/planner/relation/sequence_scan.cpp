@@ -65,8 +65,8 @@ void ReadSequence(duckdb::ClientContext& context,
   const auto value =
     view.NewestOf(view.Get(oid)).RunningAs<catalog::Counter>().Value();
   const auto write = [&](size_t column, auto written) {
-    *duckdb::FlatVector::GetDataMutable<decltype(written)>(
-      output.data[column]) = written;
+    duckdb::FlatVector::Writer<decltype(written)>(output.data[column], 1)
+      .WriteValue(written);
   };
   write(0, value.last);
   write(1, int64_t{0});

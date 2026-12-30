@@ -434,14 +434,14 @@ using More = std::vector<GeoParameter>;
 ScalarFunction OfGeometry(const LogicalType& result, scalar_function_t execute,
                           const More& more = {}) {
   More parameters{{"geom", LogicalType::GEOMETRY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   return MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
 }
 
 ScalarFunction OfBox(size_t axes, const LogicalType& result,
                      scalar_function_t execute, const More& more = {}) {
   More parameters{{"box", TypeOf(axes)}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   return MakeGeoFunction(parameters, result, execute);
 }
 

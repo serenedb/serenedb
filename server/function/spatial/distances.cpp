@@ -415,7 +415,7 @@ ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
                        const MoreParameters& more = {}) {
   MoreParameters parameters{{"geom1", LogicalType::GEOMETRY()},
                             {"geom2", LogicalType::GEOMETRY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   const auto axes = AxesFor(result);
   auto function = MakeGeoFunction(parameters, std::move(result), execute,
                                   GeoTypes::PropagateCRS);
@@ -427,7 +427,7 @@ ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
                        const MoreParameters& more = {}) {
   MoreParameters parameters{{"geog1", LogicalType::GEOGRAPHY()},
                             {"geog2", LogicalType::GEOGRAPHY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   const auto axes = AxesFor(result);
   auto function =
     MakeGeoFunction(parameters, std::move(result), execute, GlobeData::Bind);

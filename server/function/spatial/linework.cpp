@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_clipper.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -321,10 +322,7 @@ class PointSplitter {
         _points.push_back(point);
       }
     }
-    absl::c_sort(_points, [](const Point& left, const Point& right) {
-      return left.x != right.x ? left.x < right.x : left.y < right.y;
-    });
-    _points.erase(std::ranges::unique(_points).begin(), _points.end());
+    irs::containers::SortUnique(_points);
     _vertices.Clear();
     _ends.clear();
     row.Read(*this);

@@ -28,6 +28,8 @@
 #include <numbers>
 #include <optional>
 
+#include "iresearch/utils/containers/find.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -160,8 +162,8 @@ bool GlobeWindow::Sees(const S2Point& point) const noexcept {
 }
 
 Point GlobeWindow::DegreesAt(const Point& place) const {
-  if (const auto known = _known.find(place); known != _known.end()) {
-    return known->second;
+  if (const auto* known = FindIn(_known, place)) {
+    return *known;
   }
   return DegreesOf(_frame.Back(1, place).Normalize());
 }

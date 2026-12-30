@@ -61,14 +61,6 @@ void LogicalColumnDataGet::SetColumnIds(std::vector<column_t> column_ids_p) {
   ResolveTypes();
 }
 
-const std::vector<column_t>& LogicalColumnDataGet::GetColumnIds() const {
-  return column_ids;
-}
-
-std::vector<ColumnBinding> LogicalColumnDataGet::GetColumnBindings() {
-  return GenerateColumnBindings(table_index, column_ids.size());
-}
-
 std::vector<TableIndex> LogicalColumnDataGet::GetTableIndex() const {
   return std::vector<TableIndex>{table_index};
 }

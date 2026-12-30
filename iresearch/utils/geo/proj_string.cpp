@@ -28,6 +28,7 @@
 #include <system_error>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/geo/coordinate_system.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
@@ -268,13 +269,6 @@ constexpr NamedOrder kOrders[] = {
   {"es", AxisOrder::EastSouth}, {"se", AxisOrder::SouthEast},
 };
 
-template<typename Rows>
-const auto* FindNamed(const Rows& rows, std::string_view name) noexcept {
-  const auto* found =
-    absl::c_find_if(rows, [&](const auto& row) { return row.name == name; });
-  return found == std::end(rows) ? nullptr : found;
-}
-
 std::optional<double> Number(std::string_view text) noexcept {
   double value;
   absl::ConsumePrefix(&text, "+");
@@ -336,7 +330,7 @@ std::optional<AxisOrder> Axes(std::string_view axes) noexcept {
   if (axes.size() != 3 || axes[2] != 'u') {
     return std::nullopt;
   }
-  const auto* found = FindNamed(kOrders, axes.substr(0, 2));
+  const auto* found = FindBy(kOrders, &NamedOrder::name, axes.substr(0, 2));
   return found ? std::optional{found->order} : std::nullopt;
 }
 
@@ -384,7 +378,7 @@ class Reader {
 std::string Reader::TakeFigure(const Word& word) {
   const auto& [name, value] = word;
   if (name == "ellps") {
-    const auto* ellipsoid = FindNamed(kEllipsoids, value);
+    const auto* ellipsoid = FindBy(kEllipsoids, &NamedEllipsoid::name, value);
     if (!ellipsoid) {
       return absl::StrCat("the ellipsoid \"", value, "\" is not known");
     }
@@ -392,11 +386,11 @@ std::string Reader::TakeFigure(const Word& word) {
     return {};
   }
   if (name == "datum") {
-    const auto* datum = FindNamed(kDatums, value);
+    const auto* datum = FindBy(kDatums, &NamedDatum::name, value);
     if (!datum) {
       return absl::StrCat("the datum \"", value, "\" is not known");
     }
-    SetEllipsoid(*FindNamed(kEllipsoids, datum->ellipsoid));
+    SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, datum->ellipsoid));
     if (datum->srid != 0) {
       _spec.datum.known = CoordinateSystem::Find(datum->srid)->GetDatum().known;
     } else {
@@ -429,7 +423,7 @@ std::string Reader::TakeFigure(const Word& word) {
     return {};
   }
   if (name == "pm") {
-    const auto* meridian = FindNamed(kMeridians, value);
+    const auto* meridian = FindBy(kMeridians, &Named::name, value);
     const auto angle = meridian ? std::optional{meridian->value} : Angle(value);
     if (!angle) {
       return absl::StrCat("the prime meridian \"", value, "\" is not known");
@@ -539,7 +533,7 @@ std::string Reader::Take(const Word& word) {
     }
     _spec.is_variant = value == "square";
   } else if (name == "units") {
-    const auto* unit = FindNamed(kUnits, value);
+    const auto* unit = FindBy(kUnits, &Named::name, value);
     if (!unit) {
       return absl::StrCat("the unit \"", value, "\" is not known");
     }
@@ -566,7 +560,8 @@ std::string Reader::Take(const Word& word) {
 }
 
 std::string Reader::Finish() {
-  const auto* projection = FindNamed(kProjections, _projection);
+  const auto* projection =
+    FindBy(kProjections, &NamedProjection::name, _projection);
   if (!projection) {
     return _projection.empty()
              ? "a PROJ string has to name a projection with +proj"
@@ -575,9 +570,9 @@ std::string Reader::Finish() {
   }
   _spec.kind = projection->kind;
   if (_spec.kind == Kind::Krovak) {
-    SetEllipsoid(*FindNamed(kEllipsoids, "bessel"));
+    SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, "bessel"));
   } else if (_spec.kind == Kind::NewZealandGrid) {
-    SetEllipsoid(*FindNamed(kEllipsoids, "intl"));
+    SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, "intl"));
   }
   _spec.datum.radius = _radius;
   _spec.datum.flattening = _flattening;
@@ -769,10 +764,9 @@ class Writer {
     Projection(spec);
     Datum(spec);
     if (spec.kind != Kind::LonLat) {
-      const auto* unit = absl::c_find_if(kUnits, [&](const Named& named) {
-        return std::abs(named.value / spec.unit - 1) < 1e-12;
-      });
-      if (unit != std::end(kUnits)) {
+      if (const auto* unit = FindIf(kUnits, [&](const Named& named) {
+            return std::abs(named.value / spec.unit - 1) < 1e-12;
+          })) {
         Add("units", unit->name);
       } else {
         Add("to_meter", spec.unit);
@@ -826,9 +820,7 @@ void Writer::Projection(const ProjectionSpec& spec) {
   const auto kind = spec.kind == Kind::Guam ? Kind::AzimuthalEquidistant
                     : spec.kind == Kind::PeirceSquare ? Kind::PeirceDiamond
                                                       : spec.kind;
-  const auto* projection = absl::c_find_if(
-    kProjections,
-    [&](const NamedProjection& known) { return known.kind == kind; });
+  const auto* projection = FindBy(kProjections, &NamedProjection::kind, kind);
   Add("proj", spec.kind == Kind::Krovak && spec.is_variant ? "mod_krovak"
                                                            : projection->name);
   if (spec.kind == Kind::LonLat || spec.kind == Kind::Geocentric) {
@@ -1007,20 +999,18 @@ void Writer::Datum(const ProjectionSpec& spec) {
     Add(spec.radius == datum.radius ? "f=0" : "R_A");
   }
   const auto polar = datum.radius * (1 - datum.flattening);
-  const auto* ellipsoid =
-    absl::c_find_if(kEllipsoids, [&](const NamedEllipsoid& known) {
-      constexpr double kSame = 1e-4;
-      const auto known_polar =
-        known.polar_radius != 0
-          ? known.polar_radius
-          : known.radius * (1 - 1 / known.inverse_flattening);
-      return std::abs(known.radius - datum.radius) < kSame &&
-             std::abs(known_polar - polar) < kSame;
-    });
+  const auto* ellipsoid = FindIf(kEllipsoids, [&](const NamedEllipsoid& known) {
+    constexpr double kSame = 1e-4;
+    const auto known_polar =
+      known.polar_radius != 0
+        ? known.polar_radius
+        : known.radius * (1 - 1 / known.inverse_flattening);
+    return std::abs(known.radius - datum.radius) < kSame &&
+           std::abs(known_polar - polar) < kSame;
+  });
   if (datum.meridian == 0 && !datum.own) {
     for (const auto& known : kDatums) {
-      if (known.srid != 0 && ellipsoid != std::end(kEllipsoids) &&
-          ellipsoid->name == known.ellipsoid &&
+      if (known.srid != 0 && ellipsoid && ellipsoid->name == known.ellipsoid &&
           CoordinateSystem::Find(known.srid)->GetDatum().known.data() ==
             datum.known.data()) {
         Add("datum", known.name);
@@ -1028,7 +1018,7 @@ void Writer::Datum(const ProjectionSpec& spec) {
       }
     }
   }
-  if (ellipsoid != std::end(kEllipsoids)) {
+  if (ellipsoid) {
     Add("ellps", ellipsoid->name);
   } else if (datum.flattening == 0) {
     Add("R", datum.radius);
@@ -1037,10 +1027,9 @@ void Writer::Datum(const ProjectionSpec& spec) {
     Add("rf", 1 / datum.flattening);
   }
   if (datum.meridian != 0) {
-    const auto* meridian = absl::c_find_if(kMeridians, [&](const Named& named) {
-      return std::abs(named.value - datum.meridian) < 1e-8;
-    });
-    if (meridian != std::end(kMeridians)) {
+    if (const auto* meridian = FindIf(kMeridians, [&](const Named& named) {
+          return std::abs(named.value - datum.meridian) < 1e-8;
+        })) {
       Add("pm", meridian->name);
     } else {
       Add("pm", datum.meridian);

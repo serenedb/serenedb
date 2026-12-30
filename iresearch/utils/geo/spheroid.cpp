@@ -203,7 +203,7 @@ Direction OfTurn(const ExactSum& turn) noexcept {
   const auto quarters = std::rint(turn.value / 90);
   const auto rest = Rounded(turn.value - quarters * 90 + turn.error);
   const auto [sin, cos] = OfRadians(rest * (pi / 180));
-  auto direction = [&]() -> Direction {
+  auto direction = [&] -> Direction {
     switch (std::isnan(quarters) ? 0 : static_cast<int>(quarters) & 3) {
       case 0:
         return {sin, cos};

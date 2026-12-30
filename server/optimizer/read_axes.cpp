@@ -22,6 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/optimizer/scalar_fn_pushdown.hpp"
@@ -163,8 +164,8 @@ class ReadAxesPlanner {
   }
 
   GeometryAxes AxesOf(duckdb::ColumnBinding column) const {
-    const auto read = _read.find(column);
-    return read == _read.end() ? GeometryAxes{} : read->second;
+    const auto* read = irs::FindIn(_read, column);
+    return read ? *read : GeometryAxes{};
   }
 
   void Visit(const Expression& expression, GeometryAxes axes) {

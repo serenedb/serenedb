@@ -94,11 +94,9 @@ sdb_unity_sources(
     types/logical_type_info.cpp
     types/name/quoting.cpp
     types/storage_index.cpp
-    types/string_heap.cpp
     types/string_type.cpp
     types/text/number.cpp
     types/text/timestamp.cpp
-    types/text/to_string.cpp
     types/time.cpp
     types/timestamp.cpp
     types/uhugeint.cpp

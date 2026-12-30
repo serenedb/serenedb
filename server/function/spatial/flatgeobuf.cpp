@@ -159,8 +159,7 @@ void CombineStates(Vector& from_vector, Vector& to_vector,
     }
     target.features->output.Add(source.features->output);
     auto& bytes = target.features->bytes;
-    bytes.insert(bytes.end(), source.features->bytes.begin(),
-                 source.features->bytes.end());
+    bytes.append_range(source.features->bytes);
   }
 }
 

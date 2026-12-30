@@ -37,6 +37,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -44,6 +45,7 @@
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -287,8 +289,7 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  const auto done = std::min(_done.load(std::memory_order_relaxed), Size());
-  return 100.0 * static_cast<double>(done) / static_cast<double>(Size());
+  return duckdb::Percent(_done.load(std::memory_order_relaxed), Size());
 }
 
 namespace {
@@ -660,8 +661,7 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
   for (const auto& projection : g.cs_projections) {
     fields.push_back(static_cast<irs::field_id>(projection.column_id));
   }
-  absl::c_sort(fields);
-  fields.erase(std::ranges::unique(fields).begin(), fields.end());
+  irs::containers::SortUnique(fields);
 
   std::vector<uint64_t> bytes(g.total_segments);
   const auto is_large = [&](uint32_t seg, uint64_t part) {

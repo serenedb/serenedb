@@ -23,7 +23,6 @@
 
 namespace duckdb {
 
-class BatchedDataCollection;
 class ChunkRetainedCollection;
 class ClientContext;
 class ColumnDataCollection;
@@ -32,12 +31,12 @@ class RetainedResultCollection;
 
 class ResultFormatGlobalState {
  public:
-  virtual ~ResultFormatGlobalState();
+  virtual ~ResultFormatGlobalState() = default;
 };
 
 class ResultFormatLocalState {
  public:
-  virtual ~ResultFormatLocalState();
+  virtual ~ResultFormatLocalState() = default;
 };
 
 struct ResultFormatContext {
@@ -56,7 +55,7 @@ struct ResultFormatContext {
 //! enforced structurally
 class ResultFormat {
  public:
-  virtual ~ResultFormat();
+  virtual ~ResultFormat() = default;
 
  public:
   virtual const char* Name() const = 0;
@@ -102,7 +101,8 @@ class ChunkFormat : public ResultFormat {
 
  public:
   explicit ChunkFormat(
-    QueryResultMemoryType memory_type = QueryResultMemoryType::IN_MEMORY);
+    QueryResultMemoryType memory_type_p = QueryResultMemoryType::IN_MEMORY)
+    : memory_type(memory_type_p) {}
 
  public:
   static const std::shared_ptr<ResultFormat>& InMemory();
@@ -110,12 +110,14 @@ class ChunkFormat : public ResultFormat {
   //! the database has closed
   static const std::shared_ptr<ResultFormat>& BufferManaged();
 
-  QueryResultMemoryType MemoryType() const;
+  QueryResultMemoryType MemoryType() const { return memory_type; }
 
  public:
-  const char* Name() const override;
+  const char* Name() const override { return NAME; }
   std::unique_ptr<ResultFormatGlobalState> InitGlobal(
-    const ResultFormatContext& context) override;
+    const ResultFormatContext& context) override {
+    return std::make_unique<ResultFormatGlobalState>();
+  }
   std::unique_ptr<ResultFormatLocalState> InitLocal(
     ResultFormatGlobalState& gstate) override;
   void AppendToUnit(ResultFormatGlobalState& gstate,

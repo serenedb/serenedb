@@ -34,6 +34,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -142,9 +143,8 @@ ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
 
 const catalog::RemoteColumn* FindColumn(const catalog::RemoteObject& remote,
                                         std::string_view name) {
-  const auto column = absl::c_find_if(
-    remote.columns, [&](const auto& column) { return column.name == name; });
-  return column == remote.columns.end() ? nullptr : &*column;
+  return irs::FindIf(remote.columns,
+                     [&](const auto& column) { return column.name == name; });
 }
 
 duckdb::LogicalType RemoteKeyOf(const catalog::RemoteObject& remote,

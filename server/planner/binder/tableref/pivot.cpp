@@ -107,7 +107,7 @@ static void CombinePivots(std::span<const PivotValues> columns,
                           PivotValues& result) {
   for (const auto& entry : columns.front()) {
     PivotValueElement combined = chosen;
-    absl::c_copy(entry.values, std::back_inserter(combined.values));
+    combined.values.append_range(entry.values);
     absl::StrAppend(&combined.name, chosen.name.empty() ? "" : "_", entry.name);
     if (combined.name.empty()) {
       combined.name = "''";
@@ -195,7 +195,7 @@ static void ExtractPivotAggregateExpression(
   std::vector<std::reference_wrapper<FunctionExpression>>& aggregates) {
   VisitPivotAggregates(
     binder, expr, [&](std::unique_ptr<ParsedExpression>& aggregate) {
-      aggregates.push_back(downCast<FunctionExpression>(*aggregate));
+      aggregates.emplace_back(downCast<FunctionExpression>(*aggregate));
     });
 }
 
@@ -349,7 +349,7 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(
     ReplacePivotAggregateExpression(binder, aggregate, aggregate_ref);
 
     bind_state.aggregate_names.emplace_back(std::move(aggr_name));
-    bind_state.internal_aggregate_names.push_back(Identifier(aggregate_alias));
+    bind_state.internal_aggregate_names.emplace_back(aggregate_alias);
     aggregate_ref->SetAlias(Identifier(std::move(aggregate_alias)));
     subquery_stage1->select_list.push_back(std::move(aggregate_ref));
   }
@@ -364,7 +364,7 @@ static std::unique_ptr<TableRef> PivotTable(
   for (idx_t i = 0; i < types.size(); i++) {
     names.emplace_back(absl::StrCat(PIVOT_VALUE, i + 1));
   }
-  types.push_back(LogicalType::INTEGER);
+  types.emplace_back(LogicalType::INTEGER);
   names.emplace_back(PIVOT_POSITION);
 
   auto& allocator = Allocator::DefaultAllocator();
@@ -413,15 +413,14 @@ static std::unique_ptr<SelectNode> PivotListAggregate(
   }
 
   // construct the list aggregates
-  for (idx_t aggr = 0; aggr < bind_state.internal_aggregate_names.size();
-       aggr++) {
-    auto colref = std::make_unique<ColumnRefExpression>(
-      bind_state.internal_aggregate_names[aggr]);
+  for (auto& internal_aggregate_name : bind_state.internal_aggregate_names) {
+    auto colref =
+      std::make_unique<ColumnRefExpression>(internal_aggregate_name);
     std::vector<std::unique_ptr<ParsedExpression>> list_children;
     list_children.push_back(std::move(colref));
     auto aggregate = FunctionExpression::Builtin(
       "list", std::move(list_children), sdb::catalog::Kind::Aggregate);
-    aggregate->SetAlias(bind_state.internal_aggregate_names[aggr]);
+    aggregate->SetAlias(internal_aggregate_name);
     subquery_stage2->select_list.push_back(std::move(aggregate));
   }
   // construct the pivot list
@@ -468,8 +467,7 @@ std::vector<Identifier> PivotColumnNames(const PivotRef& ref) {
   names.reserve(ref.bound_group_names.size() +
                 ref.bound_pivot_values.size() *
                   ref.bound_aggregate_names.size());
-  names.insert(names.end(), ref.bound_group_names.begin(),
-               ref.bound_group_names.end());
+  names.append_range(ref.bound_group_names);
   for (const auto& pivot_value : ref.bound_pivot_values) {
     for (const auto& aggr_name : ref.bound_aggregate_names) {
       names.emplace_back(
@@ -506,8 +504,8 @@ static std::unique_ptr<SelectNode> PivotFinalOperator(
   idx_t aggr_name_idx = bound_pivot->bound_group_names.size();
   for (idx_t pivot_idx = 0; pivot_idx < bound_pivot->bound_pivot_values.size();
        pivot_idx++) {
-    for (idx_t aggr_idx = 0; aggr_idx < ref.aggregates.size(); aggr_idx++) {
-      auto aggr = ref.aggregates[aggr_idx]->Copy();
+    for (const auto& aggregate : ref.aggregates) {
+      auto aggr = aggregate->Copy();
       auto& pivot_aggr_name = names[aggr_name_idx++];
       // replace column ref with name
       ReplacePivotColumnRef(*aggr, pivot_aggr_name);
@@ -767,10 +765,7 @@ class PivotLabels final : public LabelCommand {
 
   void Run(ClientContext&, GlobalSinkState* taken) const final {
     const auto labels = LabelsOf(*taken);
-    _values.reserve(labels.size());
-    for (const auto label : labels) {
-      _values.emplace_back(label);
-    }
+    _values.append_range(labels);
   }
 
  private:
@@ -927,11 +922,8 @@ struct PivotRows {
 }  // namespace
 
 static bool HasStar(const std::unique_ptr<ParsedExpression>& aggregate) {
-  bool found = false;
-  ParsedExpressionIterator::VisitExpressionClass(
-    *aggregate, ExpressionClass::STAR,
-    [&](const ParsedExpression&) { found = true; });
-  return found;
+  return ParsedExpressionIterator::AnyExpression<StarExpression>(
+    *aggregate, [](const StarExpression&) { return true; });
 }
 
 static PivotRows BindPivotRows(Binder& binder, PivotRef& ref,
@@ -982,7 +974,7 @@ static PivotRows BindPivotRows(Binder& binder, PivotRef& ref,
 }
 
 std::unique_ptr<SelectNode> Binder::BindPivot(
-  std::shared_ptr<Binder> source, PivotRef& ref,
+  const std::shared_ptr<Binder>& source, PivotRef& ref,
   std::vector<std::unique_ptr<ParsedExpression>> all_columns) {
   auto& tables = source->bind_context;
   std::vector<std::reference_wrapper<FunctionExpression>> pivot_aggregates;
@@ -1216,7 +1208,7 @@ static void ExtractUnpivotColumns(
   const ParsedExpression& expr,
   std::vector<std::reference_wrapper<const ColumnRefExpression>>& columns) {
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    columns.push_back(downCast<ColumnRefExpression>(expr));
+    columns.emplace_back(downCast<ColumnRefExpression>(expr));
     return;
   }
   if (expr.GetExpressionType() == ExpressionType::SUBQUERY) {
@@ -1336,12 +1328,12 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
 
   idx_t column_count = select_names.size();
   // add the names for the generated unpivot lists
-  select_names.push_back("unpivot_names");
+  select_names.emplace_back("unpivot_names");
   for (idx_t i = 0; i < unpivot_expressions.size(); i++) {
     if (i > 0) {
-      select_names.push_back(Identifier(absl::StrCat("unpivot_list_", i + 1)));
+      select_names.emplace_back(absl::StrCat("unpivot_list_", i + 1));
     } else {
-      select_names.push_back(Identifier("unpivot_list"));
+      select_names.emplace_back("unpivot_list");
     }
   }
 

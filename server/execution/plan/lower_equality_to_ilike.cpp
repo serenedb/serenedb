@@ -74,18 +74,14 @@ std::unique_ptr<Expression> TryRewrite(const Expression& expr) {
   if (!IsLowerCall(*lower)) {
     std::swap(lower, constant);
   }
-  if (!IsLowerCall(*lower) ||
-      constant->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  auto& value = downCast<BoundConstantExpression>(*constant).GetValue();
-  if (!IsFoldedPattern(value)) {
+  const auto* value = BoundConstantExpression::TryGet(*constant);
+  if (!IsLowerCall(*lower) || !value || !IsFoldedPattern(*value)) {
     return nullptr;
   }
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(
     downCast<BoundFunctionExpression>(*lower).GetChildren()[0]->Copy());
-  children.push_back(std::make_unique<BoundConstantExpression>(value));
+  children.push_back(std::make_unique<BoundConstantExpression>(*value));
   BoundScalarFunction function(type == ExpressionType::COMPARE_EQUAL
                                  ? ILikeFun::GetFunction()
                                  : NotILikeFun::GetFunction());

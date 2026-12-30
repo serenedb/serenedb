@@ -21,21 +21,21 @@ class ParquetWriter;
 
 class ColumnWriterStatistics {
  public:
-  virtual ~ColumnWriterStatistics();
+  virtual ~ColumnWriterStatistics() = default;
 
-  virtual bool HasStats();
+  virtual bool HasStats() { return false; }
   virtual std::string GetMin();
   virtual std::string GetMax();
   virtual std::string GetMinValue();
   virtual std::string GetMaxValue();
-  virtual bool CanHaveNaN();
-  virtual bool HasNaN();
-  virtual idx_t GetNaNCount();
-  virtual bool MinIsExact();
-  virtual bool MaxIsExact();
+  virtual bool CanHaveNaN() { return false; }
+  virtual bool HasNaN() { return false; }
+  virtual idx_t GetNaNCount() { return 0; }
+  virtual bool MinIsExact() { return true; }
+  virtual bool MaxIsExact() { return true; }
 
-  virtual bool HasGeoStats();
-  virtual optional_ptr<GeometryStatsData> GetGeoStats();
+  virtual bool HasGeoStats() { return false; }
+  virtual optional_ptr<GeometryStatsData> GetGeoStats() { return nullptr; }
   virtual void WriteGeoStats(ParquetWriter& writer,
                              duckdb_parquet::GeospatialStatistics& stats);
 };
@@ -84,17 +84,12 @@ class StringStatisticsState : public ColumnWriterStatistics {
 
  public:
   explicit StringStatisticsState(LogicalTypeId type = LogicalTypeId::VARCHAR)
-    : type(type),
-      has_stats(false),
-      min_truncated(false),
-      max_truncated(false),
-      min(),
-      max() {}
+    : type(type) {}
 
   LogicalTypeId type;
-  bool has_stats;
-  bool min_truncated;
-  bool max_truncated;
+  bool has_stats{false};
+  bool min_truncated{false};
+  bool max_truncated{false};
   bool failed_truncate = false;
   std::string min;
   std::string max;
@@ -246,12 +241,11 @@ class UUIDStatisticsState : public ColumnWriterStatistics {
 
 class GeoStatisticsState final : public ColumnWriterStatistics {
  public:
-  explicit GeoStatisticsState(GeometryModel model_p)
-    : has_stats(false), model(model_p) {
+  explicit GeoStatisticsState(GeometryModel model_p) : model(model_p) {
     geo_stats.SetEmpty();
   }
 
-  bool has_stats;
+  bool has_stats{false};
   GeometryModel model;
   GeometryStatsData geo_stats;
 

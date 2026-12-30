@@ -203,6 +203,15 @@ struct OptionInfo {
   }
 };
 
+[[noreturn]] void ThrowInvalidOptionValue(const OptionInfo& option);
+
+template<typename Enum>
+void CheckEnumValue(std::string_view value, const OptionInfo& option) {
+  if (!magic_enum::enum_cast<Enum>(value, magic_enum::case_insensitive)) {
+    ThrowInvalidOptionValue(option);
+  }
+}
+
 enum class TemplateKind : uint8_t {
   Tokenizer,
   Wrapper,
@@ -220,7 +229,7 @@ struct OptionGroup {
   std::string_view name;
   std::span<const OptionInfo> options;     // leaf options in this group
   std::span<const OptionGroup> subgroups;  // nested groups
-  std::string_view function = {};
+  std::string_view function;
   TemplateKind kind = TemplateKind::Tokenizer;
   TemplateInput input = TemplateInput::Text;
 
@@ -246,7 +255,7 @@ struct OptionGroup {
 
  private:
   void CollectOptions(std::vector<OptionInfo>& result) const {
-    result.insert(result.end(), options.begin(), options.end());
+    result.append_range(options);
     for (const auto& subgroup : subgroups) {
       subgroup.CollectOptions(result);
     }

@@ -33,7 +33,6 @@
 
 namespace duckdb {
 
-struct GeometryStatsData;
 class StringHeap;
 
 inline GeometryModel ModelOf(const LogicalType& type) {
@@ -308,8 +307,7 @@ struct WKBTypeCode {
            (duckdb::HasM(vertex_type) ? EXTENDED_M : 0);
   }
 
-  explicit constexpr WKBTypeCode(uint32_t code)
-    : type_id(code), vertex_type_id(0), has_srid(false) {
+  explicit constexpr WKBTypeCode(uint32_t code) : type_id(code) {
     if (code >= 1000) {
       const auto base = code & BASE_BITS;
       type_id = base % 1000;
@@ -329,8 +327,8 @@ struct WKBTypeCode {
   }
 
   uint32_t type_id;
-  uint32_t vertex_type_id;
-  bool has_srid;
+  uint32_t vertex_type_id{0};
+  bool has_srid{false};
 };
 
 class WKBWriter {

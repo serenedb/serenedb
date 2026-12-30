@@ -891,14 +891,14 @@ using More = std::vector<GeoParameter>;
 ScalarFunction OfPlane(const More& more, const LogicalType& result,
                        scalar_function_t execute) {
   More parameters{{"line", LogicalType::GEOMETRY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   return MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
 }
 
 ScalarFunction OfGlobe(const More& more, const LogicalType& result,
                        scalar_function_t execute) {
   More parameters{{"line", LogicalType::GEOGRAPHY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   return MakeGeoFunction(parameters, result, execute, GlobeData::Bind);
 }
 

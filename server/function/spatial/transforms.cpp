@@ -34,6 +34,7 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -174,8 +175,8 @@ struct RowSystems final : FunctionLocalState {
       texts.clear();
     }
     const auto key = uint64_t{IdOf(from)} << 32 | IdOf(to);
-    if (const auto at = known.find(key); at != known.end()) {
-      return at->second;
+    if (const auto* found = irs::FindIn(known, key)) {
+      return *found;
     }
     return known
       .try_emplace(key,

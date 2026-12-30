@@ -143,8 +143,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
                      IndexFeatures layout, const SegmentView& segment,
                      const TermReader& field, const detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count != 0);
-    SDB_ASSERT(args.scorer != nullptr);
-    SDB_ASSERT(args.fetcher != nullptr);
+    SDB_ASSERT(args.scorer);
+    SDB_ASSERT(args.fetcher);
     SDB_ASSERT(FeaturesHaveFreq(layout));
     this->SetRecipe(segment, field, args);
     _cost = meta.docs_count;
@@ -556,7 +556,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
 
   IRS_FORCE_INLINE void DecodeLazyFreqs(bool needed = true) noexcept {
     if constexpr (InputType::CONTIGUOUS) {
-      if (_lazy != nullptr) [[unlikely]] {
+      if (_lazy) [[unlikely]] {
         if (needed) {
           DecodeFreqs();
         }

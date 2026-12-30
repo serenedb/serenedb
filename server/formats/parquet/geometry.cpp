@@ -21,6 +21,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/json/document.hpp"
@@ -183,8 +184,7 @@ bool GeoParquetFileMetadata::IsConversionEnabled(const ClientContext& context) {
 
 const GeoParquetColumn* GeoParquetFileMetadata::Find(
   std::string_view name) const {
-  const auto it = _columns.find(name);
-  return it == _columns.end() ? nullptr : &it->second;
+  return irs::FindIn(_columns, name);
 }
 
 void GeoParquetMetadataWriter::AddColumn(const std::string& name,
@@ -221,8 +221,8 @@ void GeoParquetMetadataWriter::AddColumn(const std::string& name,
 void GeoParquetMetadataWriter::AddStats(std::string_view name,
                                         const GeometryStatsData& stats) {
   const absl::MutexLock guard{_lock};
-  if (const auto it = _columns.find(name); it != _columns.end()) {
-    it->second.stats.Merge(stats, it->second.model);
+  if (auto* column = irs::FindIn(_columns, name)) {
+    column->stats.Merge(stats, column->model);
   }
 }
 

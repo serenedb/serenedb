@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -73,10 +73,10 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
   if (!meta.row_groups.empty() || !part.row_groups.empty()) {
     MoveBlocksToRowGroup(meta);
     MoveBlocksToRowGroup(part);
-    absl::c_move(part.row_groups, std::back_inserter(meta.row_groups));
+    meta.row_groups.append_range(std::views::as_rvalue(part.row_groups));
   }
-  absl::c_move(part.data, std::back_inserter(meta.data));
-  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  meta.data.append_range(std::views::as_rvalue(part.data));
+  meta.validity.append_range(std::views::as_rvalue(part.validity));
   for (size_t i = 0; i != part.children.size(); ++i) {
     AppendPart(meta.children[i], part.children[i]);
   }
@@ -90,8 +90,6 @@ ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
-
-ColWriter::~ColWriter() = default;
 
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {
@@ -200,10 +198,6 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
   return *writer;
 }
 
-void ColWriter::CloseColumnPart(field_id id, uint32_t part) {
-  Close(PartOf(id, part));
-}
-
 ColumnMeta ColWriter::Assemble(Column& column) {
   SDB_ASSERT(absl::c_all_of(column, [](const ColumnEntry& part) {
     return !part.writer &&
@@ -218,8 +212,6 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   return meta;
 }
-
-void ColWriter::Rollback() noexcept { _reader.reset(); }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);

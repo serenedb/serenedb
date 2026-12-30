@@ -87,6 +87,24 @@ bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
                              });
 }
 
+struct TextToGeometry {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    auto& heap = StringVector::GetStringHeap(result_vector);
+    if (!parameters.error_message) {
+      return Geometry::FromString(input, result, heap, parameters.strict,
+                                  parameters.source_location);
+    }
+    std::string error_message;
+    if (Geometry::TryFromString(input, result, heap, error_message)) {
+      return true;
+    }
+    HandleCastError::AssignError(error_message, parameters);
+    return false;
+  }
+};
+
 template<BrokenShapes Broken>
 struct TryCastBlobToGeometry {
   template<typename SRC, typename DST>
@@ -301,7 +319,7 @@ LogicalType WithInnermostType(const LogicalType& type,
 }
 
 BoundCastInfo DefaultCasts::StringToGeoCast(const LogicalType& target) {
-  return ToGeoCast<TryCastToGeometry>(target);
+  return ToGeoCast<TextToGeometry>(target);
 }
 
 BoundCastInfo DefaultCasts::BlobToGeoCast(BindCastInput& input,

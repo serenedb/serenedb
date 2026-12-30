@@ -44,6 +44,7 @@
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -167,10 +168,8 @@ std::unique_ptr<FunctionData> BindShapefile(ClientContext& context,
   auto data = std::make_unique<ShapefileData>();
   const auto file = TableFunctionFileBindInput::GetFile(context, input);
   data->file = std::make_shared<Shapefile>(fs, file);
-  const auto wanted = input.named_parameters.find("encoding");
-  data->encoding = EncodingOf(
-    fs, file.path,
-    wanted == input.named_parameters.end() ? nullptr : &wanted->second);
+  data->encoding =
+    EncodingOf(fs, file.path, irs::FindIn(input.named_parameters, "encoding"));
 
   irs::containers::FlatHashSet<std::string> taken;
   const auto add = [&](std::string_view wanted_name, LogicalType type) {

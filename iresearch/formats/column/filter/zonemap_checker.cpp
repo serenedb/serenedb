@@ -29,9 +29,11 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
 namespace {
@@ -70,11 +72,9 @@ FilterPropagateResult BetweenVerdict(const BaseStatistics& stats,
 
 FilterPropagateResult InVerdict(const BaseStatistics& stats,
                                 FilterPropagateResult result) {
-  if (result == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      stats.CanHaveNull()) {
-    return FilterPropagateResult::FILTER_TRUE_OR_NULL;
-  }
-  return result;
+  return result == FilterPropagateResult::FILTER_ALWAYS_TRUE
+           ? TrueUnlessNull(stats.CanHaveNull())
+           : result;
 }
 
 template<typename T, ExpressionType COMPARISON>
@@ -171,9 +171,7 @@ class InZonemapChecker final : public ZonemapChecker {
     for (auto* value : values) {
       constants.push_back(value->GetValueUnsafe<T>());
     }
-    absl::c_sort(constants, ConstantLess);
-    constants.erase(std::ranges::unique(constants, ConstantEquals).begin(),
-                    constants.end());
+    irs::containers::SortUnique(constants, ConstantLess, ConstantEquals);
   }
 
   FilterPropagateResult Check(const BaseStatistics& stats,
@@ -304,10 +302,14 @@ class StringInZonemapChecker final : public ZonemapChecker {
     for (auto* value : values) {
       constants.emplace_back(StringValue::Get(*value));
     }
-    absl::c_sort(constants, LessThan::Operation<string_t>);
-    constants.erase(
-      std::ranges::unique(constants, Equals::Operation<string_t>).begin(),
-      constants.end());
+    irs::containers::SortUnique(
+      constants,
+      [](string_t lhs, string_t rhs) {
+        return LessThan::Operation<string_t>(lhs, rhs);
+      },
+      [](string_t lhs, string_t rhs) {
+        return Equals::Operation<string_t>(lhs, rhs);
+      });
   }
 
   FilterPropagateResult Check(const BaseStatistics& stats,
@@ -456,47 +458,23 @@ class ConstantZonemapChecker final : public ZonemapChecker {
 template<typename OP, typename... ARGS>
 std::unique_ptr<ZonemapChecker> MakeIntegralChecker(PhysicalType physical,
                                                     ARGS&&... args) {
-  switch (physical) {
-    case PhysicalType::INT8:
-      return OP::template Make<int8_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT16:
-      return OP::template Make<int16_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT32:
-      return OP::template Make<int32_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT64:
-      return OP::template Make<int64_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT8:
-      return OP::template Make<uint8_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT16:
-      return OP::template Make<uint16_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT32:
-      return OP::template Make<uint32_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT64:
-      return OP::template Make<uint64_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::INT128:
-      return OP::template Make<hugeint_t>(std::forward<ARGS>(args)...);
-    default:
-      return nullptr;
-  }
+  return irs::ResolveOr<IntegerTypes::With<hugeint_t>>(
+    physical,
+    [&]<typename T> {
+      return OP::template Make<T>(std::forward<ARGS>(args)...);
+    },
+    [] { return std::unique_ptr<ZonemapChecker>{}; });
 }
 
 template<typename OP, typename... ARGS>
 std::unique_ptr<ZonemapChecker> MakeNumericChecker(PhysicalType physical,
                                                    ARGS&&... args) {
-  switch (physical) {
-    case PhysicalType::BOOL:
-      return OP::template Make<bool>(std::forward<ARGS>(args)...);
-    case PhysicalType::UINT128:
-      return OP::template Make<uhugeint_t>(std::forward<ARGS>(args)...);
-    case PhysicalType::FLOAT:
-      return OP::template Make<float>(std::forward<ARGS>(args)...);
-    case PhysicalType::DOUBLE:
-      return OP::template Make<double>(std::forward<ARGS>(args)...);
-    case PhysicalType::INTERVAL:
-      return OP::template Make<interval_t>(std::forward<ARGS>(args)...);
-    default:
-      return MakeIntegralChecker<OP>(physical, std::forward<ARGS>(args)...);
-  }
+  return irs::ResolveOr<FixedWidthTypes>(
+    physical,
+    [&]<typename T> {
+      return OP::template Make<T>(std::forward<ARGS>(args)...);
+    },
+    [] { return std::unique_ptr<ZonemapChecker>{}; });
 }
 
 struct MakeComparisonChecker {

@@ -24,7 +24,8 @@ class Optimizer;
 //! joins when this can reduce join work
 class PartialAggregatePushdown : public LogicalOperatorVisitor {
  public:
-  explicit PartialAggregatePushdown(Optimizer& optimizer);
+  explicit PartialAggregatePushdown(Optimizer& optimizer_p)
+    : optimizer(optimizer_p) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 

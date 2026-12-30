@@ -123,7 +123,7 @@ void CoverageSimplifier::AddUse(std::span<const uint32_t> ids, bool is_free,
       .is_loop = ids.front() == ids.back(),
       .is_primary = is_primary,
     });
-    _ids.insert(_ids.end(), ids.begin(), ids.end());
+    _ids.append_range(ids);
   }
   auto& edge = _edges[found->second];
   edge.is_primary |= is_primary;

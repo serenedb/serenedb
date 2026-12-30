@@ -1053,7 +1053,7 @@ void CollectionExtract(DataChunk& args, ExpressionState&, Vector& result) {
 ScalarFunction OfGeometry(std::span<const GeoParameter> more,
                           scalar_function_t execute) {
   std::vector<GeoParameter> parameters{{"geom", LogicalType::GEOMETRY()}};
-  parameters.insert(parameters.end(), more.begin(), more.end());
+  parameters.append_range(more);
   return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), execute,
                          GeoTypes::PropagateCRS);
 }

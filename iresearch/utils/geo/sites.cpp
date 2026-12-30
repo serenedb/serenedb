@@ -24,6 +24,7 @@
 #include <cmath>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::geo {
@@ -48,11 +49,9 @@ void Sites::DropNear(double tolerance) {
   const auto is_near = [&](const Point& point, double column, double row) {
     for (const auto dx : kAround) {
       for (const auto dy : kAround) {
-        const auto found = last_in_cell.find({column + dx, row + dy});
-        if (found == last_in_cell.end()) {
-          continue;
-        }
-        for (auto at = found->second; at != kNone; at = before[at]) {
+        const auto* last =
+          FindIn(last_in_cell, std::pair{column + dx, row + dy});
+        for (auto at = last ? *last : kNone; at != kNone; at = before[at]) {
           if (SquaredGap(point, _points[at]) < tolerance * tolerance) {
             return true;
           }

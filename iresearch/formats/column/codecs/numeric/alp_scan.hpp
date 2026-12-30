@@ -220,7 +220,7 @@ struct FetchState final : SegmentScanState {
     : scan_state{std::move(handle), segment} {}
 
   State scan_state;
-  typename State::Vector opened;
+  State::Vector opened;
   duckdb::idx_t opened_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t previous_row = duckdb::DConstants::INVALID_INDEX;
   uint32_t opened_rows = 0;

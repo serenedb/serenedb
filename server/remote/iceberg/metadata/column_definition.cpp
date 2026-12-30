@@ -579,8 +579,6 @@ void IcebergColumnDefinition::AddChild(
   RewriteType();
 }
 
-idx_t IcebergColumnDefinition::GetChildCount() const { return children.size(); }
-
 void IcebergColumnDefinition::RewriteType() {
   switch (type.id()) {
     case LogicalTypeId::STRUCT: {
@@ -635,11 +633,6 @@ optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(
     return nullptr;
   }
   return children[index].get();
-}
-
-const std::vector<std::unique_ptr<IcebergColumnDefinition>>&
-IcebergColumnDefinition::GetChildren() const {
-  return children;
 }
 
 bool IcebergColumnDefinition::Equals(

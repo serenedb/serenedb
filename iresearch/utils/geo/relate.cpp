@@ -21,6 +21,8 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 
 namespace irs::geo {
@@ -888,7 +890,7 @@ class Evaluation {
     const auto& run = RunOf(segment);
     const auto last = run.first + run.size - 1;
     const bool closed = shape.At(run.first) == shape.At(last);
-    const auto before = [&]() -> std::optional<Point> {
+    const auto before = [&] -> std::optional<Point> {
       if (segment.from != point) {
         return segment.from;
       }
@@ -897,7 +899,7 @@ class Evaluation {
       }
       return closed ? std::optional{shape.At(last - 1)} : std::nullopt;
     }();
-    const auto after = [&]() -> std::optional<Point> {
+    const auto after = [&] -> std::optional<Point> {
       if (segment.to != point) {
         return segment.to;
       }
@@ -962,13 +964,11 @@ class Evaluation {
     const auto point = sections.front().node;
     std::array<bool, 2> in_area;
     for (const bool first : {true, false}) {
-      const auto polygonal =
-        absl::c_find_if(sections, [&](const NodeSection& section) {
-          return section.first == first && section.polygonal;
-        });
-      const auto place = Of(first).LocateNode(point, polygonal == sections.end()
-                                                       ? std::nullopt
-                                                       : polygonal->polygonal);
+      const auto* polygonal = FindIf(sections, [&](const NodeSection& section) {
+        return section.first == first && section.polygonal;
+      });
+      const auto place = Of(first).LocateNode(
+        point, polygonal ? polygonal->polygonal : std::nullopt);
       in_area[IndexOf(first)] =
         place.dimension == 2 && place.location == Interior;
     }
@@ -1088,8 +1088,7 @@ std::span<const Point> RelateShape::UniquePoints() const {
         _points.push_back(_shape.At(at));
       }
     }
-    absl::c_sort(_points);
-    _points.erase(std::ranges::unique(_points).begin(), _points.end());
+    containers::SortUnique(_points);
     _has_points = true;
   }
   return _points;

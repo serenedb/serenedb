@@ -371,7 +371,7 @@ class GeobufWriter {
       const auto rings = _tree.RunsOf(polygon);
       _lengths.push_back(static_cast<uint32_t>(rings.size()));
       Lengths(rings, 1);
-      _rings.insert(_rings.end(), rings.begin(), rings.end());
+      _rings.append_range(rings);
     });
     AddLengths(out);
     Lines(out, _rings, /*open=*/1);

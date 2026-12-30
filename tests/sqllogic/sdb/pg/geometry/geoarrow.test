@@ -429,7 +429,7 @@ endloop
 statement error
 SELECT g FROM '${__TEST_DIR__}/gga_bad_wkb.arrow';
 ----
-db error: ERROR: Arrow extension type "i" not supported for geoarrow.wkb
+db error: ERROR: geoarrow.wkb column must have a blob storage type, got format 'i'
 
 
 statement error
@@ -451,7 +451,7 @@ COPY (SELECT decode('/////+AAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAEAAAAaP///wQAAAA
 statement error
 SELECT g FROM read_arrow('${__TEST_DIR__}/gga_dictionary.arrows');
 ----
-db error: ERROR: Arrow extension type "i" not supported for geoarrow.wkb
+db error: ERROR: geoarrow.wkb column must have a blob storage type, got format 'i'
 
 
 # The number of a union's member says which shapes it holds, and 0 none.

@@ -25,14 +25,19 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
   optional_ptr<const LogicalOperator> reader;
   bool some_rows = false;
 
-  ScalarFnCollect(Analyses& analyses, const Projections& projections);
+  ScalarFnCollect(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
-    BoundCaseExpression& expr, std::unique_ptr<Expression>* ptr) final;
+    BoundCaseExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
-    BoundConjunctionExpression& expr, std::unique_ptr<Expression>* ptr) final;
+    BoundConjunctionExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
   std::unique_ptr<Expression> VisitReplace(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
@@ -49,7 +54,8 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
 
-  ScalarFnReplace(Analyses& analyses, const Projections& aliases);
+  ScalarFnReplace(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) final;
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
@@ -59,7 +65,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 
 class ScalarFnPushdown {
  public:
-  explicit inline ScalarFnPushdown(ClientContext& context) : context(context) {}
+  explicit ScalarFnPushdown(ClientContext& context) : context(context) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
     return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context,

@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/geo/coordinate_system_tables.hpp"
 #include "iresearch/utils/geo/proj_string.hpp"
 #include "iresearch/utils/geo/projection_methods.hpp"
@@ -78,10 +79,10 @@ struct NamedCode {
 
 std::optional<uint16_t> FindCode(std::span<const NamedCode> codes,
                                  std::string_view name) noexcept {
-  const auto found = absl::c_find_if(codes, [&](const NamedCode& known) {
+  const auto* found = FindIf(codes, [&](const NamedCode& known) {
     return CompareFolded(known.name, name) == 0;
   });
-  return found == codes.end() ? std::nullopt : std::optional{found->code};
+  return found ? std::optional{found->code} : std::nullopt;
 }
 
 constexpr uint16_t kPlaneRotation = 6;
@@ -259,11 +260,10 @@ std::optional<KnownDatum> FindDatum(std::string_view name,
   uint32_t code = 0;
   if (absl::ConsumePrefix(&identifier, "EPSG:") &&
       absl::SimpleAtoi(identifier, &code)) {
-    const auto* found =
-      absl::c_find_if(tables::kDatums, [&](const tables::DatumRow& datum) {
-        return datum.code == code && !datum.is_esri;
-      });
-    if (found != std::end(tables::kDatums)) {
+    if (const auto* found =
+          FindIf(tables::kDatums, [&](const tables::DatumRow& datum) {
+            return datum.code == code && !datum.is_esri;
+          })) {
       return FittingDatum(static_cast<uint16_t>(found - tables::kDatums),
                           radius, flattening);
     }
@@ -416,10 +416,8 @@ class Builder {
   };
 
   std::optional<double> Find(uint16_t code) const noexcept {
-    const auto found = absl::c_find_if(
-      _parameters, [&](const Parameter& known) { return known.code == code; });
-    return found == _parameters.end() ? std::nullopt
-                                      : std::optional{found->value};
+    const auto* found = FindBy(_parameters, &Parameter::code, code);
+    return found ? std::optional{found->value} : std::nullopt;
   }
 
   void Rename(uint16_t from, uint16_t to) noexcept {
@@ -741,10 +739,7 @@ class WktReader {
   }
 
   static const WktNode* FirstSystem(const WktNode& node) noexcept {
-    const auto found = absl::c_find_if(node.children, [](const WktNode& child) {
-      return child.kind == WktNode::Kind::Keyword;
-    });
-    return found == node.children.end() ? nullptr : &*found;
+    return FindBy(node.children, &WktNode::kind, WktNode::Kind::Keyword);
   }
 
   static std::optional<double> FactorOf(const WktNode& node) noexcept {

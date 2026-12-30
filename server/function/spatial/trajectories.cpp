@@ -259,7 +259,7 @@ ScalarFunction OfTracks(const TrackParameters& others,
                         const LogicalType& result, scalar_function_t execute) {
   TrackParameters parameters{{"track1", LogicalType::GEOMETRY()},
                              {"track2", LogicalType::GEOMETRY()}};
-  parameters.insert(parameters.end(), others.begin(), others.end());
+  parameters.append_range(others);
   return MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
 }
 

@@ -177,7 +177,7 @@ class ScanColumn {
     if (KeepsType() && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
-    Resolve(_output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+    Resolve(_output, [&]<ColumnOutput O> IRS_FORCE_INLINE {
       if constexpr (O != ColumnOutput::Values) {
         Map(values, count, from, out, to,
             [args = _args](const duckdb::string_t& value)

@@ -350,7 +350,7 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
 class InsertSink final : public catalog::RemoteSink {
  public:
   InsertSink(duckdb::ClientContext& context, PostgresTransaction& transaction,
-             catalog::RemotePath path, std::string target,
+             catalog::RemotePath path, std::string_view target,
              std::string on_conflict,
              const std::vector<duckdb::LogicalType>& types)
     : _context{context},

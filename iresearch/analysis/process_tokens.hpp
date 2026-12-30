@@ -26,6 +26,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace irs::analysis {

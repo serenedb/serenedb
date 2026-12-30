@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -681,11 +682,11 @@ class GmlReader final : public ShapeReader {
     if (_ids.empty()) {
       AddIds(*_root);
     }
-    const auto found = _ids.find(link.substr(1));
-    if (found == _ids.end()) {
+    const auto* found = irs::FindIn(_ids, link.substr(1));
+    if (!found) {
       Fail("\"", link, "\" is not in the document");
     }
-    return *found->second;
+    return *found;
   }
 
   void AddIds(const xmlNode& node) {

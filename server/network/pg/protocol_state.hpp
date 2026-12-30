@@ -30,6 +30,7 @@
 
 #include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -132,10 +133,9 @@ class Statement {
 
   const duckdb::LogicalType* ResolvedShape(
     const duckdb::Identifier& parameter) const {
-    const auto known = _resolved_hints.find(parameter);
-    return known != _resolved_hints.end() &&
-               duckdb::GeoType::IsGeo(duckdb::InnermostType(known->second))
-             ? &known->second
+    const auto* known = irs::FindIn(_resolved_hints, parameter);
+    return known && duckdb::GeoType::IsGeo(duckdb::InnermostType(*known))
+             ? known
              : nullptr;
   }
   PlanPtr Resolution(const PlanPtr& base, const TypesByName& hints) const {

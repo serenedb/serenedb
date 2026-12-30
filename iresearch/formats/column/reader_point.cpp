@@ -97,17 +97,6 @@ IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
                    out_offset);
 }
 
-bool ColumnReader::FetchPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& out,
-                              duckdb::idx_t out_offset) const {
-  return reader.FetchStored(row, out, out_offset);
-}
-
-bool ColumnReader::ValidPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& scratch) const {
-  return reader.ValidStored(row, scratch);
-}
-
 void ColumnReader::FetchValues(PointReader& reader, uint64_t first,
                                uint64_t count, duckdb::Vector& out,
                                duckdb::idx_t at) const {
@@ -153,7 +142,6 @@ std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
 duckdb::Vector& ColumnReader::PointReader::Values(const ColumnReader& part) {
   return ResetScratch(PartOf(part).values, part.Type());
 }
-
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
   auto& valid = duckdb::FlatVector::ValidityMutable(out);

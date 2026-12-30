@@ -120,7 +120,7 @@ class LineSet {
   void Append(const LineSet& other) {
     SDB_ASSERT(OpenSize() == 0 && other.OpenSize() == 0);
     const auto lines = _lines.size();
-    _lines.insert(_lines.end(), other._lines.begin(), other._lines.end());
+    _lines.append_range(other._lines);
     for (auto& line : std::span{_lines}.subspan(lines)) {
       line.first += _open;
     }

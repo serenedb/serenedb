@@ -611,7 +611,7 @@ class X3dWriter {
         _rings.clear();
         tree.ForEachChild(node, [&](const GeometryTree::Node& polygon) {
           const auto rings = tree.RunsOf(polygon);
-          _rings.insert(_rings.end(), rings.begin(), rings.end());
+          _rings.append_range(rings);
         });
         Indexed(_rings, /*faces=*/true);
         break;

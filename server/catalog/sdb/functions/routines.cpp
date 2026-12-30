@@ -203,10 +203,7 @@ std::vector<LogicalType> DescribedTypesOf(const ListedFunction& row) {
     }
     return types;
   }
-  for (const auto& type :
-       ListedParameters(signature, &FunctionParameter::GetType)) {
-    types.push_back(type);
-  }
+  types.append_range(ListedParameters(signature, &FunctionParameter::GetType));
   return types;
 }
 
@@ -278,10 +275,8 @@ std::vector<std::string_view> ParameterNamesOf(const ListedFunction& row) {
     }
     return names;
   }
-  for (const auto& name : ListedParameters(row.function->GetSignature(),
-                                           &FunctionParameter::GetName)) {
-    names.push_back(name);
-  }
+  names.append_range(ListedParameters(row.function->GetSignature(),
+                                      &FunctionParameter::GetName));
   for (const auto& option : OptionsOf(row)) {
     names.push_back(option.name);
   }
@@ -300,10 +295,10 @@ std::vector<std::optional<std::string>> ParameterTypesOf(
   }
   for (const auto& type : ListedParameters(row.function->GetSignature(),
                                            &FunctionParameter::GetType)) {
-    types.push_back(type.ToString());
+    types.emplace_back(type.ToString());
   }
   for (const auto& option : OptionsOf(row)) {
-    types.push_back(option.type.ToString());
+    types.emplace_back(option.type.ToString());
   }
   return types;
 }

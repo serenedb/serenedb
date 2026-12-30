@@ -563,9 +563,6 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   docs.AddSorted(rows);
 }
 
-ColumnPatch::Builder::Builder(duckdb::LogicalType type)
-  : _type{std::move(type)} {}
-
 ColumnPatch::Builder::Building& ColumnPatch::Builder::GroupOf(uint64_t id) {
   if (!_groups.empty() && _groups.back().id == id) {
     return _groups.back();
@@ -700,9 +697,7 @@ duckdb::idx_t NullColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                           duckdb::idx_t count,
                                           duckdb::idx_t result_offset) const {
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    validity.SetInvalid(result_offset + i);
-  }
+  validity.SetInvalidRange(result_offset, result_offset + count);
   if (result.size() < result_offset + count) {
     duckdb::FlatVector::SetSize(result, result_offset + count);
   }

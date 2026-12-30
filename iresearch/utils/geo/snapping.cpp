@@ -16,6 +16,7 @@
 
 #include <limits>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/geo/hilbert_order.hpp"
 
 namespace irs::geo {
@@ -33,11 +34,9 @@ const Point* SnapIndex::Nearest(const Point& point) const {
   const double reach = _tolerance > 0 ? 1 : 0;
   for (auto dx = -reach; dx <= reach; ++dx) {
     for (auto dy = -reach; dy <= reach; ++dy) {
-      const auto found = _cells.find(Cell{own.x + dx, own.y + dy});
-      if (found == _cells.end()) {
-        continue;
-      }
-      for (auto at = found->second; at != kLast; at = _entries[at].next) {
+      const auto* first = FindIn(_cells, Cell{own.x + dx, own.y + dy});
+      for (auto at = first ? *first : kLast; at != kLast;
+           at = _entries[at].next) {
         const auto& known = _entries[at].point;
         const auto x = known.x - point.x;
         const auto y = known.y - point.y;
@@ -115,8 +114,8 @@ void HotPixels::Finish() {
 }
 
 bool HotPixels::IsNode(const Point& rounded) const {
-  const auto found = _by_place.find(Key{rounded.x, rounded.y});
-  return found != _by_place.end() && _pixels[found->second].is_node;
+  const auto* pixel = FindIn(_by_place, Key{rounded.x, rounded.y});
+  return pixel && _pixels[*pixel].is_node;
 }
 
 bool HotPixels::Holds(const Point& pixel, const Point& point) const noexcept {

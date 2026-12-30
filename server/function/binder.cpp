@@ -151,10 +151,6 @@ bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
   });
 }
 
-bool IsConstant(const Expression& expr) {
-  return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-}
-
 bool IsPlannerOnly(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
@@ -164,10 +160,10 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
   bool folded = true;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
-      if (IsConstant(*input) ||
+      if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
-           IsConstant(BoundCastExpression::Child(
+           BoundConstantExpression::TryGet(BoundCastExpression::Child(
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
@@ -192,8 +188,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   if (type.id() == LogicalTypeId::SQLNULL) {
     return true;
   }
-  if (IsConstant(argument)) {
-    return downCast<BoundConstantExpression>(argument).GetValue().IsNull();
+  if (const auto* value = BoundConstantExpression::TryGet(argument)) {
+    return value->IsNull();
   }
   if (type.id() == LogicalTypeId::LAMBDA || !argument.IsFoldable()) {
     return false;
@@ -253,9 +249,9 @@ LogicalType WithoutAny(const LogicalType& type) {
 }
 
 Value FoldArgument(ClientContext& context, const Expression& argument) {
-  return IsConstant(argument)
-           ? downCast<BoundConstantExpression>(argument).GetValue()
-           : ExpressionExecutor::EvaluateScalar(context, argument, true);
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? *value
+               : ExpressionExecutor::EvaluateScalar(context, argument, true);
 }
 
 Value PlaceArgument(ClientContext& context, const Expression& argument,
@@ -629,8 +625,10 @@ std::vector<LogicalType> LogicalTypes(
   types.reserve(arguments.size());
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto type = WithoutAny(declared[i]);
-    types.push_back(type.IsComplete() ? std::move(type)
-                                      : arguments[i]->GetReturnType());
+    if (!type.IsComplete()) {
+      type = arguments[i]->GetReturnType();
+    }
+    types.push_back(std::move(type));
   }
   return types;
 }
@@ -681,7 +679,7 @@ void ApplyDeclaredTypes(ClientContext& context,
 void VerifyDeclaredResult(const BindFunctionInput& input,
                           const BoundSimpleFunction& function,
                           const LogicalType& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (!input.RequiresConstant()) {
     return;
   }
@@ -1184,7 +1182,27 @@ FunctionBinder::FunctionBinder(Binder& binder) noexcept
 
 Value FunctionBinder::CastToParameterType(ClientContext& context, Value value,
                                           const LogicalType& type) {
-  return NeedsCast(value.type(), type) ? value.CastAs(context, type) : value;
+  if (NeedsCast(value.type(), type)) {
+    return value.CastAs(context, type);
+  }
+  return value;
+}
+
+std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
+FunctionBinder::WithNames(std::span<const FunctionArgument> arguments,
+                          std::vector<std::unique_ptr<Expression>> bound) {
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named;
+  named.reserve(arguments.size());
+  for (const auto [argument, value] : std::views::zip(arguments, bound)) {
+    // Only override the alias when the argument actually carries a name,
+    // otherwise we would clobber the display alias the binding assigned (e.g.
+    // clearing a column reference's name to its raw binding).
+    if (!argument.GetName().empty()) {
+      value->SetAlias(argument.GetName());
+    }
+    named.emplace_back(argument.GetName(), std::move(value));
+  }
+  return named;
 }
 
 void FunctionBinder::DropDomain(ClientContext& context,

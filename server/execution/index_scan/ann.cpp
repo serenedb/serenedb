@@ -252,7 +252,7 @@ void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
     l.score_fetcher.Clear();
     const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
-    SDB_ENSURE(g.scorer_obj != nullptr,
+    SDB_ENSURE(g.scorer_obj,
                "a scan that ranks by score has a scorer to rank with");
     auto plan =
       irs::ann::MakeRoot(seg_query, {.scorer = *g.scorer_obj,
@@ -277,7 +277,7 @@ void PublishHits(ScanGlobalState& g, AnnLocalState& l) {
     RescoreWhileReachable(g, l, l.pending);
   } else if (!l.rescored.empty()) {
     absl::MutexLock lock{&g.ann.best_mutex};
-    absl::c_copy(l.rescored, std::back_inserter(g.ann.rescored));
+    g.ann.rescored.append_range(l.rescored);
   }
 }
 

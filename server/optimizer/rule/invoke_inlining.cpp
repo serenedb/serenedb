@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
 #include <span>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -148,15 +149,11 @@ std::unique_ptr<Expression> BindInvoke(
   std::vector<std::unique_ptr<Expression>> arguments;
   arguments.reserve(parameters.size() + 1);
   arguments.push_back(std::move(lambda));
-  for (auto& parameter : parameters) {
-    arguments.push_back(std::move(parameter));
-  }
+  arguments.append_range(std::views::as_rvalue(parameters));
   auto result =
     BindBuiltinScalarFunction(context, InvokeFun::Name, std::move(arguments));
   auto& children = result->GetChildrenMutable();
-  for (auto& child : extra) {
-    children.push_back(std::move(child));
-  }
+  children.append_range(std::views::as_rvalue(extra));
   return std::move(result);
 }
 
@@ -312,9 +309,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
            i++) {
         inner_extra.push_back(std::move(inner_children[i]));
       }
-      for (auto& capture : captures) {
-        inner_extra.push_back(std::move(capture));
-      }
+      inner_extra.append_range(std::views::as_rvalue(captures));
       return BindInvoke(rewriter.context, std::move(floated),
                         inner_lambda.ParameterNames(),
                         std::move(inner_parameters), std::move(inner_extra));
@@ -392,11 +387,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT:
-        for (auto& element :
-             downCast<BoundFunctionExpression>(*children[parameter + 1])
-               .GetChildrenMutable()) {
-          parameters.push_back(std::move(element));
-        }
+        parameters.append_range(std::views::as_rvalue(
+          downCast<BoundFunctionExpression>(*children[parameter + 1])
+            .GetChildrenMutable()));
         break;
     }
   }

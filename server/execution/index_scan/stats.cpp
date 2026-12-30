@@ -199,8 +199,8 @@ size_t RowGroupCount(const ScanBindData& bind,
                      std::span<const irs::SegmentView> reader) {
   const auto rg_size = bind.relation.RowGroupSize();
   size_t row_groups = 0;
-  for (size_t seg = 0; seg < reader.size(); ++seg) {
-    row_groups += SegmentRowGroups{reader[seg], rg_size}.Count();
+  for (const auto& segment : reader) {
+    row_groups += SegmentRowGroups{segment, rg_size}.Count();
   }
   return row_groups;
 }

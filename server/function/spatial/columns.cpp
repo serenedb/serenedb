@@ -222,7 +222,7 @@ ScalarFunction OfTable(std::span<const GeoParameter> rest) {
   for (const auto* name : std::span{kTableNames}.template last<NAMES>()) {
     parameters.push_back({name, LogicalType::VARCHAR});
   }
-  parameters.insert(parameters.end(), rest.begin(), rest.end());
+  parameters.append_range(rest);
   auto function = MakeGeoFunction(parameters, LogicalType::VARCHAR,
                                   Execute<CHANGE, NAMES>, BindChange);
   function.SetVolatile();

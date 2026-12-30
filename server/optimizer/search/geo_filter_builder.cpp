@@ -36,6 +36,7 @@
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -197,8 +198,7 @@ const GeoCall* FindGeoCall(const Expression& expr) {
   if (children.size() < 2 || !IsShape(*children[0]) || !IsShape(*children[1])) {
     return nullptr;
   }
-  const auto found = kGeoCalls.find(call.Function().GetPrimaryName());
-  return found == kGeoCalls.end() ? nullptr : &found->second;
+  return irs::FindIn(kGeoCalls, call.Function().GetPrimaryName());
 }
 
 const GeoCall* FindGeoDistance(const Expression& expr) {
@@ -237,7 +237,7 @@ std::optional<GeoPredicate> PredicateOf(const Expression& expr) {
   const auto& comparison = downCast<BoundFunctionExpression>(expr);
   const auto [left, right, type] =
     BoundComparisonExpression::ConstantOnTheRight(comparison);
-  const auto near = [&]() -> std::optional<bool> {
+  const auto near = [&] -> std::optional<bool> {
     switch (type) {
       case ExpressionType::COMPARE_EQUAL:
       case ExpressionType::COMPARE_LESSTHAN:

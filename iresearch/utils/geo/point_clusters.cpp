@@ -91,7 +91,7 @@ class PointClusters::Crowd {
   bool AreNear(std::span<const Point> left, std::span<const Point> right,
                double squared) {
     _points.assign(left.begin(), left.end());
-    _points.insert(_points.end(), right.begin(), right.end());
+    _points.append_range(right);
     _mesh.Build(_points);
     const auto is_left = [&](uint32_t at) { return at < left.size(); };
     const auto meet = [&](uint32_t from, uint32_t to) {

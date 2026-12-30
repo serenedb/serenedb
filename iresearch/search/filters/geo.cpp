@@ -105,10 +105,4 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
   return query;
 }
 
-PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
-                                                   StatsArena& stats,
-                                                   uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 }  // namespace irs

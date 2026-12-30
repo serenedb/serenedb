@@ -24,7 +24,7 @@
 
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {

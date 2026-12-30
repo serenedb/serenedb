@@ -12,6 +12,7 @@
 #include "server/optimizer/optimizer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -112,8 +113,6 @@ std::unique_ptr<Expression> Optimizer::OptimizeExpression(
   return std::move(expressions[0]);
 }
 
-ClientContext& Optimizer::GetContext() { return context; }
-
 bool Optimizer::OptimizerDisabled(OptimizerType type) {
   if (!enable_optimizer) {
     // all optimizers are disabled
@@ -139,7 +138,7 @@ bool Optimizer::OptimizerDisabledInternal(ClientContext& context_p,
 }
 
 void Optimizer::RunOptimizer(OptimizerType type,
-                             const std::function<void()>& callback) {
+                             absl::FunctionRef<void()> callback) {
   context.InterruptCheck();
 
   if (OptimizerDisabled(type)) {
@@ -164,34 +163,21 @@ void Optimizer::RunOptimizer(OptimizerType type,
 void Optimizer::Verify(LogicalOperator& op) { LogicalPlanVerifier::Verify(op); }
 
 static bool ContainsDML(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_INSERT:
-    case LogicalOperatorType::LOGICAL_UPDATE:
-    case LogicalOperatorType::LOGICAL_DELETE:
-    case LogicalOperatorType::LOGICAL_MERGE_INTO:
-      return true;
-    default:
-      break;
-  }
-  for (auto& child : op.children) {
-    if (ContainsDML(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(
+    op, [](const LogicalOperator& op) { return op.IsDML(); });
 }
 
-static void CollectPointReads(const LogicalOperator& op,
+static void CollectPointReads(const LogicalOperator& plan,
                               std::vector<TableIndex>& point_reads) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    if (get.bind_data && get.bind_data->IsPointRead()) {
-      point_reads.push_back(get.table_index);
-    }
-  }
-  for (auto& child : op.children) {
-    CollectPointReads(*child, point_reads);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_GET) {
+        auto& get = downCast<LogicalGet>(op);
+        if (get.bind_data && get.bind_data->IsPointRead()) {
+          point_reads.push_back(get.table_index);
+        }
+      }
+    });
 }
 
 static bool ReadsPointsOnly(const LogicalOperator& plan,
@@ -207,25 +193,18 @@ static bool ReadsPointsOnly(const LogicalOperator& plan,
 }
 
 static bool PrunesByLayout(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    if (op.type != LogicalOperatorType::LOGICAL_GET) {
+      return false;
+    }
     auto& get = downCast<LogicalGet>(op);
     auto& options = get.row_group_order_options;
-    if (options && (options->row_group_offset != 0 ||
-                    options->leading_null_group_offset != 0)) {
-      return true;
-    }
-    if (!get.scan_partition_indices.empty()) {
-      // the row groups a partial precomputation skips are numbered by the
-      // layout
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (PrunesByLayout(*child)) {
-      return true;
-    }
-  }
-  return false;
+    // the row groups a partial precomputation skips are numbered by the
+    // layout
+    return (options && (options->row_group_offset != 0 ||
+                        options->leading_null_group_offset != 0)) ||
+           !get.scan_partition_indices.empty();
+  });
 }
 
 static void PlanAgainEveryTime(LogicalOperator& plan) {
@@ -247,18 +226,11 @@ static void PlanAgainEveryTime(LogicalOperator& plan) {
 // top-level DML statement is not flagged. COPY TO is side-effecting, but does
 // not invalidate table statistics and is deliberately excluded here.
 static bool CTEContainsDML(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
-      op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    if (!op.children.empty() && ContainsDML(*op.children[0])) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (CTEContainsDML(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+            op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) &&
+           !op.children.empty() && ContainsDML(*op.children[0]);
+  });
 }
 
 void Optimizer::RunBuiltInOptimizers() {

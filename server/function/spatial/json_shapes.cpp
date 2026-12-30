@@ -153,7 +153,7 @@ void AddOverJson(ScalarFunctionSet& set, const LogicalType& result,
        {std::pair{json, json}, std::pair{json, shape}, std::pair{shape, json},
         std::pair{json, text}, std::pair{text, json}}) {
     std::vector<GeoParameter> parameters{{"shape1", left}, {"shape2", right}};
-    parameters.insert(parameters.end(), more.begin(), more.end());
+    parameters.append_range(more);
     auto function = MakeGeoFunction(parameters, result, nullptr);
     function.GetSignature().SetTypeScoped();
     function.SetBindExpressionCallback(BindOnGlobe);

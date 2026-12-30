@@ -13,6 +13,7 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/json/engine.hpp"
@@ -253,15 +254,15 @@ static void BindGeoJSONFeatureColumns(
     return (name == "geometry" || name == "id" || name == "bbox") &&
            has(type, name);
   };
-  const auto& members = StructType::GetChildTypes(type);
-  const auto properties = absl::c_find_if(
-    members, [](const auto& child) { return child.first == "properties"; });
+  const auto* properties =
+    irs::FindIf(StructType::GetChildTypes(type),
+                [](const auto& child) { return child.first == "properties"; });
   const auto geometry = [&] -> size_t {
     if (absl::c_none_of(names,
                         [](const auto& name) { return name == "geometry"; })) {
       for (size_t i = 0; i != names.size(); ++i) {
-        if (GeoType::IsGeo(types[i]) && !(properties != members.end() &&
-                                          has(properties->second, names[i]))) {
+        if (GeoType::IsGeo(types[i]) &&
+            !(properties && has(properties->second, names[i]))) {
           return i;
         }
       }

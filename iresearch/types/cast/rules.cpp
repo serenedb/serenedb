@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/rules.hpp"
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -251,17 +252,7 @@ static int64_t ImplicitCastUhugeint(const LogicalType& to) {
 }
 
 static int64_t ImplicitCastDate(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
+  return to.IsTimestamp() ? TargetTypeCost(to) : -1;
 }
 
 static int64_t ImplicitCastTime(const LogicalType& to) {
@@ -355,56 +346,26 @@ static int64_t ImplicitCastVariant(const LogicalType& to) {
   return TargetTypeCost(to);
 }
 
-bool LogicalTypeIsValid(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE:
-    case LogicalTypeId::UNION:
-    case LogicalTypeId::VARIANT:
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::DECIMAL:
-      // these types are only valid with auxiliary info
-      if (!type.HasParameters()) {
+static bool LogicalTypeIsValid(const LogicalType& type) {
+  return !TypeVisitor::Contains(type, [](const LogicalType& part) {
+    switch (part.id()) {
+      case LogicalTypeId::STRUCT:
+      case LogicalTypeId::TUPLE:
+      case LogicalTypeId::UNION:
+      case LogicalTypeId::VARIANT:
+      case LogicalTypeId::LIST:
+      case LogicalTypeId::MAP:
+      case LogicalTypeId::ARRAY:
+      case LogicalTypeId::DECIMAL:
+        return !part.HasParameters();
+      case LogicalTypeId::ANY:
+      case LogicalTypeId::INVALID:
+      case LogicalTypeId::UNKNOWN:
+        return true;
+      default:
         return false;
-      }
-      break;
-    default:
-      break;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::ANY:
-    case LogicalTypeId::INVALID:
-    case LogicalTypeId::UNKNOWN:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto child_count = StructType::GetChildCount(type);
-      for (idx_t i = 0; i < child_count; i++) {
-        if (!LogicalTypeIsValid(StructType::GetChildType(type, i))) {
-          return false;
-        }
-      }
-      return true;
     }
-    case LogicalTypeId::UNION: {
-      auto member_count = UnionType::GetMemberCount(type);
-      for (idx_t i = 0; i < member_count; i++) {
-        if (!LogicalTypeIsValid(UnionType::GetMemberType(type, i))) {
-          return false;
-        }
-      }
-      return true;
-    }
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-      return LogicalTypeIsValid(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return LogicalTypeIsValid(ArrayType::GetChildType(type));
-    default:
-      return true;
-  }
+  });
 }
 
 int64_t ImplicitCastToUnionMember(const LogicalType& from,
@@ -539,26 +500,12 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     // This makes 'SELECT '1' + 2' resolve to +(INTEGER, INTEGER) not +(DATE,
     // INTEGER).
     switch (to.id()) {
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-      case LogicalTypeId::HUGEINT:
-      case LogicalTypeId::UHUGEINT:
-      case LogicalTypeId::FLOAT:
-      case LogicalTypeId::DOUBLE:
-      case LogicalTypeId::DECIMAL:
-        return 19;
       case LogicalTypeId::GEOMETRY:
         return 18;
       case LogicalTypeId::GEOGRAPHY:
         return 21;
       default:
-        return 20;
+        return to.IsNumeric() ? 19 : 20;
     }
   }
   if (from.id() == LogicalTypeId::INTEGER_LITERAL) {

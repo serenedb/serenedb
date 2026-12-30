@@ -1,0 +1,17 @@
+query
+SELECT id, jsonin(payload) AS doc, json_typeof(jsonin(payload)) AS kind
+FROM (VALUES
+  (1, NULL::text),
+  (2, 'null'),
+  (3, '{"name": "a value longer than twelve"}'),
+  (4, NULL),
+  (5, '[1,2,null]')
+) AS t(id, payload)
+ORDER BY id;
+----
+id	doc	kind
+1	NULL	NULL
+2	null	null
+3	{"name": "a value longer than twelve"}	object
+4	NULL	NULL
+5	[1,2,null]	array

@@ -36,6 +36,7 @@
 #include <limits>
 #include <optional>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -785,7 +786,7 @@ CellSearch::ptr CellSearch::Begin(std::unique_ptr<CellSearch> search,
     return nullptr;
   }
   ordering::UnstableSort(std::span{first});
-  first.erase(std::ranges::unique(first).begin(), first.end());
+  containers::Unique(first);
   return search;
 }
 

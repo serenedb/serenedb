@@ -89,7 +89,7 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
 
   const GeoParquetFileMetadata* GeoMetadata(const ClientContext& context) const;
 
-  bool IsEncrypted() const;
+  bool IsEncrypted() const { return crypto_metadata != nullptr; }
   bool CanUseMetadataStatistics(
     const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
     optional_ptr<const EncryptionKeyHash> encryption_key_hash = nullptr) const;

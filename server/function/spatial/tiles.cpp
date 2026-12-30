@@ -177,10 +177,8 @@ struct TileLayer {
     for (uint32_t at = 0; at != names.size(); ++at) {
       names[at] = more_keys.Add(other.more_keys[at]);
     }
-    features.insert(features.end(), other.features.begin(),
-                    other.features.end());
-    commands.insert(commands.end(), other.commands.begin(),
-                    other.commands.end());
+    features.append_range(other.features);
+    commands.append_range(other.commands);
     tags.reserve(tags.size() + other.tags.size());
     for (const auto& [key, value] : other.tags) {
       tags.push_back(
@@ -392,8 +390,7 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
         }
       });
     }
-    layer.commands.insert(layer.commands.end(), shape.commands.begin(),
-                          shape.commands.end());
+    layer.commands.append_range(shape.commands);
     layer.features.push_back(
       {.id = id,
        .tags = static_cast<uint32_t>(layer.tags.size() - first_tag),

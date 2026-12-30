@@ -34,6 +34,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -227,8 +228,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       continue;
     }
     const auto* column = segment.Column(spec.field);
-    SDB_ASSERT(column != nullptr,
-               "classification resolves filters on absent columns");
+    SDB_ASSERT(column, "classification resolves filters on absent columns");
     const auto* reader = FilteredColumn(*column, spec);
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
@@ -694,9 +694,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
     // Group the ascending docs that fall in one zone: zonemap and the codec
     // filter both work per zone.
     const uint32_t anchor = docs[i];
-    const uint64_t rg_end = window_col != nullptr
-                              ? window_col->RowGroupEnd(anchor)
-                              : std::numeric_limits<uint64_t>::max();
+    const uint64_t rg_end = window_col ? window_col->RowGroupEnd(anchor)
+                                       : std::numeric_limits<uint64_t>::max();
     const doc_id_t limit =
       std::min<uint64_t>(rg_end, anchor + STANDARD_VECTOR_SIZE);
     const auto j = static_cast<duckdb::idx_t>(
@@ -709,8 +708,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
     }
     const auto survivors = FilterWindow(anchor, span, _sel, run, nullptr);
     CompactByOffsets(_sel, run, survivors, anchor, docs + i,
-                     scores != nullptr ? scores + i : nullptr, docs + w,
-                     scores != nullptr ? scores + w : nullptr);
+                     scores ? scores + i : nullptr, docs + w,
+                     scores ? scores + w : nullptr);
     w += survivors;
     i = j;
   }
@@ -1111,7 +1110,7 @@ void ColFilterChain::CompactByOffsets(const duckdb::SelectionVector& sel,
                                       const irs::score_t* scores_in,
                                       irs::doc_id_t* docs_out,
                                       irs::score_t* scores_out) {
-  Resolve(scores_out != nullptr, [&]<bool kScores>() IRS_FORCE_INLINE {
+  Resolve(scores_out != nullptr, [&]<bool kScores> IRS_FORCE_INLINE {
     if (survivors == count) {
       if (docs_out != docs_in) {
         std::memmove(docs_out, docs_in, count * sizeof(irs::doc_id_t));

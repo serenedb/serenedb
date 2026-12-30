@@ -39,7 +39,7 @@ sdb_config() {
 		;;
 	bench)
 		BUILDMODE=Release
-		SDB_LTO=On
+		SDB_LTO=Off
 		SDB_DEV=Off
 		SDB_GTEST=Off
 		SDB_FAULT_INJECTION=Off

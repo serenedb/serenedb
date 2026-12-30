@@ -123,8 +123,7 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   const size_t count = rows.size();
   const bool is_constant =
     _hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
-  const bool splits = !is_constant && 16 * _runs.count >= 15 * count;
-  const size_t runs = is_constant ? 1 : splits ? count : _runs.count;
+  const size_t runs = is_constant ? 1 : _runs.count;
   auto& block = BlockFor(runs + (sel ? kWindowWords : 0));
   auto* const words = reinterpret_cast<uint64_t*>(_pin.GetDataMutable());
   auto* const out = words + block.runs;
@@ -136,7 +135,7 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   } else {
     const auto* const hashes =
       duckdb::FlatVector::GetData<duckdb::hash_t>(_hashes);
-    if (_runs.count == count) {
+    if (runs == count) {
       for (size_t i = 0; i < count; ++i) {
         out[i] = HashRun::Of(hashes[i], 1);
       }
@@ -145,14 +144,10 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
       }
     } else {
       const auto* const starts = _runs.starts.data();
-      for (size_t i = 0; i < _runs.count; ++i) {
+      for (size_t i = 0; i < runs; ++i) {
         const uint32_t length = starts[i + 1] - starts[i];
+        out[i] = HashRun::Of(hashes[i], length);
         loads[HashRun::BinOf(hashes[i])] += length;
-        if (splits) {
-          std::fill_n(out + starts[i], length, HashRun::Of(hashes[i], 1));
-        } else {
-          out[i] = HashRun::Of(hashes[i], length);
-        }
       }
     }
   }

@@ -21,7 +21,9 @@
 
 #include <cmath>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <ranges>
+#include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -30,12 +32,14 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -219,6 +223,20 @@ struct BuiltinTypeInfos {
   alignas(LogicalTypeInfo) char storage[BUILTIN_TYPE_INFO_COUNT]
                                        [sizeof(LogicalTypeInfo)];
 };
+
+template<typename T>
+LogicalType MapEntry(T&& key, T&& value) {
+  child_list_t<LogicalType> fields;
+  fields.reserve(2);
+  fields.emplace_back(Identifier{"key"}, std::forward<T>(key));
+  fields.emplace_back(Identifier{"value"}, std::forward<T>(value));
+  return LogicalType::STRUCT(std::move(fields));
+}
+
+LogicalType MakeMapType(LogicalType entry) {
+  auto info = std::make_unique<ListTypeInfo>(std::move(entry));
+  return LogicalType{LogicalTypeId::MAP, std::move(info)};
+}
 
 }  // namespace
 
@@ -1862,33 +1880,19 @@ LogicalType LogicalType::TUPLE(std::vector<LogicalType> children) {
 //===--------------------------------------------------------------------===//
 // Map Type
 //===--------------------------------------------------------------------===//
-LogicalType LogicalType::MAP(const LogicalType& child_p) {
-  D_ASSERT(child_p.id() == LogicalTypeId::STRUCT);
-  auto& children = StructType::GetChildTypes(child_p);
-  D_ASSERT(children.size() == 2);
-
-  // We do this to enforce that for every MAP created, the keys are called "key"
-  // and the values are called "value"
-
-  // This is done because for Vector the keys of the STRUCT are used in equality
-  // checks. Vector::Reference will throw if the types don't match
-  child_list_t<LogicalType> new_children(2);
-  new_children[0] = children[0];
-  new_children[0].first = "key";
-
-  new_children[1] = children[1];
-  new_children[1].first = "value";
-
-  auto child = LogicalType::STRUCT(std::move(new_children));
-  auto info = std::make_unique<ListTypeInfo>(child);
-  return LogicalType(LogicalTypeId::MAP, std::move(info));
+LogicalType LogicalType::MAP(const LogicalType& child) {
+  SDB_ASSERT(child.id() == LogicalTypeId::STRUCT);
+  const auto& children = StructType::GetChildTypes(child);
+  SDB_ASSERT(children.size() == 2);
+  if (!child.IsNamed() && !child.HasExtensionInfo() &&
+      children[0].first == "key" && children[1].first == "value") {
+    return MakeMapType(child);
+  }
+  return MakeMapType(MapEntry(children[0].second, children[1].second));
 }
 
 LogicalType LogicalType::MAP(LogicalType key, LogicalType value) {
-  child_list_t<LogicalType> child_types;
-  child_types.emplace_back("key", std::move(key));
-  child_types.emplace_back("value", std::move(value));
-  return LogicalType::MAP(LogicalType::STRUCT(child_types));
+  return MakeMapType(MapEntry(std::move(key), std::move(value)));
 }
 
 const LogicalType& MapType::KeyType(const LogicalType& type) {

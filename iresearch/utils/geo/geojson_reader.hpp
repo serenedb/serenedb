@@ -45,7 +45,10 @@ class GeoJsonReader {
 
  private:
   bool Shape(const duckdb::JSONNode& value);
-  bool Lines(const duckdb::JSONNode& lines, std::string_view name);
+  bool Points(const duckdb::JSONNode& points, std::string_view name);
+  bool Line(const duckdb::JSONNode& positions, std::string_view name);
+  bool Ring(const duckdb::JSONNode& positions, std::string_view name);
+  bool Rings(const duckdb::JSONNode& rings, std::string_view name);
   bool Positions(const duckdb::JSONNode& positions, std::string_view name);
   bool Position(const duckdb::JSONNode& position, std::string_view name);
   bool Fail(std::string_view message);

@@ -80,8 +80,8 @@ void Dissolver::Order(const double* xs, const double* ys, uint32_t vertices) {
     };
   };
   const auto strips = static_cast<size_t>(std::ceil(
-    std::sqrt(std::max(static_cast<double>(_items.size()) / kBatchItems,
-                       static_cast<double>(vertices) / kBatch))));
+    std::sqrt(std::max({1.0, static_cast<double>(_items.size()) / kBatchItems,
+                        static_cast<double>(vertices) / kBatch}))));
   if (strips > 1) {
     absl::c_sort(_items, by(&Point::x, &Point::y));
   }

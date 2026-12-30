@@ -23,6 +23,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <limits>
+
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -142,15 +144,59 @@ bool GeoJsonReader::Positions(const duckdb::JSONNode& positions,
     [&](const duckdb::JSONNode& position) { return Position(position, name); });
 }
 
-bool GeoJsonReader::Lines(const duckdb::JSONNode& lines,
-                          std::string_view name) {
-  for (const auto& line : lines.Elements()) {
-    if (!Positions(line, name)) {
+bool GeoJsonReader::Points(const duckdb::JSONNode& points,
+                           std::string_view name) {
+  Columns::Values nowhere;
+  nowhere.fill(std::numeric_limits<double>::quiet_NaN());
+  _vertices.Clear();
+  for (const auto& point : points.Elements()) {
+    if (point.type == duckdb::JSONValueType::ARRAY && point.size == 0) {
+      _vertices.Add(nowhere);
+    } else if (!Position(point, name)) {
       return false;
     }
-    _writer.Part(_vertices.View());
   }
+  _writer.Part(_vertices.View());
   return true;
+}
+
+bool GeoJsonReader::Line(const duckdb::JSONNode& positions,
+                         std::string_view name) {
+  if (!Positions(positions, name)) {
+    return false;
+  }
+  if (_vertices.size() == 1) {
+    return Fail(absl::StrCat(name, " needs at least 2 positions in a line"));
+  }
+  _writer.Part(_vertices.View());
+  return true;
+}
+
+bool GeoJsonReader::Ring(const duckdb::JSONNode& positions,
+                         std::string_view name) {
+  constexpr duckdb::idx_t kFewest = 4;
+  if (!Positions(positions, name)) {
+    return false;
+  }
+  const auto ring = _vertices.View();
+  if (const auto size = ring.size(); size != 0) {
+    if (size < kFewest) {
+      return Fail(absl::StrCat(name, " needs at least ", kFewest,
+                               " positions in a ring"));
+    }
+    if (ring.X(0) != ring.X(size - 1) || ring.Y(0) != ring.Y(size - 1)) {
+      return Fail(absl::StrCat(name, " has a ring that isn't closed"));
+    }
+  }
+  _writer.Part(ring);
+  return true;
+}
+
+bool GeoJsonReader::Rings(const duckdb::JSONNode& rings,
+                          std::string_view name) {
+  return absl::c_all_of(rings.Elements(), [&](const duckdb::JSONNode& ring) {
+    return Ring(ring, name);
+  });
 }
 
 bool GeoJsonReader::Shape(const duckdb::JSONNode& value) {
@@ -186,15 +232,24 @@ bool GeoJsonReader::Shape(const duckdb::JSONNode& value) {
       _writer.Part(_vertices.View());
       break;
     case LINESTRING:
-    case MULTIPOINT:
-      if (!Positions(*list, name)) {
+      if (!Line(*list, name)) {
         return false;
       }
-      _writer.Part(_vertices.View());
+      break;
+    case MULTIPOINT:
+      if (!Points(*list, name)) {
+        return false;
+      }
       break;
     case POLYGON:
+      if (!Rings(*list, name)) {
+        return false;
+      }
+      break;
     case MULTILINESTRING:
-      if (!Lines(*list, name)) {
+      if (!absl::c_all_of(list->Elements(), [&](const duckdb::JSONNode& line) {
+            return Line(line, name);
+          })) {
         return false;
       }
       break;
@@ -205,7 +260,7 @@ bool GeoJsonReader::Shape(const duckdb::JSONNode& value) {
             absl::StrCat(name, " coordinates are nested too shallowly"));
         }
         _writer.Begin({POLYGON, _axes}, polygon.size);
-        if (!Lines(polygon, name)) {
+        if (!Rings(polygon, name)) {
           return false;
         }
         _writer.End();

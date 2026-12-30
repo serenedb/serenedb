@@ -124,7 +124,6 @@ void ShapeWriter::Part(const Vertices& vertices) {
         DropRing();
         break;
       }
-      SDB_ASSERT(vertices.size() > 3);
       Count(static_cast<uint32_t>(vertices.size()));
       Coordinates(vertices, 0, vertices.size());
   }

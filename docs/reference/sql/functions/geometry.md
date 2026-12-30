@@ -269,7 +269,7 @@ Creates a geometry from Well-Known Binary (WKB) representation. WKB whose parts 
 
 #### `ST_GeomFromGeoJSON(geojson)` {#st_geomfromgeojson-function}
 
-Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another coordinate reference system. A cast of `JSON` to `GEOMETRY` reads the same.
+Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another coordinate reference system. A cast of `JSON` to `GEOMETRY` reads the same. A line with a single position, and a ring that isn't closed or has fewer than four positions, is an error, as in WKT.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromgeojson" />
 

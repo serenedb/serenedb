@@ -87,11 +87,7 @@ class GeoJsonSink {
         at = Positions(at, vertices);
         break;
       case MULTIPOINT:
-        for (duckdb::idx_t vertex = 0; vertex != count; ++vertex) {
-          if (!vertices.IsEmpty(vertex)) {
-            at = Position(Separate(at, level.first), vertices, vertex);
-          }
-        }
+        at = Members(at, vertices);
         break;
       default:
         at = Positions(Separate(at, level.first), vertices);
@@ -137,6 +133,22 @@ class GeoJsonSink {
     }
     *at++ = ']';
     return at;
+  }
+
+  char* Members(char* at, const Vertices& points) const {
+    char* const begin = at;
+    bool all_empty = true;
+    for (duckdb::idx_t point = 0; point != points.size(); ++point) {
+      *at = ',';
+      at += point != 0;
+      if (points.IsEmpty(point)) {
+        at = Put(at, "[]");
+      } else {
+        at = Position(at, points, point);
+        all_empty = false;
+      }
+    }
+    return all_empty ? begin : at;
   }
 
   char* Positions(char* at, const Vertices& vertices) const {

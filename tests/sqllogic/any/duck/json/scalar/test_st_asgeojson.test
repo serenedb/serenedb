@@ -85,11 +85,18 @@ SELECT ST_AsGeoJSON('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1.5 2.5)))'::GE
 ----
 {"type":"GeometryCollection","geometries":[{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1.5,2.5]}]}]}
 
-# An empty point inside a MultiPoint has no GeoJSON representation, so it is left out
+# An empty point inside a MultiPoint has no coordinates, as in PostGIS. DuckDB leaves it out
+onlyif duckdb
 query
 SELECT ST_AsGeoJSON('MULTIPOINT(1.5 2.5, EMPTY, 3.5 4.5)'::GEOMETRY);
 ----
 {"type":"MultiPoint","coordinates":[[1.5,2.5],[3.5,4.5]]}
+
+skipif duckdb
+query
+SELECT ST_AsGeoJSON('MULTIPOINT(1.5 2.5, EMPTY, 3.5 4.5)'::GEOMETRY);
+----
+{"type":"MultiPoint","coordinates":[[1.5,2.5],[],[3.5,4.5]]}
 
 query
 SELECT ST_AsGeoJSON(NULL::GEOMETRY);

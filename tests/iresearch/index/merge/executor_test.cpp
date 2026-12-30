@@ -65,7 +65,7 @@ irs::ColumnOptions VectorColumns(irs::field_id id) {
   irs::ColumnOptions options;
   if (id == kHnswColumn) {
     options.ann_info =
-      irs::AnnInfo{.kind = irs::AnnKind::Hnsw, .index_id = kHnswColumn};
+      irs::AnnInfo{.index_id = kHnswColumn, .kind = irs::AnnKind::Hnsw};
   } else if (id == kIvfColumn) {
     options.ann_info =
       irs::AnnInfo{.kind = irs::AnnKind::Ivf, .index_id = kIvfColumn};

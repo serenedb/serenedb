@@ -134,8 +134,8 @@ TEST(S3RequestTest, owns_transport_and_authentication_headers) {
 }
 
 TEST(S3RequestTest, region_correction_preserves_request_and_retry_budget) {
-  http::Options options{.retries = 1,
-                        .retry_wait = std::chrono::milliseconds{0},
+  http::Options options{.retry_wait = std::chrono::milliseconds{0},
+                        .retries = 1,
                         .extra_headers = {{"x-amz-meta-empty", ""},
                                           {"X-Amz-Meta-Value", "one  two"}}};
   for (bool automatic : {true, false}) {
@@ -307,8 +307,8 @@ TEST(S3RequestTest, provider_error_context_and_malformed_xml) {
 
 TEST(S3RequestTest, retryable_operations_share_a_budget_across_failures) {
   S3Store store{SignedConfig(), "bucket", {}, nullptr, "s3://bucket/"};
-  const http::Options options{.retries = 1,
-                              .retry_wait = std::chrono::milliseconds{0}};
+  const http::Options options{.retry_wait = std::chrono::milliseconds{0},
+                              .retries = 1};
   for (const auto& [op, method] : kOperations) {
     const Failure timeout{
       .status = 400,
@@ -332,7 +332,7 @@ TEST(S3RequestTest, only_completion_retries_transient_post_failures) {
     Call call{.method = http::Method::Post, .op = op, .key = "key"};
     const auto recover = [&](const Failure& failure, uint32_t retries = 1) {
       Attempts attempts{http::Options{
-        .retries = retries, .retry_wait = std::chrono::milliseconds{0}}};
+        .retry_wait = std::chrono::milliseconds{0}, .retries = retries}};
       Prepare(store, call, attempts);
       return store.Recover(call, failure, attempts);
     };
@@ -382,7 +382,7 @@ TEST(S3RequestTest, credential_refresh_preserves_redirect_and_pinned_version) {
         Call call{.key = "key"};
         store.Select(call, {.version = &version});
         Attempts attempts{http::Options{
-          .retries = 1, .retry_wait = std::chrono::milliseconds{0}}};
+          .retry_wait = std::chrono::milliseconds{0}, .retries = 1}};
         Attempts concurrent{http::Options{}};
         Prepare(store, call, attempts);
         Prepare(store, call, concurrent);

@@ -69,12 +69,12 @@ tests::IndexOptions HnswWriterOptions(std::vector<irs::SortKey> sort = {}) {
       irs::ColumnOptions col;
       if (id == kVec) {
         col.ann_info = irs::AnnInfo{
-          .kind = irs::AnnKind::Hnsw,
           .index_id = kVec,
           .column_id = kVec,
           .d = kDim,
           .metric = irs::VectorMetric::L2Sqr,
           .quant = {.kind = irs::VectorQuantization::None},
+          .kind = irs::AnnKind::Hnsw,
           .m = 8,
           .ef_construction = 64,
         };

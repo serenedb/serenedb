@@ -106,12 +106,12 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
   void SetUp() final {
     const auto& c = GetParam();
     const irs::AnnInfo ann{
-      .kind = c.kind,
       .index_id = kVec,
       .column_id = kVec,
       .d = static_cast<int>(c.d),
       .metric = c.metric,
       .quant = c.quant,
+      .kind = c.kind,
       .sample_factor = 1.f,
       .posting_size = 64,
       .m = 8,

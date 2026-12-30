@@ -88,6 +88,7 @@ SQLStatement:
     - UseStatement
     - VacuumStatement
     - ReindexStatement
+    - LockStatement
 
 SelectStatement:
   type: "std::unique_ptr<SelectStatement>"
@@ -1353,6 +1354,8 @@ String:
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexConcurrently
+    - LockMode
+    - LockModeWord
 
 Bool:
   type: "bool"

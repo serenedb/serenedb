@@ -811,6 +811,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(CopyDatabaseStatement& stmt);
   BoundStatement Bind(VacuumStatement& stmt);
   BoundStatement Bind(ReindexStatement& stmt);
+  BoundStatement Bind(LockStatement& stmt);
   BoundStatement Bind(DiscardStatement& stmt);
   BoundStatement Bind(DeallocateStatement& stmt);
   BoundStatement Bind(CheckpointStatement& stmt);

@@ -63,6 +63,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/binder.hpp"
@@ -4467,7 +4468,7 @@ struct DateUnitToken {
 };
 
 constexpr size_t kUnitTokenLength = 10;
-constexpr size_t kUnitNameMaxBytes = 63;
+constexpr size_t kUnitNameMaxBytes = irs::pg::kNameDataLen - 1;
 
 constexpr DateUnitToken kDeltaUnits[] = {
   {"c", DateUnit::kCentury},

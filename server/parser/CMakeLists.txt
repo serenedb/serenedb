@@ -115,6 +115,7 @@ sdb_unity_sources(
     peg/transformer/factory.cpp
     peg/transformer/generic_copy_option.cpp
     peg/transformer/insert.cpp
+    peg/transformer/lock.cpp
     peg/transformer/match_recognize.cpp
     peg/transformer/merge_into.cpp
     peg/transformer/notify.cpp

@@ -40,6 +40,7 @@ class LogicalPlanStatement;
 class MergeIntoStatement;
 class PragmaStatement;
 class PrepareStatement;
+class LockStatement;
 class ReindexStatement;
 class ResetVariableStatement;
 class SelectStatement;

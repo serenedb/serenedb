@@ -27,6 +27,7 @@
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/csv/fields.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/csv/reader/error.hpp"
 #include "server/formats/csv/reader/file_scanner.hpp"
@@ -41,8 +42,6 @@
 #include "server/planner/filter/state.hpp"
 
 namespace duckdb {
-
-struct CopyFormatOptions;
 
 bool CsvDecodesDirectly(const LogicalType& type);
 string_t CsvRemoveEscape(const char* value, idx_t size, char escape, char quote,
@@ -62,39 +61,6 @@ struct CsvSniffColumn {
   LogicalType type;
 };
 
-struct CsvNullMatcher {
-  CsvNullMatcher() = default;
-  CsvNullMatcher(std::vector<std::string> strings_p, bool quoted_p)
-    : strings(std::move(strings_p)),
-      quoted(quoted_p),
-      empty_only(strings.size() == 1 && strings[0].empty()),
-      empty_always(empty_only && quoted) {}
-
-  bool Match(const char* value, idx_t size, bool quoted_field) const {
-    if (empty_always) {
-      return size == 0;
-    }
-    if (quoted_field && !quoted) {
-      return false;
-    }
-    if (empty_only) {
-      return size == 0;
-    }
-    for (auto& null_string : strings) {
-      if (size == null_string.size() &&
-          memcmp(null_string.data(), value, size) == 0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  std::vector<std::string> strings;
-  bool quoted = true;
-  bool empty_only = false;
-  bool empty_always = false;
-};
-
 struct CsvScanColumn {
   idx_t file_column;
   idx_t output_column;
@@ -102,8 +68,6 @@ struct CsvScanColumn {
   LogicalType parse_type;
   bool validate_utf8;
   bool force_not_null;
-  bool quoted_null = true;
-  bool match_null = true;
   CsvNullMatcher nulls;
 };
 
@@ -159,9 +123,8 @@ struct LeanSource {
   bool copy_quoted = false;
   bool reject_nul = false;
   bool copy_text = false;
-  const std::string* copy_null = nullptr;
   const CsvNullMatcher* nulls;
-  const CopyFormatOptions* copy_options = nullptr;
+  const CopyFieldRules* defaults = nullptr;
   const std::vector<bool>* selected;
   const sel_t* rows = nullptr;
   idx_t first;
@@ -174,6 +137,11 @@ struct CsvScanFilter {
   idx_t column = DConstants::INVALID_INDEX;
   std::vector<RawPredicate> raw;
   std::shared_ptr<RawContains> contains;
+};
+
+struct CsvPosition {
+  idx_t offset = 0;
+  idx_t lines = 0;
 };
 
 class CsvScanGlobal {
@@ -203,15 +171,18 @@ class CsvScanGlobal {
   idx_t num_columns = 0;
   bool count_only = false;
   bool lean_batches = false;
-  std::vector<CsvScanColumn> columns;
-  std::vector<CsvScanFilter> filters;
-  std::vector<bool> filtered;
   bool late_materialization = false;
-  char decimal_separator = '.';
   bool empty_is_null = false;
   bool ignore_errors = false;
   bool print_line = true;
   bool skip_bom = false;
+  bool postgres_fields = false;
+  bool copy_end_marker = false;
+  bool copy_tail_fails = false;
+  char decimal_separator = '.';
+  std::vector<CsvScanColumn> columns;
+  std::vector<CsvScanFilter> filters;
+  std::vector<bool> filtered;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
   CsvNullMatcher extra_nulls;
@@ -219,17 +190,17 @@ class CsvScanGlobal {
   idx_t start = 0;
   idx_t start_lines = 0;
   optional_ptr<const CopyFromRules> copy;
-  std::shared_ptr<const CopyFromRules> text_rules;
-  bool protocol = false;
-  bool copy_end_marker = false;
-  bool copy_tail_fails = false;
+  CopyFieldRules rules;
   std::atomic<idx_t> copy_marker_range{DConstants::INVALID_INDEX};
   std::atomic<idx_t> copy_data_range{0};
 
  private:
-  void FindStart(idx_t size, const RowSource& rows);
+  CsvPosition SkipRows(const RowSource& rows, idx_t size,
+                       const RowDialect& dialect, idx_t count,
+                       CsvPosition from) const;
+  CsvPosition FindStart(idx_t size, const RowSource& rows);
   NewLineIdentifier CopyInputLineEnds(const RowSource& rows) const;
-  void MatchCopyHeader(RowSource& rows) const;
+  void MatchHeader(RowSource& rows, CsvPosition header) const;
 };
 
 struct CsvLookupRun {
@@ -322,6 +293,12 @@ class CsvScan {
   bool DecodeCopyValue(const CsvScanColumn& column, idx_t row, Vector& vector,
                        idx_t target, idx_t valid_to, CsvRowError& error);
   idx_t ValidTo(idx_t from, idx_t to) const;
+  CsvRowError CastFailure(const CsvScanColumn& column, idx_t position,
+                          std::string_view value) const;
+  bool TakeNull(const CsvScanColumn& column, Vector& vector, idx_t row,
+                idx_t position, CsvRowError& error) const;
+  bool TakeCopyDefault(const CsvScanColumn& column, Vector& vector,
+                       idx_t target, idx_t position, CsvRowError& error);
   bool ParseField(const CsvScanColumn& column, const char* value, idx_t size,
                   bool owned, bool known_valid, idx_t position, Vector& vector,
                   idx_t row, CsvRowError& error);
@@ -357,6 +334,14 @@ class CsvScan {
   bool counting = false;
   bool chunk_open = false;
   bool used_unstrictness = false;
+  bool lean_errors = false;
+  bool rows_failed = false;
+  bool kept_sliced = false;
+  bool prepared = false;
+  bool fused_casts = false;
+  bool decoded_text_shared = false;
+  bool copy_ended = false;
+  bool copy_tail_reported = false;
   idx_t lean_rows = DConstants::INVALID_INDEX;
   idx_t chunk_rows = 0;
   idx_t chunk_decoded = 0;
@@ -370,10 +355,6 @@ class CsvScan {
   std::vector<bool> failed;
   std::vector<bool> selected;
   std::vector<idx_t> retry;
-  bool lean_errors = false;
-  bool rows_failed = false;
-  bool kept_sliced = false;
-  bool prepared = false;
   PushedFilters pushed_filters;
   SelectionVector filter_selection;
   SelectionVector filter_candidates;
@@ -388,10 +369,6 @@ class CsvScan {
   std::vector<idx_t> parse_slots;
   idx_t parse_slot_count = 0;
   idx_t shared_parse_slot = DConstants::INVALID_INDEX;
-  bool fused_casts = false;
-  bool decoded_text_shared = false;
-  bool copy_ended = false;
-  bool copy_tail_reported = false;
   std::vector<std::vector<idx_t>> copy_defaulted;
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;

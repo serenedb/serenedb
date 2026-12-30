@@ -178,21 +178,35 @@ bool CanUseDecimalFloatingPointFastPath(SRC input, uint8_t scale) {
          input >= -MAX_REPRESENTABLE_EXACTLY;
 }
 
+template<typename DST>
+IRS_NO_INLINE DST RoundDecimal(int64_t input, uint8_t scale) {
+  return fast_float::integer_times_pow10<DST>(input, -scale);
+}
+
+template<typename DST>
+IRS_NO_INLINE DST RoundDecimal(hugeint_t input, uint8_t scale) {
+  const auto magnitude = NumberText::Magnitude(input);
+  if (magnitude.upper == 0) {
+    const auto result =
+      fast_float::integer_times_pow10<DST>(magnitude.lower, -scale);
+    return input < 0 ? -result : result;
+  }
+  char buffer[NumberText::SLACK];
+  const auto* const end = NumberText::WriteDecimal(input, scale, buffer);
+  DST result;
+  fast_float::from_chars(buffer, end, result);
+  return result;
+}
+
 template<typename SRC, typename DST>
-bool TryCastDecimalToFloatingPoint(SRC input, DST& result, uint8_t width,
-                                   uint8_t scale) {
+DST CastDecimalToFloatingPoint(SRC input, uint8_t scale) {
   if (scale == 0 ||
       CanUseDecimalFloatingPointFastPath<SRC, DST>(input, scale)) {
     // Fast path, integer and decimal exponent are representable exactly as a
     // float/double
-    result =
-      Cast::Operation<SRC, DST>(input) / DST(kPowersOfTen<double>[scale]);
-    return true;
+    return Cast::Operation<SRC, DST>(input) / DST(kPowersOfTen<double>[scale]);
   }
-  char buffer[NumberText::SLACK];
-  const auto* const end =
-    NumberText::WriteDecimalWith<NumberText::Default>(input, scale, buffer);
-  return fast_float::from_chars(buffer, end, result).ec == std::errc{};
+  return RoundDecimal<DST>(input, scale);
 }
 
 struct TryCastFromDecimal {
@@ -202,7 +216,8 @@ struct TryCastFromDecimal {
     if constexpr (std::is_same_v<DST, bool>) {
       return TryCast::Operation(input, result);
     } else if constexpr (std::is_floating_point_v<DST>) {
-      return TryCastDecimalToFloatingPoint(input, result, width, scale);
+      result = CastDecimalToFloatingPoint<SRC, DST>(input, scale);
+      return true;
     } else if constexpr (!TypeIsNumber<DST>()) {
       throw NotImplementedException(
         "Unimplemented type for TryCastFromDecimal!");

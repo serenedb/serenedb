@@ -86,8 +86,11 @@ class ZoneLUT {
   [[gnu::always_inline]] inline bool TryResolve(int64_t wall,
                                                 int64_t& instant) const {
     if (fixed) {
+      if (wall < resolve_min_wall || wall > resolve_max_wall) {
+        return false;
+      }
       instant = wall - fixed_offset;
-      return wall >= resolve_min_wall && wall <= resolve_max_wall;
+      return true;
     }
     const auto day = WallDay(wall);
     if (!day) {

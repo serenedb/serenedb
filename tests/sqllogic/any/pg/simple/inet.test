@@ -19,6 +19,31 @@ a6
 
 
 query
+SELECT i, host(ip) AS h, ip::text AS masked, abbrev(ip) AS abbreviated
+FROM (VALUES (1, NULL::inet), (2, '2001:0:0:4:5:0:0:8/64'::inet),
+             (3, '::ffff:192.0.2.128/112'::inet), (4, '::/0'::inet),
+             (5, '255.255.255.255'::inet),
+             (6, 'FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF'::inet)) t(i, ip)
+ORDER BY i;
+----
+i	h	masked	abbreviated
+1	NULL	NULL	NULL
+2	2001::4:5:0:0:8	2001::4:5:0:0:8/64	2001::4:5:0:0:8/64
+3	::ffff:192.0.2.128	::ffff:192.0.2.128/112	::ffff:192.0.2.128/112
+4	::	::/0	::/0
+5	255.255.255.255	255.255.255.255/32	255.255.255.255
+6	ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff	ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128	ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+
+query
+SELECT 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128'::cidr AS full_prefix,
+       '0.0.0.0/0'::cidr AS any_ipv4;
+----
+full_prefix	any_ipv4
+ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128	0.0.0.0/0
+
+
+query
 SELECT '192.168.1.5'::inet::text AS a, '192.168.1.5/24'::inet::text AS b,
        '::1'::inet::text AS d, CAST('10.0.0.1'::inet AS varchar) AS e, '192.168.1.5'::inet AS f,
        'x' || '10.0.0.1'::inet AS g;

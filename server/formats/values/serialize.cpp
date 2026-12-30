@@ -1805,12 +1805,12 @@ struct MacRender {
 
 template<bool Cidr>
 struct InetRender {
-  static constexpr size_t kMaxBytes = 64;
+  static constexpr size_t kMaxBytes = kInetText;
   static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
     INET_IPAddress inet;
     ReadInet(data, idx, inet);
-    return out + (Cidr ? cidr_to_string(&inet, out, kMaxBytes)
-                       : ipaddress_to_string(&inet, out, kMaxBytes));
+    return out +
+           WriteInet(inet, out, Cidr ? InetMask::kAlways : InetMask::kIfShort);
   }
 };
 

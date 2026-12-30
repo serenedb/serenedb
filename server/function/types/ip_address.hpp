@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <stdint.h>
+#include <cstddef>
+#include <cstdint>
 
 #include "iresearch/types/uhugeint_t.hpp"
 
@@ -41,11 +42,21 @@ INET_IPAddress ipaddress_from_string(const char* buffer, size_t buffer_size);
 
 INET_IPAddress cidr_from_string(const char* buffer, size_t buffer_size);
 
-// Returns length of string written to buffer. Returns 0 if buffer is too small.
-size_t ipaddress_to_string(const INET_IPAddress* ip, char* buffer,
-                           size_t buffer_size);
-size_t cidr_to_string(const INET_IPAddress* ip, char* buffer,
-                      size_t buffer_size);
+namespace irs::pg {
+
+inline constexpr size_t kInetText =
+  sizeof("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128") - 1;
+
+enum class InetMask : uint8_t {
+  kIfShort,
+  kAlways,
+  kNever,
+};
+
+size_t WriteInet(const INET_IPAddress& ip, char* buffer, InetMask mask);
+
+}  // namespace irs::pg
+
 bool ipaddress_has_host_bits(const INET_IPAddress* ip);
 
 inline duckdb::uhugeint_t ipaddress_host_mask(const INET_IPAddress* ip) {

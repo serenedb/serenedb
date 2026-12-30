@@ -31,6 +31,7 @@
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/string.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
@@ -146,44 +147,47 @@ std::optional<string_t> UnescapeHTML(Vector& result, const string_t& input,
   return StringVector::AddString(result, unescaped);
 }
 
-}  // namespace
+template<bool Json = false>
+struct InetText {
+  ArenaAllocator& heap;
+  irs::pg::InetMask mask;
 
-template<bool WITH_MASK, bool JSON = false>
-static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
-  INET_T::STRUCT_STATE state;
-  state.PrepareVector(source);
-  auto result_data = FlatVector::GetDataMutable<string_t>(result);
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = state.main_data.sel->get_index(i);
-    if (!state.main_data.validity.RowIsValid(idx)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_T input;
-    if (!INET_T::ConstructType(state, i, input)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_IPAddress inet;
-    inet.type = (INET_IPAddressType)input.a_val;
-    inet.address = from_compatible_address(input.b_val, inet.type);
-    inet.mask = input.c_val;
-
-    char buffer[256];
-    auto text = JSON ? buffer + 1 : buffer;
-    const auto text_size = JSON ? sizeof(buffer) - 2 : sizeof(buffer);
-    size_t written = WITH_MASK ? cidr_to_string(&inet, text, text_size)
-                               : ipaddress_to_string(&inet, text, text_size);
-    if (JSON) {
-      buffer[0] = '"';
-      buffer[written + 1] = '"';
-      written += 2;
-    }
-    result_data[i] = StringVector::AddString(result, buffer, written);
+  string_t operator()(const INET_T& input) const {
+    const auto type = static_cast<INET_IPAddressType>(input.a_val);
+    const INET_IPAddress inet{
+      .type = type,
+      .address = from_compatible_address(input.b_val, type),
+      .mask = input.c_val,
+    };
+    return StringVector::WriteToHeap(
+      heap, irs::pg::kInetText + 2 * Json, [&](char* out) {
+        const auto size = irs::pg::WriteInet(inet, out + Json, mask);
+        if constexpr (Json) {
+          out[0] = '"';
+          out[size + 1] = '"';
+        }
+        return size + 2 * Json;
+      });
   }
+};
+
+template<irs::pg::InetMask Mask, bool Json = false>
+bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
+                       CastParameters&) {
+  GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
+    source, result, count,
+    InetText<Json>{StringVector::GetStringAllocator(result), Mask});
   return true;
 }
+
+template<irs::pg::InetMask Mask>
+void InetTextFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
+    args.data[0], result,
+    InetText<>{StringVector::GetStringAllocator(result), Mask});
+}
+
+}  // namespace
 
 struct InetResult {
   explicit InetResult(Vector& result_p)
@@ -495,39 +499,6 @@ static BoundCastInfo BindStructToInetCast(BindCastInput& input,
     std::move(to_variant), std::move(to_text));
   return BoundCastInfo(StructToInetCast<CIDR>, std::move(cast_data),
                        InitStructToInetLocalState);
-}
-
-static void HostFunction(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  INET_T::STRUCT_STATE st;
-  st.PrepareVector(args.data[0]);
-  auto result_data = FlatVector::GetDataMutable<string_t>(result);
-  char buffer[256];
-  for (idx_t i = 0; i < args.size(); i++) {
-    auto idx = st.main_data.sel->get_index(i);
-    if (!st.main_data.validity.RowIsValid(idx)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_T input;
-    if (!INET_T::ConstructType(st, i, input)) {
-      FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    INET_IPAddress inet;
-    inet.type = (INET_IPAddressType)input.a_val;
-    inet.address = from_compatible_address(input.b_val, inet.type);
-    inet.mask = inet.type == INET_IP_ADDRESS_V4 ? 32 : 128;
-
-    size_t len = ipaddress_to_string(&inet, buffer, sizeof(buffer));
-    if (len == 0) {
-      throw std::runtime_error("Could not write inet string");
-    }
-    if (len >= sizeof(buffer)) {
-      throw std::runtime_error("Could not write string");
-    }
-    result_data[i] = StringVector::AddString(result, buffer, len);
-  }
 }
 
 static void FamilyFunction(DataChunk& args, ExpressionState& state,
@@ -976,9 +947,8 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits,
   absl::StrAppend(&out, "/", bits);
 }
 
-template<bool CIDR>
-static void AbbrevFunction(DataChunk& args, ExpressionState& state,
-                           Vector& result) {
+static void AbbrevCidrFunction(DataChunk& args, ExpressionState&,
+                               Vector& result) {
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
@@ -986,11 +956,6 @@ static void AbbrevFunction(DataChunk& args, ExpressionState& state,
       inet.type = static_cast<INET_IPAddressType>(input.a_val);
       inet.address = from_compatible_address(input.b_val, inet.type);
       inet.mask = input.c_val;
-      if (!CIDR) {
-        char buffer[64];
-        return StringVector::AddString(
-          result, buffer, ipaddress_to_string(&inet, buffer, sizeof(buffer)));
-      }
       uint8_t bytes[16] = {};
       for (idx_t i = 0; i < 8; i++) {
         if (inet.type == INET_IP_ADDRESS_V6) {
@@ -1207,6 +1172,7 @@ static void HtmlUnescapeFunction(DataChunk& args, ExpressionState& state,
 // EXTENSION ENTRY
 //----------------------------------------------------------------------------------------------------------------------
 void RegisterInet(BuiltinFunctions& loader) {
+  using irs::pg::InetMask;
   const auto inet_type = irs::pg::INET();
   loader.AddType("inet", inet_type, irs::pg::kInet);
   const auto cidr_type = irs::pg::CIDR();
@@ -1214,20 +1180,22 @@ void RegisterInet(BuiltinFunctions& loader) {
 
   // Register cast functions
   loader.AddCastFunction(inet_type, LogicalType::VARCHAR,
-                         BoundCastInfo(InetToVarcharCast<true>));
+                         BoundCastInfo(InetToVarcharCast<InetMask::kAlways>));
   loader.AddCastFunction(LogicalType::VARCHAR, inet_type,
                          BoundCastInfo(VarcharToInetCast<false>));
   loader.AddCastFunction(cidr_type, LogicalType::VARCHAR,
-                         BoundCastInfo(InetToVarcharCast<true>));
+                         BoundCastInfo(InetToVarcharCast<InetMask::kAlways>));
   loader.AddCastFunction(LogicalType::VARCHAR, cidr_type,
                          BoundCastInfo(VarcharToInetCast<true>));
   loader.AddCastFunction(cidr_type, inet_type, DefaultCasts::ReinterpretCast,
                          1);
   loader.AddCastFunction(inet_type, cidr_type, BoundCastInfo(InetToCidrCast));
-  loader.AddCastFunction(inet_type, LogicalType::JSON(),
-                         BoundCastInfo(InetToVarcharCast<false, true>));
-  loader.AddCastFunction(cidr_type, LogicalType::JSON(),
-                         BoundCastInfo(InetToVarcharCast<true, true>));
+  loader.AddCastFunction(
+    inet_type, LogicalType::JSON(),
+    BoundCastInfo(InetToVarcharCast<InetMask::kIfShort, true>));
+  loader.AddCastFunction(
+    cidr_type, LogicalType::JSON(),
+    BoundCastInfo(InetToVarcharCast<InetMask::kAlways, true>));
   loader.AddCombineTypesRule(
     CombineTypesRule{MatchesInetAndCidr, CombineInetAndCidr});
   for (const auto& source : {LogicalType::STRUCT({{"any", LogicalType::ANY}}),
@@ -1238,8 +1206,8 @@ void RegisterInet(BuiltinFunctions& loader) {
   }
 
   // scalar functions
-  loader.AddFunction(
-    ScalarFunction("host", {inet_type}, LogicalType::VARCHAR, HostFunction));
+  loader.AddFunction(ScalarFunction("host", {inet_type}, LogicalType::VARCHAR,
+                                    InetTextFunction<InetMask::kNever>));
   loader.AddFunction(ScalarFunction("family", {inet_type},
                                     LogicalType::UTINYINT, FamilyFunction));
   loader.AddFunction(
@@ -1308,10 +1276,10 @@ void RegisterInet(BuiltinFunctions& loader) {
   set_masklen.AddFunction(set_cidr_masklen);
   loader.AddFunction(set_masklen);
   ScalarFunctionSet abbrev("abbrev");
+  abbrev.AddFunction(ScalarFunction({inet_type}, LogicalType::VARCHAR,
+                                    InetTextFunction<InetMask::kIfShort>));
   abbrev.AddFunction(
-    ScalarFunction({inet_type}, LogicalType::VARCHAR, AbbrevFunction<false>));
-  abbrev.AddFunction(
-    ScalarFunction({cidr_type}, LogicalType::VARCHAR, AbbrevFunction<true>));
+    ScalarFunction({cidr_type}, LogicalType::VARCHAR, AbbrevCidrFunction));
   loader.AddFunction(abbrev);
   loader.AddFunction(ScalarFunction("inet_same_family", {inet_type, inet_type},
                                     LogicalType::BOOLEAN, SameFamilyFunction));

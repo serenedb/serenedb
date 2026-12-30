@@ -687,6 +687,8 @@ class BoundedGroups {
   bool _is_counted = false;
   bool _may_repeat = false;
   bool _may_start_alone;
+  bool _knows_first_key = true;
+  bool _knows_last_key = true;
   size_t _groups_in_ranges = 0;
   size_t _groups_outside = 0;
   GroupCounter _counter;
@@ -711,8 +713,6 @@ class BoundedGroups {
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;
-  bool _knows_first_key = true;
-  bool _knows_last_key = true;
 };
 
 class GrowingSteps {

@@ -234,8 +234,8 @@ ColCodecParams ColumnMerger::CodecParams(const ColumnOptions& opts) const {
 ColumnWriterOptions ColumnMerger::WriterOptions(field_id column) const {
   const auto opts = Options(column);
   return {
-    .skip_validity = opts.skip_validity,
     .row_group_size = _row_group_size,
+    .skip_validity = opts.skip_validity,
     .compression = opts.compression,
     .codec_params = CodecParams(opts),
   };

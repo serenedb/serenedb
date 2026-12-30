@@ -240,10 +240,6 @@ class StatisticsPropagator {
   };
   //! The map of CTE index -> statistics of its definition
   irs::containers::FlatHashMap<TableIndex, CTEStatistics> cte_stats_map;
-  //! Whether any expression, filter or join condition was removed, leaving
-  //! columns that may now be unused
-  bool removed_expressions = false;
-  bool emptied_operators = false;
   //! Node stats for the current node
   std::unique_ptr<NodeStatistics> node_stats;
   StatisticsPropagationMode mode;
@@ -253,6 +249,10 @@ class StatisticsPropagator {
   bool inside_try = false;
   bool statistics_hidden = false;
   bool whole_columns = false;
+  //! Whether any expression, filter or join condition was removed, leaving
+  //! columns that may now be unused
+  bool removed_expressions = false;
+  bool emptied_operators = false;
 };
 
 }  // namespace duckdb

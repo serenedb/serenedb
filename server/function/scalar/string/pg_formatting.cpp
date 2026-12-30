@@ -1663,8 +1663,8 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
-  const duckdb::TimeZoneAbbreviation* zone = nullptr;
   DateMode mode = DateMode::kNone;
+  const duckdb::TimeZoneAbbreviation* zone = nullptr;
   int32_t tzsign = 0;
   int32_t tzh = 0;
   int32_t tzm = 0;

@@ -163,8 +163,8 @@ class HitBatcher {
   const irs::field_id _pk_field_id;
   const bool _track_scores;
   const bool _prefetch;
-  uint32_t _seg_idx = 0;
   uint8_t _score_idx = 0;
+  uint32_t _seg_idx = 0;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;

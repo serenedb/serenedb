@@ -30,12 +30,12 @@ namespace sdb::pg {
 struct ColumnType {
   uint32_t oid;
   int32_t typmod;
+  int32_t collation;
   int16_t len;
+  int16_t ndims;
   bool byval;
   char align;
   char storage;
-  int32_t collation;
-  int16_t ndims;
 };
 
 ColumnType DescribeColumnType(const duckdb::LogicalType& type);

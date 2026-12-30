@@ -90,8 +90,6 @@ struct TsDictLocalState final : public ScanLocalState {
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
   irs::detail::FoldReach _reach = 0;
-  bool _null_pending = false;
-  CountMode _cursor_mode = CountMode::Meta;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;
   irs::TermIterator::ptr _cursor;
@@ -102,6 +100,7 @@ struct TsDictLocalState final : public ScanLocalState {
   void BeginEmit(ScanGlobalState& g);
   uint32_t TermCount(irs::TermIterator& it, bool count_all);
 
+  CountMode count_mode = CountMode::Meta;
   bool counting = false;
   bool emitting = false;
 
@@ -115,11 +114,12 @@ struct TsDictLocalState final : public ScanLocalState {
   ScanGlobalState* _g = nullptr;
   const ScanGlobalState::TsDictCounts* _counts = nullptr;
   const TsDictField* _emit_fields = nullptr;
-  CountMode count_mode = CountMode::Meta;
+  CountMode _cursor_mode = CountMode::Meta;
   uint32_t _term_ordinal = 0;
   uint32_t _seg_idx = 0;
   uint32_t _bound_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t _bound_end = 0;
+  bool _null_pending = false;
   bool _segment_live = false;
   bool _from_counts = false;
 };

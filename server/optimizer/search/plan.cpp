@@ -519,9 +519,9 @@ connector::VectorScorerOptions MakeVectorScorer(
     .quant = ann.quant.kind,
     .ann_id = ann.index_id,
     .nb_bits = ann.quant.nb_bits,
-    .kind = ann.kind,
     .ef_construction = ann.ef_construction,
     .posting_size = ann.posting_size,
+    .kind = ann.kind,
     .maxsim = info.maxsim,
   };
   connector::RefreshVectorKnobs(vs, context);

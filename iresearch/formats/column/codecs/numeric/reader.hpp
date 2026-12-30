@@ -867,7 +867,6 @@ class FrameReader {
   uint32_t _source_frame = kNoFrame;
   uint32_t _source_opens = 0;
   uint8_t _code_base_bytes = sizeof(uint32_t);
-  int8_t _admit = -1;
   uint64_t _begin = 0;
   uint64_t _end = 0;
   uint64_t _next = 0;
@@ -962,6 +961,7 @@ class FrameReader {
   ScratchVector<uint8_t> _shuffled;
   ScratchVector<uint64_t> _words;
   BitpackingFrame _bitpacking;
+  int8_t _admit = -1;
   uint32_t _bitpacking_frame = kNoFrame;
   uint32_t _bounds_frame = kNoFrame;
   U _bounds_limit = 0;

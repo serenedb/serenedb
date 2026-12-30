@@ -63,6 +63,8 @@ struct CSVReaderOptions {
   //! Thousands separator option (to be able to accept "100,000.220" as a double
   //! or decimal.
   char thousands_separator = '\0';
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
   //! Rejects table name (Name of the table the store rejects errors)
   CSVOption<std::string> rejects_table_name = {"reject_errors"};
   //! Rejects Scan name  (Name of the table the store rejects scans)
@@ -134,8 +136,6 @@ struct CSVReaderOptions {
     CSVBuffer::ROWS_PER_BUFFER * max_line_size_default;
   //! Decimal separator when reading as numeric
   std::string decimal_separator = ".";
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
   //! Whether header names shall be normalized
   bool normalize_names = false;
   bool escape_sequences = false;

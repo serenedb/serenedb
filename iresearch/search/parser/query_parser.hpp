@@ -86,8 +86,8 @@ struct ParserContext {
   irs::DictRef default_dict;
   bool default_bytes{false};
   bool has_gap{false};
-  Modifier last_mod{Modifier::None};
   bool _built_is_blank = false;
+  Modifier last_mod{Modifier::None};
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;

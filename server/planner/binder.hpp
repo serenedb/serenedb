@@ -394,8 +394,8 @@ struct GlobalBinderState {
 
   bool follows_types = false;
   BindingMode mode = BindingMode::STANDARD_BINDING;
-  uint32_t open_calls = 0;
   bool leaves_text_bodies = false;
+  uint32_t open_calls = 0;
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;

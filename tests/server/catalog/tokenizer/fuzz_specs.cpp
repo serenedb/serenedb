@@ -479,9 +479,9 @@ void AddNGram(std::vector<Spec>& out) {
                                        .max_gram = 3,
                                        .preserve_original = true,
                                        .stream_bytes_type = input,
+                                       .ngram_mode = mode,
                                        .start_marker = Bytes("^"),
-                                       .end_marker = Bytes("$"),
-                                       .ngram_mode = mode}};
+                                       .end_marker = Bytes("$")}};
                   },
                 .dict = {"^", "$", "^$", "\xC2\xA2", "\xE2\x82\xAC",
                          "\xF0\x9F\x98\x80"},

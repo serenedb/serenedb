@@ -201,8 +201,6 @@ class CsvScanGlobal {
   std::shared_ptr<RowSource> whole;
   std::unique_ptr<RowRanges> ranges;
   idx_t num_columns = 0;
-  bool count_only = false;
-  bool lean_batches = false;
   std::vector<CsvScanColumn> columns;
   std::vector<CsvScanFilter> filters;
   std::vector<bool> filtered;
@@ -212,6 +210,8 @@ class CsvScanGlobal {
   bool ignore_errors = false;
   bool print_line = true;
   bool skip_bom = false;
+  bool count_only = false;
+  bool lean_batches = false;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
   CsvNullMatcher extra_nulls;
@@ -370,10 +370,6 @@ class CsvScan {
   std::vector<bool> failed;
   std::vector<bool> selected;
   std::vector<idx_t> retry;
-  bool lean_errors = false;
-  bool rows_failed = false;
-  bool kept_sliced = false;
-  bool prepared = false;
   PushedFilters pushed_filters;
   SelectionVector filter_selection;
   SelectionVector filter_candidates;
@@ -392,6 +388,10 @@ class CsvScan {
   bool decoded_text_shared = false;
   bool copy_ended = false;
   bool copy_tail_reported = false;
+  bool lean_errors = false;
+  bool rows_failed = false;
+  bool kept_sliced = false;
+  bool prepared = false;
   std::vector<std::vector<idx_t>> copy_defaulted;
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;

@@ -1171,7 +1171,7 @@ TEST_F(ColCodecsTest, AutoStoresRepeatingTextAfterASegmentOfNulls) {
   };
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_AUTO,
-        {.segment_target = 64, .tier = irs::WriteTier::Merge}, kRows, kRows,
+        {.tier = irs::WriteTier::Merge, .segment_target = 64}, kRows, kRows,
         value);
   {
     irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
@@ -5758,11 +5758,10 @@ TEST_F(ColCodecsTest, TheWritersTierDecidesOverTheColumnsParams) {
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       irs::ColWriter w{dir.Tracker(kSeg), tier};
-      auto& cw =
-        w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
-                     {.compression = COMPRESSION_AUTO,
-                      .codec_params = {.segment_target = 64 * 1024,
-                                       .tier = irs::WriteTier::Merge}});
+      auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
+                              {.compression = COMPRESSION_AUTO,
+                               .codec_params = {.tier = irs::WriteTier::Merge,
+                                                .segment_target = 64 * 1024}});
       AppendValues(cw, kRows, vocabulary);
       w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
@@ -6143,7 +6142,7 @@ TEST_F(ColCodecsTest, AutoCutsLz4FramesIntoSegmentsWhenItIsTheOnlyTextCodec) {
      duckdb::CompressionType::COMPRESSION_FSST}};
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_AUTO,
-        {.segment_target = 64, .tier = irs::WriteTier::Merge}, kRows, kRows,
+        {.tier = irs::WriteTier::Merge, .segment_target = 64}, kRows, kRows,
         value);
   {
     irs::SegmentReader r = tests::OpenColReader(dir, kSeg);

@@ -12,22 +12,22 @@ rm -f /usr/sbin/policy-rc.d
 apt-get update -qq
 apt-get install -y /workspace/"$DEB_PACKAGE"
 
-# Configure for testing: listen on all interfaces so the tests container can reach us
-sed -i 's|^--listen=.*|--listen=postgres://0.0.0.0:7890|' /etc/serenedb/serened.conf
+systemctl stop serenedb
+groupmod -o -g "$DOCKER_GID" serenedb
+usermod -o -u "$DOCKER_UID" serenedb
+mkdir -p /etc/systemd/system/serenedb.service.d
+printf '[Service]\nWorkingDirectory=/workspace\n' >/etc/systemd/system/serenedb.service.d/rta.conf
+systemctl daemon-reload
 
 # Under CI load catalog-DDL bursts can starve new connections' startup/auth past
 # the 30s slowloris deadline, which closes them without a log line and fails the
 # sqllogic step with `connection closed` -- every test serened runs with 600s.
 echo '--auth_timeout=600s' >>/etc/serenedb/serened.conf
 
-# Apply the new endpoint (postinst already started the service)
-systemctl restart serenedb
+systemctl start serenedb
 
-# The auth posture refuses passwordless connections over the network, and the
-# tests container reaches serened over the Docker network (non-loopback). Give
-# the bootstrap superuser the password the sqllogictest runner sends by default
-# ("postgres"), set over the loopback trust path (127.0.0.1 still trusts a
-# passwordless superuser locally).
+# Give the bootstrap superuser the password the sqllogictest runner sends by
+# default ("postgres").
 command -v psql >/dev/null 2>&1 ||
 	apt-get install -y --no-install-recommends postgresql-client
 for _ in $(seq 1 30); do
@@ -37,5 +37,6 @@ for _ in $(seq 1 30); do
 	fi
 	sleep 1
 done
-psql -h 127.0.0.1 -p 7890 -U postgres -d postgres \
-	-c "ALTER ROLE postgres PASSWORD 'postgres';"
+psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 7890 -U postgres -d postgres \
+	-c "ALTER ROLE postgres PASSWORD 'postgres';" \
+	-c "SET GLOBAL fsync_mode = none;"

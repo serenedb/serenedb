@@ -1,0 +1,83 @@
+query
+SELECT id, equi_width_bins(lo, hi, n, false) AS exact_bins,
+       equi_width_bins(lo, hi, n, true) AS rounded_bins
+FROM (VALUES (1, -8, -8, 4),
+             (2, 0, 0, 1),
+             (3, 7, 7, 1000000),
+             (4, -7, -3, 8),
+             (5, -2, 2, 8),
+             (6, -7, 13, 3),
+             (7, 41, 43, 1),
+             (8, NULL, 7, 2),
+             (9, 7, NULL, 2),
+             (10, 7, 7, NULL)) t(id, lo, hi, n)
+ORDER BY id
+----
+id	exact_bins	rounded_bins
+1	{-8}	{-8}
+2	{0}	{0}
+3	{7}	{7}
+4	{-6,-5,-4,-3}	{-6,-5,-4,-3,-2}
+5	{-1,0,1,2}	{-1,0,1,2}
+6	{0,6,13}	{-5,0,5,10,15}
+7	{43}	{42,44}
+8	NULL	NULL
+9	NULL	NULL
+10	NULL	NULL
+
+query
+SELECT id, equi_width_bins(lo, hi, 3, false) AS boundaries
+FROM (VALUES (1, (-9223372036854775808)::BIGINT, -9223372036854775802::BIGINT),
+             (2, 9223372036854775801, 9223372036854775807),
+             (3, 9223372036854775807, 9223372036854775807)) t(id, lo, hi)
+ORDER BY id
+----
+id	boundaries
+1	{-9223372036854775806,-9223372036854775804,-9223372036854775802}
+2	{9223372036854775803,9223372036854775805,9223372036854775807}
+3	{9223372036854775807}
+
+query
+SELECT id, typeof(bins) AS bin_type, bins
+FROM (SELECT id, equi_width_bins(lo::SMALLINT, hi::SMALLINT, 3, nice) AS bins
+      FROM (VALUES (1, -9, 3, true), (2, 0, 3, false), (3, 4, 4, true),
+                   (4, 0, 3, NULL)) t(id, lo, hi, nice)) q
+ORDER BY id
+----
+id	bin_type	bins
+1	SMALLINT[]	{-5,0,5}
+2	SMALLINT[]	{1,2,3}
+3	SMALLINT[]	{4}
+4	SMALLINT[]	NULL
+
+query
+SELECT id, typeof(bins) AS bin_type, bins
+FROM (SELECT id, equi_width_bins(lo, hi, 4, nice) AS bins
+      FROM (VALUES (1, -0.75, 0.25, false), (2, 0.50, 0.50, true),
+                   (3, -0.25, -0.25, false), (4, 0.50, NULL, false)) t(id, lo, hi, nice)) q
+ORDER BY id
+----
+id	bin_type	bins
+1	DOUBLE[]	{-0.5,-0.25,0,0.25}
+2	DOUBLE[]	{0.5}
+3	DOUBLE[]	{-0.25}
+4	DOUBLE[]	NULL
+
+query
+SELECT equi_width_bins(3::BIGINT, NULL, 3, false) AS missing_max,
+       equi_width_bins(NULL, 3::DOUBLE, 3, true) AS missing_min,
+       equi_width_bins(4, 4, 3, NULL) AS missing_rounding
+----
+missing_max	missing_min	missing_rounding
+NULL	NULL	NULL
+
+statement error
+SELECT equi_width_bins(5, 5, 0, false)
+----
+<REGEX>:.*Invalid input for bin function - there must be > 0 bins.*
+
+
+statement error
+SELECT equi_width_bins('-Infinity'::DOUBLE, 0, 5, true)
+----
+<REGEX>:.*equi_width_bucket does not support infinite or nan as min/max value.*

@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE ordering_input(id INTEGER, l VARCHAR[]);
+
+statement ok
+INSERT INTO ordering_input VALUES (1, ['a', 'B', NULL, 'a']), (2, []), (3, NULL);
+
+statement ok
+SET default_order = 'ASC';
+
+statement ok
+SET default_null_order = 'NULLS FIRST';
+
+statement ok
+SET default_collation = 'nocase';
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+foreach optimize false true
+
+statement ok
+SET enable_optimizer = ${optimize};
+
+query
+SELECT list_sort(l) AS forward_, list_sort(l, 'DESC') AS backward_,
+       list_sort(l, 'DESC', 'NULLS LAST') AS explicit_, list_reverse_sort(l) AS reversed,
+       list_reverse_sort(l, 'NULLS LAST') AS reversed_last
+FROM ordering_input ORDER BY id;
+----
+forward_	backward_	explicit_	reversed	reversed_last
+{NULL,a,a,B}	{NULL,B,a,a}	{B,a,a,NULL}	{NULL,B,a,a}	{B,a,a,NULL}
+{}	{}	{}	{}	{}
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT list_grade_up(l) AS forward_, list_grade_up(l, 'DESC') AS backward_,
+       list_grade_up(l, 'DESC', 'NULLS LAST') AS explicit_
+FROM ordering_input ORDER BY id;
+----
+forward_	backward_	explicit_
+{3,1,4,2}	{3,2,1,4}	{2,1,4,3}
+{}	{}	{}
+NULL	NULL	NULL
+
+endloop
+
+statement ok
+RESET sdb_faults;

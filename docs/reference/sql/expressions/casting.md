@@ -337,7 +337,7 @@ A function or an operator with versions for several types takes one whose type c
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_places" />
 
-When every argument is a string constant, nothing decides between the versions, and the call fails. Put the type name before the constant:
+When several versions are left and all of them take numbers there, it is the one for `DOUBLE PRECISION`, as in `INTERVAL '1 hour' * '2.5'` or `abs('-5')`. When every argument is a string constant and the versions take other types, nothing decides between them, and the call fails. Put the type name before the constant:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_overloads" />
 

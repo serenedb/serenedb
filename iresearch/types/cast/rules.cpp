@@ -575,8 +575,25 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
   return ImplicitCastBaseType(from, to);
 }
 
+static int64_t ImplicitCastOfMap(const LogicalType& from,
+                                 const LogicalType& to) {
+  if (!from.HasParameters() || !LogicalTypeIsValid(to) || to.IsTemplated()) {
+    return 0;
+  }
+  const auto below_text = TargetTypeCost(LogicalType::VARCHAR) - 1;
+  const auto cost_of = [&](const LogicalType& from, const LogicalType& to) {
+    const auto cost = CastRules::ImplicitCast(from, to);
+    return cost < 0 ? below_text : std::min(cost, below_text - 1);
+  };
+  return std::max(cost_of(MapType::KeyType(from), MapType::KeyType(to)),
+                  cost_of(MapType::ValueType(from), MapType::ValueType(to)));
+}
+
 static int64_t ImplicitCastBaseType(const LogicalType& from,
                                     const LogicalType& to) {
+  if (from.id() == LogicalTypeId::MAP && to.id() == LogicalTypeId::MAP) {
+    return ImplicitCastOfMap(from, to);
+  }
   if (from.id() == LogicalTypeId::LIST && to.id() == LogicalTypeId::LIST) {
     // Lists can be cast if their child types can be cast
     auto child_cost = CastRules::ImplicitCast(ListType::GetChildType(from),

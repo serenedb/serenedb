@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/ascii.h>
+
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
 
@@ -124,7 +126,7 @@ std::unique_ptr<FunctionData> BindWhichSecret(ClientContext&,
                                               TableFunctionBindInput& input) {
   auto result = std::make_unique<WhichSecretBindData>();
   result->path = input.inputs[0].ToString();
-  result->type = input.inputs[1].ToString();
+  result->type = absl::AsciiStrToLower(input.inputs[1].ToString());
   return result;
 }
 

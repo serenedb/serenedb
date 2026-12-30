@@ -41,3 +41,21 @@ db error: ERROR: Values were not provided for the following parameters: a
 
 statement ok
 DEALLOCATE in_text;
+
+statement error
+SELECT * FROM query('SELECT ? AS g');
+----
+db error: ERROR: Not all parameters were bound
+
+
+statement ok
+PREPARE untyped_in_text AS SELECT * FROM query('SELECT ? AS g');
+
+statement error
+EXECUTE untyped_in_text;
+----
+db error: ERROR: Not all parameters were bound
+
+
+statement ok
+DEALLOCATE untyped_in_text;

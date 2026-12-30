@@ -1,0 +1,27 @@
+# json_serialize_plan plans a PIVOT that finds its own values for every row of a table that several threads could read.
+statement ok
+CREATE TABLE jspr_pivoted (q VARCHAR, a INT);
+
+statement ok
+INSERT INTO jspr_pivoted VALUES ('Q1', 10), ('Q2', 20);
+
+statement ok
+CREATE TABLE jspr_texts AS SELECT i AS id, 'PIVOT jspr_pivoted ON q USING sum(a)' AS body FROM range(2000) r(i);
+
+query
+SELECT count(*) AS planned, count(DISTINCT plan) AS plans
+FROM (
+  SELECT regexp_replace(json_serialize_plan(body), '"table_index":[0-9]+', '', 'g') AS plan FROM (
+    SELECT body FROM jspr_texts UNION ALL SELECT body FROM jspr_texts UNION ALL SELECT body FROM jspr_texts
+  )
+)
+WHERE plan LIKE '{"error":false%Q1%Q2%';
+----
+planned	plans
+6000	1
+
+query
+SELECT json_serialize_plan('SELECT ' || i)->>'error' AS error, count(*) AS rows FROM range(3000) r(i) GROUP BY 1;
+----
+error	rows
+false	3000

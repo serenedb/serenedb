@@ -220,6 +220,7 @@ ScalarFunctionSet JSONFunctions::GetSerializePlanFunction() {
     .AddParameter("format", LogicalType::BOOLEAN, Value::BOOLEAN(false))
     .AddParameter("optimize", LogicalType::BOOLEAN, Value::BOOLEAN(false));
   func.required_capability = RoleCapability::Superuser;
+  func.SetParallelUnsafe(true);
 
   set.AddFunction(std::move(func));
 

@@ -1,0 +1,18 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS p, 'abcé' AS label) TO '${__TEST_DIR__}/café'
+    (FORMAT parquet, PARTITION_BY (p));
+
+statement ok
+COPY (SELECT 2 AS p, 'abcé   ' AS label) TO '${__TEST_DIR__}/café///'
+    (FORMAT parquet, PARTITION_BY (p), OVERWRITE_OR_IGNORE);
+
+query
+SELECT p, rtrim(label) AS trimmed
+FROM read_parquet('${__TEST_DIR__}/café/p=*/*.parquet', hive_partitioning=true)
+ORDER BY p;
+----
+p	trimmed
+1	abcé
+2	abcé

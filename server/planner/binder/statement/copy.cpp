@@ -1066,7 +1066,6 @@ void Binder::BindCopyOptions(CopyInfo& info) {
     }
     info.options[option_name] = std::move(inputs);
   }
-  NormalizeCopyErrorOptions(info.options);
   // An expression source (e.g. getvariable()) only resolves to a path here, so
   // the parse-time format guess can be wrong (it defaults to "text" for an
   // unknown path). Re-derive from the resolved extension when the user didn't
@@ -1116,6 +1115,7 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   }
 
   const auto& function = FormatOf(GetLookup(), info);
+  NormalizeCopyErrorOptions(function.name, info.options);
   if (function.copy_options) {
     CheckCopyOptions(
       GetFullCopyOptionsList(function, CopyOptionMode::READ_WRITE), info);

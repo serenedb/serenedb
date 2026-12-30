@@ -40,6 +40,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/table_columns.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/parser.hpp"
@@ -64,7 +65,6 @@ constexpr std::array<std::string_view, 2> kScriptSettings{
 };
 constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
 constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
-  {"csv", "force_quote"},
   {"json", "encoding"},
   {"arrow", "compression"},
   {"arrows", "compression"},
@@ -124,16 +124,16 @@ class Exporter final {
     auto read = _written.Copy();
     read->is_from = true;
     auto& options = read->options;
-    if (IsCsv()) {
-      if (!options.contains("sep") && !options.contains("delim")) {
-        options.try_emplace("delimiter", std::vector{Value{","}});
-      }
-      options.try_emplace("quote", std::vector{Value{"\""}});
-    }
     for (const auto& [format, option] : kOnlyWritten) {
       if (format == _written.format) {
         options.erase(option);
       }
+    }
+    if (IsCsv() || _written.format == "text") {
+      absl::erase_if(options, [](const auto& option) {
+        const auto known = FindCsvOption(option.first);
+        return known && !(known->uses & CsvOption::FROM);
+      });
     }
     for (const auto& [name, option] :
          _binder->GetFullCopyOptionsList(_format, CopyOptionMode::WRITE_ONLY)) {

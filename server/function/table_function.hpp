@@ -74,12 +74,6 @@ struct TableFunctionFileBindInput;
 struct TableFunctionFileInitInput;
 enum class TablePartitionInfo : uint8_t;
 
-enum class TableFunctionParallelism : uint8_t {
-  SELF_MANAGED_PARALLELISM,
-  SEQUENTIAL,
-  FORCE_SINGLE_THREADED,
-};
-
 enum class TableFunctionInitialization : uint8_t {
   INITIALIZE_ON_EXECUTE,
   INITIALIZE_ON_SCHEDULE,
@@ -412,8 +406,6 @@ class BaseTableFunction {
     OrderPreservationType::INSERTION_ORDER;
   TableFunctionInitialization global_initialization =
     TableFunctionInitialization::INITIALIZE_ON_EXECUTE;
-  TableFunctionParallelism parallelism =
-    TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
 };
 
 class TableFunction : public BaseTableFunction, public SimpleFunction {

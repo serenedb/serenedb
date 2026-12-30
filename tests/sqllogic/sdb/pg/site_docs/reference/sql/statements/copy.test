@@ -846,6 +846,39 @@ COPY towns FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MATC
 db error: ERROR: column name mismatch in header line field 1: got "name", expected "town"
 
 
+# DOCS_TEST: csv_skip_comment
+
+statement ok
+COPY (SELECT encode(E'Stations of the city\nid,name\n1,"Harbour, north"\n# closed since May\n2,Airport\n'))
+TO '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT blob);
+
+# DOCS_TEST_RAW
+#| CREATE TABLE stations (id INTEGER, name TEXT);
+#|
+#| COPY stations FROM 'stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
+#|
+#| SELECT *
+#| FROM stations
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stations (id INTEGER, name TEXT);
+
+statement count 2
+COPY stations FROM '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
+
+query
+SELECT *
+FROM stations
+ORDER BY id;
+----
+id	name
+1	Harbour, north
+2	Airport
+
+
 # DOCS_TEST: csv_nulls
 
 statement ok

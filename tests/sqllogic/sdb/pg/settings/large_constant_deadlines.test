@@ -11,7 +11,7 @@ statement ok
 UPDATE timer SET started_at = clock_timestamp();
 
 statement ok
-SELECT set_config('max_execution_time', (10 * ${SDB_SLOWDOWN})::INTEGER::VARCHAR, false);
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
 
 statement error
 SELECT len(list_resize([true], n)) FROM (VALUES (2000000000)) t(n);
@@ -32,7 +32,7 @@ statement ok
 UPDATE timer SET started_at = clock_timestamp();
 
 statement ok
-SELECT set_config('max_execution_time', (10 * ${SDB_SLOWDOWN})::INTEGER::VARCHAR, false);
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
 
 statement error
 SELECT len(list_resize([true], 2000000000));
@@ -55,7 +55,7 @@ statement ok
 UPDATE timer SET started_at = clock_timestamp();
 
 statement ok
-SELECT set_config('max_execution_time', (10 * ${SDB_SLOWDOWN})::INTEGER::VARCHAR, false);
+SET max_execution_time = 10 * ${SDB_SLOWDOWN};
 
 statement error
 SELECT length(${pad}('x', 1000000000, 'y'));

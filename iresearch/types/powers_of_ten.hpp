@@ -52,4 +52,17 @@ inline constexpr auto kPowersOfTen = [] {
   return powers;
 }();
 
+template<typename T>
+inline constexpr auto kHalfPowersOfTen = [] {
+  auto halves = kPowersOfTen<T>;
+  for (auto& value : halves) {
+    if constexpr (std::same_as<T, hugeint_t> || std::same_as<T, uhugeint_t>) {
+      value = T::FromUint128(value.ToUint128() >> 1);
+    } else {
+      value /= 2;
+    }
+  }
+  return halves;
+}();
+
 }  // namespace duckdb

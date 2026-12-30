@@ -981,10 +981,13 @@ struct TextParse {
         state.result = 0;
         return false;
       }
-      const auto power = kPowersOfTen<typename S::StoreType>[count];
-      const typename S::StoreType dropped = state.result % power;
-      state.result /= power;
-      return NEGATIVE ? dropped <= -(power / 2) : dropped >= power / 2;
+      using T = typename S::StoreType;
+      const auto power = kPowersOfTen<T>[count];
+      const auto half = kHalfPowersOfTen<T>[count];
+      const T quotient = state.result / power;
+      const T dropped = state.result - quotient * power;
+      state.result = quotient;
+      return NEGATIVE ? dropped <= -half : dropped >= half;
     }
   };
 

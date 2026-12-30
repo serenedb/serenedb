@@ -155,9 +155,9 @@ bool TryCastDecimalToNumeric(SRC input, DST& result, CastParameters& parameters,
   // Round away from 0.
   using Wide =
     std::conditional_t<std::is_same_v<SRC, hugeint_t>, hugeint_t, int64_t>;
-  const auto power = kPowersOfTen<Wide>[scale];
-  const auto rounding = (input < 0 ? -power : power) / 2;
-  const auto scaled_value = (input + rounding) / power;
+  const auto half = kHalfPowersOfTen<Wide>[scale];
+  const auto scaled_value =
+    (input < 0 ? input - half : input + half) / kPowersOfTen<Wide>[scale];
   if (!TryCast::Operation<SRC, DST>(static_cast<SRC>(scaled_value), result)) {
     std::string error = absl::StrCat(
       "Failed to cast decimal value ", ConvertToString::Operation(scaled_value),

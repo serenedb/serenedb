@@ -18,7 +18,8 @@
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -147,7 +148,8 @@ struct ICUNaiveConversion : public ICUDateFunc {
     Converted<SRC> result;
     std::string error;
     if (!TryOperation(calendar, input, result, error)) {
-      throw ConversionException(error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(error));
     }
     return result;
   }
@@ -306,8 +308,7 @@ struct ICUToNaiveTimestamp : public ICUNaiveConversion<ICUToNaiveTimestamp> {
           }
         }
         if constexpr (DST::PRECISION < SRC::PRECISION) {
-          rows.Fail(CoarsenTimestamp::kOutOfRange,
-                    HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+          rows.Fail(CoarsenTimestamp::kOutOfRange);
         } else {
           rows.Fail("Could not convert Timestamp to higher precision.");
         }
@@ -485,7 +486,7 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
         return output;
       }
       if (!error.empty()) {
-        rows.Fail(error);
+        rows.Fail(error, ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
       }
       return std::nullopt;
     });
@@ -508,7 +509,9 @@ bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
     bool all_converted = true;
     UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
       source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
-        HandleCastError::AssignError(error_message, parameters);
+        HandleCastError::AssignError(
+          error_message, parameters,
+          ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
         all_converted = false;
         return std::nullopt;
       });
@@ -564,7 +567,8 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
     const auto& ts_vec = input.data[1];
     if (tz_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(tz_vec)) {
-        throw InternalException("ICUTimeZone called with constant NULL tz");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ICUTimeZone called with constant NULL tz"));
       }
       auto calendar =
         cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));

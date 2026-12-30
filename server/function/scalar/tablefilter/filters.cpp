@@ -15,7 +15,8 @@
 
 #include <string_view>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -26,7 +27,8 @@ namespace duckdb {
 // LCOV_EXCL_START
 std::unique_ptr<FunctionData> TableFilterFunctions::Bind(
   BindScalarFunctionInput& input) {
-  throw BinderException("Table filter functions are for internal use only!");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Table filter functions are for internal use only!"));
 }
 
 bool TableFilterFunctions::IsTableFilterFunction(const Identifier& name) {
@@ -69,7 +71,8 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type,
       n_vectors_to_check = IN_CHECK_N;
       return;
     default:
-      throw NotImplementedException("GetThresholdAndVectorsToCheck");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("GetThresholdAndVectorsToCheck"));
   }
 }
 

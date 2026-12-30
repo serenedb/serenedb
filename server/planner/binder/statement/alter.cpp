@@ -331,7 +331,7 @@ BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
     if (!*allow_connections &&
         sdb::ConnectionContext::Get(binder.context).Session().Place() == oid) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("cannot disallow connections for current database"));
     }
     definition->allow_connections = *allow_connections;

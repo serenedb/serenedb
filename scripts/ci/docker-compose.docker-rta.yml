@@ -3,8 +3,7 @@ x-owner: &owner
 
 services:
   # Make the root:root 0755 named volume world-writable before the non-root
-  # services use /test-tmp (the release image's serenedb user can't create dirs
-  # in a fresh root-owned volume).
+  # services use /test-tmp.
   test-tmp-init:
     image: ${BUILD_IMAGE}
     labels: *owner
@@ -13,12 +12,25 @@ services:
       - "sdb-test-tmp:/test-tmp"
     command: ["sh", "-c", "chmod 0777 /test-tmp"]
 
+  as-released:
+    image: ${DOCKER_TEST_IMAGE}
+    labels: *owner
+    environment:
+      - POSTGRES_PASSWORD=postgres
+    networks:
+      - rta-network
+
   serenedb:
     image: ${DOCKER_TEST_IMAGE}
     labels: *owner
+    user: "${DOCKER_UID:-1000}:0"
+    working_dir: /workspace
     depends_on:
       test-tmp-init:
         condition: service_completed_successfully
+    sysctls:
+      - net.ipv4.ip_local_port_range=1024 65535
+      - net.ipv4.tcp_tw_reuse=1
     command: serened --auth_timeout=600s
     environment:
       - POSTGRES_PASSWORD=postgres
@@ -36,11 +48,11 @@ services:
   network-tests:
     image: ${BUILD_IMAGE}
     labels: *owner
-    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     volumes:
       - "${WORKSPACE}:/workspace:ro"
     environment:
-      - SERENED=/workspace/out/docker-rta/serened
+      - SERENED=/workspace/out/docker-rta/bin/serened
+      - SDB_FAULT_INJECTION=0
     command: ["/workspace/tests/drivers/network/run.sh"]
 
   tests:
@@ -48,10 +60,9 @@ services:
     labels: *owner
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     depends_on:
+      - as-released
       - serenedb
-    sysctls:
-      - net.ipv4.ip_local_port_range=1024 65535
-      - net.ipv4.tcp_tw_reuse=1
+    network_mode: "service:serenedb"
     volumes:
       - "${WORKSPACE}:/workspace"
       - "sdb-test-tmp:/test-tmp"
@@ -60,22 +71,24 @@ services:
     environment:
       - HOME=/tmp
       - SDB_TEST_TMP_ROOT=/test-tmp
-      - SLT_TEST_DIR_SHARED=1
       - CARGO_HOME=/cargo-home
       - CARGO_TARGET_DIR=/cargo-target
-    networks:
-      - rta-network
     command: >
       sh -c '
         echo "Waiting for serened to accept connections..." &&
-        for i in $(seq 1 60); do
-          pg_isready -h serenedb -p 7890 -U postgres -q 2>/dev/null && break
-          sleep 1
+        for host in as-released 127.0.0.1; do
+          for i in $(seq 1 60); do
+            pg_isready -h $$host -p 7890 -U postgres -q 2>/dev/null && break
+            sleep 1
+          done
         done &&
-        pg_isready -h serenedb -p 7890 -U postgres &&
-        exec python3 /workspace/scripts/ci/test.py --server serenedb:7890 --suite sqllogic --fast \
-          --exclude "sqllogic:*text_tokenizer*" --exclude "sqllogic:*log_level*" \
-          --exclude "sqllogic:*pg_typeof*" --out /workspace/out/test-docker-rta
+        PGPASSWORD=postgres psql -h as-released -p 7890 -U postgres \
+          -c "CREATE TABLE t AS SELECT 1 AS a" -c "SELECT a FROM t" &&
+        PGPASSWORD=postgres psql -h 127.0.0.1 -p 7890 -U postgres \
+          -c "SET GLOBAL fsync_mode = none" &&
+        exec python3 /workspace/scripts/ci/test.py --server 127.0.0.1:7890 \
+          --build-dir /workspace/out/docker-rta --suite sqllogic --fast \
+          --out /workspace/out/test-docker-rta
       '
 
 networks:

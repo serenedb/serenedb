@@ -22,10 +22,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
 
 #include <filesystem>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <thread>
+#include <utility>
+#include <yaclib/algo/wait_group.hpp>
 
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/features.hpp"
@@ -130,6 +134,24 @@ class FailingFileSystem final : public tests::HookFileSystem {
   };
 
   std::set<FailT, FailLess> _failures;
+};
+
+class PausingFileSystem final : public tests::HookFileSystem {
+ public:
+  PausingFileSystem() : tests::HookFileSystem{irs::Runtime::Get().Files()} {}
+
+  void OnSync(std::string_view) final {
+    if (!std::exchange(_paused, true)) {
+      syncing.Done();
+      resume.Wait();
+    }
+  }
+
+  yaclib::WaitGroup<> syncing{1};
+  yaclib::WaitGroup<> resume{1};
+
+ private:
+  bool _paused = false;
 };
 
 class IndexDeathTest : public TestBase {
@@ -248,6 +270,41 @@ TEST_F(index_death_test_formats_15, open_reader) {
     fs.RegisterFailure(FailingFileSystem::Failure::OPEN,
                        "0000000000000001.pay");
   });
+}
+
+TEST_F(index_death_test_formats_15, a_failed_sync_fails_only_its_own_commit) {
+  const auto commit = [](const tests::IndexDir& dir) {
+    const auto name = std::make_shared<tests::StringField>("name", "A");
+    name->id = kNameId;
+    tests::Document doc;
+    doc.insert(name);
+    auto writer = dir.Session();
+    EXPECT_TRUE(InsertWithName(writer, doc));
+    dir.Commit(writer);
+  };
+  PausingFileSystem pausing;
+  FailingFileSystem failing;
+  failing.RegisterFailure(FailingFileSystem::Failure::SYNC,
+                          "0000000000000001.col");
+  const auto paused = LocalFiles(pausing);
+  const auto failed = LocalFiles(failing);
+  const auto synced = LocalFiles(irs::Runtime::Get().Files());
+
+  std::thread first{[&] { EXPECT_NO_THROW(commit(paused)); }};
+  pausing.syncing.Wait();
+  std::thread second{
+    [&] { ASSERT_SQL_ERROR(commit(failed), ERRCODE_IO_ERROR); }};
+  std::thread third{[&] { EXPECT_NO_THROW(commit(synced)); }};
+  absl::SleepFor(absl::Milliseconds(200));
+  pausing.resume.Done();
+  first.join();
+  second.join();
+  third.join();
+
+  EXPECT_TRUE(failing.NoFailures());
+  EXPECT_EQ(1, paused.Read().Docs());
+  EXPECT_EQ(0, failed.Read().Docs());
+  EXPECT_EQ(1, synced.Read().Docs());
 }
 
 // =======================================================================

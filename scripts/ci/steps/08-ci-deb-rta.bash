@@ -64,7 +64,7 @@ fi
 # deb-installed binary (must precede the apt remove below).
 echo "=== HBA network tests ==="
 network_rc=0
-$EXEC env SERENED=/usr/bin/serened /workspace/tests/drivers/network/run.sh \
+$EXEC env SERENED=/usr/bin/serened SDB_FAULT_INJECTION=0 /workspace/tests/drivers/network/run.sh \
 	2>&1 | tee "${WORKSPACE}/out/logs/deb-rta-network.log" || network_rc=$?
 if [[ $network_rc -ne 0 ]]; then
 	echo "DEB_RTA=FAILED (network tests)"
@@ -115,8 +115,9 @@ sleep 10
 check "service recovered after crash" $EXEC systemctl is-active --quiet serenedb
 
 echo "=== Directory modes ==="
-check "server directory open only to serenedb" [ "$($EXEC stat -c %a:%U /var/lib/serenedb)" = 700:serenedb ]
-check "log directory open only to serenedb" [ "$($EXEC stat -c %a:%U /var/log/serenedb)" = 700:serenedb ]
+owner_only="700:$($EXEC id -u serenedb)"
+check "server directory open only to serenedb" [ "$($EXEC stat -c %a:%u /var/lib/serenedb)" = "$owner_only" ]
+check "log directory open only to serenedb" [ "$($EXEC stat -c %a:%u /var/log/serenedb)" = "$owner_only" ]
 $EXEC chmod 750 /var/lib/serenedb /var/log/serenedb
 $EXEC dpkg -i /workspace/"$DEB_PACKAGE"
 sleep 2

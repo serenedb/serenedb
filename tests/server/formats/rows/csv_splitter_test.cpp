@@ -35,8 +35,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/csv/grammar.hpp"
-#include "server/formats/csv/reader/options.hpp"
-#include "server/formats/csv/reader/state_machine.hpp"
+#include "server/formats/csv/reader/state_machine_options.hpp"
 #include "server/formats/csv/sniffer/scanner.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/rows/lexer.hpp"
@@ -334,10 +333,9 @@ void BuildReferenceTable(const CSVStateMachineOptions& options,
   at(delimiter_first_byte, CSVState::MAYBE_QUOTED) = first_delimiter;
 }
 
-ReferenceGrammar MakeReferenceGrammar(const CSVStateMachine& machine) {
+ReferenceGrammar MakeReferenceGrammar(const CSVStateMachineOptions& options) {
   ReferenceGrammar grammar;
-  static_cast<CsvGrammar&>(grammar) = CsvGrammar::For(machine);
-  const auto& options = machine.dialect_options.state_machine_options;
+  static_cast<CsvGrammar&>(grammar) = CsvGrammar::For(options);
   BuildReferenceTable(options, grammar.table);
   const auto delimiter = options.delimiter.GetValue();
   grammar.extra_delimiter_bytes = delimiter.empty() ? 0 : delimiter.size() - 1;
@@ -1839,7 +1837,6 @@ class CsvSplitterTest : public ::testing::TestWithParam<bool> {
 };
 
 TEST_P(CsvSplitterTest, ReferenceSplitTransferAndSkip) {
-  CSVReaderOptions options;
   std::mt19937_64 rng(20261118);
   const idx_t count = 100000;
   idx_t lean_accepted = 0;
@@ -1855,8 +1852,7 @@ TEST_P(CsvSplitterTest, ReferenceSplitTransferAndSkip) {
     CSVStateMachineOptions machine_options(dialect.delimiter, dialect.quote,
                                            dialect.escape, dialect.comment,
                                            dialect.new_line, dialect.strict);
-    CSVStateMachine machine(options, machine_options);
-    const auto grammar = MakeReferenceGrammar(machine);
+    const auto grammar = MakeReferenceGrammar(machine_options);
     const auto input =
       rng() % 2 ? RandomInput(rng, dialect) : RegularInput(rng, dialect);
 
@@ -1925,8 +1921,6 @@ TEST_P(CsvSplitterTest, ReferenceSplitTransferAndSkip) {
       }
     }
 
-    options.dialect_options.state_machine_options.new_line =
-      CSVOption<NewLineIdentifier>(dialect.new_line);
     const idx_t skip_rows = 1 + rng() % 3;
     const auto skip_grammar = FixedGrammar(grammar);
     ReferenceSkip reference_skip(skip_grammar, skip_rows);
@@ -2113,7 +2107,6 @@ std::string BlockAlignedInput(std::mt19937_64& rng, const FuzzDialect& dialect,
 }
 
 TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
-  CSVReaderOptions options;
   std::mt19937_64 rng(20261122);
   idx_t trailing_empty = 0;
   for (const char* delimiter : {",", "|", "\t"}) {
@@ -2131,8 +2124,7 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
               CSVStateMachineOptions machine_options(
                 dialect.delimiter, dialect.quote, dialect.escape,
                 dialect.comment, dialect.new_line, dialect.strict);
-              CSVStateMachine machine(options, machine_options);
-              const auto grammar = MakeReferenceGrammar(machine);
+              const auto grammar = MakeReferenceGrammar(machine_options);
               const std::string quoted =
                 quote ? std::string(1, quote) + "a" + std::string(1, quote)
                       : std::string("a");
@@ -2196,7 +2188,6 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
 static void LexLikeTheByteStateMachine(
   std::string (*generate)(std::mt19937_64&, const FuzzDialect&),
   idx_t max_piece_blocks = 16, idx_t share = 1) {
-  CSVReaderOptions options;
   std::mt19937_64 rng(20261119);
   const idx_t count = (10000) / share;
   idx_t accepted_count = 0;
@@ -2207,8 +2198,7 @@ static void LexLikeTheByteStateMachine(
     CSVStateMachineOptions machine_options(dialect.delimiter, dialect.quote,
                                            dialect.escape, dialect.comment,
                                            dialect.new_line, dialect.strict);
-    CSVStateMachine machine(options, machine_options);
-    const auto grammar = MakeReferenceGrammar(machine);
+    const auto grammar = MakeReferenceGrammar(machine_options);
     const auto input = generate(rng, dialect);
     const idx_t max_line_sizes[] = {64, 1000, 1 << 20};
     const idx_t max_line_size = max_line_sizes[rng() % 3];
@@ -2296,12 +2286,10 @@ TEST(CsvSplitterKernelTest, WideRowsHaveTheSameLineCount) {
   idx_t compared = 0;
   for (idx_t iteration = 0; iteration < 300; iteration++) {
     const auto dialect = BlockDialect(rng);
-    CSVReaderOptions options;
     CSVStateMachineOptions machine_options(dialect.delimiter, dialect.quote,
                                            dialect.escape, dialect.comment,
                                            dialect.new_line, dialect.strict);
-    CSVStateMachine machine(options, machine_options);
-    const auto grammar = MakeReferenceGrammar(machine);
+    const auto grammar = MakeReferenceGrammar(machine_options);
     const auto input = WideRowInput(rng, dialect);
     const RowLexer lexer(LeanDialect(grammar, dialect.columns), dialect.columns,
                          1 << 20, true);
@@ -2454,7 +2442,6 @@ TEST_P(CsvSplitterTest, PostgresLongFields) {
 }
 
 TEST_P(CsvSplitterTest, EquivalentDialectsResumeFromEachOthersCursors) {
-  CSVReaderOptions options;
   std::mt19937_64 rng(20261123);
   const std::string specials = ",|;\t\"'\\#";
   const NewLineIdentifier new_lines[] = {
@@ -2518,11 +2505,9 @@ TEST_P(CsvSplitterTest, EquivalentDialectsResumeFromEachOthersCursors) {
       for (auto& quote_escape :
            DialectCandidates::GetDefaultQuoteEscapeCombination()) {
         for (auto comment : DialectCandidates::GetDefaultComment()) {
-          CSVStateMachineOptions machine_options(delimiter, quote_escape.quote,
-                                                 quote_escape.escape, comment,
-                                                 new_line, strict);
-          CSVStateMachine machine(options, machine_options);
-          dialects.push_back(RowDialect::DuckDB(CsvGrammar::For(machine)));
+          dialects.push_back(RowDialect::DuckDB(
+            CsvGrammar::For({delimiter, quote_escape.quote, quote_escape.escape,
+                             comment, new_line, strict})));
         }
       }
     }

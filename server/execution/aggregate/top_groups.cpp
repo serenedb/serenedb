@@ -141,11 +141,12 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
     return nullptr;
   }
   if (!scan.projection_ids.empty()) {
-    ReplaceColumns(
-      keys.expressions, [&](const BoundReferenceExpression& column) {
-        return std::make_unique<BoundReferenceExpression>(
-          column.GetReturnType(), scan.projection_ids[column.Index()]);
-      });
+    ReplaceColumns(keys.expressions,
+                   [&](const BoundReferenceExpression& column) {
+                     return std::make_unique<BoundReferenceExpression>(
+                       column.GetAlias(), column.GetReturnType(),
+                       scan.projection_ids[column.Index()]);
+                   });
   }
   for (auto& key : keys.expressions) {
     while (const auto stored = duckdb::CMUtils::GetWrappedInput(*key)) {
@@ -180,17 +181,17 @@ std::string_view TopGroups::Way() const {
 }
 
 void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
-                           size_t windows, const void* version) {
-  _windows = windows;
+                           size_t rows, const void* version) {
+  _rows = rows;
   _version = version;
   _sampler = std::make_unique<KeySampler>(context, _keys, places);
 }
 
 void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
-                      size_t windows) {
-  if (_sampler->Leave(place, windows)) {
+                      size_t read_rows) {
+  if (_sampler->Leave(place, read_rows)) {
     _counts_first.store(
-      PaysToCount(_sampler->Summarize(_windows, _limit),
+      PaysToCount(_sampler->Summarize(_rows, _limit),
                   duckdb::TaskScheduler::QueryThreads(context)),
       std::memory_order_relaxed);
   }
@@ -252,8 +253,7 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
         return false;
       }
       restart(threads);
-      _counts = std::make_unique<GroupCounts>(context, _keys, _limit, _windows,
-                                              threads);
+      _counts = std::make_unique<GroupCounts>(context, _keys, _limit, threads);
       _read = Read::Counts;
       break;
     case Read::Counts:

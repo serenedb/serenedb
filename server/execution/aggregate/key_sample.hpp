@@ -75,13 +75,13 @@ class KeySampler {
     : _context{context}, _keys{keys}, _count{places}, _open_places{places} {}
 
   bool Look(size_t place, duckdb::DataChunk& rows);
-  bool Leave(size_t place, size_t windows);
-  KeySample Summarize(size_t windows, size_t limit) const;
+  bool Leave(size_t place, size_t read_rows);
+  KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
  private:
   struct Place {
     std::unique_ptr<KeyLook> look;
-    size_t windows = 0;
+    size_t read_rows = 0;
   };
 
   duckdb::ClientContext& _context;

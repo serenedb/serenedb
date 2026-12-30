@@ -694,11 +694,8 @@ static void ChooseFirstUnits(ScanGlobalState& g,
     g.first_units.push_back(static_cast<uint32_t>((at - std::floor(at)) *
                                                   static_cast<double>(units)));
   }
-  size_t windows = 0;
-  for (const auto& segment : g.reader) {
-    windows += irs::math::DivCeil64(segment.Docs(), STANDARD_VECTOR_SIZE);
-  }
-  g.trial->StartTrial(context, places, windows, g.view.version);
+  g.trial->StartTrial(context, places, g.view.version->LiveDocs(),
+                      g.view.version);
 }
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -1140,9 +1137,7 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
 
 void LeaveFirstUnit(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   const auto first = *std::exchange(l.first_unit, std::nullopt);
-  g.trial->Leave(
-    *g.client_context, first,
-    irs::math::DivCeil64(row - l.unit.rows.begin, STANDARD_VECTOR_SIZE));
+  g.trial->Leave(*g.client_context, first, row - l.unit.rows.begin);
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {

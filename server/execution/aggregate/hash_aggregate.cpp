@@ -18,6 +18,8 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -178,8 +180,9 @@ PhysicalHashAggregate::PhysicalHashAggregate(
     } else if (aggr.GetAggregateType() == AggregateType::NON_DISTINCT) {
       non_distinct_filter.push_back(i);
     } else {  // LCOV_EXCL_START
-      throw NotImplementedException(
-        "AggregateType not implemented in PhysicalHashAggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
     }  // LCOV_EXCL_STOP
   }
 

@@ -31,6 +31,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -322,9 +324,9 @@ void ConnectionContext::EndTransaction(QueryEnd end) {
   }
 }
 
-duckdb::ErrorData ConnectionContext::Failed(const std::exception& ex,
-                                            std::string_view query) {
-  duckdb::ErrorData error{ex};
+irs::pg::SqlErrorData ConnectionContext::Failed(const std::exception& ex,
+                                                std::string_view query) {
+  auto error = irs::pg::ToSqlError(ex);
   if (!_active_query) {
     EndTransaction(QueryEnd::Failed);
   }
@@ -393,37 +395,39 @@ void ConnectionContext::ResumeQuery(bool failure_keeps_block) {
   }
 }
 
-duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
+irs::pg::SqlErrorData ConnectionContext::EndQuery(QueryEnd end) {
   if (end == QueryEnd::Failed && _active_query->failure_keeps_block) {
     end = QueryEnd::Abandoned;
   }
   if (_active_query->executor) {
     _active_query->executor->CancelTasks();
   }
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   if (end != QueryEnd::Failed && _session->HasTransaction()) {
     try {
       _session->Active().EndStatement(*this);
     } catch (const std::exception& ex) {
-      error = duckdb::ErrorData{ex};
+      error = irs::pg::ToSqlError(ex);
       ProcessError(error, _active_query->query);
       end = QueryEnd::Failed;
     }
   }
   StopReadingProgress();
   _active_query->progress_bar.reset();
+  const auto query = std::move(_active_query->query);
   _active_query.reset();
   SetDeadline({});
   try {
     EndTransaction(end);
   } catch (const std::exception& ex) {
-    error = duckdb::ErrorData{ex};
+    error = irs::pg::ToSqlError(ex);
+    ProcessError(error, query);
   }
   FinishQuery(error);
   return error;
 }
 
-void ConnectionContext::FinishQuery(duckdb::ErrorData& error) {
+void ConnectionContext::FinishQuery(irs::pg::SqlErrorData& error) {
   {
     absl::MutexLock lock{_query_progress_lock};
     _query_progress.Initialize();
@@ -431,8 +435,8 @@ void ConnectionContext::FinishQuery(duckdb::ErrorData& error) {
   try {
     profiler->EndQuery();
   } catch (const std::exception& ex) {
-    if (!error.HasError()) {
-      error = duckdb::ErrorData{ex};
+    if (!error.errcode) {
+      error = irs::pg::ToSqlError(ex);
     }
   }
   logger->Flush();
@@ -555,7 +559,7 @@ ConnectionContext::CreatePreparedStatement(
   }
   try {
     return Plan(statement->Copy(), parameters);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     if (!Transaction().AskRemotesAgain()) {
       throw;
     }
@@ -625,7 +629,8 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   }
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
-  executor.SetDriverOnly(statement.properties.parallel_unsafe);
+  executor.SetDriverOnly(statement.properties.parallel_unsafe ||
+                         statement.physical_plan->IsParallelUnsafe());
   statement.physical_plan->SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);
@@ -679,13 +684,14 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
     result = EmptyResult(duckdb::StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
     _active_query.reset();
-    result = std::make_unique<duckdb::QueryResult>(Failed(ex, statement.query));
+    result = std::make_unique<duckdb::QueryResult>(Failed(ex, statement.query),
+                                                   statement.query);
   }
   _active_query.reset();
   SetDeadline({});
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   FinishQuery(error);
-  if (error.HasError() && !result->HasError()) {
+  if (error.errcode && !result->HasError()) {
     result->SetError(std::move(error));
   }
   return result;
@@ -737,7 +743,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
     CheckWrites(prepared->properties, command);
     result = SubmitPlan(lock, std::move(prepared), parameters);
   } catch (const std::exception& ex) {
-    result = std::make_unique<duckdb::QueryResult>(Failed(ex, query));
+    result = std::make_unique<duckdb::QueryResult>(Failed(ex, query), query);
   }
   if (result->HasError() && _active_query) {
     EndQuery(QueryEnd::Failed);
@@ -752,8 +758,8 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitInternal(
     try {
       StatementVerification(lock, statement, parameters);
     } catch (const std::exception& ex) {
-      return std::make_unique<duckdb::QueryResult>(
-        Failed(ex, statement->query));
+      return std::make_unique<duckdb::QueryResult>(Failed(ex, statement->query),
+                                                   statement->query);
     }
   }
   return SubmitStatement(lock, std::move(statement), parameters);
@@ -824,7 +830,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::Query(
       }
     }
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::QueryResult>(Failed(ex, query));
+    return std::make_unique<duckdb::QueryResult>(Failed(ex, query), query);
   }
   return first;
 }
@@ -837,7 +843,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::Submit(
   try {
     statement = ParseStatement(query);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::QueryResult>(Failed(ex, query));
+    return std::make_unique<duckdb::QueryResult>(Failed(ex, query), query);
   }
   return SubmitInternal(lock, std::move(statement), parameters, true);
 }
@@ -1038,7 +1044,8 @@ duckdb::QueryResultState ConnectionContext::ExecuteTaskInternal(
   SDB_ASSERT(IsActiveResult(lock, result));
   auto& executor = GetExecutor();
   if (IsInterrupted() && !executor.HasError()) {
-    return FailQuery(result, duckdb::ErrorData{duckdb::InterruptException()});
+    return FailQuery(result, SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                                            ERR_MSG(irs::pg::kCanceledByUser)));
   }
   try {
     const auto state = executor.ExecuteTask(std::move(on_reschedule));
@@ -1049,18 +1056,17 @@ duckdb::QueryResultState ConnectionContext::ExecuteTaskInternal(
     UpdateProgress(state);
     return state;
   } catch (const std::exception& ex) {
-    return FailQuery(result, duckdb::ErrorData{ex});
+    return FailQuery(result, irs::pg::ToSqlError(ex));
   }
 }
 
 duckdb::QueryResultState ConnectionContext::FailQuery(
-  duckdb::BaseQueryResult& result, duckdb::ErrorData error) {
-  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
-      GetExecutor().HasError()) {
+  duckdb::BaseQueryResult& result, irs::pg::SqlErrorData error) {
+  if (error.errcode == ERRCODE_QUERY_CANCELED && GetExecutor().HasError()) {
     error = GetExecutor().GetError();
   }
   ProcessError(error, _active_query->query);
-  result.SetError(std::move(error));
+  result.SetError(std::move(error), _active_query->query);
   EndQuery(QueryEnd::Failed);
   return duckdb::QueryResultState::EXECUTION_ERROR;
 }

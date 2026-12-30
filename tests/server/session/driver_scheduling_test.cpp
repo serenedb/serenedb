@@ -35,7 +35,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -91,7 +92,8 @@ void MeetPair(ClientContext&, TableFunctionInput& input, DataChunk&) {
     group.ready.Notify();
   }
   if (!group.ready.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-    throw InvalidInputException("scan ran without its peer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("scan ran without its peer"));
   }
 }
 
@@ -107,14 +109,16 @@ void ParkGroup(ClientContext&, TableFunctionInput& input, DataChunk&) {
   if (!input.interrupt_state || !input.blockable ||
       input.results_execution_mode !=
         AsyncResultsExecutionMode::TASK_EXECUTOR) {
-    throw InvalidInputException("scan does not support parking");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("scan does not support parking"));
   }
   {
     absl::MutexLock guard{input.blockable->lock};
     if (++group.started < group.tasks) {
       member.parked = input.blockable->BlockTask(*input.interrupt_state);
       if (!member.parked) {
-        throw InvalidInputException("could not park scan");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("could not park scan"));
       }
       input.async_result = AsyncResultType::BLOCKED;
       return;
@@ -122,8 +126,8 @@ void ParkGroup(ClientContext&, TableFunctionInput& input, DataChunk&) {
     input.blockable->UnblockTasks();
   }
   if (!group.ready.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-    throw InvalidInputException(
-      "tasks did not resume while releaser was running");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("tasks did not resume while releaser was running"));
   }
 }
 
@@ -140,14 +144,16 @@ void PassGate(DataChunk& args, ExpressionState&, Vector& result) {
   auto* gate = gScanGate.load();
   if (gate->driver == std::this_thread::get_id()) {
     if (!gate->worker.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-      throw InvalidInputException("no worker took a scan task");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("no worker took a scan task"));
     }
   } else {
     if (!gate->first_worker.test_and_set()) {
       gate->worker.Notify();
     }
     if (!gate->release.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-      throw InvalidInputException("query driver did not park");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("query driver did not park"));
     }
   }
   result.Reference(args.data[0]);

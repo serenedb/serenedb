@@ -16,6 +16,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -30,11 +32,13 @@ const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
     return *expressions[binding.column_index];
   }
   if (binding.table_index == groupings_index) {
-    throw InternalException(
-      "Groupings function does not have an expression defined");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Groupings function does not have an expression defined"));
   }
-  throw InternalException(
-    "LogicalAggregate::GetExpression - incorrect table index");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("LogicalAggregate::GetExpression - incorrect table index"));
 }
 
 bool LogicalAggregate::IgnoresDuplicates() const {

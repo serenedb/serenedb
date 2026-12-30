@@ -98,7 +98,7 @@ Node::ptr BuildMusts(std::span<const detail::PostingClause> terms,
   return detail::BuildProbeLeaves<Node::ptr, P>(
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Narrowest, scoring, clause,
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+    [&]<typename Leaf, bool = false>(size_t size, auto&& init) -> Node::ptr {
       return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return make.template operator()<AndLeaves<Leaf, N>>(
@@ -199,10 +199,12 @@ inline Node::ptr MakeBoost(const BooleanQuery& query, uint64_t interrogations,
                                            must, must_filters, segment)),
       detail::ProbeOrder::Densest, should_scoring,
       ClauseFor(segment, ctx, should_scoring),
-      [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
+      [&]<typename Leaf, bool Notes = false>(size_t size,
+                                             auto&& init) -> Node::ptr {
         return Resolve<ArityAxis<detail::kTailArity, detail::kTailFloor>>(
           size, [&]<size_t N> -> Node::ptr {
-            return MakeSparse<Head, BoostLeaves<Leaf, N>, utils::Empty>(
+            using Boost = BoostLeaves<Leaf, N, Notes && N == 0>;
+            return MakeSparse<Head, Boost, utils::Empty>(
               detail::Scored{scoring.merge, absorbed},
               std::forward<decltype(head)>(head),
               std::forward_as_tuple(size, std::forward<decltype(init)>(init)),

@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/list.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -106,10 +108,10 @@ void VectorListBuffer::VerifyInternal(const LogicalType& type,
     auto& le = list_data[idx];
     if (validity.RowIsValid(idx)) {
       if (le.offset + le.length > child->size()) {
-        throw InternalException(
-          "List entry offset + length out of range (offset %d, size %d, child "
-          "size %d)",
-          le.offset, le.length, child->size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("List entry offset + length out of range (offset ", le.offset,
+                  ", size ", le.length, ", child size ", child->size(), ")"));
       }
       total_size += le.length;
     }
@@ -318,8 +320,9 @@ idx_t ListVector::GetListSize(const Vector& vec) {
 
 idx_t ListVector::GetListCapacity(const Vector& vec) {
   if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    throw InternalException(
-      "ListVector::GetListCapacity called on dictionary vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ListVector::GetListCapacity called on dictionary vector"));
   }
   D_ASSERT(vec.GetBufferRef());
   return downCast<VectorListBuffer>(vec.Buffer()).GetChildCapacity();
@@ -327,8 +330,9 @@ idx_t ListVector::GetListCapacity(const Vector& vec) {
 
 void ListVector::SetListSize(Vector& vec, idx_t size) {
   if (vec.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    throw InternalException(
-      "ListVector::SetListSize called on dictionary vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ListVector::SetListSize called on dictionary vector"));
   }
   auto& list_buffer = downCast<VectorListBuffer>(vec.BufferMutable());
   // ensure the child has enough capacity before setting its size (if the child

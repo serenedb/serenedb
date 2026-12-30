@@ -100,6 +100,22 @@ void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
   FinishSearchSink(context, target);
 }
 
+SereneDBSearchInsert::SereneDBSearchInsert(
+  duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
+  std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+  bool return_chunk, InsertOrder order)
+  : TableWrite{plan,
+               table.header.oid,
+               std::move(types),
+               estimated_cardinality,
+               return_chunk,
+               order},
+    _rules{std::move(rules)} {
+  if (_rules.parallel_unsafe) {
+    plan.SetParallelUnsafe();
+  }
+}
+
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto state = std::make_unique<SearchInsertGlobalState>(

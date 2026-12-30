@@ -11,6 +11,8 @@
 
 #include <string.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -165,7 +167,8 @@ static std::unique_ptr<FunctionData> BindConcatWSFunction(
       is_list[i - 1] = true;
       auto child_type = ListType::GetChildType(arg_type);
       if (joins_elements(child_type)) {
-        throw BinderException("concat_ws() does not support nested lists");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("concat_ws() does not support nested lists"));
       }
       if (child_type.id() != LogicalTypeId::VARCHAR) {
         args[i] = BoundCastExpression::AddCastToType(

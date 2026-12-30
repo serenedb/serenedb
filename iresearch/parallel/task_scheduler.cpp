@@ -620,21 +620,21 @@ void TaskScheduler::RunTask(SchedulerWorker& worker,
   switch (result) {
     case TaskExecutionResult::TASK_FINISHED:
     case TaskExecutionResult::TASK_ERROR:
-      task.reset();
       break;
     case TaskExecutionResult::TASK_BLOCKED:
       task->Deschedule();
-      task.reset();
       break;
     case TaskExecutionResult::TASK_NOT_FINISHED: {
       auto& producer = *task->token;
       const auto pool_type =
         task->blocking ? TaskSchedulerType::ASYNC : TaskSchedulerType::REGULAR;
       ScheduleTask(producer, task, pool_type);
-      task.reset();
       break;
     }
   }
+  worker.in_task = true;
+  task.reset();
+  worker.in_task = false;
 }
 
 bool TaskScheduler::CheckLeave(SchedulerWorker& worker, int64_t slice) {
@@ -792,6 +792,9 @@ bool TaskScheduler::Park(SchedulerWorker& worker) {
 
 int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker& worker) {
   static constexpr int64_t IDLE_WAIT = 1000000;
+  SDB_IF_FAILURE("scheduler_idle_workers_wait_a_minute") {
+    return 60 * IDLE_WAIT;
+  }
   if (worker.idle_phase == 0) {
     return INITIAL_FLUSH_WAIT;
   }

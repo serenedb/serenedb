@@ -191,6 +191,7 @@ add_library(
     search/match/phrase_slop_matcher_test.cpp
     search/match/token_phrase_test.cpp
     search/match/verified_batch_test.cpp
+    search/match/wide_phrase_test.cpp
     search/maxsim_test.cpp
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
@@ -265,6 +266,7 @@ add_library(
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
+    utils/error/exception_format_value_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp

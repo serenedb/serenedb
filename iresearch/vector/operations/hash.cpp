@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/array.hpp"
@@ -44,28 +45,28 @@ constexpr idx_t kChunk = 128;
 alignas(64) constexpr hash_t kZeros[kChunk] = {};
 
 struct Kernels {
-  void (*hash_words)(const hash_t* __restrict words, idx_t count,
-                     hash_t* __restrict out);
-  void (*hash_blocks)(const uint64_t* __restrict blocks, idx_t count,
-                      hash_t* __restrict out);
+  void (*hash_words)(const hash_t* IRS_RESTRICT words, idx_t count,
+                     hash_t* IRS_RESTRICT out);
+  void (*hash_blocks)(const uint64_t* IRS_RESTRICT blocks, idx_t count,
+                      hash_t* IRS_RESTRICT out);
   void (*hash_groups)(const hash_t* const* words, idx_t columns, idx_t count,
                       hash_t* out);
 };
 
-IRS_FORCE_INLINE void HashWordsLoop(const hash_t* __restrict words, idx_t count,
-                                    hash_t* __restrict out) {
+IRS_FORCE_INLINE void HashWordsLoop(const hash_t* IRS_RESTRICT words,
+                                    idx_t count, hash_t* IRS_RESTRICT out) {
   for (idx_t i = 0; i < count; ++i) {
     out[i] = stable::HashWord(words[i]);
   }
 }
 
-void HashWords(const hash_t* __restrict words, idx_t count,
-               hash_t* __restrict out) {
+void HashWords(const hash_t* IRS_RESTRICT words, idx_t count,
+               hash_t* IRS_RESTRICT out) {
   HashWordsLoop(words, count, out);
 }
 
-void HashBlocks(const uint64_t* __restrict blocks, idx_t count,
-                hash_t* __restrict out) {
+void HashBlocks(const uint64_t* IRS_RESTRICT blocks, idx_t count,
+                hash_t* IRS_RESTRICT out) {
   for (idx_t i = 0; i < count; ++i) {
     out[i] = stable::HashBlock(stable::LoadBlock(blocks + 2 * i));
   }
@@ -88,8 +89,8 @@ void HashGroups(const hash_t* const* words, idx_t columns, idx_t count,
 
 using irs::simd::U64x8;
 
-IRS_TARGET_AVX512 void HashWordsAvx512(const hash_t* __restrict words,
-                                       idx_t count, hash_t* __restrict out) {
+IRS_TARGET_AVX512 void HashWordsAvx512(const hash_t* IRS_RESTRICT words,
+                                       idx_t count, hash_t* IRS_RESTRICT out) {
   HashWordsLoop(words, count, out);
 }
 
@@ -136,9 +137,8 @@ IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE U64x8 ScrambleX4(U64x8 lanes,
     U64x8{});
 }
 
-IRS_TARGET_AVX512_VAES void HashBlocksAvx512(const uint64_t* __restrict blocks,
-                                             idx_t count,
-                                             hash_t* __restrict out) {
+IRS_TARGET_AVX512_VAES void HashBlocksAvx512(
+  const uint64_t* IRS_RESTRICT blocks, idx_t count, hash_t* IRS_RESTRICT out) {
   const auto key = KeyX4(stable::kBlockKey);
   idx_t i = 0;
   for (; i + 8 <= count; i += 8) {

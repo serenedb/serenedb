@@ -342,15 +342,16 @@ void JSONScan::AutoDetect(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   json_data.record_type_auto_detected =
     json_data.options.record_type == JSONRecordType::AUTO_DETECT;
-  auto node = DetectStructure(context, json_data, files, sampled_sources);
+  const std::shared_ptr<const JSONStructureNode> node =
+    DetectStructure(context, json_data, files, sampled_sources);
   StructureToColumns(context, json_data.options, *node,
                      json_data.saw_every_record && !json_data.has_unseen_files,
                      json_data.feature_columns, return_types, names);
-  JSONStructure::PreferFittingFormats(*node, json_data.date_format_map);
+  JSONStructure::PreferFittingFormats(node, json_data.date_format_map);
   if (json_data.keep_structure) {
     // keep the structure around so it can be combined with the structures of
     // other files later on
-    json_data.structure = std::move(node);
+    json_data.structure = node;
   }
 }
 

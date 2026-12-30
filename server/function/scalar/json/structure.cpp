@@ -111,6 +111,45 @@ JSONStructureDescription& JSONStructureNode::AddDescription(
   return descriptions.back();
 }
 
+optional_ptr<const JSONStructureDescription> JSONStructureNode::Only(
+  const LogicalTypeId type) const {
+  return descriptions.size() == 1 && descriptions.front().type == type
+           ? optional_ptr(descriptions.front())
+           : nullptr;
+}
+
+optional_ptr<const JSONStructureNode> JSONStructureNode::Member(
+  const std::string_view name) const {
+  const auto object = Only(LogicalTypeId::STRUCT);
+  if (!object) {
+    return nullptr;
+  }
+  const auto found = object->key_map.find(name);
+  return found == object->key_map.end()
+           ? nullptr
+           : optional_ptr(object->children[found->second]);
+}
+
+optional_ptr<const JSONStructureNode> JSONStructureNode::Element() const {
+  const auto list = Only(LogicalTypeId::LIST);
+  return list ? optional_ptr(list->children.front()) : nullptr;
+}
+
+JSONStructureNode JSONStructureNode::AnyMember() const {
+  JSONStructureNode merged;
+  if (const auto object = Only(LogicalTypeId::STRUCT)) {
+    for (const auto& child : object->children) {
+      JSONStructure::MergeNodes(merged, child);
+    }
+  }
+  return merged;
+}
+
+uint32_t JSONStructureNode::FittingFormats() const {
+  const auto text = Only(LogicalTypeId::VARCHAR);
+  return text ? text->fitting_formats : JSONStructureDescription::EVERY_FORMAT;
+}
+
 JSONStructureDescription::JSONStructureDescription(const LogicalTypeId type_p)
   : type(type_p) {}
 
@@ -376,12 +415,13 @@ static void AddDateLeaves(const JSONStructureNode& node,
 }
 
 void JSONStructure::PreferFittingFormats(
-  const JSONStructureNode& node,
+  std::shared_ptr<const JSONStructureNode> node,
   std::shared_ptr<const DateFormatMap>& formats) {
   std::shared_ptr<DateFormatMap> sorted;
-  AddDateLeaves(node, *formats, sorted);
+  AddDateLeaves(*node, *formats, sorted);
   if (sorted) {
     sorted->PreferFittingFormats();
+    sorted->sampled = std::move(node);
     formats = std::move(sorted);
   }
 }
@@ -519,14 +559,8 @@ static LogicalType GetMergedType(
   ClientContext& context, const JSONStructureNode& node, const idx_t max_depth,
   const double field_appearance_threshold, const idx_t map_inference_threshold,
   const idx_t depth, const LogicalType& null_type) {
-  D_ASSERT(node.descriptions.size() == 1);
-  auto& desc = node.descriptions[0];
-  JSONStructureNode merged;
-  for (const auto& child : desc.children) {
-    JSONStructure::MergeNodes(merged, child);
-  }
   return JSONStructure::StructureToType(
-    context, merged, max_depth, field_appearance_threshold,
+    context, node.AnyMember(), max_depth, field_appearance_threshold,
     map_inference_threshold, depth + 1, null_type);
 }
 

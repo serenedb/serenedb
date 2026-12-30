@@ -86,6 +86,9 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
       continue;
     }
     auto& opts = *filter.mutable_options();
+    if (opts.max_terms != 0) {
+      continue;
+    }
 
     bstring target = opts.prefix;
     target += opts.term;

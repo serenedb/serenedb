@@ -743,15 +743,6 @@ void VerifyDeclaredResult(const BindFunctionInput& input,
 #endif
 }
 
-bool TryAssumeResultType(optional_ptr<Binder> binder) {
-  if (!binder || binder->GetBindingMode() != BindingMode::PREPARE ||
-      !binder->GetParameters()) {
-    return false;
-  }
-  binder->GetParameters()->assumes_result_types = true;
-  return true;
-}
-
 std::unique_ptr<Expression> ResultParameter(const Identifier& function,
                                             const LogicalType& type) {
   auto result = std::make_unique<BoundParameterExpression>(function);
@@ -1172,7 +1163,7 @@ std::unique_ptr<Expression> BindChosen(
   try {
     bound = BindScalar(context, binder, function, std::move(call), is_operator);
   } catch (const ParameterNotResolvedException&) {
-    if (!TryAssumeResultType(binder)) {
+    if (!binder || !binder->TryAssumeResultType()) {
       throw;
     }
     return ResultParameter(function->GetName(),
@@ -1408,7 +1399,7 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
     return BindAggregate(_context, _binder, overload,
                          Call{std::move(arguments)}, std::move(filter), type);
   } catch (const ParameterNotResolvedException&) {
-    if (!TryAssumeResultType(_binder)) {
+    if (!_binder || !_binder->TryAssumeResultType()) {
       throw;
     }
   }

@@ -309,7 +309,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     result->types = return_types;
     return std::move(result);
   }
-  JSONStructureNode merged;
+  const auto merged = std::make_shared<JSONStructureNode>();
   bool saw_every_record = input.has_every_file;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
@@ -319,7 +319,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
       // the types
       return nullptr;
     }
-    JSONStructure::MergeNodes(merged, *json_data.structure, true);
+    JSONStructure::MergeNodes(*merged, *json_data.structure, true);
     saw_every_record &= json_data.saw_every_record;
     if (!first_file) {
       first_file = json_data;
@@ -343,7 +343,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   // the merged structure describes the schema of the scan by itself
   return_types.clear();
   names.clear();
-  JSONScan::StructureToColumns(context, result->options, merged,
+  JSONScan::StructureToColumns(context, result->options, *merged,
                                saw_every_record, result->feature_columns,
                                return_types, names);
 

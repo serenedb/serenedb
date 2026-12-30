@@ -48,6 +48,7 @@
 #include "server/parser/statement/list.hpp"
 #include "server/parser/tableref/list.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -396,6 +397,15 @@ void Binder::TakeTables(Binder& planned) {
   auto& tables = *planned.global_binder_state;
   global_binder_state->bound_tables = tables.bound_tables;
   global_binder_state->bound_views = std::move(tables.bound_views);
+}
+
+bool Binder::TryAssumeResultType() const {
+  auto parameters = GetParameters();
+  if (!parameters || GetBindingMode() != BindingMode::PREPARE) {
+    return false;
+  }
+  parameters->assumes_result_types = true;
+  return true;
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {

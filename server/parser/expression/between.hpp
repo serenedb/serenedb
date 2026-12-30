@@ -47,7 +47,6 @@ class BetweenExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression>& LowerBoundMutable() { return lower; }
   std::unique_ptr<ParsedExpression>& UpperBoundMutable() { return upper; }
   bool Symmetric() const { return symmetric; }
-  bool& SymmetricMutable() { return symmetric; }
 
  public:
   template<typename T>

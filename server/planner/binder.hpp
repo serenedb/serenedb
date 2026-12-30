@@ -594,6 +594,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                           sdb::catalog::AclMode use,
                                           const NamedText* constant = nullptr);
   void AllowLocation(std::string_view location);
+  void AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                        const std::string& files);
   LogicalType GetNamedType(std::string_view text);
   std::unique_ptr<Expression> BindName(std::string_view text,
                                        std::unique_ptr<Expression> cast);

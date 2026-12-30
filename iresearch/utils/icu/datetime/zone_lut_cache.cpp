@@ -27,7 +27,9 @@
 #include <span>
 #include <string>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
@@ -231,6 +233,38 @@ bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last,
   }
   const auto next = absl::c_upper_bound(transitions, first, IsBefore);
   return next == transitions.end() || next->transition > last;
+}
+
+bool ZoneLUT::TryLocal(const int64_t* IRS_RESTRICT instants, idx_t count,
+                       int64_t* IRS_RESTRICT local) const {
+  auto first = instants[0];
+  auto last = instants[0];
+  for (idx_t row = 0; row < count; row++) {
+    first = std::min(first, instants[row]);
+    last = std::max(last, instants[row]);
+  }
+  int64_t offset = 0;
+  if (TryCommonOffset(first, last, offset)) {
+    for (idx_t row = 0; row < count; row++) {
+      local[row] = instants[row] + offset;
+    }
+    return true;
+  }
+  irs::civil::Words days;
+  SDB_ASSERT(count <= irs::civil::kMaxRows);
+  if (fixed || !irs::civil::LoadDays(instants, count, days.data())) {
+    return false;
+  }
+  constexpr auto first_day = irs::civil::kEpochDay + DateTruncTable::FIRST_DAY;
+  for (idx_t row = 0; row < count; row++) {
+    const auto* const day =
+      Entry(this->instants, static_cast<int32_t>(days[row] - first_day));
+    if (!day) {
+      return false;
+    }
+    local[row] = instants[row] + Offset(*day, instants[row]);
+  }
+  return true;
 }
 
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,

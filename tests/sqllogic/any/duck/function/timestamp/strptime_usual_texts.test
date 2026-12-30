@@ -90,6 +90,11 @@ SELECT count(*), count(read), count(*) FILTER (read = s) FROM (SELECT s, try_str
 ----
 5000	2546	2546
 
+query
+SELECT count(*), count(read), count(*) FILTER (read = s) FROM (SELECT s, try_strptime(CASE WHEN i % 3 = 0 THEN NULL WHEN i % 512 < 40 THEN 'none' ELSE strftime(s, '${form}') END, '${form}') AS read FROM (SELECT i, TIMESTAMP '1969-12-25' + INTERVAL (i * 11) DAY AS s FROM range(4999) r(i)) t) t;
+----
+4999	3066	3066
+
 endloop
 
 query

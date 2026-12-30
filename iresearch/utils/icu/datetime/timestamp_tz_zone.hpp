@@ -55,6 +55,11 @@ class TimestampTzZone {
     return OffsetMicros(instant);
   }
 
+  bool TryLocal(const timestamp_tz_t* instants, idx_t count,
+                timestamp_t* local) const {
+    return lut && lut->TryLocal(&instants->value, count, &local->value);
+  }
+
   bool TryDayStart(int64_t local_day, int64_t& instant) const {
     return (lut && lut->TryDayStart(local_day, instant)) ||
            TryResolveMidnight(local_day, instant);

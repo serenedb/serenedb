@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
+#include <array>
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/types/date.hpp"
@@ -32,6 +34,8 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
+#include "server/function/scalar/date/bucket_rows.hpp"
+#include "server/function/scalar/date/civil_rows.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
@@ -88,6 +92,11 @@ constexpr int64_t MicrosPerPart(DatePartSpecifier part) {
     default:
       return 0;
   }
+}
+
+constexpr bool IsShorterThanDay(DatePartSpecifier part) {
+  const auto micros = MicrosPerPart(part);
+  return micros > 0 && micros < Interval::MICROS_PER_DAY;
 }
 
 int64_t Subtract(int64_t end, int64_t start) {
@@ -171,7 +180,7 @@ struct DateDiff {
     constexpr auto micros = MicrosPerPart(PART);
     if constexpr (PART == DatePartSpecifier::MICROSECONDS) {
       return Subtract(end.value, start.value);
-    } else if constexpr (micros > 0 && micros < Interval::MICROS_PER_DAY) {
+    } else if constexpr (IsShorterThanDay(PART)) {
       return Truncate(end.value, micros) - Truncate(start.value, micros);
     } else {
       return Count<PART>(Timestamp::GetDate(start), Timestamp::GetDate(end));
@@ -185,8 +194,8 @@ struct DateDiff {
 
   template<DatePartSpecifier PART>
   static int64_t Count(const ZonedTimestamp& start, const ZonedTimestamp& end) {
-    constexpr auto micros = MicrosPerPart(PART);
-    if constexpr (micros > 0 && micros < Interval::MICROS_PER_DAY) {
+    if constexpr (IsShorterThanDay(PART)) {
+      constexpr auto micros = MicrosPerPart(PART);
       return WholeUnits<micros>(
         start.instant.value, end.instant.value,
         start.PastUnitStart(micros) - end.PastUnitStart(micros));
@@ -201,7 +210,73 @@ struct DateDiff {
     return end.value / micros - start.value / micros;
   }
 
+  template<DatePartSpecifier PART>
+  static bool Batch(const date_t* starts, const date_t* ends, idx_t count,
+                    int64_t* result) {
+    return CountDays<PART>(&starts->days, &ends->days, count, result);
+  }
+
+  template<DatePartSpecifier PART>
+  static bool Batch(const timestamp_t* starts, const timestamp_t* ends,
+                    idx_t count, int64_t* result) {
+    if constexpr (!IsShorterThanDay(PART)) {
+      return CountDays<PART>(&starts->value, &ends->value, count, result);
+    } else {
+      constexpr auto micros = MicrosPerPart(PART);
+      std::array<int64_t, ScalarExecutor::BATCH_SIZE> first;
+      if (!irs::buckets::BucketNumbers(&starts->value, count, micros, 0,
+                                       first.data()) ||
+          !irs::buckets::BucketNumbers(&ends->value, count, micros, 0,
+                                       result)) {
+        return false;
+      }
+      for (idx_t row = 0; row < count; row++) {
+        result[row] -= first[row];
+      }
+      return true;
+    }
+  }
+
  private:
+  template<DatePartSpecifier PART>
+  IRS_FORCE_INLINE static uint32_t PeriodOfDay(uint32_t day) {
+    constexpr uint32_t months = MonthsPerPart(PART);
+    if constexpr (PART == DatePartSpecifier::ISOYEAR) {
+      return irs::civil::SplitDay(irs::civil::ThursdayOfWeek(day))
+        .CalendarYear();
+    } else if constexpr (months > 0) {
+      constexpr uint32_t first_month =
+        months >= Interval::MONTHS_PER_CENTURY ? Interval::MONTHS_PER_YEAR : 0;
+      return (irs::civil::MonthNumber(day) - first_month) / months;
+    } else {
+      return day;
+    }
+  }
+
+  template<DatePartSpecifier PART, typename T>
+  static bool CountDays(const T* starts, const T* ends, idx_t count,
+                        int64_t* result) {
+    irs::civil::Words first;
+    irs::civil::Words last;
+    if (!irs::civil::LoadDays(starts, count, first.data()) ||
+        !irs::civil::LoadDays(ends, count, last.data())) {
+      return false;
+    }
+    for (idx_t row = 0; row < count; row++) {
+      last[row] = PeriodOfDay<PART>(last[row]) - PeriodOfDay<PART>(first[row]);
+    }
+    constexpr auto micros = MicrosPerPart(PART);
+    constexpr int32_t days_per_part =
+      std::max<int64_t>(micros / Interval::MICROS_PER_DAY, 1);
+    constexpr int64_t parts_per_day =
+      micros > 0 ? std::max<int64_t>(Interval::MICROS_PER_DAY / micros, 1) : 1;
+    for (idx_t row = 0; row < count; row++) {
+      result[row] =
+        static_cast<int32_t>(last[row]) / days_per_part * parts_per_day;
+    }
+    return true;
+  }
+
   // We need to truncate down, not towards 0
   static int64_t Truncate(int64_t value, int64_t units) {
     return (value + (value < 0)) / units - (value < 0);
@@ -213,8 +288,7 @@ struct DateSub {
 
   template<DatePartSpecifier PART>
   static constexpr bool CountsInstants() {
-    return MicrosPerPart(PART) > 0 &&
-           MicrosPerPart(PART) < Interval::MICROS_PER_DAY;
+    return IsShorterThanDay(PART);
   }
 
   template<DatePartSpecifier PART>
@@ -287,10 +361,17 @@ void CompletePartsRange(int64_t fewest_months, int64_t most_months,
 
 struct PlainCount {
   template<typename Counter, DatePartSpecifier PART, typename T>
+  bool Batch(const T* starts, const T* ends, idx_t count, int64_t* result) const
+    requires requires {
+      Counter::template Batch<PART>(starts, ends, count, result);
+    }
+  {
+    return Counter::template Batch<PART>(starts, ends, count, result);
+  }
+
+  template<typename Counter, DatePartSpecifier PART, typename T>
   int64_t Operation(T start, T end) const {
-    constexpr auto micros = MicrosPerPart(PART);
-    if constexpr (std::is_same_v<T, dtime_t> &&
-                  (micros == 0 || micros >= Interval::MICROS_PER_DAY)) {
+    if constexpr (std::is_same_v<T, dtime_t> && !IsShorterThanDay(PART)) {
       throw NotImplementedException(
         "\"time\" units \"%s\" not recognized",
         absl::AsciiStrToLower(magic_enum::enum_name(PART)));
@@ -301,6 +382,27 @@ struct PlainCount {
 };
 
 struct ZonedCount {
+  template<typename Counter, DatePartSpecifier PART>
+  bool Batch(const timestamp_tz_t* starts, const timestamp_tz_t* ends,
+             idx_t count, int64_t* result) const
+    requires requires(const timestamp_t* local) {
+      Counter::template Batch<PART>(local, local, count, result);
+    }
+  {
+    const auto* const local_zone =
+      Counter::template CountsInstants<PART>() ? nullptr : zone;
+    if (local_zone && IsShorterThanDay(PART)) {
+      return false;
+    }
+    LocalRows start_rows;
+    LocalRows end_rows;
+    const auto* const local_starts = start_rows.Load(local_zone, starts, count);
+    const auto* const local_ends = end_rows.Load(local_zone, ends, count);
+    return local_starts && local_ends &&
+           Counter::template Batch<PART>(local_starts, local_ends, count,
+                                         result);
+  }
+
   template<typename Counter, DatePartSpecifier PART, typename T>
   int64_t Operation(T start_p, T end_p) const {
     const auto start = DateTrunc::ToMicros(start_p);
@@ -389,18 +491,24 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
     throw InternalException("%s called with constant NULL part", Counter::NAME);
   }
   const auto name = *ConstantVector::GetData<string_t>(part_arg);
-  VisitCountedPart<Counter>(
-    GetDatePartSpecifier(name.AsView()), [&](auto part) {
-      BinaryExecutor::Execute<T, T, int64_t>(
-        start_arg, end_arg, result,
-        [count](T start, T end) -> std::optional<int64_t> {
-          if (!start.IsFinite() || !end.IsFinite()) {
-            return std::nullopt;
-          }
-          return count.template Operation<Counter, decltype(part)::value>(start,
-                                                                          end);
-        });
-    });
+  VisitCountedPart<Counter>(GetDatePartSpecifier(name.AsView()), [&](
+                                                                   auto part) {
+    static constexpr auto PART = decltype(part)::value;
+    const auto count_row = [count](T start, T end) -> std::optional<int64_t> {
+      if (!start.IsFinite() || !end.IsFinite()) {
+        return std::nullopt;
+      }
+      return count.template Operation<Counter, PART>(start, end);
+    };
+    const auto count_batch =
+      [count](const auto* starts, const auto* ends, idx_t rows, int64_t* counts)
+      requires requires {
+        count.template Batch<Counter, PART>(starts, ends, rows, counts);
+      }
+    { return count.template Batch<Counter, PART>(starts, ends, rows, counts); };
+    BinaryExecutor::Execute<T, T, int64_t>(
+      start_arg, end_arg, result, absl::Overload{count_row, count_batch});
+  });
 }
 
 template<typename T>
@@ -485,8 +593,8 @@ std::unique_ptr<BaseStatistics> PropagateZonedCount(
   }
   int64_t min;
   int64_t max;
-  if constexpr (constexpr auto micros = MicrosPerPart(PART);
-                micros > 0 && micros < Interval::MICROS_PER_DAY) {
+  if constexpr (IsShorterThanDay(PART)) {
+    constexpr auto micros = MicrosPerPart(PART);
     int64_t first_start;
     int64_t last_start;
     int64_t first_end;

@@ -431,6 +431,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   friend class ColumnQualifier;
   friend class ExpressionBinder;
   friend class RecursiveDependentJoinPlanner;
+  friend class SubqueryPlanner;
 
  public:
   static std::shared_ptr<Binder> CreateBinder(

@@ -14,6 +14,8 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -28,11 +30,15 @@ BindResult ReturningBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::SUBQUERY:
-      return BindResult(BinderException::Unsupported(
-        expr, "SUBQUERY is not supported in returning statements"));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("SUBQUERY is not supported in returning statements"),
+        CURSOR_POS(expr));
     case ExpressionClass::BOUND_SUBQUERY:
-      return BindResult(BinderException::Unsupported(
-        expr, "BOUND SUBQUERY is not supported in returning statements"));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("BOUND SUBQUERY is not supported in returning statements"),
+        CURSOR_POS(expr));
     case ExpressionClass::FUNCTION:
       if (auto action = MergeAction(downCast<FunctionExpression>(expr))) {
         return BindResult(std::move(action));

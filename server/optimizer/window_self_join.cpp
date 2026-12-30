@@ -16,6 +16,8 @@
 
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate_state.hpp"
@@ -257,7 +259,8 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(
   agg_op->ResolveOperatorTypes();
 
   if (agg_op->types.size() <= agg_op->groups.size()) {
-    throw InternalException("LogicalAggregate types size mismatch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("LogicalAggregate types size mismatch"));
   }
 
   // Inner Join on the partition keys, or cross join against the aggregate

@@ -8804,6 +8804,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     Entry entry;
     uint32_t freq;
     bool scale;
+    size_t widest = 3;
   };
 
   static constexpr Case kCases[] = {
@@ -8813,6 +8814,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"fixed interval match", Part::kTerm, true, Entry::kMatch, 0, false},
     {"fixed interval score", Part::kTerm, true, Entry::kScore, 2, false},
     {"fixed interval offsets", Part::kTerm, true, Entry::kOffsets, 0, false},
+    {"fixed open gap offsets", Part::kTerm, true, Entry::kOffsets, 0, false,
+     irs::pos_limits::kOpenGap},
     {"variadic match", Part::kPrefix, false, Entry::kMatch, 0, false},
     {"variadic score", Part::kPrefix, false, Entry::kScore, 1, false},
     {"variadic offsets", Part::kPrefix, false, Entry::kOffsets, 0, false},
@@ -8820,6 +8823,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"variadic interval score", Part::kPrefix, true, Entry::kScore, 2, false},
     {"variadic interval offsets", Part::kPrefix, true, Entry::kOffsets, 0,
      false},
+    {"variadic open gap offsets", Part::kPrefix, true, Entry::kOffsets, 0,
+     false, irs::pos_limits::kOpenGap},
     {"editdist match", Part::kEditDistance, false, Entry::kMatch, 0, false},
     {"editdist score", Part::kEditDistance, false, Entry::kScore, 1, true},
     {"editdist offsets", Part::kEditDistance, false, Entry::kOffsets, 0, false},
@@ -8837,9 +8842,9 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     auto q = std::make_unique<irs::ByPhrase>();
     *q->mutable_field_id() = kPhraseAnl;
     auto& opts = *q->mutable_options();
-    const size_t max1 = c.intervals ? 3 : 2;
+    const size_t max1 = c.intervals ? c.widest : 2;
     const size_t min2 = c.intervals ? 1 : 2;
-    const size_t max2 = c.intervals ? 3 : 2;
+    const size_t max2 = c.intervals ? c.widest : 2;
     switch (c.part) {
       case Part::kTerm:
         opts.push_back<irs::ByTermOptions>().term =

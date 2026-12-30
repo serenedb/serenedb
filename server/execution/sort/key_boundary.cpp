@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <mutex>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -54,6 +55,7 @@ void SortKeyBoundary::Update(string_t new_key) {
 }
 
 void SortKeyBoundary::TryUpdate(string_t new_key) {
+  SDB_IF_FAILURE("sort_key_boundary_is_busy") { return; }
   {
     const std::unique_lock guard{lock, std::try_to_lock};
     if (!guard || !Tighten(new_key)) {
@@ -114,10 +116,20 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(
   boundary_values.Initialize(allocator, types);
 }
 
-void SortKeyBoundaryFilter::Refresh(const SortKeyBoundary& boundary) {
-  if (!key.TryRefresh(boundary.Key())) {
-    return;
+void SortKeyBoundaryFilter::TakeNewest(const SortKeyBoundary& boundary) {
+  if (key.Refresh(boundary.Key())) {
+    DecodeKey();
   }
+}
+
+void SortKeyBoundaryFilter::TryTakeNewest(const SortKeyBoundary& boundary) {
+  SDB_IF_FAILURE("sort_key_boundary_is_busy") { return; }
+  if (key.TryRefresh(boundary.Key())) {
+    DecodeKey();
+  }
+}
+
+void SortKeyBoundaryFilter::DecodeKey() {
   dictionary_id.clear();
   if (key) {
     boundary_values.Reset();
@@ -202,7 +214,7 @@ idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary& boundary,
                                     DataChunk& keys, const bool inclusive,
                                     SelectionVector& sel) {
   const auto count = keys.size();
-  Refresh(boundary);
+  TryTakeNewest(boundary);
   if (!key) {
     return count;
   }

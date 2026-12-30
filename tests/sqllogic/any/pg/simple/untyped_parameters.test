@@ -147,6 +147,7 @@ EXECUTE up_other_rows(10, 1);
 ----
 nick
 bob
+cid
 
 
 query

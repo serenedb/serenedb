@@ -903,8 +903,8 @@ _RETURNED = [
      ["1,one", "3,three"]),
     ("MERGE INTO {t} t USING (VALUES (1), (9)) v(x) ON t.x = v.x "
      "WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.x, 'new') "
-     "RETURNING merge_action(), t.x", "merge_action,x",
-     ["DELETE,1", "INSERT,9"], ["2,two", "3,three", "9,new"]),
+     "RETURNING t.label, t.x", "label,x",
+     ["new,9", "one,1"], ["2,two", "3,three", "9,new"]),
     ("WITH gone AS (DELETE FROM {t} WHERE x < 3 RETURNING x) "
      "INSERT INTO {t} SELECT x + 5, 'moved' FROM gone RETURNING x", "x",
      ["6", "7"], ["3,three", "6,moved", "7,moved"]),

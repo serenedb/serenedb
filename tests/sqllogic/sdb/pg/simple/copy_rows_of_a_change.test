@@ -23,7 +23,7 @@ COPY (WITH gone AS (DELETE FROM crc WHERE id = 2 RETURNING *) SELECT v, id FROM 
 
 
 statement count 2
-COPY (MERGE INTO crc USING (VALUES (3), (4)) s(id) ON crc.id = s.id WHEN MATCHED THEN UPDATE SET v = 'found' WHEN NOT MATCHED THEN INSERT VALUES (s.id, 'new') RETURNING merge_action() AS did, crc.id) TO '${__TEST_DIR__}/crc.csv' (HEADER);
+COPY (MERGE INTO crc USING (VALUES (3), (4)) s(id) ON crc.id = s.id WHEN MATCHED THEN UPDATE SET v = 'found' WHEN NOT MATCHED THEN INSERT VALUES (s.id, 'new') RETURNING merge_action AS did, id) TO '${__TEST_DIR__}/crc.csv' (HEADER);
 
 
 query
@@ -75,7 +75,7 @@ id	v
 
 
 # A failed COPY keeps none of its changes, and a change needs its rights and a transaction that writes.
-statement error division by zero
+statement error (22012)
 COPY (UPDATE crc SET v = 'lost' RETURNING 1 // (id - 4)) TO '${__TEST_DIR__}/crc_failed.csv';
 
 

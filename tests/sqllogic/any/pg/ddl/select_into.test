@@ -56,7 +56,7 @@ SELECT 'local' AS made, array_agg(x ORDER BY x) AS rows FROM si_made_local
 UNION ALL SELECT 'table', array_agg(x ORDER BY x) FROM si_made_table
 UNION ALL SELECT 'temp', array_agg(x ORDER BY x) FROM si_made_temp
 UNION ALL SELECT 'temporary', array_agg(x ORDER BY x) FROM si_made_temporary
-UNION ALL SELECT 'temp table', array_agg(x ORDER BY x) FROM si_made_temp_table
+UNION ALL SELECT 'with table', array_agg(x ORDER BY x) FROM si_made_temp_table
 ORDER BY made;
 ----
 made	rows
@@ -64,7 +64,7 @@ local	{2,3}
 table	{1,2}
 temp	{1,2,3}
 temporary	{5}
-temp table	{1,2,3}
+with table	{1,2,3}
 
 
 query

@@ -349,14 +349,15 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
   if (from_end - 1 > input_size / delimiter_size) {
     return empty;
   }
-  return collect([&](idx_t i, uint32_t offset) {
-                   if (i == delimiters.size()) {
-                     delimiters.push_back(offset);
-                   } else {
-                     delimiters[i] = offset;
-                   }
-                 },
-                 [&](idx_t i) { return delimiters[i]; });
+  return collect(
+    [&](idx_t i, uint32_t offset) {
+      if (i == delimiters.size()) {
+        delimiters.push_back(offset);
+      } else {
+        delimiters[i] = offset;
+      }
+    },
+    [&](idx_t i) { return delimiters[i]; });
 }
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,

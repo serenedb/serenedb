@@ -339,8 +339,8 @@ void TupleDataAllocator::InitializeChunkStateInternal(
     // Set up row locations for the scan
     const auto row_width = layout.GetRowWidth();
     const auto base_row_ptr = GetRowPointer(pin_state, part);
-    for (idx_t i = 0; i < next; i++) {
-      row_locations[offset + i] = base_row_ptr + i * row_width;
+    for (idx_t i = 0, row = 0; i < next; i++, row += row_width) {
+      row_locations[offset + i] = base_row_ptr + row;
     }
 
     if (layout.AllConstant()) {  // Can't have a heap

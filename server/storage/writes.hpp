@@ -74,6 +74,12 @@ class Transaction;
 }  // namespace sdb::catalog
 namespace sdb::search {
 
+enum class KeyConflict : uint8_t {
+  Unique,
+  Upsert,
+  UpsertUpdate,
+};
+
 struct StoreWrites {
   mutable absl::Mutex mutex;
   std::shared_ptr<Store> store;
@@ -129,6 +135,8 @@ struct StoreWrites {
   size_t checked_segments = 0;
   std::optional<LiveSegments> checked;
   bool merge_inserted = false;
+  bool checks_keys_at_end = false;
+  std::optional<KeyConflict> keys_to_check;
   struct VerifiedKey {
     KeySpec spec;
     std::shared_ptr<const StoreVersion> state;
@@ -173,12 +181,6 @@ struct StoreWrites {
                                  std::shared_ptr<const StoreVersion>>;
   CheckedByForeignKey referenced_checked;
   CheckedByForeignKey referencing_checked;
-};
-
-enum class KeyConflict : uint8_t {
-  Unique,
-  Upsert,
-  UpsertUpdate,
 };
 
 class ProposedKeys {
@@ -367,6 +369,7 @@ class Writes {
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
                  KeyConflict conflict,
                  const ConflictArbiter* arbiter = nullptr);
+  void CheckKeysAtEnd(catalog::Oid table);
 
   std::unique_ptr<ConflictArbiter> ArbitrateConflicts(
     duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
@@ -412,6 +415,8 @@ class Writes {
 
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
+  void CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
+                 KeyConflict conflict, const ConflictArbiter* arbiter);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,

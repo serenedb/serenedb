@@ -1173,6 +1173,7 @@ const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
 void Writes::ResetPins(bool all) noexcept {
   absl::MutexLock lock{&_mutex};
   for (auto& [store_id, w] : _writes) {
+    w.checks_keys_at_end = false;
     if (all || (w.pin && w.pin->revision != w.revision)) {
       ResetPin(w);
     }
@@ -1854,7 +1855,24 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       return;
     }
   }
+  if (w.checks_keys_at_end) {
+    w.keys_to_check = std::max(w.keys_to_check.value_or(conflict), conflict);
+    _statement_checks.store(true, std::memory_order_relaxed);
+    return;
+  }
   const LockedWrites locked{_writes, w};
+  CheckKeys(context, w, conflict, arbiter);
+}
+
+void Writes::CheckKeysAtEnd(catalog::Oid table) {
+  absl::MutexLock lock{&_mutex};
+  if (const auto it = _writes.find(table); it != _writes.end()) {
+    it->second.checks_keys_at_end = true;
+  }
+}
+
+void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
+                       KeyConflict conflict, const ConflictArbiter* arbiter) {
   const auto& role = ConnectionContext::Get(context).Role();
   w.writer = !w.writer || *w.writer == role.role ? role.role : catalog::kPublic;
   if (w.keyed_generation != w.rows_generation) {
@@ -1917,7 +1935,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       }
     }
   }
-  LiveSegments live{store.State(), w.changes.removals};
+  LiveSegments live{w.store->State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
   std::vector<KeyProbe::Segment> segments;
   segments.reserve(w.own_segments.size() - w.checked_segments);
@@ -2022,6 +2040,12 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
     return;
   }
   absl::MutexLock all{&_mutex};
+  for (auto& [store_id, w] : _writes) {
+    if (const auto conflict = std::exchange(w.keys_to_check, std::nullopt)) {
+      const LockedWrites locked{_writes, w};
+      CheckKeys(context, w, *conflict, nullptr);
+    }
+  }
   for (auto& [store_id, w] : _writes) {
     const LockedWrites locked{_writes, w};
     const auto& role = ConnectionContext::Get(context).Role();

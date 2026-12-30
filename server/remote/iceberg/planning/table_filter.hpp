@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/optimizer/column_index_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 namespace duckdb {
 
@@ -37,8 +39,18 @@ struct IcebergTableFilters {
     }
     return entry->second.get();
   }
-  std::unique_ptr<ExpressionFilter> GetFilterForColumnIndex(
-    const ColumnIndex& column_index) const;
+  struct PartitionFilter {
+    const IcebergColumnDefinition* column = nullptr;
+    const ExpressionFilter* filter = nullptr;
+    std::unique_ptr<ExpressionFilter> extracted;
+  };
+  void BindPartitionFilters(const IcebergTableMetadata& metadata,
+                            const IcebergTableSchema& schema);
+  const PartitionFilter* GetPartitionFilter(uint64_t source_id) const {
+    const auto it = partition_filters.find(source_id);
+    return it != partition_filters.end() && it->second.filter ? &it->second
+                                                              : nullptr;
+  }
 
   iterator begin() {  // NOLINT: match stl API
     return table_filters.begin();
@@ -55,6 +67,7 @@ struct IcebergTableFilters {
 
  private:
   filter_set_t table_filters;
+  irs::containers::FlatHashMap<uint64_t, PartitionFilter> partition_filters;
 };
 
 }  // namespace duckdb

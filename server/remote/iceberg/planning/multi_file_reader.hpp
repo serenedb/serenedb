@@ -70,16 +70,12 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
     cached_state = std::move(read_state);
   }
 
-  const IcebergEqualityDeleteReadState& GetEqualityDeleteReadState(
+  const IcebergEqualityDeleteReadState* GetEqualityDeleteReadState(
     idx_t file_list_idx) const {
     absl::MutexLock guard(equality_delete_read_state_lock);
     auto entry = equality_delete_read_states.find(file_list_idx);
-    if (entry == equality_delete_read_states.end()) {
-      throw InternalException(
-        "Equality-delete state was not initialized for file-list index %llu",
-        file_list_idx);
-    }
-    return *entry->second;
+    return entry == equality_delete_read_states.end() ? nullptr
+                                                      : entry->second.get();
   }
 
   IcebergEqualityDeleteFastFilter::BuildResult

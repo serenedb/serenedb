@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <functional>
 #include <optional>
 
 #include "iresearch/types/uuid.hpp"
@@ -55,24 +56,17 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
 }
 
 child_list_t<Value> GetManifestMetadata(
-  const IcebergTableMetadata& table_metadata,
+  const IcebergTableSchema& schema, const IcebergPartitionSpec& partition_spec,
   const IcebergManifestMetadata& manifest_metadata) {
   const auto schema_id = manifest_metadata.schema_id;
   const auto partition_spec_id = manifest_metadata.partition_spec_id;
 
   JSONWriter writer;
-  writer.SetRoot(
-    table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
-
-  auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
-  if (!partition_spec) {
-    throw InvalidConfigurationException(
-      absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
-  }
+  writer.SetRoot(schema.ToRESTObject().ToJSON(writer));
   return {
     {"schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN)},
     {"schema-id", absl::StrCat(schema_id)},
-    {"partition-spec", partition_spec->FieldsToJSONString()},
+    {"partition-spec", partition_spec.FieldsToJSONString()},
     {"partition-spec-id", absl::StrCat(partition_spec_id)},
     {"format-version", absl::StrCat(manifest_metadata.format_version)},
     {"content", manifest_metadata.content == IcebergManifestContentType::DATA
@@ -216,10 +210,12 @@ static void CollectDataManifestMetrics(
 static IcebergManifestListEntry CreateManifestListEntry(
   sequence_number_t sequence_number, const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id,
+  IcebergManifestListEntry::EntryStorage&& entries, int64_t& next_row_id,
   bool assign_row_ids) {
   IcebergManifestListEntry manifest_list_entry(IcebergManifestFile{},
                                                manifest_metadata);
+  manifest_list_entry.manifest_entries = std::move(entries);
+  const auto& manifest_entries = manifest_list_entry.GetManifestEntries();
   auto manifest_content = manifest_metadata.content;
   auto manifest_partition_spec_id = manifest_metadata.partition_spec_id;
   auto& manifest_file = manifest_list_entry.file;
@@ -293,10 +289,6 @@ static IcebergManifestListEntry CreateManifestListEntry(
                                            partition_spec, manifest_entries);
   }
 
-  auto& stored_entries = manifest_list_entry.GetOrCreateManifestEntries();
-  stored_entries.insert(stored_entries.end(),
-                        std::make_move_iterator(manifest_entries.begin()),
-                        std::make_move_iterator(manifest_entries.end()));
   return manifest_list_entry;
 }
 
@@ -304,7 +296,7 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(
   FileSystem& fs, sequence_number_t sequence_number,
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id) {
+  EntryStorage&& manifest_entries, int64_t& next_row_id) {
   auto result =
     CreateManifestListEntry(sequence_number, table_metadata, manifest_metadata,
                             std::move(manifest_entries), next_row_id,
@@ -318,9 +310,8 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(
 IcebergManifestListEntry IcebergPendingManifest::CreateScanEntry(
   const IcebergTableMetadata& table_metadata, sequence_number_t sequence_number,
   int64_t& next_row_id) const {
-  auto copied_entries = entries;
   return CreateManifestListEntry(sequence_number, table_metadata, metadata,
-                                 std::move(copied_entries), next_row_id,
+                                 std::cref(entries), next_row_id,
                                  metadata.format_version >= 3);
 }
 
@@ -332,8 +323,7 @@ void IcebergManifestFile::SetPartitionsFromEntries(
     return;
   }
 
-  // Check if any entry has partition info
-  for (auto& entry : manifest_entries) {
+  for (const auto& entry : manifest_entries) {
     if (entry.data_file.partition_info.empty()) {
       throw InvalidInputException(
         "Manifest file contains entries without partition info even though "
@@ -341,112 +331,48 @@ void IcebergManifestFile::SetPartitionsFromEntries(
     }
   }
 
-  auto num_fields = partition_spec.fields.size();
-  partitions.assign(num_fields, {.contains_nan = false});
-  std::vector<Value> min_values(num_fields);
-  std::vector<Value> max_values(num_fields);
-  std::vector<bool> initialized(num_fields, false);
-
-  for (auto& entry : manifest_entries) {
-    auto& data_file = entry.data_file;
-    auto data_extended_partition_info =
-      data_file.GetExtendedPartitionInfo(metadata, target_schema);
-    for (idx_t i = 0; i < num_fields; i++) {
-      auto& spec_field = partition_spec.fields[i];
-
-      // Find the partition info entry matching this field's partition_field_id
-      IcebergExtendedPartitionInfo extended_partition_info;
-      bool partition_info_exists = false;
-      for (auto& pi : data_extended_partition_info) {
-        if (pi.field_id == spec_field.partition_field_id) {
-          extended_partition_info = pi;
-          partition_info_exists = true;
-          break;
-        }
-      }
-
-      if (!partition_info_exists || extended_partition_info.value.IsNull()) {
-        partitions[i].contains_null = true;
+  const auto& fields = partition_spec.fields;
+  partitions.clear();
+  partitions.reserve(fields.size());
+  for (idx_t i = 0; i != fields.size(); ++i) {
+    const auto& field = fields[i];
+    const auto type = manifest_entries.front().data_file.PartitionType(
+      field, target_schema, metadata.GetSchemas());
+    auto& summary = partitions.emplace_back();
+    summary.contains_nan = false;
+    Value lower;
+    Value upper;
+    for (const auto& entry : manifest_entries) {
+      const auto* value =
+        entry.data_file.PartitionValue(i, field.partition_field_id);
+      if (!value || value->IsNull()) {
+        summary.contains_null = true;
         continue;
       }
-
-      // Get them serialized type from the DataFilePartitionInfo's transform and
-      // source_type
-      auto serialized_type =
-        extended_partition_info.transform.GetSerializedType(
-          extended_partition_info.source_type);
-
-      // Cast the partition value (stored as VARCHAR) to the correct serialized
-      // type so we can compare typed values
-      auto typed_value =
-        extended_partition_info.value.DefaultCastAs(serialized_type);
-
-      if (!initialized[i]) {
-        min_values[i] = typed_value;
-        max_values[i] = typed_value;
-        initialized[i] = true;
-      } else {
-        if (typed_value < min_values[i]) {
-          min_values[i] = typed_value;
-        }
-        if (typed_value > max_values[i]) {
-          max_values[i] = typed_value;
-        }
+      auto typed = value->DefaultCastAs(type);
+      if (lower.IsNull()) {
+        lower = typed;
+        upper = std::move(typed);
+      } else if (typed < lower) {
+        lower = std::move(typed);
+      } else if (typed > upper) {
+        upper = std::move(typed);
       }
     }
-  }
-
-  // Serialize the min/max values as bounds
-  for (idx_t i = 0; i < num_fields; i++) {
-    if (!initialized[i]) {
+    if (lower.IsNull()) {
       continue;
     }
-    auto& spec_field = partition_spec.fields[i];
-    // Find one IcebergPartitionInfo entry to get the type info
-    IcebergExtendedPartitionInfo extended_partition_info;
-    bool have_extended_partition_info = false;
-    for (auto& entry : manifest_entries) {
-      auto& data_file = entry.data_file;
-      auto data_extended_partition_info =
-        data_file.GetExtendedPartitionInfo(metadata, target_schema);
-      for (auto& pi : data_extended_partition_info) {
-        if (pi.field_id == spec_field.partition_field_id &&
-            !pi.value.IsNull()) {
-          extended_partition_info = pi;
-          have_extended_partition_info = true;
-          break;
-        }
+    auto set_bound = [&](Value& result, Value&& value, SerializeBound bound) {
+      auto serialized =
+        IcebergValue::SerializeValue(std::move(value), type, bound);
+      if (serialized.HasValue()) {
+        result = std::move(serialized.value);
       }
-      if (have_extended_partition_info) {
-        break;
-      }
-    }
-    D_ASSERT(have_extended_partition_info);
-    auto serialized_type = extended_partition_info.transform.GetSerializedType(
-      extended_partition_info.source_type);
-    // min/max_values already in their partition result value types. We cast
-    // those to varchar to serialize them again unless they are blob, in which
-    // case we do not cast and serialize
-    SerializeResult lower_result =
-      SerializeResult(min_values[i].type(), min_values[i]);
-    SerializeResult upper_result =
-      SerializeResult(max_values[i].type(), max_values[i]);
-    if (min_values[i].type() != LogicalType::BLOB &&
-        max_values[i].type() != LogicalType::BLOB) {
-      lower_result = IcebergValue::SerializeValue(
-        min_values[i].DefaultCastAs(LogicalType::VARCHAR), min_values[i].type(),
-        SerializeBound::LOWER_BOUND);
-      upper_result = IcebergValue::SerializeValue(
-        max_values[i].DefaultCastAs(LogicalType::VARCHAR), max_values[i].type(),
-        SerializeBound::UPPER_BOUND);
-    }
-
-    if (lower_result.HasValue()) {
-      partitions[i].lower_bound = lower_result.GetValue();
-    }
-    if (upper_result.HasValue()) {
-      partitions[i].upper_bound = upper_result.GetValue();
-    }
+    };
+    set_bound(summary.lower_bound, std::move(lower),
+              SerializeBound::LOWER_BOUND);
+    set_bound(summary.upper_bound, std::move(upper),
+              SerializeBound::UPPER_BOUND);
   }
 }
 

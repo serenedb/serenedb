@@ -651,11 +651,6 @@ SerializeResult IcebergValue::SerializeValue(
         Value::BLOB(const_data_ptr_cast(bytes.data()), bytes.size()));
     }
     case LogicalTypeId::BOOLEAN: {
-      //! Iceberg serializes boolean bounds as a single byte: 0x00 = false, 0x01
-      //! = true. The value arrives as a string ("0"/"1" from parquet
-      //! RETURN_STATS column stats -- proper since duckdb#20222 -- or
-      //! "true"/"false" from the partition-value VARCHAR cast in the
-      //! manifest-list writer); the BOOLEAN cast accepts both forms.
       const uint8_t val =
         input_value.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>() ? 1
                                                                          : 0;

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -53,22 +54,6 @@ std::string_view IcebergManifestEntryContentTypeToString(
 std::string_view IcebergManifestEntryStatusTypeToString(
   IcebergManifestEntryStatusType type);
 
-//! Combined partition information for a single partition field in a data file
-struct IcebergExtendedPartitionInfo {
-  //! The partition field name
-  std::string name;
-  //! The source column id from the table schema
-  uint64_t source_id = 0;
-  //! The partition field id (unique within a partition spec)
-  uint64_t field_id = 0;
-  //! The partition transform applied to the source column
-  IcebergTransform transform;
-  //! The source column type from the table schema
-  LogicalType source_type;
-  //! The actual partition value for this data file
-  Value value;
-};
-
 struct IcebergPartitionInfo {
   //! The partition field_id
   uint64_t field_id;
@@ -86,7 +71,7 @@ struct IcebergPartitionInfo {
 //! spec, so the two travel as a pair.
 struct IcebergPartition {
   int32_t partition_spec_id = 0;
-  std::vector<IcebergPartitionInfo> fields;
+  std::span<const IcebergPartitionInfo> fields;
 };
 
 struct IcebergDataFile {
@@ -146,15 +131,10 @@ struct IcebergDataFile {
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata,
     const irs::containers::FlatHashSet<int32_t>& partition_spec_ids);
-  // Get extended partition info. A data_file struct stores partition info as
-  // struct {partition_name: val} (with partition field id for the struct key.
-  // extended partition info returns extra information about these partitions
-  // like source column id, source type, transform, and partition value.
-  // Resolve source types in target_schema, falling back to historical schemas
-  // for dropped columns.
-  const std::vector<IcebergExtendedPartitionInfo> GetExtendedPartitionInfo(
-    const IcebergTableMetadata& metadata,
-    const IcebergTableSchema& target_schema) const;
+  LogicalType PartitionType(const IcebergPartitionSpecField& field,
+                            const IcebergTableSchema& schema,
+                            const IcebergTableMetadataSchemas& schemas) const;
+  const Value* PartitionValue(idx_t index, uint64_t field_id) const;
 
  public:
   void SetFirstRowId(std::optional<int64_t> first_row_id);
@@ -168,9 +148,6 @@ struct IcebergDataFile {
     IcebergManifestEntryContentType::DATA;
   std::string file_path;
   std::string file_format;
-  //! Combined partition information in partition spec order.
-  //! Contains name, source_id, field_id, transform, source_type, and the actual
-  //! partition value.
   std::vector<IcebergPartitionInfo> partition_info;
   int64_t record_count;
 
@@ -238,10 +215,6 @@ struct IcebergManifestEntry {
 //! into a manifest declaring that spec.
 using partitioned_manifest_entry_map_t =
   std::map<int32_t, std::vector<IcebergManifestEntry>>;
-
-//! A file's partition values looked up by partition field id.
-using partition_value_map_t =
-  irs::containers::FlatHashMap<uint64_t, std::reference_wrapper<const Value>>;
 
 struct IcebergManifestListEntry;
 

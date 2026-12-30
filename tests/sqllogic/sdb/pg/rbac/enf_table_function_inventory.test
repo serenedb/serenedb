@@ -3,6 +3,9 @@ SELECT DISTINCT function_name FROM sdb_functions() WHERE function_type = 'table'
 ----
 function_name
 aclexplode
+adbc_execute
+adbc_query
+adbc_scan
 arrow_kv_metadata
 arrow_scan
 arrow_scan_dumb
@@ -148,6 +151,8 @@ sdb_indexes
 sdb_job_runs
 sdb_jobs
 sdb_keywords
+sdb_load_adbc_driver
+sdb_loaded_drivers
 sdb_log_contexts
 sdb_logs
 sdb_memory

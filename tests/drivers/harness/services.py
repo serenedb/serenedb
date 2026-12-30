@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import hmac
 import http.client
+import importlib.util
 import json
 import os
 import random
@@ -42,6 +43,8 @@ SUFFIX_SERVICES = {
     "_pgscan": ("postgres",),
     "_pgscan_tls": ("postgres",),
     "_chscan": ("clickhouse",),
+    "_adbc": ("adbc",),
+    "_adbcpg": ("adbc", "postgres"),
 }
 DEPENDS = {"iceberg": ("minio",)}
 ICEBERG_DATA = "${RESOURCES}/tests/iceberg"
@@ -111,6 +114,21 @@ def resources_read_in(path, text):
         raise ValueError(f"{path}: a test names the directory of tests/resources it reads right after the variable: "
                          "${TEST_RESOURCES}/<directory>/ in SQL, {TEST_RESOURCES}/<directory>/ in python")
     return [f"resources/{directory}" for directory in sorted(set(directories))]
+
+
+def adbc_driver(name):
+    if path := os.environ.get(f"ADBC_{name.upper()}_DRIVER"):
+        return path
+    if name == "duckdb":
+        if directory := os.environ.get("DUCKDB_LIB_DIR"):
+            return str(Path(directory) / "libduckdb.so")
+        raise RuntimeError("DuckDB's library is missing: set DUCKDB_LIB_DIR to its directory "
+                           "(tests/sqllogic/README.md) or ADBC_DUCKDB_DRIVER to the library")
+    spec = importlib.util.find_spec(f"adbc_driver_{name}")
+    if spec is None:
+        raise RuntimeError(f"the ADBC {name} driver is missing: install adbc-driver-{name} "
+                           f"(scripts/ci/test-data-requirements.txt) or set ADBC_{name.upper()}_DRIVER to its library")
+    return str(Path(spec.origin).parent / f"libadbc_driver_{name}.so")
 
 
 def fixture_image_tag(name):
@@ -463,6 +481,10 @@ class ServiceSet:
         check_out(REPO, TEST_RESOURCES, "duckdb_postgres")
         for fixture in DUCKDB_POSTGRES_FIXTURES:
             psql("postgresscanner", data=(REPO / TEST_RESOURCES / "duckdb_postgres" / "test" / fixture).read_bytes())
+
+    def _start_adbc(self):
+        self.env.update({f"ADBC_{name.upper()}_DRIVER": adbc_driver(name)
+                         for name in ("sqlite", "postgresql", "duckdb")})
 
     def _start_clickhouse(self):
         fixtures_sql = FIXTURES / "clickhouse" / "01_init.sql"

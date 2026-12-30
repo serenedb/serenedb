@@ -15,6 +15,7 @@ FROM pg_foreign_data_wrapper
 ORDER BY fdwname;
 ----
 oid	fdwname	owner	fdwhandler	fdwvalidator	owner_uses	fdwoptions
+16889	adbc_fdw	postgres	0	0	t	NULL
 16884	clickhouse_fdw	postgres	0	0	t	NULL
 16885	iceberg_fdw	postgres	0	0	t	NULL
 16886	postgres_fdw	postgres	0	0	t	NULL
@@ -68,6 +69,7 @@ query
 SELECT fdwname, fdwoptions FROM pg_foreign_data_wrapper ORDER BY fdwname;
 ----
 fdwname	fdwoptions
+adbc_fdw	NULL
 clickhouse_fdw	NULL
 iceberg_fdw	NULL
 postgres_fdw	NULL

@@ -1,0 +1,170 @@
+control substitution on
+
+# DOCS_TEST: attach
+
+# DOCS_TEST_RAW
+#| ATTACH 'sqlite:file:/var/data/games.sqlite' AS games (TYPE adbc);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_docs.sqlite' AS addocs_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}');
+
+# DOCS_TEST: write
+
+# DOCS_TEST_RAW
+#| CREATE TABLE games.main.catalog (id BIGINT, name VARCHAR, price DOUBLE);
+#|
+#| INSERT INTO games.main.catalog
+#| VALUES (1, 'Monopoly', 19.99), (2, 'Scrabble', 17.99), (3, 'Risk', 29.99);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE addocs_${__DATABASE__}.main.catalog (id BIGINT, name VARCHAR, price DOUBLE);
+
+statement ok
+INSERT INTO addocs_${__DATABASE__}.main.catalog
+VALUES (1, 'Monopoly', 19.99), (2, 'Scrabble', 17.99), (3, 'Risk', 29.99);
+
+# DOCS_TEST: read
+
+# DOCS_TEST_RAW
+#| SELECT name, price
+#| FROM games.main.catalog
+#| WHERE price < 20
+#| ORDER BY price;
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, price
+FROM addocs_${__DATABASE__}.main.catalog
+WHERE price < 20
+ORDER BY price;
+----
+name	price
+Scrabble	17.99
+Monopoly	19.99
+
+# DOCS_TEST: query
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM adbc_query('games', 'SELECT count(*) AS games, max(price) AS highest FROM catalog');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM adbc_query('addocs_${__DATABASE__}', 'SELECT count(*) AS games, max(price) AS highest FROM catalog');
+----
+games	highest
+3	29.99
+
+# DOCS_TEST: execute
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM adbc_execute('games', 'DELETE FROM catalog WHERE price > 25');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM adbc_execute('addocs_${__DATABASE__}', 'DELETE FROM catalog WHERE price > 25');
+----
+rowcount
+1
+
+# DOCS_TEST: scan
+
+# DOCS_TEST_RAW
+#| SELECT id, name
+#| FROM adbc_scan('driver=/opt/adbc/libadbc_driver_sqlite.so uri=file:/var/data/games.sqlite', 'main', 'catalog')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name
+FROM adbc_scan('driver=${ADBC_SQLITE_DRIVER} uri=file:${__TEST_DIR__}/${__DATABASE__}_docs.sqlite', 'main', 'catalog')
+ORDER BY id;
+----
+id	name
+1	Monopoly
+2	Scrabble
+
+# DOCS_TEST: create_server
+
+# DOCS_TEST_RAW
+#| CREATE SERVER games_server FOREIGN DATA WRAPPER adbc_fdw
+#|   OPTIONS (uri 'file:/var/data/games.sqlite', driver '/opt/adbc/libadbc_driver_sqlite.so');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SERVER addocsrv_${__DATABASE__} FOREIGN DATA WRAPPER adbc_fdw
+  OPTIONS (uri 'file:${__TEST_DIR__}/${__DATABASE__}_docs.sqlite', driver '${ADBC_SQLITE_DRIVER}');
+
+query
+SELECT count(*) FROM addocsrv_${__DATABASE__}.main.catalog;
+----
+count
+2
+
+statement ok
+DROP SERVER addocsrv_${__DATABASE__};
+
+# DOCS_TEST: entrypoint
+
+# DOCS_TEST_RAW
+#| ATTACH '' AS ducks (
+#|   TYPE adbc,
+#|   driver '/opt/duckdb/libduckdb.so',
+#|   entrypoint 'duckdb_adbc_init',
+#|   path '/var/data/ducks.duckdb'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '' AS addocd_${__DATABASE__} (
+  TYPE adbc,
+  driver '${ADBC_DUCKDB_DRIVER}',
+  entrypoint 'duckdb_adbc_init',
+  path '${__TEST_DIR__}/${__DATABASE__}_docs.duckdb'
+);
+
+statement ok
+DETACH addocd_${__DATABASE__};
+
+# DOCS_TEST: load_driver
+
+# DOCS_TEST_RAW
+#| SELECT version
+#| FROM sdb_load_adbc_driver('/opt/adbc/libadbc_driver_sqlite.so');
+
+# DOCS_TEST_BODY
+
+query
+SELECT version
+FROM sdb_load_adbc_driver('${ADBC_SQLITE_DRIVER}');
+----
+version
+ADBC 1.1.0
+
+# DOCS_TEST: loaded_drivers
+
+# DOCS_TEST_BODY
+
+query
+SELECT driver_name, version
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'adbc_sqlite';
+----
+driver_name	version
+adbc_sqlite	ADBC 1.1.0
+
+statement ok
+DETACH addocs_${__DATABASE__};

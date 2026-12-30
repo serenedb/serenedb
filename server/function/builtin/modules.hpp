@@ -41,6 +41,7 @@ enum class CollationType;
 void RegisterBuiltins(bool shell);
 void SetupModules();
 
+void RegisterAdbc(BuiltinFunctions& loader);
 void RegisterArrow(BuiltinFunctions& loader);
 void RegisterAutocomplete(BuiltinFunctions& loader);
 void RegisterAvro(BuiltinFunctions& loader);

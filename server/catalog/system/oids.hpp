@@ -57,6 +57,7 @@ inline constexpr duckdb::idx_t kSdbMergesHistoryTable =
   irs::pg::kMinSystem + 408;
 
 inline constexpr std::array kForeignDataWrappers{
+  irs::pg::SystemObject{irs::pg::kMinSystem + 505, "adbc_fdw"},
   irs::pg::SystemObject{irs::pg::kMinSystem + 500, "clickhouse_fdw"},
   irs::pg::SystemObject{irs::pg::kMinSystem + 501, "iceberg_fdw"},
   irs::pg::SystemObject{irs::pg::kMinSystem + 502, "postgres_fdw"},

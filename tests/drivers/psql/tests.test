@@ -888,12 +888,13 @@ skipif postgres
 > +----------------+----------+---------+-----------+
 > |      Name      |  Owner   | Handler | Validator |
 > +----------------+----------+---------+-----------+
+> | adbc_fdw       | postgres | -       | -         |
 > | clickhouse_fdw | postgres | -       | -         |
 > | iceberg_fdw    | postgres | -       | -         |
 > | postgres_fdw   | postgres | -       | -         |
 > | serenedb_fdw   | postgres | -       | -         |
 > +----------------+----------+---------+-----------+
-> (4 rows)
+> (5 rows)
 
 \dy
 ----

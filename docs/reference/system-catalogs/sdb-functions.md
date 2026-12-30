@@ -70,6 +70,7 @@ The following metadata functions are available:
 | [`sdb_jobs()`](#sdb_jobs) | Scheduled jobs and their run state |
 | [`sdb_keywords()`](#sdb_keywords) | Keywords and reserved words |
 | [`sdb_log_contexts()`](#sdb_log_contexts) | Contexts of log entries |
+| [`sdb_loaded_drivers()`](#sdb_loaded_drivers) | Vendor driver libraries loaded into the server |
 | [`sdb_logs()`](#sdb_logs) | Log entries |
 | [`sdb_memory()`](#sdb_memory) | Buffer manager memory usage |
 | [`sdb_optimizers()`](#sdb_optimizers) | Available optimization rules |
@@ -368,6 +369,19 @@ The `sdb_log_contexts()` function provides information on the contexts of Serene
 | `transaction_id` | The identifier of the transaction.                                                                                                             | `UBIGINT` |
 | `query_id`       | The identifier of the query.                                                                                                                   | `UBIGINT` |
 | `thread_id`      | The identifier of the thread.                                                                                                                  | `UBIGINT` |
+
+## `sdb_loaded_drivers`
+
+The `sdb_loaded_drivers()` function lists the vendor driver libraries the server has loaded, such as [ADBC drivers](../../integrations/databases/adbc.md). A library is loaded the first time a statement needs it and stays loaded until the server restarts. Only superusers can call the function.
+
+<SqlLogicTest id="reference/system-catalogs/sdb-functions/example_038" />
+
+| Column        | Description                                                    | Type      |
+| :------------ | :------------------------------------------------------------- | :-------- |
+| `driver_name` | The name of the driver, such as `adbc_sqlite`.                 | `VARCHAR` |
+| `path`        | The file the library was loaded from.                          | `VARCHAR` |
+| `version`     | The version the library reports, such as `ADBC 1.1.0`.         | `VARCHAR` |
+| `initialized` | Whether the library ran a one-time initialization when loaded. | `BOOLEAN` |
 
 ## `sdb_logs`
 

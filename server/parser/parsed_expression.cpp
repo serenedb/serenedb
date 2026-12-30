@@ -16,55 +16,33 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
-#include "server/parser/expression/list.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 
 bool ParsedExpression::IsAggregate() const {
-  bool is_aggregate = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      is_aggregate |= child.IsAggregate();
-    });
-  return is_aggregate;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.IsAggregate(); });
 }
 
 bool ParsedExpression::IsWindow() const {
-  bool is_window = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this,
-    [&](const ParsedExpression& child) { is_window |= child.IsWindow(); });
-  return is_window;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.IsWindow(); });
 }
 
 bool ParsedExpression::IsScalar() const {
-  bool is_scalar = true;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      if (!child.IsScalar()) {
-        is_scalar = false;
-      }
-    });
-  return is_scalar;
+  return ParsedExpressionIterator::AllChild(
+    *this, [](const ParsedExpression& child) { return child.IsScalar(); });
 }
 
 bool ParsedExpression::HasParameter() const {
-  bool has_parameter = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      has_parameter |= child.HasParameter();
-    });
-  return has_parameter;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.HasParameter(); });
 }
 
 bool ParsedExpression::HasSubquery() const {
-  bool has_subquery = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    *this, [&](const ParsedExpression& child) {
-      has_subquery |= child.HasSubquery();
-    });
-  return has_subquery;
+  return ParsedExpressionIterator::AnyChild(
+    *this, [](const ParsedExpression& child) { return child.HasSubquery(); });
 }
 
 bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression>& left,

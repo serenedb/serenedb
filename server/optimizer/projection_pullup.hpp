@@ -26,7 +26,7 @@ class ProjectionPullup : public LogicalOperatorVisitor {
                             std::unique_ptr<LogicalOperator>& root)
     : optimizer(optimizer_p), root(root), path(own_path) {}
 
-  void Optimize(std::unique_ptr<LogicalOperator>& op);
+  void Optimize(std::unique_ptr<LogicalOperator>& op) { VisitOperator(op); }
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
  private:
@@ -44,8 +44,6 @@ class ProjectionPullup : public LogicalOperatorVisitor {
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>& path;
   optional_ptr<LogicalOperator> known_output_of;
   optional_ptr<const std::vector<ColumnBinding>> known_output;
-  optional_ptr<LogicalOperator> FindParent(LogicalOperator& target,
-                                           LogicalOperator& current);
   void PopParents(const LogicalOperator& op);
   void VisitPathOperator(std::unique_ptr<LogicalOperator>& op);
   void OptimizeBelow(

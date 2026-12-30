@@ -29,6 +29,7 @@
 #include <system_error>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/instance_directory.hpp"
 #include "server/catalog/names.hpp"
@@ -227,11 +228,7 @@ const catalog::Constraint* KeyOfIndex(const Object& object, Oid index) {
   if (!table || index == 0) {
     return nullptr;
   }
-  const auto it = absl::c_find_if(table->constraints,
-                                  [&](const catalog::Constraint& constraint) {
-                                    return constraint.index == index;
-                                  });
-  return it == table->constraints.end() ? nullptr : &*it;
+  return irs::FindBy(table->constraints, &catalog::Constraint::index, index);
 }
 
 Oid TypeOidOf(const Object& object) {

@@ -208,8 +208,6 @@ const TableDefinition* WriteTarget::Definition() const {
   return local ? &local->object->As<TableDefinition>() : nullptr;
 }
 
-bool WriteTarget::ServerFills() const { return source && !source->fill; }
-
 bool WriteTarget::HasUnknownDefault(uint32_t column) const {
   if (!ServerFills()) {
     return false;

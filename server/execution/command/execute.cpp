@@ -36,10 +36,6 @@ PhysicalExecute::GetChildren() const {
   return {plan};
 }
 
-void PhysicalExecute::CountExecution() const {
-  statement.CountExecution(custom_plan);
-}
-
 void PhysicalExecute::BuildPipelines(Pipeline& current,
                                      MetaPipeline& meta_pipeline) {
   CountExecution();

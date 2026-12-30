@@ -41,9 +41,8 @@ struct VariantPathFunction {
     const auto& variant_vec = input.data[0];
 
     if (input.ColumnCount() == 2) {
-      const auto& path = input.data[1];
+      [[maybe_unused]] const auto& path = input.data[1];
       D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
-      (void)path;
     }
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);

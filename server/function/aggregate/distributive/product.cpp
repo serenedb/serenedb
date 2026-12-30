@@ -130,11 +130,9 @@ struct ProductFunction : public ClusteredStateCopy {
 }  // namespace
 
 AggregateFunction ProductFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<ProductState, double, double,
-                                               ProductFunction>(
-    LogicalType(LogicalTypeId::DOUBLE), LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("arg");
-  return fun;
+  return AggregateFunction::UnaryAggregate<ProductState, double, double,
+                                           ProductFunction>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "arg");
 }
 
 }  // namespace duckdb

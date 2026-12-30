@@ -32,15 +32,9 @@
 #include "iresearch/utils/geo/coding.hpp"
 
 class S2LatLng;
-class S2Loop;
-class S2Polyline;
-class S2Polygon;
 class Encoder;
 
 namespace irs::geo {
-
-class S2MultiPointRegion;
-class S2MultiPolylineRegion;
 
 class ShapeContainer;
 

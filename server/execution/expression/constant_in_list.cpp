@@ -21,6 +21,8 @@
 #include "server/execution/expression/constant_in_list.hpp"
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -37,7 +39,7 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
   std::vector<std::string> owned;
   bool has_null = false;
   auto& children = expr.GetChildren();
-  if (std::is_same<T, string_t>::value) {
+  if constexpr (std::is_same_v<T, string_t>) {
     owned.reserve(children.size());
   }
   for (idx_t i = 1; i < children.size(); i++) {
@@ -46,7 +48,7 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
       has_null = true;
       continue;
     }
-    if constexpr (std::is_same<T, string_t>::value) {
+    if constexpr (std::is_same_v<T, string_t>) {
       owned.push_back(StringValue::Get(value));
       constants.push_back(string_t(owned.back()));
     } else {
@@ -95,29 +97,14 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
   return true;
 }
 
+using ListTypes = NumericTypes::With<bool, string_t>;
+
 }  // namespace
 
 bool ConstantInList::Supports(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      return true;
-    case PhysicalType::VARCHAR:
-      return StringType::GetCollation(type).empty();
-    default:
-      return false;
-  }
+  return ListTypes::Contains(type.InternalType()) &&
+         (type.InternalType() != PhysicalType::VARCHAR ||
+          StringType::GetCollation(type).empty());
 }
 
 bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
@@ -136,38 +123,10 @@ bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
   }
   const bool negate =
     expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN;
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return Execute<bool>(expr, left, count, result, negate);
-    case PhysicalType::INT8:
-      return Execute<int8_t>(expr, left, count, result, negate);
-    case PhysicalType::INT16:
-      return Execute<int16_t>(expr, left, count, result, negate);
-    case PhysicalType::INT32:
-      return Execute<int32_t>(expr, left, count, result, negate);
-    case PhysicalType::INT64:
-      return Execute<int64_t>(expr, left, count, result, negate);
-    case PhysicalType::INT128:
-      return Execute<hugeint_t>(expr, left, count, result, negate);
-    case PhysicalType::UINT8:
-      return Execute<uint8_t>(expr, left, count, result, negate);
-    case PhysicalType::UINT16:
-      return Execute<uint16_t>(expr, left, count, result, negate);
-    case PhysicalType::UINT32:
-      return Execute<uint32_t>(expr, left, count, result, negate);
-    case PhysicalType::UINT64:
-      return Execute<uint64_t>(expr, left, count, result, negate);
-    case PhysicalType::UINT128:
-      return Execute<uhugeint_t>(expr, left, count, result, negate);
-    case PhysicalType::FLOAT:
-      return Execute<float>(expr, left, count, result, negate);
-    case PhysicalType::DOUBLE:
-      return Execute<double>(expr, left, count, result, negate);
-    case PhysicalType::VARCHAR:
-      return Execute<string_t>(expr, left, count, result, negate);
-    default:
-      return false;
-  }
+  return irs::Resolve<ListTypes>(
+    type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      return Execute<T>(expr, left, count, result, negate);
+    });
 }
 
 }  // namespace duckdb

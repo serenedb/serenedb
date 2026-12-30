@@ -47,7 +47,7 @@ PEGTransformerFactory::TransformMergeIntoStatement(
     auto& action = merge_match_result.second;
     // Once an unconditional clause has been seen for a condition type, no
     // further clauses of the same type are allowed: they would be unreachable.
-    if (unconditional_actions.count(action_condition)) {
+    if (unconditional_actions.contains(action_condition)) {
       const auto action_condition_str =
         MergeQueryNode::ActionConditionToString(action_condition);
       throw ParserException(

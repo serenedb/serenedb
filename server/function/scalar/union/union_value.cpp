@@ -20,16 +20,6 @@
 namespace duckdb {
 namespace {
 
-struct UnionValueBindData : public FunctionData {
-  UnionValueBindData() {}
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<UnionValueBindData>();
-  }
-  bool Equals(const FunctionData& other_p) const override { return true; }
-};
-
 void UnionValueFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
   // Assign the new entries to the result vector

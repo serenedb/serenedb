@@ -19,7 +19,8 @@ namespace duckdb {
 //! subqueries, column refs, etc)
 class ConstantBinder : public ExpressionBinder {
  public:
-  ConstantBinder(Binder& binder, ClientContext& context, std::string clause);
+  ConstantBinder(Binder& binder, ClientContext& context, std::string clause)
+    : ExpressionBinder(binder, context), clause(std::move(clause)) {}
 
   //! The location where this binder is used, used for error messages
   std::string clause;
@@ -28,7 +29,9 @@ class ConstantBinder : public ExpressionBinder {
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return absl::StrCat(clause, " cannot contain aggregates!");
+  }
 };
 
 }  // namespace duckdb

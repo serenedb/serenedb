@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/edit_kernels.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
@@ -608,11 +609,12 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
     const uint32_t size = kConstant ? constant_size : x.GetSize();
     int64_t different = kMisaligned;
     if (size != y.GetSize()) [[unlikely]] {
-      if (kBytes) {
+      if constexpr (kBytes) {
         out[at] = kImpossible;
         continue;
+      } else {
+        budget.Spend(std::max<uint32_t>(size, y.GetSize()) / kWordChunks);
       }
-      budget.Spend(std::max<uint32_t>(size, y.GetSize()) / kWordChunks);
     } else if (size <= kBlock) {
       const uint32_t stored =
         kConstant ? constant_stored : std::max(size, kInlined);

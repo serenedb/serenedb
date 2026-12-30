@@ -179,8 +179,8 @@ std::vector<const Object*> NeededBy(const CatalogView& view,
   for (const auto* object : objects) {
     add(*object);
   }
-  for (size_t i = 0; i < needed.size(); ++i) {
-    add(*needed[i]);
+  for (const auto& need : needed) {
+    add(*need);
   }
   absl::c_sort(needed, [](const Object* a, const Object* b) {
     return std::tie(a->header.kind, a->header.name) <

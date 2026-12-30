@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE bags (id INTEGER PRIMARY KEY, marks INTEGER[]);
+
+statement ok
+INSERT INTO bags VALUES (1, [-2, -1, -1, 1, 4, NULL]), (2, [4]), (3, []);
+
+statement ok
+CREATE INDEX bag_counts ON bags USING inverted (
+    id,
+    (list_aggregate(marks, 'bitstring_agg', -2, 4)) included(),
+    (list_aggregate(marks, 'bitstring_agg', -4, 4)) included(),
+    (map_values(list_aggregate(marks, 'histogram', [-1, 1, 3]))) included(),
+    (map_values(list_aggregate(marks, 'histogram_exact', [-1, 1, 3]))) included()
+);
+
+statement ok
+INSERT INTO bags VALUES (4, NULL), (5, [NULL]), (6, [-1, -1, 3]);
+
+statement ok
+UPDATE bags SET marks = [0, 2, 2, 3] WHERE id = 2;
+
+statement error
+UPDATE bags SET marks = [1, -3] WHERE id = 1;
+----
+db error: ERROR: Value -3 is outside of provided min and max range (-2 <-> 4)
+
+
+query
+SELECT id,
+       list_aggregate(marks, 'bitstring_agg', -2, 4) AS marked,
+       list_aggregate(marks, 'bitstring_agg', -4, 4) AS wider,
+       map_values(list_aggregate(marks, 'histogram', [-1, 1, 3])) AS ranges,
+       map_values(list_aggregate(marks, 'histogram_exact', [-1, 1, 3])) AS exact
+FROM bag_counts ORDER BY id;
+----
+id	marked	wider	ranges	exact
+1	1101001	001101001	{3,1,0,1}	{2,1,0,2}
+2	0010110	000010110	{0,1,3}	{0,0,1,3}
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL
+6	0100010	000100010	{2,0,1}	{2,0,1}

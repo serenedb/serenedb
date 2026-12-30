@@ -1,0 +1,65 @@
+statement ok
+CREATE TABLE fkv_parent (k bigint PRIMARY KEY);
+
+statement ok
+INSERT INTO fkv_parent VALUES (1);
+
+statement ok
+CREATE TABLE fkv_child (id int PRIMARY KEY, ref bigint);
+
+statement ok
+INSERT INTO fkv_child VALUES (1, 1), (2, 9), (3, 9), (4, 10), (5, NULL);
+
+statement ok
+ALTER TABLE fkv_child ADD CONSTRAINT fkv_fk FOREIGN KEY (ref) REFERENCES fkv_parent NOT VALID;
+
+statement count 1
+DELETE FROM fkv_child WHERE id = 2;
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM fkv_child WHERE id = 4;
+
+statement error
+ALTER TABLE fkv_child VALIDATE CONSTRAINT fkv_fk;
+----
+db error: ERROR: insert or update on table "fkv_child" violates foreign key constraint "fkv_fk"
+DETAIL: Key (ref)=(9) is not present in table "fkv_parent".
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM fkv_child WHERE id = 4;
+
+statement ok
+INSERT INTO fkv_parent VALUES (9);
+
+statement ok
+ALTER TABLE fkv_child VALIDATE CONSTRAINT fkv_fk;
+
+statement ok
+COMMIT;
+
+query
+SELECT c.id, c.ref, p.k FROM fkv_child c LEFT JOIN fkv_parent p ON p.k = c.ref ORDER BY c.id;
+----
+id	ref	k
+1	1	1
+3	9	9
+5	NULL	NULL
+
+query
+SELECT convalidated FROM pg_constraint WHERE conrelid = 'fkv_child'::regclass AND conname = 'fkv_fk';
+----
+convalidated
+t
+
+statement ok
+DROP TABLE fkv_child, fkv_parent;

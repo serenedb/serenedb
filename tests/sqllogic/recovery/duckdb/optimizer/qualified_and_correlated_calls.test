@@ -1,0 +1,92 @@
+control substitution on
+
+statement ok
+CREATE TABLE t AS SELECT i::INTEGER AS v, (i % 5)::INTEGER AS g FROM range(50) x(i);
+
+statement ok
+CREATE TABLE filter_input(i INTEGER, p VARCHAR);
+
+statement ok
+INSERT INTO filter_input VALUES (1, 'a'), (2, 'b'), (NULL, 'n'), (1, 'a');
+
+statement ok
+CREATE SECURE VIEW filter_view AS SELECT * FROM filter_input;
+
+statement ok
+CREATE SCHEMA range_shadow;
+
+statement ok
+CREATE MACRO range_shadow.range(x) AS TABLE SELECT 99 AS i;
+
+statement ok
+SET search_path = range_shadow, pg_catalog, public;
+
+foreach verification copy reparse serialize
+
+onlyif verification=copy
+statement ok
+SET sdb_faults = 'verify_statement_copy';
+
+onlyif verification=reparse
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+onlyif verification=serialize
+statement ok
+SET sdb_faults = 'verify_statement_serialize';
+
+query
+SELECT * FROM range(2);
+----
+i
+99
+
+query
+SELECT i FROM pg_catalog.range(2) r(i) ORDER BY i;
+----
+i
+0
+1
+
+query
+SELECT i FROM pg_catalog.range(2, 4) r(i) ORDER BY i;
+----
+i
+2
+3
+
+query
+SELECT pg_catalog.abs(i) AS v, pg_catalog.min(i) OVER () AS lowest,
+       pg_catalog.row_number() OVER (ORDER BY i) AS n
+FROM pg_catalog.range(3) r(i) ORDER BY i;
+----
+v	lowest	n
+0	0	1
+1	0	2
+2	0	3
+
+query
+SELECT p FROM filter_view WHERE i = 1 ORDER BY p;
+----
+p
+a
+a
+
+query
+SELECT count(*) AS rows_, count(*) FILTER (WHERE result IS DISTINCT FROM v % 5) AS wrong
+FROM (SELECT v, (SELECT g FROM t x WHERE x.v = t.v LIMIT 1) AS result FROM t) q;
+----
+rows_	wrong
+50	0
+
+query
+SELECT count(*) AS rows_, min(v) AS low, max(v) AS high, sum(v) AS total
+FROM (SELECT v FROM t UNION SELECT v FROM t) q;
+----
+rows_	low	high	total
+50	0	49	1225
+
+statement ok
+RESET sdb_faults;
+
+endloop

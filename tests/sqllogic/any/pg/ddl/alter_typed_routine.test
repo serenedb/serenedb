@@ -1,0 +1,64 @@
+statement ok
+CREATE TYPE shift_kind AS ENUM ('day', 'night');
+
+statement ok
+CREATE FUNCTION shift_date(d date, kind shift_kind) RETURNS date LANGUAGE sql
+  AS $$ SELECT d + CASE WHEN kind = 'night'::shift_kind THEN 1 ELSE 0 END $$;
+
+statement ok
+CREATE VIEW night_shift AS
+SELECT shift_date(kind => 'night'::shift_kind, d => DATE '2024-02-28') AS night;
+
+statement error
+CREATE OR REPLACE FUNCTION shift_date(d date, code shift_kind) RETURNS date LANGUAGE sql
+  AS $$ SELECT d + 2 $$;
+----
+db error: ERROR: cannot change name of input parameter "kind"
+HINT: Use DROP FUNCTION shift_date(date,shift_kind) first.
+
+
+query
+SELECT night FROM night_shift;
+----
+night
+2024-02-29
+
+statement ok
+CREATE OR REPLACE FUNCTION shift_date(d date, kind shift_kind) RETURNS date LANGUAGE sql
+  AS $$ SELECT d + CASE WHEN kind = 'night'::shift_kind THEN 2 ELSE 0 END $$;
+
+query
+SELECT night, shift_date(DATE '2024-02-28', 'day'::shift_kind) AS day FROM night_shift;
+----
+night	day
+2024-03-01	2024-02-28
+
+statement ok
+CREATE PROCEDURE shift_end(IN kind shift_kind, INOUT d date) LANGUAGE sql
+  AS $$ SELECT shift_date(d, kind) $$;
+
+statement error
+ALTER PROCEDURE shift_end(shift_kind, date) IMMUTABLE;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+statement error
+ALTER PROCEDURE shift_end(shift_kind, date) STRICT;
+----
+db error: ERROR: invalid attribute in procedure definition
+
+
+query
+SELECT prokind, provolatile, proisstrict, array_to_string(proargnames, ',') AS arguments
+FROM pg_proc WHERE proname IN ('shift_date', 'shift_end') ORDER BY proname;
+----
+prokind	provolatile	proisstrict	arguments
+f	v	f	d,kind
+p	v	f	kind,d
+
+query
+CALL shift_end('night'::shift_kind, DATE '2024-02-28');
+----
+d
+2024-03-01

@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEMP TABLE pairs AS SELECT 100000 AS n FROM range(2);
+
+query
+SELECT count(*) AS rows_seen, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS misplaced
+FROM (
+    SELECT v, (row_number() OVER () - 1) % 100000 AS expected
+    FROM (SELECT unnest(range(a.n)) AS v FROM pairs a, pairs b) AS expanded
+) AS positions;
+----
+rows_seen	misplaced
+400000	0
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET max_streaming_buffer_size = '1B';
+
+query
+WITH input AS MATERIALIZED (SELECT i, i % 512 AS g FROM range(200000) AS t(i))
+SELECT (SELECT count(DISTINCT i) FROM input) AS distinct_ids,
+       (SELECT count(DISTINCT g) FROM input) AS groups_seen,
+       (SELECT sum(DISTINCT g) FROM input) AS group_sum;
+----
+distinct_ids	groups_seen	group_sum
+200000	512	130816
+
+statement ok
+SET max_streaming_buffer_size = '64KB';
+
+statement ok
+CREATE TEMP TABLE records AS SELECT DISTINCT (i % 50000) AS id FROM range(100000) AS t(i);
+
+hash-threshold 100
+
+query rowsort
+SELECT a.id AS a_id, b.id AS b_id, c.id AS c_id, d.id AS d_id
+FROM records a
+JOIN records b ON a.id = b.id
+JOIN records c ON a.id = c.id
+JOIN records d ON a.id = d.id;
+----
+200004 values hashing to 28268f1025f34af77a1a473c175d27a4
+
+statement ok
+SET enable_progress_bar = true;
+
+statement ok
+SET enable_progress_bar_print = false;
+
+statement ok
+CREATE TEMP TABLE progress_rows AS SELECT i, i % 10 AS j FROM range(1000000) AS t(i);
+
+query
+SELECT sum(i) AS total FROM progress_rows;
+----
+total
+499999500000
+
+foreach workers 1 2
+
+statement ok
+SET threads = ${workers};
+
+query
+SELECT count(*) AS n FROM progress_rows;
+----
+n
+1000000
+
+query
+SELECT count(*) AS n FROM progress_rows a JOIN progress_rows b USING (i);
+----
+n
+1000000
+
+query
+SELECT count(*) AS n FROM progress_rows WHERE i = (SELECT min(j) FROM progress_rows);
+----
+n
+1
+
+endloop

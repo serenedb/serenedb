@@ -50,24 +50,17 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
   using connector::RowPositions;
   const auto count = rows.size();
   const RowPositions places{rows, count};
-  const auto add_run = [&](uint64_t first, duckdb::idx_t docs) {
-    const auto doc = connector::RowPositionDoc(first);
-    positions.AddRange(connector::RowPositionIndex(first), doc,
-                       doc + static_cast<irs::doc_id_t>(docs));
-  };
   if (count != 0 && places.IsRun(0, count)) {
-    add_run(places[0], count);
+    const auto doc = connector::RowPositionDoc(places[0]);
+    positions.AddRange(connector::RowPositionIndex(places[0]), doc,
+                       doc + static_cast<irs::doc_id_t>(count));
     return;
   }
   for (duckdb::idx_t i = 0; i < count;) {
     const auto [first, docs, end] = places.WordAt(i);
-    if (docs == ~uint64_t{0}) {
-      add_run(first, RowPositions::kWordDocs);
-    } else {
-      positions.Group(connector::RowPositionIndex(first))
-        .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
-                 docs);
-    }
+    positions.Group(connector::RowPositionIndex(first))
+      .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
+               docs);
     i = end;
   }
 }

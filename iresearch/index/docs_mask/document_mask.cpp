@@ -542,19 +542,36 @@ void DocumentMaskBuilder::AddWord(uint32_t word, uint64_t docs) {
   auto& ra = _set.high_low_container;
   const auto at =
     roaring::internal::ra_get_index(&ra, static_cast<uint16_t>(word / kWords));
-  if (at >= 0 && ra.typecodes[at] == BITSET_CONTAINER_TYPE) {
-    auto& bits = *static_cast<Bitset*>(ra.containers[at]);
-    auto& known = bits.words[word % kWords];
-    bits.cardinality += std::popcount(docs & ~known);
-    known |= docs;
-    return;
+  const bool known = at >= 0;
+  if (!known || ra.typecodes[at] != BITSET_CONTAINER_TYPE) {
+    if (docs == ~uint64_t{0}) {
+      AddRange(word * kDocs, (word + 1) * kDocs);
+      return;
+    }
+    if (!known || ra.typecodes[at] != RUN_CONTAINER_TYPE) {
+      std::array<uint32_t, kDocs> values;
+      size_t count = 0;
+      for (; docs != 0; docs &= docs - 1) {
+        values[count++] = word * kDocs + std::countr_zero(docs);
+      }
+      roaring::api::roaring_bitmap_add_many(&_set, count, values.data());
+      return;
+    }
+    auto* runs =
+      static_cast<roaring::internal::run_container_t*>(ra.containers[at]);
+    auto* bits = roaring::internal::bitset_container_from_run(runs);
+    if (!bits) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("Failed to allocate a document mask container"));
+    }
+    roaring::internal::run_container_free(runs);
+    roaring::internal::ra_set_container_at_index(&ra, at, bits,
+                                                 BITSET_CONTAINER_TYPE);
   }
-  std::array<uint32_t, kDocs> values;
-  size_t count = 0;
-  for (; docs != 0; docs &= docs - 1) {
-    values[count++] = word * kDocs + std::countr_zero(docs);
-  }
-  roaring::api::roaring_bitmap_add_many(&_set, count, values.data());
+  auto& bits = *static_cast<Bitset*>(ra.containers[at]);
+  auto& target = bits.words[word % kWords];
+  bits.cardinality += std::popcount(docs & ~target);
+  target |= docs;
 }
 
 void DocumentMaskBuilder::AddSorted(std::span<const doc_id_t> docs) {

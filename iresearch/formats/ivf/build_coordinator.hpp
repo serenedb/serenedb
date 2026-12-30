@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -55,7 +56,7 @@ class IvfBuildCoordinator {
   class AssignerProxy;
   class EncoderProxy;
 
-  void OnBackendError(const IvfBackendException& error);
+  void OnBackendError(std::string_view stage, const IvfBackendException& error);
 
   std::unique_ptr<IvfBuildBackend> _backend;
 };

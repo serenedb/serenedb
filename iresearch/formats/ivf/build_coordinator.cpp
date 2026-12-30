@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -44,7 +45,7 @@ void IvfBuildCoordinator::Step<Stage>::Run(
     return;
   } catch (const IvfBackendException& e) {
     _strategy.reset();
-    _coordinator.OnBackendError(e);
+    _coordinator.OnBackendError(Stage::kName, e);
   }
   _strategy = CpuIvfBuildBackend{}.Make(_stage);
   work(*_strategy);
@@ -92,9 +93,11 @@ std::unique_ptr<IvfEncoder> IvfBuildCoordinator::MakeEncoder(
   return std::make_unique<EncoderProxy>(*this, stage);
 }
 
-void IvfBuildCoordinator::OnBackendError(const IvfBackendException& error) {
+void IvfBuildCoordinator::OnBackendError(std::string_view stage,
+                                         const IvfBackendException& error) {
   if (error.OutOfMemory()) {
-    SDB_WARN(IRESEARCH, "IVF build runs this stage on the CPU: ", error.what());
+    SDB_WARN(IRESEARCH, "IVF build runs the ", stage,
+             " stage on the CPU: ", error.what());
     return;
   }
   SDB_WARN(IRESEARCH, "IVF build continues on the CPU: ", error.what());

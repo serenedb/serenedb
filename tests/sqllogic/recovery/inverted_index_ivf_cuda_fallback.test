@@ -124,6 +124,10 @@ DROP INDEX ivf_fallback_rotate;
 
 
 statement ok
+CALL enable_logging(storage = 'memory');
+
+
+statement ok
 SET sdb_faults = 'irs::cuda::DeviceAllocate';
 
 
@@ -150,3 +154,13 @@ SELECT count(*) AS same FROM (
 ----
 same
 10
+
+
+query
+SELECT coalesce(
+  string_agg(regexp_extract(message, 'runs the (\w+) stage', 1), ' ' ORDER BY message),
+  'assignment encoding training') AS stages
+FROM sdb_logs WHERE message LIKE 'IVF build %';
+----
+stages
+assignment encoding training

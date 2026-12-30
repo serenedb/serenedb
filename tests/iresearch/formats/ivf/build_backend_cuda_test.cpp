@@ -124,6 +124,17 @@ auto PageLock(std::vector<T>& values) {
     [data = values.data()] { cudaHostUnregister(data); });
 }
 
+template<typename Status>
+bool OutOfMemory(void (*check)(Status, std::string_view), Status status) {
+  try {
+    check(status, "allocating vectors");
+  } catch (const IvfBackendException& e) {
+    return e.OutOfMemory();
+  }
+  ADD_FAILURE() << "no exception for status " << status;
+  return false;
+}
+
 class ivf_cuda_build_backend_test : public ::testing::Test {
  protected:
   void SetUp() final {
@@ -225,6 +236,27 @@ TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
     EXPECT_TRUE(e.OutOfMemory());
   }
   EXPECT_TRUE(buffer.Reserve(kFloats, "allocating vectors"));
+}
+
+TEST_F(ivf_cuda_build_backend_test, tells_out_of_memory_from_other_errors) {
+  EXPECT_TRUE(OutOfMemory(cuda::CheckCuda, cudaErrorMemoryAllocation));
+  EXPECT_FALSE(OutOfMemory(cuda::CheckCuda, cudaErrorInvalidValue));
+  EXPECT_TRUE(OutOfMemory(cuda::CheckBlas, CUBLAS_STATUS_ALLOC_FAILED));
+  EXPECT_FALSE(OutOfMemory(cuda::CheckBlas, CUBLAS_STATUS_INVALID_VALUE));
+}
+
+TEST_F(ivf_cuda_build_backend_test,
+       runs_the_next_stage_after_running_out_of_memory) {
+  constexpr size_t kTooManyBytes = size_t{1} << 45;
+  constexpr uint32_t d = 64;
+  const auto rows = MakeRows(d, /*n=*/3000, 14);
+  const auto centroids = MakeRows(d, /*n=*/32, 15);
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda;
+  EXPECT_THROW(cuda::DeviceAllocate(kTooManyBytes, "allocating vectors"),
+               IvfBackendException);
+  ExpectNearTies(rows, centroids, d, Assign(cpu, centroids, d, rows),
+                 Assign(cuda, centroids, d, rows));
 }
 
 TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {

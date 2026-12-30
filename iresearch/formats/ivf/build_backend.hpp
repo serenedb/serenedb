@@ -26,6 +26,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -81,6 +82,7 @@ class IvfEncoder {
 
 struct IvfTrain {
   using Strategy = IvfTrainer;
+  static constexpr std::string_view kName = "training";
 
   VectorMetric metric;
   uint32_t d;
@@ -88,6 +90,7 @@ struct IvfTrain {
 
 struct IvfAssign {
   using Strategy = IvfAssigner;
+  static constexpr std::string_view kName = "assignment";
 
   VectorMetric metric;
   uint32_t d;
@@ -96,6 +99,7 @@ struct IvfAssign {
 
 struct IvfEncode {
   using Strategy = IvfEncoder;
+  static constexpr std::string_view kName = "encoding";
 
   uint32_t d;
   QuantizerWriter* qw;

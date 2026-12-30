@@ -11,11 +11,15 @@
 
 #include "server/parser/peg/transformer/transformer.hpp"
 
+#include <algorithm>
+#include <utility>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/parameter.hpp"
 #include "server/parser/expression_depth_check.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -90,43 +94,22 @@ void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
 }
 #endif
 
-void PEGTransformer::ParamTypeCheck(PreparedParamType last_type,
-                                    PreparedParamType new_type) {
-  // Mixing positional/auto-increment and named parameters is not supported
-  if (last_type == PreparedParamType::INVALID) {
-    return;
+std::unique_ptr<ParsedExpression> PEGTransformer::Parameter(
+  Identifier name, idx_t new_index, PreparedParamType type) {
+  if (last_param_type != PreparedParamType::INVALID &&
+      (last_param_type == PreparedParamType::NAMED) !=
+        (type == PreparedParamType::NAMED)) {
+    throw NotImplementedException(
+      "Mixing named and positional parameters is not supported yet");
   }
-  if (last_type == PreparedParamType::NAMED) {
-    if (new_type != PreparedParamType::NAMED) {
-      throw NotImplementedException(
-        "Mixing named and positional parameters is not supported yet");
-    }
-  }
-  if (last_type != PreparedParamType::NAMED) {
-    if (new_type == PreparedParamType::NAMED) {
-      throw NotImplementedException(
-        "Mixing named and positional parameters is not supported yet");
-    }
-  }
-}
-
-bool PEGTransformer::GetParam(const Identifier& identifier, idx_t& index,
-                              PreparedParamType type) {
-  ParamTypeCheck(last_param_type, type);
-  auto entry = named_parameter_map.find(identifier);
-  if (entry == named_parameter_map.end()) {
-    return false;
-  }
-  index = entry->second;
-  return true;
-}
-
-void PEGTransformer::SetParam(const Identifier& identifier, idx_t index,
-                              PreparedParamType type) {
-  ParamTypeCheck(last_param_type, type);
   last_param_type = type;
-  D_ASSERT(!named_parameter_map.count(identifier));
-  named_parameter_map[identifier] = index;
+  const auto index =
+    named_parameter_map.try_emplace(name, new_index).first->second;
+  prepared_statement_parameter_index =
+    std::max(prepared_statement_parameter_index, index);
+  auto parameter = std::make_unique<ParameterExpression>();
+  parameter->IdentifierMutable() = std::move(name);
+  return parameter;
 }
 
 void PEGTransformer::ClearParameters() {
@@ -138,10 +121,6 @@ void PEGTransformer::ClearParameters() {
 
 idx_t PEGTransformer::ParamCount() const {
   return prepared_statement_parameter_index;
-}
-
-void PEGTransformer::SetParamCount(idx_t new_count) {
-  prepared_statement_parameter_index = new_count;
 }
 
 void PEGTransformer::PivotEntryCheck(std::string_view type) const {

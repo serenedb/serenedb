@@ -183,7 +183,6 @@ TEST(ParsedExpressionMap, FindsEveryNodeThatEqualsAKey) {
     "CASE WHEN lower(C) = 'x' THEN ((A + 1) * b) + ((a + 1) * c) "
     "ELSE (a + 2) * B - sum(a) FILTER (WHERE a + 1 > (A + 1) * B) END");
   EXPECT_FALSE(map.Find(*expr));
-  EXPECT_TRUE(map.IsLargerThanKeys(*expr));
   for (const auto text : {"a", "a + 1", "(a + 1) * b", "lower(c)"}) {
     const auto& key = keys.emplace_back(Parse(text));
     map[*key] = keys.size() - 1;
@@ -202,14 +201,10 @@ TEST(ParsedExpressionMap, FindsEveryNodeThatEqualsAKey) {
     }
   });
   EXPECT_EQ(found, 13);
-  EXPECT_TRUE(map.IsLargerThanKeys(*expr));
-  for (const auto& key : keys) {
-    EXPECT_FALSE(map.IsLargerThanKeys(*key)) << key->ToString();
-  }
   const auto again = Parse("A + 1");
   map[*again] = 7;
-  EXPECT_EQ(map.size(), keys.size());
   EXPECT_EQ(map.Find(*keys[1])->second, 7);
+  EXPECT_EQ(&map.Find(*again)->first.Get(), keys[1].get());
 }
 
 TEST(ParsedExpressionMap, KeysCompareTheirHashFirst) {

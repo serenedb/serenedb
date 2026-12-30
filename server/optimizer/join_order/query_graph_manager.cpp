@@ -218,7 +218,19 @@ bool QueryGraphManager::Build(JoinOrderOptimizer& optimizer,
   join_operators = std::move(extraction.join_operators);
   JoinOrderConflictDetector::Build(join_operators, set_manager,
                                    relation_manager.relation_mapping, context);
+  operators_of_relation.resize(num_relations);
   for (auto& join_operator : join_operators) {
+    const auto needs = [&](const JoinRelationSet& relations) {
+      for (const auto relation : relations.AsSpan()) {
+        operators_of_relation[relation.index].push_back(*join_operator);
+      }
+    };
+    if (join_operator->type == JoinOrderOperatorType::CROSS_PRODUCT) {
+      needs(join_operator->left_relations);
+      needs(join_operator->right_relations);
+    } else {
+      needs(join_operator->total_set);
+    }
     if (!JoinOrderConflictDetector::MustApplyAsOperator(*join_operator)) {
       continue;
     }
@@ -1146,23 +1158,28 @@ bool QueryGraphManager::IsJoinOrderCandidate(
                                                  combined))) {
     return false;
   }
-  for (auto& operator_ptr : join_operators) {
-    auto& op = *operator_ptr;
+  const auto may_join = [&](const JoinOrderOperator& op) {
     if (JoinOrderConflictDetector::IsCompletedBy(op, left) ||
         JoinOrderConflictDetector::IsCompletedBy(op, right) ||
         !JoinOrderConflictDetector::IsCompletedBy(op, combined)) {
-      continue;
+      return true;
     }
-    if (op.type == JoinOrderOperatorType::CROSS_PRODUCT) {
-      if (!JoinOrderConflictDetector::IsApplicable(op, left, right)) {
-        return false;
-      }
-    } else if (JoinOrderConflictDetector::MustApplyAsOperator(op) &&
-               selected_operator != &op) {
-      return false;
-    }
-  }
-  return true;
+    return op.type == JoinOrderOperatorType::CROSS_PRODUCT
+             ? JoinOrderConflictDetector::IsApplicable(op, left, right)
+             : !JoinOrderConflictDetector::MustApplyAsOperator(op) ||
+                 selected_operator.get() == &op;
+  };
+  const auto count_operators = [&](const JoinRelationSet& side) {
+    return absl::c_accumulate(
+      side.AsSpan(), size_t{0}, [&](size_t count, RelationIndex relation) {
+        return count + operators_of_relation[relation.index].size();
+      });
+  };
+  const auto& side = count_operators(left) < count_operators(right) ? left
+                                                                    : right;
+  return absl::c_all_of(side.AsSpan(), [&](RelationIndex relation) {
+    return absl::c_all_of(operators_of_relation[relation.index], may_join);
+  });
 }
 
 bool QueryGraphManager::CanCreateCrossProduct(

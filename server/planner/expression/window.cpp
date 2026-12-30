@@ -21,7 +21,7 @@
 #include "server/function/serialization.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/window.hpp"
-#include "server/parser/expression_util.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -97,7 +97,15 @@ void BoundWindowExpression::HashNode(absl::Hasher& hasher) const {
 
 bool BoundWindowExpression::PartitionsAreEquivalent(
   const BoundWindowExpression& other) const {
-  return ExpressionUtil::SetEquals(partitions, other.partitions);
+  const auto keys_of = [](const BoundWindowExpression& window) {
+    expression_set_t keys;
+    for (const auto& partition : window.partitions) {
+      keys.emplace(*partition);
+    }
+    return keys;
+  };
+  return Expression::ListEquals(partitions, other.partitions) ||
+         keys_of(*this) == keys_of(other);
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(

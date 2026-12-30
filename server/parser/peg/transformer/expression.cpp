@@ -2045,26 +2045,15 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformAnonymousParameter(
   PEGTransformer& transformer) {
   // AnonymousParameter <- '?'
-  auto expr = std::make_unique<ParameterExpression>();
-
-  // Auto-increment the parameter count
-  idx_t known_param_index = transformer.ParamCount() + 1;
-  Identifier identifier(absl::StrCat(known_param_index));
-
-  // Register it
-  transformer.SetParam(identifier, known_param_index,
-                       PreparedParamType::AUTO_INCREMENT);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
+  const auto index = transformer.ParamCount() + 1;
   transformer.has_anonymous_parameters = true;
-
-  expr->IdentifierMutable() = std::move(identifier);
-  return std::move(expr);
+  return transformer.Parameter(Identifier(absl::StrCat(index)), index,
+                               PreparedParamType::AUTO_INCREMENT);
 }
 
-static int64_t TransformParameterNumber(const PEGTransformer& transformer,
-                                        ParseResult& parse_result,
-                                        const char* sigil) {
+static idx_t TransformParameterNumber(const PEGTransformer& transformer,
+                                      ParseResult& parse_result,
+                                      const char* sigil) {
   const auto text =
     downCast<ListParseResult>(parse_result).Child<NumberParseResult>(1).number;
   int64_t param_number = 0;
@@ -2086,7 +2075,7 @@ static int64_t TransformParameterNumber(const PEGTransformer& transformer,
   if (param_number <= 0) {
     throw ParserException("Parameter numbers must be greater than 0");
   }
-  return param_number;
+  return static_cast<idx_t>(param_number);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2095,24 +2084,8 @@ PEGTransformerFactory::TransformQuestionMarkNumberedParameter(
   // QuestionMarkNumberedParameter <- '?' NumberLiteral
   const auto param_number =
     TransformParameterNumber(transformer, parse_result, "?");
-
-  auto expr = std::make_unique<ParameterExpression>();
-  Identifier identifier(absl::StrCat(param_number));
-  idx_t known_param_index = DConstants::INVALID_INDEX;
-
-  transformer.GetParam(identifier, known_param_index,
-                       PreparedParamType::POSITIONAL);
-
-  if (known_param_index == DConstants::INVALID_INDEX) {
-    known_param_index = NumericCast<idx_t>(param_number);
-    transformer.SetParam(identifier, known_param_index,
-                         PreparedParamType::POSITIONAL);
-  }
-
-  expr->IdentifierMutable() = std::move(identifier);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
-  return std::move(expr);
+  return transformer.Parameter(Identifier(absl::StrCat(param_number)),
+                               param_number, PreparedParamType::POSITIONAL);
 }
 
 std::unique_ptr<ParsedExpression>
@@ -2121,50 +2094,18 @@ PEGTransformerFactory::TransformNumberedParameter(PEGTransformer& transformer,
   // NumberedParameter <- '$' NumberLiteral
   const auto param_number =
     TransformParameterNumber(transformer, parse_result, "$");
-
-  auto expr = std::make_unique<ParameterExpression>();
-  Identifier identifier(absl::StrCat(param_number));
-  idx_t known_param_index = DConstants::INVALID_INDEX;
-
-  transformer.GetParam(identifier, known_param_index,
-                       PreparedParamType::POSITIONAL);
-
-  if (known_param_index == DConstants::INVALID_INDEX) {
-    known_param_index = NumericCast<idx_t>(param_number);
-    transformer.SetParam(identifier, known_param_index,
-                         PreparedParamType::POSITIONAL);
-  }
-
-  expr->IdentifierMutable() = std::move(identifier);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
   transformer.has_anonymous_parameters = true;
-  return std::move(expr);
+  return transformer.Parameter(Identifier(absl::StrCat(param_number)),
+                               param_number, PreparedParamType::POSITIONAL);
 }
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformColLabelParameter(
   PEGTransformer& transformer, const std::string& col_label) {
   // ColLabelParameter <- '$' ColLabel
-  const std::string& identifier = col_label;
-
-  auto expr = std::make_unique<ParameterExpression>();
-  idx_t known_param_index = DConstants::INVALID_INDEX;
-
-  transformer.GetParam(Identifier(identifier), known_param_index,
-                       PreparedParamType::NAMED);
-
-  if (known_param_index == DConstants::INVALID_INDEX) {
-    // New named parameter gets the next available index
-    known_param_index = transformer.ParamCount() + 1;
-    transformer.SetParam(Identifier(identifier), known_param_index,
-                         PreparedParamType::NAMED);
-  }
-
-  expr->IdentifierMutable() = Identifier(identifier);
-  transformer.SetParamCount(
-    std::max<idx_t>(transformer.ParamCount(), known_param_index));
-  return std::move(expr);
+  return transformer.Parameter(Identifier(col_label),
+                               transformer.ParamCount() + 1,
+                               PreparedParamType::NAMED);
 }
 
 std::unique_ptr<ParsedExpression>

@@ -105,12 +105,7 @@ class SubexpressionMap {
     return entry == entries.end() ? nullptr : &*entry;
   }
 
-  bool IsLargerThanKeys(const T& expr) const {
-    return expr.CountNodes(largest_key) > largest_key;
-  }
-
   bool empty() const { return entries.empty(); }
-  size_t size() const { return entries.size(); }
 
  private:
   Entries entries;

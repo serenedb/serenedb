@@ -84,7 +84,7 @@ bool BaseSelectBinder::ReadsRows() const {
 }
 
 bool BaseSelectBinder::MatchesGroup(ParsedExpression& expr) {
-  if (ReadsRows() || node.bind_state.group_map.IsLargerThanKeys(expr)) {
+  if (ReadsRows()) {
     return false;
   }
   // the groups are keyed by the qualified form, so qualify against this scope

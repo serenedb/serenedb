@@ -61,8 +61,12 @@ class JoinRelationSetManager {
   JoinRelationSet& GetJoinRelation(std::span<const RelationIndex> relations);
   //! Union two sets of relations together and create a new relation set
   JoinRelationSet& Union(JoinRelationSet& left, JoinRelationSet& right);
+  JoinRelationSet& Intersection(const JoinRelationSet& left,
+                                const JoinRelationSet& right);
 
  private:
+  RelationIndex* Scratch(idx_t size);
+
   struct ByRelations {
     using is_transparent = void;
 

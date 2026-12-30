@@ -27,9 +27,6 @@ class DistributivityRule final : public Rule {
                                     bool is_root) const final;
 
  private:
-  static std::unique_ptr<Expression> ExtractExpression(
-    BoundConjunctionExpression& conj, idx_t idx, const Expression& expr);
-
   static constexpr ExpressionType kTypes[] = {ExpressionType::CONJUNCTION_OR};
   static constexpr ExpressionPattern kPattern{
     .classes = Classes(ExpressionClass::BOUND_CONJUNCTION),

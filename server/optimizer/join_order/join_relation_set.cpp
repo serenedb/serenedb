@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 namespace duckdb {
 
 JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
@@ -89,13 +91,24 @@ JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
   return GetJoinRelation(_sorted);
 }
 
-JoinRelationSet& JoinRelationSetManager::Union(JoinRelationSet& left,
-                                               JoinRelationSet& right) {
-  if (const auto size = left.count + right.count; _sorted.size() < size) {
+RelationIndex* JoinRelationSetManager::Scratch(idx_t size) {
+  if (_sorted.size() < size) {
     _sorted.resize(size);
   }
-  auto* begin = _sorted.data();
+  return _sorted.data();
+}
+
+JoinRelationSet& JoinRelationSetManager::Union(JoinRelationSet& left,
+                                               JoinRelationSet& right) {
+  auto* begin = Scratch(left.count + right.count);
   auto* end = absl::c_set_union(left.AsSpan(), right.AsSpan(), begin);
+  return GetJoinRelation(std::span<const RelationIndex>{begin, end});
+}
+
+JoinRelationSet& JoinRelationSetManager::Intersection(
+  const JoinRelationSet& left, const JoinRelationSet& right) {
+  auto* begin = Scratch(std::min(left.count, right.count));
+  auto* end = absl::c_set_intersection(left.AsSpan(), right.AsSpan(), begin);
   return GetJoinRelation(std::span<const RelationIndex>{begin, end});
 }
 

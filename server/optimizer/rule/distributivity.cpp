@@ -12,6 +12,10 @@
 #include "server/optimizer/rule/distributivity.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <memory>
+#include <span>
+#include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -26,7 +30,8 @@ namespace {
 
 struct CommonTerm {
   std::reference_wrapper<const Expression> expr;
-  idx_t branches;
+  //! Its place in each of the branches seen so far
+  std::vector<idx_t> places;
 };
 
 idx_t FindSmallBranch(
@@ -43,47 +48,39 @@ idx_t FindSmallBranch(
 template<typename F>
 void ForEachTerm(const Expression& branch, F&& callback) {
   if (branch.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-    callback(branch);
+    callback(branch, 0);
     return;
   }
-  for (auto& term :
-       downCast<BoundConjunctionExpression>(branch).GetChildren()) {
-    callback(*term);
+  const auto& terms =
+    downCast<BoundConjunctionExpression>(branch).GetChildren();
+  for (idx_t i = 0; i < terms.size(); i++) {
+    callback(*terms[i], i);
   }
+}
+
+std::vector<std::unique_ptr<Expression>> TakeTerms(
+  std::unique_ptr<Expression>& branch, std::span<const CommonTerm> common,
+  idx_t seen) {
+  std::vector<std::unique_ptr<Expression>> result;
+  if (branch->GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
+    D_ASSERT(common.size() == 1);
+    result.push_back(std::move(branch));
+    return result;
+  }
+  auto& terms =
+    downCast<BoundConjunctionExpression>(*branch).GetChildrenMutable();
+  result.reserve(common.size());
+  for (const auto& term : common) {
+    result.push_back(std::move(terms[term.places[seen]]));
+  }
+  std::erase(terms, nullptr);
+  if (terms.size() < 2) {
+    branch = terms.empty() ? nullptr : std::move(terms[0]);
+  }
+  return result;
 }
 
 }  // namespace
-
-std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
-  BoundConjunctionExpression& conj, idx_t idx, const Expression& expr) {
-  auto& child = conj.GetChildrenMutable()[idx];
-  std::unique_ptr<Expression> result;
-  if (child->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    // AND, remove expression from the list
-    auto& and_expr = downCast<BoundConjunctionExpression>(*child);
-    for (idx_t i = 0; i < and_expr.GetChildrenMutable().size(); i++) {
-      if (and_expr.GetChildrenMutable()[i]->Equals(expr)) {
-        result = std::move(and_expr.GetChildrenMutable()[i]);
-        and_expr.GetChildrenMutable().erase(
-          and_expr.GetChildrenMutable().begin() + i);
-        break;
-      }
-    }
-    if (and_expr.GetChildrenMutable().size() == 1) {
-      conj.GetChildrenMutable()[idx] =
-        std::move(and_expr.GetChildrenMutable()[0]);
-    }
-  }
-  // not an AND node(e.g. (X AND B) OR X) or this is the last expr,
-  // remove the entire expression
-  if (!result) {
-    D_ASSERT(child->Equals(expr));
-    result = std::move(child);
-    conj.GetChildrenMutable()[idx] = nullptr;
-  }
-  D_ASSERT(result);
-  return result;
-}
 
 std::unique_ptr<Expression> DistributivityRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
@@ -105,17 +102,18 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   std::vector<CommonTerm> candidates;
   SubexpressionMap<Expression, optional_idx> candidate_positions;
   idx_t left_out = 0;
-  ForEachTerm(*branches[first_branch], [&](const Expression& term) {
-    if (!merge_volatile && term.IsVolatile()) {
-      left_out++;
-      return;
-    }
-    auto& position = candidate_positions[term];
-    if (!position.IsValid()) {
-      position = candidates.size();
-      candidates.emplace_back(term, 1);
-    }
-  });
+  ForEachTerm(
+    *branches[first_branch], [&](const Expression& term, idx_t place) {
+      if (!merge_volatile && term.IsVolatile()) {
+        left_out++;
+        return;
+      }
+      auto& position = candidate_positions[term];
+      if (!position.IsValid()) {
+        position = candidates.size();
+        candidates.emplace_back(term, std::vector{place});
+      }
+    });
   idx_t smallest = candidates.size() + left_out;
   idx_t largest = smallest;
   idx_t branches_seen = 1;
@@ -125,14 +123,14 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
     }
     idx_t common = 0;
     idx_t uncommon = 0;
-    ForEachTerm(*branches[i], [&](const Expression& term) {
+    ForEachTerm(*branches[i], [&](const Expression& term, idx_t place) {
       const auto position = candidate_positions.Find(term);
       auto* candidate =
         position ? &candidates[position->second.GetIndex()] : nullptr;
-      if (!candidate || candidate->branches < branches_seen) {
+      if (!candidate || candidate->places.size() < branches_seen) {
         uncommon++;
-      } else if (candidate->branches == branches_seen) {
-        candidate->branches++;
+      } else if (candidate->places.size() == branches_seen) {
+        candidate->places.push_back(place);
         common++;
       }
     });
@@ -145,7 +143,7 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
     branches_seen++;
   }
   std::erase_if(candidates, [&](const CommonTerm& term) {
-    return term.branches != branches_seen;
+    return term.places.size() != branches_seen;
   });
   if (largest != candidates.size()) {
     if (smallest == candidates.size()) {
@@ -165,17 +163,12 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   // all branches of the OR
   auto new_root = std::make_unique<BoundConjunctionExpression>(
     ExpressionType::CONJUNCTION_AND);
-  for (auto& candidate : candidates) {
-    D_ASSERT(initial_or.GetChildrenMutable().size() > 0);
-
-    // extract the expression from the first child of the OR
-    auto result = ExtractExpression(initial_or, 0, candidate.expr);
-    // now for the subsequent expressions, simply remove the expression
-    for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
-      ExtractExpression(initial_or, i, *result);
+  for (idx_t i = 0; i < initial_or.GetChildrenMutable().size(); i++) {
+    const auto seen = i == first_branch ? 0 : i + (i < first_branch);
+    auto terms = TakeTerms(initial_or.GetChildrenMutable()[i], candidates, seen);
+    if (i == 0) {
+      new_root->GetChildrenMutable() = std::move(terms);
     }
-    // now we add the expression to the new root
-    new_root->GetChildrenMutable().push_back(std::move(result));
   }
 
   // check if we completely erased one of the children of the OR

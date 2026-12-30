@@ -778,15 +778,11 @@ struct Subplan {
 
 struct SubplanInfo {
   SubplanInfo(ArenaAllocator& allocator, std::unique_ptr<LogicalOperator>& op,
-              arena_vector<idx_t>&& canonical_table_indices_p,
-              arena_vector<ColumnBinding>&& canonical_bindings,
               idx_t discovery_order_p)
-    : canonical_table_indices(std::move(canonical_table_indices_p)),
+    : canonical_table_indices(allocator),
       subplans(allocator),
       lowest_common_ancestor(op),
-      discovery_order(discovery_order_p) {
-    subplans.push_back({op, std::move(canonical_bindings), nullptr});
-  }
+      discovery_order(discovery_order_p) {}
   arena_vector<idx_t> canonical_table_indices;
   arena_vector<Subplan> subplans;
   std::reference_wrapper<std::unique_ptr<LogicalOperator>>
@@ -882,28 +878,21 @@ class CommonSubplanFinder {
         // Add to subplans (if we got actually got a signature)
         if (signature) {
           const auto current_op_table_index = current.op->GetTableIndex();
-          auto it = subplans.find(*signature);
-          if (it == subplans.end()) {
+          const auto [entry, is_new] = subplans.try_emplace(
+            *signature, state.allocator, current.op, subplans.size());
+          auto& info = entry->second;
+          if (is_new) {
             // New subplan, map table indices
-            arena_vector<idx_t> canonical_table_indices(state.allocator);
             for (auto& table_index : current_op_table_index) {
               const auto next_canonical_table_index =
                 to_canonical_table_index.size();
-              canonical_table_indices.push_back(next_canonical_table_index);
-              D_ASSERT(to_canonical_table_index.find(table_index) ==
-                       to_canonical_table_index.end());
+              info.canonical_table_indices.push_back(
+                next_canonical_table_index);
+              D_ASSERT(!to_canonical_table_index.contains(table_index));
               to_canonical_table_index.emplace(table_index,
                                                next_canonical_table_index);
             }
-
-            // Add new subplan
-            SubplanInfo subplan_info(
-              state.allocator, current.op, std::move(canonical_table_indices),
-              GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-              subplans.size());
-            subplans.emplace(*signature, std::move(subplan_info));
           } else {
-            auto& info = it->second;
             // Matches existing subplan, map already existing table indices
             D_ASSERT(current_op_table_index.size() ==
                      info.canonical_table_indices.size());
@@ -911,15 +900,13 @@ class CommonSubplanFinder {
               to_canonical_table_index.emplace(current_op_table_index[i],
                                                info.canonical_table_indices[i]);
             }
-
-            // Add subplan to existing
-            info.subplans.push_back(
-              {current.op,
-               GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
-               nullptr});
             info.lowest_common_ancestor =
               LowestCommonAncestor(stack, info.lowest_common_ancestor);
           }
+          info.subplans.push_back(
+            {current.op,
+             GetCanonicalBindings(current.op->GetColumnBindings(), nullptr),
+             nullptr});
         }
       }
 
@@ -1341,14 +1328,11 @@ class CommonSubplanFinder {
       const auto expanded_bindings =
         GetCanonicalBindings(GetExpandedColumnBindings(*subplan.op.get()),
                              subplan.occurrences.get());
-      bool contains_required_bindings = true;
-      for (auto& cb : required_bindings) {
-        if (!absl::c_linear_search(expanded_bindings, cb)) {
-          contains_required_bindings = false;
-          break;
-        }
-      }
-      if (!contains_required_bindings) {
+      const column_binding_set_t exposed(expanded_bindings.begin(),
+                                         expanded_bindings.end());
+      if (!absl::c_all_of(required_bindings, [&](const ColumnBinding& binding) {
+            return exposed.contains(binding);
+          })) {
         continue;
       }
       if (!primary_subplan_idx.IsValid() ||

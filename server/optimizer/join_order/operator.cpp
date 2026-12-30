@@ -59,21 +59,6 @@ static bool ContainedInUnion(const JoinRelationSet& required,
   return true;
 }
 
-static JoinRelationSet& Intersection(JoinRelationSetManager& set_manager,
-                                     const JoinRelationSet& left,
-                                     const JoinRelationSet& right) {
-  irs::containers::FlatHashSet<RelationIndex> result;
-  for (idx_t left_idx = 0; left_idx < left.count; left_idx++) {
-    for (idx_t right_idx = 0; right_idx < right.count; right_idx++) {
-      if (left.relations[left_idx] == right.relations[right_idx]) {
-        result.insert(left.relations[left_idx]);
-        break;
-      }
-    }
-  }
-  return set_manager.GetJoinRelation(result);
-}
-
 bool JoinOrderConflictDetector::IsCommutative(JoinOrderOperatorType type) {
   return type == JoinOrderOperatorType::INNER ||
          type == JoinOrderOperatorType::CROSS_PRODUCT;
@@ -209,55 +194,40 @@ static bool IsRightAssociativeCommutative(const JoinOrderOperator& left,
          AlgebraicType(right.type) == JoinOrderOperatorType::INNER;
 }
 
-static void AddConflictRule(JoinOrderOperator& op, JoinRelationSet& trigger,
-                            JoinRelationSet& requirement) {
-  D_ASSERT(!trigger.Empty());
-  D_ASSERT(!requirement.Empty());
-  for (auto& rule : op.conflict_rules) {
-    if (&rule.trigger.get() == &trigger &&
-        &rule.requirement.get() == &requirement) {
-      return;
-    }
-  }
-  op.conflict_rules.emplace_back(trigger, requirement);
-}
-
-static JoinRelationSet& PredicateIntersectionOrInput(
-  JoinRelationSetManager& set_manager, JoinRelationSet& input,
-  JoinRelationSet& syntactic_set) {
-  auto& intersection = Intersection(set_manager, input, syntactic_set);
-  return intersection.Empty() ? input : intersection;
-}
-
 static void BuildConflictRules(
   JoinOrderOperator& op, JoinRelationSetManager& set_manager,
   const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
   op.conflict_rules.clear();
+  irs::containers::FlatHashSet<
+    std::pair<const JoinRelationSet*, const JoinRelationSet*>>
+    known;
+  const auto add = [&](JoinRelationSet& trigger, JoinRelationSet& input,
+                       JoinRelationSet& syntactic_set) {
+    auto& intersection = set_manager.Intersection(input, syntactic_set);
+    auto& requirement = intersection.Empty() ? input : intersection;
+    D_ASSERT(!trigger.Empty());
+    D_ASSERT(!requirement.Empty());
+    if (known.emplace(&trigger, &requirement).second) {
+      op.conflict_rules.emplace_back(trigger, requirement);
+    }
+  };
   for (auto& child_ref : op.left_operators) {
     auto& child = child_ref.get();
     if (!IsAssociative(child, op, child.right_relations, relation_mapping)) {
-      auto& requirement = PredicateIntersectionOrInput(
-        set_manager, child.left_relations, child.syntactic_set);
-      AddConflictRule(op, child.right_relations, requirement);
+      add(child.right_relations, child.left_relations, child.syntactic_set);
     }
     if (!IsLeftAssociativeCommutative(child, op)) {
-      auto& requirement = PredicateIntersectionOrInput(
-        set_manager, child.right_relations, child.syntactic_set);
-      AddConflictRule(op, child.left_relations, requirement);
+      add(child.left_relations, child.right_relations, child.syntactic_set);
     }
   }
   for (auto& child_ref : op.right_operators) {
     auto& child = child_ref.get();
     if (!IsAssociative(op, child, child.left_relations, relation_mapping)) {
-      auto& requirement = PredicateIntersectionOrInput(
-        set_manager, child.right_relations, child.syntactic_set);
-      AddConflictRule(op, child.left_relations, requirement);
+      add(child.left_relations, child.right_relations, child.syntactic_set);
     }
     if (!IsRightAssociativeCommutative(op, child)) {
-      auto& requirement = PredicateIntersectionOrInput(
-        set_manager, child.left_relations, child.syntactic_set);
-      AddConflictRule(op, child.right_relations, requirement);
+      add(child.right_relations, child.left_relations, child.syntactic_set);
     }
   }
 }
@@ -286,9 +256,9 @@ static void SimplifyConflictRules(JoinOrderOperator& op,
   }
   op.conflict_rules = std::move(remaining_rules);
   op.left_total_set =
-    Intersection(set_manager, op.total_set, op.left_relations);
+    set_manager.Intersection(op.total_set, op.left_relations);
   op.right_total_set =
-    Intersection(set_manager, op.total_set, op.right_relations);
+    set_manager.Intersection(op.total_set, op.right_relations);
 }
 
 void JoinOrderConflictDetector::Build(

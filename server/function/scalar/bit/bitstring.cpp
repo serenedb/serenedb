@@ -44,7 +44,6 @@ static void BitStringFunction(DataChunk& args, ExpressionState& state,
       } else {
         Bit::ExtendBitString(input, UnsafeNumericCast<idx_t>(n), target);
       }
-      target.Finalize();
       return target;
     });
 }

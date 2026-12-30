@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/appender/list_data.hpp"
@@ -44,31 +45,17 @@ struct ArrowMapData {
   }
 
   static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
-    UnifiedVectorFormat format;
-    input.ToUnifiedFormat(format);
-    idx_t size = to - from;
-    append_data.AppendValidity(format, from, to);
-    std::vector<sel_t> child_indices;
-    ArrowListData<BUFTYPE>::AppendOffsets(append_data, format, from, to,
-                                          child_indices);
-
-    SelectionVector child_sel(child_indices.data(), child_indices.size());
-    auto& key_vector = MapVector::GetKeys(input);
-    auto& value_vector = MapVector::GetValues(input);
-    auto list_size = child_indices.size();
-
+                     idx_t from, idx_t to, idx_t) {
+    const auto range =
+      ArrowListData<BUFTYPE>::AppendOffsets(append_data, input, from, to);
+    const auto sel = range.Select(input, from, to - from);
     auto& struct_data = *append_data.child_data[0];
-    auto& key_data = *struct_data.child_data[0];
-    auto& value_data = *struct_data.child_data[1];
-
-    Vector key_vector_copy(key_vector, child_sel, list_size);
-    Vector value_vector_copy(value_vector, child_sel, list_size);
-    key_data.AppendChild(key_vector_copy, 0, list_size, list_size);
-    value_data.AppendChild(value_vector_copy, 0, list_size, list_size);
-
-    append_data.row_count += size;
-    struct_data.row_count += size;
+    const auto& fields = StructVector::GetEntries(ListVector::GetChild(input));
+    for (idx_t i = 0; i < fields.size(); ++i) {
+      ArrowListData<BUFTYPE>::AppendElements(*struct_data.child_data[i],
+                                             fields[i], range, sel);
+    }
+    struct_data.row_count += range.length;
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,
@@ -93,8 +80,6 @@ struct ArrowMapData {
     struct_result->children = struct_data.child_pointers.data();
     struct_result->n_buffers = 1;
     struct_result->n_children = struct_child_count;
-    struct_result->length =
-      NumericCast<int64_t>(struct_data.child_data[0]->row_count);
 
     append_data.child_arrays[0] = *struct_result;
 

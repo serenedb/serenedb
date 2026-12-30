@@ -73,3 +73,22 @@ SELECT prefix_t.i, prefix_s.s FROM prefix_t LEFT JOIN prefix_s ON prefix_s.i = p
 7	NULL
 8	NULL
 9	NULL
+
+statement ok
+CREATE TABLE points AS
+SELECT ST_Point(i, 0) AS geom, range(i, i + 64)::BIGINT[64] AS payload FROM range(64) r(i);
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN SELECT count(*), count(*) FILTER (WHERE a.payload IS DISTINCT FROM b.payload)
+FROM points a JOIN points b ON ST_Intersects(a.geom, b.geom);
+----
+physical_plan	<REGEX>:.*SPATIAL_JOIN.*
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.payload IS DISTINCT FROM b.payload)
+FROM points a JOIN points b ON ST_Intersects(a.geom, b.geom);
+----
+64	0

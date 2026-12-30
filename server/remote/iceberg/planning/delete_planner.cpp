@@ -58,8 +58,7 @@ bool IcebergDeletePlanner::DeleteEntryMatchesFilters(
 bool IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
   const IcebergDeletePlanningContext& context, idx_t delete_manifest_idx,
   const IcebergManifestEntry& delete_manifest_entry,
-  const BoundIcebergManifestEntry& data_manifest_entry,
-  const partition_value_map_t& data_partition_values) {
+  const BoundIcebergManifestEntry& data_manifest_entry) {
   auto& delete_file = delete_manifest_entry.data_file;
   auto& data_file = data_manifest_entry.entry.data_file;
   if (!context.provider.DeleteFileAppliesToDataFile(
@@ -75,8 +74,7 @@ bool IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
   return IcebergFilePruner(context.context, context.metadata, context.schema,
                            context.table_filters)
     .DeleteFileMatchesDataFile(delete_manifest, delete_manifest_entry,
-                               data_manifest, data_manifest_entry.entry,
-                               data_partition_values);
+                               data_manifest, data_manifest_entry.entry);
 }
 
 }  // namespace duckdb

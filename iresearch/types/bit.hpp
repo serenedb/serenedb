@@ -13,6 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <span>
+
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -27,14 +29,16 @@ class Bit {
  public:
   //! Returns the number of bits in the bit string
   static idx_t BitLength(const bitstring_t& bits) {
-    return (bits.GetSize() - 1) * 8 - static_cast<data_t>(*bits.GetPrefix());
+    return OctetLength(bits) * 8 - static_cast<data_t>(*bits.GetPrefix());
   }
   //! Returns the number of set bits in the bit string
   static idx_t BitCount(bitstring_t bits);
   static idx_t CountDifferent(bitstring_t left, bitstring_t right);
   static idx_t CountCommon(bitstring_t left, bitstring_t right);
   //! Returns the number of bytes in the bit string
-  static idx_t OctetLength(bitstring_t bits);
+  static idx_t OctetLength(const bitstring_t& bits) {
+    return bits.GetSize() - 1;
+  }
   //! Extracts the nth bit from bit string; the first (leftmost) bit is indexed
   //! 0
   static idx_t GetBit(bitstring_t bit_string, idx_t n);
@@ -51,6 +55,9 @@ class Bit {
   //! string. The string needs to have space for at least GetStringSize(bits)
   //! bytes.
   static void ToString(bitstring_t bits, char* output);
+  static void ToLeftAligned(const bitstring_t& bits, uint8_t* output);
+  static void FromLeftAligned(std::span<const uint8_t> input, idx_t bit_length,
+                              char* output);
   //! Returns the bit size of a string -> bit conversion
   static bool TryGetBitStringSize(string_t str, idx_t& result_size,
                                   std::string* error_message);
@@ -80,7 +87,7 @@ class Bit {
   static T BitToNumeric(bitstring_t bit);
 
   //! bit is expected to fit inside of output_blob (bit size = output_blob + 1)
-  static void BitToBlob(bitstring_t bit, string_t& output_blob);
+  static void BitToBlob(const bitstring_t& bit, string_t& output_blob);
 
   //! Creates a new bitstring of determined length
   static void BitString(const string_t& input, idx_t len, bitstring_t& result);
@@ -90,7 +97,9 @@ class Bit {
   static void SetEmptyBitString(bitstring_t& target, idx_t len);
   static void CopyBits(const bitstring_t& source, idx_t from, idx_t count,
                        bitstring_t& target, idx_t to);
-  static idx_t ComputeBitstringLen(idx_t len);
+  static constexpr idx_t ComputeBitstringLen(idx_t len) {
+    return 1 + len / 8 + (len % 8 != 0);
+  }
   static bool ValidateInputBitString(const string_t& input,
                                      std::string* error_message);
 
@@ -111,6 +120,8 @@ class Bit {
   static void Verify(const bitstring_t& input);
 
  private:
+  static void ShiftRightBytes(const bitstring_t& input,
+                              std::span<uint8_t> output, idx_t shift);
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
   static void SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value);

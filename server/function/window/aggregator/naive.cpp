@@ -13,10 +13,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
+#include <compare>
 #include <optional>
+#include <type_traits>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
 #include "server/function/window/collection.hpp"
@@ -62,6 +67,16 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
     hash_t hash;
   };
 
+  struct HashedChunk {
+    bool Contains(idx_t row) const {
+      return rows.start <= row && row < rows.end;
+    }
+
+    FrameBounds rows;
+    std::optional<Vector> hashes;
+    std::optional<VectorIterator<hash_t>> values;
+  };
+
   struct HashRow {
     inline size_t operator()(const HashedRow& key) const { return key.hash; }
   };
@@ -78,7 +93,15 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
 
   using RowSet = irs::containers::FlatHashSet<HashedRow, HashRow, EqualRow>;
 
-  using OrderedRow = std::pair<idx_t, idx_t>;
+  struct OrderedRow {
+    idx_t place;
+    idx_t row;
+    auto operator<=>(const OrderedRow&) const = default;
+  };
+
+  struct OrderedDistinctRow : OrderedRow {
+    hash_t hash;
+  };
 
   WindowNaiveLocalState(ExecutionContext& context,
                         const WindowNaiveAggregator& aggregator,
@@ -94,12 +117,12 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   std::optional<WindowIndexSort::Local> arg_order;
 
  protected:
-  void OrderRows(const WindowNaiveGlobalState& gsink);
+  template<typename Row>
+  void OrderRows(const WindowNaiveGlobalState& gsink, std::vector<Row>& rows);
   //! Flush the accumulated intermediate states into the result states
   void FlushStates(const WindowAggregatorGlobalState& gsink);
 
-  //! Hashes a value for the hash table
-  hash_t Hash(idx_t rid);
+  hash_t Hash(WindowCursor& input, idx_t row);
   //! Compares two values for the hash table
   bool KeyEqual(const idx_t& lhs, const idx_t& rhs);
 
@@ -120,12 +143,13 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   idx_t flush_count;
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
-  //! The optional hash table used for DISTINCT
-  Vector hashes;
+  std::array<HashedChunk, 2> hashed;
+  idx_t recent = 0;
   //! The state used for comparing the collection across chunk boundaries
   std::unique_ptr<WindowCursor> comparer;
 
   std::vector<OrderedRow> ordered_rows;
+  std::vector<OrderedDistinctRow> ordered_distinct;
   FrameBounds ordered_frame;
 };
 
@@ -137,8 +161,7 @@ WindowNaiveLocalState::WindowNaiveLocalState(
     state(aggregator.state_size * STANDARD_VECTOR_SIZE),
     statef(LogicalType::POINTER),
     statep((LogicalType::POINTER)),
-    flush_count(0),
-    hashes(LogicalType::HASH) {
+    flush_count(0) {
   if (gstate.arg_order) {
     arg_order.emplace(context, *gstate.arg_order);
   }
@@ -163,8 +186,7 @@ void WindowNaiveLocalState::Finalize(ExecutionContext& context,
                                      CollectionPtr collection) {
   WindowAggregatorLocalState::Finalize(context, gastate, collection);
 
-  // Set up the comparison scanner just in case
-  if (!comparer) {
+  if (gastate.aggr.IsDistinct() && !comparer) {
     comparer =
       std::make_unique<WindowCursor>(*collection, aggregator.child_idx);
   }
@@ -194,15 +216,22 @@ void WindowNaiveLocalState::FlushStates(
   flush_count = 0;
 }
 
-hash_t WindowNaiveLocalState::Hash(idx_t rid) {
-  D_ASSERT(cursor->RowIsVisible(rid));
-  auto s = cursor->RowOffset(rid);
-  auto& scanned = cursor->chunk;
-  SelectionVector sel(&s, 1);
-  leaves.Slice(scanned, sel, 1);
-  leaves.Hash(hashes);
-
-  return *FlatVector::GetData<hash_t>(hashes);
+hash_t WindowNaiveLocalState::Hash(WindowCursor& input, const idx_t row) {
+  if (!hashed[recent].Contains(row)) {
+    recent ^= 1;
+    auto& chunk = hashed[recent];
+    if (!chunk.Contains(row)) {
+      input.Seek(row);
+      if (!chunk.hashes) {
+        chunk.hashes.emplace(LogicalType::HASH);
+      }
+      input.chunk.Hash(*chunk.hashes);
+      chunk.values.emplace(*chunk.hashes);
+      chunk.rows = {input.state.current_row_index, input.state.next_row_index};
+    }
+  }
+  const auto& chunk = hashed[recent];
+  return chunk.values->GetValueUnsafe(row - chunk.rows.start);
 }
 
 bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
@@ -243,34 +272,50 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   return true;
 }
 
-void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink) {
+template<typename Row>
+void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink,
+                                      std::vector<Row>& rows) {
   const auto& arg_order = *gsink.arg_order;
   const auto& filter_mask = gsink.filter_mask;
+  const auto make_row = [&](const idx_t row) -> Row {
+    const OrderedRow ordered{arg_order.Place(row), row};
+    if constexpr (std::is_same_v<Row, OrderedDistinctRow>) {
+      return {ordered, Hash(*comparer, row)};
+    } else {
+      return ordered;
+    }
+  };
 
   static constexpr idx_t MAX_INSERTS = 16;
   const auto frame = frames.size() == 1 ? frames[0] : FrameBounds();
   if (ordered_frame.start <= frame.start && frame.start < ordered_frame.end &&
       ordered_frame.end <= frame.end &&
       frame.end - ordered_frame.end <= MAX_INSERTS) {
-    std::erase_if(ordered_rows, [&](const OrderedRow& row) {
-      return row.second < frame.start;
-    });
+    std::erase_if(rows,
+                  [&](const OrderedRow& row) { return row.row < frame.start; });
     for (auto f = ordered_frame.end; f < frame.end; ++f) {
       if (filter_mask.RowIsValid(f)) {
-        const OrderedRow row(arg_order.Place(f), f);
-        ordered_rows.insert(absl::c_upper_bound(ordered_rows, row), row);
+        const auto row = make_row(f);
+        rows.insert(absl::c_upper_bound(rows, row), row);
       }
     }
   } else {
-    ordered_rows.clear();
+    rows.clear();
+    if (filter_mask.CannotHaveNull()) {
+      idx_t count = 0;
+      for (const auto& part : frames) {
+        count += part.end - part.start;
+      }
+      irs::containers::ReserveMore(rows, count);
+    }
     for (const auto& part : frames) {
       for (auto f = part.start; f < part.end; ++f) {
         if (filter_mask.RowIsValid(f)) {
-          ordered_rows.emplace_back(arg_order.Place(f), f);
+          rows.push_back(make_row(f));
         }
       }
     }
-    absl::c_sort(ordered_rows);
+    absl::c_sort(rows);
   }
   ordered_frame = frame;
 }
@@ -285,9 +330,11 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
   auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);
 
-  RowSet row_set(STANDARD_VECTOR_SIZE, HashRow(), EqualRow(*this));
+  const bool distinct = aggr.IsDistinct();
+  RowSet row_set(0, HashRow(), EqualRow(*this));
 
-  const auto update = [&](data_ptr_t agg_state, const idx_t f) {
+  const auto update = [&](data_ptr_t agg_state, const idx_t f,
+                          const hash_t* hash = nullptr) {
     // Seek to the current position
     if (!cursor->RowIsVisible(f)) {
       // We need to flush when we cross a chunk boundary
@@ -296,7 +343,8 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     }
 
     // Filter out duplicates
-    if (aggr.IsDistinct() && !row_set.insert(HashedRow{f, Hash(f)}).second) {
+    if (distinct &&
+        !row_set.insert(HashedRow{f, hash ? *hash : Hash(*cursor, f)}).second) {
       return;
     }
 
@@ -310,13 +358,21 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
   const auto update_frame = [&](idx_t rid) {
     data_ptr_t agg_state = fdata[rid];
 
-    // Reset the DISTINCT hash table
-    row_set.clear();
+    if (distinct) {
+      row_set.erase(row_set.begin(), row_set.end());
+    }
 
     if (gsink.arg_order) {
-      OrderRows(gsink);
-      for (const auto& row : ordered_rows) {
-        update(agg_state, row.second);
+      if (distinct) {
+        OrderRows(gsink, ordered_distinct);
+        for (const auto& row : ordered_distinct) {
+          update(agg_state, row.row, &row.hash);
+        }
+      } else {
+        OrderRows(gsink, ordered_rows);
+        for (const auto& row : ordered_rows) {
+          update(agg_state, row.row);
+        }
       }
       return;
     }

@@ -1103,6 +1103,9 @@ def test_char_oid18_text_param(conn, param, text):
     [
         (27, 0, b"abc", "22P02"),
         (18, 1, b"ab", "22P03"),
+        (1562, 1, b"\x00\x00\x00", "22P03"),
+        (1562, 1, struct.pack("!i", -1), "22P03"),
+        (1562, 1, struct.pack("!i", 9) + b"\xff", "22P03"),
         (3904, 0, b"garbage", "22P02"),
         (3904, 1, b"", "22P03"),
         (3904, 1, b"\x02", "22P03"),
@@ -1339,6 +1342,22 @@ def _array_of(oid, *elements):
     for element in elements:
         out += struct.pack("!i", len(element)) + element
     return out
+
+
+@pytest.mark.parametrize("nbits", [0, 1, 7, 8, 9, 63, 64, 65, 88, 89, 137])
+def test_binary_bit_parameter_and_array_element(conn, nbits):
+    payload = (b"\x95\x3b\xe7" * 6)[:(nbits + 7) // 8]
+    bits = struct.pack("!i", nbits) + payload
+    expected = "".join(f"{byte:08b}" for byte in payload)[:nbits].encode()
+    conn.parse("", "SELECT a, b, bit_count(b) FROM "
+                   "(SELECT $1::varbit AS a, ($2::varbit[])[2] AS b) t")
+    conn.bind("", "", params=(bits, _array_of(1562, struct.pack("!i", 0), bits)),
+              formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [expected, expected, str(expected.count(b"1")).encode()]
 
 
 _TS = _micros_since_2000(2024, 1, 2, 3, 4, 5)
@@ -1794,6 +1813,24 @@ def execute_named(conn, stmt, params, describe=False):
     m = conn.drain_to_ready()
     assert "E" not in types(m), errors(m)
     return m
+
+
+def test_bind_uses_the_current_zone_for_local_dates_and_times(conn):
+    conn.run_ok("SET TIME ZONE 'America/New_York'")
+    conn.parse(
+        "zone",
+        "SELECT $1 AT TIME ZONE 'UTC', $2 AT TIME ZONE 'UTC', $3, $4",
+        oids=(1184, 1184, 1266, 1266),
+    )
+    params = (b"2024-07-01 12:00+02", b"2024-07-01 12:00",
+              b"2024-01-15 12:00", b"12:00 UTC")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 16:00:00", b"12:00:00-05", b"12:00:00+00"
+    ]
+    conn.run_ok("SET TIME ZONE 'UTC'")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 12:00:00", b"12:00:00+00", b"12:00:00+00"
+    ]
 
 
 def test_untyped_params_run_one_statement_many_times(conn):
@@ -5063,6 +5100,20 @@ def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     assert [all_fields([("D", r)]) for r in rows(m)] == [
         [struct.pack("!d", 23.0), b"\x01"],
         [struct.pack("!d", 951868496.125), b"\x01"],
+    ]
+
+
+def test_repeated_parameter_survives_describe_and_replanning(conn):
+    conn.parse(
+        "repeated",
+        "SELECT strftime(DATE '2000-02-29', $1), $2::text, $2::text || $2::text",
+    )
+    value = b"a string longer than an inline value"
+    assert all_fields(execute_named(conn, "repeated", (b"%Y", value), True)) == [
+        b"2000", value, value + value
+    ]
+    assert all_fields(execute_named(conn, "repeated", (b"%m", None), True)) == [
+        b"02", None, None
     ]
 
 

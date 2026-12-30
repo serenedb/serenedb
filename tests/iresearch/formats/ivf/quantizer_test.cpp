@@ -38,6 +38,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
@@ -630,6 +631,37 @@ INSTANTIATE_TEST_SUITE_P(metrics, panorama_quantizer_test,
                          ::testing::Values(VectorMetric::L2Sqr,
                                            VectorMetric::InnerProduct,
                                            VectorMetric::Cosine));
+
+TEST(panorama_writer_test, rotation_outlives_the_cache_reader) {
+  constexpr uint32_t kDim = 192;
+  constexpr auto kMetric = VectorMetric::L2Sqr;
+  PanoramaIndex index;
+  BuildPanorama(index, kDim, kMetric, MakeSpread(kDim, 384, 19));
+  ASSERT_FALSE(::testing::Test::HasFatalFailure());
+  duckdb::MemoryStream bytes;
+  index.writer->Serialize(bytes);
+  duckdb::ExternalFileCache cache;
+  const auto before = cache.GetStatistics().used;
+  const auto file = cache.CreateUnbackedFile("memory://ivf/rotation");
+  ASSERT_GT(bytes.GetPosition(), file->BlockSize());
+  duckdb::ExternalFileCacheAppender appender{file};
+  appender.Append(bytes.GetData(), bytes.GetPosition());
+  appender.Finish();
+  {
+    const auto stats = [&] {
+      duckdb::InputFileReader in{*file};
+      return ReadQuantizerStats(in, VectorQuantization::None, kDim, kMetric);
+    }();
+    ASSERT_NE(nullptr, stats);
+    cache.ForbidReuse(*file);
+    ASSERT_GE(cache.GetStatistics().used, before + index.blob.size());
+    const auto query = MakeSpread(kDim, 1, 21);
+    ClusterScorer scorer{stats->MakeCodebook(query), index.file,
+                         index.pay_start, index.n, nullptr};
+    EXPECT_EQ(OpenPanorama(index, kDim, kMetric, query).All(), scorer.All());
+  }
+  EXPECT_EQ(cache.GetStatistics().used, before);
+}
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t d = 64;
@@ -2559,6 +2591,39 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
                             VectorMetric::L2Sqr, points, kRows, {});
   EXPECT_EQ(f.stats->MakeCodeBound(query, VectorMetric::L1), nullptr);
   EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
+}
+
+TEST(tq_quantizer_test, zero_residuals_choose_the_upper_cell) {
+  constexpr uint32_t kDim = 16;
+  const std::vector<float> zero(kDim, 0.f);
+  std::vector<float> signs;
+  GenerateSigns(kDim, quantizers::kIvfRotationSeed, signs);
+  for (const auto bits : {1U, 2U, 3U, 4U, 5U}) {
+    const auto codes = BuildCodes(VectorQuantization::TQ, kDim, bits,
+                                  VectorMetric::InnerProduct, zero, 1, zero);
+    auto reader = MakeKeyedReader(codes, signs, zero.data());
+    std::array<float, kDim> decoded;
+    ASSERT_TRUE(reader->Decode(codes.codes.data(), decoded.data()));
+    EXPECT_GT(decoded.front() * signs.front(), 0.f) << bits;
+  }
+}
+
+TEST(tq_quantizer_test, shared_groups_match_solo_clusters) {
+  constexpr uint32_t kDim = 17;
+  const auto points = MakeSpread(kDim, kRaggedTotal, 39);
+  const auto centroids = RaggedCentroids(kDim);
+  const auto query = MakeSpread(kDim, 1, 49);
+  for (const auto bits : {1U, 3U, 5U}) {
+    const auto make = [bits] {
+      return MakeQuantizerWriter({.kind = VectorQuantization::TQ,
+                                  .nb_bits = bits,
+                                  .half_bit = bits == 1},
+                                 kDim, VectorMetric::L2Sqr);
+    };
+    ExpectSharedGroupsMatchSoloClusters(make, VectorQuantization::TQ, kDim,
+                                        VectorMetric::L2Sqr, kRaggedSizes,
+                                        points, centroids, query);
+  }
 }
 
 TEST(tq_quantizer_test, codes_span_the_dimension_rounded_to_sixteen) {

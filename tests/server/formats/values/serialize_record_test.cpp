@@ -39,6 +39,7 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/formats/values/deserialize.hpp"
 #include "server/formats/values/serialize.hpp"
 
@@ -579,6 +580,33 @@ TEST(PgSerializeRecordTest, RecordsDecodedIntoTheSameVectorKeepTheirOwnFields) {
           << ", round " << round;
       }
     }
+  }
+}
+
+TEST(PgSerializeRecordTest, CtidColumnKeepsOffsetsAcrossInvalidAndNullFields) {
+  const auto type = irs::pg::CTID();
+  for (const auto format : {VarFormat::Text, VarFormat::Binary}) {
+    const bool binary = format == VarFormat::Binary;
+    const std::string_view fields[]{
+      binary ? std::string_view{"\0\0\0\1\0\2", 6} : "(1,2)",
+      {},
+      "bad",
+      binary ? std::string_view{"\xff\xff\xff\xff\xff\xff", 6}
+             : "(4294967295,65535)",
+    };
+    irs::pg::DeserializeContext ctx{};
+    duckdb::Vector column{type, 5};
+    const auto decode =
+      irs::pg::GetDeserialization<irs::pg::ColumnSink>(type, format);
+    ASSERT_EQ(decode(ctx, fields, column, 1), 2U);
+    duckdb::FlatVector::SetSize(column, 5);
+    EXPECT_EQ(column.GetValue(1),
+              Value::STRUCT(type, {Value::UINTEGER(1), Value::USMALLINT(2)}));
+    EXPECT_TRUE(column.GetValue(2).IsNull());
+    EXPECT_TRUE(column.GetValue(3).IsNull());
+    EXPECT_EQ(column.GetValue(4),
+              Value::STRUCT(type, {Value::UINTEGER(UINT32_MAX),
+                                   Value::USMALLINT(UINT16_MAX)}));
   }
 }
 

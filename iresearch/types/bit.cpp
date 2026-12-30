@@ -17,10 +17,12 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
+#include <cstring>
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -39,6 +41,40 @@ idx_t GetBitPadding(const bitstring_t& bit_string) {
   auto data = const_data_ptr_cast(bit_string.GetData());
   D_ASSERT(idx_t(data[0]) < 8);
   return data[0];
+}
+
+enum class ShiftDirection : uint8_t {
+  Left,
+  Right,
+};
+
+template<ShiftDirection kDirection>
+uint8_t ShiftBytes(const uint8_t* input, uint8_t* output, idx_t size,
+                   idx_t shift, uint64_t carry = 0) {
+  if (shift == 0) {
+    std::memcpy(output, input, size);
+    return 0;
+  }
+  constexpr bool kLeft = kDirection == ShiftDirection::Left;
+  const auto apply = [&]<typename T>(T value) {
+    constexpr auto kWidth = 8 * sizeof(T);
+    const uint64_t word = value;
+    const auto shifted =
+      kLeft ? word << shift | carry : word >> shift | carry << (kWidth - shift);
+    carry = kLeft ? word >> (kWidth - shift) : word;
+    return static_cast<T>(shifted);
+  };
+  idx_t i = 0;
+  for (; size - i >= sizeof(uint64_t); i += sizeof(uint64_t)) {
+    const auto at = kLeft ? size - i - sizeof(uint64_t) : i;
+    absl::big_endian::Store64(output + at,
+                              apply(absl::big_endian::Load64(input + at)));
+  }
+  for (; i < size; ++i) {
+    const auto at = kLeft ? size - i - 1 : i;
+    output[at] = apply(input[at]);
+  }
+  return static_cast<uint8_t>(carry);
 }
 
 idx_t GetBitSize(const string_t& str) {
@@ -80,16 +116,6 @@ bool GetByteFromHex(char char_1, char char_2, data_t& output,
 }
 
 }  // namespace
-
-idx_t Bit::ComputeBitstringLen(idx_t len) {
-  idx_t result = len / 8;
-  if (len % 8 != 0) {
-    result++;
-  }
-  // additional first byte to store info on zero padding
-  result++;
-  return result;
-}
 
 uint8_t Bit::GetFirstByte(const bitstring_t& str) {
   D_ASSERT(str.GetSize() > 1);
@@ -248,24 +274,29 @@ void Bit::BlobToBit(string_t blob, bitstring_t& output_str) {
   memcpy(output + 1, data, size);
 }
 
-void Bit::BitToBlob(bitstring_t bit, string_t& output_blob) {
-  D_ASSERT(bit.GetSize() == output_blob.GetSize() + 1);
-
-  auto data = const_data_ptr_cast(bit.GetData());
-  auto output = output_blob.GetDataWriteable();
-  idx_t size = output_blob.GetSize();
+void Bit::ShiftRightBytes(const bitstring_t& input, std::span<uint8_t> output,
+                          idx_t shift) {
+  const auto size = OctetLength(input) - shift / 8;
+  const auto zeros = output.size() - size;
+  if (zeros != 0) {
+    std::memset(output.data(), 0, zeros);
+  }
   if (size == 0) {
     return;
   }
+  const auto data = input.AsBytesView();
+  const auto target = output.data() + zeros;
+  const auto bits = shift % 8;
+  const auto first = GetFirstByte(input);
+  target[0] = static_cast<uint8_t>(first >> bits);
+  ShiftBytes<ShiftDirection::Right>(data.data() + 2, target + 1, size - 1, bits,
+                                    first);
+}
 
-  output[0] = static_cast<char>(GetFirstByte(bit));
-  if (size >= 2) {
-    ++output;
-    // First byte in bitstring contains amount of padded bits,
-    // second byte in bitstring is the padded byte,
-    // therefore the rest of the data starts at data + 2 (third byte)
-    memcpy(output, data + 2, size - 1);
-  }
+void Bit::BitToBlob(const bitstring_t& bit, string_t& output_blob) {
+  D_ASSERT(OctetLength(bit) == output_blob.GetSize());
+  const auto output = data_ptr_cast(output_blob.GetDataWriteable());
+  ShiftRightBytes(bit, {output, output_blob.GetSize()}, 0);
 }
 
 // **** scalar functions ****
@@ -291,23 +322,11 @@ void Bit::BitString(const string_t& input, idx_t bit_length,
 
 void Bit::ExtendBitString(const bitstring_t& input, idx_t bit_length,
                           bitstring_t& result) {
-  uint8_t* res_buf = reinterpret_cast<uint8_t*>(result.GetDataWriteable());
-
-  auto padding = ComputePadding(bit_length);
-  res_buf[0] = static_cast<uint8_t>(padding);
-
-  idx_t original_length = Bit::BitLength(input);
-  D_ASSERT(bit_length >= original_length);
-  idx_t shift = bit_length - original_length;
-  for (idx_t i = 0; i < bit_length; i++) {
-    if (i < shift) {
-      Bit::SetBit(result, i, 0);
-    } else {
-      idx_t bit = Bit::GetBit(input, i - shift);
-      Bit::SetBit(result, i, bit);
-    }
-  }
-  Bit::Finalize(result);
+  D_ASSERT(bit_length >= BitLength(input));
+  const auto output = data_ptr_cast(result.GetDataWriteable());
+  output[0] = static_cast<uint8_t>(ComputePadding(bit_length));
+  ShiftRightBytes(input, {output + 1, OctetLength(result)}, 0);
+  Finalize(result);
 }
 
 void Bit::CopyBits(const bitstring_t& source, idx_t from, idx_t count,
@@ -348,8 +367,6 @@ bool Bit::ValidateInputBitString(const string_t& input,
 
   return true;
 }
-
-idx_t Bit::OctetLength(bitstring_t bits) { return bits.GetSize() - 1; }
 
 idx_t Bit::BitCount(bitstring_t bits) {
   const auto count = irs::CountSetBits(
@@ -452,71 +469,63 @@ void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
   const auto right = const_data_ptr_cast(rhs.GetData()) + 1;
   const auto right_bits = BitLength(rhs);
   const auto shift = right_bits % 8;
-  auto left_size = OctetLength(lhs);
+  const auto left_size = OctetLength(lhs);
   const auto right_size = OctetLength(rhs);
-  auto end = OctetLength(result) - right_size;
+  const auto end = OctetLength(result) - right_size;
   const auto output = data_ptr_cast(result.GetDataWriteable());
   const auto target = output + 1;
   output[0] = ComputePadding(BitLength(lhs) + right_bits);
-  memcpy(target + end, right, right_size);
-  if (shift == 0) {
-    memcpy(target, left, left_size);
-  } else if (left_size != 0) {
-    uint64_t carry = right[0] & ((1 << shift) - 1);
-    ++end;
-    for (; left_size >= sizeof(uint64_t); left_size -= sizeof(uint64_t)) {
-      const auto word =
-        absl::big_endian::Load64(left + left_size - sizeof(uint64_t));
-      end -= sizeof(uint64_t);
-      absl::big_endian::Store64(target + end, word << shift | carry);
-      carry = word >> (64 - shift);
+  if (shift == 0 || left_size == 0) {
+    std::memcpy(target, left, left_size);
+    std::memcpy(target + end, right, right_size);
+  } else {
+    const auto start = end + 1 - left_size;
+    const auto carry = ShiftBytes<ShiftDirection::Left>(
+      left, target + start, left_size, shift, GetFirstByte(rhs));
+    if (start != 0) {
+      target[0] = carry;
     }
-    while (left_size != 0) {
-      const uint64_t byte = left[--left_size];
-      target[--end] = static_cast<data_t>(byte << shift | carry);
-      carry = byte >> (8 - shift);
-    }
-    if (end != 0) {
-      target[0] = static_cast<data_t>(carry);
-    }
+    std::memcpy(target + end + 1, right + 1, right_size - 1);
   }
   Finalize(result);
 }
 
+void Bit::ToLeftAligned(const bitstring_t& bits, uint8_t* output) {
+  const auto input = bits.AsBytesView();
+  ShiftBytes<ShiftDirection::Left>(input.data() + 1, output, OctetLength(bits),
+                                   input[0]);
+}
+
+void Bit::FromLeftAligned(std::span<const uint8_t> input, idx_t bit_length,
+                          char* output) {
+  SDB_ASSERT(input.size() + 1 == ComputeBitstringLen(bit_length));
+  const auto padding = ComputePadding(bit_length);
+  output[0] = padding;
+  ShiftBytes<ShiftDirection::Right>(input.data(), data_ptr_cast(output + 1),
+                                    input.size(), padding, 0xFF);
+}
+
 void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
                      bitstring_t& result) {
-  uint8_t* res_buf = reinterpret_cast<uint8_t*>(result.GetDataWriteable());
-  const uint8_t* buf = reinterpret_cast<const uint8_t*>(bit_string.GetData());
-
-  res_buf[0] = buf[0];
-  auto padding = GetBitPadding(result);
-  for (idx_t i = 0; i < Bit::BitLength(bit_string); i++) {
-    if (i < shift) {
-      Bit::SetBitInternal(result, i + padding, 0);
-    } else {
-      idx_t bit = Bit::GetBit(bit_string, i - shift);
-      Bit::SetBitInternal(result, i + padding, bit);
-    }
-  }
-  Bit::Finalize(result);
+  const auto output = data_ptr_cast(result.GetDataWriteable());
+  output[0] = bit_string.AsBytesView()[0];
+  ShiftRightBytes(bit_string, {output + 1, OctetLength(result)}, shift);
+  Finalize(result);
 }
 
 void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
                     bitstring_t& result) {
-  uint8_t* res_buf = reinterpret_cast<uint8_t*>(result.GetDataWriteable());
-  const uint8_t* buf = reinterpret_cast<const uint8_t*>(bit_string.GetData());
-
-  res_buf[0] = buf[0];
-  auto padding = GetBitPadding(result);
-  for (idx_t i = 0; i < Bit::BitLength(bit_string); i++) {
-    if (i < (Bit::BitLength(bit_string) - shift)) {
-      idx_t bit = Bit::GetBit(bit_string, shift + i);
-      Bit::SetBitInternal(result, i + padding, bit);
-    } else {
-      Bit::SetBitInternal(result, i + padding, 0);
-    }
+  const auto bytes = shift / 8;
+  const auto size = OctetLength(bit_string) - bytes;
+  const auto input = bit_string.AsBytesView();
+  const auto output = data_ptr_cast(result.GetDataWriteable());
+  output[0] = input[0];
+  ShiftBytes<ShiftDirection::Left>(input.data() + 1 + bytes, output + 1, size,
+                                   shift % 8);
+  if (bytes != 0) {
+    std::memset(output + 1 + size, 0, bytes);
   }
-  Bit::Finalize(result);
+  Finalize(result);
 }
 
 void Bit::BitwiseAnd(const bitstring_t& rhs, const bitstring_t& lhs,

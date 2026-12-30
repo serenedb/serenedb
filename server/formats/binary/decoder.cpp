@@ -35,40 +35,16 @@
 namespace irs::pg {
 namespace {
 
-constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
 constexpr size_t kFieldBudget = size_t{1} << 20;
 
-size_t FirstSet(const uint64_t* words, size_t count) {
-  for (size_t word = 0; word < count; ++word) {
-    if (words[word] != 0) {
-      return word * 64 + static_cast<size_t>(std::countr_zero(words[word]));
-    }
-  }
-  return count * 64;
-}
-
 }  // namespace
-
-size_t DecodeFields(DeserializationFunction<ColumnSink> decoder,
-                    DeserializeContext& context,
-                    std::span<const std::string_view> fields,
-                    duckdb::Vector& output, duckdb::idx_t at,
-                    std::span<uint64_t> failed) {
-  const auto words = (fields.size() + 63) / 64;
-  std::fill_n(failed.begin(), words, 0);
-  context.column_error = nullptr;
-  if (decoder(context, fields, output, at, failed.data()) == 0) {
-    return fields.size();
-  }
-  return FirstSet(failed.data(), words);
-}
 
 BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
                                      std::span<const duckdb::LogicalType> types,
                                      std::span<const duckdb::column_t> outputs,
                                      duckdb::PushedFilters* filters,
                                      size_t row_number)
-  : _failed(kWords),
+  : _dctx{.client = &context},
     _outputs(types.size(), kNoColumn),
     _row_number{row_number},
     _max_field_rows{
@@ -91,7 +67,6 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
     _decoders.push_back(
       pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Binary));
   }
-  pg::FillDeserializeContext(context, _dctx);
 }
 
 void BinaryCopyDecoder::ReserveFields(size_t rows) {
@@ -195,8 +170,7 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
       continue;
     }
     if (const auto at =
-          DecodeFields(_decoders[column], _dctx, Column(column, rows),
-                       output.data[out], row, _failed);
+          _decoders[column](_dctx, Column(column, rows), output.data[out], row);
         at < first_row) {
       first_row = at;
       first_column = column;
@@ -241,8 +215,7 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
     } else {
       fields = fields.first(n);
     }
-    const auto failed = DecodeFields(_decoders[column], _dctx, fields,
-                                     output.data[out], 0, _failed);
+    const auto failed = _decoders[column](_dctx, fields, output.data[out], 0);
     if (failed == n) {
       return;
     }

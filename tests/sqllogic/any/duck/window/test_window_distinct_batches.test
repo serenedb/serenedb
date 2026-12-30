@@ -1,0 +1,27 @@
+query
+WITH input AS (
+    SELECT i, CASE WHEN i % 5 < 4 THEN i % 5 END AS v
+    FROM range(4105) r(i)
+), frames AS (
+    SELECT i,
+           count(DISTINCT v) FILTER (WHERE v <> 3) OVER (
+               ORDER BY i ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING EXCLUDE CURRENT ROW
+           ) AS n,
+           median(DISTINCT v) OVER (ORDER BY i ROWS 6 PRECEDING) AS m,
+           list(DISTINCT v ORDER BY v DESC NULLS LAST) OVER (ORDER BY i ROWS 6 PRECEDING) AS distinct_values,
+           list(DISTINCT v ORDER BY v DESC) FILTER (WHERE v % 2 = 1) OVER (
+               ORDER BY i ROWS BETWEEN 5 PRECEDING AND 5 FOLLOWING EXCLUDE CURRENT ROW
+           ) AS odd_values,
+           list(v ORDER BY v NULLS LAST) OVER (ORDER BY i ROWS 4 PRECEDING) AS all_values
+    FROM input
+)
+SELECT count(*) AS wrong
+FROM frames
+WHERE i BETWEEN 6 AND 4099
+  AND (n IS DISTINCT FROM 3 OR m IS DISTINCT FROM 1.5
+       OR distinct_values IS DISTINCT FROM [3, 2, 1, 0, NULL]
+       OR odd_values IS DISTINCT FROM [3, 1]
+       OR all_values IS DISTINCT FROM [0, 1, 2, 3, NULL]);
+----
+wrong
+0

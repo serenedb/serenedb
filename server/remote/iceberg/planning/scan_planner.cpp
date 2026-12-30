@@ -52,6 +52,7 @@ std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(
   auto result =
     std::unique_ptr<IcebergScanPlanner>(new IcebergScanPlanner(shared_state));
   result->table_filters = std::move(filters);
+  result->table_filters.BindPartitionFilters(GetMetadata(), GetSchema());
   if (filtered_scan_order) {
     result->SetScanOrder(std::move(filtered_scan_order));
   }
@@ -206,12 +207,6 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& manifest_entry =
         batch.entries[data_view_cursor.current_batch_offset];
       auto& data_file = manifest_entry.data_file;
-      IcebergPartition partition{manifest_file.partition_spec_id,
-                                 data_file.partition_info};
-      shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] =
-        partition;
-      shared_state->data_file_partitions[data_file.file_path] =
-        std::move(partition);
       auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
@@ -317,7 +312,7 @@ IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
   EnsureScanOrderApplied(guard);
   const auto& entry = data_manifest_entries.at(file_id);
   return IcebergPartitionConstants::Resolve(
-    CreateDataFileDescriptor(entry).partition_spec_id,
+    data_manifests[entry.manifest_file_idx].entry.file.partition_spec_id,
     entry.entry.data_file.partition_info, GetMetadata(), GetSchema());
 }
 
@@ -404,8 +399,27 @@ void IcebergScanPlanner::GetStatistics(
 IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   std::string_view file_path) const {
   absl::MutexLock guard(shared_state->lock);
-  auto entry = shared_state->data_file_partitions.find(file_path);
-  if (entry != shared_state->data_file_partitions.end()) {
+  auto& partitions = shared_state->data_file_partitions;
+  if (partitions.empty()) {
+    InitializeView(guard);
+    FinishScanTasks(guard);
+    for (const auto& manifest : data_manifests) {
+      if (!manifest.entry.HasManifestEntries()) {
+        continue;
+      }
+      for (const auto& entry : manifest.entry.GetManifestEntries()) {
+        if (entry.status == IcebergManifestEntryStatusType::DELETED) {
+          continue;
+        }
+        const auto& file = entry.data_file;
+        partitions.try_emplace(file.file_path,
+                               manifest.entry.file.partition_spec_id,
+                               file.partition_info);
+      }
+    }
+  }
+  auto entry = partitions.find(file_path);
+  if (entry != partitions.end()) {
     return entry->second;
   }
   throw InvalidConfigurationException(
@@ -433,8 +447,6 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
   provider->ReadDeleteManifests(manifest_indexes, table_filters.FilterCount());
   absl::MutexLock guard(shared_state->lock);
   auto delete_context = GetDeletePlanningContext();
-  auto partition_values =
-    IcebergFilePruner::PartitionValueMap(data_manifest_entry.entry.data_file);
   for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
     if (delete_file.manifest_idx >= delete_manifests.size()) {
       throw InternalException(
@@ -449,11 +461,11 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
         delete_file.entry_idx, delete_file.manifest_idx);
     }
     auto& delete_entry = entries[delete_file.entry_idx];
-    if (IcebergDeletePlanner::DeleteEntryMatchesFilters(
-          delete_context, delete_file.manifest_idx, delete_entry) &&
-        IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
+    if (IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
           delete_context, delete_file.manifest_idx, delete_entry,
-          data_manifest_entry, partition_values)) {
+          data_manifest_entry) &&
+        IcebergDeletePlanner::DeleteEntryMatchesFilters(
+          delete_context, delete_file.manifest_idx, delete_entry)) {
       auto& applicable = result.emplace_back(delete_entry.data_file);
       applicable.file_path = GetOpenPath(std::move(applicable.file_path));
       applicable.sequence_number =

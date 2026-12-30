@@ -22,14 +22,18 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
-#include <absl/strings/str_format.h>
-#include <absl/time/civil_time.h>
 #include <absl/time/time.h>
-#include <simdjson.h>
 
+#include <cstdint>
 #include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
+#include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
@@ -98,21 +102,18 @@ void SerdeWrite(Context ctx, NullableNumber number) {
   }
 }
 
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  utils::JsonSink sink{sb};
+std::string_view WriteJson(utils::JsonBuilder& builder, const auto& value) {
+  builder.Clear();
+  utils::JsonSink sink{builder};
   irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
+  return builder.View();
 }
 
 std::string FormatTimestampNs(uint64_t unix_nano) {
   const auto seconds = static_cast<int64_t>(unix_nano / 1000000000ULL);
   const auto nanos = static_cast<uint32_t>(unix_nano % 1000000000ULL);
-  const absl::Time time = absl::FromUnixSeconds(seconds);
-  return absl::StrFormat(
-    "%sT%s.%09uZ", absl::FormatTime("%Y-%m-%d", time, absl::UTCTimeZone()),
-    absl::FormatTime("%H:%M:%S", time, absl::UTCTimeZone()), nanos);
+  const auto time = absl::FromUnixSeconds(seconds) + absl::Nanoseconds(nanos);
+  return absl::FormatTime("%Y-%m-%dT%H:%M:%E9SZ", time, absl::UTCTimeZone());
 }
 
 NullableNumber ExemplarNumber(const Exemplar& exemplar) {
@@ -175,24 +176,22 @@ void SerdeWrite(Context ctx, const AnyValue* value) {
     value->value);
 }
 
-std::string AttributesToJson(const KeyValueList& attributes) {
-  return ToJson(SortedAttributes{&attributes});
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const KeyValueList& attributes) {
+  return WriteJson(builder, SortedAttributes{&attributes});
 }
 
-std::string BodyToText(const AnyValue* body) {
-  if (body == nullptr) {
+std::string_view BodyToText(utils::JsonBuilder& builder, const AnyValue& body) {
+  if (const auto* text = std::get_if<std::string_view>(&body.value)) {
+    return *text;
+  }
+  if (const auto* bytes = std::get_if<BytesValue>(&body.value)) {
+    return bytes->data;
+  }
+  if (std::holds_alternative<std::monostate>(body.value)) {
     return {};
   }
-  if (const auto* text = std::get_if<std::string_view>(&body->value)) {
-    return std::string{*text};
-  }
-  if (const auto* bytes = std::get_if<BytesValue>(&body->value)) {
-    return std::string{bytes->data};
-  }
-  if (std::holds_alternative<std::monostate>(body->value)) {
-    return {};
-  }
-  return ToJson(body);
+  return WriteJson(builder, &body);
 }
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
@@ -247,41 +246,42 @@ std::string_view TemporalityName(AggregationTemporality temporality) {
   return "Unspecified";
 }
 
-std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events) {
-  std::vector<EventJson> items;
-  items.reserve(events.size());
-  for (const auto& event : events) {
-    items.push_back({.attributes = {&event.attributes},
-                     .dropped_attributes_count = event.dropped_attributes_count,
-                     .name = event.name,
-                     .timestamp = FormatTimestampNs(event.time_unix_nano)});
-  }
-  return ToJson(items);
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<SpanEvent>& events) {
+  const auto items =
+    events | std::views::transform([](const auto& event) {
+      return EventJson{
+        .attributes = {&event.attributes},
+        .dropped_attributes_count = event.dropped_attributes_count,
+        .name = event.name,
+        .timestamp = FormatTimestampNs(event.time_unix_nano)};
+    });
+  return WriteJson(builder, items);
 }
 
-std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links) {
-  std::vector<LinkJson> items;
-  items.reserve(links.size());
-  for (const auto& link : links) {
-    items.push_back({.attributes = {&link.attributes},
-                     .span_id = {link.span_id.hex},
-                     .trace_id = {link.trace_id.hex},
-                     .trace_state = {link.trace_state}});
-  }
-  return ToJson(items);
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<SpanLink>& links) {
+  const auto items = links | std::views::transform([](const auto& link) {
+                       return LinkJson{.attributes = {&link.attributes},
+                                       .span_id = {link.span_id.hex},
+                                       .trace_id = {link.trace_id.hex},
+                                       .trace_state = {link.trace_state}};
+                     });
+  return WriteJson(builder, items);
 }
 
-std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars) {
-  std::vector<ExemplarJson> items;
-  items.reserve(exemplars.size());
-  for (const auto& exemplar : exemplars) {
-    items.push_back({.filtered_attributes = {&exemplar.filtered_attributes},
-                     .span_id = {exemplar.span_id.hex},
-                     .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
-                     .trace_id = {exemplar.trace_id.hex},
-                     .value = ExemplarNumber(exemplar)});
-  }
-  return ToJson(items);
+std::string_view ToJson(utils::JsonBuilder& builder,
+                        const duckdb::ArenaSpan<Exemplar>& exemplars) {
+  const auto items =
+    exemplars | std::views::transform([](const auto& exemplar) {
+      return ExemplarJson{
+        .filtered_attributes = {&exemplar.filtered_attributes},
+        .span_id = {exemplar.span_id.hex},
+        .timestamp = FormatTimestampNs(exemplar.time_unix_nano),
+        .trace_id = {exemplar.trace_id.hex},
+        .value = ExemplarNumber(exemplar)};
+    });
+  return WriteJson(builder, items);
 }
 
 }  // namespace sdb::otel

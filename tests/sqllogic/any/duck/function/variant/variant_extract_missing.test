@@ -1,0 +1,33 @@
+query
+SELECT i, v.a.b[2]::VARCHAR AS b, v.a.c::INTEGER AS c, v.d::INTEGER AS d
+FROM (VALUES
+    (0, NULL::VARIANT),
+    (1, {'d': 11}::VARIANT),
+    (2, {'a': NULL, 'd': 12}::VARIANT),
+    (3, {'a': {'b': ['first', 'second value beyond inline storage'], 'c': 3}}::VARIANT),
+    (4, {'a': {'b': ['only'], 'c': 4}, 'd': 14}::VARIANT),
+    (5, {'a': {'b': [1, NULL]}, 'd': 15}::VARIANT),
+    (6, {'a': {'c': 6}, 'd': 16}::VARIANT)
+) AS t(i, v)
+ORDER BY i
+----
+i	b	c	d
+0	NULL	NULL	NULL
+1	NULL	NULL	11
+2	NULL	NULL	12
+3	second value beyond inline storage	3	NULL
+4	NULL	4	14
+5	NULL	NULL	15
+6	NULL	6	16
+
+query
+WITH t AS (
+    SELECT i, CASE WHEN i % 2 = 0 THEN {'d': i}::VARIANT
+                   ELSE {'a': {'b': i}, 'd': i}::VARIANT END AS v
+    FROM range(4097) r(i)
+)
+SELECT count(v.a.b) AS hits, sum(v.a.b::BIGINT) AS b, sum(v.d::BIGINT) AS d
+FROM t WHERE i % 4 <> 2
+----
+hits	b	d
+2048	4194304	6293504

@@ -115,22 +115,15 @@ std::vector<Bin> BinsOf(std::vector<IcebergManifestListEntry>& manifests,
   return bins;
 }
 
-void SetRowIds(IcebergManifestListEntry& manifest) {
-  if (!manifest.file.first_row_id) {
-    return;
-  }
-  auto next = *manifest.file.first_row_id;
-  for (auto& entry : manifest.GetManifestEntries()) {
-    if (!entry.data_file.HasFirstRowId()) {
-      entry.data_file.SetFirstRowId(next);
-      next += entry.data_file.record_count;
+IcebergManifestListEntry::Entries& MakeExplicit(
+  IcebergManifestListEntry& manifest) {
+  auto next = manifest.file.first_row_id;
+  auto& entries = manifest.GetOrCreateManifestEntries();
+  for (auto& entry : entries) {
+    if (next && !entry.data_file.HasFirstRowId()) {
+      entry.data_file.SetFirstRowId(*next);
+      *next += entry.data_file.record_count;
     }
-  }
-}
-
-void MakeExplicit(IcebergManifestListEntry& manifest) {
-  SetRowIds(manifest);
-  for (auto& entry : manifest.GetManifestEntries()) {
     entry.SetSnapshotId(entry.GetSnapshotId(manifest.file));
     if (entry.status == IcebergManifestEntryStatusType::ADDED) {
       entry.SetSequenceNumber(entry.GetSequenceNumber(manifest.file));
@@ -138,6 +131,7 @@ void MakeExplicit(IcebergManifestListEntry& manifest) {
       entry.status = IcebergManifestEntryStatusType::EXISTING;
     }
   }
+  return entries;
 }
 
 IcebergManifestListEntry RewriteManifest(
@@ -156,14 +150,17 @@ IcebergManifestListEntry RewriteManifest(
 IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
   const auto& kind = *bin.front()->manifest_metadata;
   std::vector<duckdb::IcebergManifestEntry> merged;
+  size_t count = 0;
+  for (const auto* manifest : bin) {
+    count += manifest->GetManifestEntries().size();
+  }
+  merged.reserve(count);
   std::optional<int64_t> first_row_id;
   for (auto* manifest : bin) {
-    MakeExplicit(*manifest);
+    auto& entries = MakeExplicit(*manifest);
     if (const auto id = manifest->file.first_row_id) {
       first_row_id = std::min(first_row_id.value_or(*id), *id);
     }
-    auto& entries = manifest->GetManifestEntries();
-    irs::containers::ReserveMore(merged, entries.size());
     std::move(entries.begin(), entries.end(), std::back_inserter(merged));
     entries.clear();
   }
@@ -272,16 +269,15 @@ std::optional<IcebergManifestListEntry> WithoutFiles(
   const IcebergWriter& writer, IcebergManifestListEntry& manifest,
   absl::FunctionRef<bool(const duckdb::IcebergFileIdentity&)> replaced,
   duckdb::IcebergSnapshotMetrics& metrics) {
-  auto& entries = manifest.GetManifestEntries();
   const auto goes = [&](const duckdb::IcebergManifestEntry& entry) {
     return entry.status != IcebergManifestEntryStatusType::DELETED &&
            replaced(
              {entry.data_file.file_path, entry.data_file.content_offset});
   };
-  if (absl::c_none_of(entries, goes)) {
+  if (absl::c_none_of(manifest.GetManifestEntries(), goes)) {
     return std::nullopt;
   }
-  MakeExplicit(manifest);
+  auto& entries = MakeExplicit(manifest);
   for (auto& entry : entries) {
     if (goes(entry)) {
       metrics.RemoveManifestEntry(entry);

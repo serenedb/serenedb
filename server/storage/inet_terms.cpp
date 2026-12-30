@@ -47,7 +47,6 @@ static_assert(LongExactSize(Family::V4) == duckdb::INET_SORT_KEY_V4_SIZE);
 static_assert(LongExactSize(Family::V6) == duckdb::INET_SORT_KEY_V6_SIZE);
 
 constexpr uint8_t kAllBits = std::numeric_limits<uint8_t>::max();
-constexpr size_t kMaxTextSize = 64;
 
 Bytes ApplyHostBits(const Inet& value, uint32_t bits, bool set) {
   Bytes out = value.address;
@@ -81,8 +80,8 @@ std::string Format(Family family, const uint8_t* address, uint32_t mask) {
     inet.address.lower = absl::big_endian::Load32(address);
   }
   inet.mask = static_cast<uint16_t>(mask);
-  char buf[kMaxTextSize];
-  const auto size = ipaddress_to_string(&inet, buf, sizeof(buf));
+  char buf[irs::pg::kInetText];
+  const auto size = irs::pg::WriteInet(inet, buf, irs::pg::InetMask::kIfShort);
   return std::string{buf, size};
 }
 

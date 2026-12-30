@@ -15,8 +15,13 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
@@ -70,9 +75,8 @@ static bool IsFirstOfSingleElementLists(const Vector& list,
       ConstantVector::IsNull(offsets) ||
       ConstantVector::GetData<int64_t>(offsets)[0] != first ||
       list.GetVectorType() != VectorType::FLAT_VECTOR ||
-      !FlatVector::Validity(list).CannotHaveNull() ||
-      ListVector::GetListSize(list) != count ||
-      ListVector::GetChild(list).GetVectorType() != VectorType::FLAT_VECTOR) {
+      FlatVector::Validity(list).CanHaveNull() ||
+      ListVector::GetListSize(list) != count) {
     return false;
   }
   auto entries = FlatVector::GetData<list_entry_t>(list);
@@ -81,6 +85,28 @@ static bool IsFirstOfSingleElementLists(const Vector& list,
     single &= entries[i].length == 1 && entries[i].offset == i;
   }
   return single;
+}
+
+void SliceListElements(Vector& result, const Vector& child,
+                       SelectionVector& selected, idx_t matches,
+                       const ValidityMask& validity, idx_t count) {
+  if (matches == count) {
+    result.Slice(child, selected, count);
+    return;
+  }
+  if (!matches) {
+    ConstantVector::SetNull(result, count_t(count));
+    return;
+  }
+
+  FlatVector::SetSize(result, matches + 1);
+  result.Copy(child, selected, 0, 0, matches);
+  FlatVector::SetNull(result, matches, true);
+  idx_t next = 0;
+  for (idx_t row = 0; row < count; ++row) {
+    selected.set_index(row, validity.RowIsValidUnsafe(row) ? next++ : matches);
+  }
+  result.Slice(selected, count);
 }
 
 template<bool FromZero>
@@ -93,20 +119,17 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
     return;
   }
 
-  auto list_entries = list.Values<list_entry_t>();
-  auto offsets_entries = offsets.Values<int64_t>();
-  auto& child_vector = ListVector::GetChild(list);
-
-  SelectionVector sel(count);
-  std::vector<idx_t> invalid_offsets;
-
-  optional_idx first_valid_child_idx;
+  const auto list_entries = list.Values<list_entry_t>();
+  const auto offsets_entries = offsets.Values<int64_t>();
+  SelectionVector selected(count);
+  ValidityMask validity(count);
+  idx_t matches = 0;
   for (idx_t i = 0; i < count; i++) {
-    auto list_entry = list_entries[i];
-    auto offsets_entry = offsets_entries[i];
+    const auto list_entry = list_entries[i];
+    const auto offsets_entry = offsets_entries[i];
 
     if (!list_entry.IsValid() || !offsets_entry.IsValid()) {
-      invalid_offsets.push_back(i);
+      validity.SetInvalid(i);
       continue;
     }
 
@@ -116,38 +139,13 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
         : TryGetChildOffset(list_entry.GetValue(), offsets_entry.GetValue());
 
     if (!child_offset.IsValid()) {
-      invalid_offsets.push_back(i);
+      validity.SetInvalid(i);
       continue;
     }
-
-    const auto child_idx = child_offset.GetIndex();
-    sel.set_index(i, child_idx);
-
-    if (!first_valid_child_idx.IsValid()) {
-      // Save the first valid child as a dummy index to copy in
-      // VectorOperations::Copy later
-      first_valid_child_idx = child_idx;
-    }
+    selected.set_index(matches++, child_offset.GetIndex());
   }
-  if (invalid_offsets.empty()) {
-    // all entries found a match - we can just slice the child vector
-    result.Slice(child_vector, sel, count);
-    return;
-  }
-
-  if (first_valid_child_idx.IsValid()) {
-    // Only copy if we found at least one valid child
-    for (const auto& invalid_offset : invalid_offsets) {
-      sel.set_index(invalid_offset, first_valid_child_idx.GetIndex());
-    }
-    VectorOperations::Copy(child_vector, result, sel, count, 0, 0);
-  }
-
-  // Copy:ing the vectors also copies the validity mask, so we set the rows with
-  // invalid offsets (0) to false here.
-  for (const auto& invalid_idx : invalid_offsets) {
-    FlatVector::SetNull(result, invalid_idx, true);
-  }
+  SliceListElements(result, ListVector::GetChild(list), selected, matches,
+                    validity, count);
 }
 
 static void ExecuteStringExtract(Vector& result, const Vector& input_vector,

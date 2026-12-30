@@ -653,6 +653,29 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresEveryOtherTypeAndReadsBack) {
   }
 }
 
+TEST_F(ColNumericCodecTest, AlpRdZeroInsideAndOutsideAShortDictionary) {
+  constexpr uint32_t kRows = 3 * irs::codecs::alp::kVectorSize + 33;
+  for (const auto type :
+       {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
+    for (const bool sample_zero : {false, true}) {
+      const Gen values = [sample_zero](uint64_t row) -> std::optional<int64_t> {
+        if (row % 256 == (sample_zero ? 0U : 1U)) {
+          return 0;
+        }
+        return int64_t{1} << (row / 32 % 4);
+      };
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      Write(dir, type, {}, kRows, kRows, values, COMPRESSION_ALPRD);
+      const auto reader = tests::OpenColReader(dir, kSeg);
+      const auto* col = reader.Column(kField);
+      ASSERT_NE(nullptr, col);
+      ASSERT_EQ(1U, col->DataBlocks().size());
+      ASSERT_EQ(COMPRESSION_ALPRD, col->DataBlocks().front().codec->type);
+      Verify(dir, type, kRows, values);
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
   constexpr uint64_t kRows = 5 * STANDARD_VECTOR_SIZE + 300;
   const Gen decimals = [](uint64_t g) -> std::optional<int64_t> {

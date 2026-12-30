@@ -329,7 +329,7 @@ class IcebergSink final : public catalog::RemoteSink {
     deletes.upper_bounds.emplace(Files::DELETE_FILE_PATH_FIELD_ID, name);
     deletes.referenced_data_file = file;
     auto partition = _scan->GetScanPlanner().GetPartitionForDataFile(file);
-    deletes.partition_info = std::move(partition.fields);
+    deletes.partition_info.assign_range(partition.fields);
     _files.deletes[partition.partition_spec_id].push_back(std::move(entry));
   }
 

@@ -31,6 +31,35 @@ count
 statement ok
 DEALLOCATE prl_by_parent
 
+query
+EXPLAIN (FORMAT compact) SELECT id, pid FROM prl_child WHERE id = 2
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: prl_child; Projections: id, pid
+  Index Filter:
+    Term {Field: id(numeric); Value: 2}
+
+statement ok
+PREPARE prl_by_id(INT) AS SELECT id, pid, pid IS NULL AS missing FROM prl_child WHERE id = $1
+
+query
+EXECUTE prl_by_id(2)
+----
+id	pid	missing
+2	1	f
+
+statement ok
+INSERT INTO prl_child VALUES (11, NULL)
+
+query
+EXECUTE prl_by_id(11)
+----
+id	pid	missing
+11	NULL	t
+
+statement ok
+DEALLOCATE prl_by_id
+
 statement ok
 CREATE TABLE prl_deferred (id INT, k INT UNIQUE DEFERRED)
 

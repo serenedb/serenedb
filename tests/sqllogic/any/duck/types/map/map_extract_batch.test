@@ -1,0 +1,33 @@
+query
+SELECT i, m[k] AS val, element_at(m, k) AS hits, map_extract(m, k)[1] AS item
+FROM (VALUES
+    (0, NULL::MAP(VARCHAR, VARCHAR), 'a'),
+    (1, MAP {'a': 'keep', 'b': 'second_long_text'}, 'b'),
+    (2, MAP {'a': 'missing'}, 'b'),
+    (3, MAP {'a': NULL::VARCHAR}, 'a'),
+    (4, MAP {'a': 'skipped'}, NULL),
+    (5, MAP {'a': 'another_long_text'}, 'a')
+) AS t(i, m, k)
+ORDER BY i
+----
+i	val	hits	item
+0	NULL	NULL	NULL
+1	second_long_text	{second_long_text}	second_long_text
+2	NULL	{}	NULL
+3	NULL	{NULL}	NULL
+4	NULL	{}	NULL
+5	another_long_text	{another_long_text}	another_long_text
+
+query
+WITH t AS (
+    SELECT i, MAP {'a': {'n': i}, 'b': {'n': i + 1}} AS m,
+           CASE WHEN i % 2 = 1 THEN 'b' ELSE 'absent' END AS k
+    FROM range(4097) r(i)
+)
+SELECT count(m['absent']) AS missing, sum((m['a']).n) AS all_rows,
+       sum((m[k]).n) AS odd_rows, sum((element_at(m, k)[1]).n) AS odd_items,
+       sum(element_at(MAP {'a': i}, 'a')[1]) AS all_items
+FROM t
+----
+missing	all_rows	odd_rows	odd_items	all_items
+0	8390656	4196352	4196352	8390656

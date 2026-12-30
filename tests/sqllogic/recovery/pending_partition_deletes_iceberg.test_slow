@@ -1,0 +1,52 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA srv_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TABLE srv_${__DATABASE__}.${__DATABASE__}.t (id INTEGER, kind VARCHAR, day DATE)
+PARTITIONED BY (kind, month(day)) WITH ('format-version'=3);
+
+statement ok
+BEGIN;
+
+statement count 5
+INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.t VALUES
+  (1, 'northwest district', '2026-03-01'), (2, 'northwest district', '2026-03-02'),
+  (3, 'northwest district', '2026-03-03'), (4, 'east', '2025-11-01'), (5, NULL, NULL);
+
+statement count 1
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE kind = 'northwest district' AND id = 1;
+
+statement count 2
+DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE id IN (2, 4);
+
+query
+SELECT id, kind, day FROM srv_${__DATABASE__}.${__DATABASE__}.t ORDER BY id;
+----
+id	kind	day
+3	northwest district	2026-03-03
+5	NULL	NULL
+
+statement ok
+COMMIT;
+
+query
+SELECT id, kind, day FROM srv_${__DATABASE__}.${__DATABASE__}.t
+WHERE kind IS NULL OR kind = 'northwest district' ORDER BY id;
+----
+id	kind	day
+3	northwest district	2026-03-03
+5	NULL	NULL
+
+statement ok
+DROP TABLE srv_${__DATABASE__}.${__DATABASE__}.t;
+
+statement ok
+DROP SCHEMA srv_${__DATABASE__}.${__DATABASE__};

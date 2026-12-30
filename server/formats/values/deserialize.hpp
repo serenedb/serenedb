@@ -35,11 +35,16 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/form.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/values/serialize.hpp"
@@ -58,13 +63,19 @@ struct InputFailure {
 };
 
 struct DeserializeContext {
+  struct SessionZone {
+    explicit SessionZone(duckdb::ClientContext* client);
+
+    std::unique_ptr<duckdb::Calendar> calendar;
+    std::shared_ptr<const duckdb::ZoneLUT> lut;
+    duckdb::timestamp_t today{0};
+  };
+
   std::unique_ptr<RecordDeserializers> record_cache;
-  std::unique_ptr<duckdb::Calendar> session_calendar;
-  std::shared_ptr<const duckdb::ZoneLUT> session_lut;
+  std::optional<SessionZone> session_zone;
   irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
     named_calendars;
   duckdb::ClientContext* client = nullptr;
-  duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   bool string_t_fields = false;
   bool numeric_nan_as_null = false;
@@ -75,6 +86,12 @@ struct DeserializeContext {
   std::optional<duckdb::JSONTreeParser> json;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
+  const SessionZone& GetSessionZone() {
+    if (!session_zone) {
+      session_zone.emplace(client);
+    }
+    return *session_zone;
+  }
   XmlOption SessionXmlOption();
   duckdb::JSONTreeParser& Json() {
     if (!json) {
@@ -83,9 +100,6 @@ struct DeserializeContext {
     return *json;
   }
 };
-
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context);
 
 // A decoder parses the PG-wire bytes of one field and stores the result through
 // a Sink. Two sinks share one set of decoders: COPY FROM decodes directly into
@@ -107,27 +121,33 @@ void FillDeserializeContext(duckdb::ClientContext& client,
 struct VectorSink {
   duckdb::Vector& vec;
   duckdb::idx_t row;
+  duckdb::data_ptr_t data = duckdb::FlatVector::GetDataMutable(vec);
 
   const duckdb::LogicalType& Type() const { return vec.GetType(); }
 
   template<typename T>
+  T& Slot() const {
+    SDB_ASSERT(duckdb::StorageTypeCompatible<T>(Type().InternalType()));
+    return reinterpret_cast<T*>(data)[row];
+  }
+
+  template<typename T>
   void Fixed(T v) {
     static_assert(!std::is_same_v<T, duckdb::string_t>);
-    duckdb::FlatVector::GetDataMutable<T>(vec)[row] = v;
+    Slot<T>() = v;
   }
 
   void Varchar(std::string_view s) {
-    auto& slot = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row];
+    auto& slot = Slot<duckdb::string_t>();
     if (s.size() <= duckdb::string_t::INLINE_LENGTH) {
-      slot = duckdb::string_t{s.data(), static_cast<uint32_t>(s.size())};
+      slot = duckdb::string_t{s};
       return;
     }
-    slot = duckdb::StringVector::AddStringOrBlob(vec, s.data(), s.size());
+    slot = duckdb::StringVector::AddStringOrBlob(vec, s);
   }
 
   void Blob(duckdb::string_t v) {
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::CopyBlob(vec, v);
+    Slot<duckdb::string_t>() = duckdb::StringVector::CopyBlob(vec, v);
   }
 
   duckdb::TextParsed ByteaText(std::string_view text);
@@ -140,30 +160,30 @@ struct VectorSink {
                                          vec, params)) {
       return false;
     }
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
+    SetBit(result);
     return true;
   }
 
+  void SetBit(duckdb::string_t result) { Slot<duckdb::string_t>() = result; }
+
   template<typename Read>
   bool Geometry(Read&& read) {
-    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+    return read(Slot<duckdb::string_t>(),
                 duckdb::StringVector::GetStringHeap(vec));
   }
 
-  void Uuid(duckdb::hugeint_t v) {
-    duckdb::FlatVector::GetDataMutable<duckdb::hugeint_t>(vec)[row] = v;
-  }
+  void Uuid(duckdb::hugeint_t v) { Fixed(v); }
 
   void Tsquery(std::string_view text);
 
   template<typename Phys>
   void Decimal(Phys v, uint8_t, uint8_t) {
-    duckdb::FlatVector::GetDataMutable<Phys>(vec)[row] = v;
+    Fixed(v);
   }
 
   template<typename Phys>
   void Enum(Phys v) {
-    duckdb::FlatVector::GetDataMutable<Phys>(vec)[row] = v;
+    Fixed(v);
   }
 
   void SetNull() { duckdb::FlatVector::SetNull(vec, row, true); }
@@ -250,8 +270,7 @@ template<>
 struct DecoderOf<ColumnSink> {
   using Type = duckdb::idx_t (*)(DeserializeContext& context,
                                  std::span<const std::string_view> fields,
-                                 duckdb::Vector& vec, duckdb::idx_t offset,
-                                 uint64_t* failed);
+                                 duckdb::Vector& vec, duckdb::idx_t offset);
 };
 
 template<>

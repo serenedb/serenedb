@@ -152,7 +152,7 @@ std::vector<irs::field_id> StoredColumns(const search::IndexConfig& config) {
   std::vector<irs::field_id> columns;
   for (const auto& [id, field] : config.fields) {
     if (field.IsStored()) {
-      columns.push_back(id);
+      columns.push_back(field.IsTermDict() ? id : config.ColumnOf(id));
     }
     if (field.HasTextDictionary() &&
         irs::field_limits::valid(field.synthetic_column) &&

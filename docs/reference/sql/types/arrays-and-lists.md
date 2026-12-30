@@ -156,6 +156,8 @@ A list casts to an array when it has the length of the array:
 
 <SqlLogicTest id="reference/sql/types/arrays-and-lists/example_003" />
 
+When you cast a list slice to an array, only the elements in the slice must convert to the target type. A `NULL` element counts toward the length and stays `NULL`.
+
 An array can hold arrays:
 
 <SqlLogicTest id="reference/sql/types/arrays-and-lists/example_004" />

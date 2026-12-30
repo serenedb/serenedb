@@ -542,21 +542,13 @@ struct TimeTzBinCore {
 
 struct BitBinCore {
   using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    // PG bit binary: int32 nBits + ceil(nBits/8) bytes, bits MSB-first from bit
-    // 0 with trailing ZERO padding. DuckDB instead pads at the front of byte 0
-    // with one-bits, so re-pack bit by bit rather than copying the raw bytes.
-    const auto n_bits = static_cast<int32_t>(duckdb::Bit::BitLength(raw));
-    const auto n_bytes = (n_bits + 7) / 8;
-    auto* data = ctx.writer->Alloc(4 + n_bytes);
-    absl::big_endian::Store32(data, n_bits);
-    auto* bits = reinterpret_cast<uint8_t*>(data) + 4;
-    std::memset(bits, 0, static_cast<size_t>(n_bytes));
-    for (int32_t i = 0; i < n_bits; ++i) {
-      if (duckdb::Bit::GetBit(raw, static_cast<duckdb::idx_t>(i)) != 0) {
-        bits[i / 8] |= static_cast<uint8_t>(0x80U >> (i % 8));
-      }
-    }
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
+                                      const Value& raw) {
+    const auto size = duckdb::Bit::BitLength(raw);
+    CheckMessageSize(size);
+    auto* data = ctx.writer->Alloc(4 + duckdb::Bit::OctetLength(raw));
+    absl::big_endian::Store32(data, static_cast<uint32_t>(size));
+    duckdb::Bit::ToLeftAligned(raw, data + 4);
   }
 };
 
@@ -1805,12 +1797,12 @@ struct MacRender {
 
 template<bool Cidr>
 struct InetRender {
-  static constexpr size_t kMaxBytes = 64;
+  static constexpr size_t kMaxBytes = kInetText;
   static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
     INET_IPAddress inet;
     ReadInet(data, idx, inet);
-    return out + (Cidr ? cidr_to_string(&inet, out, kMaxBytes)
-                       : ipaddress_to_string(&inet, out, kMaxBytes));
+    return out +
+           WriteInet(inet, out, Cidr ? InetMask::kAlways : InetMask::kIfShort);
   }
 };
 

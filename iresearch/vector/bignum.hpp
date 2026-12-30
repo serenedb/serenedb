@@ -30,6 +30,7 @@
 
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bignum_t.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -92,9 +93,10 @@ class Stored {
   bool Decode(const Vector& vector, const UnifiedVectorFormat& format,
               size_t rows) {
     _is_new = false;
-    if (!format.sel->IsSet() || !_dictionary.Enter(vector, rows)) {
+    if (!_dictionary.Enter(vector, rows)) {
       return false;
     }
+    SDB_ASSERT(format.sel->IsSet());
     _is_decoded &= !_dictionary.IsNew();
     if (!_is_decoded && _dictionary.PaysOff()) {
       _entries.Decode(

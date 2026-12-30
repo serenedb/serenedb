@@ -31,6 +31,7 @@
 
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 
 namespace duckdb::bignum {
 namespace {
@@ -399,7 +400,7 @@ TextFailure Text::ReadDigits(std::string_view digits, bool round_up,
   if (digits.size() > kMaxDigits) {
     return TextFailure::RANGE;
   }
-  const auto count = (digits.size() + kPartDigits - 1) / kPartDigits;
+  const auto count = irs::math::DivCeil64(digits.size(), kPartDigits);
   auto* const parts = irs::RoomFor(_parts, count + 1);
   const auto* at = digits.data() + digits.size();
   for (size_t i = 0; i != count - 1; ++i) {

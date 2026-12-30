@@ -243,7 +243,7 @@ endloop
 
 endloop
 
-# overflow: the largest BIGNUM times two trips the length bound before any multiplication
+# overflow: the largest BIGNUM times two, and times a number of two bytes
 statement ok
 CREATE TEMPORARY TABLE big AS SELECT bignum AS m FROM test_all_types(use_large_bignum = true) LIMIT 2;
 
@@ -255,6 +255,18 @@ db error: ERROR: Overflow in Bignum Operation. A Bignum can hold max 8388607 dat
 
 statement error
 SELECT m * 2::BIGNUM FROM big WHERE m < 0;
+----
+db error: ERROR: Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+statement error
+SELECT m * 256::BIGNUM FROM big WHERE m > 0;
+----
+db error: ERROR: Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
+
+
+statement error
+SELECT m * 256::BIGNUM FROM big WHERE m < 0;
 ----
 db error: ERROR: Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.
 

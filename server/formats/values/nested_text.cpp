@@ -26,6 +26,7 @@
 #include <cstring>
 
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -174,27 +175,25 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
         column.size = SizePlain<RENDERED>;
         column.write = WritePlain<RENDERED>;
       } else {
-        column.size = Size<TextQuoting::None, RENDERED, false, 0>;
+        column.size = Size<TextQuoting::None, RENDERED, false, false>;
         column.write = Write<TextQuoting::None, RENDERED>;
       }
       break;
     case TextQuoting::Array:
-      column.size = Size<TextQuoting::Array, RENDERED, false, 0>;
+      column.size = Size<TextQuoting::Array, RENDERED, false, false>;
       column.write = Write<TextQuoting::Array, RENDERED>;
       break;
     case TextQuoting::Record:
-      column.size = Size<TextQuoting::Record, RENDERED, false, 0>;
+      column.size = Size<TextQuoting::Record, RENDERED, false, false>;
       column.write = Write<TextQuoting::Record, RENDERED>;
       break;
     case TextQuoting::Csv:
       if (config.csv->force && config.csv->quote != '\0') {
-        column.size = Size<TextQuoting::Csv, RENDERED, true, 0>;
+        column.size = Size<TextQuoting::Csv, RENDERED, true, false>;
       } else {
-        column.size = WithCsvQuoteChecks(
-          CsvQuoteChecks(*config.csv), [](auto checks) -> TextColumn::Size {
-            return Size<TextQuoting::Csv, RENDERED, false,
-                        decltype(checks)::value>;
-          });
+        column.size = irs::Resolve(config.csv->end_marker, []<bool END_MARKER> {
+          return &Size<TextQuoting::Csv, RENDERED, false, END_MARKER>;
+        });
       }
       column.write = Write<TextQuoting::Csv, RENDERED>;
       break;
@@ -278,7 +277,7 @@ void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
   }
 }
 
-template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
+template<TextQuoting QUOTING, bool RENDERED, bool FORCE, bool END_MARKER>
 void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   auto& self = *static_cast<TextQuotedColumn*>(const_cast<void*>(column.state));
@@ -301,7 +300,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
     const auto text = self.View<RENDERED>(i, idx);
     if constexpr (QUOTING == TextQuoting::Csv) {
       self.classes[i] =
-        CsvClassify<FORCE, CHECKS>(*framing.csv, quotes, text, sizes[i]);
+        CsvClassify<FORCE, END_MARKER>(*framing.csv, quotes, text, sizes[i]);
     } else if constexpr (QUOTING == TextQuoting::None) {
       sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text));
     } else {

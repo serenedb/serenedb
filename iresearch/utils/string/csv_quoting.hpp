@@ -20,14 +20,13 @@
 
 #pragma once
 
-#include <absl/strings/match.h>
-
 #include <cstdint>
 #include <cstring>
 #include <string_view>
-#include <type_traits>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -51,77 +50,30 @@ struct CsvQuoting {
   char escape;
   bool end_marker = false;
   bool force = false;
-  bool empty = false;
-  bool null_any_case = false;
   std::string_view null_str;
   const ByteSet* specials;
 };
 
-static constexpr uint8_t CSV_CHECK_NULL_ANY_CASE = 1;
-static constexpr uint8_t CSV_CHECK_EMPTY = 2;
-static constexpr uint8_t CSV_CHECK_END_MARKER = 4;
-
-inline uint8_t CsvQuoteChecks(const CsvQuoting& quoting) {
-  return (quoting.null_any_case ? CSV_CHECK_NULL_ANY_CASE : 0) |
-         (quoting.empty ? CSV_CHECK_EMPTY : 0) |
-         (quoting.end_marker ? CSV_CHECK_END_MARKER : 0);
-}
-
-template<typename FN>
-[[gnu::always_inline]] inline auto WithCsvQuoteChecks(uint8_t checks, FN&& fn) {
-  switch (checks) {
-    case 0:
-      return fn(std::integral_constant<uint8_t, 0>());
-    case 1:
-      return fn(std::integral_constant<uint8_t, 1>());
-    case 2:
-      return fn(std::integral_constant<uint8_t, 2>());
-    case 3:
-      return fn(std::integral_constant<uint8_t, 3>());
-    case 4:
-      return fn(std::integral_constant<uint8_t, 4>());
-    case 5:
-      return fn(std::integral_constant<uint8_t, 5>());
-    case 6:
-      return fn(std::integral_constant<uint8_t, 6>());
-    default:
-      return fn(std::integral_constant<uint8_t, 7>());
-  }
-}
-
-template<uint8_t CHECKS>
-[[gnu::always_inline]] inline bool CsvQuotes(const CsvQuoting& quoting,
-                                             const ByteSet& specials,
-                                             std::string_view field) {
-  if constexpr (CHECKS & CSV_CHECK_NULL_ANY_CASE) {
-    if (absl::EqualsIgnoreCase(field, quoting.null_str)) {
-      return true;
-    }
-  } else {
-    if (field == quoting.null_str) {
-      return true;
-    }
-  }
-  if constexpr (CHECKS & CSV_CHECK_EMPTY) {
-    if (field.empty()) {
-      return true;
-    }
-  }
-  if constexpr (CHECKS & CSV_CHECK_END_MARKER) {
+template<bool EndMarker>
+IRS_FORCE_INLINE inline bool CsvQuotes(const CsvQuoting& quoting,
+                                       const ByteSet& specials,
+                                       std::string_view field) {
+  if constexpr (EndMarker) {
     if (field == "\\.") {
       return true;
     }
   }
-  return specials.In(field);
+  return field == quoting.null_str || specials.In(field);
 }
 
-template<bool FORCE, uint8_t CHECKS>
-[[gnu::always_inline]] inline uint8_t CsvClassify(const CsvQuoting& quoting,
-                                                  const ByteSet& specials,
-                                                  std::string_view field,
-                                                  uint32_t& field_size) {
-  if constexpr (!FORCE) {
-    if (quoting.quote == '\0' || !CsvQuotes<CHECKS>(quoting, specials, field)) {
+template<bool Force, bool EndMarker>
+IRS_FORCE_INLINE inline uint8_t CsvClassify(const CsvQuoting& quoting,
+                                            const ByteSet& specials,
+                                            std::string_view field,
+                                            uint32_t& field_size) {
+  if constexpr (!Force) {
+    if (quoting.quote == '\0' ||
+        !CsvQuotes<EndMarker>(quoting, specials, field)) {
       field_size = NumericCast<uint32_t>(field.size());
       return 0;
     }
@@ -134,11 +86,10 @@ template<bool FORCE, uint8_t CHECKS>
 inline uint8_t CsvClassify(const CsvQuoting& quoting, const ByteSet& specials,
                            std::string_view field, uint32_t& field_size) {
   if (quoting.force && quoting.quote != '\0') {
-    return CsvClassify<true, 0>(quoting, specials, field, field_size);
+    return CsvClassify<true, false>(quoting, specials, field, field_size);
   }
-  return WithCsvQuoteChecks(CsvQuoteChecks(quoting), [&](auto checks) {
-    return CsvClassify<false, decltype(checks)::value>(quoting, specials, field,
-                                                       field_size);
+  return irs::Resolve(quoting.end_marker, [&]<bool EndMarker> IRS_FORCE_INLINE {
+    return CsvClassify<false, EndMarker>(quoting, specials, field, field_size);
   });
 }
 

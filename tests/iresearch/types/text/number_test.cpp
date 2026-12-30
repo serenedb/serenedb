@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <fast_float/fast_float.h>
 
 #include <array>
@@ -56,6 +57,15 @@ void CheckWriters(auto check) {
     ASSERT_NO_FATAL_FAILURE(check(NumberText::IfmaMixed{}));
   }
 #endif
+}
+
+void CheckChosenWriter(auto check) {
+  const auto features = irs::gCpuFeatures;
+  const absl::Cleanup restore = [&] { irs::gCpuFeatures = features; };
+  for (const auto& chosen_by : {features, irs::CpuFeatures{}}) {
+    irs::gCpuFeatures = chosen_by;
+    ASSERT_NO_FATAL_FAILURE(check(NumberText{}));
+  }
 }
 
 std::vector<uint64_t> EdgeValues(size_t count = 5 + 20 * 6 + 64 * 2 + 200000) {
@@ -299,7 +309,7 @@ TEST(NumberTextTest, WideIntegersAndDecimals) {
     }
   };
   CheckWriters(check);
-  check(NumberText{});
+  CheckChosenWriter(check);
 }
 
 TEST(NumberTextTest, Parts) {
@@ -339,7 +349,7 @@ TEST(NumberTextTest, Parts) {
     }
   };
   CheckWriters(check);
-  check(NumberText{});
+  CheckChosenWriter(check);
 }
 
 template<typename T, size_t N>
@@ -353,7 +363,7 @@ NumberText::IntegerChoice CheckBatch(const std::array<T, N>& values) {
     expected.append(ExpectedInteger(value, reference));
     expected += ',';
   }
-  NumberText::WithIntegers<T>(choice, [&]<typename Writer>(Writer) {
+  const auto check = [&]<typename Writer>(Writer) {
     std::string actual;
     actual.reserve(expected.size());
     char buffer[NumberText::SLACK];
@@ -366,6 +376,14 @@ NumberText::IntegerChoice CheckBatch(const std::array<T, N>& values) {
       actual += ',';
     }
     EXPECT_EQ(actual, expected);
+  };
+  CheckChosenWriter([&](NumberText) {
+    for (const bool mixed : {false, true}) {
+      for (const bool non_negative : {false, choice.non_negative}) {
+        NumberText::WithIntegers<T>(
+          {.mixed = mixed, .non_negative = non_negative}, check);
+      }
+    }
   });
   return choice;
 }
@@ -395,6 +413,7 @@ TEST(NumberTextTest, BatchWriterFollowsDigitLengthsAndSigns) {
   CheckBatch(
     std::array<uint64_t, 4>{0, 9, 10, std::numeric_limits<uint64_t>::max()});
   CheckBatch(std::array<int8_t, 5>{-128, -1, 0, 1, 127});
+  CheckBatch(std::array<int8_t, 3>{0, 10, 127});
 }
 
 template<typename Form>

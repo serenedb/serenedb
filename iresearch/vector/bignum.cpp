@@ -36,6 +36,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/limbs.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -63,11 +64,6 @@ constexpr uint32_t MostRankOf(size_t words) {
   return (kPositive | words * sizeof(uint64_t)) << 8 | 0x7F;
 }
 
-template<size_t Bits>
-constexpr size_t DigitsIn(size_t bits) {
-  return (bits + Bits - 1) / Bits;
-}
-
 constexpr size_t WordsFor(uint32_t bits) {
   return std::bit_ceil(bits / size_t{64} + 1);
 }
@@ -89,7 +85,7 @@ template<size_t LaneBytes>
 constexpr size_t kMostWords = LaneBytes == kAddendBytes ? kSumWords : kRunWords;
 
 constexpr size_t AddendsFor(uint32_t bits) {
-  return bits < 64 ? 1 : std::bit_ceil(DigitsIn<kAddendBits>(bits));
+  return bits < 64 ? 1 : std::bit_ceil(irs::math::DivCeil64(bits, kAddendBits));
 }
 
 using AddendsAxis =
@@ -97,7 +93,7 @@ using AddendsAxis =
 
 struct ResultAxis : WordsAxis {
   static constexpr size_t Of(uint32_t bits) {
-    return std::bit_ceil(DigitsIn<64>(bits));
+    return std::bit_ceil(irs::math::DivCeil64(bits, 64));
   }
 };
 
@@ -236,7 +232,7 @@ IRS_FORCE_INLINE V FlipOf(const bignum_t& value) {
 }
 
 template<size_t LaneBytes>
-constexpr size_t PayloadByteAt(size_t lane_byte) {
+consteval size_t PayloadByteAt(size_t lane_byte) {
   const auto lane = lane_byte / sizeof(uint64_t);
   const auto byte = lane_byte % sizeof(uint64_t);
   return byte < LaneBytes ? lane * LaneBytes + byte : kMaxBytes;
@@ -458,7 +454,7 @@ IRS_FORCE_INLINE void SumRows(ArenaAllocator& arena, size_t count, Sum& sum,
   }
 
   constexpr auto kNumberWords =
-    DigitsIn<64>(std::min(N * kAddendBits, 64 * kSumWords));
+    irs::math::DivCeil64(std::min(N * kAddendBits, 64 * kSumWords), 64);
   constexpr auto kTotalWords = std::max(kNumberWords + 1, size_t{3});
   const auto lows = std::bit_cast<Words<N>>(low);
   const auto highs = std::bit_cast<Words<N>>(high);
@@ -527,10 +523,11 @@ void ReadColumns(size_t words, size_t count, Column* columns, Read&& read) {
   }
   alignas(ABSL_CACHELINE_SIZE) std::array<uint64_t, kRunWords * kRunRows> rows;
   read(rows.data());
-  irs::Resolve<WordsAxis>(words, [&]<size_t N>() IRS_FORCE_INLINE {
-    irs::WithAvx512(
-      [&] IRS_FORCE_INLINE { SplitRows<N>(rows.data(), count, columns); });
-  });
+  irs::Resolve<SizeAxis<2, 4, kDivisorWords, kRunWords>>(
+    words, [&]<size_t N>() IRS_FORCE_INLINE {
+      irs::WithAvx512(
+        [&] IRS_FORCE_INLINE { SplitRows<N>(rows.data(), count, columns); });
+    });
 }
 
 template<size_t N>
@@ -706,21 +703,25 @@ void WriteTexts(ArenaAllocator& arena, Results& results, size_t count,
       }
     });
   };
-  if (N == 1 || results.bits <= kInlineBits) {
-    write_entries(nullptr);
-    return;
-  }
-  const auto margin = sizeof(Words<N>);
-  auto* const end_of_first =
-    char_ptr_cast(arena.Allocate(margin + count * stride)) + margin + stride;
-  write_entries(end_of_first);
-  alignas(ABSL_CACHELINE_SIZE) Payloads<N> payloads;
-  irs::WithAvx512([&] IRS_FORCE_INLINE {
-    for (size_t i = 0; i != payloads.size(); ++i) {
-      JoinRows<kPart<N>>(words + i * kPart<N>, count, payloads[i][0].data());
+  if constexpr (N > 1) {
+    if (results.bits > kInlineBits) {
+      const auto margin = sizeof(Words<N>);
+      auto* const end_of_first =
+        char_ptr_cast(arena.Allocate(margin + count * stride)) + margin +
+        stride;
+      write_entries(end_of_first);
+      alignas(ABSL_CACHELINE_SIZE) Payloads<N> payloads;
+      irs::WithAvx512([&] IRS_FORCE_INLINE {
+        for (size_t i = 0; i != payloads.size(); ++i) {
+          JoinRows<kPart<N>>(words + i * kPart<N>, count,
+                             payloads[i][0].data());
+        }
+      });
+      WritePayloads<N>(payloads, count, end_of_first, stride, out);
+      return;
     }
-  });
-  WritePayloads<N>(payloads, count, end_of_first, stride, out);
+  }
+  write_entries(nullptr);
 }
 
 template<size_t N>
@@ -824,7 +825,7 @@ using FactorAxis =
                uint32_t{208}, uint32_t{255}, kDivisorBits, kRunBits>;
 using ProductAxis = CoveringAxis<kDivisorBits, kRunBits>;
 
-constexpr bool AreFactorsOf(uint32_t bits, uint32_t left, uint32_t right) {
+consteval bool AreFactorsOf(uint32_t bits, uint32_t left, uint32_t right) {
   const auto most = left + right;
   return right <= std::min(left, kDivisorBits) && most < 2 * bits &&
          (bits == kDivisorBits || most > kDivisorBits);
@@ -903,12 +904,12 @@ IRS_TARGET_AVX512_IFMA size_t MultiplyRowsIfma(const Column* __restrict lefts,
                                                Column* __restrict words,
                                                uint64_t* __restrict signs) {
   using V = simd::U64x8;
-  constexpr auto kLeft = DigitsIn<kPieceBits>(LeftBits);
-  constexpr auto kRight = DigitsIn<kPieceBits>(RightBits);
+  constexpr auto kLeft = irs::math::DivCeil64(LeftBits, kPieceBits);
+  constexpr auto kRight = irs::math::DivCeil64(RightBits, kPieceBits);
   constexpr auto kProduct =
-    std::min(kLeft + kRight, DigitsIn<kPieceBits>(Bits));
+    std::min(kLeft + kRight, irs::math::DivCeil64(Bits, kPieceBits));
   constexpr auto kWritten =
-    std::min(DigitsIn<64>(kPieceBits * kProduct), WordsFor(Bits));
+    std::min(irs::math::DivCeil64(kPieceBits * kProduct, 64), WordsFor(Bits));
   for (size_t row = 0; row < count; row += simd::kLanes<V>) {
     const auto left = MagnitudesAt<V, WordsFor(LeftBits)>(lefts, row);
     const auto right = MagnitudesAt<V, WordsFor(RightBits)>(rights, row);
@@ -946,7 +947,7 @@ IRS_TARGET_AVX512_IFMA size_t MultiplyRowsIfma(const Column* __restrict lefts,
 #endif
 
 constexpr size_t kDigitBits = 48;
-constexpr size_t kNumberDigits = DigitsIn<kDigitBits>(kRunBits);
+constexpr size_t kNumberDigits = irs::math::DivCeil64(kRunBits, kDigitBits);
 constexpr double kBase = 0x1p48;
 constexpr double kRound = 0x1.8p52;
 
@@ -954,11 +955,11 @@ using DigitsAxis =
   CoveringAxis<size_t{1}, size_t{2}, size_t{3}, size_t{6}, kDivisorDigits>;
 
 constexpr size_t DigitsFor(uint32_t bits) {
-  return std::max<size_t>(DigitsIn<kDigitBits>(bits), 1);
+  return std::max<size_t>(irs::math::DivCeil64(bits, kDigitBits), 1);
 }
 
 template<size_t N>
-constexpr size_t kDigitsOfWords = DigitsIn<kDigitBits>(64 * N);
+constexpr size_t kDigitsOfWords = irs::math::DivCeil64(64 * N, kDigitBits);
 
 template<size_t N>
 IRS_FORCE_INLINE void ToDigits(const Column* __restrict words, size_t count,
@@ -1108,7 +1109,7 @@ IRS_FORCE_INLINE void DivideRows(const Operand& left, const Divisor& right,
   const auto quotient_bits = static_cast<uint32_t>(
     std::clamp<int64_t>(((most + kMargin) >> 52) - kBias, 0, left.Bits()));
   const auto quotient_digits = DigitsFor(quotient_bits);
-  FillZeros(number.data(), DigitsIn<kDigitBits>(64 * lefts.size()),
+  FillZeros(number.data(), irs::math::DivCeil64(64 * lefts.size(), kDigitBits),
             quotient_digits + divisor.size(), count);
   irs::Resolve<DigitsAxis>(divisor.size(), [&]<size_t L>() IRS_FORCE_INLINE {
     for (auto at = quotient_digits; at != 0;) {

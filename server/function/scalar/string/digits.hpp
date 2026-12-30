@@ -32,6 +32,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -75,7 +76,7 @@ IRS_FORCE_INLINE string_t WriteNumber(ArenaAllocator& arena, T magnitude,
   using Word = std::conditional_t<kBits == 64, uint64_t, unsigned __int128>;
   const auto width =
     static_cast<uint32_t>(std::bit_width(static_cast<Word>(magnitude | 1)));
-  const auto digits = (width + DigitBits - 1) / DigitBits;
+  const auto digits = irs::math::DivCeil64(width, DigitBits);
   return StringVector::WriteToHeap(
     arena, kMaxSize, [&](char* out) IRS_FORCE_INLINE {
       *out = '-';

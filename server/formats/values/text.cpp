@@ -35,6 +35,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/csv/encoder.hpp"
 
@@ -399,7 +401,7 @@ struct DelimiterEscaped {
   }
 };
 
-template<typename CORE, bool FORCE, uint8_t CHECKS>
+template<typename CORE, bool FORCE>
 struct CsvQuotedText {
   using Value = typename CORE::Value;
   static constexpr bool EXACT = false;
@@ -417,8 +419,8 @@ struct CsvQuotedText {
                            const Value& value) __attribute__((always_inline)) {
         const auto size = static_cast<idx_t>(write(out, value) - out);
         if constexpr (!FORCE) {
-          if (!CsvQuotes<CHECKS>(quoting, *quoting.specials,
-                                 std::string_view(out, size))) {
+          if (!CsvQuotes<false>(quoting, *quoting.specials,
+                                std::string_view(out, size))) {
             return out + size;
           }
         }
@@ -472,8 +474,7 @@ bool CsvMayQuote(const CsvQuoting& quoting, std::string_view alphabet) {
   if (quoting.quote == '\0') {
     return false;
   }
-  if (quoting.force || quoting.null_any_case ||
-      quoting.specials->In(alphabet)) {
+  if (quoting.force || quoting.specials->In(alphabet)) {
     return true;
   }
   if (quoting.null_str.empty()) {
@@ -549,21 +550,11 @@ struct ValueBinder {
 
   template<typename CORE>
   TextColumn Bind() {
+    SDB_ASSERT(!state.framing.quote_specials);
     if (state.framing.csv) {
-      if (state.framing.csv->force) {
-        return BindCore<CsvQuotedText<CORE, true, 0>>();
-      }
-      return WithCsvQuoteChecks(
-        CsvQuoteChecks(*state.framing.csv), [&](auto checks) {
-          return BindCore<
-            CsvQuotedText<CORE, false, decltype(checks)::value>>();
-        });
-    }
-    if (state.framing.quote_specials) {
-      if (state.framing.escaped_delimiter != '\0') {
-        return BindCore<NestedQuotedText<CORE, true>>();
-      }
-      return BindCore<NestedQuotedText<CORE, false>>();
+      return irs::Resolve(state.framing.csv->force, [&]<bool FORCE> {
+        return BindCore<CsvQuotedText<CORE, FORCE>>();
+      });
     }
     if (state.framing.escaped_delimiter != '\0') {
       return BindCore<DelimiterEscaped<CORE>>();
@@ -589,22 +580,40 @@ struct ValueBinder {
 
   template<typename FORM, typename T>
   TextColumn BindFloat() {
-    if constexpr (IS_POSTGRES<FORM>) {
-      if (!PostgresFloatShortest(state.framing.extra_float_digits)) {
-        state.digits = PostgresFloatDigits<T>(state.framing.extra_float_digits);
-        return Bind<ReducedFloatText<T>>();
+    if constexpr (IS_JSON<FORM>) {
+      return BindCore<FloatText<FORM, T>>();
+    } else {
+      if constexpr (IS_POSTGRES<FORM>) {
+        if (!PostgresFloatShortest(state.framing.extra_float_digits)) {
+          state.digits =
+            PostgresFloatDigits<T>(state.framing.extra_float_digits);
+          return Bind<ReducedFloatText<T>>();
+        }
       }
+      return Bind<FloatText<FORM, T>>();
     }
-    return Bind<FloatText<FORM, T>>();
   }
 
   template<typename FORM, typename CORE>
   TextColumn BindForm() {
     if constexpr (IS_JSON<FORM>) {
-      return Bind<Quoted<CORE>>();
+      return BindCore<Quoted<CORE>>();
     } else {
       return Bind<CORE>();
     }
+  }
+
+  template<typename FORM, typename CORE>
+  TextColumn BindSpaced() {
+    if constexpr (IS_POSTGRES<FORM>) {
+      if (state.framing.quote_specials) {
+        return irs::Resolve(state.framing.escaped_delimiter != '\0',
+                            [&]<bool ESCAPE> {
+                              return BindCore<NestedQuotedText<CORE, ESCAPE>>();
+                            });
+      }
+    }
+    return BindForm<FORM, CORE>();
   }
 
   template<typename FORM>
@@ -650,7 +659,7 @@ struct ValueBinder {
       case LogicalTypeId::DOUBLE:
         return BindFloat<FORM, double>();
       case LogicalTypeId::DATE:
-        return BindForm<FORM, DateText<TextOf<FORM>>>();
+        return BindSpaced<FORM, DateText<TextOf<FORM>>>();
       case LogicalTypeId::TIME:
         return BindForm<FORM, TimeText<dtime_t>>();
       case LogicalTypeId::TIME_NS:
@@ -658,19 +667,19 @@ struct ValueBinder {
       case LogicalTypeId::TIME_TZ:
         return BindForm<FORM, TimeTzText>();
       case LogicalTypeId::TIMESTAMP:
-        return BindForm<FORM, TimestampText<FORM, timestamp_t>>();
+        return BindSpaced<FORM, TimestampText<FORM, timestamp_t>>();
       case LogicalTypeId::TIMESTAMP_NS:
-        return BindForm<FORM, TimestampText<FORM, timestamp_ns_t>>();
+        return BindSpaced<FORM, TimestampText<FORM, timestamp_ns_t>>();
       case LogicalTypeId::TIMESTAMP_SEC:
-        return BindForm<FORM, TimestampText<FORM, timestamp_sec_t>>();
+        return BindSpaced<FORM, TimestampText<FORM, timestamp_sec_t>>();
       case LogicalTypeId::TIMESTAMP_TZ:
-        return BindForm<FORM, TimestampTzText<FORM, timestamp_tz_t>>();
+        return BindSpaced<FORM, TimestampTzText<FORM, timestamp_tz_t>>();
       case LogicalTypeId::TIMESTAMP_TZ_NS:
-        return BindForm<FORM, TimestampTzText<FORM, timestamp_tz_ns_t>>();
+        return BindSpaced<FORM, TimestampTzText<FORM, timestamp_tz_ns_t>>();
       case LogicalTypeId::TIMESTAMP_MS:
-        return BindForm<FORM, TimestampText<FORM, timestamp_ms_t>>();
+        return BindSpaced<FORM, TimestampText<FORM, timestamp_ms_t>>();
       case LogicalTypeId::INTERVAL:
-        return BindForm<FORM, IntervalText>();
+        return BindSpaced<FORM, IntervalText>();
       case LogicalTypeId::UUID:
         return BindForm<FORM, UuidText>();
       default:

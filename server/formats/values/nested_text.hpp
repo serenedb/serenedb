@@ -92,7 +92,7 @@ class TextQuotedColumn {
   template<bool RENDERED>
   std::string_view View(idx_t slot, idx_t idx) const;
   void Render(idx_t begin, idx_t count);
-  template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
+  template<TextQuoting QUOTING, bool RENDERED, bool FORCE, bool END_MARKER>
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
   template<TextQuoting QUOTING, bool RENDERED>

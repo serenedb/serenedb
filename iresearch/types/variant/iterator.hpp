@@ -148,6 +148,7 @@ class VariantIterator {
 
 class VariantArrayIterator;
 class VariantObjectIterator;
+struct VariantObjectEntry;
 
 //! A lightweight cursor pointing at a single logical VARIANT value.
 class VariantNode {
@@ -199,6 +200,8 @@ class VariantNode {
   //! Iterates the (key, value) children of an OBJECT value (merging shredded +
   //! unshredded) in the requested order. LEXICOGRAPHIC sorts by key (currently
   //! materialized + sorted up-front).
+  void CollectObjectChildren(
+    irs::TrackedVector<VariantObjectEntry>& entries) const;
   VariantObjectIterator GetObjectChildren(
     VariantIterationOrder order = VariantIterationOrder::INTERNAL) const;
   //! Lazily iterates the element values of an ARRAY value
@@ -343,6 +346,8 @@ class VariantObjectIterator {
   Iterator end() const {  // NOLINT: match stl API
     return Iterator(*this, EndPos());
   }
+
+  void CollectOrdered(irs::TrackedVector<VariantObjectEntry>& entries) const;
 
   const irs::TrackedVector<VariantObjectEntry>& OrderedEntries() const {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);

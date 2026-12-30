@@ -11,6 +11,10 @@
 
 #include "iresearch/types/variant/normalize.hpp"
 
+#include <algorithm>
+#include <span>
+#include <utility>
+
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
@@ -24,10 +28,12 @@ namespace duckdb {
 
 VariantNormalizerState::VariantNormalizerState(
   idx_t result_row, VariantVectorData& source,
-  OrderedOwningStringMap<uint32_t>& dictionary, SelectionVector& keys_selvec)
+  OrderedOwningStringMap<uint32_t>& dictionary, SelectionVector& keys_selvec,
+  irs::TrackedVector<Field>& fields)
   : source(source),
     dictionary(dictionary),
     keys_selvec(keys_selvec),
+    fields(fields),
     keys_index_validity(source.keys_index_validity) {
   auto keys_list_entry = source.keys_data[result_row];
   auto values_list_entry = source.values_data[result_row];
@@ -176,33 +182,39 @@ void VariantNormalizer::VisitArray(const UnifiedVariantVectorData& variant,
 void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
                                     idx_t row,
                                     const VariantNestedData& nested_data,
-                                    idx_t depth,
-                                    VariantNormalizerState& state) {
-  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(
-    state.GetDestination(), nested_data.child_count);
-  if (!nested_data.child_count) {
+                                    idx_t depth, VariantNormalizerState& state,
+                                    std::span<const uint32_t> selected) {
+  auto& fields = state.fields;
+  const auto base = fields.size();
+  const auto count =
+    selected.empty() ? nested_data.child_count : selected.size();
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto child =
+      nested_data.children_idx + (selected.empty() ? i : selected[i]);
+    const auto key = variant.GetKeysIndex(row, child);
+    fields.emplace_back(variant.GetKey(row, key).AsView(), child);
+  }
+  const auto first = fields.begin() + base;
+  std::sort(first, fields.end());
+  fields.erase(
+    std::unique(first, fields.end(),
+                [](const auto& a, const auto& b) { return a.key == b.key; }),
+    fields.end());
+  const auto size = fields.size() - base;
+  state.blob_size +=
+    EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), size);
+  if (!size) {
     return;
   }
   uint32_t children_idx = state.children_size;
   uint32_t keys_idx = state.keys_size;
   state.blob_size +=
     EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
-  state.children_size += nested_data.child_count;
-  state.keys_size += nested_data.child_count;
+  state.children_size += size;
+  state.keys_size += size;
 
-  //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t, std::less<>,
-           irs::TrackedAllocator<std::pair<const std::string, idx_t>>>
-    sorted_fields;
-  for (idx_t i = 0; i < nested_data.child_count; i++) {
-    auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
-    auto& key = variant.GetKey(row, keys_index);
-    sorted_fields.emplace(key, i);
-  }
-
-  //! Then visit the fields in sorted order
-  for (auto& entry : sorted_fields) {
-    auto source_children_idx = nested_data.children_idx + entry.second;
+  for (size_t i = 0; i < size; ++i) {
+    const auto source_children_idx = fields[base + i].child;
 
     //! Add the key of the field to the result
     auto keys_index = variant.GetKeysIndex(row, source_children_idx);
@@ -219,6 +231,7 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
     VariantVisitor<VariantNormalizer>::Visit(variant, row, values_index,
                                              depth + 1, state);
   }
+  fields.resize(base);
 }
 
 void VariantNormalizer::VisitDefault(VariantLogicalType type_id,
@@ -272,6 +285,7 @@ void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
     StringVector::GetStringAllocator(keys_entry));
 
   VariantVectorData variant_data(result);
+  irs::TrackedVector<VariantNormalizerState::Field> fields;
   SelectionVector keys_selvec;
   keys_selvec.Initialize(original_keys_size);
   for (idx_t i = 0; i < count; i++) {
@@ -295,7 +309,7 @@ void VariantNormalizer::Normalize(const Vector& variant_vec, Vector& result) {
 
     //! Visit the source to populate the result
     VariantNormalizerState visitor_state(i, variant_data, dictionary,
-                                         keys_selvec);
+                                         keys_selvec, fields);
     VariantVisitor<VariantNormalizer>::Visit(variant, i, 0, 0, visitor_state);
 
     blob_data.SetSizeAndFinalize(visitor_state.blob_size, max_size);

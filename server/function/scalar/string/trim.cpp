@@ -11,7 +11,6 @@
 
 #include <string.h>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -44,14 +43,19 @@ static void GetIgnoredCodepoints(
 template<bool LTRIM, bool RTRIM>
 static void BinaryTrimFunction(DataChunk& input, ExpressionState& state,
                                Vector& result) {
+  irs::TrackedFlatHashSet<int32_t> ignored_codepoints;
+  string_t previous{};
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     input.data[0], input.data[1], result,
     [&](const string_t& input, const string_t& ignored) {
       auto data = input.GetData();
       auto size = input.GetSize();
 
-      irs::TrackedFlatHashSet<int32_t> ignored_codepoints;
-      GetIgnoredCodepoints(ignored, ignored_codepoints);
+      if (ignored != previous) {
+        ignored_codepoints.clear();
+        GetIgnoredCodepoints(ignored, ignored_codepoints);
+        previous = ignored;
+      }
 
       int32_t codepoint;
 

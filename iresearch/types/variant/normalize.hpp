@@ -11,20 +11,33 @@
 
 #pragma once
 
+#include <compare>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 
 namespace duckdb {
 
 struct VariantNormalizerState {
  public:
+  struct Field {
+    std::string_view key;
+    uint32_t child;
+    auto operator<=>(const Field&) const = default;
+  };
+
   VariantNormalizerState(idx_t result_row, VariantVectorData& source,
                          OrderedOwningStringMap<uint32_t>& dictionary,
-                         SelectionVector& keys_selvec);
+                         SelectionVector& keys_selvec,
+                         irs::TrackedVector<Field>& fields);
 
  public:
   data_ptr_t GetDestination();
@@ -39,6 +52,7 @@ struct VariantNormalizerState {
   VariantVectorData& source;
   OrderedOwningStringMap<uint32_t>& dictionary;
   SelectionVector& keys_selvec;
+  irs::TrackedVector<Field>& fields;
 
   uint64_t keys_offset;
   uint64_t children_offset;
@@ -109,7 +123,8 @@ struct VariantNormalizer {
                          VariantNormalizerState& state);
   static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                           const VariantNestedData& nested_data, idx_t depth,
-                          VariantNormalizerState& state);
+                          VariantNormalizerState& state,
+                          std::span<const uint32_t> selected = {});
   static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
                            VariantNormalizerState& state);
 

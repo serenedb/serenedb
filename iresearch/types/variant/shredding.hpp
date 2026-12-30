@@ -19,6 +19,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -138,6 +139,9 @@ struct VariantShreddingState {
  public:
   bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
                        uint32_t values_index);
+  void AppendUnshreddedChildren(const UnifiedVariantVectorData& variant,
+                                idx_t row, const VariantNestedData& nested,
+                                irs::TrackedVector<uint32_t>& children) const;
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
   virtual const irs::containers::FlatHashSet<VariantLogicalType>&
   GetVariantTypes() = 0;

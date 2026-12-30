@@ -447,7 +447,11 @@ const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
     if (!current_metadata ||
         !blob.AsView().starts_with(current_metadata->metadata.AsView().substr(
           0, current_metadata->total_size))) {
-      current_metadata.emplace(blob);
+      if (current_metadata) {
+        current_metadata->Reset(blob);
+      } else {
+        current_metadata.emplace(blob);
+      }
     }
     metadata_is_current = true;
   }
@@ -660,35 +664,22 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
   return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
 }
 
-ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
-  VariantIterationOrder order) const {
-  (void)order;
-  D_ASSERT(kind == Kind::BINARY);
-  return ParquetObjectIterator(*state, state->GetMetadata(), binary,
-                               binary_end);
-}
-
 ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
   D_ASSERT(kind == Kind::BINARY);
   return ParquetArrayIterator(*state, state->GetMetadata(), binary, binary_end);
 }
 
-//===--------------------------------------------------------------------===//
-// ParquetObjectIterator
-//===--------------------------------------------------------------------===//
-ParquetObjectIterator::ParquetObjectIterator(
-  const ParquetVariantIterator& state, const VariantMetadata& metadata,
-  const_data_ptr_t data, const_data_ptr_t end) {
-  BinaryObjectReader reader(metadata, data, end);
+void ParquetVariantNode::CollectObjectChildren(
+  irs::TrackedVector<ParquetObjectEntry>& entries) const {
+  D_ASSERT(kind == Kind::BINARY);
+  BinaryObjectReader reader(state->GetMetadata(), binary, binary_end);
+  entries.reserve(reader.count);
   for (idx_t i = 0; i < reader.count; i++) {
-    ordered_entries.push_back(ParquetObjectEntry{
-      reader.Key(i),
-      ParquetVariantNode::MakeBinary(state, reader.Child(i), end)});
+    entries.emplace_back(reader.Key(i),
+                         MakeBinary(*state, reader.Child(i), binary_end));
   }
-  absl::c_sort(ordered_entries,
-               [](const ParquetObjectEntry& a, const ParquetObjectEntry& b) {
-                 return a.key < b.key;
-               });
+  absl::c_sort(entries,
+               [](const auto& a, const auto& b) { return a.key < b.key; });
 }
 
 //===--------------------------------------------------------------------===//
@@ -718,8 +709,8 @@ ParquetVariantNode ParquetArrayIterator::operator[](idx_t i) const {
 
 void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,
                                         const_data_ptr_t end,
-                                        VariantBuilder& builder) const {
-  EmitIterator(ParquetVariantNode::MakeBinary(*this, data, end), builder);
+                                        VariantBuilder& builder) {
+  traversal.Emit(ParquetVariantNode::MakeBinary(*this, data, end), builder);
 }
 
 namespace {
@@ -737,7 +728,7 @@ struct ParquetBinaryVariantSource {
       return true;
     }
     iterator.BeginRow(row);
-    EmitIterator(iterator.BinaryRoot(), builder);
+    iterator.EmitBinaryRoot(builder);
     return false;
   }
 

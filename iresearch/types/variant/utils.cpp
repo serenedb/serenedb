@@ -244,25 +244,22 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // ToVariant sources
 //===--------------------------------------------------------------------===//
-// The single-pass build machinery (VariantBuilder / EmitIterator /
-// BuildVariant) lives in variant_builder.hpp so it can be shared with the
-// parquet reader. A "source" just implements 'bool Emit(idx_t row,
-// VariantBuilder &builder)' (returning whether the row is a SQL NULL).
 namespace {
 
 struct VariantIteratorSource {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
-  bool Emit(idx_t row, VariantBuilder& builder) const {
+  bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
     if (root.IsNull()) {
       return true;
     }
-    EmitIterator(root, builder);
+    traversal.Emit(root, builder);
     return false;
   }
 
   const VariantIterator& state;
+  VariantTraversal<VariantNode, VariantObjectEntry> traversal;
 };
 
 }  // namespace

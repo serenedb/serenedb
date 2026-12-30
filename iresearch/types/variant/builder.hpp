@@ -15,7 +15,10 @@
 #include <cstring>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -116,8 +119,6 @@ struct VariantBuilder {
   //! maps a key string to its (unsorted) dictionary index, owned by the
   //! result's keys vector
   OrderedOwningStringMap<uint32_t>& dictionary;
-
-  static constexpr idx_t INIT_NESTING_DEPTH = 8;
 
   //! the offsets at which the current row's entries begin
   idx_t row_values = 0;
@@ -563,119 +564,72 @@ struct VariantBuilder {
 //===--------------------------------------------------------------------===//
 // Emit (source: a VariantNode-like cursor)
 //===--------------------------------------------------------------------===//
-//! Collect the (non-missing) object children of a node in lexicographic key
-//! order
-template<typename NODE>
-auto CollectObjectChildren(const NODE& it) {
-  auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
-  using EntryT = std::decay_t<decltype(*object.begin())>;
-  irs::TrackedVector<EntryT> children;
-  for (auto& entry : object) {
-    children.push_back(entry);
+template<typename Node, typename Entry>
+class VariantTraversal {
+ public:
+  void Emit(const Node& root, VariantBuilder& builder) {
+    size_t depth = 0;
+    const auto visit = [&](const Node& node) {
+      if (node.IsNull() || node.IsMissing()) {
+        builder.EmitNull();
+        return;
+      }
+      const auto type = node.GetTypeId();
+      if (type != VariantLogicalType::OBJECT &&
+          type != VariantLogicalType::ARRAY) {
+        builder.EmitPrimitiveNode(node, type);
+        return;
+      }
+      if (depth == _stack.size()) {
+        _stack.emplace_back();
+      }
+      auto& frame = _stack[depth];
+      if (type == VariantLogicalType::OBJECT) {
+        frame.array.reset();
+        frame.object.clear();
+        node.CollectObjectChildren(frame.object);
+      } else {
+        frame.array.emplace(node.GetArrayChildren());
+      }
+      const auto block = builder.BeginContainer(type, frame.Size());
+      if (block.IsValid()) {
+        frame.block = block.GetIndex();
+        frame.index = 0;
+        ++depth;
+      }
+    };
+
+    visit(root);
+    while (depth) {
+      auto& frame = _stack[depth - 1];
+      if (frame.index == frame.Size()) {
+        --depth;
+        continue;
+      }
+      const auto i = frame.index++;
+      if (frame.array) {
+        builder.AssignArrayChild(frame.block, i);
+        visit((*frame.array)[i]);
+      } else {
+        const auto& entry = frame.object[i];
+        builder.AssignObjectChild(frame.block, i, entry.key);
+        visit(entry.value);
+      }
+    }
   }
-  return children;
-}
 
-//! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
-//! into the builder.
-template<typename NODE>
-void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  using EntryT = typename decltype(CollectObjectChildren(root))::value_type;
-  using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
-
+ private:
   struct Frame {
-    bool is_object = false;
     idx_t index = 0;
     idx_t block = 0;
-    irs::TrackedVector<EntryT> object_children;
-    std::optional<ArrayIterT> array_children;
+    irs::TrackedVector<Entry> object;
+    std::optional<decltype(std::declval<Node>().GetArrayChildren())> array;
+
+    idx_t Size() const { return array ? array->size() : object.size(); }
   };
 
-  irs::TrackedVector<Frame> stack;
-  stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
-
-  auto ProcessNode = [&](const NODE& node) {
-    if (node.IsNull() || node.IsMissing()) {
-      builder.EmitNull();
-      return;
-    }
-    auto type_id = node.GetTypeId();
-    switch (type_id) {
-      case VariantLogicalType::OBJECT: {
-        auto children = CollectObjectChildren(node);
-        auto n = children.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        auto block = builder.BeginContainer(VariantLogicalType::OBJECT, n);
-        if (block.IsValid()) {
-          Frame frame;
-          frame.is_object = true;
-          frame.block = block.GetIndex();
-          frame.object_children = std::move(children);
-          stack.push_back(std::move(frame));
-        }
-        break;
-      }
-      case VariantLogicalType::ARRAY: {
-        auto array_iter = node.GetArrayChildren();
-        auto n = array_iter.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        auto block = builder.BeginContainer(VariantLogicalType::ARRAY, n);
-        if (block.IsValid()) {
-          Frame frame;
-          frame.is_object = false;
-          frame.block = block.GetIndex();
-          frame.array_children.emplace(std::move(array_iter));
-          stack.push_back(std::move(frame));
-        }
-        break;
-      }
-      default:
-        builder.EmitPrimitiveNode(node, type_id);
-        break;
-    }
-  };
-
-  ProcessNode(root);
-
-  while (!stack.empty()) {
-    auto& frame = stack.back();
-
-    idx_t count;
-    if (frame.is_object) {
-      count = frame.object_children.size();
-    } else {
-      if (!frame.array_children) {
-        throw InternalException("Variant array frame has no children");
-      }
-      count = frame.array_children->size();
-    }
-
-    if (frame.index >= count) {
-      stack.pop_back();
-      continue;
-    }
-
-    const bool is_object = frame.is_object;
-    const idx_t block = frame.block;
-    const idx_t i = frame.index++;
-
-    if (is_object) {
-      auto& entry = frame.object_children[i];
-      builder.AssignObjectChild(block, i, entry.key);
-      ProcessNode(entry.value);
-    } else {
-      if (!frame.array_children) {
-        throw InternalException("Variant array frame has no children");
-      }
-      builder.AssignArrayChild(block, i);
-      ProcessNode((*frame.array_children)[i]);
-    }
-  }
-}
+  irs::TrackedVector<Frame> _stack;
+};
 
 //===--------------------------------------------------------------------===//
 // Build driver

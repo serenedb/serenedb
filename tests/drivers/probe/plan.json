@@ -1,0 +1,10 @@
+{
+  "sides": {"main": "13ff5fb987169f566d11335d", "off": "?PGOPTIONS=-c sdb_filter_cache=off", "on": ""},
+  "queries": [19, 20, 21, 22, 43, 44, 45],
+  "rounds": 4,
+  "tries": 3,
+  "more": [
+    {"queries": [1, 7, 27], "rounds": 12, "tries": 5},
+    {"queries": [11], "rounds": 40, "tries": 5}
+  ]
+}

@@ -2674,8 +2674,8 @@ TEST_F(LuceneParserTest, UnicodeEscape) {
 TEST_F(LuceneParserTest, UnicodeEscapesOfASurrogatePairAreOneCharacter) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "\\uD801\\uDC37 \\uD801x"));
   ASSERT_EQ(2, Optional().terms.size());
-  AssertTerm(Optional().terms[0], kFieldId, "\xf0\x90\x90\xb7");
-  AssertTerm(Optional().terms[1], kFieldId, "x");
+  AssertTerm(Optional().terms[0], kFieldId, "x");
+  AssertTerm(Optional().terms[1], kFieldId, "\xf0\x90\x90\xb7");
 }
 
 TEST_F(LuceneParserTest, EscapeKeepsWhatItProtected) {

@@ -22,7 +22,9 @@
 
 #include "iresearch/io/files/async_write_queue.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -44,7 +46,7 @@ class UnreadableHalf final : public duckdb::AsyncWritePayload {
     duckdb::AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2;
 
   duckdb::data_ptr_t Ptr() final {
-    throw duckdb::IOException("unreadable payload");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("unreadable payload"));
   }
   duckdb::idx_t Size() const final { return kSize; }
 };
@@ -58,5 +60,5 @@ TEST(AsyncWriteQueueTest, ARequestThatCannotBeMergedFailsTheStream) {
   queue.RegisterWrite(std::make_unique<UnreadableHalf>(), 0);
   EXPECT_THROW(queue.RegisterWrite(std::make_unique<UnreadableHalf>(),
                                    UnreadableHalf::kSize),
-               duckdb::IOException);
+               irs::IoError);
 }

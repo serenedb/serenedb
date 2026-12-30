@@ -12,6 +12,8 @@
 #include "iresearch/vector/dictionary.hpp"
 
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -39,10 +41,10 @@ void DictionaryBuffer::VerifyInternal(const LogicalType& type,
   D_ASSERT(vector_type == VectorType::DICTIONARY_VECTOR);
   auto& child = GetEntry().data;
   if (type != child.GetType()) {
-    throw InternalException(
-      "Dictionary expression type mismatch - type %s does not match child type "
-      "%s",
-      type, child.GetType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Dictionary expression type mismatch - type ", type.ToString(),
+              " does not match child type ", child.GetType().ToString()));
   }
   // consumers may read any entry in [0, dictionary size), not only the ones the
   // selection vector references - e.g. ColumnDataCollection copies the whole
@@ -101,7 +103,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto count = end - offset;
   auto& sel_data = GetSelVector().sel_data();
@@ -129,7 +132,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto sliced_dictionary = GetSelVector().Slice(sel, count);
   auto new_buffer = std::make_shared<DictionaryBuffer>(
@@ -139,8 +143,9 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
 
 Value DictionaryBuffer::GetValue(const LogicalType& type, idx_t index) const {
   if (index >= Size()) {
-    throw InternalException(
-      "DictionaryBuffer::GetValue out of range for selection vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("DictionaryBuffer::GetValue out of range for selection vector"));
   }
   auto resolved_index = sel_vector.get_index(index);
   return entry->data.GetValue(resolved_index);

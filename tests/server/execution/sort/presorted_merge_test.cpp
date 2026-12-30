@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/presorted_merge.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -95,7 +97,7 @@ class FailingInput final : public irs::PresortedMergeInput {
   class Reader final : public irs::PresortedMergeReader {
    public:
     void Read(idx_t, idx_t, duckdb::DataChunk&) override {
-      throw duckdb::IOException("unreadable input");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("unreadable input"));
     }
   };
 };

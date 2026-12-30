@@ -1,0 +1,86 @@
+query
+SELECT * FROM json_execute_serialized_sql(json_set(
+    json_serialize_sql('SELECT * FROM draft'),
+    '$.statements[0].node.from_table',
+    '{
+        "type":"COLUMN_DATA", "alias":"draft",
+        "expected_names":["hero","kills","deaths","gold","damage","debt","odds"],
+        "collection":{
+            "types":[{"id":"VARCHAR"},{"id":"TINYINT"},{"id":"SMALLINT"},{"id":"USMALLINT"},
+                     {"id":"UHUGEINT"},{"id":"HUGEINT"},{"id":"DOUBLE"}],
+            "values":[
+                [{"type":{"id":"VARCHAR"},"is_null":false,"value":"Pudge"}],
+                [{"type":{"id":"TINYINT"},"is_null":false,"value":3}],
+                [{"type":{"id":"SMALLINT"},"is_null":false,"value":22}],
+                [{"type":{"id":"USMALLINT"},"is_null":false,"value":65535}],
+                [{"type":{"id":"UHUGEINT"},"is_null":false,"value":{"upper":1,"lower":322}}],
+                [{"type":{"id":"HUGEINT"},"is_null":false,"value":{"upper":-1,"lower":0}}],
+                [{"type":{"id":"DOUBLE"},"is_null":false,"value":0.25}]
+            ]
+        }
+    }'
+));
+----
+hero	kills	deaths	gold	damage	debt	odds
+Pudge	3	22	65535	18446744073709551938	-18446744073709551616	0.25
+
+statement ok
+CREATE MACRO draft_size(kind, amount) AS json_deserialize_sql(json_set(
+    json_serialize_sql('SELECT * FROM radiant USING SAMPLE 3 ROWS'),
+    '$.statements[0].node.sample.sample_size',
+    '{"type":{"id":"' || kind || '"},"is_null":false,"value":' || amount || '}'
+));
+
+query
+SELECT kind, try(draft_size(kind, '"322"')) IS NULL AS rejected
+FROM (VALUES ('TINYINT'), ('UTINYINT'), ('SMALLINT'), ('USMALLINT'),
+             ('INTEGER'), ('UINTEGER'), ('BIGINT'), ('UBIGINT'),
+             ('HUGEINT'), ('UHUGEINT')) AS draft(kind)
+ORDER BY kind;
+----
+kind	rejected
+BIGINT	t
+HUGEINT	t
+INTEGER	t
+SMALLINT	t
+TINYINT	t
+UBIGINT	t
+UHUGEINT	t
+UINTEGER	t
+USMALLINT	t
+UTINYINT	t
+
+statement error
+SELECT draft_size('TINYINT', '322');
+----
+db error: ERROR: Value 322 is out of range for type 'int8_t'
+
+
+statement error
+SELECT draft_size('USMALLINT', '65536');
+----
+db error: ERROR: Value 65536 is out of range for type 'uint16_t'
+
+
+statement error
+SELECT draft_size('DOUBLE', '"chinchopa"');
+----
+db error: ERROR: property 'value' expected type 'double', but got type: 'string'
+
+
+statement error
+SELECT draft_size('UHUGEINT', '322');
+----
+db error: ERROR: property 'value' expected type 'object', but got type: 'sint'
+
+
+statement error
+SELECT draft_size('HUGEINT', '{"upper":0,"lower":-322}');
+----
+db error: ERROR: property 'lower' expected type 'uint64_t', but got type: 'sint'
+
+
+statement error
+SELECT draft_size('BOOLEAN', '1');
+----
+db error: ERROR: property 'value' expected type 'bool', but got type: 'sint'

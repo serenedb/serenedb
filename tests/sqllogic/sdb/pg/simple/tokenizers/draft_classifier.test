@@ -7,10 +7,10 @@ statement ok
 CREATE MACRO small_i64(n) AS small_i32(n) || small_i32(0);
 
 statement ok
-CREATE MACRO ft_header(version_no, max_n) AS
+CREATE MACRO ft_header(version_no, max_n, loss := 4) AS
     unhex('ba164f2f') || small_i32(version_no) || small_i32(1) ||
     small_i32(5) || small_i32(5) || small_i32(1) || small_i32(5) || small_i32(1) ||
-    small_i32(4) || small_i32(3) || small_i32(0) || small_i32(0) || small_i32(max_n) ||
+    small_i32(loss) || small_i32(3) || small_i32(0) || small_i32(0) || small_i32(max_n) ||
     small_i32(100) || small_i64(0);
 
 statement ok
@@ -45,6 +45,41 @@ hero	play
 Chinchopa	{__label__dodge}
 Pudge	{__label__hook}
 Pudge Chinchopa	{}
+
+statement ok
+COPY (SELECT getvariable('draft') || unhex('00') || small_i64(2) || small_i64(1) ||
+             unhex('000000000000803f') || getvariable('scores'))
+TO '${__TEST_DIR__}/no_mana.bin' (FORMAT blob);
+
+query
+SELECT find_nearest_words('Pudge', model_location := '${__TEST_DIR__}/no_mana.bin', top_k := 1) AS teammate;
+----
+teammate
+{Chinchopa}
+
+foreach loss 1 3
+
+statement ok
+COPY (SELECT ft_header(12, 0, loss := ${loss}) || ft_dictionary(unhex('ffffffffffffffff')) ||
+             getvariable('inputs') || unhex('00') || small_i64(2) || small_i64(1) || unhex('0000c07f0000803f'))
+TO '${__TEST_DIR__}/nan_${loss}.bin' (FORMAT blob);
+
+statement error
+SELECT classify_text('Pudge', model_location := '${__TEST_DIR__}/nan_${loss}.bin');
+----
+db error: ERROR: Encountered NaN.
+
+
+endloop
+
+statement ok
+COPY (SELECT ft_header(13, 0)) TO '${__TEST_DIR__}/future.bin' (FORMAT blob);
+
+statement error
+SELECT classify_text('Pudge', model_location := '${__TEST_DIR__}/future.bin');
+----
+db error: ERROR: failed to load fasttext model from: <slt:ignore>/future.bin, error: <slt:ignore>/future.bin has wrong file format!
+
 
 statement ok
 CREATE TABLE fouls (name text, bytes bytea);

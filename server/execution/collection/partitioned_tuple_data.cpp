@@ -382,7 +382,7 @@ void PartitionedTupleData::Reset() {
 void PartitionedTupleData::Repartition(
   ClientContext& context, PartitionedTupleData& new_partitioned_data,
   optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker,
-  const bool own_strings) {
+  const TupleDataPinProperties properties, const bool own_strings) {
   D_ASSERT(layout.GetTypes() == new_partitioned_data.layout.GetTypes());
 
   if (partitions.size() == new_partitioned_data.partitions.size() &&
@@ -403,7 +403,7 @@ void PartitionedTupleData::Repartition(
   const auto fanout_bits = new_partitioned_data.radix_bits - radix_bits;
   const auto multiplier = RadixPartitioning::NumberOfPartitions(fanout_bits);
   PartitionedTupleDataAppendState append_state;
-  new_partitioned_data.InitializeAppendState(append_state);
+  new_partitioned_data.InitializeAppendState(append_state, properties);
   try {
     for (idx_t partition_idx = 0; partition_idx < partitions.size();
          partition_idx++) {

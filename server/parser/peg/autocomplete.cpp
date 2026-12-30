@@ -195,6 +195,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(
     switch (suggestion.type) {
       case SuggestionState::SUGGEST_VARIABLE:
       case SuggestionState::SUGGEST_BARE_LABEL:
+      case SuggestionState::SUGGEST_BARE_ALIAS:
         // variables have no suggestions available
         break;
       case SuggestionState::SUGGEST_KEYWORD:

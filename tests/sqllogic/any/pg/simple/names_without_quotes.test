@@ -1,0 +1,99 @@
+# Words that mean something in SereneDB's SQL and nothing in PostgreSQL's name tables and columns without quotes, as pg_dump writes them
+
+control substitution on
+
+foreach word anti asof by describe glob lambda match_recognize pivot pivot_longer pivot_wider positional qualify semi show summarize unpack unpivot
+
+statement ok
+CREATE TABLE nq_t (${word} INT, other INT);
+
+
+statement ok
+INSERT INTO nq_t (${word}, other) VALUES (1, 2), (2, 1), (3, 1);
+
+
+query
+SELECT ${word} AS a, t.${word} AS b, (${word}) AS c, -${word} AS d, abs(${word}) + 1 AS e, CASE WHEN ${word} = 1 THEN other END AS f, max(${word}) OVER () AS g FROM nq_t t WHERE ${word} > 0 AND (${word}) IN (1, 2) AND NOT ${word} IS NULL ORDER BY ${word};
+----
+a	b	c	d	e	f	g
+1	1	1	-1	2	2	2
+2	2	2	-2	3	NULL	2
+
+
+query
+SELECT other, sum(${word}) AS total FROM nq_t GROUP BY other HAVING sum(${word}) > 0 ORDER BY other;
+----
+other	total
+1	5
+2	1
+
+
+query
+SELECT ${word} AS a, count(*) AS n FROM nq_t GROUP BY ${word} ORDER BY ${word} DESC LIMIT 1;
+----
+a	n
+3	1
+
+
+query
+UPDATE nq_t SET ${word} = ${word} + 10 WHERE ${word} = 3 RETURNING ${word} + 0 AS a;
+----
+a
+13
+
+
+statement ok
+CREATE INDEX ON nq_t (${word});
+
+
+statement ok
+ALTER TABLE nq_t ALTER COLUMN ${word} SET NOT NULL;
+
+
+statement ok
+ALTER TABLE nq_t RENAME TO ${word};
+
+
+query
+SELECT ${word}.other AS a, x.${word} AS b FROM ${word}, ${word} AS x WHERE ${word}.${word} = x.${word} ORDER BY x.${word};
+----
+a	b
+2	1
+1	2
+1	13
+
+
+query
+WITH ${word} AS (SELECT 5 AS a) SELECT ${word}.a AS a FROM ${word} JOIN (SELECT 5 AS a) AS y ON y.a = ${word}.a;
+----
+a
+5
+
+
+query
+SELECT ${word}.a AS a FROM (SELECT 3 AS a) AS ${word};
+----
+a
+3
+
+
+query
+SELECT t.${word} AS a FROM (SELECT 4 AS ${word}) AS t (${word});
+----
+a
+4
+
+
+query
+DELETE FROM ${word} WHERE ${word} < 10 RETURNING other;
+----
+other
+2
+1
+
+
+statement ok
+DROP TABLE ${word};
+
+
+endloop

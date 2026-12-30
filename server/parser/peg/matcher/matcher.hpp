@@ -45,6 +45,7 @@ enum class SuggestionState : uint8_t {
   SUGGEST_SETTING_NAME,
   SUGGEST_RESERVED_VARIABLE,
   SUGGEST_BARE_LABEL,
+  SUGGEST_BARE_ALIAS,
 };
 
 struct SuggestionInfo {
@@ -82,6 +83,7 @@ constexpr SuggestionInfo InfoOf(SuggestionState state) {
     case SUGGEST_VARIABLE:
     case SUGGEST_RESERVED_VARIABLE:
     case SUGGEST_BARE_LABEL:
+    case SUGGEST_BARE_ALIAS:
       return {};
   }
 }

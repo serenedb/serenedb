@@ -42,16 +42,16 @@ ORDER BY word
 ----
 word	catcode	barelabel	baredesc
 abort	U	NULL	NULL
-pivot	R	NULL	NULL
-qualify	R	NULL	NULL
+pivot	U	NULL	NULL
+qualify	U	NULL	NULL
 select	R	NULL	NULL
 
 
 query
-SELECT quote_ident('pivot') AS reserved_here, quote_ident('abort') AS unreserved
+SELECT quote_ident('select') AS reserved, quote_ident('pivot') AS table_operator, quote_ident('abort') AS unreserved
 ----
-reserved_here	unreserved
-"pivot"	abort
+reserved	table_operator	unreserved
+"select"	pivot	abort
 
 
 query

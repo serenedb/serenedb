@@ -33,6 +33,8 @@ constexpr auto KEYWORD_TYPE_FUNC = keyword_categories_t::CreateCategory(2);
 constexpr auto KEYWORD_COL_NAME = keyword_categories_t::CreateCategory(3);
 constexpr auto KEYWORD_TYPE_NAME = keyword_categories_t::CreateCategory(4);
 constexpr auto KEYWORD_BARE_LABEL = keyword_categories_t::CreateCategory(5);
+constexpr auto KEYWORD_TABLE_OPERATOR = keyword_categories_t::CreateCategory(6);
+constexpr auto KEYWORD_NAME = KEYWORD_UNRESERVED | KEYWORD_TABLE_OPERATOR;
 
 constexpr KeywordRule KEYWORD_RULES[] = {
   {"UnreservedKeyword", KEYWORD_UNRESERVED},
@@ -41,6 +43,7 @@ constexpr KeywordRule KEYWORD_RULES[] = {
   {"ColumnNameKeyword", KEYWORD_COL_NAME},
   {"TypeNameKeyword", KEYWORD_TYPE_NAME},
   {"BareLabelKeyword", KEYWORD_BARE_LABEL},
+  {"TableOperatorKeyword", KEYWORD_TABLE_OPERATOR},
 };
 
 }  // namespace
@@ -61,7 +64,7 @@ KeywordCategory PEGKeywordHelper::GetKeywordCategory(
   if (info.HasAnyFlags(KEYWORD_RESERVED)) {
     return KeywordCategory::KEYWORD_RESERVED;
   }
-  if (info.HasAnyFlags(KEYWORD_UNRESERVED)) {
+  if (info.HasAnyFlags(KEYWORD_NAME)) {
     return KeywordCategory::KEYWORD_UNRESERVED;
   }
   if (info.HasAnyFlags(KEYWORD_TYPE_FUNC)) {
@@ -78,13 +81,15 @@ keyword_categories_t PEGKeywordHelper::GetIdentifierMask(
   switch (type) {
     case SuggestionState::SUGGEST_BARE_LABEL:
       return KEYWORD_BARE_LABEL;
+    case SuggestionState::SUGGEST_BARE_ALIAS:
+      return KEYWORD_UNRESERVED | KEYWORD_COL_NAME;
     case SuggestionState::SUGGEST_TYPE_NAME:
-      return KEYWORD_UNRESERVED | KEYWORD_TYPE_NAME;
+      return KEYWORD_NAME | KEYWORD_TYPE_NAME;
     case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
     case SuggestionState::SUGGEST_TABLE_FUNCTION_NAME:
-      return KEYWORD_UNRESERVED | KEYWORD_TYPE_FUNC;
+      return KEYWORD_NAME | KEYWORD_TYPE_FUNC;
     default:
-      return KEYWORD_UNRESERVED | KEYWORD_COL_NAME;
+      return KEYWORD_NAME | KEYWORD_COL_NAME;
   }
 }
 
@@ -98,7 +103,7 @@ std::vector<ParserKeyword> PEGKeywordHelper::KeywordList() const {
     }
   };
   add_keywords(KEYWORD_RESERVED, "reserved");
-  add_keywords(KEYWORD_UNRESERVED, "unreserved");
+  add_keywords(KEYWORD_NAME, "unreserved");
   add_keywords(KEYWORD_TYPE_FUNC, "type_function");
   add_keywords(KEYWORD_COL_NAME, "column_name");
   return result;

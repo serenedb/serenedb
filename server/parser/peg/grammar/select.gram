@@ -104,12 +104,13 @@ FunctionArgument <- NamedFunctionArgument / PositionalFunctionArgument
 NamedFunctionArgument <- NamedParameterName NamedParameterAssignment Expression
 PositionalFunctionArgument <- Expression
 NamedParameter <- NamedParameterName Type? NamedParameterAssignment Expression
-NamedParameterName <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
+NamedParameterName <- ReservedKeyword / UnreservedKeyword / TableOperatorKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
 NamedParameterAssignment <- ':=' / '=>'
 
 TableAlias <- TableAliasAs / TableAliasWithoutAs
 TableAliasAs <- 'AS' IdentifierOrStringLiteral ColumnAliases?
-TableAliasWithoutAs <- Identifier ColumnAliases?
+TableAliasWithoutAs <- BareTableAlias ColumnAliases?
+BareTableAlias <- Identifier
 
 AtClause <- 'AT' Parens(AtSpecifier)
 AtSpecifier <- AtUnit '=>' Expression

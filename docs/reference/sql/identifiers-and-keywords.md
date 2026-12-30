@@ -134,25 +134,9 @@ All reserved keywords, by category:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/reserved" />
 
-These reserved keywords can be unquoted names in PostgreSQL, so a table or column named after one of them needs quotes in SereneDB:
+PostgreSQL reserves all of them as well, so names that need no quotes there need none here.
 
-- `anti`
-- `asof`
-- `by`
-- `describe`
-- `glob`
-- `lambda`
-- `match_recognize`
-- `pivot`
-- `pivot_longer`
-- `pivot_wider`
-- `positional`
-- `qualify`
-- `semi`
-- `show`
-- `summarize`
-- `unpack`
-- `unpivot`
+`anti`, `asof`, `match_recognize`, `pivot`, `positional`, `qualify`, `semi` and `unpivot` can follow a table in a query, as in `FROM trades ASOF JOIN quotes`. They name tables and columns without quotes, but as the alias of a table they need `AS`: `FROM trades AS pivot`.
 
 ## Length of names
 

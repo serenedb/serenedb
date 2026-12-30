@@ -1,3 +1,5 @@
+# description: Six 128-bit numbers with two hashes. The hash is the lower half of four AES rounds, so the rounds run backwards, from any upper half, give another number with the same hash
+
 statement ok
 CREATE TABLE colliding AS
 SELECT

@@ -173,6 +173,7 @@ add_library(
     storage/log/log_entry_test.cpp
     storage/maintenance/compaction_claims_test.cpp
     storage/maintenance/merge_executor_test.cpp
+    storage/proposed_keys_test.cpp
     storage/row_batches_test.cpp
     storage/row_position_deduplicator_test.cpp
     storage/row_position_test.cpp

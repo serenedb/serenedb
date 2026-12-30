@@ -117,21 +117,14 @@ class InsertionOrderPreservingMap {
   }
 
   void erase(const_iterator entry) {
-    const auto position = static_cast<size_t>(entry - _entries.cbegin());
-    _index.erase(_index.find(Probe{_entries, entry->first}));
-    for (const auto& slot : _index) {
-      if (slot.position > position) {
-        --slot.position;
-      }
-    }
-    _entries.erase(entry);
+    EraseSlot(_index.find(Probe{_entries, entry->first}));
   }
   size_t erase(std::string_view key) {
-    const auto entry = find(key);
-    if (entry == end()) {
+    const auto slot = _index.find(Probe{_entries, key});
+    if (slot == _index.end()) {
       return 0;
     }
-    erase(const_iterator{entry});
+    EraseSlot(slot);
     return 1;
   }
 
@@ -165,8 +158,22 @@ class InsertionOrderPreservingMap {
     }
   };
 
+  using Index =
+    irs::containers::FlatHashSet<Slot, irs::containers::KeptHash, Equal>;
+
+  void EraseSlot(typename Index::iterator slot) {
+    const auto position = slot->position;
+    _index.erase(slot);
+    for (const auto& other : _index) {
+      if (other.position > position) {
+        --other.position;
+      }
+    }
+    _entries.erase(_entries.begin() + static_cast<ptrdiff_t>(position));
+  }
+
   std::vector<value_type> _entries;
-  irs::containers::FlatHashSet<Slot, irs::containers::KeptHash, Equal> _index;
+  Index _index;
 };
 
 }  // namespace duckdb

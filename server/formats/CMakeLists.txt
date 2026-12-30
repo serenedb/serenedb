@@ -45,6 +45,7 @@ target_sources(
         json/read_json.cpp
         json/read_single_file.cpp
         json/scan.cpp
+        json/structure_sample.cpp
         markdown/copy.cpp
         markdown/document.cpp
         markdown/reader_files.cpp

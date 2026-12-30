@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/fixed_array.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
@@ -328,35 +329,39 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
   }
 }
 
-void ReserveKeys(std::vector<duckdb::string_t>& keys, size_t count) {
+template<typename T>
+void ReserveKeys(std::vector<T>& keys, size_t count) {
   const auto total = keys.size() + count;
   if (total > keys.capacity()) {
     keys.reserve(std::bit_ceil(total));
   }
 }
 
-struct KeyedRows {
-  std::vector<duckdb::string_t> keys;
-  std::vector<irs::doc_id_t> docs;
+struct KeyedRow {
+  uint32_t spec;
+  uint32_t key;
+  irs::doc_id_t doc;
+};
 
-  void Append(const duckdb::Vector& encoded, irs::doc_id_t first,
-              duckdb::StringHeap& heap) {
-    auto values = encoded.Values<duckdb::string_t>();
-    const auto count =
-      duckdb::FlatVector::Validity(encoded).CountValid(values.size());
-    if (!count) {
-      return;
-    }
-    ReserveKeys(keys, count);
-    docs.reserve(keys.capacity());
-    for (const auto value : values) {
-      if (value.IsValid()) {
-        keys.push_back(heap.CopyBlob(value.GetValue()));
-        docs.push_back(first + value.GetIndex());
-      }
+void AppendKeys(const duckdb::Vector& encoded, duckdb::StringHeap& heap,
+                std::vector<duckdb::string_t>& keys,
+                std::vector<KeyedRow>& keyed, uint32_t spec,
+                irs::doc_id_t first) {
+  auto values = encoded.Values<duckdb::string_t>();
+  const auto count =
+    duckdb::FlatVector::Validity(encoded).CountValid(values.size());
+  if (!count) {
+    return;
+  }
+  ReserveKeys(keys, count);
+  ReserveKeys(keyed, count);
+  for (const auto value : values) {
+    if (value.IsValid()) {
+      keyed.emplace_back(spec, keys.size(), first + value.GetIndex());
+      keys.push_back(heap.CopyBlob(value.GetValue()));
     }
   }
-};
+}
 
 struct Duplicate {
   std::string key;
@@ -1899,7 +1904,8 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   const bool replica =
     GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA;
   duckdb::StringHeap heap;
-  absl::InlinedVector<KeyedRows, 2> fresh(w.keys.size());
+  absl::FixedArray<std::vector<duckdb::string_t>, 4> fresh(w.keys.size());
+  std::vector<KeyedRow> keyed;
   const duckdb::idx_t rows =
     w.changes.HasBufferedRows() ? w.changes.collection->Count() : 0;
   if (conflict != KeyConflict::Unique &&
@@ -1934,12 +1940,12 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       const auto first = std::max(scan.current_row_index, w.keyed_rows);
       const auto skipped = first - scan.current_row_index;
       chunk.Slice(skipped, chunk.size() - skipped);
-      for (size_t spec = 0; spec != w.keys.size(); ++spec) {
-        auto& keys = w.keys[spec].kind == KeyKind::Reference && !replica
-                       ? w.statement_heap
-                       : heap;
-        fresh[spec].Append(encoders[spec].Encode(chunk, column_ids), first,
-                           keys);
+      for (uint32_t spec = 0; spec != w.keys.size(); ++spec) {
+        auto& storage = w.keys[spec].kind == KeyKind::Reference && !replica
+                          ? w.statement_heap
+                          : heap;
+        AppendKeys(encoders[spec].Encode(chunk, column_ids), storage,
+                   fresh[spec], keyed, spec, first);
       }
     }
   }
@@ -1956,7 +1962,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     if (key_spec.kind != KeyKind::Unique || key_spec.deferred) {
       continue;
     }
-    const auto& added = fresh[spec].keys;
+    const auto& added = fresh[spec];
     if (added.empty() && segments.empty()) {
       continue;
     }
@@ -1976,7 +1982,10 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     KeyProbe existing{key_spec.key.field};
     existing.AddLive(live);
     add_own(existing);
-    const auto keys = irs::SortedTexts(added, sorted);
+    std::span<const duckdb::string_t> keys = added;
+    if (keys.size() > 1) {
+      keys = irs::SortedTexts(keys, sorted);
+    }
     std::optional<Duplicate> duplicate;
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
@@ -2000,12 +2009,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                                conflict != KeyConflict::Unique);
     }
   }
-  for (size_t spec = 0; spec != w.keys.size(); ++spec) {
-    const auto& added = fresh[spec];
-    const auto field = w.keys[spec].key.field;
-    for (const auto [key, doc] : std::views::zip(added.keys, added.docs)) {
-      w.buffered_keys.Add(field, key.AsView(), doc);
-    }
+  for (const auto& row : keyed) {
+    w.buffered_keys.Add(w.keys[row.spec].key.field,
+                        fresh[row.spec][row.key].AsView(), row.doc);
   }
   w.keyed_rows = rows;
   w.checked_segments = w.own_segments.size();
@@ -2026,7 +2032,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       continue;
     }
     auto& keys = w.statement_references[spec];
-    auto& added = fresh[spec].keys;
+    auto& added = fresh[spec];
     if (keys.empty()) {
       keys = std::move(added);
     } else {

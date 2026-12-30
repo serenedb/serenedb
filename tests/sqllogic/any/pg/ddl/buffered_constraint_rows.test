@@ -54,3 +54,31 @@ rows	labels	parents
 
 statement ok
 DROP TABLE bcr_rows, bcr_parent;
+
+statement ok
+CREATE TABLE bcr_nullable (a int UNIQUE, b text UNIQUE, c int UNIQUE);
+
+statement ok
+BEGIN;
+
+statement count 2048
+INSERT INTO bcr_nullable SELECT NULL, NULL, NULL FROM generate_series(1, 2048);
+
+statement count 1
+INSERT INTO bcr_nullable VALUES (NULL, 'a label longer than twenty-two bytes', NULL);
+
+statement count 1
+INSERT INTO bcr_nullable VALUES (NULL, 'a label longer than twenty-two bytes', 7)
+ON CONFLICT (b) DO UPDATE SET c = excluded.c;
+
+query
+SELECT count(*) AS rows, count(a) AS a, count(b) AS b, sum(c) AS c FROM bcr_nullable;
+----
+rows	a	b	c
+2049	0	1	7
+
+statement ok
+COMMIT;
+
+statement ok
+DROP TABLE bcr_nullable;

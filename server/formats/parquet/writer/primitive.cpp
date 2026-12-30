@@ -34,6 +34,7 @@
 #include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -107,6 +108,11 @@ void PrimitiveColumnWriter::RegisterToRowGroup(
   }
   column_chunk.meta_data.num_values = 0;
   column_chunk.meta_data.type = writer.GetType(SchemaIndex());
+  if (writer.IsEncrypted()) {
+    duckdb_parquet::ColumnCryptoMetaData crypto;
+    crypto.__set_ENCRYPTION_WITH_FOOTER_KEY({});
+    column_chunk.__set_crypto_metadata(crypto);
+  }
   writer.Append(row_group.columns, column_chunk);
 }
 
@@ -516,12 +522,14 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
     D_ASSERT(!write_info.prepared_header);
     D_ASSERT(!write_info.prepared_payload);
 
+    if (writer.IsEncrypted()) {
+      write_info.page_header.compressed_page_size = NumericCast<int32_t>(
+        write_info.compressed_size + ParquetCrypto::FRAMING_BYTES);
+    }
     write_info.prepared_header = writer.PrepareWrite(write_info.page_header);
-    auto payload_buffer = std::make_unique<ParquetPagePayloadBuffer>(
+    write_info.prepared_payload = std::make_unique<ParquetPagePayloadBuffer>(
       write_info.compressed_size, std::move(write_info.temp_writer),
       std::move(write_info.compressed_buf));
-    write_info.prepared_payload =
-      writer.PrepareWriteData(std::move(payload_buffer));
   }
 }
 
@@ -545,7 +553,18 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
   // write the individual pages to disk
   idx_t total_uncompressed_size = 0;
-  for (auto& write_info : state.write_info) {
+  for (idx_t data_pages = 0; auto& write_info : state.write_info) {
+    const bool is_data =
+      write_info.page_header.type != PageType::DICTIONARY_PAGE;
+    ParquetModule written{
+      .type = is_data ? ParquetCrypto::DATA_PAGE_HEADER
+                      : ParquetCrypto::DICTIONARY_PAGE_HEADER,
+      .row_group = writer.NumberOfRowGroups(),
+      .column = state.col_idx,
+    };
+    if (is_data) {
+      written.page = data_pages++;
+    }
     // set the data page offset whenever we see the *first* data page
     if (column_chunk.meta_data.data_page_offset == 0 &&
         (write_info.page_header.type == PageType::DATA_PAGE ||
@@ -557,10 +576,12 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
     D_ASSERT(write_info.prepared_header);
     D_ASSERT(write_info.prepared_payload);
     // total uncompressed size in the column chunk includes the header size (!)
-    total_uncompressed_size += write_info.prepared_header->Size();
+    total_uncompressed_size +=
+      writer.WriteModule(std::move(write_info.prepared_header), written);
     total_uncompressed_size += write_info.page_header.uncompressed_page_size;
-    writer.WriteData(std::move(write_info.prepared_header));
-    writer.WriteData(std::move(write_info.prepared_payload));
+    written.type =
+      is_data ? ParquetCrypto::DATA_PAGE : ParquetCrypto::DICTIONARY_PAGE;
+    writer.WriteModule(std::move(write_info.prepared_payload), written);
   }
   column_chunk.meta_data.total_compressed_size =
     UnsafeNumericCast<int64_t>(writer.GetTotalWritten() - start_offset);

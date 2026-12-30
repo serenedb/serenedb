@@ -157,14 +157,26 @@ struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
   }
 };
 
-using BitStringState = BitState<string_t>;
+struct BitStringState {
+  using value_type = string_t;
+  using STATE_TYPE = BitState<string_t>::STATE_TYPE;
+
+  void Keep(string_t kept, ArenaAllocator& allocator) {
+    value = allocator.CopyString(kept);
+    owns_value = true;
+  }
+
+  string_t value;
+  bool is_set;
+  bool owns_value;
+};
 
 struct BitStringBitwiseOperation : public BitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
     if (!state.is_set) {
-      OP::template Assign<INPUT_TYPE>(state, input, unary_input.input);
+      state.Keep(input, unary_input.input.allocator);
       state.is_set = true;
     } else {
       OP::template Execute<INPUT_TYPE>(state, input);
@@ -179,28 +191,14 @@ struct BitStringBitwiseOperation : public BitwiseOperation {
       return;
     }
     if (!target.is_set) {
-      // target is NULL, use source value directly.
-      OP::template Assign<typename STATE::value_type>(target, source.value,
-                                                      aggr_input_data);
+      target.Keep(source.value, aggr_input_data.allocator);
       target.is_set = true;
-    } else {
-      OP::template Execute<typename STATE::value_type>(target, source.value);
+      return;
     }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Assign(STATE& state, INPUT_TYPE input,
-                     AggregateInputData& aggr_input_data) {
-    D_ASSERT(state.is_set == false);
-    if (input.IsInlined()) {
-      state.value = input;
-    } else {  // non-inlined string, need to allocate space for it
-      auto len = input.GetSize();
-      auto ptr = aggr_input_data.allocator.Allocate(len);
-      memcpy(ptr, input.GetData(), len);
-      state.value =
-        string_t(char_ptr_cast(ptr), UnsafeNumericCast<uint32_t>(len));
+    if (!target.owns_value) {
+      target.Keep(target.value, aggr_input_data.allocator);
     }
+    OP::template Execute<typename STATE::value_type>(target, source.value);
   }
 
   template<typename T, typename STATE>

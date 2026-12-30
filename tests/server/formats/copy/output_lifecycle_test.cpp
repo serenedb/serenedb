@@ -182,7 +182,7 @@ TEST_F(CopyOutputTest, FailureRemovesOnlyNewFiles) {
   const auto existing = (test_dir() / "existing").string();
   Touch(existing);
   {
-    CopyOutputLifecycle outputs{*con.context, created, false};
+    CopyOutputLifecycle outputs{*con.context};
     outputs.RegisterFile(created);
     outputs.RegisterFile(existing);
     Touch(created);
@@ -190,7 +190,7 @@ TEST_F(CopyOutputTest, FailureRemovesOnlyNewFiles) {
   EXPECT_FALSE(fs.FileExists(created));
   EXPECT_TRUE(fs.FileExists(existing));
   {
-    CopyOutputLifecycle outputs{*con.context, created, false};
+    CopyOutputLifecycle outputs{*con.context};
     outputs.RegisterFile(created);
     Touch(created);
     outputs.MarkSuccessful();
@@ -207,7 +207,7 @@ TEST_F(CopyOutputTest, FailureRemovesOnlyEmptyDirectories) {
   for (const bool keep : {false, true}) {
     fs.CreateDirectoryExtended(child, {CreateDirectoryMode::RECURSIVE});
     {
-      CopyOutputLifecycle outputs{*con.context, root, false};
+      CopyOutputLifecycle outputs{*con.context};
       outputs.RegisterCreatedDirectory(root);
       outputs.RegisterCreatedDirectory(child);
       if (keep) {
@@ -256,8 +256,7 @@ TEST_F(CopyOutputTest, FailurePreservesForbiddenRemoteFiles) {
   };
   sdb::test::BeginStatement(*con.context);
   {
-    CopyOutputLifecycle outputs{*con.context, "s3://partition-copy-test/new",
-                                false};
+    CopyOutputLifecycle outputs{*con.context};
     outputs.RegisterFile("s3://partition-copy-test/forbidden");
     outputs.RegisterFile("s3://partition-copy-test/new");
   }
@@ -402,7 +401,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   copy.partition_columns = {0};
   copy.write_partition_columns = false;
   copy.hive_file_pattern = true;
-  copy.use_tmp_file = false;
+  copy.temp_file = CopyTempFile::Never;
   copy.write_empty_file = true;
   copy.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE;
   copy.return_type = CopyFunctionReturnType::CHANGED_ROWS;

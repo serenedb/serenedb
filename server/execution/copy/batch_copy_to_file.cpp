@@ -100,7 +100,8 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
                             const PhysicalBatchCopyToFile& op,
                             idx_t minimum_memory_per_thread)
     : initialized(false),
-      output_lifecycle(context_p, op.file_path, op.use_tmp_file),
+      output_file(context_p, op.file_path, op.temp_file),
+      output_lifecycle(context_p),
       memory_manager(context_p, minimum_memory_per_thread),
       rows_copied(0),
       scheduled_batch_index(0),
@@ -111,6 +112,7 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
 
   //! Whether or not the copy has been initialized
   std::atomic<bool> initialized;
+  const CopyOutputFile output_file;
   //! Destroy after global_state so its handle closes before cleanup.
   CopyOutputLifecycle output_lifecycle;
   BatchMemoryManager memory_manager;
@@ -148,9 +150,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
       return;
     }
     // initialize writing to the file
-    output_lifecycle.RegisterFile(output_lifecycle.Path());
-    global_state = op.function.copy_to_initialize_global(
-      context, *op.bind_data, output_lifecycle.Path());
+    output_lifecycle.RegisterFile(output_file.Path());
+    global_state = op.function.copy_to_initialize_global(context, *op.bind_data,
+                                                         output_file.Path());
     if (op.function.initialize_operator) {
       op.function.initialize_operator(*global_state, op);
     }
@@ -404,7 +406,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   gstate.memory_manager.FinalCheck();
   if (function.copy_to_finalize && gstate.global_state) {
     function.copy_to_finalize(context, *bind_data, *gstate.global_state);
-    gstate.output_lifecycle.MoveIntoPlace();
+    gstate.output_file.MoveToTarget();
   }
   gstate.output_lifecycle.MarkSuccessful();
   return SinkFinalizeType::READY;
@@ -706,7 +708,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
     DUCKDB_LOG(
       context, PhysicalOperatorLogType, *this, "PhysicalBatchCopyToFile",
       "FlushBatch",
-      {{"file", gstate.output_lifecycle.Path()},
+      {{"file", gstate.output_file.Path()},
        {"rows", absl::StrCat(batch_data->batch_analyzer.current_batch_size)},
        {"size",
         absl::StrCat(batch_data->batch_analyzer.current_batch_size_bytes)},
@@ -820,7 +822,7 @@ std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(
   auto result = std::make_unique<FixedBatchCopyGlobalState>(
     context, *this, minimum_memory_per_thread);
   result->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
-    result->output_lifecycle.Path());
+    result->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     result->Initialize(context, *this);

@@ -16,6 +16,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "server/execution/operator.hpp"
 #include "server/formats/copy/overwrite_mode.hpp"
+#include "server/formats/copy/temp_file.hpp"
 #include "server/formats/multi_file/filename_pattern.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
@@ -144,9 +145,8 @@ class PhysicalCopyToFile : public PhysicalOperator {
   bool parallel{false};
   //! Whether each threads creates their own output file
   bool per_thread_output;
-  //! Whether to write to a temp file before writing to the file at "file_path",
-  //! unset if only an existing file needs it
-  std::optional<bool> use_tmp_file;
+  //! Whether to write to a temp file before writing to the file at "file_path"
+  CopyTempFile temp_file;
   //! What to do when the "file_path" conflicts with an existing file
   CopyOverwriteMode overwrite_mode;
   //! What to return, e.g., number of written rows

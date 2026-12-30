@@ -19,7 +19,7 @@ namespace duckdb {
 void LogicalCopyToFile::Serialize(Serializer& serializer) const {
   LogicalOperator::Serialize(serializer);
   serializer.WriteProperty(200, "file_path", file_path);
-  serializer.WriteProperty(201, "use_tmp_file", use_tmp_file);
+  serializer.WriteProperty(201, "temp_file", temp_file);
   serializer.WriteProperty(202, "filename_pattern", filename_pattern);
   serializer.WriteProperty(203, "overwrite_or_ignore", overwrite_mode);
   serializer.WriteProperty(204, "per_thread_output", per_thread_output);

@@ -13,9 +13,10 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <optional>
 #include <string>
 #include <vector>
+
+#include "server/formats/copy/temp_file.hpp"
 
 namespace duckdb {
 
@@ -28,20 +29,30 @@ enum class CopyOutputOwnership : uint8_t {
   REMOVE_ON_FAILURE,
 };
 
+class CopyOutputFile {
+ public:
+  CopyOutputFile(ClientContext& context, const std::string& target,
+                 CopyTempFile temp_file);
+
+  const std::string& Path() const noexcept {
+    return _temporary.empty() ? _target : _temporary;
+  }
+  void MoveToTarget() const;
+
+ private:
+  ClientContext& _context;
+  const std::string& _target;
+  std::string _temporary;
+};
+
 class CopyOutputLifecycle {
  public:
-  CopyOutputLifecycle(ClientContext& context, std::string target,
-                      std::optional<bool> use_tmp_file);
+  explicit CopyOutputLifecycle(ClientContext& context_p) : context(context_p) {}
   ~CopyOutputLifecycle();
 
  public:
-  const std::string& Path() const noexcept { return path; }
-  const std::string& FinalPath(const std::string& written) const noexcept {
-    return written == path ? target : written;
-  }
   void RegisterFile(std::string path) ABSL_LOCKS_EXCLUDED(lock);
   void RegisterCreatedDirectory(std::string path) ABSL_LOCKS_EXCLUDED(lock);
-  void MoveIntoPlace() ABSL_LOCKS_EXCLUDED(lock);
   void MarkSuccessful() noexcept ABSL_LOCKS_EXCLUDED(lock);
 
  private:
@@ -57,8 +68,6 @@ class CopyOutputLifecycle {
 
  private:
   ClientContext& context;
-  const std::string target;
-  std::string path;
   absl::Mutex lock;
   std::vector<FileEntry> files ABSL_GUARDED_BY(lock);
   std::vector<std::string> created_directories ABSL_GUARDED_BY(lock);

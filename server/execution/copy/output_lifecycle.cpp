@@ -24,14 +24,22 @@
 
 namespace duckdb {
 
-CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p,
-                                         std::string target_p,
-                                         std::optional<bool> use_tmp_file)
-  : context(context_p), target(std::move(target_p)), path(target) {
+CopyOutputFile::CopyOutputFile(ClientContext& context,
+                               const std::string& target,
+                               CopyTempFile temp_file)
+  : _context(context), _target(target) {
   auto& fs = FileSystem::GetFileSystem(context);
-  if (use_tmp_file ? *use_tmp_file : fs.FileExists(target)) {
-    path = fs.JoinPath(StringUtil::GetFilePath(target),
-                       absl::StrCat("tmp_", StringUtil::GetFileName(target)));
+  if (temp_file == CopyTempFile::Always ||
+      (temp_file == CopyTempFile::IfFileExists && fs.FileExists(target))) {
+    _temporary =
+      fs.JoinPath(StringUtil::GetFilePath(target),
+                  absl::StrCat("tmp_", StringUtil::GetFileName(target)));
+  }
+}
+
+void CopyOutputFile::MoveToTarget() const {
+  if (!_temporary.empty()) {
+    FileSystem::GetFileSystem(_context).MoveFile(_temporary, _target);
   }
 }
 
@@ -110,16 +118,6 @@ void CopyOutputLifecycle::RegisterFile(std::string path) {
 void CopyOutputLifecycle::RegisterCreatedDirectory(std::string path) {
   absl::MutexLock guard(lock);
   created_directories.push_back(std::move(path));
-}
-
-void CopyOutputLifecycle::MoveIntoPlace() {
-  {
-    absl::MutexLock guard(lock);
-    if (path == target || files.empty()) {
-      return;
-    }
-  }
-  FileSystem::GetFileSystem(context).MoveFile(path, target);
 }
 
 void CopyOutputLifecycle::MarkSuccessful() noexcept {

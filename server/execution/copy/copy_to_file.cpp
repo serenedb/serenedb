@@ -532,6 +532,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
   std::atomic<bool> initialized;
   const PhysicalCopyToFile& op;
   ClientContext& context;
+  const CopyOutputFile output_file;
   //! Destroy after file states so their handles close before cleanup.
   CopyOutputLifecycle output_lifecycle;
 
@@ -3862,7 +3863,8 @@ CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile& op_p,
   : initialized(false),
     op(op_p),
     context(context_p),
-    output_lifecycle(context_p, op.file_path, op.use_tmp_file),
+    output_file(context_p, op.file_path, op.temp_file),
+    output_lifecycle(context_p),
     prepare_global_state(nullptr),
     create_file_state_fun([&](FileStateHandle& file_state) ABSL_LOCKS_EXCLUDED(
                             lock) { RequestFileState(file_state); }),
@@ -3883,7 +3885,7 @@ void CopyToFileGlobalState::Initialize() {
   if (initialized) {
     return;
   }
-  RequestFileState(global_state, output_lifecycle.Path());
+  RequestFileState(global_state, output_file.Path());
   initialized = true;
 }
 
@@ -4363,7 +4365,7 @@ std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(
 
   auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
   state->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
-    state->output_lifecycle.Path());
+    state->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     state->Initialize();
@@ -4601,7 +4603,12 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(
   gstate.TryFinalizeOwnedFileState();
   gstate.WaitForLifecycleTasks();
 
-  gstate.output_lifecycle.MoveIntoPlace();
+  if (gstate.initialized) {
+    gstate.output_file.MoveToTarget();
+    for (const auto& file : gstate.output_files.GetWrittenFiles()) {
+      file->file_path = file_path;
+    }
+  }
   gstate.MarkSuccessful();
 
   return SinkFinalizeType::READY;
@@ -4732,8 +4739,6 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
     for (idx_t i = 0; i < count; i++) {
       auto& file_entry =
         gstate.output_files.GetWrittenFile(source_state.offset + i);
-      file_entry.file_path =
-        gstate.output_lifecycle.FinalPath(file_entry.file_path);
       ReturnStatistics(chunk, file_entry);
     }
     source_state.offset += count;
@@ -4752,8 +4757,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
         Value::BIGINT(NumericCast<int64_t>(gstate.rows_copied.load())));
       std::vector<Value> file_name_list;
       for (auto& file_info : gstate.output_files.GetWrittenFiles()) {
-        file_name_list.emplace_back(
-          gstate.output_lifecycle.FinalPath(file_info->file_path));
+        file_name_list.emplace_back(file_info->file_path);
       }
       chunk.data[1].Append(
         Value::LIST(LogicalType::VARCHAR, std::move(file_name_list)));

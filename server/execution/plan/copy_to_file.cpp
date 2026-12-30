@@ -67,7 +67,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
     auto& cast_copy = downCast<PhysicalBatchCopyToFile>(copy);
     cast_copy.file_path = op.file_path;
-    cast_copy.use_tmp_file = op.use_tmp_file;
+    cast_copy.temp_file = op.temp_file;
     cast_copy.children.push_back(plan);
     cast_copy.return_type = op.return_type;
     cast_copy.write_empty_file = op.write_empty_file;
@@ -84,7 +84,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
 
   auto& cast_copy = downCast<PhysicalCopyToFile>(copy);
   cast_copy.file_path = op.file_path;
-  cast_copy.use_tmp_file = op.use_tmp_file;
+  cast_copy.temp_file = op.temp_file;
   cast_copy.overwrite_mode = op.overwrite_mode;
   cast_copy.filename_pattern = op.filename_pattern;
   cast_copy.file_extension = op.file_extension;

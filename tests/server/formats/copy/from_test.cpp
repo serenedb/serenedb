@@ -31,6 +31,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
@@ -101,15 +102,12 @@ class CopyFromTest : public TestBase {
     const auto result = _connection.Query(sql);
     ASSERT_TRUE(result->HasError());
     const auto& error = result->GetErrorObject();
-    EXPECT_EQ(error.RawMessage(), message);
-    const auto& extra = error.ExtraInfo();
-    const auto state = extra.find("sqlstate");
-    ASSERT_NE(state, extra.end());
-    EXPECT_EQ(state->second, sqlstate);
+    EXPECT_EQ(error.errmsg, message);
+    char state[irs::pg::kSqlStateSize];
+    irs::pg::UnpackSqlState(state, error.errcode);
+    EXPECT_EQ(std::string_view(state, irs::pg::kSqlStateSize), sqlstate);
     if (!context.empty()) {
-      const auto location = extra.find("context");
-      ASSERT_NE(location, extra.end());
-      EXPECT_EQ(location->second, context);
+      EXPECT_EQ(error.context, context);
     }
   }
 

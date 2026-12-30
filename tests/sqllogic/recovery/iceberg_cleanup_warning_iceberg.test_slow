@@ -51,7 +51,7 @@ query
 SELECT message FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup%';
 ----
 message
-Iceberg Transaction Cleanup, failed to delete one or more of 1 data_file(s): IO Error: intentional debug error
+Iceberg Transaction Cleanup, failed to delete one or more of 1 data_file(s): intentional debug error
 
 
 # It goes through as well when the log leaves the warning out or is off.

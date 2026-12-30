@@ -62,7 +62,7 @@ query
 SELECT json_serialize_sql('SELECT') ->> 'error' AS error, json_serialize_sql('SELECT') ->> 'error_type' AS error_type;
 ----
 error	error_type
-true	parser
+true	42601
 
 query
 SELECT 42 AS answer;

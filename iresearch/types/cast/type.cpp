@@ -11,6 +11,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 
@@ -25,9 +26,9 @@ struct TypeToText {
     try {
       auto type = LogicalType::Deserialize(deserializer);
       return heap.AddString(type.ToString());
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       // TODO: Format better error here?
-      return heap.AddString(ex.what());
+      return heap.AddString(ex.Message());
     }
   }
 };

@@ -11,7 +11,7 @@
 
 #include "server/optimizer/rule/constant_folding.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/expression_rewriter.hpp"

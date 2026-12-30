@@ -46,7 +46,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
@@ -1239,7 +1239,7 @@ bool PgReplicationClient::MultipleUniqueConflicts(
   try {
     auto prepared = _conn->Prepare(std::move(probe));
     return !prepared->HasError() && RunPrepared(*prepared) > 0;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
   }
   return false;
 }

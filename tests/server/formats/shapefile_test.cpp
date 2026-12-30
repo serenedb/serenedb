@@ -144,8 +144,8 @@ class ShapefileTest : public TestBase {
       read();
       FAIL() << "expected an error with \"" << message << "\"";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, code) << e.message();
-      EXPECT_TRUE(absl::StrContains(e.message(), message)) << e.message();
+      EXPECT_EQ(e.Code(), code) << e.Message();
+      EXPECT_TRUE(absl::StrContains(e.Message(), message)) << e.Message();
     }
   }
 

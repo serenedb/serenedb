@@ -173,3 +173,16 @@ name	revenue	country
 Brussels	800	Belgium
 Lyon	600	France
 Paris	1600	France
+
+# DOCS_TEST: example_012
+
+# DOCS_TEST_BODY
+
+query
+UPDATE city
+SET revenue = revenue - 100
+WHERE name = 'Lyon'
+RETURNING name, old.revenue AS before, new.revenue AS after;
+----
+name	before	after
+Lyon	600	500

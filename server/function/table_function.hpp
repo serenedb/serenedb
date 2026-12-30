@@ -158,6 +158,7 @@ struct TableFunctionInitInput {
   optional_ptr<const OperatorPartitionInfo> partition_info;
   const sdb::catalog::RunScope* scope = nullptr;
   optional_idx row_limit;
+  optional_idx distinct_limit;
 };
 
 struct TableFunctionInput {

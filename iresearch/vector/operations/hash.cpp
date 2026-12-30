@@ -608,6 +608,38 @@ void VectorOperations::Hash(const Vector& input, Vector& result) {
   Hash(input, result, input.size());
 }
 
+bool VectorOperations::HashIdentifies(const PhysicalType type) {
+  return TypeIsConstantSize(type) && GetTypeIdSize(type) <= sizeof(hash_t);
+}
+
+bool VectorOperations::HashGivesValue(const PhysicalType type) {
+  const bool negative_zero_hashes_like_zero =
+    type == PhysicalType::FLOAT || type == PhysicalType::DOUBLE;
+  return HashIdentifies(type) && !negative_zero_hashes_like_zero;
+}
+
+void VectorOperations::Unhash(const hash_t* hashes, const idx_t count,
+                              Vector& values) {
+  const auto type = values.GetType().InternalType();
+  D_ASSERT(HashGivesValue(type));
+  const auto unhash = [&]<typename T>(T* const numbers) {
+    for (idx_t i = 0; i < count; i++) {
+      numbers[i] = static_cast<T>(InvertMurmurHash64(hashes[i]));
+    }
+  };
+  auto* const data = FlatVector::GetDataMutable(values);
+  switch (GetTypeIdSize(type)) {
+    case sizeof(uint8_t):
+      return unhash(reinterpret_cast<uint8_t*>(data));
+    case sizeof(uint16_t):
+      return unhash(reinterpret_cast<uint16_t*>(data));
+    case sizeof(uint32_t):
+      return unhash(reinterpret_cast<uint32_t*>(data));
+    default:
+      return unhash(reinterpret_cast<uint64_t*>(data));
+  }
+}
+
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&

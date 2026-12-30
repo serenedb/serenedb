@@ -28,6 +28,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include <utility>
 
@@ -511,7 +512,16 @@ void CountingRound::MarkNew(std::span<const duckdb::hash_t> hashes,
 }
 
 KnownGroups::Round KnownGroups::RoundAfter(const Round& last) {
-  const absl::MutexLock guard{_mutex};
+  std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    {
+      const absl::ReaderMutexLock reads{_mutex};
+      if (_newest != last) {
+        return _newest;
+      }
+    }
+    guard.lock();
+  }
   if (_newest == last) {
     _newest = std::make_shared<CountingRound>(_allocator, _limit, _boundary);
   }
@@ -567,20 +577,24 @@ void GroupSample::Add(std::span<const duckdb::hash_t> hashes) {
   }
 }
 
-bool KnownRanges::Take(const std::string& first, const std::string& end,
-                       const std::optional<std::string>& bound) {
+KnownRanges::Answer KnownRanges::Take(const std::string& first,
+                                      const std::string& end,
+                                      const std::optional<std::string>& bound) {
   SDB_ASSERT(first < end);
-  const absl::MutexLock guard{_mutex};
+  const std::unique_lock guard{_mutex, std::try_to_lock};
+  if (!guard) {
+    return Answer::Busy;
+  }
   while (bound && !_first_by_end.empty() &&
          std::prev(_first_by_end.end())->second > *bound) {
     _first_by_end.erase(std::prev(_first_by_end.end()));
   }
   const auto next = _first_by_end.upper_bound(first);
   if (next != _first_by_end.end() && next->second < end) {
-    return false;
+    return Answer::Overlaps;
   }
   _first_by_end.try_emplace(next, end, first);
-  return true;
+  return Answer::Taken;
 }
 
 void KnownRanges::Reset() {
@@ -1328,6 +1342,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
   _finds_new_groups = 2 * created >= groups.CountOfRuns();
+  _passed_rows += rows_in_bound;
   if (created == 0 || _keeps_all) {
     return created;
   }
@@ -1436,6 +1451,7 @@ void BoundedGroups::StartOwn(duckdb::GroupedAggregateHashTable& table) {
 void BoundedGroups::AddToOwn(duckdb::GroupedAggregateHashTable& table) {
   const size_t rows = table.NewRows().size();
   const size_t offered = std::exchange(_offered, 0);
+  _passed_rows = 0;
   _own->Expect(rows);
   _own->CountDropped(offered - std::min(offered, rows));
   VisitKeys(table, [&](const duckdb::Vector& rows) {
@@ -1471,13 +1487,16 @@ void BoundedGroups::Sample(duckdb::GroupedAggregateHashTable& table,
 bool BoundedGroups::HasEnoughNewGroups(
   duckdb::GroupedAggregateHashTable& table) const {
   constexpr size_t kLeastWithoutDrops = STANDARD_VECTOR_SIZE / 2;
+  constexpr size_t kPassedPerBatch = 128;
   const size_t rows = table.NewRows().size();
   if (table.Count() < _bound.limit) {
     return !_own && _bound.sample->HasAll() && rows >= _batch_rows;
   }
   const bool drops_rows = 4 * rows <= 3 * _offered;
-  return rows >=
-         (drops_rows ? _batch_rows : std::max(_batch_rows, kLeastWithoutDrops));
+  return rows >= _batch_rows &&
+         (drops_rows || rows >= kLeastWithoutDrops ||
+          _passed_rows >=
+            std::max(kLeastWithoutDrops, kPassedPerBatch * _batch_rows));
 }
 
 void BoundedGroups::Tighten(duckdb::GroupedAggregateHashTable& table) {
@@ -1504,6 +1523,7 @@ void BoundedGroups::KeepAllGroups(duckdb::GroupedAggregateHashTable& table,
   _knows_first_key = false;
   _knows_last_key = false;
   _offered = 0;
+  _passed_rows = 0;
   if (keeps_all || _counting == Counting::Alone) {
     table.ForgetNewRows();
     return;
@@ -1533,6 +1553,7 @@ void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
     AddToOwn(table);
   }
   _offered = 0;
+  _passed_rows = 0;
   table.ForgetNewRows();
 }
 
@@ -1543,6 +1564,7 @@ bool BoundedGroups::StartsOver(duckdb::GroupedAggregateHashTable& table,
   }
   _own.reset();
   _offered = 0;
+  _passed_rows = 0;
   table.RenewRows();
   return true;
 }
@@ -1624,11 +1646,12 @@ size_t BoundedGroups::DistinctGroups(std::span<const ordering::WordRow> rows) {
   if (!_may_repeat) {
     return rows.size();
   }
-  _seen.Start(rows.size());
+  _seen.resize(DifferentKeys::SlotsFor(rows.size()));
+  DifferentKeys groups{_seen};
   for (const auto& item : rows) {
-    _seen.Add(_hashes[item.row]);
+    groups.Add(_hashes[item.row]);
   }
-  return _seen.Count();
+  return groups.Count();
 }
 
 bool BoundedGroups::CountInRange(const NewGroups& groups) {
@@ -1637,12 +1660,15 @@ bool BoundedGroups::CountInRange(const NewGroups& groups) {
   }
   const size_t distinct =
     DistinctGroups(groups.rows.first(groups.rows_before_last_key));
-  if (!_bound.ranges.Take(groups.first_key, groups.last_key,
-                          _bound.boundary.Key().Newest())) {
+  const auto answer = _bound.ranges.Take(groups.first_key, groups.last_key,
+                                         _bound.boundary.Key().Newest());
+  if (answer == KnownRanges::Answer::Overlaps) {
     _groups_outside += distinct;
     if (_groups_outside > _groups_in_ranges) {
       _counting = Counting::ByHash;
     }
+  }
+  if (answer != KnownRanges::Answer::Taken) {
     return false;
   }
   _groups_in_ranges += distinct;

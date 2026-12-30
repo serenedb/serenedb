@@ -11,18 +11,36 @@
 
 #include "server/execution/plan/generator.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <limits>
+
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/aggregate/partitioned_aggregate.hpp"
+#include "server/execution/aggregate/perfect_hash_aggregate.hpp"
+#include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/command/execute.hpp"
+#include "server/execution/cte/cte.hpp"
+#include "server/execution/filter/filter.hpp"
+#include "server/execution/join/blockwise_nl_join.hpp"
+#include "server/execution/join/comparison_join.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/execution/plan/lower_equality_to_ilike.hpp"
+#include "server/execution/projection/projection.hpp"
+#include "server/execution/scan/table_scan.hpp"
 #include "server/execution/verify_vector.hpp"
+#include "server/function/scalar/compressed_materialization/utils.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/parser/info/sample_options.hpp"
 #include "server/planner/expression/list.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/list.hpp"
 #include "server/planner/operator/repeatability.hpp"
@@ -31,6 +49,178 @@
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
+namespace {
+
+bool CanFail(const Expression& expression) {
+  const auto compressed = CMUtils::GetWrappedInput(expression);
+  return compressed ? CanFail(*compressed) : expression.CanThrow();
+}
+
+struct RowNeeds {
+  void Add(const Expression& expression) {
+    const bool fails = CanFail(expression);
+    can_fail |= fails;
+    repeats |= expression.IsVolatile() || (may_lose_rows && fails);
+  }
+
+  void Merge(const RowNeeds& other) {
+    repeats |= other.repeats;
+    may_lose_rows |= other.may_lose_rows;
+    can_fail |= other.can_fail;
+    limit = std::max(limit, other.limit);
+  }
+
+  bool repeats = true;
+  bool may_lose_rows = false;
+  bool can_fail = false;
+  idx_t limit = std::numeric_limits<int64_t>::max();
+};
+
+using CTEScanNeeds = reference_map_t<const PhysicalOperator, RowNeeds>;
+
+RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
+                 const GroupLimit& group_limit = {}) {
+  RowNeeds needs{
+    .repeats = !absl::c_all_of(
+      aggregates, [](const std::unique_ptr<Expression>& aggregate) {
+        return downCast<BoundAggregateExpression>(*aggregate)
+          .IgnoresDuplicates();
+      })};
+  if (group_limit.limit.IsValid()) {
+    needs.may_lose_rows = true;
+    needs.limit = std::max<idx_t>(group_limit.limit.GetIndex(), 1);
+  }
+  return needs;
+}
+
+void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
+  bool drops_rows = scan.dynamic_filters != nullptr;
+  if (scan.table_filters) {
+    for (const auto& entry : *scan.table_filters) {
+      const auto& filter =
+        *ExpressionFilter::GetExpressionFilter(entry.Filter(), "SkipRepeats")
+           .expr;
+      drops_rows |= ExpressionFilter::ContainsInternalFunction(
+        filter, DynamicFilterScalarFun::NAME);
+      needs.Add(filter);
+    }
+  }
+  if (!needs.repeats && !(drops_rows && needs.can_fail)) {
+    scan.distinct_limit = needs.limit;
+  }
+}
+
+void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
+                       CTEScanNeeds& cte_scans);
+
+void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs,
+                            CTEScanNeeds& cte_scans) {
+  needs.may_lose_rows = true;
+  needs.repeats |= join.join_type == JoinType::SINGLE;
+  RowNeeds subquery{.repeats = false, .may_lose_rows = true};
+  const auto add = [&](const Expression& expression) {
+    needs.Add(expression);
+    subquery.Add(expression);
+  };
+  if (join.type == PhysicalOperatorType::BLOCKWISE_NL_JOIN) {
+    add(*downCast<PhysicalBlockwiseNLJoin>(join).condition);
+  } else {
+    const auto& comparison = downCast<PhysicalComparisonJoin>(join);
+    if (comparison.predicate) {
+      add(*comparison.predicate);
+    }
+    for (const auto& condition : comparison.conditions) {
+      add(condition.GetLHS());
+      add(condition.GetRHS());
+    }
+  }
+  const bool left_is_subquery = join.join_type == JoinType::RIGHT_SEMI ||
+                                join.join_type == JoinType::RIGHT_ANTI;
+  const bool right_is_subquery = join.join_type == JoinType::SEMI ||
+                                 join.join_type == JoinType::ANTI ||
+                                 join.join_type == JoinType::MARK;
+  SetDistinctLimits(join.children[0], left_is_subquery ? subquery : needs,
+                    cte_scans);
+  SetDistinctLimits(join.children[1], right_is_subquery ? subquery : needs,
+                    cte_scans);
+}
+
+void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
+                       CTEScanNeeds& cte_scans) {
+  StackDepth::Check();
+  switch (op.type) {
+    case PhysicalOperatorType::TABLE_SCAN:
+      SetDistinctLimit(downCast<PhysicalTableScan>(op), needs);
+      return;
+    case PhysicalOperatorType::UNGROUPED_AGGREGATE:
+      needs = NeedsOf(downCast<PhysicalUngroupedAggregate>(op).aggregates);
+      break;
+    case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
+      const auto& aggregate = downCast<PhysicalPerfectHashAggregate>(op);
+      needs = NeedsOf(aggregate.aggregates, aggregate.group_limit);
+      break;
+    }
+    case PhysicalOperatorType::PARTITIONED_AGGREGATE:
+      needs = NeedsOf(downCast<PhysicalPartitionedAggregate>(op).aggregates);
+      break;
+    case PhysicalOperatorType::HASH_GROUP_BY: {
+      auto& aggregate = downCast<PhysicalHashAggregate>(op);
+      aggregate.DropKeys();
+      const auto& data = aggregate.grouped_aggregate_data;
+      needs = NeedsOf(data.aggregates, data.group_limit);
+      break;
+    }
+    case PhysicalOperatorType::PROJECTION:
+      for (const auto& expression :
+           downCast<PhysicalProjection>(op).select_list) {
+        needs.Add(*expression);
+      }
+      break;
+    case PhysicalOperatorType::FILTER:
+      needs.Add(*downCast<PhysicalFilter>(op).expression);
+      break;
+    case PhysicalOperatorType::UNION:
+      break;
+    case PhysicalOperatorType::EXECUTE: {
+      const auto& execute = downCast<PhysicalExecute>(op);
+      if (!execute.prepared->physical_plan) {
+        SetDistinctLimits(execute.plan, needs, cte_scans);
+      }
+      return;
+    }
+    case PhysicalOperatorType::CTE_SCAN:
+      D_ASSERT(!cte_scans.contains(op));
+      cte_scans.emplace(op, needs);
+      return;
+    case PhysicalOperatorType::CTE: {
+      const auto& cte = downCast<PhysicalCTE>(op);
+      SetDistinctLimits(op.children[1], needs, cte_scans);
+      RowNeeds body{.repeats = cte.cte_body_has_side_effects, .limit = 1};
+      for (const PhysicalOperator& scan : cte.cte_scans) {
+        body.Merge(cte_scans[scan]);
+      }
+      SetDistinctLimits(op.children[0], body, cte_scans);
+      return;
+    }
+    case PhysicalOperatorType::CROSS_PRODUCT:
+      needs.may_lose_rows = true;
+      break;
+    case PhysicalOperatorType::HASH_JOIN:
+    case PhysicalOperatorType::NESTED_LOOP_JOIN:
+    case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
+    case PhysicalOperatorType::IE_JOIN:
+    case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
+      SetDistinctLimitsBelow(downCast<PhysicalJoin>(op), needs, cte_scans);
+      return;
+    default:
+      needs = {};
+  }
+  for (auto& child : op.children) {
+    SetDistinctLimits(child, needs, cte_scans);
+  }
+}
+
+}  // namespace
 
 void PhysicalPlan::AddSample(SampleOptions& sample) {
   if (sample.DrawsSeed()) {
@@ -134,6 +324,8 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
   physical_plan->SetRoot(CreatePlan(op));
   physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
   DropUnusedCTEOrders();
+  CTEScanNeeds cte_scans;
+  SetDistinctLimits(physical_plan->Root(), {}, cte_scans);
 
   const auto debug_verify_vector = ArmedDebugVectorVerification();
   if (debug_verify_vector != DebugVectorVerification::NONE) {

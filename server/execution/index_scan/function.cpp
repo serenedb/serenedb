@@ -321,6 +321,14 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
+  if (!state->in_order && !state->sampling.do_system_sample &&
+      !state->NumbersRows() &&
+      state->row_id_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      !(state->pushed_filters &&
+        state->pushed_filters->HasMultiColumnFilters())) {
+    state->distinct_limit = input.distinct_limit;
+  }
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;

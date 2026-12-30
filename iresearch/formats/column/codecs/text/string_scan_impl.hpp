@@ -568,6 +568,12 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
   return h.off_symtab;
 }
 
+inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
+                                    uint64_t, duckdb::CompressionType codec) {
+  const auto h = Header::Parse(base, size, codec);
+  return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+}
+
 template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
@@ -745,6 +751,19 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
+BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
+                     duckdb::TableFilterState* filter_state) {
+  return utils::downCast<Scan>(*state.scan_state)
+    .OpenEntries(state, filter_state);
+}
+
+template<typename Scan>
+void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                 idx_t count, duckdb::Vector& result) {
+  utils::downCast<Scan>(*state.scan_state).WriteEntries(first, count, result);
+}
+
+template<typename Scan>
 inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   DecompressionFunction f{
     .init_scan = InitScan<Scan>,
@@ -757,6 +776,11 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
     f.filters_only_selected = true;
+  }
+  if constexpr (Scan::kShape == Shape::Dictionary) {
+    f.entries = Entries<Scan>;
+    f.entry_values = EntryValues<Scan>;
+    f.codes_range = CodesRange;
   }
   return f;
 }();

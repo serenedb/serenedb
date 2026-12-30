@@ -43,6 +43,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -297,6 +298,19 @@ class CompressedSegment {
   std::unique_ptr<duckdb::data_t[]> _buffer;
 };
 
+struct FrameRuns {
+  std::span<const uint32_t> ends;
+  uint32_t first = 0;
+  uint64_t begin = 0;
+  uint64_t end = 0;
+};
+
+struct BlockEntries {
+  uint32_t total = 0;
+  uint32_t count = 0;
+  bool complete = false;
+};
+
 struct DecompressionFunction {
   std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
     nullptr;
@@ -320,10 +334,24 @@ struct DecompressionFunction {
                      duckdb::idx_t result_offset) = nullptr;
   void (*skip)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t skip_count) = nullptr;
+  FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
+                    duckdb::TableFilterState* filter_state) = nullptr;
+  void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
+                     uint32_t first, std::span<const uint64_t> ended,
+                     duckdb::idx_t count, duckdb::Vector& result,
+                     duckdb::idx_t at) = nullptr;
+  BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
+                          duckdb::TableFilterState* filter_state) = nullptr;
+  void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
+                       uint32_t first, duckdb::idx_t count,
+                       duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
+  duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,
+                                   uint64_t rows,
+                                   duckdb::CompressionType codec) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
 };

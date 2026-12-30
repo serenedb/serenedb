@@ -69,6 +69,7 @@ class PhysicalTableScan : public PhysicalOperator {
   std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   optional_idx row_limit;
+  optional_idx distinct_limit;
   //! Virtual columns
   virtual_column_map_t virtual_columns;
 

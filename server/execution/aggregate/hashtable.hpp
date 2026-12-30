@@ -179,6 +179,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t Capacity() const { return capacity; }
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const;
+  idx_t CapacityForChunk(idx_t chunk_size) const;
   static idx_t ResizeThreshold(idx_t capacity);
   static idx_t RoomyThreshold(idx_t capacity, idx_t cached_bytes);
 
@@ -348,12 +349,12 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t GetLookupCount() const { return lookup_count; }
   //! Get the total number of tuples materialized currently in this HT
   idx_t GetMaterializedCount() const { return partitioned_data->Count(); }
-  //! Skips lookups from here on out
-  void SkipLookups();
+  void SkipLookups(bool skip = true) { skip_lookups = skip; }
   bool SkipsLookups() const { return skip_lookups; }
   idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
   //! Enable/disable HLL
   void EnableHLL(bool enable);
+  void RestartHLL();
   //! Get HLL count
   idx_t GetHLLUpperBound() const;
 

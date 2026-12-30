@@ -47,7 +47,8 @@ FullScanner::FullScanner(
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
-  irs::ColFilterStateCache& states, bool share_payloads, double read_share)
+  irs::ColFilterStateCache& states, bool share_payloads, double read_share,
+  std::vector<irs::ColumnReader::CodesPlace>* unread_codes)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -107,6 +108,11 @@ FullScanner::FullScanner(
   }
 
   _filters.FinishBind();
+  if (unread_codes) {
+    unread_codes->resize(projections.size());
+    _different =
+      DifferentRowsScanner::Create(segment, projections, *_ctx, *unread_codes);
+  }
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
@@ -194,6 +200,18 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           out);
   }
   FillAbsent(output);
+}
+
+std::optional<DifferentRows> FullScanner::ScanDifferent(
+  uint64_t start_row, uint64_t end_row, duckdb::idx_t most,
+  duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
+  const auto rows = _different->Scan(start_row, end_row, most, _filters.Cols(),
+                                     output, read_ahead);
+  if (rows) {
+    _scanned_end = std::max(_scanned_end, start_row + rows->scanned);
+    FillAbsent(output);
+  }
+  return rows;
 }
 
 uint64_t FullScanner::MultiDeadUntil(uint64_t row) {

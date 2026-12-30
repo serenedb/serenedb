@@ -48,6 +48,16 @@ inline hash_t MurmurHash64(uint64_t x) {
   return x;
 }
 
+inline uint64_t InvertMurmurHash64(hash_t hash) {
+  constexpr uint64_t INVERSE = 0xcfee444d8b59a89bU;
+  static_assert(INVERSE * 0xd6e8feb86659fd93U == 1);
+  hash ^= hash >> 32;
+  hash *= INVERSE;
+  hash ^= hash >> 32;
+  hash *= INVERSE;
+  return hash ^ hash >> 32;
+}
+
 inline hash_t MurmurHash32(uint32_t x) { return MurmurHash64(x); }
 
 template<typename T>

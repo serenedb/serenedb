@@ -52,11 +52,11 @@ class GroupRuns {
   DataChunk groups;
 
  private:
-  bool Mark(DataChunk& chunk, idx_t most);
+  bool Mark(DataChunk& chunk, idx_t rows, idx_t most);
 
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
-  idx_t backoff = 1;
+  idx_t failed = 0;
 };
 
 }  // namespace duckdb

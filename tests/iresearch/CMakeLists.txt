@@ -309,6 +309,7 @@ add_library(
     utils/system/static_init_features.cpp
     utils/write_helpers.cpp
     vector/executor/scalar_test.cpp
+    vector/hash_test.cpp
     vector/immutable_strings_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp

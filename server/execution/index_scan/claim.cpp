@@ -635,6 +635,49 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
          kFewRowsPerThread * static_cast<double>(threads);
 }
 
+bool KnowsDifferentRows(const ScanGlobalState& g) {
+  return !g.pushed_filters ||
+         (g.pushed_filters->FilterCount() == 1 &&
+          g.cs_projections.size() == 1 &&
+          g.pushed_filters->HasFilter(
+            duckdb::ProjectionIndex{g.cs_projections.front().output_slot}));
+}
+
+uint64_t CountDifferentRows(const ScanGlobalState& g) {
+  const bool one_column = g.cs_projections.size() == 1;
+  uint64_t rows = 0;
+  for (const auto seg : g.segment_order) {
+    const auto& sub = g.reader[seg];
+    const bool lists_values = one_column && !sub.HasDeletes();
+    uint64_t different = 1;
+    for (const auto& projection : g.cs_projections) {
+      const auto* column =
+        sub.Column(static_cast<irs::field_id>(projection.column_id));
+      if (column) {
+        different += projection.IsExtract()
+                       ? sub.Docs()
+                       : column->DifferentRows(lists_values);
+      }
+    }
+    rows += std::min<uint64_t>(different, sub.Docs());
+  }
+  return rows;
+}
+
+void SizeSmallChunks(ScanGlobalState& g) {
+  constexpr uint64_t kChunksPerShare = 4;
+  const auto limit = g.distinct_limit.GetIndex();
+  if (limit < STANDARD_VECTOR_SIZE) {
+    g.small_chunk = limit;
+    g.small_chunks = 1;
+    return;
+  }
+  g.small_chunk = std::min<duckdb::idx_t>(
+    irs::math::DivCeil64(limit, kChunksPerShare * g.workers),
+    STANDARD_VECTOR_SIZE);
+  g.small_chunks = 2 * kChunksPerShare;
+}
+
 struct PlacedRun {
   uint32_t seg = 0;
   UnitRows rows;
@@ -835,11 +878,23 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
+  if (g.distinct_limit.IsValid() && g.shape == ScanShape::ColScan &&
+      KnowsDifferentRows(g)) {
+    const auto full_vectors =
+      irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
+    const auto row_groups_of_vectors =
+      irs::math::DivCeil64(rgs * STANDARD_VECTOR_SIZE, g.rg_size);
+    parallel =
+      std::min(parallel, std::max(full_vectors, row_groups_of_vectors));
+  }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));
   if (g.sampling.do_system_sample && g.sampling.is_percentage &&
       g.sample_seed.IsValid()) {
     g.workers = 1;
+  }
+  if (g.distinct_limit.IsValid()) {
+    SizeSmallChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {

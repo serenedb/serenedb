@@ -1,0 +1,32 @@
+# description: with one or two threads a GROUP BY keeps one growing hash table; it spills before the next size of that table would exceed the memory limit
+
+control substitution on
+
+statement ok
+CREATE TABLE gbft AS SELECT i::BIGINT * 7919 % 1500007 AS x FROM generate_series(1, 1500000) t(i)
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads}
+
+foreach limit 30MB 32MB 58MB 60MB 62MB
+
+statement ok
+SET memory_limit = '${limit}'
+
+query
+SELECT count(DISTINCT x) AS n FROM gbft
+----
+n
+1500000
+
+query
+SELECT count(*) AS n, sum(x) AS x FROM (SELECT x FROM gbft GROUP BY x)
+----
+n	x
+1500000	1125000916278
+
+endloop
+
+endloop

@@ -20,13 +20,18 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <utility>
-#include <vector>
+
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 
@@ -98,34 +103,45 @@ inline double DrawsPerRareValue(const TimesDrawn& seen, double growth) {
 
 class DifferentKeys {
  public:
-  void Start(size_t most) {
-    _slots.assign(std::bit_ceil(2 * std::max<size_t>(most, 1)), kFree);
-    _shift = std::countl_zero(uint64_t{_slots.size() - 1});
-    _has_free = false;
-    _count = 0;
+  static size_t SlotsFor(size_t most) {
+    return std::bit_ceil(2 * std::max(most, kBucket));
   }
-  void Add(uint64_t key) {
-    constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
-    if (key == kFree) {
+
+  explicit DifferentKeys(std::span<uint64_t> slots) : _slots{slots} {
+    SDB_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= kBucket);
+    absl::c_fill(_slots, kFree);
+  }
+
+  void Add(uint64_t hash) {
+    if (hash == kFree) {
       _count += !std::exchange(_has_free, true);
       return;
     }
-    size_t at = key * kSpread >> _shift;
-    while (_slots[at] != kFree && _slots[at] != key) {
-      at = (at + 1) & (_slots.size() - 1);
+    for (auto at = hash;; at += kBucket) {
+      auto* slots = _slots.data() + (at & (_slots.size() - kBucket));
+      const auto bucket = simd::Load<simd::U64x4>(slots);
+      const uint32_t same = simd::MoveMask(bucket == hash);
+      const uint32_t usable = same | simd::MoveMask(bucket == kFree);
+      if (usable != 0) [[likely]] {
+        slots[std::countr_zero(usable)] = hash;
+        _count += same == 0;
+        return;
+      }
     }
-    _count += _slots[at] == kFree;
-    _slots[at] = key;
   }
   size_t Count() const { return _count; }
+  std::span<const uint64_t> Take() {
+    std::ranges::remove(_slots, kFree).front() = kFree;
+    return _slots.first(_count);
+  }
 
  private:
   static constexpr uint64_t kFree = 0;
+  static constexpr size_t kBucket = simd::kLanes<simd::U64x4>;
 
-  std::vector<uint64_t> _slots;
-  int _shift = 0;
-  bool _has_free = false;
+  std::span<uint64_t> _slots;
   size_t _count = 0;
+  bool _has_free = false;
 };
 
 class DistinctLooks {

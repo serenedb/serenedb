@@ -118,7 +118,8 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
     (layout_ptr->CannotHaveNull() && !layout_ptr->HasNestedTypes())
       ? ExpressionType::COMPARE_EQUAL
       : ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-  predicates.resize(layout_ptr->ColumnCount() - 1, expr_type);
+  predicates.resize(std::max<idx_t>(layout_ptr->ColumnCount() - 1, 1),
+                    expr_type);
   row_matcher.Initialize(true, *layout_ptr, predicates);
 }
 
@@ -358,6 +359,14 @@ idx_t GroupedAggregateHashTable::ResizeThreshold() const {
   return ResizeThreshold(Capacity());
 }
 
+idx_t GroupedAggregateHashTable::CapacityForChunk(
+  const idx_t chunk_size) const {
+  const auto new_count = Count() + chunk_size;
+  return new_count > ResizeThreshold()
+           ? std::max(capacity * 2, MinimumCapacityForCount(new_count))
+           : capacity;
+}
+
 idx_t GroupedAggregateHashTable::ResizeThreshold(const idx_t capacity) {
   return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
 }
@@ -396,8 +405,6 @@ void GroupedAggregateHashTable::SetRadixBits(idx_t radix_bits_p) {
 
 idx_t GroupedAggregateHashTable::GetRadixBits() const { return radix_bits; }
 
-void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
-
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
   idx_t found = 0;
@@ -409,6 +416,11 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
 }
 
 void GroupedAggregateHashTable::EnableHLL(bool enable) { enable_hll = enable; }
+
+void GroupedAggregateHashTable::RestartHLL() {
+  enable_hll = true;
+  hll = HyperLogLog();
+}
 
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
   D_ASSERT(enable_hll);
@@ -424,6 +436,9 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
   auto old_hash_map = std::move(hash_map);
+  if (!adopted_rows) {
+    old_hash_map.Reset();
+  }
   const auto old_entries = entries;
   const auto old_capacity = capacity;
   capacity = size;
@@ -1136,8 +1151,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups,
   sink_count += groups.size();
 
 #ifdef DEBUG
-  D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
-  for (idx_t i = 0; i < groups.ColumnCount(); i++) {
+  for (idx_t i = 0; i + 1 < layout_ptr->ColumnCount(); i++) {
     D_ASSERT(groups.data[i].GetType() == layout_ptr->GetTypes()[i]);
   }
 #endif
@@ -1222,7 +1236,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
   SelectionVector& new_groups_out, const data_ptr_t* adopt_rows) {
   D_ASSERT(state.initialized && state.owner.get() == this);
-  D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
+  D_ASSERT(layout_ptr->ColumnCount() == 1 ||
+           groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
   D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
   D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
   D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
@@ -1232,11 +1247,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();
   lookup_count += chunk_size;
-  if (Count() + chunk_size > capacity ||
-      Count() + chunk_size > ResizeThreshold()) {
+  if (const auto new_capacity = CapacityForChunk(chunk_size);
+      new_capacity != capacity) {
     Verify();
-    Resize(
-      std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+    Resize(new_capacity);
   }
   D_ASSERT(
     capacity - Count() >=
@@ -1251,10 +1265,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     state.group_chunk.InitializeEmpty(layout_ptr->GetTypes());
   }
   D_ASSERT(state.group_chunk.ColumnCount() == layout_ptr->GetTypes().size());
-  for (idx_t grp_idx = 0; grp_idx < groups.ColumnCount(); grp_idx++) {
+  for (idx_t grp_idx = 0; grp_idx + 1 < layout_ptr->ColumnCount(); grp_idx++) {
     state.group_chunk.data[grp_idx].Reference(groups.data[grp_idx]);
   }
-  state.group_chunk.data[groups.ColumnCount()].Reference(group_hashes_v);
+  state.group_chunk.data.back().Reference(group_hashes_v);
 
   // convert all vectors to unified format
   auto& chunk_state = partitioned_append.chunk_state;

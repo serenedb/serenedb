@@ -344,6 +344,23 @@ class FilterVerdicts {
     return _filtered * 2 >= entries;
   }
 
+  void ListAccepted(uint32_t first, std::vector<uint32_t>& entries) const {
+    if (_ranged) {
+      first = std::max(first, _range.lo);
+      entries.resize(_range.hi - std::min(first, _range.hi));
+      absl::c_iota(entries, first);
+      if (const auto at = _hole - first; at < entries.size()) {
+        entries.erase(entries.begin() + at);
+      }
+      return;
+    }
+    for (auto entry = first; entry < _verdicts.size(); ++entry) {
+      if (_verdicts[entry] == kAccepted) {
+        entries.push_back(entry);
+      }
+    }
+  }
+
   idx_t KeepAccepted(const duckdb::SelectionVector& codes,
                      duckdb::SelectionVector& rows, idx_t count,
                      idx_t span) const {
@@ -1171,8 +1188,6 @@ struct DictionaryScan final : SegmentScanState {
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : dictionary{segment, std::move(handle)},
-      code_frames{dictionary.Strings().entries.base,
-                  dictionary.Strings().entries.header},
       dict_count{dictionary.Strings().entries.header.entry_count},
       streams{dictionary.Strings().entries.streams} {}
 
@@ -1182,7 +1197,11 @@ struct DictionaryScan final : SegmentScanState {
       code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
-    code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    if (!code_frames) {
+      const auto& entries = dictionary.Strings().entries;
+      code_frames.emplace(entries.base, entries.header);
+    }
+    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
     duckdb::sel_t max_code = 0;
     for (idx_t i = 0; i < count; ++i) {
       max_code = std::max(max_code, codes[i]);
@@ -1250,6 +1269,49 @@ struct DictionaryScan final : SegmentScanState {
     dictionary.Write(
       asked, entry_at, [result_offset](idx_t i) { return result_offset + i; },
       result);
+  }
+
+  BlockEntries OpenEntries(ColumnScanState& state,
+                           duckdb::TableFilterState* filter_state) {
+    SDB_ASSERT(!streams);
+    auto& strings = dictionary.Strings();
+    state.rows_read = strings.entries.header.row_count;
+    first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
+    const auto total = dict_count - first_entry;
+    accepted.clear();
+    if (!filter_state) {
+      return {.total = total, .count = total, .complete = true};
+    }
+    auto& filter = *filter_state->executor;
+    if (!strings.Resolve(filter, verdicts)) {
+      FilterEveryEntry(filter);
+    }
+    verdicts.ListAccepted(first_entry, accepted);
+    return {
+      .total = total,
+      .count = static_cast<uint32_t>(accepted.size()),
+      .complete = true,
+    };
+  }
+
+  void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {
+    if (count == 0) {
+      return;
+    }
+    if (accepted.empty()) {
+      first += first_entry;
+      result.Slice(dictionary.Whole()->data, first, first + count);
+      return;
+    }
+    dictionary.Write(
+      {
+        .count = count,
+        .span = count,
+        .rest = accepted.size() - first,
+        .seen = accepted.size(),
+      },
+      [entries = accepted.data() + first](idx_t i) { return entries[i]; },
+      [](idx_t i) { return i; }, result);
   }
 
   void Filter(const ColumnScanState& state, duckdb::Vector& result,
@@ -1364,13 +1426,15 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   Dictionary dictionary;
-  RowCodes code_frames;
+  std::optional<RowCodes> code_frames;
   uint32_t dict_count;
   bool streams;
   duckdb::sel_t batch_max = 0;
   std::shared_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   FilterVerdicts verdicts;
+  std::vector<uint32_t> accepted;
+  uint32_t first_entry = 0;
 };
 
 template<typename Leaf, ColumnOutput O>
@@ -1381,6 +1445,8 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.init_scan = InitScan<Scan>;
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;
+  f.entries = Entries<Scan>;
+  f.entry_values = EntryValues<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
   }

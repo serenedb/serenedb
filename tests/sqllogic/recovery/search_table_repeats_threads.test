@@ -1,0 +1,109 @@
+# description: a scan that leaves out repeated rows starts a thread for every vector of different rows it found the last time, or for every row group's worth of vectors if that is more; the server has at least 3 threads
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_threads (r INTEGER, few INTEGER, u INTEGER, t TEXT) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 262144
+INSERT INTO rep_threads SELECT i // 16384, i // 100, i, 'text ' || i % 3000 FROM generate_series(0, 262143) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_threads
+
+statement ok
+SET threads = 8
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory')
+
+query
+SELECT count(DISTINCT r) AS r FROM rep_threads
+----
+r
+16
+
+query
+SELECT count(DISTINCT r) AS r FROM rep_threads
+----
+r
+16
+
+query
+SELECT count(DISTINCT few) AS few FROM rep_threads
+----
+few
+2622
+
+query
+SELECT count(DISTINCT few) AS few FROM rep_threads
+----
+few
+2622
+
+query
+SELECT count(DISTINCT few) AS few FROM rep_threads WHERE few > 2600
+----
+few
+21
+
+query
+SELECT count(DISTINCT few) AS few FROM rep_threads WHERE r > 13
+----
+few
+329
+
+query
+SELECT count(DISTINCT t) AS t FROM rep_threads WHERE t < 'text 11'
+----
+t
+113
+
+query
+SELECT count(DISTINCT t) AS t FROM rep_threads WHERE t < 'text 11'
+----
+t
+113
+
+query
+SELECT count(DISTINCT u) AS u FROM rep_threads
+----
+u
+262144
+
+query
+SELECT count(DISTINCT u) AS u FROM rep_threads
+----
+u
+262144
+
+query
+SELECT r, count(*) AS n FROM rep_threads WHERE r < 2 GROUP BY r ORDER BY r
+----
+r	n
+0	16384
+1	16384
+
+statement ok
+CALL disable_logging()
+
+query
+SELECT parameters['Projections'] AS columns,
+  CASE WHEN info['threads']::INTEGER = max(info['threads']::INTEGER) OVER () THEN 'all' ELSE info['threads'] END AS threads
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalTableScan' AND event = 'Open'
+ORDER BY timestamp
+----
+columns	threads
+r	all
+r	2
+few	all
+few	2
+few	2
+few	all
+t	all
+t	all
+u	all
+u	all
+r	all

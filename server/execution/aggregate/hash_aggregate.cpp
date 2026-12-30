@@ -11,6 +11,7 @@
 
 #include "server/execution/aggregate/hash_aggregate.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -401,6 +402,13 @@ class HashAggregateLocalSinkState : public LocalSinkState {
     }
   }
 };
+
+void PhysicalHashAggregate::DropKeys() {
+  for (auto& grouping : groupings) {
+    std::visit([](GroupingSetTable& table) { table.DropKey(); },
+               grouping.table_data);
+  }
+}
 
 bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   auto& data = grouped_aggregate_data;
@@ -1341,6 +1349,19 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
+  const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
+    return grouping.Table().CountsGroups();
+  });
+  std::vector<const Expression*> not_returned;
+  for (idx_t i = 0; i < groups.size(); i++) {
+    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
+      not_returned.push_back(groups[i].get());
+    }
+  }
+  if (!not_returned.empty()) {
+    result[counted ? "Counted Groups" : "Unread Groups"] =
+      absl::StrJoin(not_returned, "\n", ExpressionNameFormatter());
+  }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
   }

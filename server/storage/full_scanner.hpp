@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -39,6 +40,7 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
+#include "server/storage/different_rows_scanner.hpp"
 
 namespace sdb::connector {
 
@@ -50,12 +52,14 @@ struct MultiColumnCheck {
 
 class FullScanner {
  public:
-  FullScanner(const irs::SegmentView& segment,
-              std::span<const irs::ColumnstoreProjection> projections,
-              std::span<const irs::ColFilterSpec> filters,
-              std::span<const MultiColumnCheck> multi,
-              duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads, double read_share = 0);
+  FullScanner(
+    const irs::SegmentView& segment,
+    std::span<const irs::ColumnstoreProjection> projections,
+    std::span<const irs::ColFilterSpec> filters,
+    std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
+    irs::ColFilterStateCache& states, bool share_payloads,
+    double read_share = 0,
+    std::vector<irs::ColumnReader::CodesPlace>* unread_codes = nullptr);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -92,6 +96,13 @@ class FullScanner {
     return _selection;
   }
 
+  bool CanSkipRepeats(uint64_t row) const noexcept {
+    return _different && !_different->IsPaused(row);
+  }
+  std::optional<DifferentRows> ScanDifferent(
+    uint64_t start_row, uint64_t end_row, duckdb::idx_t most,
+    duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
+
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
@@ -124,6 +135,7 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  std::unique_ptr<DifferentRowsScanner> _different;
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

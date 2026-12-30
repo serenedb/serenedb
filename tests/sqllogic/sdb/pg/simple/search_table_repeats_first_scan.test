@@ -1,0 +1,50 @@
+# description: with a filter the first scan of a text dictionary decodes only the entries that pass; a function above a join, which sees each of them many times, must not read the others
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+foreach codec dict_lz4 dict_fsst dict_zstd dict_onpair
+
+statement ok
+CREATE TABLE rep_first_${codec} (
+  hashed TEXT USING COMPRESSION ${codec}, upped TEXT USING COMPRESSION ${codec}, long TEXT USING COMPRESSION ${codec}, kept TEXT USING COMPRESSION ${codec}
+) WITH (compaction_interval = 0)
+
+statement count 122880
+INSERT INTO rep_first_${codec}
+SELECT v, v, v, v
+FROM (SELECT CASE WHEN i % 5000 <> 3 THEN 'key ' || i % 1000 || repeat(md5((i % 1000)::TEXT), 6) END AS v FROM generate_series(0, 122879) t(i))
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_first_${codec}
+
+query
+SELECT count(DISTINCT md5(hashed)) AS n FROM rep_first_${codec} JOIN generate_series(1, 6000) g(i) ON length(hashed) <> g.i WHERE hashed > 'key 99'
+----
+n
+11
+
+query
+SELECT count(*) AS n, min(left(u, 7)) AS low, max(left(u, 7)) AS high
+FROM (SELECT DISTINCT upper(upped) AS u, g.i FROM rep_first_${codec} JOIN generate_series(1, 20) g(i) ON length(upped) > g.i WHERE upped > 'key 99')
+----
+n	low	high
+220	KEY 990	KEY 99A
+
+query
+SELECT count(*) AS n, sum(l) AS l
+FROM (SELECT DISTINCT length(long) AS l, g.i FROM rep_first_${codec} JOIN generate_series(1, 20) g(i) ON length(long) > g.i WHERE long LIKE 'key 99%' OR long IS NULL)
+----
+n	l
+40	7940
+
+query
+SELECT count(*) AS n, min(left(kept, 7)) AS low, max(left(kept, 7)) AS high, sum(length(kept)) AS l
+FROM (SELECT DISTINCT kept, g.i FROM rep_first_${codec} JOIN generate_series(1, 20) g(i) ON length(kept) > g.i WHERE kept > 'key 99')
+----
+n	low	high	l
+220	key 990	key 99a	43760
+
+endloop

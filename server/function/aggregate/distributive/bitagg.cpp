@@ -33,6 +33,11 @@ static AggregateFunction NameArgParameter(AggregateFunction fun) {
   return fun;
 }
 
+static void IgnoreRepeats(AggregateFunction& fun) {
+  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+}
+
 template<typename OP>
 AggregateFunction GetBitfieldUnaryAggregate(const LogicalType& type) {
   switch (type.id()) {
@@ -299,6 +304,7 @@ AggregateFunctionSet BitAndFun::GetFunctions() {
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringAndOperation>(
       LogicalType::BIT, LogicalType::BIT)));
+  bit_and.ApplyToFunctions(IgnoreRepeats);
   return bit_and;
 }
 
@@ -311,6 +317,7 @@ AggregateFunctionSet BitOrFun::GetFunctions() {
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringOrOperation>(LogicalType::BIT,
                                                             LogicalType::BIT)));
+  bit_or.ApplyToFunctions(IgnoreRepeats);
   return bit_or;
 }
 

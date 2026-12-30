@@ -23,6 +23,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -385,31 +386,38 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   Verify();
 }
 
-static void SaltIncrementAndWrap(idx_t& offset, const idx_t& salt,
-                                 const idx_t& capacity_mask) {
-  // How many of the uppermost bits of the salt to determine the linear probing
-  // increment
-  static constexpr idx_t INCREMENT_BITS = 5;
-  // Extract the bits and make sure it's odd so we cover the entire domain when
-  // adding modulo a power of two
-  offset += (salt >> (64 - INCREMENT_BITS)) | 1;
-  offset &= capacity_mask;
+static constexpr idx_t LINE_SLOTS = ABSL_CACHELINE_SIZE / sizeof(ht_entry_t);
+
+template<typename IS_WANTED>
+IRS_FORCE_INLINE static idx_t FindSlot(const ht_entry_t* const entries,
+                                       const idx_t bitmask, const idx_t home,
+                                       IS_WANTED&& is_wanted) {
+  using Slots = irs::simd::Vec<uint64_t, LINE_SLOTS>;
+  const auto offset = home % LINE_SLOTS;
+  for (auto line = home - offset;; line = (line + LINE_SLOTS) & bitmask) {
+    const uint32_t found =
+      irs::simd::MoveMask(is_wanted(irs::simd::Load<Slots>(entries + line)));
+    if (found != 0) [[likely]] {
+      const auto from_home = (found | found << LINE_SLOTS) >> offset;
+      return line + (offset + std::countr_zero(from_home)) % LINE_SLOTS;
+    }
+  }
+}
+
+IRS_FORCE_INLINE static idx_t NextSlot(const idx_t slot, const idx_t home,
+                                       const idx_t bitmask) {
+  const auto offset = (slot + 1) % LINE_SLOTS;
+  const auto next = slot - slot % LINE_SLOTS + offset;
+  return offset == home % LINE_SLOTS ? (next + LINE_SLOTS) & bitmask : next;
 }
 
 IRS_FORCE_INLINE void GroupedAggregateHashTable::InsertRow(
   const data_ptr_t row_location) {
   const auto hash = Load<hash_t>(row_location + hash_offset);
-  const auto salt = ht_entry_t::ExtractSalt(hash);
-
-  // Find an empty entry
-  auto ht_offset = ApplyBitMask(hash);
-  D_ASSERT(ht_offset == hash % capacity);
-  while (entries[ht_offset].IsOccupied()) {
-    SaltIncrementAndWrap(ht_offset, salt, bitmask);
-  }
-  auto& entry = entries[ht_offset];
-  D_ASSERT(!entry.IsOccupied());
-  entry.SetSalt(salt);
+  auto& entry = entries[FindSlot(entries, bitmask, ApplyBitMask(hash),
+                                 [](const auto& slots)
+                                   IRS_FORCE_INLINE { return slots == 0; })];
+  entry.SetSalt(ht_entry_t::ExtractSalt(hash));
   entry.SetPointer(row_location);
   D_ASSERT(entry.IsOccupied());
 }
@@ -424,9 +432,12 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData& data) {
     const auto row_locations = iterator.GetRowLocations();
     do {
       const auto count = iterator.GetCurrentChunkCount();
-      for (idx_t i = 0; i < count; i++) {
-        InsertRow(row_locations[i]);
-      }
+      VisitPrefetched(
+        count, true,
+        [&](const idx_t i) IRS_FORCE_INLINE {
+          return entries + ApplyBitMask(HashOf(row_locations[i]));
+        },
+        [&](const idx_t i) IRS_FORCE_INLINE { InsertRow(row_locations[i]); });
     } while (iterator.Next());
   }
 }
@@ -1111,46 +1122,82 @@ void GroupedAggregateHashTable::FetchAggregates(DataChunk& groups,
                                 result, 0);
 }
 
-template<bool HAS_SEL, bool CREATE_MISSING>
-static void GroupedAggregateHashTableInnerLoop(
-  ht_entry_t* const entries, const idx_t capacity, const hash_t bitmask,
-  const hash_t* const hash_salts, uint64_t* const ht_offsets,
-  const SelectionVector* const sel_vector, const idx_t remaining_entries,
-  SelectionVector& empty_vector, SelectionVector& compare_vector,
-  idx_t& empty_count, idx_t& compare_count) {
-  // For each remaining entry, figure out whether or not it belongs to a full or
-  // empty group
-  for (idx_t i = 0; i < remaining_entries; i++) {
-    const auto index = HAS_SEL ? sel_vector->get_index_unsafe(i) : i;
-    const auto salt = hash_salts[index];
-    auto& ht_offset = ht_offsets[index];
-
-    idx_t inner_iteration_count;
-    for (inner_iteration_count = 0; inner_iteration_count < capacity;
-         inner_iteration_count++) {
-      auto& entry = entries[ht_offset];
-      if (!entry.IsOccupied()) {
-        if constexpr (CREATE_MISSING) {
-          entry.SetSalt(salt);
-        }
-        empty_vector.set_index(empty_count++, index);
-        break;
+template<bool CREATE_MISSING, bool IS_ROOMY>
+static void FindFirstSlots(ht_entry_t* const entries, const hash_t bitmask,
+                           const hash_t hashes[], const SelectionVector&,
+                           const idx_t count, uint64_t ht_offsets[],
+                           SelectionVector& empty_vector,
+                           SelectionVector& compare_vector, idx_t& empty_count,
+                           idx_t& compare_count) {
+  ht_entry_t unused;
+  idx_t empty = 0;
+  idx_t compared = 0;
+  VisitPrefetched(
+    count, true,
+    [&](const idx_t i)
+      IRS_FORCE_INLINE { return entries + (hashes[i] & bitmask); },
+    [&](const idx_t i) IRS_FORCE_INLINE {
+      const auto salt = ht_entry_t::ExtractSalt(hashes[i]);
+      auto slot = hashes[i] & bitmask;
+      if (!IS_ROOMY ||
+          (entries[slot].IsOccupied() && entries[slot].GetSalt() != salt)) {
+        slot = FindSlot(
+          entries, bitmask, slot, [&](const auto& slots) IRS_FORCE_INLINE {
+            return (slots == 0) | ((slots | ht_entry_t::POINTER_MASK) == salt);
+          });
       }
-
-      if (entry.GetSalt() == salt)
-        [[likely]] {  // Matching salt: compare groups
-        compare_vector.set_index(compare_count++, index);
-        break;
+      ht_offsets[i] = slot;
+      const auto is_empty = !entries[slot].IsOccupied();
+      if constexpr (CREATE_MISSING) {
+        *irs::Opaque(is_empty ? entries + slot : &unused) = ht_entry_t(salt);
       }
+      empty_vector.set_index(empty, i);
+      empty += is_empty;
+      compare_vector.set_index(compared, i);
+      compared += !is_empty;
+    });
+  empty_count = empty;
+  compare_count = compared;
+}
 
-      // Linear probing
-      SaltIncrementAndWrap(ht_offset, salt, bitmask);
+template<bool CREATE_MISSING>
+static void FindNextSlots(ht_entry_t* const entries, const hash_t bitmask,
+                          const hash_t hashes[], const SelectionVector& rows,
+                          const idx_t count, uint64_t ht_offsets[],
+                          SelectionVector& empty_vector,
+                          SelectionVector& compare_vector, idx_t& empty_count,
+                          idx_t& compare_count) {
+  for (idx_t i = 0; i < count; i++) {
+    const auto index = rows.get_index_unsafe(i);
+    const auto salt = ht_entry_t::ExtractSalt(hashes[index]);
+    auto& slot = ht_offsets[index];
+    do {
+      slot = NextSlot(slot, hashes[index] & bitmask, bitmask);
+    } while (entries[slot].IsOccupied() && entries[slot].GetSalt() != salt);
+    if (entries[slot].IsOccupied()) {
+      compare_vector.set_index(compare_count++, index);
+      continue;
     }
-    if (inner_iteration_count == capacity) [[unlikely]] {
-      throw InternalException(
-        "Maximum inner iteration count reached in GroupedAggregateHashTable");
+    if constexpr (CREATE_MISSING) {
+      entries[slot].SetSalt(salt);
     }
+    empty_vector.set_index(empty_count++, index);
   }
+}
+
+template<bool CREATE_MISSING>
+void GroupedAggregateHashTable::FindSlots(
+  const hash_t hashes[], const SelectionVector& rows, const idx_t row_count,
+  uint64_t ht_offsets[], SelectionVector& empty_vector,
+  SelectionVector& compare_vector, idx_t& empty_count,
+  idx_t& compare_count) const {
+  static constexpr idx_t SLOTS_PER_ENTRY = 4;
+  const auto find_slots = rows.IsSet() ? FindNextSlots<CREATE_MISSING>
+                          : SLOTS_PER_ENTRY * Count() <= capacity
+                            ? FindFirstSlots<CREATE_MISSING, true>
+                            : FindFirstSlots<CREATE_MISSING, false>;
+  find_slots(entries, bitmask, hashes, rows, row_count, ht_offsets,
+             empty_vector, compare_vector, empty_count, compare_count);
 }
 
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
@@ -1162,7 +1209,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
   D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
   D_ASSERT(addresses_v.GetType() == LogicalType::POINTER);
-  D_ASSERT(state.hash_salts.GetType() == LogicalType::HASH);
 
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();
@@ -1195,7 +1241,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   auto& chunk_state = partitioned_append.chunk_state;
   TupleDataCollection::ToUnifiedFormat(chunk_state, state.group_chunk);
 
-  const auto hashes = group_hashes_v.Values<hash_t>();
+  group_hashes_v.Flatten();
+  const auto hashes = FlatVector::GetData<hash_t>(group_hashes_v);
 
   addresses_v.Flatten();
   const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
@@ -1219,24 +1266,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     return chunk_size;
   }
 
-  // Compute the entry in the table based on the hash using a modulo,
-  // and precompute the hash salts for faster comparison below
   const auto ht_offsets =
     FlatVector::GetDataMutable<uint64_t>(state.ht_offsets);
-  const auto hash_salts = FlatVector::GetDataMutable<hash_t>(state.hash_salts);
-
-  // We also compute the occupied count, which is essentially useless.
-  // However, this loop is branchless, while the main lookup loop below is not.
-  // So, by doing the lookups here, we better amortize cache misses.
-  idx_t occupied_count = 0;
-  for (idx_t r = 0; r < chunk_size; r++) {
-    const auto& hash = hashes[r].GetValue();
-    auto& ht_offset = ht_offsets[r];
-    ht_offset = ApplyBitMask(hash);
-    occupied_count += entries[ht_offset].IsOccupied();  // Lookup
-    D_ASSERT(ht_offset == hash % capacity);
-    hash_salts[r] = ht_entry_t::ExtractSalt(hash);
-  }
 
   SelectionVector empty_vector;
   idx_t new_group_count = 0;
@@ -1253,27 +1284,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     // but offset by the current "new_group_count".
     empty_vector.Initialize(new_groups_out.data() + new_group_count,
                             new_groups_out.Capacity() - new_group_count);
-    if (sel_vector->IsSet()) {
-      GroupedAggregateHashTableInnerLoop<true, true>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, sel_vector,
-        remaining_entries, empty_vector, state.group_compare_vector,
-        new_entry_count, need_compare_count);
-    } else {
-      GroupedAggregateHashTableInnerLoop<false, true>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, sel_vector,
-        remaining_entries, empty_vector, state.group_compare_vector,
-        new_entry_count, need_compare_count);
-    }
+    FindSlots<true>(hashes, *sel_vector, remaining_entries, ht_offsets,
+                    empty_vector, state.group_compare_vector, new_entry_count,
+                    need_compare_count);
     new_group_count += new_entry_count;
-
-    if (occupied_count > new_entry_count + need_compare_count) [[unlikely]] {
-      // We use the useless occupied_count we summed above here so the variable
-      // is used, and the compiler cannot optimize away the vectorized lookups
-      // above. This should never be triggered.
-      throw InternalException(
-        "Internal validation failed in GroupedAggregateHashTable");
-    }
-    occupied_count = 0;  // Have to set to 0 for next iterations
 
     if (new_entry_count != 0 && adopt_rows) {
       for (idx_t new_entry_idx = 0; new_entry_idx < new_entry_count;
@@ -1328,14 +1342,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
                         addresses_v, &state.no_match_vector, no_match_count);
     }
 
-    // Linear probing: each of the entries that do not match move to the next
-    // entry in the HT
-    for (idx_t i = 0; i < no_match_count; i++) {
-      const auto index = state.no_match_vector.get_index_unsafe(i);
-      auto& ht_offset = ht_offsets[index];
-      const auto salt = hash_salts[index];
-      SaltIncrementAndWrap(ht_offset, salt, bitmask);
-    }
     sel_vector = &state.no_match_vector;
     remaining_entries = no_match_count;
   }
@@ -1406,21 +1412,14 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   TupleDataCollection::ToUnifiedFormat(lookup_state.chunk_state,
                                        lookup_state.group_chunk);
 
-  const auto hashes = lookup_state.hashes.Values<hash_t>();
+  lookup_state.hashes.Flatten();
+  const auto hashes = FlatVector::GetData<hash_t>(lookup_state.hashes);
   const auto ht_offsets =
     FlatVector::GetDataMutable<uint64_t>(lookup_state.ht_offsets);
-  const auto hash_salts =
-    FlatVector::GetDataMutable<hash_t>(lookup_state.hash_salts);
   FlatVector::SetSize(lookup_state.addresses, chunk_size);
   lookup_state.addresses.Flatten();
   const auto addresses =
     FlatVector::GetDataMutable<data_ptr_t>(lookup_state.addresses);
-
-  for (idx_t row_idx = 0; row_idx < chunk_size; row_idx++) {
-    const auto hash = hashes[row_idx].GetValue();
-    ht_offsets[row_idx] = ApplyBitMask(hash);
-    hash_salts[row_idx] = ht_entry_t::ExtractSalt(hash);
-  }
 
   const SelectionVector* remaining_sel =
     FlatVector::IncrementalSelectionVector();
@@ -1431,17 +1430,10 @@ idx_t GroupedAggregateHashTable::LookupGroups(
        iteration_count++) {
     idx_t missing_count = 0;
     idx_t compare_count = 0;
-    if (remaining_sel->IsSet()) {
-      GroupedAggregateHashTableInnerLoop<true, false>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, remaining_sel,
-        remaining_count, lookup_state.missing_vector,
-        lookup_state.group_compare_vector, missing_count, compare_count);
-    } else {
-      GroupedAggregateHashTableInnerLoop<false, false>(
-        entries, capacity, bitmask, hash_salts, ht_offsets, remaining_sel,
-        remaining_count, lookup_state.missing_vector,
-        lookup_state.group_compare_vector, missing_count, compare_count);
-    }
+    FindSlots<false>(hashes, *remaining_sel, remaining_count, ht_offsets,
+                     lookup_state.missing_vector,
+                     lookup_state.group_compare_vector, missing_count,
+                     compare_count);
 
     for (idx_t compare_idx = 0; compare_idx < compare_count; compare_idx++) {
       const auto index =
@@ -1462,12 +1454,6 @@ idx_t GroupedAggregateHashTable::LookupGroups(
       }
     }
 
-    for (idx_t no_match_idx = 0; no_match_idx < no_match_count;
-         no_match_idx++) {
-      const auto index =
-        lookup_state.no_match_vector.get_index_unsafe(no_match_idx);
-      SaltIncrementAndWrap(ht_offsets[index], hash_salts[index], bitmask);
-    }
     remaining_sel = &lookup_state.no_match_vector;
     remaining_count = no_match_count;
   }
@@ -1999,7 +1985,7 @@ void GroupedAggregateHashTable::AdoptRows(
     const auto hash = Load<hash_t>(row + hash_offset);
     const auto salt = ht_entry_t::ExtractSalt(hash);
     for (auto ht_offset = ApplyBitMask(hash);;
-         SaltIncrementAndWrap(ht_offset, salt, bitmask)) {
+         ht_offset = NextSlot(ht_offset, ApplyBitMask(hash), bitmask)) {
       auto& entry = entries[ht_offset];
       if (!entry.IsOccupied()) {
         entry.SetSalt(salt);

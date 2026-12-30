@@ -219,8 +219,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
       PROJECTION (est=316060, rows=26, time=0.000000s) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
         HASH_GROUP_BY (est=316060, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-          PROJECTION (est=500000, rows=41316, time=0.000000s) Projections: CAST(visitor AS INTEGER), duration
-            TABLE_SCAN (est=500000, rows=41316, time=0.000000s) Table: clicks; Projections: visitor, duration
+          PROJECTION (est=500000, rows=24932, time=0.000000s) Projections: CAST(visitor AS INTEGER), duration
+            TABLE_SCAN (est=500000, rows=24932, time=0.000000s) Table: clicks; Projections: visitor, duration
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query

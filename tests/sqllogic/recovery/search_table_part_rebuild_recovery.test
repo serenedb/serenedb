@@ -54,7 +54,21 @@ CREATE TEXT SEARCH DICTIONARY prr_words AS split_text(case := 'lower');
 
 
 statement ok
+CREATE TEMP TABLE prr_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+
+statement ok
 CREATE INDEX prr_body ON prr USING inverted(body prr_words) INCLUDE (id);
+
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prr_columns
+);
+----
+new_columns
+0
 
 
 query
@@ -122,7 +136,19 @@ num_files	4
 num_segments	2
 
 statement ok
+CREATE TEMP TABLE prv_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
 CREATE INDEX prv_ann ON prv USING inverted(emb hnsw (metric = 'l2', quant = 'none'));
+
+query
+SELECT count(*) AS new_columns FROM (
+    SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col')
+    EXCEPT SELECT file FROM prv_columns
+);
+----
+new_columns
+0
 
 query
 SELECT metric, value FROM sdb_metrics

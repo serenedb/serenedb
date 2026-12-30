@@ -90,6 +90,11 @@ class TopGroups {
   void SetScan(duckdb::ClientContext& context, size_t windows,
                size_t live_windows, const void* version);
   bool Reads(const void* version) const { return _version == version; }
+  void PassWindows(size_t windows) {
+    if (_shared) {
+      _shared->passed_windows.fetch_add(windows, std::memory_order_relaxed);
+    }
+  }
 
  private:
   enum class Read : uint8_t {
@@ -103,12 +108,14 @@ class TopGroups {
   struct Shared {
     std::atomic<size_t> chunks{0};
     std::atomic<size_t> rows{0};
+    std::atomic<size_t> passed_windows{0};
     std::atomic<size_t> looks_taken{0};
     std::atomic<size_t> next_look{0};
     KeyLooks looks;
   };
   struct ReadSoFar {
     size_t rows;
+    double rows_passed;
     double rows_of_table;
     double rows_to_come;
   };

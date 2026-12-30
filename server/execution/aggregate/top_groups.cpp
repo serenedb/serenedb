@@ -213,10 +213,16 @@ TopGroups::ReadSoFar TopGroups::Note(Trial& trial) {
   const size_t chunks =
     raise(_shared->chunks, trial.noted_chunks, trial.chunks);
   const size_t rows = raise(_shared->rows, trial.noted_rows, trial.rows);
-  const double rows_of_table = static_cast<double>(rows) *
-                               static_cast<double>(_live_windows) /
-                               static_cast<double>(chunks);
-  return {rows, rows_of_table, rows_of_table - static_cast<double>(rows)};
+  const auto passed = static_cast<double>(
+    std::max(chunks, _shared->passed_windows.load(std::memory_order_relaxed)));
+  const double rows_of_table =
+    static_cast<double>(rows) * static_cast<double>(_live_windows) / passed;
+  return {
+    .rows = rows,
+    .rows_passed = passed * STANDARD_VECTOR_SIZE,
+    .rows_of_table = rows_of_table,
+    .rows_to_come = rows_of_table - static_cast<double>(rows),
+  };
 }
 
 size_t TopGroups::RowsToLookAt(Trial& trial) {
@@ -285,7 +291,7 @@ bool TopGroups::PaysToCount(const KeysMet& met, const ReadSoFar& read,
   const double not_stored = (met.once - met.runs_of_top) * looks_to_come;
   const double bytes_of_runs = met.runs * looks_in_table * sizeof(uint64_t);
   return std::min(met.Groups(), most_groups) >= least_groups &&
-         not_stored >= _least_rows &&
+         not_stored >= std::max(_least_rows, read.rows_passed) &&
          bytes_of_runs <= std::max(memory, most_groups * static_cast<double>(
                                                            _bytes_per_group));
 }

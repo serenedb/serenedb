@@ -351,6 +351,7 @@ AggregateFunction CountFunctionBase::GetFunction() {
   fun.SetPlainStateValue<int64_t>();
   fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
   fun.SetName("count");
+  fun.SetNeverFails();
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetStructStateExport(GetCountStateType);
   fun.SetStatisticsCallback(CountPropagateStats);
@@ -379,6 +380,7 @@ AggregateFunction CountStarFun::GetFunction() {
       LogicalType::BIGINT);
   fun.SetPlainStateValue<int64_t>();
   fun.SetName("count_star");
+  fun.SetNeverFails();
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   return fun;

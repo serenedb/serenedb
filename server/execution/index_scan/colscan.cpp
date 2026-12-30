@@ -23,6 +23,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/storage/full_scanner.hpp"
 
@@ -104,28 +105,76 @@ std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
   return rows;
 }
 
+struct WindowPlace {
+  size_t window;
+  size_t offset;
+};
+
+WindowPlace PlaceOfCursor(const ScanGlobalState& g, ColScanLocalState& l) {
+  if (l.doc_cursor >= l.group_end) {
+    const auto& groups = g.segments[l.unit.seg].groups;
+    const auto rg = groups.Of(l.doc_cursor);
+    l.group_begin = groups.Begin(rg);
+    l.group_end = groups.End(rg);
+    l.group_window = g.first_windows[l.unit.seg][rg];
+  }
+  const auto row = l.doc_cursor - l.group_begin;
+  return {
+    .window = l.group_window + row / STANDARD_VECTOR_SIZE,
+    .offset = row % STANDARD_VECTOR_SIZE,
+  };
+}
+
+void CountRows(ScanGlobalState& g, ColScanLocalState& l, WindowPlace place,
+               duckdb::DataChunk& rows) {
+  if (!l.run_writer) {
+    l.run_writer = &g.counts->NewWriter();
+  }
+  l.run_writer->Write(rows, place.window, place.offset, l.scanner->Selection());
+}
+
+duckdb::idx_t SelectWinners(ScanGlobalState& g, ColScanLocalState& l,
+                            WindowPlace place, duckdb::idx_t take) {
+  if (!l.winner_reader) {
+    l.winner_reader = &g.counts->NewReader();
+  }
+  l.live_sel.Initialize(l.live_sel_data);
+  return l.winner_reader->Select(place.window, place.offset, take, l.live_sel);
+}
+
 duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
                            duckdb::DataChunk& output) {
-  const auto [first, take, produced, is_written] =
-    NextColRows(g, l, l.doc_end, output);
-  if (produced == 0) {
-    return 0;
-  }
-  if (is_written) {
+  auto& scanner = *l.scanner;
+  while (const auto rows = NextColRows(g, l, l.doc_end, output)) {
+    const auto [first, take, produced, is_written] = rows;
+    if (is_written) {
+      WriteVirtualColumns(g, produced, nullptr, output);
+      return produced;
+    }
+    scanner.Project(first, take, produced, output);
+    if (g.counts) {
+      output.SetChildCardinality(produced);
+      if (!g.counts->HasWinners()) {
+        CountRows(g, l, PlaceOfCursor(g, l), output);
+        l.doc_cursor += take;
+        for (const auto& key : g.cs_projections) {
+          output.ResetColumn(key.output_slot);
+        }
+        continue;
+      }
+      l.winner_reader->NoteKeys(output);
+    }
+    if (g.NumbersRows()) {
+      output.data[g.numbering_output_idx].Sequence(
+        static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
+    }
+    l.doc_cursor += take;
+    WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
+                      output);
     WriteVirtualColumns(g, produced, nullptr, output);
     return produced;
   }
-  auto& scanner = *l.scanner;
-  scanner.Project(first, take, produced, output);
-  if (g.NumbersRows()) {
-    output.data[g.numbering_output_idx].Sequence(
-      static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
-  }
-  l.doc_cursor += take;
-  WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
-                    output);
-  WriteVirtualColumns(g, produced, nullptr, output);
-  return produced;
+  return 0;
 }
 
 }  // namespace
@@ -136,8 +185,15 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
+  const bool reads_winners = g.counts && g.counts->HasWinners();
   while (l.doc_cursor < end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
+    WindowPlace place{};
+    auto stop = end;
+    if (g.counts) {
+      place = PlaceOfCursor(g, l);
+      stop = std::min(stop, l.group_end);
+    }
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min(dead_end, end);
       continue;
@@ -154,8 +210,8 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
         return {.kept = rows->count, .is_written = true};
       }
     }
-    const auto take = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - l.doc_cursor));
+    const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
+      STANDARD_VECTOR_SIZE - place.offset, stop - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
         !g.sampling.KeepsVector(SampleRandom(g, l))) {
       l.doc_cursor += take;
@@ -164,7 +220,14 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
     const irs::doc_id_t first = l.doc_cursor;
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
-    if (l.has_mask) {
+    if (reads_winners) {
+      live_count = SelectWinners(g, l, place, take);
+      if (live_count == 0) {
+        l.doc_cursor += take;
+        continue;
+      }
+      live = &l.live_sel;
+    } else if (l.has_mask) {
       l.live_sel.Initialize(l.live_sel_data);
       live_count =
         l.mask.FillLive(first, static_cast<uint32_t>(take), l.live_sel.data());
@@ -200,6 +263,7 @@ void OpenColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t begin,
   const auto& sub = g.reader[l.unit.seg];
   l.doc_cursor = begin;
   l.doc_end = end;
+  l.group_end = 0;
   l.has_mask = static_cast<bool>(sub.Deleted());
   l.mask = irs::MakeGenericDocsMask(sub);
   l.counter.window = {};
@@ -216,9 +280,9 @@ bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
   return true;
 }
 
-void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
-                ScanGlobalState& g, ColScanLocalState& l,
-                duckdb::DataChunk& output) {
+void RunColScan(duckdb::ClientContext& context,
+                duckdb::TableFunctionInput& input, ScanGlobalState& g,
+                ColScanLocalState& l, duckdb::DataChunk& output) {
   if (g.top_values) {
     const auto added = EmitTopValues(input, g, l, output);
     if (added != 0 || input.async_result.GetResultType() !=
@@ -237,7 +301,10 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
       }
       FinishUnit(g, l);
     }
-    if (!NextColUnit(g, l)) {
+    context.InterruptCheck();
+    if ((g.may_stop_early && input.enough_rows &&
+         input.enough_rows->load(std::memory_order_relaxed)) ||
+        !NextColUnit(g, l)) {
       break;
     }
   }

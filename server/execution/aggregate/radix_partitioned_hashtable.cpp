@@ -21,6 +21,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -43,6 +44,7 @@
 #include "server/execution/aggregate/group_limits.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/aggregate/hash_runs.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/aggregate/pruned_merge.hpp"
@@ -200,6 +202,7 @@ struct RadixHTConfig {
 
   //! If we have this many or less threads, we grow the HT, otherwise we abandon
   static constexpr idx_t GROW_STRATEGY_THREAD_THRESHOLD = 2;
+  static constexpr idx_t PARTITIONED_CAPACITY = 32768;
   //! If we fill this many blocks per partition, we trigger a repartition
   static constexpr double BLOCK_FILL_FACTOR = 0.5;
   //! By how many bits to repartition if a repartition is triggered
@@ -794,7 +797,9 @@ bool RadixHTConfig::GrowsTables() const {
 
 idx_t RadixHTConfig::SinkCapacity() const {
   const idx_t capacity =
-    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD ? 262144 : 32768;
+    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD
+      ? 262144
+      : PARTITIONED_CAPACITY;
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups()) {
     return capacity;
@@ -1468,6 +1473,80 @@ static bool AddToFirstGroups(const RadixHTGlobalSinkState& gstate,
   return lstate.first_groups->AddTo(ht, groups, payload, filter);
 }
 
+idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  const auto abandoned =
+    lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
+  return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
+}
+
+double RadixPartitionedHashTable::BytesSavedByCounts(
+  const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p,
+  const double rows) const {
+  static constexpr double LEAST_NEW_PART = 0.2;
+  static constexpr double MOST_GROUPS_PER_ROW = 100;
+  static constexpr double MOVED_BYTES = irs::HashRun::kMovedBytes;
+  const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  const auto& ht = *lstate.ht;
+  const auto seen = lstate.SeenInTable();
+  const auto rows_per_lookup = ht.SkipsLookups()
+                                 ? 1.
+                                 : static_cast<double>(ht.GetSinkCount()) /
+                                     static_cast<double>(ht.GetLookupCount());
+  if (!lstate.looks.Compares() ||
+      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws) {
+    return 0;
+  }
+  const auto values = lstate.looks.RareValues(seen, MOST_GROUPS_PER_ROW * rows);
+  const auto rare_part =
+    std::min(1., irs::DrawsForDistinct(seen.distinct, values) / seen.draws);
+  const auto groups = irs::ExpectedDistinct(values, rare_part * rows);
+  const auto bytes_per_group =
+    static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
+    static_cast<double>(ht.GetMaterializedCount());
+  if (groups < static_cast<double>(RadixHTConfig::PARTITIONED_CAPACITY) ||
+      MOVED_BYTES * rows / rows_per_lookup >
+        std::max(static_cast<double>(gstate.memory_limit),
+                 groups * bytes_per_group)) {
+    return 0;
+  }
+  return seen.distinct / seen.draws * rows * (bytes_per_group - MOVED_BYTES);
+}
+
+RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(
+  const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p) const {
+  const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  auto& ht = *lstate.ht;
+  D_ASSERT(gstate.pruning);
+  const auto limit = op.group_limit.limit.GetIndex();
+  if (ht.SkipsLookups()) {
+    return {lstate.sunk_before, ht.Count(), ht.Count(),
+            std::min(limit, ht.Count())};
+  }
+  std::vector<data_ptr_t> rows;
+  if (ht.GetMaterializedCount() == ht.Count()) {
+    rows = ht.AllRows();
+  } else {
+    rows.resize(ht.Count());
+    rows.resize(ht.GroupRows(rows.data(), rows.size()));
+  }
+  const auto groups = rows.size();
+  const auto counts = std::make_unique_for_overwrite<int64_t[]>(groups);
+  gstate.pruning->ReadAmounts(rows.data(), groups, counts.get(), 0);
+  const auto sum = [&](const idx_t count) {
+    return UnsafeNumericCast<idx_t>(
+      std::accumulate(counts.get(), counts.get() + count, int64_t(0)));
+  };
+  const auto all = sum(groups);
+  if (groups <= limit) {
+    return {lstate.sunk_before, all, groups, all};
+  }
+  gstate.pruning->NthLargest(counts.get(), groups);
+  return {lstate.sunk_before, all, groups, sum(limit)};
+}
+
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,
                                             const irs::GroupLimiter limiter,
                                             const double expected_groups) {
@@ -1911,7 +1990,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
     if (const auto pruning = gstate.Pruning()) {
       const auto bytes_per_row = ht.GetPartitionedData().SizeInBytes() / rows;
       const auto mean = pruning->MeanAmount(ht.GetSinkCount(), rows);
-      config.SetPrunedRadixBits(bytes_per_row, double(pruning->Floor()) > mean);
+      config.SetPrunedRadixBits(bytes_per_row, pruning->FloorIsAbove(mean));
     } else {
       config.RaiseRadixBits();
     }
@@ -2741,7 +2820,7 @@ class RadixHTLocalSourceState : public LocalSourceState {
   std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
   SelectionVector bound_sel{STANDARD_VECTOR_SIZE};
   std::unique_ptr<irs::GroupBoundFilter> bound;
-  std::unique_ptr<TopCandidates> candidates;
+  std::unique_ptr<RowCandidates> candidates;
   idx_t candidates_partition = DConstants::INVALID_INDEX;
   std::unique_ptr<RowBins> bins;
   std::vector<int64_t> top_amounts;
@@ -2913,7 +2992,7 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState& sink,
                                                        sink.partitions.size());
   if (ranks) {
     if (!candidates) {
-      candidates = std::make_unique<TopCandidates>(pruning);
+      candidates = std::make_unique<RowCandidates>(pruning);
     }
     candidates_partition = task_idx;
   }
@@ -3387,8 +3466,8 @@ void RadixHTLocalSourceState::PublishFloor(GroupPruning& pruning) {
   if (top_amounts.size() < pruning.limit) {
     return;
   }
-  pruning.RaiseFloor(
-    pruning.NthLargest(top_amounts.data(), top_amounts.size()));
+  pruning.RaiseFloor(pruning.NthLargest(top_amounts.data(), top_amounts.size()),
+                     true);
   top_amounts.resize(pruning.limit);
 }
 
@@ -3406,14 +3485,13 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState& sink,
   const auto offered =
     candidates_partition == task_idx && !candidates->GaveUp();
   candidates_partition = DConstants::INVALID_INDEX;
-  idx_t candidate_count = 0;
+  std::span<data_ptr_t> found;
   if (offered) {
-    candidate_count = candidates->Finish();
+    found = candidates->Finish();
     gstate.scanned_rows.fetch_add(partition.group_count,
                                   std::memory_order_relaxed);
-    if (candidate_count <= rank.limit) {
-      const auto candidate_rows = candidates->Rows();
-      source.rows.assign(candidate_rows, candidate_rows + candidate_count);
+    if (found.size() <= rank.limit) {
+      source.rows.assign(found.begin(), found.end());
       NoteAmounts(*sink.pruning, source.rows.data(), source.rows.size());
       PublishFloor(*sink.pruning);
       return;
@@ -3422,13 +3500,12 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState& sink,
   source.top.Clear();
   auto& data_collection = *partition.data;
   if (offered) {
-    const auto candidate_rows = candidates->Rows();
-    for (idx_t offset = 0; offset < candidate_count;
+    for (idx_t offset = 0; offset < found.size();
          offset += STANDARD_VECTOR_SIZE) {
       const auto count =
-        std::min<idx_t>(STANDARD_VECTOR_SIZE, candidate_count - offset);
+        std::min<idx_t>(STANDARD_VECTOR_SIZE, found.size() - offset);
       Vector candidate_vector(LogicalType::POINTER,
-                              data_ptr_cast(candidate_rows + offset), count);
+                              data_ptr_cast(found.data() + offset), count);
       RankRows(rank, data_collection, candidate_vector, count);
     }
   } else {

@@ -1,0 +1,57 @@
+control substitution on
+
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT over more groups than fit into memory counts its keys first: it writes no temporary files while 8 bytes per row fit, and only these when they don't
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/counts_first_tmp';
+
+statement ok
+CREATE TABLE events AS
+SELECT CASE WHEN i % 10 = 0 THEN i % 1000 ELSE i END AS k, 'some longer text of a key ' || CASE WHEN i % 10 = 0 THEN i % 1000 ELSE i END AS t, i
+FROM range(3000000) r(i);
+
+statement ok
+SET tracked_metrics = ['system.total_bytes_spilled'];
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach size 100 20
+
+statement ok
+SET memory_limit = '${size}MB';
+
+foreach key k t
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${key}_${threads}_${size}.json';
+
+query
+SELECT count(*) AS groups, min(c) AS fewest, max(c) AS most, sum(s) AS total
+FROM (SELECT ${key}, count(*) AS c, sum(i) AS s FROM events GROUP BY ${key} ORDER BY count(*) DESC LIMIT 100) q;
+----
+groups	fewest	most	total
+100	3000	3000	449998500000
+
+statement ok
+RESET enable_profiling;
+
+endloop
+
+endloop
+
+query
+SELECT k.prof.system.total_bytes_spilled AS numbers, t.prof.system.total_bytes_spilled AS texts, s.prof.system.total_bytes_spilled > 0 AS short_of_memory
+FROM (SELECT prof FROM read_json('${__TEST_DIR__}/k_${threads}_100.json') prof) k,
+     (SELECT prof FROM read_json('${__TEST_DIR__}/t_${threads}_100.json') prof) t,
+     (SELECT prof FROM read_json('${__TEST_DIR__}/t_${threads}_20.json') prof) s;
+----
+numbers	texts	short_of_memory
+0	0	t
+
+endloop

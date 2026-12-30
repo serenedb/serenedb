@@ -1,0 +1,102 @@
+control substitution on
+
+# description: GROUP BY with ORDER BY count(*) DESC LIMIT over many groups first counts the keys alone and then groups only the rows of the most frequent ones: the answers are those of the plain plan, also with deleted, changed and own rows and row groups of any size, and with a key whose beginning is unlike the rest
+
+statement ok
+CREATE TABLE visits (i BIGINT, visitor BIGINT, url TEXT, kind INTEGER, duration INTEGER, late BIGINT, site STRUCT(page BIGINT, kind BIGINT));
+
+foreach rows 0,99999 99999,271333 271333,400000
+
+statement ok
+INSERT INTO visits
+SELECT i,
+       CASE WHEN h1 % 10 < 2 THEN NULL WHEN h1 % 10 < 5 THEN floor(exp(ln(400000) * (h2 % 1000000 / 1000000.0))) ELSE h3 % 150000 END,
+       CASE WHEN h2 % 10 = 0 THEN NULL ELSE 'https://example.com/a/longer/path/' || h3 % 90000 END,
+       h1 % 3, h3 % 1000,
+       CASE WHEN i < 40000 THEN 1000000 + i WHEN i % 3 = 0 THEN i % 5 ELSE i % 10000 END,
+       struct_pack(page := CASE WHEN h2 % 7 = 0 THEN i % 100 WHEN h2 % 7 = 1 THEN NULL ELSE h3 % 150000 END, kind := h1 % 3)
+FROM (SELECT i, hash(i) AS h1, hash(i + 1000000) AS h2, hash(i + 2000000) AS h3 FROM range(${rows}) r(i)) q;
+
+endloop
+
+statement ok
+VACUUM (COMPACT_TABLE) visits;
+
+statement ok
+DELETE FROM visits WHERE i % 11 = 5;
+
+statement ok
+UPDATE visits SET duration = duration + 1 WHERE i % 13 = 7;
+
+foreach keys visitor url visitor,url upper(url) late (site).page
+
+statement ok
+CREATE TEMP TABLE every_group AS
+SELECT concat_ws('/', ${keys}) AS id, count(*) AS c, sum(duration) AS s, min(i) AS first, max(url) AS u, count(duration) FILTER (WHERE kind = 1) AS f
+FROM visits GROUP BY ${keys};
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach size 1 10 3000
+
+statement ok
+CREATE TEMP TABLE most_frequent AS
+SELECT concat_ws('/', ${keys}) AS id, count(*) AS c, sum(duration) AS s, min(i) AS first, max(url) AS u, count(duration) FILTER (WHERE kind = 1) AS f
+FROM visits GROUP BY ${keys} ORDER BY count(*) DESC LIMIT ${size};
+
+query
+SELECT count(DISTINCT id) = ${size} AS complete, sum(c) = (SELECT sum(c) FROM (SELECT c FROM every_group ORDER BY c DESC LIMIT ${size}) q) AS largest, (SELECT count(*) FROM (FROM most_frequent EXCEPT FROM every_group) q) AS wrong
+FROM most_frequent;
+----
+complete	largest	wrong
+t	t	0
+
+statement ok
+DROP TABLE most_frequent;
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE every_group;
+
+endloop
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most, bool_and(least = total AND longest = total) AS single FROM (SELECT i, count(*) AS c, min(duration) AS least, max(duration) AS longest, sum(duration) AS total FROM visits GROUP BY i ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows	fewest	most	single
+10	1	1	t
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO visits SELECT i, i, 'https://example.com/again', 0, 7, 0 FROM range(1000, 1006) r(i), range(3) three_times;
+
+statement ok
+DELETE FROM visits WHERE i = 1002;
+
+query
+SELECT * FROM (SELECT i, count(*) AS c, min(duration) AS least, max(url) AS u FROM visits GROUP BY i ORDER BY count(*) DESC LIMIT 5) q ORDER BY i;
+----
+i	c	least	u
+1000	4	7	https://example.com/again
+1001	4	7	https://example.com/again
+1003	4	7	https://example.com/again
+1004	4	7	https://example.com/again
+1005	4	7	https://example.com/again
+
+statement ok
+ROLLBACK;
+
+endloop

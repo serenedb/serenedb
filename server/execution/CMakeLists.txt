@@ -81,12 +81,14 @@ sdb_unity_sources(
     aggregate/base_hashtable.cpp
     aggregate/clustered.cpp
     aggregate/distinct_aggregate_data.cpp
+    aggregate/group_counts.cpp
     aggregate/group_limits.cpp
     aggregate/group_pruning.cpp
     aggregate/group_top_n_table.cpp
     aggregate/grouped_aggregate_data.cpp
     aggregate/grouping_set_table.cpp
     aggregate/hash_aggregate.cpp
+    aggregate/hash_runs.cpp
     aggregate/hashtable.cpp
     aggregate/object.cpp
     aggregate/partitioned_aggregate.cpp
@@ -95,6 +97,7 @@ sdb_unity_sources(
     aggregate/pruned_merge.cpp
     aggregate/radix_partitioned_hashtable.cpp
     aggregate/state_spilling.cpp
+    aggregate/top_groups.cpp
     aggregate/ungrouped_aggregate.cpp
     sort/top_n_rows.cpp
 )

@@ -36,14 +36,17 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/vector_query.hpp"
+#include "server/execution/scan/table_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
@@ -288,6 +291,85 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
   return vs;
 }
 
+namespace {
+
+size_t EstimateLiveWindows(ScanGlobalState& g, duckdb::ClientContext& context,
+                           size_t row_groups) {
+  static constexpr size_t kLooks = 256;
+  const auto step = irs::math::DivCeil64(row_groups, kLooks);
+  irs::ColFilterStateCache states;
+  irs::ColFilterClassification classified;
+  RowGroupChecks checks;
+  size_t live = 0;
+  size_t next = 0;
+  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
+    const auto& segment = g.reader[seg];
+    const SegmentRowGroups groups{segment, g.rg_size};
+    const auto& first_windows = g.first_windows[seg];
+    if (next < groups.Count()) {
+      ClassifySegmentColFilters(segment, g, g.col_filters, states, classified);
+      checks.Clear();
+      BuildRowGroupChecks(g, segment, classified.active, context, states,
+                          checks);
+    }
+    for (; next < groups.Count(); next += step) {
+      const auto rg = static_cast<uint32_t>(next);
+      if (!classified.segment_dead &&
+          RowGroupLive(context, checks, groups.Begin(rg), groups.End(rg))) {
+        live += first_windows[rg + 1] - first_windows[rg];
+      }
+    }
+    next -= groups.Count();
+  }
+  return live * step;
+}
+
+void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
+                 irs::TopGroups& top) {
+  const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
+    return absl::c_linear_search(top.Keys().columns, projection.output_slot);
+  };
+  if (g.shape != ScanShape::ColScan || g.in_order ||
+      g.sampling.do_system_sample || g.NumbersRows() ||
+      static_cast<size_t>(absl::c_count_if(g.cs_projections, is_key)) !=
+        top.Keys().columns.size()) {
+    return;
+  }
+  size_t windows = 0;
+  size_t row_groups = 0;
+  g.first_windows.reserve(g.reader.size());
+  for (const auto& segment : g.reader) {
+    const SegmentRowGroups groups{segment, g.rg_size};
+    auto& first_windows = g.first_windows.emplace_back();
+    first_windows.reserve(groups.Count() + 1);
+    row_groups += groups.Count();
+    for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
+      first_windows.push_back(windows);
+      windows += irs::math::DivCeil64(groups.End(rg) - groups.Begin(rg),
+                                      STANDARD_VECTOR_SIZE);
+    }
+    first_windows.push_back(windows);
+  }
+  g.counts = top.Counts();
+  if (!g.counts) {
+    g.may_stop_early = true;
+    top.SetScan(windows, EstimateLiveWindows(g, context, row_groups),
+                g.view.version);
+    return;
+  }
+  SDB_ENSURE(top.Reads(g.view.version),
+             "both reads of a scan that counts groups see the same rows");
+  if (g.counts->HasWinners()) {
+    g.col_filters.clear();
+    g.pushed_filters = nullptr;
+  } else {
+    std::erase_if(g.cs_projections,
+                  [&](const auto& projection) { return !is_key(projection); });
+  }
+}
+
+}  // namespace
+
 std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   auto& bind_data = irs::utils::downCast<ScanBindData>(*input.bind_data);
@@ -357,6 +439,13 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       !(state->pushed_filters &&
         state->pushed_filters->HasMultiColumnFilters())) {
     state->distinct_limit = input.distinct_limit;
+  }
+  if (input.op && input.op->type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
+    if (const auto& top =
+          irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
+            .top_groups) {
+      CountGroups(*state, context, *top);
+    }
   }
 
   if (state->shape == ScanShape::TsDict) {

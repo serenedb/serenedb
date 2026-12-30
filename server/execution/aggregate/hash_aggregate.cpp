@@ -25,6 +25,7 @@
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -282,6 +283,14 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
     payload_types.reserve(payload_types.size() + filter_types.size());
     payload_types.insert(payload_types.end(), filter_types.begin(),
                          filter_types.end());
+    if (op.top_groups) {
+      op.top_groups->Start();
+    }
+  }
+  ~HashAggregateGlobalSinkState() override {
+    if (op.top_groups) {
+      op.top_groups->Stop();
+    }
   }
 
   //! Whether or not the aggregate is finished
@@ -365,6 +374,7 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   DataChunk aggregate_input_chunk;
   std::vector<HashAggregateGroupingLocalState> grouping_states;
   AggregateFilterDataSet filter_set;
+  irs::TopGroups::Trial trial;
 
   bool SupportsReuse() const override { return true; }
 
@@ -603,12 +613,35 @@ void PhysicalHashAggregate::SinkDistinct(ExecutionContext& context,
   }
 }
 
+static bool CountsFirst(ExecutionContext& context,
+                        const PhysicalHashAggregate& op,
+                        HashAggregateGlobalSinkState& gstate,
+                        HashAggregateLocalSinkState& lstate) {
+  const auto& table =
+    std::get<RadixPartitionedHashTable>(op.groupings[0].table_data);
+  const auto& table_gstate = *gstate.grouping_states[0].table_state;
+  const auto& table_lstate = *lstate.grouping_states[0].table_state;
+  return op.top_groups->Judge(
+    lstate.trial, context.pipeline->GetScheduledThreads().GetIndex(),
+    {
+      .bytes_saved =
+        [&](const double rows) {
+          return table.BytesSavedByCounts(table_gstate, table_lstate, rows);
+        },
+      .count_rows_of_top =
+        [&] { return table.CountRowsOfTop(table_gstate, table_lstate); },
+    });
+}
+
 SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSinkInput& input) const {
   auto& local_state = downCast<HashAggregateLocalSinkState>(input.local_state);
   auto& global_state =
     downCast<HashAggregateGlobalSinkState>(input.global_state);
+  if (top_groups && top_groups->EndsTrial()) {
+    return SinkResultType::FINISHED;
+  }
 
   if (distinct_collection_info) {
     SinkDistinct(context, chunk, input);
@@ -667,6 +700,11 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
     }
   }
 
+  if (top_groups && top_groups->IsTrial() &&
+      local_state.trial.Add(chunk.size()) &&
+      CountsFirst(context, *this, global_state, local_state)) {
+    context.pipeline->StopClaiming();
+  }
   return result;
 }
 
@@ -707,6 +745,13 @@ SinkCombineResultType PhysicalHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
   auto& gstate = downCast<HashAggregateGlobalSinkState>(input.global_state);
   auto& llstate = downCast<HashAggregateLocalSinkState>(input.local_state);
+  if (top_groups && !top_groups->KeepsGroups()) {
+    return SinkCombineResultType::FINISHED;
+  }
+  if (top_groups && top_groups->ReadsWinners()) {
+    top_groups->Counts()->AddGroups(RadixPartitionedHashTable::AddedGroups(
+      *llstate.grouping_states[0].table_state));
+  }
 
   OperatorSinkCombineInput combine_distinct_input{gstate, llstate,
                                                   input.interrupt_state};
@@ -1140,6 +1185,14 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
 SinkFinalizeType PhysicalHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
+  if (top_groups &&
+      top_groups->ReadsAgain(
+        pipeline, event, context, [&](const idx_t threads) {
+          downCast<HashAggregateGlobalSinkState>(input.global_state)
+            .ResetForThreads(context, threads);
+        })) {
+    return SinkFinalizeType::READY;
+  }
   return FinalizeInternal(pipeline, event, context, input.global_state, true);
 }
 
@@ -1364,6 +1417,9 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   }
   for (auto& grouping : groupings) {
     grouping.Visit([&](const auto& table) { table.AddParams(result); });
+  }
+  if (top_groups) {
+    result["Top Groups"] = top_groups->Way();
   }
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;

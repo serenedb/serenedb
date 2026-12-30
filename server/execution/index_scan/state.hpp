@@ -84,6 +84,13 @@
 #include "server/session/result/query_result_stream.hpp"
 #include "server/storage/full_scanner.hpp"
 
+namespace irs {
+
+class GroupCounts;
+class HashRunWriter;
+class WinnerReader;
+
+}  // namespace irs
 namespace sdb::connector {
 
 struct ScanBindData;
@@ -512,6 +519,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
+  bool may_stop_early = false;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
@@ -588,6 +596,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
   };
   std::vector<ColFilter> col_filters;
+  irs::GroupCounts* counts = nullptr;
+  std::vector<std::vector<size_t>> first_windows;
   std::vector<ColFilter> dual_filters;
   std::vector<irs::EmptyRows> known_empty;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
@@ -863,6 +873,11 @@ struct ColScanLocalState final : public ScanLocalState {
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
   ValueCounter counter;
+  uint64_t group_begin = 0;
+  uint64_t group_end = 0;
+  size_t group_window = 0;
+  irs::HashRunWriter* run_writer = nullptr;
+  irs::WinnerReader* winner_reader = nullptr;
 };
 
 template<bool Scored>
@@ -959,6 +974,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
+bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <vector>
 
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -52,8 +53,18 @@ class GroupRuns {
   DataChunk groups;
 
  private:
+  struct MergedRows {
+    const sel_t* from = nullptr;
+    SelectionVector at_starts;
+  };
+
   bool Mark(DataChunk& chunk, idx_t rows, idx_t most);
 
+  void Slice(DataChunk& chunk);
+  const SelectionVector& AtStarts(const SelectionVector& rows);
+
+  std::vector<MergedRows> merged;
+  idx_t merged_count = 0;
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
   idx_t failed = 0;

@@ -1,0 +1,87 @@
+control substitution on
+
+# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; an aggregate that fails on a row of a rare group still fails; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE events AS
+SELECT i, CASE WHEN i % 4 = 0 THEN floor(sqrt(i / 4)) ELSE 1000 + i * 7919 % 150000 END::INTEGER AS visitor, CASE WHEN i % 5 = 0 THEN 'none' ELSE (i * 7919 % 150000)::TEXT END AS number
+FROM range(400000) r(i);
+
+statement ok
+PREPARE frequent (INTEGER) AS SELECT visitor, count(*) AS c, first(i) AS first, last(i) AS last FROM events WHERE i < $1 GROUP BY visitor ORDER BY count(*) DESC LIMIT 5;
+
+query
+EXECUTE frequent(400000);
+----
+visitor	c	first	last
+315	631	396900	399420
+314	629	394384	396896
+313	627	391876	394380
+312	625	389376	391872
+311	623	386884	389372
+
+query
+EXECUTE frequent(300000);
+----
+visitor	c	first	last
+272	545	295936	298112
+271	543	293764	295932
+270	541	291600	293760
+269	539	289444	291596
+268	537	287296	289440
+
+query
+EXECUTE frequent(400000);
+----
+visitor	c	first	last
+315	631	396900	399420
+314	629	394384	396896
+313	627	391876	394380
+312	625	389376	391872
+311	623	386884	389372
+
+statement ok
+CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(300000) r(i);
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most, bool_and(total >= last) AS sums FROM (SELECT number::INTEGER + 1 AS k, count(*) AS c, sum(i) AS total, max(i) AS last FROM events WHERE number <> 'none' GROUP BY k ORDER BY count(*) DESC LIMIT 20) q;
+----
+rows	fewest	most	sums
+20	3	3	t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE q.last = t.last AND q.bits = t.bits AND q.middle = t.middle AND q.high = t.high AND round(q.spread, 6) = round(t.spread, 6)) AS same
+FROM (SELECT visitor, count(*), arg_max(i, i) AS last, bit_xor(i) AS bits, median(i) AS middle, percentile_disc(0.9) WITHIN GROUP (ORDER BY i) AS high, stddev(i) AS spread FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 20) q
+JOIN (SELECT visitor, max(i) AS last, bit_xor(i) AS bits, median(i) AS middle, percentile_disc(0.9) WITHIN GROUP (ORDER BY i) AS high, stddev(i) AS spread FROM events WHERE visitor < 1000 GROUP BY visitor) t USING (visitor);
+----
+rows	same
+20	20
+
+query
+SELECT * FROM (SELECT k, count(*) AS c, min(i) AS first, max(i) AS last FROM greatest_hash GROUP BY k ORDER BY count(*) DESC LIMIT 2) q ORDER BY k;
+----
+k	c	first	last
+-6774320697062352532	3000	1	299901
+8273811411650234755	3000	0	299900
+
+statement error
+SELECT number::INTEGER + 1 AS k, count(*) FROM events GROUP BY k ORDER BY count(*) DESC LIMIT 20;
+----
+db error: ERROR: Could not convert string 'none' to INT32 when casting from source column number
+
+
+statement error
+SELECT visitor, count(*), bitstring_agg(i, 0, 399998) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
+----
+db error: ERROR: Value 399999 is outside of provided min and max range (0 <-> 399998)
+
+
+endloop

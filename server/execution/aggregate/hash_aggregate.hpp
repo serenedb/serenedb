@@ -21,6 +21,11 @@
 #include "server/execution/operator.hpp"
 #include "server/parser/group_by_node.hpp"
 
+namespace irs {
+
+class TopGroups;
+
+}  // namespace irs
 namespace duckdb {
 
 class ClientContext;
@@ -128,6 +133,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   std::vector<idx_t> distinct_filter;
 
   reference_map_t<const Expression, size_t> filter_indexes;
+  std::shared_ptr<irs::TopGroups> top_groups;
 
  public:
   // Source interface

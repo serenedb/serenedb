@@ -1,0 +1,236 @@
+control substitution on
+
+# description: Which GROUP BY ... ORDER BY count(*) DESC LIMIT may count its keys before it groups: the order is count(*) alone, one table is read, and nothing is left out that could fail or give another value
+
+statement ok
+CREATE TABLE visits (visitor BIGINT, url TEXT, duration INTEGER);
+
+statement ok
+CREATE TABLE names (visitor BIGINT, name TEXT);
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10; Top Groups: chosen while reading
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) AS c, sum(duration), avg(duration), min(url) FROM visits WHERE url <> '' GROUP BY visitor ORDER BY c DESC LIMIT 10 OFFSET 5;
+----
+QUERY PLAN
+PROJECTION (est=0) Projections: "visitor, c, sum(duration), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#4 AS DOUBLE)), min(url)"
+  TOP_N (est=0) Top: 10; Offset: 5; Order By: c DESC
+    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1), min(#2), count(#1); Group Limit: 15; Top Groups: chosen while reading
+      PROJECTION (est=0) Projections: visitor, duration, url
+        IRESEARCH_SCAN (est=0) Table: visits; Projections: url, visitor, duration; Column Filter: (url != '')
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor / 10 AS tens, upper(url) AS name, count(*) FROM (SELECT visitor + 1 AS visitor, url FROM visits) v GROUP BY tens, name ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10; Top Groups: chosen while reading
+    PROJECTION (est=0) Projections: tens, name
+      PROJECTION (est=0) Projections: visitor, url
+        IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count ASC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) DESC, visitor LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC, visitor ASC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, sum(duration) FROM visits GROUP BY visitor ORDER BY sum(duration) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: sum DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: sum(#1); Group Limit: 10
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, duration
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FILTER (WHERE duration > 1) AS c FROM visits GROUP BY visitor ORDER BY c DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: c DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star() FILTER (WHERE #0) Filter: #0; Group Limit: 10
+    PROJECTION (est=0) Projections: visitor, (duration > 1)
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, duration
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor HAVING count(*) > 5 ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  FILTER (est=0) Expression: (count_star() > 5)
+    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Having: count_star() > 5
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, url, count(*) FROM visits GROUP BY ROLLUP (visitor, url) ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 10; Order By: count DESC
+  CTE (est=1) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star() EXPORT_STATE
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+    CTE (est=1) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
+      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: combine_aggr(#1)
+        PROJECTION (est=0) Projections: #0, #2
+          CTE_SCAN (est=0) CTE Index: 9
+      UNION
+        PROJECTION (est=1) Projections: NULL::BIGINT, NULL::VARCHAR, finalize(#0)
+          UNGROUPED_AGGREGATE (est=1) Aggregates: combine_aggr(#0)
+            PROJECTION (est=0) Projections: #1
+              CTE_SCAN (est=0) CTE Index: 13
+        PROJECTION (est=0) Projections: #0, NULL::VARCHAR, finalize(#1)
+          CTE_SCAN (est=0) CTE Index: 13
+        PROJECTION (est=0) Projections: #0, #1, finalize(#2)
+          CTE_SCAN (est=0) CTE Index: 9
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(url::INTEGER) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1); Group Limit: 10
+    PROJECTION (est=0) Projections: visitor, CAST(url AS INTEGER)
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(visitor), max(url), string_agg(url, ','), any_value(duration), bool_or(duration > 5) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#0), max(#1), string_agg(#1, #2), any_value(#3), bool_or(#4); Group Limit: 10; Top Groups: chosen while reading
+    PROJECTION (est=0) Projections: visitor, url, ',', duration, (duration > 5)
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), arg_max(url, duration), bit_or(duration), stddev(duration), median(duration), percentile_disc(0.9) WITHIN GROUP (ORDER BY duration) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), arg_max(#1, #2), bit_or(#2), stddev(#3), median(#2), quantile_disc(#2, #4); Group Limit: 10; Top Groups: chosen while reading
+    PROJECTION (est=0) Projections: visitor, url, duration, CAST(duration AS DOUBLE), 0.9
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), bitstring_agg(duration, 0, 1000) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), bitstring_agg(#1, #2, #3); Group Limit: 10
+    PROJECTION (est=0) Projections: visitor, duration, 0, 1000
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, duration
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(visitor::HUGEINT) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), sum(#1); Group Limit: 10
+    PROJECTION (est=0) Projections: visitor, CAST(visitor AS HUGEINT)
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), max(random()) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), max(#1); Group Limit: 10
+    PROJECTION (est=0) Projections: visitor, random()
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), count(DISTINCT url) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 10; Order By: count DESC
+  CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+    PROJECTION (est=1) Projections: #0, #2, #1
+      HASH_JOIN (est=1) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+        HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count(#1)
+          HASH_GROUP_BY (est=0) Groups: #0, #1
+            CTE_SCAN (est=0) CTE Index: 7
+        HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+          PROJECTION (est=0) Projections: visitor
+            CTE_SCAN (est=0) CTE Index: 7
+
+query
+EXPLAIN (FORMAT compact) SELECT v.visitor, count(*) FROM visits v JOIN names n ON n.visitor = v.visitor GROUP BY v.visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(); Group Limit: 10
+    PROJECTION (est=1) Projections: visitor
+      HASH_JOIN (est=1) Join Type: INNER; Conditions: visitor = visitor
+        IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+        IRESEARCH_SCAN (est=0) Table: names; Projections: visitor
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE steps AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM steps WHERE n < 3 AND n < (SELECT max(c) FROM (SELECT count(*) AS c FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10) q)) SELECT count(*) FROM steps;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1001) Projections: 42
+    REC_CTE (est=1001) CTE Name: steps; Table Index: 1
+      PROJECTION (est=1) Projections: n
+        DUMMY_SCAN
+      PROJECTION (est=1) Projections: (n + 1)
+        NESTED_LOOP_JOIN (est=1) Join Type: INNER; Conditions: SUBQUERY > CAST(n AS BIGINT)
+          UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+            TOP_N (est=0) Top: 10; Order By: c DESC
+              PROJECTION (est=0) Projections: c
+                HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(); Group Limit: 10
+                  IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor
+          FILTER (est=1) Expression: (n < 3)
+            REC_CTE_SCAN (est=1) CTE Index: 1
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE clicks AS SELECT CASE WHEN i % 4 = 0 THEN i % 2000 ELSE i END::BIGINT AS visitor, 'https://example.com/' || i % 100 AS url, i % 1000 AS duration FROM range(500000) r(i);
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT visitor, count(*), sum(duration) FROM clicks GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
+      PROJECTION (est=316060, rows=26, time=0.000000s) Projections: CAST(#0 AS BIGINT), count_star(), sum(duration)
+        HASH_GROUP_BY (est=316060, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
+          PROJECTION (est=500000, rows=24932, time=0.000000s) Projections: CAST(visitor AS INTEGER), duration
+            TABLE_SCAN (est=500000, rows=24932, time=0.000000s) Table: clicks; Projections: visitor, duration
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT url, count(*), sum(duration) FROM clicks GROUP BY url ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: count DESC
+      HASH_GROUP_BY (est=316060, rows=10, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: pruned while combining
+        TABLE_SCAN (est=500000, rows=500000, time=0.000000s) Table: clicks; Projections: url, duration
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

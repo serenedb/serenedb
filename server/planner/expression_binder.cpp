@@ -26,6 +26,7 @@
 #include "server/parser/expression/list.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/list.hpp"
 
@@ -249,9 +250,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   }
   std::unique_ptr<Expression> result = std::move(bind_result.expression);
   if (target_type.id() != LogicalTypeId::INVALID) {
-    // the binder has a specific target type: add a cast to that type
-    result = BoundCastExpression::AddCastToType(binder, std::move(result),
-                                                target_type);
+    CastToResolvedType(binder, result, target_type);
   } else {
     if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
         !KeepsUnknownType()) {

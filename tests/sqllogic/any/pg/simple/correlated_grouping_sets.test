@@ -84,7 +84,7 @@ k	any_row	keyed_row
 NULL	t	f
 
 
-# GROUPING of a field, seen from a subquery
+# GROUPING of a field, seen from a subquery: PostgreSQL finds only columns there
 
 statement ok
 CREATE TYPE cgs_pair AS (a INT, b INT);
@@ -98,6 +98,14 @@ statement ok
 INSERT INTO cgs_p VALUES (ROW(1, 2), 10), (ROW(1, 3), 20), (ROW(2, 3), 40);
 
 
+onlyif postgres
+statement error
+SELECT (g).a, (SELECT GROUPING((g).a)) AS is_total, sum(v) AS total FROM cgs_p GROUP BY ROLLUP ((g).a) ORDER BY is_total, a;
+----
+db error: ERROR: arguments to GROUPING must be grouping expressions of the associated query level
+
+
+skipif postgres
 query
 SELECT (g).a, (SELECT GROUPING((g).a)) AS is_total, sum(v) AS total FROM cgs_p GROUP BY ROLLUP ((g).a) ORDER BY is_total, a;
 ----

@@ -82,6 +82,11 @@ def load_size(needs):
     return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
 
 
+def header_warnings(needs):
+    outputs = (needs or {}).get("dev", {}).get("outputs") or {}
+    return [line for line in outputs.get("precompiled_headers", "").splitlines() if line]
+
+
 def size_section(size):
     return ["**Size of the change**, without comments and blank lines", "",
             "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
@@ -218,6 +223,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
+    headers = header_warnings(needs)
+    if headers:
+        lines += ["", "**Precompiled headers**", "", *(f"- {line}" for line in headers)]
     if bench:
         lines += ["", *render.pr_section(bench)]
         lines.append(f"`gh run download {run_url.rsplit('/', 1)[-1]} -n results-bench-linux-amd64` for "

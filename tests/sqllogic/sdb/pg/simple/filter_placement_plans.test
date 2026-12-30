@@ -570,21 +570,20 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM fpp_dim o WHERE (SELECT max(i.v) N
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=250) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=50) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
-    PROJECTION (est=250) Projections: 42
-      FILTER (est=250) Expression: (NOT ((max(v) = 3) OR (max(v) = g)))
-        HASH_JOIN (est=250) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
-          PERFECT_HASH_GROUP_BY (est=250) Groups: #0; Aggregates: max(#1)
-            PROJECTION (est=500) Projections: k, v
-              PIECEWISE_MERGE_JOIN (est=500) Join Type: INNER; Conditions: id < k
-                IRESEARCH_SCAN (est=1000) Table: fpp_dim2; Projections: id, v
-                  Index Filter:
-                    Granular Range {Field: id(numeric); Range: <=99}
-                PERFECT_HASH_GROUP_BY (est=50) Groups: #0
-                  PROJECTION (est=100) Projections: #[0.0]
-                    CTE_SCAN (est=100) CTE Index: 18
-          CTE_SCAN (est=100) CTE Index: 18
+    PROJECTION (est=50) Projections: 42
+      HASH_JOIN (est=50) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, (NOT (max(v) IN (g, 3)))
+        CTE_SCAN (est=100) CTE Index: 18
+        PERFECT_HASH_GROUP_BY (est=50) Groups: #0; Aggregates: max(#1)
+          PROJECTION (est=100) Projections: k, v
+            PIECEWISE_MERGE_JOIN (est=100) Join Type: INNER; Conditions: id < k
+              IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+                Index Filter:
+                  Granular Range {Field: id(numeric); Range: <=99}
+              PERFECT_HASH_GROUP_BY (est=50) Groups: #0
+                PROJECTION (est=100) Projections: #[0.0]
+                  CTE_SCAN (est=100) CTE Index: 18
 
 
 query

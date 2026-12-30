@@ -68,24 +68,35 @@ void KeyLook::Restart() {
   _run_count = 0;
 }
 
-size_t KeyLook::RowsOfTop() {
-  static constexpr size_t kFrequentKeys = 256;
-  const auto end = std::partition(
-    _loads.begin(), _loads.end(),
-    [&](size_t load) { return load * kFrequentKeys >= _row_count; });
-  const auto frequent = static_cast<size_t>(end - _loads.begin());
-  if (frequent > _top) {
-    ordering::Select(_loads.data(), frequent, _top - 1, std::greater{});
-  }
-  return std::accumulate(_loads.begin(),
-                         _loads.begin() + std::min(frequent, _top), size_t{0});
-}
-
 double KeysMet::Groups() const {
   static constexpr double kKeys = KeyLook::kKeys;
   const double unmet =
     (looks - 1) / looks * once * (once - 1) / (2 * (twice + 1));
   return DrawsForDistinct(std::min(keys + unmet, kKeys - 1), kKeys);
+}
+
+size_t KeyLooks::RowsOfTop(const KeyLook& look, const KeysMet& met) {
+  static constexpr uint64_t kOneLook = uint64_t{1} << 40;
+  static constexpr double kFrequentKeys = 256;
+  std::array<uint64_t, KeyLook::kLoads> frequent;
+  size_t count = 0;
+  for (size_t i = 0; i < _loads.size(); ++i) {
+    uint64_t sum = _loads[i].load(std::memory_order_relaxed);
+    if (const uint64_t load = look._loads[i]; load != 0) {
+      const uint64_t more = kOneLook + load;
+      sum = _loads[i].fetch_add(more, std::memory_order_relaxed) + more;
+    }
+    const uint64_t rows = sum % kOneLook;
+    const uint64_t looks = sum / kOneLook;
+    frequent[count] = rows;
+    count += static_cast<double>(rows) * kFrequentKeys >= met.rows &&
+             static_cast<double>(2 * looks) > met.looks;
+  }
+  if (count > look._top) {
+    ordering::Select(frequent.data(), count, look._top - 1, std::greater{});
+    count = look._top;
+  }
+  return std::accumulate(frequent.begin(), frequent.begin() + count, size_t{0});
 }
 
 KeysMet KeyLooks::Add(KeyLook& look) {
@@ -102,7 +113,6 @@ KeysMet KeyLooks::Add(KeyLook& look) {
   KeysMet met;
   met.rows = add(_rows, look._row_count);
   met.runs = add(_runs, look._run_count);
-  met.rows_of_top = add(_rows_of_top, look.RowsOfTop());
   met.looks = add(_looks, 1);
   for (size_t word = 0; word < look._met.size(); ++word) {
     const uint64_t once = _met[0][word].load(std::memory_order_relaxed);
@@ -112,6 +122,7 @@ KeysMet KeyLooks::Add(KeyLook& look) {
     met.once += std::popcount(once & ~twice);
     met.twice += std::popcount(twice & ~often);
   }
+  met.rows_of_top = static_cast<double>(RowsOfTop(look, met));
   look.Restart();
   return met;
 }

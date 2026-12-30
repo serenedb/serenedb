@@ -47,9 +47,7 @@ class KeyLook {
 
   void Restart();
 
-  static constexpr size_t kLoads = size_t{1} << 12;
-
-  size_t RowsOfTop();
+  static constexpr size_t kLoads = size_t{1} << 11;
 
   const size_t _top;
   KeyReader _keys;
@@ -81,10 +79,12 @@ class KeyLooks {
   KeysMet Add(KeyLook& look);
 
  private:
+  size_t RowsOfTop(const KeyLook& look, const KeysMet& met);
+
   std::array<std::array<std::atomic<uint64_t>, KeyLook::kKeys / 64>, 3> _met{};
+  std::array<std::atomic<uint64_t>, KeyLook::kLoads> _loads{};
   std::atomic<size_t> _rows{0};
   std::atomic<size_t> _runs{0};
-  std::atomic<size_t> _rows_of_top{0};
   std::atomic<size_t> _looks{0};
 };
 

@@ -21,7 +21,6 @@ namespace duckdb {
 template<ExpressionType TYPE>
 void ComparisonFunction(DataChunk& args, ExpressionState& state,
                         Vector& result) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
 
@@ -51,7 +50,6 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
                        optional_ptr<const SelectionVector> sel,
                        optional_ptr<SelectionVector> true_sel,
                        optional_ptr<SelectionVector> false_sel) {
-  (void)state;
   const auto& left = args.data[0];
   const auto& right = args.data[1];
   auto count = args.size();
@@ -87,7 +85,6 @@ idx_t ComparisonSelect(DataChunk& args, ExpressionState& state,
 
 template<ExpressionType TYPE>
 ExpressionType ComparisonGetExpressionType(FunctionToStringInput& input) {
-  (void)input;
   return TYPE;
 }
 
@@ -210,36 +207,19 @@ bool BoundComparisonExpression::IsComparison(const Expression& expr) {
   return IsComparison(expr.GetExpressionType());
 }
 
-const Expression& BoundComparisonExpression::Left(
+BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
   const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[0];
-}
-
-const Expression& BoundComparisonExpression::Right(
-  const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[1];
+  return ConstantOnTheRight(Left(comparison_expr), Right(comparison_expr),
+                            comparison_expr.GetExpressionType());
 }
 
 BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
-  const BoundFunctionExpression& comparison_expr) {
-  auto& left = Left(comparison_expr);
-  auto& right = Right(comparison_expr);
-  const auto type = comparison_expr.GetExpressionType();
+  const Expression& left, const Expression& right, ExpressionType type) {
   if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
       right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return {right, left, FlipComparisonExpression(type)};
   }
   return {left, right, type};
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::LeftMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[0];
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::RightMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[1];
 }
 
 void BoundComparisonExpression::SetType(

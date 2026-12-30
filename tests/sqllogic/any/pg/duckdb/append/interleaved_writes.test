@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE ids(i INTEGER);
+
+statement ok
+CREATE TABLE dates(s VARCHAR, d DATE);
+
+statement ok
+PREPARE add_id AS INSERT INTO ids VALUES ($1);
+
+statement ok
+PREPARE add_date AS INSERT INTO dates VALUES ($1, $2);
+
+statement ok
+BEGIN;
+
+statement ok
+EXECUTE add_id(1);
+
+statement ok
+EXECUTE add_date('hello', DATE '1992-01-01');
+
+query
+SELECT * FROM ids CROSS JOIN dates;
+----
+i	s	d
+1	hello	1992-01-01
+
+statement ok
+ROLLBACK;
+
+query
+SELECT (SELECT COUNT(*) FROM ids) AS ids, (SELECT COUNT(*) FROM dates) AS dates;
+----
+ids	dates
+0	0
+
+statement ok
+EXECUTE add_id(1);
+
+query
+SELECT * FROM ids;
+----
+i
+1
+
+statement ok
+EXECUTE add_id(2);
+
+query
+SELECT * FROM ids ORDER BY i;
+----
+i
+1
+2

@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -421,24 +421,9 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
       return GetTypedReservoirQuantileListAggregateFunction<double, double>(
         type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedReservoirQuantileListAggregateFunction<int16_t,
-                                                                int16_t>(type);
-        case PhysicalType::INT32:
-          return GetTypedReservoirQuantileListAggregateFunction<int32_t,
-                                                                int32_t>(type);
-        case PhysicalType::INT64:
-          return GetTypedReservoirQuantileListAggregateFunction<int64_t,
-                                                                int64_t>(type);
-        case PhysicalType::INT128:
-          return GetTypedReservoirQuantileListAggregateFunction<hugeint_t,
-                                                                hugeint_t>(
-            type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented reservoir quantile list aggregate");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return GetTypedReservoirQuantileListAggregateFunction<T, T>(type);
+      });
     default:
       // TODO: Add quantitative temporal types
       throw NotImplementedException(
@@ -492,47 +477,19 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
 static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function);
 
-static void SetDecimalImplementation(BoundAggregateFunction& function,
-                                     const LogicalType& decimal_type,
-                                     bool is_list) {
+void SetDecimalImplementation(BoundAggregateFunction& function,
+                              const LogicalType& decimal_type, bool is_list) {
   auto declared_arguments = function.GetArguments();
   if (is_list) {
     function.ReplaceImplementation(
       GetReservoirQuantileListAggregateFunction(decimal_type));
   } else {
-    switch (decimal_type.InternalType()) {
-      case PhysicalType::INT16:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int16_t>,
-                                            int16_t, int16_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT32:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int32_t>,
-                                            int32_t, int32_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT64:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>,
-                                            int64_t, int64_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT128:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<hugeint_t>,
-                                            hugeint_t, hugeint_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      default:
-        throw InternalException(
-          "Invalid physical type for decimal reservoir quantile");
-    }
+    irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+      function.ReplaceImplementation(
+        AggregateFunction::UnaryAggregate<ReservoirQuantileState<T>, T, T,
+                                          ReservoirQuantileScalarOperation>(
+          decimal_type, decimal_type));
+    });
   }
   for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
        i++) {
@@ -544,7 +501,7 @@ static void SetDecimalImplementation(BoundAggregateFunction& function,
   function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
 }
 
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
+std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*result);

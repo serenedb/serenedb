@@ -170,12 +170,7 @@ template<typename Visitor>
 void VisitImpl(const SegmentView& segment, const TermReader& reader,
                const LevenshteinAutomatonOptions& options, Visitor&& visitor) {
   SDB_ASSERT(options.parametric);
-  LevenshteinIterator it(reader, options);
-  if (!it.next()) {
-    return;
-  }
-  visitor.Prepare(segment, reader, it.GetImpl());
-  VisitTerms(it, visitor);
+  VisitTermsOf<LevenshteinIterator>(segment, reader, visitor, options);
 }
 
 template<typename OnTerms, typename OnTerm>
@@ -245,7 +240,10 @@ void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
     reader, options, limit,
     [&](TermIterator& terms) { selector.Prepare(segment, reader, terms); },
     [&](score_t key) { selector.Visit(key); });
-  selector.Visit([&aggregate_stats](TopTermState<score_t>& s) {
+  selector.Visit([&](TopTermState<score_t>& s) {
+    if (!bytes_view{s.term}.starts_with(options.chosen_prefix)) {
+      return;
+    }
     aggregate_stats.boost = std::max(0.f, s.key);
     aggregate_stats.term = s.term;
     s.Visit(aggregate_stats);
@@ -262,8 +260,11 @@ std::vector<TopTerm<score_t>> SelectTerms(
     [&](TermIterator& terms) { selector.Prepare(reader, terms); },
     [&](score_t key) { selector.Visit(key); });
   std::vector<TopTerm<score_t>> selected;
-  selector.Visit(
-    [&](TopTerm<score_t>& term) { selected.push_back(std::move(term)); });
+  selector.Visit([&](TopTerm<score_t>& term) {
+    if (bytes_view{term.term}.starts_with(options.chosen_prefix)) {
+      selected.push_back(std::move(term));
+    }
+  });
   absl::c_sort(selected, [](const auto& lhs, const auto& rhs) {
     return lhs.term < rhs.term;
   });
@@ -359,6 +360,7 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
                                 opts.term,
                                 max_terms};
   filter->mutable_options()->merge = target.merge;
+  filter->mutable_options()->chosen_prefix = opts.chosen_prefix;
   return filter;
 }
 

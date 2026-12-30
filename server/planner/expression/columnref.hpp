@@ -64,4 +64,13 @@ class BoundColumnRefExpression : public Expression {
   idx_t depth;
 };
 
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index, std::span<const LogicalType> types);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index,
+                      std::span<const std::unique_ptr<Expression>> sources);
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      std::span<const ColumnBinding> bindings,
+                      std::span<const LogicalType> types);
+
 }  // namespace duckdb

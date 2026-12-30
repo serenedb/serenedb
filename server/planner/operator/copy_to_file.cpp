@@ -70,8 +70,4 @@ std::vector<TableIndex> LogicalCopyToFile::GetTableIndex() const {
   return {table_index};
 }
 
-idx_t LogicalCopyToFile::EstimateCardinality(ClientContext& context) {
-  return 1;
-}
-
 }  // namespace duckdb

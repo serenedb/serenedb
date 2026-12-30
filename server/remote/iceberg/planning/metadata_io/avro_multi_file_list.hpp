@@ -32,8 +32,8 @@ class IcebergAvroScanInfo : public TableFunctionInfo {
  public:
   IcebergAvroScanInfo(AvroScanInfoType type,
                       const IcebergTableMetadata& metadata,
-                      const IcebergSnapshotScanInfo& snapshot_info);
-  ~IcebergAvroScanInfo() override;
+                      const IcebergSnapshotScanInfo& snapshot_info)
+    : type(type), metadata(metadata), snapshot_info(snapshot_info) {}
 
  public:
   idx_t IcebergVersion() const { return metadata.iceberg_version; }
@@ -58,8 +58,8 @@ class IcebergManifestListScanInfo : public IcebergAvroScanInfo {
  public:
   IcebergManifestListScanInfo(const IcebergTableMetadata& metadata,
                               const IcebergSnapshotScanInfo& snapshot_info,
-                              std::vector<IcebergManifestListEntry>& result);
-  ~IcebergManifestListScanInfo() override;
+                              std::vector<IcebergManifestListEntry>& result)
+    : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), result(result) {}
 
  public:
   std::vector<IcebergManifestListEntry>& result;
@@ -78,7 +78,6 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
     const IcebergOptions& options, const std::string& iceberg_path,
     optional_ptr<ManifestEntryReadState> read_state,
     std::vector<idx_t> manifest_indexes);
-  ~IcebergManifestFileScanInfo() override;
 
   idx_t GetManifestIndex(idx_t scan_index) const;
   absl::Mutex& GetManifestLock(idx_t manifest_index);
@@ -101,8 +100,8 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
 class IcebergAvroMultiFileList : public SimpleMultiFileList {
  public:
   IcebergAvroMultiFileList(std::shared_ptr<IcebergAvroScanInfo> info,
-                           std::vector<OpenFileInfo> paths);
-  ~IcebergAvroMultiFileList() override;
+                           std::vector<OpenFileInfo> paths)
+    : SimpleMultiFileList(std::move(paths)), info(std::move(info)) {}
 
  public:
   std::shared_ptr<IcebergAvroScanInfo> info;

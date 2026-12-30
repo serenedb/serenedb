@@ -286,12 +286,7 @@ bool ComputedFromRowAlone(const duckdb::Expression& expr) {
       return false;
     }
   }
-  bool alone = true;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      alone = alone && ComputedFromRowAlone(child);
-    });
-  return alone;
+  return duckdb::ExpressionIterator::AllChild(expr, ComputedFromRowAlone);
 }
 
 }  // namespace sdb::connector

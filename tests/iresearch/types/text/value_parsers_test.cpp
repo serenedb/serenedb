@@ -38,6 +38,8 @@
 namespace {
 
 using duckdb::date_t;
+using duckdb::dtime_t;
+using duckdb::idx_t;
 using duckdb::timestamp_t;
 
 struct DoubleInput {
@@ -82,6 +84,8 @@ void CheckDouble(std::string_view text, bool require_fast) {
     ASSERT_EQ(std::bit_cast<uint64_t>(fast), bits) << text;
   }
 }
+
+constexpr uint32_t kPowers[] = {1, 10, 100, 1000, 10000, 100000, 1000000};
 
 TEST(ValueParsersTest, ShortDecimalsMatchFastFloatBitForBit) {
   std::mt19937_64 rng{42};
@@ -161,7 +165,6 @@ TEST(ValueParsersTest, IsoDatesMatchTheCalendar) {
 }
 
 TEST(ValueParsersTest, IsoTimestampsMatchTheStrictParser) {
-  constexpr uint32_t kPowers[] = {1, 10, 100, 1000, 10000, 100000, 1000000};
   std::mt19937_64 rng{42};
   for (uint32_t i = 0; i < 200'000; ++i) {
     const auto year = rng() % 9999 + 1;
@@ -195,6 +198,36 @@ TEST(ValueParsersTest, IsoTimestampsMatchTheStrictParser) {
         "2024-01-01 23:59:59.12a"}) {
     timestamp_t fast;
     EXPECT_FALSE(duckdb::FastTimestamp(text.data(), text.size(), fast)) << text;
+  }
+}
+
+TEST(ValueParsersTest, TheFastTimeReaderAgreesWithTheFullOne) {
+  std::mt19937_64 rng{7};
+  for (int i = 0; i < 20000; ++i) {
+    const auto clock = rng() % 90000;
+    const auto digits = static_cast<int32_t>(rng() % 7);
+    char buffer[32];
+    auto size = absl::SNPrintF(buffer, sizeof(buffer), "%02d:%02d:%02d",
+                               clock / 3600, clock / 60 % 60, clock % 60);
+    if (digits > 0) {
+      size += absl::SNPrintF(buffer + size, sizeof(buffer) - size, ".%0*d",
+                             digits, rng() % kPowers[digits]);
+    }
+    dtime_t expected;
+    idx_t pos = 0;
+    const bool valid = clock < 86400 && duckdb::Time::TryConvertTime(
+                                          buffer, size, pos, expected, true);
+    dtime_t fast;
+    ASSERT_EQ(duckdb::FastTime(buffer, size, fast), valid) << buffer;
+    if (valid) {
+      ASSERT_EQ(fast, expected) << buffer;
+    }
+  }
+  for (std::string_view text :
+       {"24:00:00", "23:60:00", "23:59:60", "23:59:59.1234567", "23:59:59.",
+        "23:59", "23-59-59", "2a:59:59", "23:59:59+02", "23:59:59.12a", ""}) {
+    dtime_t fast;
+    EXPECT_FALSE(duckdb::FastTime(text.data(), text.size(), fast)) << text;
   }
 }
 

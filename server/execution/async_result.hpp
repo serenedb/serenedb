@@ -24,7 +24,6 @@ namespace duckdb {
 
 class DataChunk;
 class InterruptState;
-class TaskExecutor;
 class Executor;
 
 enum class AsyncResultsExecutionMode : uint8_t {
@@ -86,12 +85,6 @@ class AsyncResult {
     return std::move(async_tasks);
   }
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  //! Randomly generate a BLOCKED test result, returns false if no test tasks
-  //! were generated
-  static bool TryGenerateTestResult(AsyncResult& result);
-#endif
-
   static AsyncResultsExecutionMode ConvertToAsyncResultExecutionMode(
     const PhysicalTableScanExecutionStrategy& execution_mode);
 
@@ -99,7 +92,7 @@ class AsyncResult {
   AsyncResultType result_type{AsyncResultType::INVALID};
   //! The thread pool that the async_tasks are scheduled onto when BLOCKED
   TaskSchedulerType pool_type{TaskSchedulerType::REGULAR};
-  std::vector<std::unique_ptr<AsyncTask>> async_tasks{};
+  std::vector<std::unique_ptr<AsyncTask>> async_tasks;
 };
 
 }  // namespace duckdb

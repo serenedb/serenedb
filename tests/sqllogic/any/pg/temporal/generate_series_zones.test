@@ -1,0 +1,88 @@
+# range and generate_series over timestamps with a time zone: steps in days and months follow the clock of the zone,
+# steps in time are elapsed time.
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+query
+SELECT count(*) AS n, min(ts) AS lo, max(ts) AS hi FROM generate_series(TIMESTAMPTZ '2024-03-30 00:00:00+01', TIMESTAMPTZ '2024-04-02 00:00:00+02', INTERVAL '90 minutes') AS t(ts);
+----
+n	lo	hi
+48	2024-03-30 00:00:00+01	2024-04-01 23:30:00+02
+
+
+query
+SELECT ts FROM generate_series(TIMESTAMPTZ '2024-03-30 02:30:00+01', TIMESTAMPTZ '2024-04-01 12:00:00+02', INTERVAL '1 day') AS t(ts) ORDER BY ts;
+----
+ts
+2024-03-30 02:30:00+01
+2024-03-31 03:30:00+02
+2024-04-01 03:30:00+02
+
+
+query
+SELECT ts FROM generate_series(TIMESTAMPTZ '2024-10-28 12:00:00+01', TIMESTAMPTZ '2024-10-26 00:00:00+02', INTERVAL '-1 day') AS t(ts) ORDER BY ts;
+----
+ts
+2024-10-26 12:00:00+02
+2024-10-27 12:00:00+01
+2024-10-28 12:00:00+01
+
+
+query
+SELECT count(*) AS n, count(DISTINCT ts) AS d, max(ts) AS hi FROM generate_series(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-12 13:46:39+00', INTERVAL '1 second') AS t(ts);
+----
+n	d	hi
+1000000	1000000	2024-01-12 14:46:39+01
+
+
+query
+SELECT i, count(ts) AS n, min(ts) AS lo, max(ts) AS hi FROM (VALUES (1, TIMESTAMPTZ '2024-03-31 00:00:00+01', TIMESTAMPTZ '2024-03-31 06:00:00+02', INTERVAL '1 hour'), (2, TIMESTAMPTZ '2024-01-31 00:00:00+01', TIMESTAMPTZ '2024-06-01 00:00:00+02', INTERVAL '1 month'), (3, TIMESTAMPTZ '2024-04-02 00:00:00+02', TIMESTAMPTZ '2024-03-30 00:00:00+01', INTERVAL '-1 day'), (4, TIMESTAMPTZ '2024-04-02 00:00:00+02', TIMESTAMPTZ '2024-03-30 00:00:00+01', INTERVAL '1 day'), (5, NULL, TIMESTAMPTZ '2024-03-30 00:00:00+01', INTERVAL '1 day'), (6, TIMESTAMPTZ '2024-05-01 00:00:00+02', TIMESTAMPTZ '2024-05-01 00:00:00+02', INTERVAL '1 minute')) v(i, first, last, step) LEFT JOIN LATERAL generate_series(first, last, step) AS s(ts) ON true GROUP BY i ORDER BY i;
+----
+i	n	lo	hi
+1	6	2024-03-31 00:00:00+01	2024-03-31 06:00:00+02
+2	5	2024-01-31 00:00:00+01	2024-05-29 00:00:00+02
+3	4	2024-03-30 00:00:00+01	2024-04-02 00:00:00+02
+4	0	NULL	NULL
+5	0	NULL	NULL
+6	1	2024-05-01 00:00:00+02	2024-05-01 00:00:00+02
+
+
+query
+SELECT i, count(ts) AS n, min(ts) AS lo, max(ts) AS hi FROM (VALUES (1, TIMESTAMP '2024-03-31 00:00:00', TIMESTAMP '2024-03-31 06:00:00', INTERVAL '1 hour'), (2, TIMESTAMP '2024-01-31 00:00:00', TIMESTAMP '2024-06-01 00:00:00', INTERVAL '1 month'), (3, TIMESTAMP '2024-04-02 00:00:00', TIMESTAMP '2024-03-30 00:00:00', INTERVAL '-1 day 1 hour'), (4, TIMESTAMP '2024-04-02 00:00:00', TIMESTAMP '2024-03-30 00:00:00', INTERVAL '1 day')) v(i, first, last, step) LEFT JOIN LATERAL generate_series(first, last, step) AS s(ts) ON true GROUP BY i ORDER BY i;
+----
+i	n	lo	hi
+1	7	2024-03-31 00:00:00	2024-03-31 06:00:00
+2	5	2024-01-31 00:00:00	2024-05-29 00:00:00
+3	4	2024-03-30 03:00:00	2024-04-02 00:00:00
+4	0	NULL	NULL
+
+
+query
+SELECT i, count(g) AS n, min(g) AS lo, max(g) AS hi FROM (VALUES (1, 1, 10, 3), (2, 10, 1, -4), (3, 1, 10, -1), (4, NULL, 10, 1), (5, 5, 5, 7)) v(i, first, last, step) LEFT JOIN LATERAL generate_series(first, last, step) AS s(g) ON true GROUP BY i ORDER BY i;
+----
+i	n	lo	hi
+1	4	1	10
+2	3	2	10
+3	0	NULL	NULL
+4	0	NULL	NULL
+5	1	5	5
+
+
+query
+SELECT count(*) AS n, min(g) AS lo, max(g) AS hi FROM generate_series(9223372036854775800, 9223372036854775807) AS s(g);
+----
+n	lo	hi
+8	9223372036854775800	9223372036854775807
+
+
+query
+SELECT count(*) AS n, min(g) AS lo, max(g) AS hi FROM generate_series(-9223372036854775800, -9223372036854775807, -3) AS s(g);
+----
+n	lo	hi
+3	-9223372036854775806	-9223372036854775800
+
+
+statement ok
+RESET TimeZone;

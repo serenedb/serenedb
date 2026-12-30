@@ -1,0 +1,68 @@
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3);
+
+statement ok
+CREATE VIEW at_least_two AS SELECT * FROM integers WHERE i >= 2;
+
+query
+SELECT * FROM at_least_two ORDER BY i;
+----
+i
+2
+3
+
+statement ok
+CREATE VIEW projected(a, b) AS SELECT i + 1, i + 2 FROM at_least_two;
+
+query
+SELECT * FROM projected ORDER BY a;
+----
+a	b
+3	4
+4	5
+
+query
+SELECT a, b FROM projected q1 JOIN (SELECT i FROM at_least_two WHERE i = 3) q2 ON q1.a = q2.i;
+----
+a	b
+3	4
+
+query
+SELECT q1.i FROM at_least_two q1 JOIN (SELECT i FROM at_least_two WHERE i = 3) q2 ON q1.i = q2.i;
+----
+i
+3
+
+statement error (?i)column .*k.* (?:does not exist|not found)
+SELECT k + 1 FROM at_least_two;
+
+statement ok
+UPDATE integers SET i = i + 10 WHERE i = 2;
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+i
+1
+3
+12
+
+statement ok
+DELETE FROM integers WHERE i = 3;
+
+query
+SELECT * FROM projected ORDER BY a;
+----
+a	b
+13	14
+
+statement ok
+DELETE FROM integers;
+
+query
+SELECT * FROM projected;
+----
+a	b

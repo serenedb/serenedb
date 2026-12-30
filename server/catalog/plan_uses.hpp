@@ -70,7 +70,9 @@ class PlanUses final : public duckdb::PlanReads {
   void NoteMissing(const RoleAccess& role, const Object& object, AclMode use);
   void NoteRight(const RoleAccess& role, const Object& relation,
                  std::span<const Oid> columns, AclMode use);
-  void NoteRemote(Oid server, uint64_t number);
+  void NoteRemote(Oid server, uint64_t number) {
+    _remotes.emplace_back(server, number);
+  }
   void NoteWrittenInPlace(const Object& table,
                           std::span<const duckdb::PhysicalIndex> columns);
   void NoteData(duckdb::ClientContext& context, const Object& relation,

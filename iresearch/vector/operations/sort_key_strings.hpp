@@ -26,24 +26,24 @@ struct SortKeyWord {
   static constexpr data_t BLOB_ESCAPE_CHARACTER = 1;
 
   //! Flags every byte of `word` that has to be escaped (\x00 or \x01)
-  static inline uint64_t EscapedBytes(uint64_t word) {
+  static uint64_t EscapedBytes(uint64_t word) {
     // clearing the lowest bit maps both \x00 and \x01 - and nothing else - onto
     // \x00
     return SwarWord::ZeroBytes(word & ~SwarWord::LSB);
   }
 
   //! Adds one to every byte of `word`, wrapping around within each byte
-  static inline uint64_t IncrementBytes(uint64_t word) {
+  static uint64_t IncrementBytes(uint64_t word) {
     return ((word & SwarWord::LOW7) + SwarWord::LSB) ^ (word & SwarWord::MSB);
   }
 
   template<bool FLIP_BYTES>
-  static inline data_t FlipByte(data_t byte) {
+  static data_t FlipByte(data_t byte) {
     return FLIP_BYTES ? static_cast<data_t>(~byte) : byte;
   }
 
   template<bool FLIP_BYTES>
-  static inline uint64_t FlipWord(uint64_t word) {
+  static uint64_t FlipWord(uint64_t word) {
     return FLIP_BYTES ? ~word : word;
   }
 };

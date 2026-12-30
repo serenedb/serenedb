@@ -24,9 +24,6 @@
 #include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
-
-StrpTimeFormat::StrpTimeFormat() {}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
@@ -51,7 +48,7 @@ struct StrfTimeBindData : public FunctionData {
 };
 
 template<bool REVERSED>
-static std::unique_ptr<FunctionData> StrfTimeBindFunction(
+std::unique_ptr<FunctionData> StrfTimeBindFunction(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto format_idx = REVERSED ? 0U : 1U;
@@ -73,8 +70,8 @@ static std::unique_ptr<FunctionData> StrfTimeBindFunction(
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
+void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -86,8 +83,8 @@ static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
-                                      Vector& result) {
+void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
+                               Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -104,8 +101,8 @@ static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
-                                        Vector& result) {
+void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
+                                 Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 

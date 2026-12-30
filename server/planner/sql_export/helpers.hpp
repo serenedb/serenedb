@@ -62,8 +62,7 @@ struct SQLExportHelpers {
 
   static bool IsValidIdentifier(const Identifier& identifier) {
     auto& name = identifier.GetIdentifierName();
-    return !name.empty() && name.find('\0') == std::string::npos &&
-           Value::StringIsValid(name);
+    return !name.empty() && !name.contains('\0') && Value::StringIsValid(name);
   }
 
   static bool IsSQLExportType(LogicalTypeId id) {

@@ -141,10 +141,6 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
            : Expression::PropagatesNullValues();
 }
 
-hash_t BoundFunctionExpression::NodeHash() const {
-  return CombineHash(Expression::NodeHash(), function.Hash());
-}
-
 bool BoundFunctionExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;

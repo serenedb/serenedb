@@ -1,0 +1,75 @@
+control substitution on
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE numbers (a INTEGER);
+
+statement ok
+CREATE TABLE pairs (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO pairs VALUES (0, 2);
+
+loop batch 0 143
+
+onlyif batch>0
+statement ok
+INSERT INTO numbers SELECT i FROM range(7 * ${batch} - 7, 7 * ${batch}) AS r(i);
+
+onlyif batch>0
+statement ok
+INSERT INTO pairs SELECT 7 * ${batch}, 7 * ${batch} + 2 FROM range(7);
+
+statement ok
+UPDATE numbers SET a = a + 1 WHERE a % 2 = 0;
+
+statement ok
+UPDATE pairs SET a = a + 1 WHERE a % 2 = 0;
+
+statement ok
+UPDATE pairs SET b = b + 1 WHERE b % 2 = 0;
+
+statement ok
+DELETE FROM numbers WHERE a % 5 = 0;
+
+onlyif batch<142
+statement ok
+DELETE FROM pairs WHERE a % 5 = 0;
+
+endloop
+
+statement ok
+COMMIT;
+
+loop restart 0 3
+
+onlyif restart>0
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+onlyif restart>0
+statement error
+SELECT 1;
+----
+connection closed
+
+
+onlyif restart>0
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) AS n, sum(a) AS total FROM numbers;
+----
+n	total
+796	396008
+
+query
+SELECT count(*) AS n, sum(a) AS total_a, sum(b) AS total_b FROM pairs;
+----
+n	total_a	total_b
+799	403915	405513
+
+endloop

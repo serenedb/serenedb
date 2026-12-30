@@ -404,7 +404,7 @@ void JSONStructureSample::Judge(Leaf& leaf) const {
   const auto before = leaf.candidates;
   const auto current = candidate_types[before - 1];
   if (!first && current != LogicalTypeId::DATE &&
-      !LogicalType::TypeIsTimestamp(current) && Fit(current, texts) != 0) {
+      !LogicalType::IsTimestamp(current) && Fit(current, texts) != 0) {
     return;
   }
 

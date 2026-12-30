@@ -148,53 +148,17 @@ data_ptr_t CompressedPiece::Reserve(idx_t count) {
   return data.get() + size;
 }
 
-PieceCompressor::~PieceCompressor() = default;
-
 void PieceCompressor::Compress(const_data_ptr_t data, idx_t size,
                                CompressedPiece& piece, bool last) {
   const std::span<const data_t> input(data, size);
   Compress(std::span<const std::span<const data_t>>(&input, 1), last, piece);
 }
 
-PiecedFile::~PiecedFile() = default;
-
-std::string PiecedFile::Head() const { return std::string(); }
-
-void PiecedFile::Append(const CompressedPiece&) {}
-
-std::string PiecedFile::Tail() const { return std::string(); }
-
-StreamWrapper::~StreamWrapper() = default;
-
-void StreamWrapper::FinalizeRead(StreamData&) {}
-
 void StreamWrapper::Write(CompressedFile& file, StreamData&, data_ptr_t,
                           int64_t) {
   throw NotImplementedException(
     "Writing is not supported for compressed file \"%s\"", file.path);
 }
-
-void StreamWrapper::AbortWrite() { Close(); }
-
-bool CompressedFileSystem::CanHandleFile(const std::string& fpath) {
-  return false;
-}
-
-std::unique_ptr<PiecedFile> CompressedFileSystem::CreatePieces(
-  std::optional<int64_t>) {
-  return nullptr;
-}
-
-bool CompressedFileSystem::FindPieces(const_data_ptr_t, idx_t,
-                                      std::vector<PieceSpan>&) {
-  return false;
-}
-
-std::unique_ptr<PieceDecompressor> CompressedFileSystem::CreateDecompressor() {
-  return nullptr;
-}
-
-PieceDecompressor::~PieceDecompressor() = default;
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(
   FileSystem& fs, const FileCompressionType& compression,
@@ -293,14 +257,6 @@ void CompressedFile::IgnoreChecksums() {
     stream_wrapper->IgnoreChecksums();
   }
 }
-
-void StreamWrapper::IgnoreChecksums() {}
-
-idx_t CompressedFile::GetProgress() {
-  return compressed_bytes_consumed.load(std::memory_order_relaxed);
-}
-
-bool CompressedFile::IsPipe() { return child_handle->IsPipe(); }
 
 int64_t CompressedFile::ReadData(void* buffer, int64_t remaining) {
   idx_t total_read = 0;
@@ -543,8 +499,6 @@ bool CompressedFileSystem::OnDiskFile(FileHandle& handle) {
   auto& compressed_file = downCast<CompressedFile>(handle);
   return compressed_file.child_handle->OnDiskFile();
 }
-
-bool CompressedFileSystem::CanSeek() { return false; }
 
 void CompressedFileSystem::AbortFileWrite(FileHandle& handle) {
   downCast<CompressedFile>(handle).AbortCompressedWrite();

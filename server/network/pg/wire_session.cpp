@@ -1271,12 +1271,12 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  auto& copy_info =
-    *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
+  auto& copy = irs::utils::downCast<duckdb::CopyStatement>(*statement);
   auto compression = sdb::connector::BindCopyFromStdin(
-    *_connection_ctx, copy_info,
+    *_connection_ctx, copy,
     IsNativeCopyFormat(format) ? std::optional{NativeCopyFormat(format)}
                                : std::nullopt);
+  auto& copy_info = *copy.info;
   const auto copy_columns =
     copy_info.select_list.empty()
       ? FindCopiedTable(*_connection_ctx, copy_info).columns

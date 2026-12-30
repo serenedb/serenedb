@@ -27,6 +27,11 @@
 #include "server/parser/info/copy.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
+namespace sdb::catalog {
+
+struct CopyFormatDefinition;
+}
+
 namespace duckdb {
 
 enum class CopyToType : uint8_t {
@@ -39,11 +44,14 @@ class CopyStatement final
  public:
   CopyStatement() : info{std::make_unique<CopyInfo>()} {}
   CopyStatement(const CopyStatement& other)
-    : StatementOf{other}, info{other.info->Copy()} {}
+    : StatementOf{other},
+      info{other.info->Copy()},
+      stdin_format{other.stdin_format} {}
 
   std::string ToString() const final { return info->ToString(); }
 
   std::unique_ptr<CopyInfo> info;
+  std::shared_ptr<const sdb::catalog::CopyFormatDefinition> stdin_format;
 };
 
 }  // namespace duckdb

@@ -26,6 +26,8 @@
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/io/files/pipe_file_system.hpp"
 #include "iresearch/io/files/virtual_file_system.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/builtin.hpp"
 #include "server/formats/copy/bind_options.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
@@ -172,6 +174,32 @@ TEST_F(FileCompressionTest, BufferedAndDirectReads) {
   }
 }
 
+TEST_F(FileCompressionTest, StdinFormatSurvivesPlanningCopy) {
+  Connection connection;
+  auto statements = connection.ExtractStatements(
+    "COPY imported FROM STDIN (FORMAT csv, SAMPLE_SIZE 1000, COMPRESSION "
+    "gzip)");
+  ASSERT_EQ(statements.size(), 1);
+  const auto& parsed = irs::utils::downCast<CopyStatement>(*statements.front());
+  CopyStatement execution(parsed);
+  EXPECT_EQ(sdb::connector::BindCopyFromStdin(*connection.context, execution,
+                                              std::nullopt),
+            FileCompressionType::GZIP);
+  EXPECT_FALSE(parsed.stdin_format);
+  ASSERT_TRUE(execution.stdin_format);
+  EXPECT_TRUE(execution.stdin_format->function.copy_from_bind);
+
+  auto format = std::make_shared<sdb::catalog::CopyFormatDefinition>(
+    *execution.stdin_format);
+  format->function.copy_from_bind = nullptr;
+  execution.stdin_format = std::move(format);
+  auto result = connection.Query(execution.Copy());
+  ASSERT_TRUE(result->HasError());
+  EXPECT_TRUE(
+    result->GetError().contains("COPY FROM is not supported for FORMAT"))
+    << result->GetError();
+}
+
 TEST_F(FileCompressionTest, RegisteredCodec) {
   class RegisteredGzip : public GZipFileSystem {
    public:
@@ -199,12 +227,14 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   EXPECT_EQ(result, input);
 
   Connection connection;
-  CopyInfo info;
+  CopyStatement statement;
+  auto& info = *statement.info;
   info.is_from = true;
   info.format = "csv";
   info.options["compression"] = {Value("registered_gzip")};
-  auto codec = sdb::connector::BindCopyFromStdin(*connection.context, info,
+  auto codec = sdb::connector::BindCopyFromStdin(*connection.context, statement,
                                                  CopyFormat::CSV);
+  EXPECT_FALSE(statement.stdin_format);
   EXPECT_TRUE(info.options.empty());
   FileStreamDecoder decoder("STDIN");
   decoder.Start(codec, fs);

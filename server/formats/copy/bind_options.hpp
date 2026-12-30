@@ -23,7 +23,7 @@
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "server/formats/copy/options.hpp"
-#include "server/parser/info/copy.hpp"
+#include "server/parser/statement/copy.hpp"
 
 namespace sdb::connector {
 
@@ -31,7 +31,7 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info);
 
 duckdb::FileCompressionType BindCopyFromStdin(
-  duckdb::ClientContext& context, duckdb::CopyInfo& info,
+  duckdb::ClientContext& context, duckdb::CopyStatement& statement,
   std::optional<duckdb::CopyFormat> native);
 
 bool HasForeignCopyOption(const duckdb::CopyInfo& info);

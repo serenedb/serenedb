@@ -956,22 +956,21 @@ bool IsDataFileFormat(const std::string& format) {
 
 }  // namespace
 
-const CopyFunction& Binder::ResolveCopyFunction(const CopyInfo& info) {
+const sdb::catalog::Object& Binder::ResolveCopyFormat(const CopyInfo& info) {
   const auto& lookup = GetLookup();
-  using sdb::catalog::CopyFormatDefinition;
   using sdb::catalog::NameSet;
   const QualifiedName name{Identifier{info.format}};
   const sdb::catalog::Asked asked{.name = name};
   if (!info.is_format_auto_detected || IsDataFileFormat(info.format)) {
-    return lookup.Get(NameSet::CopyFormats, asked)
-      .As<CopyFormatDefinition>()
-      .function;
+    return lookup.Get(NameSet::CopyFormats, asked);
   }
-  const auto* format = lookup.Find(NameSet::CopyFormats, asked);
-  return format ? format->As<CopyFormatDefinition>().function
-                : sdb::catalog::Builtins::Get()
-                    .Get<CopyFormatDefinition>("text")
-                    .function;
+  if (const auto* format = lookup.Find(NameSet::CopyFormats, asked)) {
+    return *format;
+  }
+  const auto* text =
+    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::CopyFormat, "text");
+  SDB_ASSERT(text);
+  return *text;
 }
 
 void Binder::BindCopyOptions(CopyInfo& info) {
@@ -1052,7 +1051,10 @@ void Binder::BindCopyOptions(CopyInfo& info) {
 
 BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   auto& info = *statement.info;
-  BindCopyOptions(info);
+  auto stdin_format = std::move(statement.stdin_format);
+  if (!stdin_format) {
+    BindCopyOptions(info);
+  }
   const sdb::ConnectionContext::AccessScope scope{
     .role = &ActsAs(),
     .properties = &GetStatementProperties(),
@@ -1071,7 +1073,11 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
     info.select_statement = info.TakeSource();
   }
 
-  const auto& function = ResolveCopyFunction(info);
+  const auto& format =
+    stdin_format
+      ? *stdin_format
+      : ResolveCopyFormat(info).As<sdb::catalog::CopyFormatDefinition>();
+  const auto& function = format.function;
   if (function.copy_options) {
     CheckCopyOptions(
       GetFullCopyOptionsList(function, CopyOptionMode::READ_WRITE), info);

@@ -25,6 +25,7 @@
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1402,10 +1403,14 @@ void RadixPartitionedHashTable::TakeTable(
   const auto moves_rows = ht.GetRadixBits() != radix_bits;
   if (moves_rows) {
     ht.SetRadixBits(radix_bits);
-    ht.Repartition();
+    ht.Repartition(TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   }
   if (moves_rows || ht.Capacity() != lstate.local_sink_capacity) {
     ht.Resize(lstate.local_sink_capacity);
+  }
+  SDB_IF_FAILURE("evict_taken_groups") {
+    auto& pool = BufferPool::Get();
+    pool.MissingFor(gstate.context, pool.GetMaxMemory());
   }
 }
 

@@ -78,33 +78,18 @@ class BinSet {
   void Set(size_t bin, bool has) { _has[bin] = has; }
   bool Has(uint64_t run) const { return _has[HashRun::BinOf(run)] != 0; }
 
-  bool HasAny(HashRuns runs) const {
-    uint8_t any = 0;
-    size_t i = 0;
-    for (; i + kBlock <= runs.size(); i += kBlock) {
-      for (size_t j = 0; j < kBlock; ++j) {
-        any |= _has[HashRun::BinOf(runs[i + j])];
-      }
-    }
-    for (; i < runs.size(); ++i) {
-      any |= _has[HashRun::BinOf(runs[i])];
-    }
-    return any != 0;
-  }
-
   template<typename Use>
   IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
-    size_t i = 0;
-    for (; i + kBlock <= runs.size(); i += kBlock) {
-      if (HasAny(runs.subspan(i, kBlock))) {
-        for (size_t j = i; j < i + kBlock; ++j) {
-          if (Has(runs[j])) {
-            use(j);
-          }
+    const size_t blocks = runs.size() / kBlock;
+    for (size_t block = NextBlock(runs.data(), 0, blocks); block < blocks;
+         block = NextBlock(runs.data(), block + 1, blocks)) {
+      for (size_t i = block * kBlock; i < (block + 1) * kBlock; ++i) {
+        if (Has(runs[i])) {
+          use(i);
         }
       }
     }
-    for (; i < runs.size(); ++i) {
+    for (size_t i = blocks * kBlock; i < runs.size(); ++i) {
       if (Has(runs[i])) {
         use(i);
       }
@@ -113,6 +98,8 @@ class BinSet {
 
  private:
   static constexpr size_t kBlock = 8;
+
+  size_t NextBlock(const uint64_t* runs, size_t block, size_t blocks) const;
 
   std::array<uint8_t, HashRun::kBins> _has{};
 };

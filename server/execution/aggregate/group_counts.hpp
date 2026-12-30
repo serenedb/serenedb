@@ -60,7 +60,8 @@ class KeyReader {
   duckdb::DataChunk& Read(duckdb::DataChunk& rows);
 
  private:
-  duckdb::ExpressionExecutor _executor;
+  const GroupKeys& _keys;
+  std::optional<duckdb::ExpressionExecutor> _executor;
   duckdb::DataChunk _values;
 };
 

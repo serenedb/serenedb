@@ -25,6 +25,20 @@
 
 namespace irs {
 
+IRS_NO_INLINE size_t BinSet::NextBlock(const uint64_t* runs, size_t block,
+                                       size_t blocks) const {
+  for (; block < blocks; ++block) {
+    uint8_t any = 0;
+    for (size_t i = 0; i < kBlock; ++i) {
+      any |= _has[HashRun::BinOf(runs[block * kBlock + i])];
+    }
+    if (any != 0) {
+      break;
+    }
+  }
+  return block;
+}
+
 HashRunDivider::HashRunDivider(duckdb::Allocator& allocator, size_t parts,
                                size_t pass, size_t passes, size_t joined_bins)
   : _allocator{allocator},

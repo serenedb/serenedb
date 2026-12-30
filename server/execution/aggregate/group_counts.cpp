@@ -44,13 +44,25 @@ constexpr size_t kRunsPerPart = size_t{1} << 16;
 }  // namespace
 
 KeyReader::KeyReader(duckdb::ClientContext& context, const GroupKeys& keys)
-  : _executor{context, keys.expressions} {
-  _values.Initialize(context, keys.types);
+  : _keys{keys} {
+  if (keys.are_columns) {
+    _values.InitializeEmpty(keys.types);
+  } else {
+    _executor.emplace(context, keys.expressions);
+    _values.Initialize(context, keys.types);
+  }
 }
 
 duckdb::DataChunk& KeyReader::Read(duckdb::DataChunk& rows) {
-  _values.Reset();
-  _executor.Execute(rows, _values);
+  if (_executor) {
+    _values.Reset();
+    _executor->Execute(rows, _values);
+    return _values;
+  }
+  for (size_t key = 0; key < _keys.columns.size(); ++key) {
+    _values.data[key].Reference(rows.data[_keys.columns[key]]);
+  }
+  _values.SetCardinalityUnsafe(rows.size());
   return _values;
 }
 

@@ -32,3 +32,37 @@ def test_source_groups_keep_file_order_and_language_flags():
 def test_unrecognized_command_is_rejected():
     with pytest.raises(ValueError, match="unexpected CMake compile command"):
         ftlc.group_key({"command": "clang -c broken.cpp"})
+
+
+def test_overlay_tracks_dependency_updates(tmp_path, monkeypatch):
+    root = "third_party/s2geometry/src"
+    monkeypatch.setattr(ftlc, "ROOT", tmp_path)
+    monkeypatch.setattr(ftlc, "COMPAT", tmp_path / "compat")
+    monkeypatch.setattr(ftlc, "OVERLAY", tmp_path / "overlay")
+    monkeypatch.setattr(ftlc, "OVERLAY_ROOTS", (root,))
+    source = tmp_path / root
+    source.mkdir(parents=True)
+    header = source / "existing.h"
+    header.write_text("before\n")
+    patches = ftlc.COMPAT / "patches"
+    patches.mkdir(parents=True)
+    (patches / "test.patch").write_text(
+        f"--- a/{root}/existing.h\n+++ b/{root}/existing.h\n@@ -1 +1 @@\n-before\n+after\n"
+    )
+    ftlc.run(["git", "init", "-q"], cwd=tmp_path)
+    ftlc.run(["git", "add", root], cwd=tmp_path)
+    ftlc.make_overlay()
+    patched = ftlc.OVERLAY / root / "existing.h"
+    assert patched.read_text() == "after\n"
+    assert header.read_text() == "before\n"
+    stamp = ftlc.OVERLAY / "stamp"
+    modified = stamp.stat().st_mtime_ns
+    assert ftlc.make_overlay() == {f"{root}/existing.h"}
+    assert stamp.stat().st_mtime_ns == modified
+    (source / "_fp_contract_restore.h").touch()
+    ftlc.run(["git", "add", root], cwd=tmp_path)
+    ftlc.make_overlay()
+    assert (ftlc.OVERLAY / root / "_fp_contract_restore.h").is_file()
+    header.write_text("before\nnew line\n")
+    ftlc.make_overlay()
+    assert patched.read_text() == "after\nnew line\n"

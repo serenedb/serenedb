@@ -70,31 +70,32 @@ def relative(path):
     return os.path.relpath(path, ROOT)
 
 
-def patched_files():
-    names = set()
-    for patch in sorted((COMPAT / "patches").glob("*.patch")):
-        names.update(re.findall(r"^\+\+\+ b/(\S+)", patch.read_text(), re.M))
-    return names
-
-
 def make_overlay():
     """A tree of links to the third-party headers, with the files ftlc needs changed as patched copies."""
     stamp = OVERLAY / "stamp"
     patches = sorted((COMPAT / "patches").glob("*.patch"))
-    if stamp.exists() and all(p.stat().st_mtime < stamp.stat().st_mtime for p in patches):
-        return
+    files = set()
+    for patch in patches:
+        files.update(re.findall(r"^\+\+\+ b/(\S+)", patch.read_text(), re.M))
+    modules = [Path(*Path(root).parts[:2]) for root in OVERLAY_ROOTS]
+    pins = run(["git", "ls-files", "--stage", "--", *modules], cwd=ROOT, capture_output=True, text=True).stdout
+    inputs = [*patches, *(ROOT / name for name in sorted(files))]
+    version = json.dumps([pins, OVERLAY_ROOTS, [(str(p), p.stat().st_mtime_ns) for p in inputs]])
+    if stamp.is_file() and stamp.read_text() == version:
+        return files
     shutil.rmtree(OVERLAY, ignore_errors=True)
     for root in OVERLAY_ROOTS:
         (OVERLAY / root).parent.mkdir(parents=True, exist_ok=True)
         run(["cp", "-rs", ROOT / root, OVERLAY / root])
-    for name in patched_files():
+    for name in files:
         target = OVERLAY / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.unlink(missing_ok=True)
         shutil.copyfile(ROOT / name, target)
     for patch in patches:
         run(["patch", "-s", "-p1", "-d", OVERLAY, "-i", patch])
-    stamp.touch()
+    stamp.write_text(version)
+    return files
 
 
 def overlaid(path, files):
@@ -218,9 +219,9 @@ def changed_files():
 
 
 def check(args):
-    make_overlay()
+    files = make_overlay()
     entries = commands()
-    defines, files = server_defines(entries), patched_files()
+    defines = server_defines(entries)
     wanted = {str(Path(name).resolve()) for name in args.files or changed_files()}
     selected = [entry for entry in entries if entry["file"] in wanted]
 
@@ -239,9 +240,9 @@ def check(args):
 
 
 def build(args):
-    make_overlay()
+    files = make_overlay()
     entries = commands()
-    defines, files = server_defines(entries), patched_files()
+    defines = server_defines(entries)
     inputs = run(["ninja", "-C", BUILD, "-t", "inputs", "bin/serenedb"], capture_output=True, text=True).stdout.split()
     needed = {os.path.normpath(os.path.join(BUILD, name)) for name in inputs if name.endswith(".o")}
     units = [entry for entry in entries if os.path.normpath(os.path.join(BUILD, entry["output"])) in needed]

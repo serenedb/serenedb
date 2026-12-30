@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'a'), (2, NULL)) t(i, s))
+TO '${__TEST_DIR__}/source.csv' (HEADER, DELIMITER '|');
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/source.csv', header := true, delim := '|', auto_detect := true);
+----
+n
+2
+
+query
+SELECT * FROM range(3) WITH ORDINALITY AS r(x,n) ORDER BY n;
+----
+x	n
+0	1
+1	2
+2	3
+
+statement ok
+RESET sdb_faults;

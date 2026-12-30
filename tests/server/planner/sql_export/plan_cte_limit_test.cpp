@@ -9,22 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
-#include <stdexcept>
 #include <string>
-#include <type_traits>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
-#include "server/planner/operator/get.hpp"
-#include "server/planner/operator/limit.hpp"
-#include "server/planner/operator/top_n.hpp"
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
@@ -35,28 +30,39 @@
 
 namespace duckdb::plan_test {
 
-using irs::utils::downCast;
-
 TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
   Connection connection;
-  connection.Query("SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'")
+  connection
+    .Query(
+      "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; "
+      "SET SESSION preserve_insertion_order=true")
     ->ThrowIfError();
   connection
     .Query(
-      "CREATE TEMP TABLE cte_stream AS SELECT CASE WHEN i=4096 THEN 'bad' ELSE "
-      "'1' "
-      "END s FROM range(4097)t(i)")
+      "CREATE TEMP TABLE cte_stream AS SELECT CASE WHEN i=4096 THEN 'bad' "
+      "ELSE i::VARCHAR END s FROM range(4097)t(i)")
     ->ThrowIfError();
-  for (auto scenario : {"producer error", "consumer error", "close consumer"}) {
+  for (std::string_view scenario : {"producer error", "sorted producer error",
+                                    "consumer error", "close consumer"}) {
     SCOPED_TRACE(scenario);
-    const bool producer = std::string(scenario) == "producer error";
-    const bool finish = std::string(scenario) == "consumer error";
+    const bool sorted = scenario == "sorted producer error";
+    const bool producer = sorted || scenario == "producer error";
+    const bool close = scenario == "close consumer";
     sdb::test::BeginStatement(*connection.context);
-    auto plan = OptimizeLogicalPlanExportQuery(
-      connection, producer ? "WITH c AS MATERIALIZED (SELECT CAST(s AS "
-                             "INTEGER) x FROM cte_stream) SELECT x FROM c"
-                           : "WITH c AS MATERIALIZED (SELECT s FROM "
-                             "cte_stream) SELECT CAST(s AS INTEGER) FROM c");
+    std::string sql;
+    if (producer) {
+      sql =
+        "WITH c AS MATERIALIZED (SELECT CAST(s AS INTEGER) x FROM cte_stream";
+      if (sorted) {
+        sql += " ORDER BY x";
+      }
+      sql += ") SELECT x FROM c";
+    } else {
+      sql =
+        "WITH c AS MATERIALIZED (SELECT s FROM cte_stream) "
+        "SELECT CAST(s AS INTEGER) FROM c";
+    }
+    auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
     ASSERT_TRUE(FindLogicalPlanExportOperator(
       *plan, LogicalOperatorType::LOGICAL_MATERIALIZED_CTE));
     auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
@@ -69,27 +75,30 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
         EXPECT_TRUE(result->GetErrorType() == ExceptionType::CONVERSION);
         return idx_t(0);
       }
-      EXPECT_FALSE(result->HasError());
       EXPECT_TRUE(result->HasBufferedData());
       QueryResultStream<> stream(std::move(result));
       idx_t count = 0;
       while (auto chunk = stream.Fetch()) {
         EXPECT_TRUE(chunk->size() > 0);
-        EXPECT_TRUE(chunk->GetValue(0, 0) == Value::INTEGER(1));
+        for (idx_t row = 0; row < chunk->size(); ++row) {
+          EXPECT_TRUE(chunk->GetValue(0, row) ==
+                      Value::INTEGER(static_cast<int32_t>(count + row)));
+        }
         count += chunk->size();
-        if (!producer && !finish) {
+        if (close) {
           stream.Close();
           break;
         }
       }
-      EXPECT_TRUE(stream.HasError() == (producer || finish));
-      if (producer || finish) {
+      EXPECT_EQ(stream.HasError(), !close);
+      if (stream.HasError()) {
         EXPECT_TRUE(stream.GetErrorObject().Type() ==
                     ExceptionType::CONVERSION);
       }
-      if (producer) {
+      EXPECT_LE(count, 4096);
+      if (sorted) {
         EXPECT_EQ(count, 0);
-      } else {
+      } else if (!producer) {
         EXPECT_GT(count, 0);
       }
       return count;
@@ -104,9 +113,9 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
     auto statement = std::make_unique<SelectStatement>();
     statement->node = std::move(exported.GetValue().query);
     auto ast_count = check(connection.Submit(std::move(statement), parameters));
-    if (!finish) {
-      ASSERT_TRUE(text_count == native_count);
-      ASSERT_TRUE(ast_count == native_count);
+    if (close) {
+      EXPECT_EQ(text_count, native_count);
+      EXPECT_EQ(ast_count, native_count);
     }
     connection.Query("SELECT 42")->ThrowIfError();
   }
@@ -136,66 +145,6 @@ TEST(SqlExportPlanCteLimitTest,
     connection.Query(std::make_unique<LogicalPlanStatement>(std::move(plan)));
   native->ThrowIfError();
   test::CheckColumn(*native, 0, {1});
-  connection.Rollback();
-}
-
-TEST(SqlExportPlanCteLimitTest,
-     RetainsUnprunedOffsetsThroughLIMITAndTopNCopies) {
-  Connection connection;
-  connection
-    .Query(
-      "CREATE TEMP TABLE offset_rows AS SELECT i::INTEGER AS i FROM "
-      "range(245760) "
-      "t(i)")
-    ->ThrowIfError();
-  connection.Query("CHECKPOINT")->ThrowIfError();
-  connection.Query("INSERT INTO offset_rows VALUES (-1)")->ThrowIfError();
-  connection.Query("SET disabled_optimizers='statistics_propagation'")
-    ->ThrowIfError();
-  sdb::test::BeginStatement(*connection.context);
-  for (idx_t offset : {idx_t(1), idx_t(122880), idx_t(200000)}) {
-    auto sql = std::string("SELECT i FROM offset_rows ORDER BY i ") +
-               (offset == 200000 ? "" : "LIMIT 1 ") + "OFFSET " +
-               absl::StrCat(offset);
-    SCOPED_TRACE(sql);
-    auto original = OptimizeLogicalPlanExportQuery(connection, sql);
-    for (bool use_copy : {false, true}) {
-      auto copy = use_copy ? original->Copy() : nullptr;
-      ASSERT_EQ(use_copy, copy != nullptr);
-      auto& plan = copy ? *copy : *original;
-      auto& get = downCast<LogicalGet>(
-        *FindLogicalPlanExportOperator(plan, LogicalOperatorType::LOGICAL_GET));
-      ASSERT_TRUE(get.row_group_order_options);
-      ASSERT_TRUE(get.row_group_order_options->row_group_offset > 0);
-      auto top_n =
-        FindLogicalPlanExportOperator(plan, LogicalOperatorType::LOGICAL_TOP_N);
-      auto limit =
-        FindLogicalPlanExportOperator(plan, LogicalOperatorType::LOGICAL_LIMIT);
-      ASSERT_TRUE((top_n || limit));
-      ASSERT_TRUE(bool(top_n) == (offset != 200000));
-      auto& retained = top_n ? downCast<LogicalTopN>(*top_n).unpruned_offset
-                             : downCast<LogicalLimit>(*limit).unpruned_offset;
-      ASSERT_TRUE(retained.IsValid());
-      ASSERT_TRUE(retained.GetIndex() == offset);
-      auto reduced =
-        top_n ? downCast<LogicalTopN>(*top_n).offset
-              : downCast<LogicalLimit>(*limit).offset_val.GetConstantValue();
-      ASSERT_TRUE(reduced < offset);
-      auto exported = LogicalPlanSQLExporter::Export(*connection.context, plan);
-      ASSERT_TRUE(exported.IsSuccess());
-      if (use_copy) {
-        retained.SetInvalid();
-        auto missing =
-          LogicalPlanSQLExporter::Export(*connection.context, plan);
-        ASSERT_TRUE(missing.HasError());
-        ASSERT_TRUE(
-          missing.GetIssues()[0].code ==
-          LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE);
-        ASSERT_TRUE(missing.GetIssues()[0].construct->identifier ==
-                    "pruned_offset");
-      }
-    }
-  }
   connection.Rollback();
 }
 

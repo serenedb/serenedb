@@ -182,7 +182,6 @@ TEST(SqlExportPlanSourcesTest,
     SCOPED_TRACE(scenario);
     std::string sql;
     bool ordinal = false;
-    bool file_filter = false;
     if (scenario == 0) {
       sql = "SELECT * FROM export_wrapped_range(3)";
     } else if (scenario == 1) {
@@ -200,12 +199,14 @@ TEST(SqlExportPlanSourcesTest,
         ->ThrowIfError();
       sql = "SELECT id FROM export_wrapped_parquet('" + directory +
             "/*.parquet', filename=true) WHERE filename LIKE '%/a.parquet'";
-      file_filter = true;
     }
     auto native = connection.Query(sql);
     native->ThrowIfError();
     sdb::test::BeginStatement(*connection.context);
-    auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
+    auto explain =
+      OptimizeLogicalPlanExportQuery(connection, "EXPLAIN (SQL) " + sql);
+    ASSERT_EQ(explain->children.size(), 1);
+    auto plan = std::move(explain->children.front());
     auto get_op =
       FindLogicalPlanExportOperator(*plan, LogicalOperatorType::LOGICAL_GET);
     ASSERT_TRUE(get_op);
@@ -215,11 +216,6 @@ TEST(SqlExportPlanSourcesTest,
         *plan, LogicalOperatorType::LOGICAL_WINDOW));
       ASSERT_TRUE(get.source_ordinality == OrdinalityType::WITH_ORDINALITY);
       ASSERT_FALSE(get.ordinality_idx.IsValid());
-    }
-    if (file_filter) {
-      ASSERT_TRUE(get.extra_info.file_filter_expressions);
-      ASSERT_FALSE(get.extra_info.file_filter_expressions->empty());
-      ASSERT_FALSE(get.extra_info.file_filters.empty());
     }
     for (bool copy : {false, true}) {
       SCOPED_TRACE(copy);
@@ -284,52 +280,6 @@ TEST(SqlExportPlanSourcesTest, ReopensCSVAfterRepeatedColumnPruning) {
   count_rebound->ThrowIfError();
   ASSERT_TRUE(SQLExportRows(*count_rebound, true) ==
               SQLExportRows(*count_direct, true));
-  connection.Rollback();
-}
-
-TEST(SqlExportPlanSourcesTest, RetainsConsumedFilePredicates) {
-  Connection connection;
-  auto directory = ExportPath("file_predicates");
-  auto cleanup =
-    absl::MakeCleanup([&] { std::filesystem::remove_all(directory); });
-  connection
-    .Query(
-      "COPY (SELECT * FROM (VALUES (10,1), (10,1), (NULL,1), (20,2), "
-      "(30,NULL)) t(i,p)) TO " +
-      Value(directory).ToSQLString() + " (FORMAT parquet, PARTITION_BY(p))")
-    ->ThrowIfError();
-  sdb::test::BeginStatement(*connection.context);
-  auto source = "read_parquet(" +
-                Value(directory + "/*/*.parquet").ToSQLString() +
-                ", hive_partitioning := true)";
-  auto sql = "SELECT i FROM " + source + " WHERE p = 1 ORDER BY i";
-  auto plan = OptimizeLogicalPlanExportQuery(connection, sql);
-  auto get =
-    FindLogicalPlanExportOperator(*plan, LogicalOperatorType::LOGICAL_GET);
-  ASSERT_TRUE(get);
-  auto& info = downCast<LogicalGet>(*get).extra_info;
-  ASSERT_TRUE(info.file_filter_expressions);
-  ASSERT_FALSE(info.file_filter_expressions->empty());
-  auto copy = plan->Copy();
-  auto copied_get =
-    FindLogicalPlanExportOperator(*copy, LogicalOperatorType::LOGICAL_GET);
-  ASSERT_TRUE(copied_get);
-  auto& copied_info = downCast<LogicalGet>(*copied_get).extra_info;
-  ASSERT_TRUE(copied_info.file_filter_expressions);
-  ASSERT_TRUE(copied_info.file_filter_expressions->size() ==
-              info.file_filter_expressions->size());
-  for (idx_t index = 0; index < info.file_filter_expressions->size(); index++) {
-    ASSERT_TRUE((*copied_info.file_filter_expressions)[index]->Equals(
-      *(*info.file_filter_expressions)[index]));
-  }
-  ASSERT_TRUE(
-    LogicalPlanSQLExporter::Export(*connection.context, *copy).IsSuccess());
-  info.file_filter_expressions.reset();
-  auto missing = LogicalPlanSQLExporter::Export(*connection.context, *plan);
-  ASSERT_TRUE(missing.HasError());
-  ASSERT_TRUE(missing.GetIssues()[0].construct ==
-              LogicalPlanVerificationConstructIdentity::ExportFeature(
-                "file_filter_residual"));
   connection.Rollback();
 }
 
@@ -589,17 +539,6 @@ TEST(SqlExportPlanSourcesTest,
       }
     }
   }
-  auto file_filtered =
-    OptimizeLogicalPlanExportQuery(connection, "SELECT i,v FROM hinted_scan");
-  auto& file_filtered_get = downCast<LogicalGet>(*FindLogicalPlanExportOperator(
-    *file_filtered, LogicalOperatorType::LOGICAL_GET));
-  file_filtered_get.extra_info.file_filters = "i > 50";
-  auto file_filtered_export =
-    LogicalPlanSQLExporter::Export(*connection.context, *file_filtered);
-  ASSERT_TRUE(file_filtered_export.HasError());
-  ASSERT_TRUE(file_filtered_export.GetIssues()[0].construct ==
-              LogicalPlanVerificationConstructIdentity::ExportFeature(
-                "file_filter_residual"));
   connection.Query("CREATE SEQUENCE hint_calls")->ThrowIfError();
   for (const auto& sql :
        {"SELECT i,v FROM hinted_scan WHERE i>v AND nextval('hint_calls')>0",

@@ -61,3 +61,36 @@ id	code	seq
 
 statement ok
 DROP TABLE fpd_child, fpd_parent;
+
+statement ok
+CREATE TABLE fpd_items (id int PRIMARY KEY, code int UNIQUE);
+
+statement count 2501
+INSERT INTO fpd_items SELECT i, i + 100 FROM generate_series(1, 2501) AS g(i) ORDER BY i;
+
+statement ok
+CREATE TABLE fpd_ids (id int REFERENCES fpd_items);
+
+statement ok
+BEGIN;
+
+statement count 1000
+DELETE FROM fpd_items WHERE id <= 1000;
+
+statement ok
+CREATE TABLE fpd_codes (code int REFERENCES fpd_items (code));
+
+statement count 1500
+DELETE FROM fpd_items WHERE id <= 2500;
+
+statement ok
+COMMIT;
+
+query
+SELECT id, code FROM fpd_items ORDER BY id;
+----
+id	code
+2501	2601
+
+statement ok
+DROP TABLE fpd_codes, fpd_ids, fpd_items;

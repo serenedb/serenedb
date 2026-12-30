@@ -251,8 +251,15 @@ struct RemovedKeyReader {
       return;
     }
     const auto total = keys.size() + count;
-    if (total > keys.capacity()) {
-      keys.reserve(std::bit_ceil(total));
+    auto capacity = keys.capacity();
+    if (total > capacity) {
+      if (!capacity) {
+        capacity = std::bit_ceil(total);
+      }
+      while (capacity < total) {
+        capacity *= 2;
+      }
+      keys.reserve(capacity);
     }
     for (const auto value : values) {
       if (value.IsValid()) {

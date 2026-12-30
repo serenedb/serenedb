@@ -174,7 +174,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 
 query
-EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+EXPLAIN (ANALYZE, FORMAT compact)
 SELECT count(*)
 FROM columns_idx
 WHERE body @@ ts_phrase('new york') AND year >= 2020;

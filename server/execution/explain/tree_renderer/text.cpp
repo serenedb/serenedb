@@ -1667,7 +1667,7 @@ void TextTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                       BaseTreeRenderer& ss) {
   // the text profiler output is the framed query tree (header, total time,
   // phase timings, operator tree)
-  profiler.RenderQueryTree(ss);
+  profiler.RenderQueryTree(ss, parts);
 }
 
 }  // namespace duckdb

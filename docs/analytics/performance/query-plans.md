@@ -67,6 +67,25 @@ The `explain_output` setting chooses which plans `EXPLAIN` prints.
 
 <SqlLogicTest id="analytics/performance/query-plans/example_005" />
 
+### Options
+
+`EXPLAIN` takes the options of PostgreSQL in parentheses, each with a Boolean value that can be left out: `true`, `false`, `on`, `off`, `1` or `0`.
+
+| Option | Effect |
+| --- | --- |
+| `ANALYZE` | Runs the query, as [`EXPLAIN ANALYZE`](#explain-analyze) does. |
+| `COSTS` | `COSTS OFF` leaves out the estimated rows. |
+| `TIMING` | `TIMING OFF` leaves the times of the operators out of an `EXPLAIN ANALYZE`. |
+| `SUMMARY` | `SUMMARY OFF` leaves out its total time and the bytes read and written. |
+| `FORMAT` | The [output format](#output-formats). |
+| `VERBOSE`, `BUFFERS`, `SETTINGS`, `MEMORY`, `WAL`, `SERIALIZE`, `GENERIC_PLAN` | Accepted, so that the statements of tools run. They add nothing to the plan. |
+
+Without the estimates the plan of a query looks the same while its tables grow:
+
+<SqlLogicTest id="analytics/performance/query-plans/options_001" />
+
+The plan has the shape of SereneDB's operators in every format, so a tool that draws the `FORMAT JSON` plans of PostgreSQL can't draw it.
+
 <a id="the-explain-analyze-statement"></a>
 
 ## `EXPLAIN ANALYZE`
@@ -83,7 +102,7 @@ The time of each operator is its **cumulative** wall-clock time. When several th
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
-In parentheses, `ANALYZE` takes a Boolean value, `true`, `false`, `on`, `off`, `1` or `0`, and without one it is `true`: `EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
+`EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
 
 For reads of several files, such as a set of Parquet files, the output includes the names of the files.
 

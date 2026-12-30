@@ -46,6 +46,10 @@ void CompactTreeRenderer::Configure(
 
 void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                          BaseTreeRenderer& ss) {
+  if (!parts.summary) {
+    profiler.RenderProfilingNodeTree(*this, ss);
+    return;
+  }
   auto& metrics = profiler.GetQueryMetrics();
   auto total_time =
     deterministic ? 0.0 : metrics.GetStringMetricInSeconds("query.total_time");

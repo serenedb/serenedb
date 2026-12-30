@@ -1,0 +1,83 @@
+# COSTS, TIMING and SUMMARY take the estimates, the times and the summary out of a plan, in every format.
+statement ok
+CREATE TABLE exo_t AS SELECT i AS a, 'v' || i AS b FROM range(100) t(i);
+
+
+query
+EXPLAIN (COSTS OFF, FORMAT compact) SELECT b FROM exo_t WHERE a > 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN Table: exo_t; Projections: b; Column Filter: a > 5
+
+
+query
+EXPLAIN (COSTS, VERBOSE, FORMAT compact) SELECT b FROM exo_t;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=100) Table: exo_t; Projections: b
+
+
+query
+EXPLAIN (COSTS OFF) SELECT b FROM exo_t;
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ─╮
+│ Table: exo_t     │
+│ Projections: b   │
+╰──────────────────╯
+
+
+query
+EXPLAIN (COSTS OFF, FORMAT json) SELECT b FROM exo_t;
+----
+QUERY PLAN
+[
+    {
+        "name": "IRESEARCH_SCAN",
+        "children": [],
+        "extra_info": {
+            "Table": "exo_t",
+            "Projections": "b"
+        }
+    }
+]
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) SELECT count(*) FROM exo_t WHERE b <> 'v7';
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, COSTS OFF, FORMAT compact) SELECT b FROM exo_t;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT json) SELECT b FROM exo_t;
+----
+QUERY PLAN
+
+
+query
+EXPLAIN (ANALYZE, SUMMARY OFF) SELECT 1;
+----
+QUERY PLAN
+
+
+# The options stay with the statement.
+statement ok
+PREPARE exo_p AS EXPLAIN (COSTS OFF, FORMAT compact) SELECT b FROM exo_t;
+
+
+query
+EXECUTE exo_p;
+----
+QUERY PLAN
+IRESEARCH_SCAN Table: exo_t; Projections: b
+
+
+statement ok
+DROP TABLE exo_t;

@@ -108,7 +108,7 @@ void JSONTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                       BaseTreeRenderer& ss) {
   // the JSON profiler output is the full query profile result tree (including
   // query-level metrics)
-  ss << profiler.ToJSON();
+  ss << profiler.ToJSON(parts);
 }
 
 std::string JSONTreeRenderer::RenderProfilerDisabled() {

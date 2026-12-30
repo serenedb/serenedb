@@ -37,7 +37,6 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
                               timestamp_tz_t start_date,
                               timestamp_tz_t end_date) {
   const auto count = [&](CalendarField field, int64_t size = 1) {
-    // The calendar counts whole milliseconds, the last one may be incomplete
     const auto start_micros =
       static_cast<int64_t>(SetTime(calendar, start_date));
     const auto end_micros =

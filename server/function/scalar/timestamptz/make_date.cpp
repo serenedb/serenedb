@@ -170,8 +170,6 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
     }
   }
 
-  //! The Gregorian calendar takes the fields that make_timestamp() takes. The
-  //! other calendars move what is out of range into the next month or year.
   static std::unique_ptr<Expression> BindGregorianFields(
     FunctionBindExpressionInput& input) {
     const auto& info = downCast<BindData>(*input.bind_data);

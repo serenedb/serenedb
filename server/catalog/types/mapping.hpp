@@ -142,8 +142,6 @@ inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   }
 }
 
-//! Whether an array of these elements has one more dimension. The values of a
-//! domain stay whole, also if they are arrays.
 inline bool IsInnerDimension(const duckdb::LogicalType& element) {
   return !element.IsDomain() && IsArrayDimension(element);
 }

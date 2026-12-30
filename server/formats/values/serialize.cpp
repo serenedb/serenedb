@@ -671,7 +671,6 @@ struct MultirangeBinCore {
   }
 };
 
-//! An element that is an array of its own, because its type is a domain
 struct ArrayBinCore {};
 
 template<Geometric kKind>

@@ -37,10 +37,7 @@
 
 namespace irs::httpfs {
 
-//! Whether the path names several objects. A '?' alone doesn't make it a glob,
-//! keys can contain one.
 bool IsGlob(std::string_view path);
-//! What every match of the glob starts with
 std::string_view LiteralPrefix(std::string_view pattern);
 
 std::vector<std::string_view> SplitPath(std::string_view path);

@@ -94,21 +94,42 @@ class RowPositions final {
   Word WordAt(duckdb::idx_t i) const noexcept {
     const auto first = (*this)[i];
     const auto shift = first % kWordDocs;
+    if (i + 1 == _count || !InWord(first, i + 1)) {
+      return {.first = first, .docs = uint64_t{1} << shift, .end = i + 1};
+    }
     const auto rest = kWordDocs - shift;
     if (rest <= _count - i && IsRun(i, rest)) {
       return {.first = first, .docs = ~uint64_t{0} << shift, .end = i + rest};
     }
     Word word{.first = first, .end = i};
-    auto position = first;
-    do {
-      word.docs |= uint64_t{1} << position % kWordDocs;
-      ++word.end;
-    } while (word.end < _count &&
-             (position = (*this)[word.end]) / kWordDocs == first / kWordDocs);
+    while (word.end + kBlock <= _count &&
+           InWord(first, word.end + kBlock - 1)) {
+      uint64_t docs = 0;
+      uint64_t other = 0;
+      for (duckdb::idx_t j = 0; j < kBlock; ++j) {
+        const auto position = (*this)[word.end + j];
+        docs |= uint64_t{1} << position % kWordDocs;
+        other |= position ^ first;
+      }
+      if (other >= kWordDocs) {
+        break;
+      }
+      word.docs |= docs;
+      word.end += kBlock;
+    }
+    for (; word.end < _count && InWord(first, word.end); ++word.end) {
+      word.docs |= uint64_t{1} << (*this)[word.end] % kWordDocs;
+    }
     return word;
   }
 
  private:
+  static constexpr duckdb::idx_t kBlock = 16;
+
+  bool InWord(uint64_t position, duckdb::idx_t i) const noexcept {
+    return (*this)[i] / kWordDocs == position / kWordDocs;
+  }
+
   duckdb::UnifiedVectorFormat _format;
   std::array<int64_t, STANDARD_VECTOR_SIZE> _gathered;
   const int64_t* _positions = nullptr;

@@ -13,8 +13,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <ranges>
-
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
@@ -24,7 +22,6 @@
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/optimizer/join_order/join_relation_set.hpp"
 #include "server/planner/column_binding_map.hpp"
-#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -529,19 +526,6 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
       *plan, 0, [&](std::unique_ptr<LogicalOperator>& child) {
         child = Reconstruct(std::move(child));
       });
-    auto& child = plan->children[0];
-    if (plan->type == LogicalOperatorType::LOGICAL_FILTER &&
-        child->type == LogicalOperatorType::LOGICAL_FILTER &&
-        !child->HasProjectionMap() &&
-        absl::c_any_of(child->expressions, [](const auto& filter) {
-          return ExpressionBarrier::Contains(*filter);
-        })) {
-      child->expressions.append_range(plan->expressions |
-                                      std::views::as_rvalue);
-      plan->expressions = std::move(child->expressions);
-      child = std::move(child->children[0]);
-      ExpressionBarrier::Sort(plan->expressions);
-    }
     return plan;
   }
   // now we have to rewrite the plan

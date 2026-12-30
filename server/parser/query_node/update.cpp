@@ -23,13 +23,13 @@ UpdateQueryNode::UpdateQueryNode()
 std::string UpdateQueryNode::ToString() const {
   D_ASSERT(table && set_info);
   auto& condition = set_info->condition;
-  return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ",
-                      set_info->ToString(), from_table ? " FROM " : "",
-                      from_table ? from_table->ToString() : std::string(),
-                      condition ? " WHERE " : "",
-                      condition ? condition->ToString() : std::string(),
-                      returning_list.empty() ? "" : " RETURNING ",
-                      SelectListToString(returning_list));
+  return absl::StrCat(
+    cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
+    from_table ? " FROM " : "",
+    from_table ? from_table->ToString() : std::string(),
+    condition ? " WHERE " : "",
+    condition ? condition->ToString() : std::string(),
+    ReturningClause::ToString(returning_names, returning_list));
 }
 
 bool UpdateQueryNode::Equals(const QueryNode* other_p) const {
@@ -49,7 +49,8 @@ bool UpdateQueryNode::Equals(const QueryNode* other_p) const {
   if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
     return false;
   }
-  return ParsedExpression::NamedListEquals(returning_list,
+  return returning_names == other.returning_names &&
+         ParsedExpression::NamedListEquals(returning_list,
                                            other.returning_list);
 }
 
@@ -59,6 +60,7 @@ std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
   if (from_table) {
     result->from_table = from_table->Copy();
   }
+  result->returning_names = returning_names;
   for (auto& expr : returning_list) {
     result->returning_list.push_back(expr->Copy());
   }

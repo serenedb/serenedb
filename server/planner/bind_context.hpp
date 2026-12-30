@@ -133,7 +133,10 @@ class BindContext {
                         std::vector<LogicalType>& result_types) const;
 
   Binding& AddBinding(std::unique_ptr<Binding> binding);
-  void ReadWritten(TableIndex target, std::unique_ptr<Binding> rows);
+  void AddRowVersion(const Identifier& name, std::unique_ptr<Binding> row);
+  std::unique_ptr<Binding> Take(TableIndex index);
+  std::unique_ptr<Binding> ReadWritten(TableIndex target,
+                                       std::unique_ptr<Binding> rows);
   const Binding* Written() const noexcept { return written; }
   void AddTableFunction(TableIndex index, const Identifier& alias,
                         const std::vector<Identifier>& names,

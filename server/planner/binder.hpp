@@ -63,6 +63,7 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/parser/query_node/merge_action_type.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/reference.hpp"
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/statement_type.hpp"
@@ -376,6 +377,15 @@ struct AssignedValues {
 };
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
+
+struct ReturnedRows {
+  const QueryNode& node;
+  const WriteTarget& target;
+  TableIndex index;
+  std::vector<ColumnIndex>& columns;
+  optional_ptr<const LogicalGet> scan;
+  bool joined = false;
+};
 
 struct TriggerBase {
   bool old_row = false;
@@ -1045,10 +1055,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                             const WriteTarget& target,
                                             TableIndex index,
                                             std::vector<ColumnIndex>& columns);
-  BoundStatement BindReturning(
-    std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-    std::unique_ptr<TableBinding> rows,
-    optional_ptr<const LogicalGet> target = nullptr);
+  BoundStatement BindReturning(ReturningClause returning,
+                               const ReturnedRows& rows);
   static std::vector<std::unique_ptr<Expression>> PassColumns(
     LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,

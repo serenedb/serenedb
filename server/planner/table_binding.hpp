@@ -155,6 +155,7 @@ struct Binding {
   bool null_extended = false;
   bool row_is_value = false;
   bool row_follows = false;
+  bool only_qualified = false;
   uint32_t node = 0;
   TableIndex index;
   QualifiedName alias;

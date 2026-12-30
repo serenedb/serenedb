@@ -13,6 +13,7 @@
 
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/tableref.hpp"
 
 namespace duckdb {
@@ -38,6 +39,7 @@ class DeleteQueryNode : public QueryNode {
   //! keep track of optional returningList if statement contains a RETURNING
   //! keyword
   std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  ReturningNames returning_names;
 
  public:
   std::string ToString() const override;

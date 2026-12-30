@@ -50,8 +50,10 @@
 #include "server/planner/body_error.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_binder/constant.hpp"
@@ -632,25 +634,118 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
   return rows;
 }
 
-BoundStatement Binder::BindReturning(
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-  std::unique_ptr<TableBinding> rows, optional_ptr<const LogicalGet> target) {
-  const auto binder = CreateBinder(context, this);
-  auto& written = *rows;
-  if (target) {
-    bind_context.ReadWritten(target->table_index, std::move(rows));
-    binder->bind_context.AddContext(std::move(bind_context));
-  } else {
-    binder->bind_context.AddBinding(std::move(rows));
+namespace {
+
+enum class RowVersion : uint8_t {
+  Written,
+  Scanned,
+  WrittenUnlessDeleted,
+  Missing,
+};
+
+RowVersion OldRowOf(QueryNodeType statement) {
+  switch (statement) {
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return RowVersion::Written;
+    case QueryNodeType::INSERT_QUERY_NODE:
+      return RowVersion::Missing;
+    default:
+      return RowVersion::Scanned;
   }
+}
+
+RowVersion NewRowOf(const ReturnedRows& rows) {
+  const bool is_upsert = rows.scan && !rows.joined;
+  switch (rows.node.type) {
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return RowVersion::Missing;
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return is_upsert ? RowVersion::Written : RowVersion::WrittenUnlessDeleted;
+    default:
+      return RowVersion::Written;
+  }
+}
+
+std::unique_ptr<Expression> UnlessDeleted(std::unique_ptr<Expression> action,
+                                          std::unique_ptr<Expression> value) {
+  const auto type = value->GetReturnType();
+  auto deleted = BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_EQUAL, std::move(action),
+    std::make_unique<BoundConstantExpression>(Value{"DELETE"}));
+  return std::make_unique<BoundCaseExpression>(
+    std::move(deleted), std::make_unique<BoundConstantExpression>(Value{type}),
+    std::move(value));
+}
+
+}  // namespace
+
+BoundStatement Binder::BindReturning(ReturningClause returning,
+                                     const ReturnedRows& returned) {
+  const auto binder = CreateBinder(context, this);
+  auto& scope = binder->bind_context;
+  const auto version = [&](TableIndex index,
+                           std::vector<ColumnIndex>& columns) {
+    return WrittenRows(returned.node, returned.target, index, columns);
+  };
+  auto rows = version(returned.index, returned.columns);
+  auto& written = *rows;
+  std::unique_ptr<Binding> scanned;
+  if (returned.joined) {
+    scanned =
+      bind_context.ReadWritten(returned.scan->table_index, std::move(rows));
+    scope.AddContext(std::move(bind_context));
+  } else {
+    scope.AddBinding(std::move(rows));
+    if (returned.scan) {
+      scanned = bind_context.Take(returned.scan->table_index);
+    }
+  }
+  const auto missing = GenerateTableIndex();
+  const auto kept = GenerateTableIndex();
+  std::vector<ColumnIndex> missing_columns;
+  std::vector<ColumnIndex> kept_columns;
+  const auto add = [&](const Identifier& given, std::string_view usual,
+                       RowVersion row) {
+    const Identifier name = given.empty() ? Identifier{usual} : given;
+    if (scope.KnowsTable(QualifiedName{name})) {
+      if (!given.empty()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
+                        ERR_MSG("table name \"", name.GetIdentifierName(),
+                                "\" specified more than once"));
+      }
+      return;
+    }
+    switch (row) {
+      using enum RowVersion;
+      case Written:
+        scope.AddRowVersion(name, version(returned.index, returned.columns));
+        break;
+      case Scanned:
+        if (scanned) {
+          scope.AddRowVersion(name, std::move(scanned));
+        }
+        break;
+      case WrittenUnlessDeleted:
+        scope.AddRowVersion(name, version(kept, kept_columns));
+        break;
+      case Missing: {
+        auto none = version(missing, missing_columns);
+        none->SetNullExtended();
+        scope.AddRowVersion(name, std::move(none));
+        break;
+      }
+    }
+  };
+  add(returning.names.old_row, "old", OldRowOf(returned.node.type));
+  add(returning.names.new_row, "new", NewRowOf(returned));
   std::vector<std::unique_ptr<ParsedExpression>> items;
   BoundStatement result;
-  binder->ExpandStarExpressions(returning_list, items, result.sources);
+  binder->ExpandStarExpressions(returning.list, items, result.sources);
   if (items.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("RETURNING list is empty!"));
   }
-  ReturningBinder returning{*binder, context, written};
+  ReturningBinder values_binder{*binder, context, written};
   std::vector<std::unique_ptr<Expression>> values;
   values.reserve(items.size());
   result.names.reserve(items.size());
@@ -664,8 +759,33 @@ BoundStatement Binder::BindReturning(
              ? result.sources[i].name
              : binder->bind_context.ShownName(*items[i], std::move(name));
     LogicalType type;
-    values.push_back(returning.Bind(items[i], &type));
+    values.push_back(values_binder.Bind(items[i], &type));
     result.types.push_back(std::move(type));
+  }
+  for (auto& value : values) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      value, [&](BoundColumnRefExpression& reference,
+                 std::unique_ptr<Expression>& used) {
+        const auto& type = reference.GetReturnType();
+        const auto& [table, column] = reference.Binding();
+        if (table == missing) {
+          used = std::make_unique<BoundConstantExpression>(Value{type});
+        } else if (table == kept) {
+          auto& columns = returned.columns;
+          const auto& wanted = kept_columns[column];
+          auto place = absl::c_find(columns, wanted);
+          if (place == columns.end()) {
+            place = columns.insert(place, wanted);
+          }
+          const ProjectionIndex position(place - columns.begin());
+          used =
+            UnlessDeleted(std::make_unique<BoundColumnRefExpression>(
+                            LogicalType::VARCHAR,
+                            written.GetColumnBinding(VIRTUAL_COLUMN_START)),
+                          std::make_unique<BoundColumnRefExpression>(
+                            type, ColumnBinding{returned.index, position}));
+        }
+      });
   }
   result.plan = std::make_unique<LogicalProjection>(GenerateTableIndex(),
                                                     std::move(values));

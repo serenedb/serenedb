@@ -503,12 +503,19 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   const auto index = merge->table_index;
   BoundStatement result;
   if (merge->return_chunk) {
-    const bool rows_only =
-      inserts_checked || global_binder_state->trigger_bases.contains(&node);
+    const bool for_triggers =
+      global_binder_state->trigger_bases.contains(&node);
     auto returned = target.RowColumns();
-    result = BindReturning(std::move(node.returning_list),
-                           WrittenRows(node, target, index, returned),
-                           rows_only ? nullptr : &get);
+    result = BindReturning(
+      {std::move(node.returning_names), std::move(node.returning_list)},
+      {
+        .node = node,
+        .target = target,
+        .index = index,
+        .columns = returned,
+        .scan = for_triggers ? nullptr : &get,
+        .joined = !for_triggers && !inserts_checked,
+      });
     ReturnVirtual(node, target, index, returned, result);
     merge->passed_start = projected.size();
     absl::c_move(PassColumns(*merge, result), std::back_inserter(projected));

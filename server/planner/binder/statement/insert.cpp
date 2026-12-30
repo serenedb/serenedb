@@ -230,6 +230,24 @@ ReplacedColumns ReplacedBy(const WriteTarget& target,
   return result;
 }
 
+bool ReadsTable(const ParsedExpression& expression, const Identifier& table) {
+  switch (expression.GetExpressionClass()) {
+    case ExpressionClass::STAR:
+      return downCast<StarExpression>(expression).RelationName() == table;
+    case ExpressionClass::COLUMN_REF:
+      return downCast<ColumnRefExpression>(expression).ColumnNames().front() ==
+             table;
+    default:
+      break;
+  }
+  bool reads = false;
+  ParsedExpressionIterator::EnumerateChildren(
+    expression, [&](const ParsedExpression& child) {
+      reads = reads || ReadsTable(child, table);
+    });
+  return reads;
+}
+
 bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
                const std::vector<bool>& known) {
   const auto everything = [&] {
@@ -825,6 +843,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
   merge->actions[MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET].push_back(
     std::move(insert));
   merge->returning_list = std::move(node.returning_list);
+  merge->returning_names = std::move(node.returning_names);
   if (conflict.action_type == OnConflictAction::NOTHING) {
     return merge;
   }
@@ -1026,10 +1045,13 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   for (const auto column : replaced.columns) {
     known[target.rows[column.index]] = true;
   }
+  const auto& old_row = node.returning_names.old_row;
+  const Identifier old = old_row.empty() ? Identifier{"old"} : old_row;
   if ((!replaced.whole_row && replaced.generated) ||
       !(in_place || (replaced.whole_row && exact_key)) ||
       !absl::c_all_of(node.returning_list, [&](const auto& expression) {
-        return ReadsOnly(*expression, target, known);
+        return ReadsOnly(*expression, target, known) &&
+               !ReadsTable(*expression, old);
       })) {
     return false;
   }
@@ -1198,9 +1220,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   insert->return_chunk = true;
   auto returned = target.RowColumns();
-  auto result =
-    BindReturning(std::move(node.returning_list),
-                  WrittenRows(node, target, insert->table_index, returned));
+  auto result = BindReturning(
+    {std::move(node.returning_names), std::move(node.returning_list)},
+    {
+      .node = node,
+      .target = target,
+      .index = insert->table_index,
+      .columns = returned,
+    });
   result.plan->AddChild(std::move(insert));
   return result;
 }

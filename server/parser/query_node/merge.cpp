@@ -53,8 +53,7 @@ std::string MergeQueryNode::ToString() const {
       ? join_condition->ToString()
       : absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()),
     join_condition ? "" : ")", action_list,
-    returning_list.empty() ? "" : " RETURNING ",
-    SelectListToString(returning_list));
+    ReturningClause::ToString(returning_names, returning_list));
 }
 
 bool MergeQueryNode::Equals(const QueryNode* other_p) const {
@@ -94,7 +93,8 @@ bool MergeQueryNode::Equals(const QueryNode* other_p) const {
       }
     }
   }
-  return ParsedExpression::NamedListEquals(returning_list,
+  return returning_names == other.returning_names &&
+         ParsedExpression::NamedListEquals(returning_list,
                                            other.returning_list);
 }
 
@@ -110,6 +110,7 @@ std::unique_ptr<QueryNode> MergeQueryNode::Copy() const {
       action_list.push_back(action->Copy());
     }
   }
+  result->returning_names = returning_names;
   for (auto& expr : returning_list) {
     result->returning_list.push_back(expr->Copy());
   }

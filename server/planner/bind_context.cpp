@@ -405,7 +405,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
   }
   optional_ptr<Binding> result;
   for (const auto& binding : bindings_list) {
-    if (!binding->NameOf(sought)) {
+    if (binding->only_qualified || !binding->NameOf(sought)) {
       continue;
     }
     if (const auto set =
@@ -442,7 +442,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
 
 bool BindContext::Knows(const Identifier& column) const {
   return absl::c_any_of(bindings_list, [&](const auto& binding) {
-    return binding->HasMatchingBinding(column);
+    return !binding->only_qualified && binding->HasMatchingBinding(column);
   });
 }
 
@@ -480,7 +480,7 @@ Identifier BindContext::OtherSpelling(const SoughtColumn& sought,
   bool is_ambiguous = false;
   const auto is_meant = Meant(table);
   for (const auto& binding : bindings_list) {
-    if (!table.name.empty() && !is_meant(*binding)) {
+    if (table.name.empty() ? binding->only_qualified : !is_meant(*binding)) {
       continue;
     }
     const auto& alias = binding->GetBindingAlias();
@@ -523,7 +523,7 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
   const Identifier& column_name) {
   std::vector<std::reference_wrapper<Binding>> result;
   for (const auto& binding : bindings_list) {
-    if (binding->HasMatchingBinding(column_name)) {
+    if (!binding->only_qualified && binding->HasMatchingBinding(column_name)) {
       result.push_back(*binding);
     }
   }
@@ -535,6 +535,9 @@ std::vector<Identifier> BindContext::GetSimilarBindings(
   std::vector<std::pair<std::string, double>> scores;
   double best = 0;
   for (const auto& binding : bindings_list) {
+    if (binding->only_qualified) {
+      continue;
+    }
     for (idx_t i = 0; i < binding->GetColumnCount(); ++i) {
       if (binding->IsHidden(i)) {
         continue;
@@ -868,6 +871,9 @@ std::unique_ptr<ColumnRefExpression> BindContext::TryPositionToColumn(
   }
   idx_t position = 0;
   for (const auto& binding : bindings_list) {
+    if (binding->only_qualified) {
+      continue;
+    }
     for (idx_t i = 0; i < binding->GetColumnCount(); ++i) {
       if (binding->IsHidden(i)) {
         continue;
@@ -1203,8 +1209,27 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
     name, types, ColumnNames{.bound = names}, index, cte_type));
 }
 
-void BindContext::ReadWritten(TableIndex target,
-                              std::unique_ptr<Binding> rows) {
+void BindContext::AddRowVersion(const Identifier& name,
+                                std::unique_ptr<Binding> row) {
+  row->alias = QualifiedName{name};
+  row->only_qualified = true;
+  bindings_list.push_back(std::move(row));
+}
+
+std::unique_ptr<Binding> BindContext::Take(TableIndex index) {
+  const auto known = absl::c_find_if(bindings_list, [&](const auto& binding) {
+    return binding->GetIndex() == index;
+  });
+  auto binding = std::move(*known);
+  bindings_list.erase(known);
+  std::erase_if(output, [&](const OutputItem& item) {
+    return item.table == binding.get();
+  });
+  return binding;
+}
+
+std::unique_ptr<Binding> BindContext::ReadWritten(
+  TableIndex target, std::unique_ptr<Binding> rows) {
   auto& read = *absl::c_find_if(bindings_list, [&](const auto& binding) {
     return binding->GetIndex() == target;
   });
@@ -1214,7 +1239,7 @@ void BindContext::ReadWritten(TableIndex target,
     }
   }
   written = rows.get();
-  read = std::move(rows);
+  return std::exchange(read, std::move(rows));
 }
 
 void BindContext::AddContext(BindContext other) {

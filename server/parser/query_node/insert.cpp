@@ -78,8 +78,7 @@ std::string InsertQueryNode::ToString() const {
     columns.empty() ? " " : ") ",
     select_statement ? select_statement->ToString() : "DEFAULT VALUES",
     has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
-    returning_list.empty() ? "" : " RETURNING ",
-    SelectListToString(returning_list));
+    ReturningClause::ToString(returning_names, returning_list));
 }
 
 bool InsertQueryNode::Equals(const QueryNode* other_p) const {
@@ -111,6 +110,7 @@ bool InsertQueryNode::Equals(const QueryNode* other_p) const {
     return false;
   }
   return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
+         returning_names == other.returning_names &&
          ParsedExpression::NamedListEquals(returning_list,
                                            other.returning_list);
 }
@@ -129,6 +129,7 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
     result->select_statement =
       downCast<SelectStatement>(select_statement->Copy());
   }
+  result->returning_names = returning_names;
   for (auto& expr : returning_list) {
     result->returning_list.push_back(expr->Copy());
   }

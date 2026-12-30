@@ -23,14 +23,13 @@ DeleteQueryNode::DeleteQueryNode()
 
 std::string DeleteQueryNode::ToString() const {
   const bool has_using = !using_clauses.empty();
-  const bool has_returning = !returning_list.empty();
-  return absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString(),
-                      has_using ? " USING " : "",
-                      absl::StrJoin(using_clauses, ", ", ToStringFormatter()),
-                      condition ? " WHERE " : "",
-                      condition ? condition->ToString() : std::string(),
-                      has_returning ? " RETURNING " : "",
-                      SelectListToString(returning_list));
+  return absl::StrCat(
+    cte_map.ToString(), "DELETE FROM ", table->ToString(),
+    has_using ? " USING " : "",
+    absl::StrJoin(using_clauses, ", ", ToStringFormatter()),
+    condition ? " WHERE " : "",
+    condition ? condition->ToString() : std::string(),
+    ReturningClause::ToString(returning_names, returning_list));
 }
 
 bool DeleteQueryNode::Equals(const QueryNode* other_p) const {
@@ -55,7 +54,8 @@ bool DeleteQueryNode::Equals(const QueryNode* other_p) const {
       return false;
     }
   }
-  return ParsedExpression::NamedListEquals(returning_list,
+  return returning_names == other.returning_names &&
+         ParsedExpression::NamedListEquals(returning_list,
                                            other.returning_list);
 }
 
@@ -68,6 +68,7 @@ std::unique_ptr<QueryNode> DeleteQueryNode::Copy() const {
   for (auto& using_clause : using_clauses) {
     result->using_clauses.push_back(using_clause->Copy());
   }
+  result->returning_names = returning_names;
   for (auto& expr : returning_list) {
     result->returning_list.push_back(expr->Copy());
   }

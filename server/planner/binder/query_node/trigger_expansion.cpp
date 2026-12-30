@@ -168,17 +168,28 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
   }
 }
 
-auto& ReturningOf(QueryNode& node) {
+template<typename Visitor>
+decltype(auto) VisitWrite(QueryNode& node, Visitor&& visit) {
   switch (node.type) {
     case QueryNodeType::INSERT_QUERY_NODE:
-      return downCast<InsertQueryNode>(node).returning_list;
+      return visit(downCast<InsertQueryNode>(node));
     case QueryNodeType::UPDATE_QUERY_NODE:
-      return downCast<UpdateQueryNode>(node).returning_list;
+      return visit(downCast<UpdateQueryNode>(node));
     case QueryNodeType::MERGE_QUERY_NODE:
-      return downCast<MergeQueryNode>(node).returning_list;
+      return visit(downCast<MergeQueryNode>(node));
     default:
-      return downCast<DeleteQueryNode>(node).returning_list;
+      return visit(downCast<DeleteQueryNode>(node));
   }
+}
+
+auto& ReturningOf(QueryNode& node) {
+  return VisitWrite(node,
+                    [](auto& write) -> auto& { return write.returning_list; });
+}
+
+auto& ReturningNamesOf(QueryNode& node) {
+  return VisitWrite(node,
+                    [](auto& write) -> auto& { return write.returning_names; });
 }
 
 template<typename Node>
@@ -443,9 +454,11 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
     for (size_t i = 0; i < target.columns.size(); ++i) {
       returned.emplace_back(i);
     }
-    auto rows = WrittenRows(node, target, index, returned);
-    const auto virtual_columns = rows->virtual_columns;
-    result = BindReturning(std::move(returning), std::move(rows));
+    const auto virtual_columns =
+      WrittenRows(node, target, index, returned)->virtual_columns;
+    result = BindReturning(
+      {std::exchange(ReturningNamesOf(node), {}), std::move(returning)},
+      {.node = node, .target = target, .index = index, .columns = returned});
     written_columns.reserve(returned.size());
     for (const auto& column : target.columns) {
       written_columns.push_back(

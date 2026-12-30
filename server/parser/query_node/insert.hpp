@@ -15,6 +15,7 @@
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/reference.hpp"
 
 namespace duckdb {
@@ -55,6 +56,7 @@ class InsertQueryNode : public QueryNode {
   //! keep track of optional returningList if statement contains a RETURNING
   //! keyword
   std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  ReturningNames returning_names;
   std::unique_ptr<OnConflictInfo> on_conflict_info;
 
  public:

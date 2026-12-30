@@ -266,7 +266,7 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
                     ERR_MSG(_refusal, " because ", user, " uses its row type"));
   };
   irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
-  std::vector<Oid> to_convert;
+  std::vector<Oid> tables;
   std::vector<Oid> types;
   AppendTypes(types, after);
   for (size_t next = 0; next != types.size(); ++next) {
@@ -277,12 +277,13 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
         return;
       }
       const auto* table = user->If<TableDefinition>();
-      if (table && change == TypeChange::Positions &&
+      if (table && of_labels &&
           absl::c_any_of(table->columns, [&](const Column& column) {
             return HoldsType(column.type, row.Oid());
           })) {
         if (retyped.insert(key.object).second) {
-          to_convert.push_back(key.object);
+          tables.push_back(key.object);
+          AppendTypes(types, *user);
         }
       } else if (table && !of_labels) {
         const auto* column = ColumnOf(*table, key.part);
@@ -310,7 +311,13 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
       }
     });
   }
-  return to_convert;
+  if (change == TypeChange::Labels) {
+    for (const auto table : tables) {
+      const auto& user = Get(table);
+      Add({user.header, Retyped(user, row), user.running});
+    }
+  }
+  return tables;
 }
 
 const Object& Change::Put(const Object& before, Header header) {
@@ -322,16 +329,24 @@ const Object& Change::Put(const Object& before,
   return Put({before.header, std::move(definition), before.running});
 }
 
-void Change::PutLabels(const Object& before,
-                       std::shared_ptr<const Definition> definition) {
+std::vector<Oid> Change::PutLabels(const Object& before,
+                                   std::shared_ptr<const Definition> definition,
+                                   TypeChange change) {
   _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
-  FollowType(Put(before, std::move(definition)), TypeChange::Labels);
+  return FollowType(Put(before, std::move(definition)), change);
 }
 
-std::vector<Oid> Change::MoveLabels(
-  const Object& before, std::shared_ptr<const Definition> definition) {
-  _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
-  return FollowType(Put(before, std::move(definition)), TypeChange::Positions);
+void Change::Relabel(const RenamedLabel& renamed) {
+  irs::containers::FlatHashSet<Oid> seen;
+  View().ForEachReference(renamed.type, [&](const ReferenceKey& key) {
+    const auto* user = Find(key.object);
+    if (!user || !seen.insert(key.object).second) {
+      return;
+    }
+    if (auto definition = Relabeled(*user, renamed)) {
+      Add({user->header, std::move(definition), user->running});
+    }
+  });
 }
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }

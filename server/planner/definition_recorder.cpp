@@ -272,6 +272,17 @@ void DefinitionRecorder::Mark(uint32_t node, const sdb::catalog::Object& object,
   Refer(node, std::move(found), object);
 }
 
+void DefinitionRecorder::Label(uint32_t node,
+                               const sdb::catalog::Object& type) {
+  auto& answer = _answers[node];
+  if (answer.reference || !answer.names.empty() || !answer.row_fields.empty()) {
+    return;
+  }
+  Meets(type.header.oid);
+  answer.reference = ReferenceTo(type);
+  answer.is_label = true;
+}
+
 void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
   if (auto& read = _answers[node].read; column < read.size()) {
     read[column] = true;
@@ -674,6 +685,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                             ? answer.reference.oid
                             : answer.row_fields.front().column;
       literal.named_builtin = answer.reference.builtin;
+      literal.names_label = answer.is_label;
       if (!answer.builtin_schema.empty()) {
         const auto name = QualifiedName::TryParse(
           std::string_view{literal.text}.substr(0, EndOfName(literal.text)));

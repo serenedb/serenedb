@@ -35,6 +35,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/definition.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
@@ -87,10 +88,10 @@ class Change final {
   const Object& Put(const Object& before, Header header);
   const Object& Put(const Object& before,
                     std::shared_ptr<const Definition> definition);
-  void PutLabels(const Object& before,
-                 std::shared_ptr<const Definition> definition);
-  std::vector<Oid> MoveLabels(const Object& before,
-                              std::shared_ptr<const Definition> definition);
+  std::vector<Oid> PutLabels(const Object& before,
+                             std::shared_ptr<const Definition> definition,
+                             TypeChange change);
+  void Relabel(const RenamedLabel& renamed);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
   void Send(RemoteChange change) { _operations.push_back(std::move(change)); }

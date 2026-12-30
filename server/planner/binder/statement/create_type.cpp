@@ -31,24 +31,34 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/statement/alter.hpp"
+#include "server/catalog/statement/change.hpp"
 #include "server/parser/info/alter_object.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/binder/statement/label_command.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_binder/row.hpp"
 #include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Change;
+using sdb::catalog::Column;
 using sdb::catalog::Constraint;
 using sdb::catalog::Domain;
 using sdb::catalog::DomainCheck;
+using sdb::catalog::HoldsType;
+using sdb::catalog::IndexDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
+using sdb::catalog::TableDefinition;
+using sdb::catalog::TypeChange;
 using sdb::catalog::TypeDefinition;
 
 namespace {
@@ -216,6 +226,60 @@ class Labels final {
   bool _in_the_middle = false;
 };
 
+bool ComputesFrom(const Expression& bound, Oid type) {
+  bool computes = false;
+  if (bound.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+      !BoundComparisonExpression::IsComparison(bound) &&
+      !HoldsType(bound.GetReturnType(), type)) {
+    ExpressionIterator::EnumerateChildren(bound, [&](const Expression& child) {
+      computes = computes || HoldsType(child.GetReturnType(), type);
+    });
+  }
+  ExpressionIterator::EnumerateChildren(bound, [&](const Expression& child) {
+    computes = computes || ComputesFrom(child, type);
+  });
+  return computes;
+}
+
+void RequireNoStoredValues(ClientContext& context, const Change& change,
+                           const Object& type, const Object& table,
+                           bool has_new_indexes) {
+  const auto require = [&](const sdb::catalog::StoredExpression& expression,
+                           const auto& clause, std::string_view holder) {
+    if (expression &&
+        ComputesFrom(*RowBinder::BindUnchecked(context, table, *expression,
+                                               LogicalType::ANY, clause),
+                     type.header.oid)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot alter type \"", type.header.name, "\" because ", holder,
+                " of table \"", table.header.name,
+                "\" stores what it computed from its values"));
+    }
+  };
+  for (const auto& column : table.As<TableDefinition>().columns) {
+    if (column.content == Column::Content::Stored) {
+      require(column.value, RowBinder::kGenerated,
+              absl::StrCat("column \"", column.name, "\""));
+    }
+  }
+  if (has_new_indexes) {
+    return;
+  }
+  const auto oid = table.header.oid;
+  change.View().VersionOf(oid).ForEachIndex(oid, [&](const Object& index) {
+    const auto& definition = index.As<IndexDefinition>();
+    const auto holder = absl::StrCat("index \"", index.header.name, "\"");
+    require(definition.predicate, RowBinder::kIndex, holder);
+    for (const auto& key : definition.keys) {
+      require(key.expression, RowBinder::kIndex, holder);
+    }
+    for (const auto& included : definition.included) {
+      require(included.expression, RowBinder::kIndex, holder);
+    }
+  });
+}
+
 class CreateEnum final : public LabelCommand {
  public:
   CreateEnum(sdb::catalog::NewObject created,
@@ -322,27 +386,37 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
   std::visit([&](const auto& action) { labels.Do(action); }, info.action);
   auto after = std::make_shared<TypeDefinition>(definition);
   after->type = labels.Type();
-  const bool moves = labels.InTheMiddle() || after->type.InternalType() !=
-                                               definition.type.InternalType();
+  const bool converts =
+    labels.InTheMiddle() ||
+    after->type.InternalType() != definition.type.InternalType();
   return BindRun(
     binder, kAlterType,
     [oid = object.header.oid, before = object.definition,
-     after = std::shared_ptr<const TypeDefinition>{std::move(after)}, moves,
+     after = std::shared_ptr<const TypeDefinition>{std::move(after)},
+     action = info.action, converts,
      scope = binder.GetRunScope()](ClientContext& context) {
       Change change{context, scope.get()};
-      const auto& now = change.Get(oid);
-      if (now.definition != before) {
-        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
+      const auto type = change.Get(oid);
+      if (type.definition != before) {
+        sdb::catalog::ThrowConcurrentUpdate(type.header.name);
       }
-      std::vector<sdb::catalog::Oid> tables;
-      if (moves) {
-        tables = change.MoveLabels(now, after);
-      } else {
-        change.PutLabels(now, after);
+      const auto tables = change.PutLabels(
+        type, after, converts ? TypeChange::Positions : TypeChange::Labels);
+      const auto* rename = std::get_if<AlterEnumInfo::RenameValue>(&action);
+      if (rename) {
+        change.Relabel({oid, rename->value, rename->new_value});
+      }
+      if (converts || rename) {
+        for (const auto table : tables) {
+          RequireNoStoredValues(context, change, type,
+                                *change.View().Find(table), converts);
+        }
       }
       std::move(change).Apply();
-      for (const auto table : tables) {
-        ConvertRowsOfType(context, scope.get(), table, oid);
+      if (converts) {
+        for (const auto table : tables) {
+          ConvertRowsOfType(context, scope.get(), table, oid);
+        }
       }
     });
 }

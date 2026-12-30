@@ -374,14 +374,12 @@ struct QuantileWindowLess {
 
 template<>
 struct QuantileWindowLess<interval_t> {
-  inline bool operator()(const interval_t& lhs, const interval_t& rhs) const {
-    int64_t lhs_months, lhs_days, lhs_micros;
-    int64_t rhs_months, rhs_days, rhs_micros;
-    lhs.Normalize(lhs_months, lhs_days, lhs_micros);
-    rhs.Normalize(rhs_months, rhs_days, rhs_micros);
-    return std::tie(lhs_months, lhs_days, lhs_micros, lhs.months, lhs.days,
-                    lhs.micros) < std::tie(rhs_months, rhs_days, rhs_micros,
-                                           rhs.months, rhs.days, rhs.micros);
+  bool operator()(const interval_t& lhs, const interval_t& rhs) const {
+    const auto key = [](const interval_t& value) {
+      return std::tuple{value.TotalMicros(), value.months, value.days,
+                        value.micros};
+    };
+    return key(lhs) < key(rhs);
   }
 };
 

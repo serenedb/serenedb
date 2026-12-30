@@ -31,7 +31,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: c DESC
       HASH_GROUP_BY (est=2528482, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-        TABLE_SCAN (est=4000000, rows=10266, time=0.000000s) Table: counted_once; Projections: k, v
+        TABLE_SCAN (est=4000000, rows=18458, time=0.000000s) Table: counted_once; Projections: k, v
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -42,7 +42,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: c DESC
       HASH_GROUP_BY (est=2528482, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-        TABLE_SCAN (est=4000000, rows=10318, time=0.000000s) Table: some_thrice; Projections: k, v
+        TABLE_SCAN (est=4000000, rows=18510, time=0.000000s) Table: some_thrice; Projections: k, v
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 statement ok

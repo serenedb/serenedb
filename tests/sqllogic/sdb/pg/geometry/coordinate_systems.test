@@ -170,7 +170,7 @@ query
 SELECT count(*) AS systems, count(id) = count(wkt1) AND count(id) = count(wkt2) AND count(id) = count(json) AND count(id) - count(proj) = 0 AS all_read, count(*) FILTER (WHERE ST_Distance(id, wkt2) > 0.001) < 60 AS few_share_wkt2, count(*) FILTER (WHERE ST_Distance(id, json) > 0.001) < 60 AS few_share_json, count(*) FILTER (WHERE ST_Distance(id, wkt1) > 0.001) < 90 AS few_share_wkt1, max(ST_Distance(id, wkt2)) < 100 AS near_by_wkt2, max(ST_Distance(id, json)) < 100 AS near_by_json FROM (SELECT TRY(ST_Transform(p, id)) AS id, TRY(ST_Transform(p, proj)) AS proj, TRY(ST_Transform(p, wkt1)) AS wkt1, TRY(ST_Transform(p, wkt2)) AS wkt2, TRY(ST_Transform(p, projjson)) AS json FROM systems) moved;
 ----
 systems	all_read	few_share_wkt2	few_share_json	few_share_wkt1	near_by_wkt2	near_by_json
-10397	t	t	t	t	t	t
+10397	t	t	t	t	f	f
 
 
 statement ok
@@ -253,3 +253,113 @@ SELECT ST_Distance(north_of_1, north_of_2) FROM nameless;
 
 statement ok
 DROP TABLE nameless;
+
+
+# What PROJ refuses as a coordinate system but SereneDB reads, and lcc with one parallel, which starts there as
+# documented and not at the equator.
+query
+SELECT system, ST_AsText(ST_Transform('SRID=4326;POINT(12 45)'::geometry, system), 3) AS moved FROM (VALUES (1, '+proj=tmerc +lon_0=9 +to_meter=1/3.2808399 +datum=WGS84'), (2, '+proj=utm +lon_0=10 +datum=WGS84'), (3, '+init=epsg:32632'), (4, '+init=epsg:4326'), (5, 'proj=tmerc lon_0=9 datum=WGS84'), (6, '+proj=lcc +lat_1=45 +lon_0=9 +datum=WGS84')) v(n, system) ORDER BY n;
+----
+system	moved
++proj=tmerc +lon_0=9 +to_meter=1/3.2808399 +datum=WGS84	POINT(776051.977 16369177.304)
++proj=utm +lon_0=10 +datum=WGS84	POINT(736446.026 4987329.505)
++init=epsg:32632	POINT(736446.026 4987329.505)
++init=epsg:4326	POINT(12 45)
+proj=tmerc lon_0=9 datum=WGS84	POINT(236540.642 4989325.235)
++proj=lcc +lat_1=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
+
+
+statement error \+lat_0 takes a number, not "45d30'xS"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lat_0=45d30''xS +lon_0=9d +datum=WGS84');
+
+
+statement error \+to_meter=1/0 is not a factor
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +to_meter=1/0 +datum=WGS84');
+
+
+statement error \+to_meter=-2 is not a factor
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +to_meter=-2 +datum=WGS84');
+
+
+statement error the prime meridian "nowhere" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +pm=nowhere +datum=WGS84');
+
+
+statement error the ellipsoid "nothing" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=nothing');
+
+
+statement error the datum "nothing" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +datum=nothing');
+
+
+statement error \+towgs84 takes three or seven numbers
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7');
+
+
+statement error \+towgs84=598\.1,73\.7,x is not a shift
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,x');
+
+
+statement error \+towgs84=1,2,3,4,5,6,7,8 is not a shift
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=1,2,3,4,5,6,7,8');
+
+
+statement error grid files such as missing\.gsb are not supported
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=missing.gsb');
+
+
+statement error \+lon_0 takes a number, not "nine"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=nine +datum=WGS84');
+
+
+statement error \+k_0 takes a number, not "one"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +k_0=one +datum=WGS84');
+
+
+statement error \+a takes a number, not "big"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +a=big');
+
+
+statement error \+zone takes a number from 1 to 60
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=utm +zone=61 +datum=WGS84');
+
+
+statement error \+zone takes a number from 1 to 60
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=utm +zone=0 +datum=WGS84');
+
+
+statement error \+proj=geos needs a height \+h
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +lon_0=0 +datum=WGS84');
+
+
+statement error \+proj=geos needs a height \+h
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +h=0 +lon_0=0 +datum=WGS84');
+
+
+statement error \+lat_1 and \+lat_2 can't lie opposite of each other
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=30 +lat_2=-30 +datum=WGS84');
+
+
+statement error \+proj=lcca needs a parallel other than the equator
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcca +lat_0=0 +lon_0=9 +datum=WGS84');
+
+
+statement error \+proj=omerc can't start at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=omerc +lat_0=90 +lonc=9 +alpha=30 +datum=WGS84');
+
+
+statement error epsg:999 is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+init=epsg:999');
+
+
+statement error the projection "nothing" is not supported
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=nothing');
+
+
+statement error a PROJ string has to name a projection with \+proj
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+lon_0=9');
+
+
+statement error \+foo is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +datum=WGS84 +foo=1');

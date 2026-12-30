@@ -125,7 +125,13 @@ ProjectionSpec SpecOf(std::string_view text) {
       ERR_HINT("It takes a name such as 'EPSG:32633', a PROJ string, WKT and "
                "PROJJSON."));
   }
-  return *system->spec;
+  auto spec = *system->spec;
+  if (spec.area == irs::geo::Area{}) {
+    if (const auto known = system->Identify()) {
+      spec.area = known->AreaOfUse();
+    }
+  }
+  return spec;
 }
 
 ProjectionSpec SpecOf(int32_t srid) {

@@ -147,8 +147,14 @@ const Area& SmallerOf(const Area& left, const Area& right) noexcept {
   return Overlap(left, left) < Overlap(right, right) ? left : right;
 }
 
+const Area& UsedArea(const Area& area, const Datum& datum) noexcept {
+  return area == Area{} ? datum.area : area;
+}
+
 Area ServedArea(const ProjectionSpec& spec) noexcept {
-  return spec.kind == ProjectionSpec::Kind::LonLat ? Area{} : spec.area;
+  return spec.kind == ProjectionSpec::Kind::LonLat
+           ? Area{}
+           : UsedArea(spec.area, spec.datum);
 }
 
 AxisOrder Back(AxisOrder order) noexcept {
@@ -474,7 +480,7 @@ const DatumShift* Datum::MainShift(const Area& area) const noexcept {
   return best;
 }
 
-Reprojection::Side::Side(const Datum& datum, const Area& area)
+Reprojection::Side::Side(const Datum& datum, const Area& used)
   : radius{datum.radius}, e2{datum.flattening * (2 - datum.flattening)} {
   if (datum.own) {
     shifts.push_back(*datum.own);
@@ -484,6 +490,7 @@ Reprojection::Side::Side(const Datum& datum, const Area& area)
     const DatumShift* shift;
     double overlap;
   };
+  const auto& area = UsedArea(used, datum);
   std::vector<Candidate> candidates;
   candidates.reserve(datum.known.size());
   for (const auto& shift : datum.known) {

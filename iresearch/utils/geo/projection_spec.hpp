@@ -79,6 +79,7 @@ struct Datum {
   double radius = 6378137;
   double flattening = 1 / 298.257223563;
   double meridian = 0;
+  Area area;
   std::span<const DatumShift> known;
   std::optional<DatumShift> own = std::nullopt;
 };

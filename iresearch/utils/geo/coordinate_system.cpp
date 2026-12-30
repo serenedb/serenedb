@@ -99,6 +99,7 @@ Datum DatumOf(const tables::GeodeticRow& row) noexcept {
     .flattening =
       ellipsoid.inverse_flattening == 0 ? 0 : 1 / ellipsoid.inverse_flattening,
     .meridian = meridian.longitude * DegreesOf(tables::kUnits[meridian.unit]),
+    .area = tables::kAreas[row.area],
     .known = {tables::kShifts + row.first_shift, row.shifts}};
 }
 

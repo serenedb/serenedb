@@ -48,7 +48,7 @@ class Reprojection {
 
  private:
   struct Side {
-    Side(const Datum& datum, const Area& area);
+    Side(const Datum& datum, const Area& used);
 
     const DatumShift* ShiftAt(double longitude, double latitude,
                               bool is_served) const noexcept;

@@ -328,3 +328,95 @@ definition	there	comes_back
 +proj=wink1 +lat_1=50 +R=6370997	POINT(-12509423.36 -6671692.46) POINT(-6671692.46 0) POINT(1078419.39 2223897.49) POINT(8398453.53 8339615.57)	t
 +proj=wink2 +lat_1=50 +R=6370997	POINT(-10757353.94 -7150650.36) POINT(-5480086.85 0) POINT(892383.73 2473047.71) POINT(7111669.07 8703499.83)	t
 +proj=wintri +lat_1=50.467 +R=6370997	POINT(-9779916.47 -7344940.11) POINT(-5459187.54 0) POINT(887075.34 2225263.29) POINT(6321942.32 8641370.98)	t
+
+
+# The ways to write a PROJ string: angles in degrees, minutes and seconds, ellipsoids
+# by any two of their numbers, shifts, meridians, units, zones.
+query
+SELECT system, ST_AsText(ST_Transform('SRID=4326;POINT(12 45)'::geometry, system), 3) AS moved FROM (VALUES
+  (1, '+proj=merc +lon_0=9d30''E +datum=WGS84'),
+  (2, '+proj=merc +lon_0=9d30''15"E +datum=WGS84'),
+  (3, '+proj=merc +lon_0=9.5W +datum=WGS84'),
+  (4, '+proj=merc +lon_0=-9d30'' +datum=WGS84'),
+  (5, '+proj=tmerc +lat_0=45d30''S +lon_0=9d +datum=WGS84'),
+  (6, '+proj=tmerc +lon_0=9 +pm=paris +datum=WGS84'),
+  (7, '+proj=tmerc +lon_0=9 +pm=2d20''14.025"E +datum=WGS84'),
+  (8, '+proj=tmerc +lon_0=9 +a=6378137 +es=0.0066943799901413165'),
+  (9, '+proj=tmerc +lon_0=9 +a=6378137 +e=0.08181919084262149'),
+  (10, '+proj=tmerc +lon_0=9 +a=6378137 +f=0.0033528106647474805'),
+  (11, '+proj=tmerc +lon_0=9 +a=6378137 +b=6356752.314245179'),
+  (12, '+proj=tmerc +lon_0=9 +a=6378137 +rf=298.257223563'),
+  (13, '+proj=tmerc +lon_0=9 +R=6371000'),
+  (14, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7'),
+  (15, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2'),
+  (16, '+proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=@null'),
+  (17, '+proj=krovak +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel'),
+  (18, '+proj=krovak +czech +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel'),
+  (19, '+proj=utm +zone=32 +datum=WGS84'),
+  (20, '+proj=utm +zone=32 +south +datum=WGS84'),
+  (21, '+proj=geos +h=35785831 +lon_0=0 +datum=WGS84'),
+  (22, '+proj=geos +h=35785831 +lon_0=0 +sweep=x +datum=WGS84'),
+  (23, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=10 +R=6371000'),
+  (24, '+proj=lcc +lat_1=45 +lat_2=45 +lat_0=45 +lon_0=9 +datum=WGS84'),
+  (25, '+proj=lcca +lat_0=45 +lon_0=9 +datum=WGS84'),
+  (26, '+proj=omerc +lat_0=0 +lonc=9 +alpha=30 +datum=WGS84'),
+  (27, '+proj=omerc +lat_0=0 +lonc=9 +alpha=90 +datum=WGS84'),
+  (28, '+proj=tmerc   +lon_0=9   +datum=WGS84'),
+  (29, 'proj=tmerc lon_0=9 datum=WGS84'),
+  (30, '+proj=tmerc +lon_0=9 +datum=WGS84 +units=us-ft'),
+  (31, '+proj=tmerc +lon_0=9 +datum=WGS84 +vunits=ft'),
+  (32, '+proj=cea +lat_ts=30 +datum=WGS84'),
+  (33, '+proj=eqdc +lat_1=30 +lat_2=60 +datum=WGS84'),
+  (34, '+proj=aea +lat_1=30 +lat_2=30 +datum=WGS84'),
+  (35, '+proj=laea +lat_0=90 +datum=WGS84'),
+  (36, '+proj=laea +lat_0=-90 +datum=WGS84'),
+  (37, '+proj=stere +lat_0=90 +lat_ts=70 +datum=WGS84'),
+  (38, '+proj=ortho +lat_0=45 +lon_0=9 +R=6371000'),
+  (39, '+proj=gnom +lat_0=45 +lon_0=9 +R=6371000'),
+  (40, '+proj=aeqd +lat_0=45 +lon_0=12 +datum=WGS84'),
+  (41, '+proj=longlat +datum=WGS84'),
+  (42, '+proj=geocent +datum=WGS84')) v(n, system) ORDER BY n;
+----
+system	moved
++proj=merc +lon_0=9d30'E +datum=WGS84	POINT(278298.727 5591295.919)
++proj=merc +lon_0=9d30'15"E +datum=WGS84	POINT(277834.896 5591295.919)
++proj=merc +lon_0=9.5W +datum=WGS84	POINT(2393369.052 5591295.919)
++proj=merc +lon_0=-9d30' +datum=WGS84	POINT(2393369.052 5591295.919)
++proj=tmerc +lat_0=45d30'S +lon_0=9d +datum=WGS84	POINT(236540.642 10029837.944)
++proj=tmerc +lon_0=9 +pm=paris +datum=WGS84	POINT(52257.385 4985158.102)
++proj=tmerc +lon_0=9 +pm=2d20'14.025"E +datum=WGS84	POINT(52257.385 4985158.102)
++proj=tmerc +lon_0=9 +a=6378137 +es=0.0066943799901413165	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +e=0.08181919084262149	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +f=0.0033528106647474805	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +b=6356752.314245179	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +rf=298.257223563	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +R=6371000	POINT(235880.016 5008140.309)
++proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7	POINT(236620.227 4988886.202)
++proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2	POINT(236561.97 4988883.838)
++proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=@null	POINT(236540.642 4989325.235)
++proj=krovak +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel	POINT(-1009098.719 -1574957.319)
++proj=krovak +czech +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel	POINT(1009098.719 1574957.319)
++proj=utm +zone=32 +datum=WGS84	POINT(736446.026 4987329.505)
++proj=utm +zone=32 +south +datum=WGS84	POINT(736446.026 14987329.505)
++proj=geos +h=35785831 +lon_0=0 +datum=WGS84	POINT(890321.266 4233246.184)
++proj=geos +h=35785831 +lon_0=0 +sweep=x +datum=WGS84	POINT(884097.922 4234544.457)
++proj=nsper +h=3000000 +lat_0=40 +lon_0=10 +R=6371000	POINT(155852.75 552183.995)
++proj=lcc +lat_1=45 +lat_2=45 +lat_0=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
++proj=lcca +lat_0=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
++proj=omerc +lat_0=0 +lonc=9 +alpha=30 +datum=WGS84	POINT(482531.323 5065028.641)
++proj=omerc +lat_0=0 +lonc=9 +alpha=90 +datum=WGS84	POINT(333958.472 5591295.919)
++proj=tmerc   +lon_0=9   +datum=WGS84	POINT(236540.642 4989325.235)
+proj=tmerc lon_0=9 datum=WGS84	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +datum=WGS84 +units=us-ft	POINT(776050.424 16369144.541)
++proj=tmerc +lon_0=9 +datum=WGS84 +vunits=ft	POINT(236540.642 4989325.235)
++proj=cea +lat_ts=30 +datum=WGS84	POINT(1157835.363 5180102.329)
++proj=eqdc +lat_1=30 +lat_2=60 +datum=WGS84	POINT(910768.867 5051751.721)
++proj=aea +lat_1=30 +lat_2=30 +datum=WGS84	POINT(983932.432 4891697.054)
++proj=laea +lat_0=90 +datum=WGS84	POINT(1016549.866 -4782491.107)
++proj=laea +lat_0=-90 +datum=WGS84	POINT(2446417.762 11509490.663)
++proj=stere +lat_0=90 +lat_ts=70 +datum=WGS84	POINT(1066935.344 -5019536.144)
++proj=ortho +lat_0=45 +lon_0=9 +R=6371000	POINT(235772.295 4365.617)
++proj=gnom +lat_0=45 +lon_0=9 +R=6371000	POINT(235933.965 4368.611)
++proj=aeqd +lat_0=45 +lon_0=12 +datum=WGS84	POINT(0 0)
++proj=longlat +datum=WGS84	POINT(12 45)
++proj=geocent +datum=WGS84	POINT(4418870.679 939259.958)

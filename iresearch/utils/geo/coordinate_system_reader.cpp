@@ -678,6 +678,7 @@ WrittenSystem Builder::Finish() && {
                                    _datum.radius, _datum.flattening)) {
     _datum.radius = known->datum.radius;
     _datum.flattening = known->datum.flattening;
+    _datum.area = known->datum.area;
     _datum.known = known->datum.known;
     system.datum_row = known->row;
   }
@@ -1226,7 +1227,7 @@ bool WrittenSystem::SharesCoordinates(const WrittenSystem& other) const {
 std::expected<WrittenSystem, std::string> ReadCoordinateSystem(
   std::string_view text) {
   text = absl::StripAsciiWhitespace(text);
-  if (text.starts_with('+')) {
+  if (text.starts_with('+') || text.starts_with("proj=")) {
     auto spec = ParseProjString(text);
     if (!spec) {
       return Failure{std::move(spec.error())};

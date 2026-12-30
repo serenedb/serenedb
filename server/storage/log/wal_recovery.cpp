@@ -21,6 +21,7 @@
 #include "server/storage/log/wal_recovery.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/time/time.h>
@@ -129,6 +130,9 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
   const ConnectionContext::AccessScopeGuard guard{context, scope};
   auto& scheduler = irs::Runtime::Get().Scheduler();
   {
+    auto& connection = ConnectionContext::Get(context);
+    connection.replays_rows = true;
+    const absl::Cleanup replayed = [&] { connection.replays_rows = false; };
     duckdb::TaskExecutor replays{scheduler};
     for (const auto& table : tables) {
       table->ScheduleRecovery(context, replays);

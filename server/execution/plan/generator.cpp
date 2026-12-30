@@ -82,6 +82,11 @@ void PhysicalPlan::SeedSamples(RandomEngine& random) {
   }
 }
 
+void PhysicalPlan::Include(const PhysicalPlan& other) {
+  samples.append_range(other.samples);
+  parallel_unsafe |= other.parallel_unsafe;
+}
+
 OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
   PhysicalOperator& op) {
   if (op.IsSource()) {

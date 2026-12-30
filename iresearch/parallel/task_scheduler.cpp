@@ -632,11 +632,16 @@ bool TaskScheduler::CheckLeave(SchedulerWorker& worker, int64_t slice) {
   const auto mine = account.bound.load(std::memory_order_relaxed);
   const auto used = account.vruntime.load(std::memory_order_relaxed) +
                     TimePoint::ToNanos(worker.bound_used + slice);
-  if (queue.HasArrivals() &&
-      (mine >= 2 || used > queue.Floor() + MIN_SLICE_NANOS) &&
-      queue.TakeArrival()) {
-    worker.arrival_leave = true;
-    return true;
+  if (queue.HasArrivals()) {
+    if (mine >= 2) {
+      if (queue.TakeArrival()) {
+        worker.arrival_leave = true;
+        return true;
+      }
+    } else if (used > queue.Floor() && queue.lock.try_lock()) {
+      queue.Refresh();
+      queue.lock.unlock();
+    }
   }
   const auto top = queue.Top();
   const auto top_bound = top & TaskSchedulerQueue::NO_TOP;

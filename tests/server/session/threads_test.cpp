@@ -513,6 +513,28 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
   ExpectLightTasksToRunAtOnce(scheduler);
 }
 
+TEST(DuckDBScheduler, LightQueryDoesNotWaitForTheTurnOfAHeavyOne) {
+  constexpr int kTasks = 101;
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  SpinQuery heavy{scheduler, 1};
+  const auto light = scheduler.CreateProducer(
+    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
+  std::vector<int64_t> waits;
+  for (int i = 0; i < kTasks; ++i) {
+    ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 1; }));
+    const auto held = heavy.state.held_ns.load();
+    auto ran = std::make_shared<std::atomic<bool>>(false);
+    scheduler.ScheduleTask(*light, std::make_shared<FunctionTask>([&, ran] {
+      waits.push_back(heavy.state.held_ns - held);
+      *ran = true;
+    }));
+    ASSERT_TRUE(WaitFor([&] { return ran->load(); }));
+  }
+  std::ranges::sort(waits);
+  EXPECT_LT(waits[kTasks / 2], duckdb::TaskSchedulerQueue::TURN_NANOS * 3 / 4);
+}
+
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
   auto& scheduler = irs::Runtime::Get().Scheduler();
   const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(5)};
@@ -586,6 +608,42 @@ TEST(DuckDBScheduler, ListedAccountWithoutWorkerArrivesWithItsNextTask) {
   EXPECT_FALSE(queue.Enqueue(producer, &task, 1, false));
   EXPECT_TRUE(queue.HasArrivals());
   EXPECT_TRUE(queue.TakeArrival());
+}
+
+TEST(DuckDBScheduler, QueryThatUsedLessIsSelectedFirst) {
+  duckdb::TaskScheduler scheduler;
+  duckdb::TaskSchedulerQueue queue;
+  const auto heavy = std::make_shared<duckdb::SchedulerAccount>(
+    queue, duckdb::SchedulerClass::FOREGROUND);
+  const auto light = std::make_shared<duckdb::SchedulerAccount>(
+    queue, duckdb::SchedulerClass::FOREGROUND);
+  duckdb::ProducerToken heavy_token{heavy};
+  duckdb::ProducerToken light_token{light};
+  const auto arrive = [&](duckdb::ProducerToken& token,
+                          duckdb::SchedulerAccount& account) {
+    std::shared_ptr<duckdb::Task> task = std::make_shared<FunctionTask>([] {});
+    ASSERT_TRUE(queue.Enqueue(token, &task, 1, false));
+    queue.Publish(account);
+  };
+  const auto select = [&] {
+    const absl::MutexLock guard(queue.lock);
+    return queue.Select();
+  };
+  const auto leave = [&](duckdb::SchedulerAccount& account) {
+    std::shared_ptr<duckdb::Task> task;
+    ASSERT_TRUE(queue.Dequeue(account, task));
+    queue.Leave(account);
+  };
+  queue.Charge(*heavy, duckdb::TaskSchedulerQueue::TURN_NANOS);
+  arrive(heavy_token, *heavy);
+  ASSERT_EQ(select(), heavy);
+  leave(*heavy);
+  arrive(heavy_token, *heavy);
+  arrive(light_token, *light);
+  EXPECT_EQ(select(), light);
+  leave(*light);
+  EXPECT_EQ(select(), heavy);
+  leave(*heavy);
 }
 
 TEST(DuckDBScheduler, LeavingAClaimedAccountWakesAWorkerForTheTaskItKept) {

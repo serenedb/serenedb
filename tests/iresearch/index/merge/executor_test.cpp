@@ -458,10 +458,10 @@ TEST_F(MergeExecutorTest, AMergeThatWaitsForAnotherEndsWithItsStatement) {
     const MergeSession session{4};
     auto& context = session.Context();
     if (!cancelled) {
-      context.query_deadline = static_cast<duckdb::idx_t>(
+      context.SetDeadline(static_cast<duckdb::idx_t>(
         duckdb::TimePoint::Now() +
         duckdb::TimePoint::FromNanos(
-          std::chrono::nanoseconds{kBlocked}.count()));
+          std::chrono::nanoseconds{kBlocked}.count())));
     }
     auto merge = std::async(std::launch::async,
                             [&] { return ExecuteMerge(context, *plan); });

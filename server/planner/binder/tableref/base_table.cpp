@@ -454,6 +454,9 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
     const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
     return sdb::connector::ScanOf(context, relation, at);
   }();
+  if (!scan.files_of_view.empty()) {
+    AllowFilesOfView(*local, scan.files_of_view);
+  }
   if (!scan.location.empty()) {
     AllowLocation(scan.location);
   }
@@ -782,6 +785,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   if (!found && !ref.reference && use == TableRefUse::READ &&
       !name.IsQualified() && !GetRecorder()) {
     if (const auto last = ShellScanLastResult(context, name.name)) {
+      SetAlwaysRequireRebind();
       last->alias = ref.alias.empty() ? name.name : ref.alias;
       last->column_name_alias = std::move(ref.column_name_alias);
       return Bind(*last);

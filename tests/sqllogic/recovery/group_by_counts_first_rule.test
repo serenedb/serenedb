@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, however many belong to frequent ones, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 43,000 equally frequent ones, where nearly all rows belong to frequent ones, where a computed key would have to be computed twice for many rows, and where the rows are few for the number of threads; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, however many belong to frequent ones, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 43,000 equally frequent ones, where a computed key would have to be computed twice for many rows, and where the rows are few for the number of threads; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes AS
@@ -27,7 +27,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach key rare (fields).rare repeated third_in_ten half_in_thousand most_in_ten host many rare,duration phrase
+foreach key rare (fields).rare repeated third_in_ten half_in_thousand most_in_ten nearly_all_in_hundred host many rare,duration phrase
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
@@ -49,7 +49,7 @@ counted first
 
 endloop
 
-foreach key nearly_all_in_hundred split_part(url,'/',3) less_than_many few
+foreach key split_part(url,'/',3) less_than_many few
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';

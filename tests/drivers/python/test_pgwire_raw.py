@@ -4790,8 +4790,14 @@ def test_search_index_whose_dictionary_plans_a_pivot(conn):
 
 
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
-@pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
-def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
+@pytest.mark.parametrize("steps, slow_read, before", [
+    (("describe statement",), 2, []),
+    (("describe",), 2, ["2"]),
+    (("execute",), 2, ["2"]),
+    (("describe", "execute"), 2, ["2"]),
+    (("describe", "execute"), 3, ["2", "T"]),
+])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, steps, slow_read, before, ended_by):
     reads = "SELECT coalesce(last_value, 0) FROM pg_sequences WHERE sequencename = 'pivot_reads'"
     other = WireConn()
     try:
@@ -4801,10 +4807,15 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
             conn.run_ok("SET statement_timeout = '1s'")
         conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') "
                        f">= {slow_read} THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
-        conn.bind("", "", params=(b"1",))
-        if step == "describe":
-            conn.describe("P", "")
+        conn.sync()
+        assert types(conn.drain_to_ready()) == ["1", "Z"]
+        if steps == ("describe statement",):
+            conn.describe("S", "")
         else:
+            conn.bind("", "", params=(b"1",))
+        if "describe" in steps:
+            conn.describe("P", "")
+        if "execute" in steps:
             conn.execute("")
         conn.sync()
         if ended_by == "cancel":
@@ -4814,7 +4825,7 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
                 time.sleep(0.05)
             conn.cancel()
         msgs = conn.drain_to_ready()
-        assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+        assert types(msgs) == [*before, "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
         assert int(first_field(other.run_ok(reads))) == slow_read
     finally:
         other.run("DROP SEQUENCE IF EXISTS pivot_reads")

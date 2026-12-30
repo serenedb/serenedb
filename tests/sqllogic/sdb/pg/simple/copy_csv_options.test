@@ -5,7 +5,7 @@ control substitution on
 
 
 statement ok
-SET preserve_insertion_order = true;
+SET SESSION preserve_insertion_order = true;
 
 
 statement ok

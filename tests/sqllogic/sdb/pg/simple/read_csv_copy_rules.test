@@ -5,7 +5,7 @@ control substitution on
 
 
 statement ok
-SET preserve_insertion_order = true;
+SET SESSION preserve_insertion_order = true;
 
 
 # header = 'match' compares the first line with the names given
@@ -37,6 +37,25 @@ statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'match');
 ----
 db error: ERROR: read_csv: header := 'match' compares the first line with names or columns, give one of them
+
+
+# header takes a Boolean value or 'match', and nothing else
+foreach value 'maybe' ['match'] [true] [] NULL
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := ${value});
+----
+db error: ERROR: header requires a Boolean value or "match"
+
+
+endloop
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'yes', all_varchar := true);
+----
+id	name
+1	x
 
 
 # on_error = 'ignore' skips a row whose value doesn't convert, and a malformed row still fails

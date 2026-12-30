@@ -524,14 +524,21 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
     case HEADER: {
       const auto written = OptionText(values);
       option.match = absl::EqualsIgnoreCase(written, "match");
-      if (option.match || values.empty()) {
-        option.flag = true;
-      } else if (!copy) {
-        option.flag = CopyOptionBool(values, key);
-      } else if (!ParsePostgresBool(written, option.flag)) {
-        ThrowInvalid("header requires a Boolean value or \"match\"");
+      option.flag = option.match || values.empty();
+      if (option.flag) {
+        break;
       }
-      break;
+      if (copy) {
+        if (ParsePostgresBool(written, option.flag)) {
+          break;
+        }
+      } else if (const auto flag =
+                   values[0].DefaultTryCastAs(LogicalType::BOOLEAN);
+                 flag && !flag->IsNull()) {
+        option.flag = BooleanValue::Get(*flag);
+        break;
+      }
+      ThrowInvalid("header requires a Boolean value or \"match\"");
     }
     case NULL_STR:
       option.texts =

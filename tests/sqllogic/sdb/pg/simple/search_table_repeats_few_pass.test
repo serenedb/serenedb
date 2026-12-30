@@ -73,8 +73,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=29772, rows=306, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=29772, rows=306, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=52428, rows=312, time=0.000000s) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
-              TABLE_SCAN (est=52428, rows=312, time=0.000000s) Table: rep_few_runs; Projections: gaps, middle
+            PROJECTION (est=52428, rows=1777, time=0.000000s) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
+              TABLE_SCAN (est=52428, rows=1777, time=0.000000s) Table: rep_few_runs; Projections: gaps, middle
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: gaps; Check: gaps IS NULL}

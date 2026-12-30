@@ -43,6 +43,16 @@ namespace {
 
 constexpr size_t kNotLoaded = std::numeric_limits<size_t>::max();
 
+bool PicksFewRows(const irs::ColFilterChain::Col& filter) {
+  constexpr uint64_t kRowsPerNull = 16;
+  if (filter.null_check != irs::NullCheckKind::IsNull) {
+    return false;
+  }
+  const auto& block = filter.reader->DataBlocks()[filter.checked.block];
+  const auto nulls = block.statistics.NullCount();
+  return nulls.IsValid() && nulls.GetIndex() * kRowsPerNull < block.tuple_count;
+}
+
 }  // namespace
 
 struct FullScanner::Distinct {
@@ -333,8 +343,7 @@ bool FullScanner::LocateFilter(uint64_t& end) {
     const auto column = absl::c_find_if(d.returned, [&](const auto& returned) {
       return absl::c_linear_search(filter.output_slots, returned.slot);
     });
-    if (d.filtered || column == d.returned.end() ||
-        filter.null_check == irs::NullCheckKind::IsNull) {
+    if (d.filtered || column == d.returned.end() || PicksFewRows(filter)) {
       return false;
     }
     d.filtered = &*column;

@@ -52,7 +52,6 @@
 #include <tuple>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/app/thread_stacks.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -652,7 +651,7 @@ TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
   }
   std::thread waiting{[&] {
     EXPECT_THROW(std::ignore = CollectStacks(*waiter.context, kTimeout),
-                 duckdb::InterruptException);
+                 irs::QueryCanceled);
   }};
   waiter.context->Interrupt();
   waiting.join();

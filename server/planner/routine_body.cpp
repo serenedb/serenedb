@@ -344,7 +344,7 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
 void ThrowNoParameter(const ParameterExpression& parameter) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
                   ERR_MSG("there is no parameter $", parameter.Identifier()),
-                  CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
+                  CURSOR_POS(parameter.GetQueryLocation()));
 }
 
 }  // namespace duckdb

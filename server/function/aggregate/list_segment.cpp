@@ -15,6 +15,9 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -589,7 +592,8 @@ static idx_t ScanVarcharData(const ListSegmentFunctions&,
       idx_t current_offset = 0;
       while (current_offset < str_length) {
         if (!child_state.segment) {
-          throw InternalException("Insufficient data to read string");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Insufficient data to read string"));
         }
         auto child_data = GetStringData(child_state.segment);
         idx_t max_copy =
@@ -675,8 +679,9 @@ static idx_t ScanListData(const ListSegmentFunctions& functions,
                                                offset - starting_offset,
                                                child_vector, starting_offset);
     if (child_read != offset - starting_offset) {
-      throw InternalException(
-        "Insufficient data in linked list to read list entries");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Insufficient data in linked list to read list entries"));
     }
     ListVector::SetListSize(result, offset);
 
@@ -963,15 +968,16 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       break;
     }
     default:
-      throw InternalException(absl::StrCat(
-        "LIST aggregate not yet implemented for ", type.ToString()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("LIST aggregate not yet implemented for ", type.ToString()));
   }
 }
 
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,
                              const LogicalType& type) {
   if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   irs::ResolveOr<FixedWidthTypes>(

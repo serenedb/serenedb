@@ -12,6 +12,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/list.hpp"
@@ -47,10 +49,11 @@ static void RepeatFunction(DataChunk& args, ExpressionState& state,
         result_str.Finalize();
         return result_str;
       } else {
-        throw ObjectSizeException(
-          "Cannot create a string of size: '%d' * '%d', the maximum supported "
-          "string size is: '%d'",
-          size_str, copy_count, string_t::MAX_STRING_SIZE);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG("Cannot create a string of size: '", size_str, "' * '",
+                  copy_count, "', the maximum supported string size is: '",
+                  string_t::MAX_STRING_SIZE, "'"));
       }
     });
 }
@@ -81,9 +84,10 @@ static void RepeatListFunction(DataChunk& args, ExpressionState& state,
     idx_t result_length;
     if (!TryMultiplyOperator::Operation(list_input.length, copy_count,
                                         result_length)) {
-      throw OutOfRangeException(
-        "Cannot create a list of size: '%d' * '%d', the result is too large",
-        list_input.length, copy_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Cannot create a list of size: '", list_input.length, "' * '",
+                copy_count, "', the result is too large"));
     }
     // reserve the worst-case child capacity up front so an absurd target
     // size fails before we enter a 10^N-iteration Append loop

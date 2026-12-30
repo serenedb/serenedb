@@ -14,7 +14,8 @@
 #include <vector>
 
 #include "iresearch/types/interval.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -46,8 +47,9 @@ class SeriesLists {
   template<typename WRITE>
   void Add(idx_t row, idx_t count, WRITE&& write) {
     if (count > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Lists larger than 2^32 elements are not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
     const auto offset = ListVector::GetListSize(_result);
     ListVector::Reserve(_result, offset + count);
@@ -146,7 +148,8 @@ void TimestampRange(DataChunk& args, ExpressionState& state, Vector& result) {
       continue;
     }
     if (!start.IsFinite() || !end.end.IsFinite()) {
-      throw InvalidInputException("Interval infinite bounds not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Interval infinite bounds not supported"));
     }
     if (const auto series =
           TryEvenSeries<STEP>(start, end.end, step, INCLUSIVE)) {

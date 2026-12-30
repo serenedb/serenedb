@@ -43,7 +43,8 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/session/connection.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -89,7 +90,8 @@ class BoundaryFiles final : public LocalFileSystem {
       absl::MutexLock lock(_mutex);
       auto& position = _positions.at(&handle);
       if (position + bytes > fail_after && failures.fetch_add(1) == 0) {
-        throw IOException("injected sniffer read failure");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("injected sniffer read failure"));
       }
       const auto count = LocalFileSystem::Read(handle, buffer, bytes);
       position += count;
@@ -118,7 +120,8 @@ class BoundaryFiles final : public LocalFileSystem {
         location <
           static_cast<idx_t>(LocalFileSystem::GetFileSize(handle)) / 2) {
       ++failures;
-      throw IOException("injected read-ahead I/O failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("injected read-ahead I/O failure"));
     }
     LocalFileSystem::Read(handle, buffer, bytes, location);
   }

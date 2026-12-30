@@ -114,7 +114,7 @@ void Reject(duckdb::CastParameters& parameters, int code,
     THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message),
                     ERR_CONSTRAINT(constraint));
   }
-  duckdb::HandleCastError::AssignError(message, parameters);
+  duckdb::HandleCastError::AssignError(message, parameters, code);
 }
 
 std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,

@@ -38,6 +38,7 @@ std::unique_ptr<QueryNode> AsRecursiveQuery(
   const std::vector<Identifier>& columns) {
   auto cte = std::make_unique<CommonTableExpressionInfo>();
   cte->aliases = columns;
+  cte->is_recursive = true;
   cte->query_node =
     PEGTransformerFactory::ToRecursiveCTE(std::move(body), name, columns, {});
   auto select = std::make_unique<SelectNode>();

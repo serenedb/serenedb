@@ -18,7 +18,8 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -38,8 +39,9 @@ auto DispatchComparison(ExpressionType comparison, FUNC& func) {
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
       return func.template operator()<T, LessThanEquals>();
     default:
-      throw InternalException(
-        "Unsupported comparison type for comparison filter executor");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported comparison type for comparison filter executor"));
   }
 }
 

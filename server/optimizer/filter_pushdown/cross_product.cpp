@@ -12,6 +12,8 @@
 #include "server/planner/operator/cross_product.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -33,8 +35,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownCrossProduct(
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
       break;
     default:
-      throw InternalException(
-        "Unsupported join type for cross product push down");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported join type for cross product push down"));
   }
   irs::containers::FlatHashSet<TableIndex> left_bindings, right_bindings;
   if (!filters.empty()) {

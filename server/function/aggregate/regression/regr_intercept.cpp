@@ -29,17 +29,20 @@ struct RegrInterceptState {
   RegrSlopeState slope;
 };
 
-struct RegrInterceptOperation {
-  static constexpr bool PLAIN_STATE = true;
+struct RegrInterceptOperation : public PairAggregate<RegrInterceptOperation> {
+  static PairMoments Moments(const RegrInterceptState& state) {
+    auto moments = RegrSlopeOperation::Moments(state.slope);
+    moments.sum_x = state.sum_x;
+    moments.sum_y = state.sum_y;
+    return moments;
+  }
 
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.count++;
-    state.sum_x += x;
-    state.sum_y += y;
-    RegrSlopeOperation::Operation<A_TYPE, B_TYPE, RegrSlopeState, OP>(
-      state.slope, y, x, idata);
+  static void SetMoments(RegrInterceptState& state,
+                         const PairMoments& moments) {
+    state.count = moments.count;
+    state.sum_x = moments.sum_x;
+    state.sum_y = moments.sum_y;
+    RegrSlopeOperation::SetMoments(state.slope, moments);
   }
 
   template<typename STATE, typename OP>
@@ -65,8 +68,6 @@ struct RegrInterceptOperation {
     auto y_avg = state.sum_y / state.count;
     target = y_avg - target * x_avg;
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 }  // namespace

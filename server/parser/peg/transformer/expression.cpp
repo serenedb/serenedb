@@ -43,6 +43,7 @@
 #include "server/parser/expression/subquery_type.hpp"
 #include "server/parser/keyword_reference.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/peg/special_string_utils.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/tableref/empty.hpp"
@@ -52,7 +53,7 @@ namespace duckdb {
 namespace {
 
 bool HasQuotes(const MatcherToken& token) {
-  return token.text.starts_with('"');
+  return token.text.starts_with('"') || HasUnicodePrefix(token.text);
 }
 
 std::string_view IntervalFunction(DatePartSpecifier unit) {
@@ -1390,16 +1391,16 @@ InPredicate PEGTransformerFactory::TransformInPredicate(
 BetweenInLikeOperator PEGTransformerFactory::TransformBetweenLikeOp(
   PEGTransformer& transformer, const bool& has_result,
   std::unique_ptr<ParsedExpression> between_like_op_expression) {
-  if (has_result &&
-      between_like_op_expression->GetExpressionClass() ==
-        ExpressionClass::FUNCTION &&
-      downCast<FunctionExpression>(*between_like_op_expression)
-        .FunctionName()
-        .GetIdentifierName()
-        .starts_with('!')) {
-    throw ParserException(
-      "NOT cannot precede an operator that is already negated (!~~, !~~*, !~ "
-      "or !~*)");
+  if (has_result && between_like_op_expression->GetExpressionClass() ==
+                      ExpressionClass::FUNCTION) {
+    const auto& name =
+      downCast<FunctionExpression>(*between_like_op_expression).FunctionName();
+    if (name.GetIdentifierName().starts_with('!') ||
+        name == "not_like_escape" || name == "not_ilike_escape") {
+      throw ParserException(
+        "NOT cannot precede an operator that is already negated (!~~, !~~*, !~ "
+        "or !~*)");
+    }
   }
   return {has_result, std::move(between_like_op_expression)};
 }
@@ -1514,6 +1515,10 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
       symbol = "LIKE";
     } else if (symbol == "~~*") {
       symbol = "ILIKE";
+    } else if (symbol == "!~~") {
+      symbol = "not_like_escape";
+    } else if (symbol == "!~~*") {
+      symbol = "not_ilike_escape";
     }
     operands.push_back(std::move(*escape_clause));
   }

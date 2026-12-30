@@ -63,6 +63,17 @@ static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
+static void CollectRelations(const ParsedExpression& expr,
+                             std::vector<Identifier>& relations) {
+  if (expr.GetExpressionClass() == ExpressionClass::STAR) {
+    relations.push_back(downCast<StarExpression>(expr).RelationName());
+    return;
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expr,
+    [&](const ParsedExpression& child) { CollectRelations(child, relations); });
+}
+
 StarExpressionType Binder::FindStarExpression(
   std::unique_ptr<ParsedExpression>& expr, StarExpression** star, bool is_root,
   bool in_columns) {
@@ -129,6 +140,21 @@ StarExpressionType Binder::FindStarExpression(
         "COLUMNS expression is not allowed inside another COLUMNS expression");
     }
     in_columns = true;
+    if (current_star.Expression() && current_star.RelationName().empty()) {
+      std::vector<Identifier> relations;
+      CollectRelations(*current_star.Expression(), relations);
+      const auto is_first = [&](const Identifier& name) {
+        const auto& first = relations.front();
+        if (name == first || name.empty() || first.empty()) {
+          return name == first;
+        }
+        const auto table = bind_context.GetBinding(QualifiedName{name});
+        return table && table == bind_context.GetBinding(QualifiedName{first});
+      };
+      if (!relations.empty() && absl::c_all_of(relations, is_first)) {
+        current_star.RelationNameMutable() = std::move(relations.front());
+      }
+    }
 
     if (*star) {
       // we can have multiple
@@ -144,7 +170,7 @@ StarExpressionType Binder::FindStarExpression(
   }
   // the star of COUNT(tbl.*) is rewritten when the aggregate is bound
   optional_ptr<const ParsedExpression> count_star;
-  if (IsQualifiedCountStar(*expr)) {
+  if (CountedRelation(*expr)) {
     count_star = &GetFunctionArguments(*expr)[0].GetExpression();
   }
   ParsedExpressionIterator::EnumerateChildren(
@@ -278,16 +304,12 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   belongs_to_star(function);
   function.reference = {.builtin = sdb::catalog::Kind::ScalarFunction};
   auto& right = function.GetArgumentsMutable()[1];
-  if (function.FunctionName() == "regexp_full_match" &&
-      right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+  if (function.FunctionName() == "regexp_full_match" && function.IsOperator()) {
     auto& prefixed =
       downCast<FunctionExpression>(*right.GetExpressionMutable());
-    if (prefixed.FunctionName() == "||" &&
-        prefixed.GetArguments().size() == 2) {
-      belongs_to_star(prefixed);
-      auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
-      right = std::move(pattern);
-    }
+    belongs_to_star(prefixed);
+    auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+    right = std::move(pattern);
   }
   // `* SIMILAR TO '[regex]'` filters column names by regex (it becomes
   // COLUMNS('[regex]') below), so it is not the SQL SIMILAR TO predicate the
@@ -429,25 +451,24 @@ static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
   return arguments.size() == 1 ? &arguments[0].GetExpression() : nullptr;
 }
 
-bool Binder::IsQualifiedCountStar(const ParsedExpression& expr) {
+const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
   const auto* counted = WhatIsCounted(expr);
-  return counted && IsQualifiedStar(*counted);
+  return counted && IsQualifiedStar(*counted)
+           ? &downCast<StarExpression>(*counted).RelationName()
+           : nullptr;
 }
 
 void Binder::CountRowOfOuterTable(ParsedExpression& expr) {
-  if (!IsQualifiedCountStar(expr)) {
+  const auto* counted = CountedRelation(expr);
+  if (!counted) {
     return;
   }
-  auto& counted = GetFunctionArgumentsMutable(expr)[0];
-  const auto& star = downCast<StarExpression>(counted.GetExpression());
-  const QualifiedName relation{star.RelationName()};
-  if (bind_context.GetBinding(relation) ||
-      bind_context.FindColumn({.name = relation.name}, star.GetQueryLocation())
-        .table) {
+  const QualifiedName relation{*counted};
+  if (bind_context.GetBinding(relation)) {
     return;
   }
   if (const auto table = bind_context.FindNearest(relation).only) {
-    counted = FunctionArgument(RowOf(*table));
+    GetFunctionArgumentsMutable(expr)[0] = FunctionArgument(RowOf(*table));
   }
 }
 
@@ -486,11 +507,17 @@ static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(
 }
 
 static std::unique_ptr<ParsedExpression> WhatCountsRows(
-  BindContext& tables, const Binding& table, const ParsedExpression& row,
+  Binder& binder, const Binding& table, const ParsedExpression& row,
   ExpressionBinder* reader) {
+  binder.CheckRowRead(table);
+  if (table.row_is_value) {
+    return ColumnRefExpression::Resolved(table.GetColumnNames().front(),
+                                         table.GetBindingAlias());
+  }
   if (!table.IsNullExtended()) {
     return nullptr;
   }
+  auto& tables = binder.bind_context;
   auto presence = tables.PresenceOf(table, reader);
   return presence ? std::move(presence)
                   : AnyColumnNotNull(ColumnsOfRow(row, tables));
@@ -499,11 +526,11 @@ static std::unique_ptr<ParsedExpression> WhatCountsRows(
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of
 //! tbl is counted
 static std::unique_ptr<ParsedExpression> GetCountStarArgument(
-  BindContext& bind_context, const StarExpression& star,
-  ExpressionBinder* reader) {
+  Binder& binder, const StarExpression& star, ExpressionBinder* reader) {
+  auto& bind_context = binder.bind_context;
   const QualifiedName relation{star.RelationName()};
   if (const auto table = bind_context.GetBinding(relation)) {
-    return WhatCountsRows(bind_context, *table, star, reader);
+    return WhatCountsRows(binder, *table, star, reader);
   }
   // struct.*
   auto found = bind_context.FindColumn({.name = star.RelationName()},
@@ -529,8 +556,8 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   std::unique_ptr<ParsedExpression> count_argument;
   const bool is_star = IsQualifiedStar(*counted);
   if (is_star) {
-    count_argument = GetCountStarArgument(
-      bind_context, downCast<StarExpression>(*counted), reader);
+    count_argument =
+      GetCountStarArgument(*this, downCast<StarExpression>(*counted), reader);
   } else {
     const auto name = TableOfRow(*counted);
     const auto table =
@@ -538,7 +565,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
     if (!table) {
       return nullptr;
     }
-    count_argument = WhatCountsRows(bind_context, *table, *counted, reader);
+    count_argument = WhatCountsRows(*this, *table, *counted, reader);
   }
   auto result = expr.Copy();
   if (is_star && result->GetAlias().empty()) {
@@ -549,8 +576,12 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   auto& arguments = GetFunctionArgumentsMutable(*result);
   if (count_argument) {
     arguments[0] = FunctionArgument(std::move(count_argument));
-  } else {
-    arguments.clear();
+    return result;
+  }
+  arguments.clear();
+  if (result->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    downCast<FunctionExpression>(*result).GetQualifiedNameMutable().name =
+      Identifier{"count_star"};
   }
   return result;
 }

@@ -1,0 +1,29 @@
+# A session zone that is an offset is written into an Arrow file as Arrow writes offsets.
+
+control substitution on
+
+foreach zone,arrow UTC+3,-03:00 GMT-05:30,+05:30 Europe/Berlin,Europe/Berlin
+
+statement ok
+SET TimeZone = '${zone}';
+
+
+statement ok
+COPY (SELECT timestamptz '2026-10-10 09:55:01+00' AS t, '2026-10-10 09:55:01.123456789+00'::timestamptz_ns AS n) TO '${__TEST_DIR__}/zone.arrow' (FORMAT arrow);
+
+
+query
+SELECT strpos(encode(content, 'escape'), '${arrow}') > 0 AS named FROM read_blob('${__TEST_DIR__}/zone.arrow');
+----
+named
+t
+
+
+query
+SELECT t = timestamptz '2026-10-10 09:55:01+00' AS same, typeof(n) AS type, n::VARCHAR = '2026-10-10 09:55:01.123456789+00'::timestamptz_ns::VARCHAR AS same_ns FROM read_arrow('${__TEST_DIR__}/zone.arrow');
+----
+same	type	same_ns
+t	TIMESTAMPTZ_NS	t
+
+
+endloop

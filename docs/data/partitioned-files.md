@@ -85,13 +85,14 @@ A condition on a column inside the files, such as `ordered_on`, opens every file
 
 ## Types of partition columns {#hive-types}
 
-Folder names are text, so SereneDB chooses the type of a partition column from the values it finds in all paths:
+Folder names are text, so SereneDB chooses the type of a partition column from the values it finds in all paths, after decoding [percent-encoded](#null-and-special-characters-in-folder-names) characters:
 
 | Type | Every value of the key is |
 | --- | --- |
 | `BIGINT` | A whole number without leading zeros, such as `month=1` |
 | `DATE` | A date, such as `day=2026-03-01` |
-| `TIMESTAMP` | A timestamp written with a plain space and colons, such as `at=2026-03-01 10:30:00` |
+| `TIMESTAMP` | A timestamp, such as `at=2026-03-01 10:30:00` |
+| `TIME` | A time of day, such as `at=10:30:00` |
 | `VARCHAR` | Anything else, such as `city=Berlin`, `month=01` or `weight=2.5` |
 
 In this dataset `day` is a `DATE`, and the leading zeros make `warehouse` a `VARCHAR`:
@@ -102,7 +103,7 @@ In this dataset `day` is a `DATE`, and the leading zeros make `warehouse` a `VAR
 
 <SqlLogicTest id="data/partitioned-files/hive_types" />
 
-Use it for folders such as `month=01`, and for timestamps in folders that `COPY` writes, where the space and the colons are [percent-encoded](#null-and-special-characters-in-folder-names).
+Use it for folders such as `month=01`.
 
 A name in `hive_types` finds its partition key in any letter case, such as `year` for the folder `Year=2025`. A key with exactly this name goes first. A name that isn't a partition key fails the query, and so does a value that doesn't convert to the type:
 

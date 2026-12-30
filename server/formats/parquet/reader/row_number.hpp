@@ -61,7 +61,8 @@ class RowNumberColumnReader : public ColumnReader {
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
   }
-  uint64_t TotalCompressedSize() override { return 0; }
+  void GatherColumnChunks(irs::containers::FlatHashSet<idx_t>&) const override {
+  }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override {}
@@ -91,7 +92,8 @@ class RowGroupColumnReader : public ColumnReader {
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
   }
-  uint64_t TotalCompressedSize() override { return 0; }
+  void GatherColumnChunks(irs::containers::FlatHashSet<idx_t>&) const override {
+  }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override {}

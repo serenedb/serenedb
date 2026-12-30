@@ -789,6 +789,54 @@ size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
     });
 }
 
+template<size_t kCodes, typename OnEscape>
+IRS_FORCE_INLINE uint64_t Literals(uint64_t escapes, bool& escaped,
+                                   OnEscape on_escape) noexcept {
+  uint64_t literals = escaped;
+  escapes &= ~literals;
+  escaped = false;
+  while (escapes != 0) {
+    const auto at = static_cast<size_t>(std::countr_zero(escapes));
+    on_escape(at);
+    escaped = at + 1 == kCodes;
+    literals |= uint64_t{2} << at;
+    escapes &= ~(uint64_t{3} << at);
+  }
+  return literals;
+}
+
+size_t DecodedSizeScalar(const uint8_t* lengths, const uint8_t* in,
+                         size_t in_size) noexcept {
+  size_t size = 0;
+  size_t pos = 0;
+  while (pos + sizeof(uint64_t) <= in_size) {
+    const auto escapes = detail::EscapeMask(Load64(in + pos));
+    if (escapes == 0) [[likely]] {
+      for (size_t i = 0; i < sizeof(uint64_t); ++i) {
+        size += lengths[in[pos + i]];
+      }
+      pos += sizeof(uint64_t);
+      continue;
+    }
+    const auto escape =
+      pos + static_cast<size_t>(std::countr_zero(escapes)) / 8;
+    while (pos < escape) {
+      size += lengths[in[pos++]];
+    }
+    ++size;
+    pos += 2;
+  }
+  while (pos < in_size) {
+    if (in[pos] != kEscape) {
+      size += lengths[in[pos++]];
+    } else {
+      ++size;
+      pos += 2;
+    }
+  }
+  return pos == in_size ? size : kCorrupt;
+}
+
 #if defined(__x86_64__)
 constexpr size_t kJobs = 512;
 constexpr size_t kJobLine = 511;
@@ -1051,6 +1099,48 @@ size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
   }
   return done;
 }
+
+template<bool kEscapes>
+IRS_TARGET_AVX512_VBMI2 size_t DecodedSize512(const uint8_t* lengths,
+                                              const uint8_t* in,
+                                              size_t in_size) noexcept {
+  const auto lengths_a = _mm512_loadu_si512(lengths);
+  const auto lengths_b = _mm512_loadu_si512(lengths + 64);
+  const auto lengths_c = _mm512_loadu_si512(lengths + 128);
+  const auto lengths_d = _mm512_loadu_si512(lengths + 192);
+  const auto escape = _mm512_set1_epi8(static_cast<char>(kEscape));
+  const auto zero = _mm512_setzero_si512();
+  auto size = zero;
+  size_t literals = 0;
+  bool escaped = false;
+  for (size_t pos = 0; pos < in_size; pos += 64) {
+    const uint64_t block = _bzhi_u64(
+      ~uint64_t{0}, static_cast<uint32_t>(std::min<size_t>(in_size - pos, 64)));
+    const auto codes = _mm512_maskz_loadu_epi8(block, in + pos);
+    const uint64_t escapes = _mm512_mask_cmpeq_epi8_mask(block, codes, escape);
+    auto counted = block;
+    if constexpr (kEscapes) {
+      const auto literal =
+        Literals<64>(escapes, escaped, [](size_t) IRS_FORCE_INLINE {});
+      if ((literal & ~block) != 0) [[unlikely]] {
+        return kCorrupt;
+      }
+      counted &= ~literal;
+      literals += static_cast<size_t>(std::popcount(literal));
+    } else if (escapes != 0) [[unlikely]] {
+      return DecodedSize512<true>(lengths, in, in_size);
+    }
+    const auto of_codes = _mm512_mask_blend_epi8(
+      _mm512_movepi8_mask(codes),
+      _mm512_permutex2var_epi8(lengths_a, codes, lengths_b),
+      _mm512_permutex2var_epi8(lengths_c, codes, lengths_d));
+    size = _mm512_add_epi64(
+      size, _mm512_sad_epu8(_mm512_maskz_mov_epi8(counted, of_codes), zero));
+  }
+  return escaped
+           ? kCorrupt
+           : static_cast<size_t>(_mm512_reduce_add_epi64(size)) + literals;
+}
 #endif
 
 constexpr size_t kGroupCodes = sizeof(uint64_t);
@@ -1107,16 +1197,10 @@ IRS_FORCE_INLINE void Locate(const Decoder& decoder, const uint8_t* in,
       if (codes - begin < kBlock) {
         left &= (uint64_t{1} << (codes - begin)) - 1;
       }
-      uint64_t literals = escaped;
-      left &= ~literals;
-      escaped = false;
-      while (left != 0) {
-        const auto at = static_cast<size_t>(std::countr_zero(left));
-        run.escapes[escapes++] = static_cast<uint16_t>(begin + at);
-        escaped = at + 1 == kBlock;
-        literals |= uint64_t{2} << at;
-        left &= ~(uint64_t{3} << at);
-      }
+      const auto literals =
+        Literals<kBlock>(left, escaped, [&](size_t at) IRS_FORCE_INLINE {
+          run.escapes[escapes++] = static_cast<uint16_t>(begin + at);
+        });
       const auto is_literal = __builtin_convertvector(
         __builtin_bit_cast(simd::Bools<kBlock>,
                            static_cast<simd::MaskBits<kBlock>>(literals)),
@@ -1321,6 +1405,16 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
   decoder.symbols[kEscape] = 0;
   decoder.lengths[kEscape] = 0;
   return static_cast<uint32_t>(pos);
+}
+
+size_t DecodedSize(const Decoder& decoder, const uint8_t* in,
+                   size_t in_size) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512Vbmi2()) {
+    return DecodedSize512<false>(decoder.lengths, in, in_size);
+  }
+#endif
+  return DecodedSizeScalar(decoder.lengths, in, in_size);
 }
 
 Decompressed DecompressStrings(const Decoder& decoder,

@@ -1,0 +1,183 @@
+# description: approx_quantile returns the same values for every kind of data and however the rows arrive: whole columns, few or many groups, filters, NULLs, windows and stored states
+
+# one thread, so that the rows are always merged in the same order
+statement ok
+SET threads=1;
+
+statement ok
+CREATE TABLE measured AS SELECT i, (i * 7919 + i * i % 1009) % 100003 AS n, CASE WHEN i % 7 = 3 THEN NULL ELSE (i * 7919 + i * i % 1009) % 100003 END AS gaps, i % 5 AS few, i % 700 AS many FROM range(50000) r(i);
+
+# evenly spread, negative, repeated, sorted, spread over many magnitudes, and with values far outside
+query
+SELECT round(approx_quantile(n / 7.0, 0.5), 6)::DECIMAL(18, 6) AS even, round(approx_quantile(50000.5 - n, 0.9), 6)::DECIMAL(18, 6) AS negative, round(approx_quantile((n % 10)::DOUBLE, 0.33), 6)::DECIMAL(18, 6) AS repeated, round(approx_quantile(i::DOUBLE, 0.99), 6)::DECIMAL(18, 6) AS sorted FROM measured;
+----
+even	negative	repeated	sorted
+7141.495222	40003.000000	3.000000	49499.500477
+
+query
+SELECT round(approx_quantile(exp(n / 9000.0), 0.95), 4)::DECIMAL(18, 4) AS magnitudes, round(approx_quantile(CASE WHEN n % 1000 = 0 THEN 1e15 ELSE n / 1e6 END, 0.5), 9)::DECIMAL(18, 9) AS outliers, round(approx_quantile(CASE WHEN n % 1000 = 0 THEN 1e15 ELSE n / 1e6 END, 0.999) / 1e15, 6)::DECIMAL(18, 6) AS far FROM measured;
+----
+magnitudes	outliers	far
+38423.1585	0.050044156	0.501244
+
+query
+SELECT list_transform(approx_quantile(n / 7.0, [0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 1]), lambda x: round(x, 6)::DECIMAL(18, 6)) AS quantiles FROM measured;
+----
+quantiles
+{16.136858,138.361287,1430.302586,3573.491324,7141.495222,10713.595431,12857.438929,14143.265115,14271.816511,14285.464286}
+
+# the quantiles in any order, and more of them than means in a small group
+
+query
+SELECT list_transform(approx_quantile(n / 7.0, [0.9, 0.1, 0.5, 0.5, 0.001, 1, 0.25]), lambda x: round(x, 6)::DECIMAL(18, 6)) AS mixed, list_transform(approx_quantile(n / 7.0, [1, 0.99, 0.5, 0.01, 0.001]), lambda x: round(x, 6)::DECIMAL(18, 6)) AS falling FROM measured;
+----
+mixed	falling
+{12857.438929,1430.302586,7141.495222,7141.495222,16.136858,14285.464286,3573.491324}	{14285.464286,14143.265115,7141.495222,138.361287,16.136858}
+
+query
+SELECT count(*) AS groups, sum(list_sum(list_transform(q, lambda x: round(x, 3)::DECIMAL(18, 3)))) AS total, sum(q[1]) AS least, sum(q[-1]) AS most FROM (SELECT many, approx_quantile(n, [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1]) AS q FROM measured WHERE i % 3 = 0 GROUP BY many) g;
+----
+groups	total	least	most
+700	734471140.000	1931647	67998113
+
+# every type
+query
+SELECT approx_quantile((n % 120)::TINYINT, 0.5) AS tiny, approx_quantile((n % 30000)::SMALLINT, 0.5) AS small, approx_quantile(n::INTEGER, 0.5) AS int, approx_quantile(n::BIGINT * 1000003, 0.5) AS big, approx_quantile(n::HUGEINT * 1000003, 0.5) AS huge, approx_quantile(n::FLOAT, 0.5)::INTEGER AS float FROM measured;
+----
+tiny	small	int	big	huge	float
+59	13349	49990	49990616525	49990616525	49990
+
+query
+SELECT approx_quantile((n / 100.0)::DECIMAL(9, 2), 0.7) AS decimals, approx_quantile((n / 100.0)::DECIMAL(18, 3), [0.1, 0.7]) AS more, approx_quantile(DATE '2020-01-01' + (n % 1000)::INTEGER, 0.7) AS day, approx_quantile(TIMESTAMP '2020-01-01' + to_seconds(n), 0.7) AS moment, approx_quantile(TIME '00:00:00' + to_seconds(n % 80000), [0.7]) AS clock FROM measured;
+----
+decimals	more	day	moment	clock
+699.95	{100.121,699.948}	2021-12-01	2020-01-01 19:26:34.782214	{13:53:08.517731}
+
+# NULLs, no values, one value, and values that are not finite
+query
+SELECT round(approx_quantile(gaps / 7.0, 0.5), 6)::DECIMAL(18, 6) AS gaps, approx_quantile(NULL::DOUBLE, 0.5) AS none, approx_quantile(n, 0.5) FILTER (WHERE i = 77) AS one, approx_quantile(n, 0.5) FILTER (WHERE i < 0) AS no_rows, round(approx_quantile(CASE WHEN i % 3 = 0 THEN 'nan'::DOUBLE WHEN i % 3 = 1 THEN '-inf'::DOUBLE ELSE n END, 0.5), 6)::DECIMAL(18, 6) AS finite FROM measured;
+----
+gaps	none	one	no_rows	finite
+7139.590413	NULL	10629	NULL	50015.947065
+
+# sizes around the 801 values that are compressed at a time
+query
+SELECT rows, (SELECT list_transform(approx_quantile(n / 7.0, [0.02, 0.5, 0.98]), lambda x: round(x, 6)::DECIMAL(18, 6)) FROM measured WHERE i < rows) AS quantiles FROM (VALUES (1), (2), (3), (64), (799), (800), (801), (802), (1602), (1603), (2048), (2049)) sizes(rows) ORDER BY rows;
+----
+rows	quantiles
+1	{0.000000,0.000000,0.000000}
+2	{0.000000,565.714286,1131.428571}
+3	{0.000000,1131.428571,2263.142857}
+64	{150.205709,7155.214286,14123.943072}
+799	{296.196182,7125.343750,14021.403433}
+800	{296.674595,7117.125000,14013.524132}
+801	{297.153007,7107.719246,14020.724069}
+802	{297.631420,7099.571429,14020.384387}
+1602	{307.456707,7150.639752,14022.983324}
+1603	{307.655629,7154.821766,14022.821409}
+2048	{302.016044,7157.222023,14017.754589}
+2049	{302.164531,7153.928413,14017.634940}
+
+# groups
+query
+SELECT few, round(approx_quantile(n / 7.0, 0.25), 6)::DECIMAL(18, 6) AS q25, round(approx_quantile(gaps / 7.0, 0.75), 6)::DECIMAL(18, 6) AS q75, approx_quantile(n, 0.5) FILTER (WHERE i % 2 = 0) AS half FROM measured GROUP BY few ORDER BY few;
+----
+few	q25	q75	half
+0	3565.177117	10711.357735	49976
+1	3573.397800	10711.949387	49946
+2	3562.644213	10704.929088	50072
+3	3588.865005	10725.922568	49979
+4	3569.477934	10706.368421	49906
+
+
+query
+SELECT count(*) AS groups, sum(q) AS total, sum(low) AS low, sum(high) AS high FROM (SELECT many, approx_quantile(n, 0.5) AS q, approx_quantile(n, [0.1, 0.9])[1] AS low, approx_quantile(gaps, 0.99) AS high FROM measured GROUP BY many) q;
+----
+groups	total	low	high
+700	34992140	6861759	59286066
+
+
+query
+SELECT count(*) AS groups, sum(q) AS total FROM (SELECT approx_quantile(few, 0.5) AS q FROM (SELECT i // 300 AS run, few FROM measured) t GROUP BY run) q;
+----
+groups	total
+167	334
+
+# sorted groups in which hardly any value is left, and some with none
+
+query
+SELECT count(*) AS groups, count(q) AS filled, sum(q) AS total, sum(low) AS low FROM (SELECT run, approx_quantile(rare, 0.5) AS q, approx_quantile(rare, [0.1, 0.9])[1] AS low FROM (SELECT i // 90 AS run, CASE WHEN n % 101 = 0 THEN n END AS rare FROM measured ORDER BY i) t GROUP BY run) q;
+----
+groups	filled	total	low
+556	315	15431740	13134949
+
+query
+SELECT few, approx_quantile(CASE WHEN n % 997 = 0 THEN n END, 0.5) AS rare, approx_quantile(CASE WHEN i < 0 THEN n END, 0.5) AS none FROM measured GROUP BY few ORDER BY few;
+----
+few	rare	none
+0	55832	NULL
+1	62811	NULL
+2	46859	NULL
+3	79760	NULL
+4	42372	NULL
+
+# the filter leaves some rows of each batch
+query
+SELECT round(approx_quantile(n / 7.0, 0.5), 6)::DECIMAL(18, 6) AS odd, count(*) AS rows FROM (SELECT * FROM measured WHERE n % 3 = 1 ORDER BY i) q;
+----
+odd	rows
+7148.534219	16581
+
+query
+SELECT sum(q) AS running, sum(w) AS sliding FROM (SELECT approx_quantile(n, 0.5) OVER (ORDER BY i) AS q, approx_quantile(n, 0.9) OVER (ORDER BY i ROWS BETWEEN 1000 PRECEDING AND CURRENT ROW) AS w FROM measured WHERE i < 3000) t;
+----
+running	sliding
+149115692	269367861
+
+# a running window over rows without a value
+
+query
+SELECT sum(q) AS running, count(q) AS filled, count(DISTINCT q) AS different FROM (SELECT approx_quantile(CASE WHEN i % 40 = 7 THEN n END, 0.5) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS q FROM measured WHERE i < 12000) t;
+----
+running	filled	different
+628001247	11993	62
+
+# stored states: how many centroids there are, what they weigh, and what is left after merging them
+statement ok
+CREATE TABLE states AS SELECT few, approx_quantile(n / 7.0, 0.5) EXPORT_STATE AS state FROM measured GROUP BY few;
+
+query
+SELECT few, s."count" AS rows, len(s.centroids) AS centroids, list_sum(list_transform(s.centroids, lambda c: c.weight))::BIGINT AS weight, round(list_sum(list_transform(s.centroids, lambda c: c.weight * c.mean)), 3)::DECIMAL(18, 3) AS total FROM (SELECT few, state::STRUCT("count" UBIGINT, "min" DOUBLE, "max" DOUBLE, centroids STRUCT(mean DOUBLE, weight DOUBLE)[]) AS s FROM states) q ORDER BY few;
+----
+few	rows	centroids	weight	total
+0	10000	109	10000	71398923.429
+1	10000	110	10000	71368798.714
+2	10000	112	10000	71381506.714
+3	10000	110	10000	71522908.429
+4	10000	112	10000	71435706.143
+
+query
+SELECT round(finalize(combine_aggr(state ORDER BY few)), 6)::DECIMAL(18, 6) AS merged FROM states;
+----
+merged
+7141.401129
+
+query
+SELECT few, round(finalize(state), 6)::DECIMAL(18, 6) AS stored, round(finalize(combine(state, state)), 6)::DECIMAL(18, 6) AS doubled FROM states ORDER BY few;
+----
+few	stored	doubled
+0	7137.282467	7137.282467
+1	7137.199164	7137.199164
+2	7140.782825	7140.782825
+3	7144.565004	7146.441360
+4	7139.348978	7139.348978
+
+statement ok
+RESET threads;
+
+# with more threads the order differs, and so may the last digits
+query
+SELECT approx_quantile(n / 7.0, 0.5) BETWEEN 7000 AND 7300 AS middle, approx_quantile(n / 7.0, 0) < 10 AS least FROM measured;
+----
+middle	least
+t	t

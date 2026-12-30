@@ -35,7 +35,6 @@
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/function/aggregate/executor.hpp"
 
 namespace duckdb {
 
@@ -156,17 +155,6 @@ struct MergeSortTree {
   Elements& Allocate(idx_t count, idx_t threads);
 
   void Build(ClientContext& context);
-
-  // {nth index, remainder}
-  std::pair<idx_t, idx_t> SelectNth(std::span<const FrameBounds> frames,
-                                    idx_t n) const;
-
-  inline ElementType NthElement(idx_t i) const {
-    if (tree.empty() || tree.front().first.empty()) {
-      return INVALID;
-    }
-    return tree.front().first[i];
-  }
 
   template<typename L>
   void AggregateLowerBound(const idx_t lower, const idx_t upper, const E needle,
@@ -466,166 +454,6 @@ void MergeSortTree<E, O, CMP, F, C>::BuildPart(const idx_t level_idx,
       }
     }
   }
-}
-
-template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(
-  std::span<const FrameBounds> frames, idx_t n) const {
-  // Find Nth element in a top-down traversal
-  idx_t result = 0;
-
-  // Handle special case of a 0/1-element tree
-  if (tree.size() < 2) {
-    ++n;
-
-    // Zero element tree always fails
-    if (tree[0].first.empty()) {
-      return {result, n};
-    }
-
-    // Either the element is in the frame or it isn't
-    const auto* level_data = tree[0].first.data();
-    const auto v = level_data[result];
-    for (const auto& frame : frames) {
-      n -= (v >= frame.start) && (v < frame.end);
-    }
-
-    return {result, n};
-  }
-
-  // The first level contains a single run,
-  // so the only thing we need is any cascading pointers
-  auto level_no = tree.size() - 2;
-  idx_t level_width = 1;
-  for (idx_t i = 0; i < level_no; ++i) {
-    level_width *= FANOUT;
-  }
-
-  // First, handle levels with cascading pointers
-  const auto min_cascaded = LowestCascadingLevel();
-  if (level_no > min_cascaded) {
-    // Initialise the cascade indices from the previous level
-    using CascadeRange = std::pair<idx_t, idx_t>;
-    std::array<CascadeRange, 3> cascades;
-    const auto& level = tree[level_no + 1].first;
-    for (idx_t f = 0; f < frames.size(); ++f) {
-      const auto& frame = frames[f];
-      auto& cascade_idx = cascades[f];
-      const auto lower_idx = UnsafeNumericCast<idx_t>(
-        absl::c_lower_bound(level, frame.start) - level.begin());
-      cascade_idx.first = lower_idx / CASCADING * FANOUT;
-      const auto upper_idx = UnsafeNumericCast<idx_t>(
-        absl::c_lower_bound(level, frame.end) - level.begin());
-      cascade_idx.second = upper_idx / CASCADING * FANOUT;
-    }
-
-    // Walk the cascaded levels
-    for (; level_no >= min_cascaded; --level_no) {
-      // The cascade indices into this level are in the previous level
-      const auto& level_cascades = tree[level_no + 1].second;
-
-      // Go over all children until we found enough in range
-      const auto* level_data = tree[level_no].first.data();
-      const auto level_size = tree[level_no].first.size();
-      while (true) {
-        idx_t matched = 0;
-        std::array<CascadeRange, 3> matches;
-        for (idx_t f = 0; f < frames.size(); ++f) {
-          const auto& frame = frames[f];
-          auto& cascade_idx = cascades[f];
-          auto& match = matches[f];
-
-          const auto lower_begin =
-            level_data + level_cascades[cascade_idx.first];
-          const auto lower_end =
-            level_data + level_cascades[cascade_idx.first + FANOUT];
-          match.first = UnsafeNumericCast<idx_t>(
-            std::lower_bound(lower_begin, lower_end, frame.start) - level_data);
-
-          const auto upper_begin =
-            level_data + level_cascades[cascade_idx.second];
-          const auto upper_end =
-            level_data + level_cascades[cascade_idx.second + FANOUT];
-          match.second = UnsafeNumericCast<idx_t>(
-            std::lower_bound(upper_begin, upper_end, frame.end) - level_data);
-
-          matched += idx_t(match.second - match.first);
-        }
-        if (matched > n || (result + 1) * level_width >= level_size) {
-          // Too much in this level, so move down to leftmost child candidate
-          // within the cascade range
-          for (idx_t f = 0; f < frames.size(); ++f) {
-            auto& cascade_idx = cascades[f];
-            auto& match = matches[f];
-            cascade_idx.first = (match.first / CASCADING + 2 * result) * FANOUT;
-            cascade_idx.second =
-              (match.second / CASCADING + 2 * result) * FANOUT;
-          }
-          break;
-        }
-
-        // Not enough in this child, so move right
-        for (idx_t f = 0; f < frames.size(); ++f) {
-          auto& cascade_idx = cascades[f];
-          ++cascade_idx.first;
-          ++cascade_idx.second;
-        }
-        ++result;
-        n -= matched;
-      }
-      result *= FANOUT;
-      level_width /= FANOUT;
-    }
-  }
-
-  // Continue with the uncascaded levels (except the first)
-  for (; level_no > 0; --level_no) {
-    const auto& level = tree[level_no].first;
-    auto range_begin =
-      level.begin() + UnsafeNumericCast<int64_t>(result * level_width);
-    auto range_end = range_begin + UnsafeNumericCast<int64_t>(level_width);
-    while (range_end < level.end()) {
-      idx_t matched = 0;
-      for (idx_t f = 0; f < frames.size(); ++f) {
-        const auto& frame = frames[f];
-        const auto lower_match =
-          std::lower_bound(range_begin, range_end, frame.start);
-        const auto upper_match =
-          std::lower_bound(lower_match, range_end, frame.end);
-        matched += idx_t(upper_match - lower_match);
-      }
-      if (matched > n) {
-        // Too much in this level, so move down to leftmost child candidate
-        // Since we have no cascade pointers left, this is just the start of the
-        // next level.
-        break;
-      }
-      // Not enough in this child, so move right
-      range_begin = range_end;
-      range_end += UnsafeNumericCast<int64_t>(level_width);
-      ++result;
-      n -= matched;
-    }
-    result *= FANOUT;
-    level_width /= FANOUT;
-  }
-
-  // The last level
-  const auto* level_data = tree[level_no].first.data();
-  ++n;
-
-  for (const auto limit = std::min<idx_t>(result + FANOUT, count);
-       result < limit; ++result) {
-    const auto v = level_data[result];
-    for (const auto& frame : frames) {
-      n -= (v >= frame.start) && (v < frame.end);
-    }
-    if (!n) {
-      break;
-    }
-  }
-
-  return {result, n};
 }
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>

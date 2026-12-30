@@ -12,7 +12,6 @@
 #include "server/planner/expression/constant.hpp"
 
 #include "iresearch/types/hash.hpp"
-#include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -29,6 +28,18 @@ void BoundConstantExpression::SetValue(Value value_p) {
 
 Value BoundConstantExpression::TakeValue() { return std::move(value); }
 
+std::optional<int64_t> BoundConstantExpression::TryGetInt64(
+  const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    return std::nullopt;
+  }
+  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
+  if (value.IsNull()) {
+    return std::nullopt;
+  }
+  return value.GetValue<int64_t>();
+}
+
 void BoundConstantExpression::SetReturnType(LogicalType type) {
   D_ASSERT(value.type() == type);
   value = value.WithType(type);
@@ -44,8 +55,7 @@ bool BoundConstantExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundConstantExpression>(other_p);
-  return value.type() == other.value.type() &&
-         !ValueOperations::DistinctFrom(value, other.value);
+  return value.type() == other.value.type() && value.HasSameData(other.value);
 }
 
 hash_t BoundConstantExpression::NodeHash() const {

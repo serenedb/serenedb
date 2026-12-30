@@ -87,9 +87,9 @@ insert into my_datalake.default_${__DATABASE__}.variant_array_prune_tbl values
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# filter on the scalar 'id' field prunes data file 1 (max id = 3)
+# Less-than on the sibling 'id' field prunes data file 2 (min id = 10).
 statement ok
-select * from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id > 5;
+select * from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id < 5;
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
@@ -102,7 +102,7 @@ CALL truncate_sdb_logs();
 
 # the surviving rows are correct
 query
-select count(*) from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id > 5;
+select count(*) from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id < 5;
 ----
 count
 3

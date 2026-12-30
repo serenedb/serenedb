@@ -2591,13 +2591,14 @@ void Writes::CheckOwnReferences(duckdb::ClientContext& context,
 
 bool Writes::Defers(catalog::Oid constraint,
                     duckdb::ConstraintCheckMode mode) const noexcept {
-  using enum duckdb::ConstraintCheckMode;
-  if (mode != DEFERRED && mode != DEFERRABLE) {
+  if (!duckdb::IsDeferrable(mode)) {
     return false;
   }
   const auto it = _own_deferred.find(constraint);
-  return it != _own_deferred.end() ? it->second
-                                   : _all_deferred.value_or(mode == DEFERRED);
+  return it != _own_deferred.end()
+           ? it->second
+           : _all_deferred.value_or(mode ==
+                                    duckdb::ConstraintCheckMode::DEFERRED);
 }
 
 void Writes::SetConstraints(duckdb::ClientContext& context,

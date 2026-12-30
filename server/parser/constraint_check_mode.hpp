@@ -22,6 +22,11 @@ enum class ConstraintCheckMode : uint8_t {
   DEFERRABLE,
 };
 
+constexpr bool IsDeferrable(ConstraintCheckMode mode) noexcept {
+  return mode == ConstraintCheckMode::DEFERRED ||
+         mode == ConstraintCheckMode::DEFERRABLE;
+}
+
 constexpr std::string_view AttributesOf(ConstraintCheckMode mode) noexcept {
   switch (mode) {
     case ConstraintCheckMode::DEFAULT:

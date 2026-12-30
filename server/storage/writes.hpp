@@ -167,8 +167,6 @@ struct StoreWrites {
     missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
-  // The keys and references whose check waits for the commit, or for a SET
-  // CONSTRAINTS ... IMMEDIATE.
   irs::containers::FlatHashSet<irs::field_id> postponed;
   using CheckedByForeignKey =
     irs::containers::FlatHashMap<irs::field_id,

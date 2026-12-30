@@ -40,6 +40,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Unique Constraints      | Yes           |   |
 | Primary Keys            | Yes           |   |
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
+| Deferrable Constraints  | Yes           | [`DEFERRABLE`, `INITIALLY DEFERRED`](../sql/constraints.md#deferred-checking) and `SET CONSTRAINTS` for primary keys, unique constraints and foreign keys |
 | Named Constraints       | Yes           |  |
 | Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
@@ -53,6 +54,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | ADD CHECK          | Yes           |                                                              |
 | ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
 | ADD FOREIGN KEY    | Yes           |  |
+| ALTER CONSTRAINT   | Yes           | When a foreign key is checked |
 | VALIDATE CONSTRAINT | Yes          |  |
 | DROP CONSTRAINT    | Yes           |                                                              |
 | ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET`/`DROP NOT NULL` |

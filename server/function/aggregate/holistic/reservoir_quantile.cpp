@@ -453,7 +453,7 @@ double CheckReservoirQuantile(const Value& quantile_val) {
 //! argument
 std::unique_ptr<FunctionData> BindReservoirQuantile(
   BindAggregateFunctionInput& input) {
-  Value quantile_val = input.GetConstant(1);
+  const auto quantile_val = input.GetNonNullConstant(1);
   std::vector<double> quantiles;
   if (quantile_val.type().id() != LogicalTypeId::LIST) {
     quantiles.push_back(CheckReservoirQuantile(quantile_val));

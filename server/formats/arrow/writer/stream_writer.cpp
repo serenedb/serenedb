@@ -111,6 +111,9 @@ void AddTypeMetadata(ArrowSchema* schema, const LogicalType& type,
                           absl::StrCat(scale));
   }
   SetSchemaMetadata(schema, metadata);
+  if (type.id() == LogicalTypeId::VARIANT) {
+    return;
+  }
   // Arrow keeps map keys and values under an entries struct, which has no
   // DuckDB type
   ArrowSchema* parent = schema;

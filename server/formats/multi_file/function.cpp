@@ -2670,9 +2670,11 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
   std::vector<LogicalType>& expected_types,
   std::shared_ptr<const CopyFromRules> rules) {
   auto interface = WrapAs(input.tf.function_info);
-  interface->copy_rules = std::move(rules);
   auto parsed = input.info.Copy();
-  parsed->options.clear();
+  if (rules->dialect == CopyDialectKind::PG_COPY) {
+    parsed->options.clear();
+  }
+  interface->copy_rules = std::move(rules);
   CopyFromFunctionBindInput parsed_input{*parsed, input.tf, input.relation,
                                          input.binder};
   return MultiFileFunction::MultiFileBindCopyInterface(

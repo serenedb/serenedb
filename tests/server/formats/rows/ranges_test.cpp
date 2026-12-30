@@ -281,10 +281,13 @@ std::string RandomField(std::mt19937_64& rng, const RowDialect& dialect) {
     return field;
   }
   constexpr char plain[] = {'a', 'b', ' '};
-  constexpr char special[] = {'a', ',', '\n', '"', ' '};
+  const char special[] = {'a', dialect.delimiter, '\n', '"', ' '};
   if (rng() % 2) {
     for (idx_t i = 0; i < size; ++i) {
       field += plain[rng() % 3];
+      if (dialect.delimiter_size > 1 && rng() % 4 == 0) {
+        field += dialect.delimiter;
+      }
     }
     return field;
   }
@@ -331,7 +334,7 @@ TEST(RowRangesTest, LiveRangesMatchWholeInput) {
   for (idx_t round = 0; round < 40; ++round) {
     const bool text = round % 2;
     const auto dialect = text ? RowDialect::PostgresText('\t')
-                              : RowDialect::PostgresCsv(',', '"', '"');
+                              : RowDialect::PostgresCsv(",", '"', '"');
     const auto input = LineitemRows(rng, text ? '\t' : ',', 200, 400);
     RowLexer lexer{dialect, 16,    std::numeric_limits<idx_t>::max(),
                    true,    false, true};
@@ -356,7 +359,7 @@ TEST(RowRangesTest, ConcurrentLiveRangesMatchWholeInput) {
   for (idx_t round = 0; round < 12; ++round) {
     const bool text = round % 2;
     const auto dialect = text ? RowDialect::PostgresText('\t')
-                              : RowDialect::PostgresCsv(',', '"', '"');
+                              : RowDialect::PostgresCsv(",", '"', '"');
     const auto input = LineitemRows(rng, text ? '\t' : ',', 3000, 3000);
     RowLexer lexer{dialect, 16,    std::numeric_limits<idx_t>::max(),
                    true,    false, true};
@@ -413,8 +416,11 @@ TEST(RowRangesTest, ConcurrentLiveRangesMatchWholeInput) {
 
 TEST(RowRangesTest, LivePiecesMatchWholeInput) {
   const std::array dialects = {
-    RowDialect::PostgresText('\t'), RowDialect::PostgresCsv(',', '"', '"'),
-    RowDialect::PostgresCsv(',', '"', '\\'),
+    RowDialect::PostgresText('\t'),
+    RowDialect::PostgresCsv(",", '"', '"'),
+    RowDialect::PostgresCsv(",", '"', '\\'),
+    RowDialect::PostgresCsv("||", '"', '"'),
+    RowDialect::PostgresCsv("<,;>", '"', '\\'),
     RowDialect::DuckDB(TestGrammar(',', false, NewLineIdentifier::CARRY_ON)),
     RowDialect::DuckDB(TestGrammar(',', true, NewLineIdentifier::SINGLE_N))};
   std::mt19937_64 rng{41};
@@ -427,6 +433,7 @@ TEST(RowRangesTest, LivePiecesMatchWholeInput) {
       for (idx_t column = 0; column < columns; ++column) {
         if (column > 0) {
           input += dialect.delimiter;
+          input.append(dialect.delimiter_tail, dialect.delimiter_size - 1);
         }
         input += RandomField(rng, dialect);
       }
@@ -484,7 +491,7 @@ TEST(RowRangesTest, WaitingRangeComputesMissingTransfers) {
     data += "\"\n";
   }
   const RowDialect dialects[] = {
-    RowDialect::PostgresCsv(',', '"', '"'),
+    RowDialect::PostgresCsv(",", '"', '"'),
     RowDialect::DuckDB(TestGrammar(',', false, NewLineIdentifier::SINGLE_N))};
   for (auto& dialect : dialects) {
     RowLexer lexer{dialect, 2, std::numeric_limits<idx_t>::max(), true};
@@ -519,7 +526,7 @@ TEST(RowRangesTest, LongRowReadsAreBoundedByRangeSize) {
     const std::string& data;
   };
   const Case cases[] = {
-    {RowDialect::PostgresCsv(',', '"', '"'), quoted},
+    {RowDialect::PostgresCsv(",", '"', '"'), quoted},
     {RowDialect::DuckDB(TestGrammar(',', true, NewLineIdentifier::SINGLE_N)),
      quoted},
     {RowDialect::DuckDB(TestGrammar(',', false, NewLineIdentifier::CARRY_ON)),
@@ -583,7 +590,7 @@ TEST(RowRangesTest, EmittedRowsKeepTheirWindows) {
     data.append(200, static_cast<char>('a' + row % 26));
     data += '\n';
   }
-  RowLexer lexer{RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true};
+  RowLexer lexer{RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true};
   RowRangesTestStream source{data};
   RowRanges ranges{Allocator::DefaultAllocator(), lexer, source, 0, data.size(),
                    (data.size() + 1) / 2,         true};
@@ -618,7 +625,7 @@ TEST(RowRangesTest, EmittedRowsKeepTheirWindows) {
 
 TEST(RowRangesTest, ReadAtEndRetainsMemory) {
   const std::string data = "a,b\nc,d\n";
-  RowLexer lexer{RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true};
+  RowLexer lexer{RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true};
   RowRangesTestStream source{data};
   RowRanges ranges{Allocator::DefaultAllocator(), lexer, source, 0, data.size(),
                    DConstants::INVALID_INDEX,     true};
@@ -782,7 +789,7 @@ TEST(RowRangesTest, OversizedRowsCarryOverIntact) {
   quoted += '"';
   const Case cases[] = {
     {RowDialect::PostgresText('\t'), escaped},
-    {RowDialect::PostgresCsv(',', '"', '"'), quoted},
+    {RowDialect::PostgresCsv(",", '"', '"'), quoted},
     {RowDialect::DuckDB(TestGrammar(',', true, NewLineIdentifier::SINGLE_N)),
      unquoted},
     {RowDialect::DuckDB(TestGrammar(',', true, NewLineIdentifier::SINGLE_N)),

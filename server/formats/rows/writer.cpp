@@ -25,7 +25,9 @@
 #include <cstring>
 #include <limits>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace duckdb {
 
@@ -317,31 +319,26 @@ void TextRows::Measure(std::span<const TextColumn> columns, idx_t begin_p,
 namespace {
 
 void WriteAffix(char** cursors, idx_t rows, std::string_view text) {
-  switch (text.size()) {
-    case 0:
-      return;
-    case 1: {
-      const char byte = text[0];
-      for (idx_t i = 0; i < rows; i++) {
-        *cursors[i]++ = byte;
-      }
-      return;
-    }
-    case 2: {
-      char pair[2];
-      memcpy(pair, text.data(), 2);
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], pair, 2);
-        cursors[i] += 2;
-      }
-      return;
-    }
-    default:
-      for (idx_t i = 0; i < rows; i++) {
-        memcpy(cursors[i], text.data(), text.size());
-        cursors[i] += text.size();
-      }
+  if (text.empty()) {
+    return;
   }
+  irs::Resolve<irs::ArityAxis<4, 1>>(
+    text.size(), [&]<size_t Size> IRS_FORCE_INLINE {
+      if constexpr (Size == irs::kAnyArity) {
+        for (idx_t i = 0; i < rows; i++) {
+          memcpy(cursors[i], text.data(), text.size());
+          cursors[i] += text.size();
+        }
+      } else {
+        char bytes[Size];
+        memcpy(bytes, text.data(), Size);
+        for (idx_t i = 0; i < rows; i++) {
+          char* const out = cursors[i];
+          cursors[i] = out + Size;
+          memcpy(out, bytes, Size);
+        }
+      }
+    });
 }
 
 void WriteTag(char*& cursor, char tag, idx_t row_size) {

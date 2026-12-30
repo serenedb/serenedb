@@ -2401,7 +2401,7 @@ void SetCopyText(SerializationContext& context, char delim,
                  std::string null_str) {
   context.copy_escaping =
     duckdb::TextEscaping{delim == '"' ? "\\\"" : "\"", 2, delim, true};
-  context.copy_delim = delim;
+  context.copy_delim.assign(1, delim);
   context.copy_null = std::move(null_str);
 }
 
@@ -2412,7 +2412,7 @@ void SerializeCopyTextHeader(SerializationContext& context,
   bool first = true;
   for (const auto& name : names) {
     if (!std::exchange(first, false)) {
-      writer.Write({&context.copy_delim, 1});
+      writer.Write(context.copy_delim);
     }
     const std::string_view text = name.GetIdentifierName();
     const auto size = escaping.Size(text);
@@ -2425,17 +2425,16 @@ void SerializeCopyTextHeader(SerializationContext& context,
   writer.Write("\n");
 }
 
-void SetCopyCsv(SerializationContext& context, char delim, char quote,
-                char escape, std::string null_str, std::string new_line,
-                bool single_column) {
+void SetCopyCsv(SerializationContext& context, CopyCsvFormat format) {
+  context.csv_specials =
+    duckdb::CsvWriteSpecials(format.delimiter, format.quote, format.comment);
   context.copy_escaping = {};
-  context.copy_delim = delim;
-  context.copy_null = std::move(null_str);
-  context.copy_newline = std::move(new_line);
-  context.csv_quote = quote;
-  context.csv_escape = escape;
-  context.csv_single_column = single_column;
-  context.csv_specials = duckdb::CsvWriteSpecials(delim, quote);
+  context.copy_delim = std::move(format.delimiter);
+  context.copy_null = std::move(format.null_str);
+  context.copy_newline = std::move(format.new_line);
+  context.csv_quote = format.quote;
+  context.csv_escape = format.escape;
+  context.csv_single_column = format.single_column;
 }
 
 void SerializeCopyCsvHeader(SerializationContext& context,
@@ -2445,7 +2444,7 @@ void SerializeCopyCsvHeader(SerializationContext& context,
   bool first = true;
   for (const auto& name : names) {
     if (!std::exchange(first, false)) {
-      writer.Write({&context.copy_delim, 1});
+      writer.Write(context.copy_delim);
     }
     const std::string_view text = name.GetIdentifierName();
     uint32_t size = 0;
@@ -2629,7 +2628,7 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
   const duckdb::TextRowShape text_shape{
     .tag = shape.tag,
     .field_count = shape.field_count,
-    .delimiter = shape.delimited ? std::string_view{&context.copy_delim, 1}
+    .delimiter = shape.delimited ? std::string_view{context.copy_delim}
                                  : std::string_view{},
     .first = shape.first,
     .before = shape.before,

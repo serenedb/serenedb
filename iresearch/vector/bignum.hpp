@@ -52,8 +52,8 @@ using Column = std::array<uint64_t, kRunRows>;
 using Digits = std::array<double, kRunRows>;
 
 struct Results {
-  alignas(ABSL_CACHELINE_SIZE) std::array<Column, kRunWords> words;
-  alignas(ABSL_CACHELINE_SIZE) Column signs;
+  ABSL_CACHELINE_ALIGNED std::array<Column, kRunWords> words;
+  ABSL_CACHELINE_ALIGNED Column signs;
   uint32_t bits;
 };
 
@@ -142,7 +142,7 @@ class Operand {
       Words(), [&](const Column& column) { return column[row] == word; });
   }
 
-  alignas(ABSL_CACHELINE_SIZE) std::array<Column, kRunWords> _columns;
+  ABSL_CACHELINE_ALIGNED std::array<Column, kRunWords> _columns;
   size_t _words = 1;
   uint32_t _bits = 0;
   bool _has_long = false;
@@ -161,9 +161,9 @@ class Divisor {
   bool HasZero() const { return _has_zero; }
 
  private:
-  alignas(ABSL_CACHELINE_SIZE) std::array<Digits, kDivisorDigits> _digits;
-  alignas(ABSL_CACHELINE_SIZE) Digits _inverse;
-  alignas(ABSL_CACHELINE_SIZE) Column _signs;
+  ABSL_CACHELINE_ALIGNED std::array<Digits, kDivisorDigits> _digits;
+  ABSL_CACHELINE_ALIGNED Digits _inverse;
+  ABSL_CACHELINE_ALIGNED Column _signs;
   size_t _size = 1;
   uint32_t _bits = 0;
   bool _has_zero = false;

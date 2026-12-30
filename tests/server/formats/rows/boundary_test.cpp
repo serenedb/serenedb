@@ -109,8 +109,8 @@ TEST(RowBoundaryTest, SyncAfterTextAndCsvLineBreaks) {
   check(text, "a\n\rb", true, 2);
   check(RowDialect::PostgresText('\t', '\r'), "a\r\rb\nc", true, 3);
 
-  const auto csv = RowDialect::PostgresCsv(',', '"', '\\');
-  const auto csv_carriage = RowDialect::PostgresCsv(',', '"', '\\', '\r');
+  const auto csv = RowDialect::PostgresCsv(",", '"', '\\');
+  const auto csv_carriage = RowDialect::PostgresCsv(",", '"', '\\', '\r');
   check(csv, "a\r", false, kInvalid);
   check(csv, "a\r", true, kInvalid);
   check(csv_carriage, "a\r", true, 2);
@@ -125,9 +125,9 @@ TEST(RowBoundaryTest, SyncMatchesTheByteScanner) {
   plain.delimiter[0] = ',';
   CsvGrammar escaped = plain;
   escaped.escape = '\\';
-  const RowDialect dialects[] = {RowDialect::PostgresCsv(',', '\0', '\0'),
-                                 RowDialect::PostgresCsv(',', '\0', '\\'),
-                                 RowDialect::PostgresCsv(',', '\0', '\\', '\r'),
+  const RowDialect dialects[] = {RowDialect::PostgresCsv(",", '\0', '\0'),
+                                 RowDialect::PostgresCsv(",", '\0', '\\'),
+                                 RowDialect::PostgresCsv(",", '\0', '\\', '\r'),
                                  RowDialect::DuckDB(plain),
                                  RowDialect::DuckDB(escaped)};
   constexpr char breaks[] = {'\n', '\r', '\\'};
@@ -153,7 +153,7 @@ TEST(RowBoundaryTest, SyncMatchesTheByteScanner) {
 
 TEST(RowBoundaryTest, ReadIntoDiscoversTheEndOfAStream) {
   const std::string data = "a,b\nc,d\n";
-  RowLexer lexer(RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true);
+  RowLexer lexer(RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true);
 
   PlainRowStream plain(data);
   auto& allocator = Allocator::DefaultAllocator();
@@ -182,7 +182,7 @@ TEST(RowBoundaryTest, ReadIntoDiscoversTheEndOfAStream) {
 
 TEST(RowBoundaryTest, ReadsAndCountsTheSameRows) {
   const std::string data = "a,b\nc,d\n";
-  RowLexer lexer(RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true);
+  RowLexer lexer(RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true);
   PlainRowStream source(data);
 
   RowRanges ranges(Allocator::DefaultAllocator(), lexer, source, 0,
@@ -220,7 +220,7 @@ TEST(RowBoundaryTest, ReadsAndCountsTheSameRows) {
 
 TEST(RowBoundaryTest, TransfersAtTheEdgesOfAQuotedInput) {
   const std::string data = "x\",y\nz,w\n";
-  RowLexer lexer(RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true);
+  RowLexer lexer(RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true);
   RowRangesTestStream source(data);
   RowRanges ranges(Allocator::DefaultAllocator(), lexer, source, 0, data.size(),
                    kInvalid, true);
@@ -473,7 +473,7 @@ TEST(RowBoundaryTest, UntrimmedQuotedSpacesAndUnmergedLineBreaks) {
   ASSERT_EQ(plain_fields.row_count, 16);
   ASSERT_EQ(plain_fields.end_count, 32);
 
-  const auto unescaped = RowDialect::PostgresCsv(',', '"', '\0');
+  const auto unescaped = RowDialect::PostgresCsv(",", '"', '\0');
   ASSERT_FALSE(unescaped.escape_in_quotes);
   RowLexer postgres(unescaped, 2, 1 << 20, true);
   const std::string quoted_field = "a,\"b\"\n";
@@ -535,7 +535,7 @@ TEST(RowBoundaryTest, LookupKeepsViewsStableWhenExtendingSegments) {
   for (idx_t i = 0; data.size() < 3 * RowLookup::SEGMENT_BYTES; i++) {
     absl::StrAppend(&data, "row", i, ",value", i, "\n");
   }
-  RowLexer lexer(RowDialect::PostgresCsv(',', '"', '"'), 2, 1 << 20, true);
+  RowLexer lexer(RowDialect::PostgresCsv(",", '"', '"'), 2, 1 << 20, true);
   RowRangesTestStream source(data);
   RowRanges ranges(Allocator::DefaultAllocator(), lexer, source, 0, data.size(),
                    kInvalid, true);

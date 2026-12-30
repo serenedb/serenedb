@@ -12,6 +12,7 @@
 #include "server/parser/literal.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -21,7 +22,6 @@
 #include <algorithm>
 #include <bit>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/blob.hpp"
@@ -183,9 +183,8 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
   return Value::BIGINT(value);
 }
 
-static Value PrefixedIntegerToBignum(const char* begin, const char* end,
-                                     uint32_t digit_bits, size_t bit_count,
-                                     bool negative) {
+static Value PrefixedIntegerToBignum(const char* end, uint32_t digit_bits,
+                                     size_t bit_count, bool negative) {
   const auto size = (bit_count + 7) / 8;
   if (size > bignum::kMaxBytes) {
     THROW_SQL_ERROR(
@@ -193,25 +192,26 @@ static Value PrefixedIntegerToBignum(const char* begin, const char* end,
       ERR_MSG("Integer literal is out of range: a BIGNUM can hold max ",
               bignum::kMaxBytes, " data bytes, the literal has ", size));
   }
-  std::vector<uint64_t> limbs;
-  limbs.reserve(bit_count / 64 + 1);
+  absl::InlinedVector<uint64_t, 8> limbs;
+  limbs.reserve((bit_count + 63) / 64);
   uint64_t limb = 0;
-  uint32_t shift = 0;
-  while (end != begin) {
+  for (size_t bits = 0; bits < bit_count;) {
     const char c = *--end;
     if (c == '_') {
       continue;
     }
     const auto digit = static_cast<uint64_t>(absl::HexDigitValue(c));
+    const auto shift = bits % 64;
     limb |= digit << shift;
-    shift += digit_bits;
-    if (shift >= 64) {
-      shift -= 64;
+    if (shift + digit_bits >= 64) {
       limbs.push_back(limb);
-      limb = digit >> (digit_bits - shift);
+      limb = digit >> (64 - shift);
     }
+    bits += digit_bits;
   }
-  limbs.push_back(limb);
+  if (limb != 0) {
+    limbs.push_back(limb);
+  }
   ArenaAllocator arena{Allocator::DefaultAllocator()};
   return Value::BIGNUM(
     bignum::FromLimbs(arena, limbs, negative ? ~uint64_t{0} : 0));
@@ -253,7 +253,7 @@ static Value PrefixedIntegerToBignum(const char* begin, const char* end,
     rest.size() - static_cast<idx_t>(absl::c_count(rest, '_'));
   const idx_t bit_count =
     128 - static_cast<idx_t>(std::countl_zero(high)) + rest_digits * digit_bits;
-  return PrefixedIntegerToBignum(begin, end, digit_bits, bit_count, negative);
+  return PrefixedIntegerToBignum(end, digit_bits, bit_count, negative);
 }
 
 [[gnu::noinline]] static Value WideDecimalIntegerToValue(

@@ -340,7 +340,7 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
   : _delimiter{options.delim.value_or(to_file ? ',' : '\t')},
     _limit{std::max<uint64_t>(
       options.buffer_size.value_or(to_file ? STANDARD_VECTOR_SIZE : 1), 1)},
-    _specials{CsvWriteSpecials(_delimiter, '"', '#')} {
+    _specials{CsvWriteSpecials({&_delimiter, 1}, '"', '#')} {
   if (!to_file) {
     return;
   }

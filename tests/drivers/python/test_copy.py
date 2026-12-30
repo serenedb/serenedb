@@ -271,7 +271,7 @@ def test_copy_from_stdin_csv_record_across_messages(conn: psycopg.Connection,
 
 _SPLIT_LABELS = ["plain", 'with "quotes"', "comma, inside", "multi\nline",
                  "tab\there", "back\\slash", "crlf\r\nlabel", "ünïcødé €",
-                 "", "trailing \\"]
+                 "", "trailing \\", "one | pipe", "two || pipes"]
 _SPLIT_ROWS = {1: 300, 13: 40_000, 8191: 120_000, 65539: 120_000}
 
 
@@ -286,6 +286,10 @@ def _split_payload(fmt: str, rows: list[tuple[int, str]], crlf: bool) -> bytes:
     elif fmt == "csv_escape":
         lines = [f'{x},"' + label.replace("\\", "\\\\").replace('"', '\\"') + '"'
                  for x, label in rows]
+    elif fmt == "csv_pipes":
+        lines = [f"{x}||" + ('"' + label.replace('"', '""') + '"'
+                             if any(c in label for c in ('"', "\n", "\r", "||"))
+                             else label) for x, label in rows]
     elif fmt == "text":
         lines = [f"{x}\t" + label.replace("\\", "\\\\").replace("\t", "\\t")
                  .replace("\n", "\\n").replace("\r", "\\r") for x, label in rows]
@@ -296,6 +300,7 @@ def _split_payload(fmt: str, rows: list[tuple[int, str]], crlf: bool) -> bytes:
 
 
 _SPLIT_OPTIONS = {"csv": "FORMAT csv", "csv_escape": "FORMAT csv, ESCAPE '\\'",
+                  "csv_pipes": "FORMAT csv, DELIMITER '||'",
                   "text": "FORMAT text", "json": "FORMAT json"}
 
 

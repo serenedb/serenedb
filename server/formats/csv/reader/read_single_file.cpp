@@ -142,7 +142,7 @@ static void ApplyCopyRules(CSVReaderOptions& options,
   auto& copy = rules->options;
   const bool csv = copy.format == CopyFormat::CSV;
   options.auto_detect = false;
-  options.SetDelimiter(std::string(1, copy.delimiter));
+  options.SetDelimiter(copy.delimiter);
   auto& dialect = options.dialect_options.state_machine_options;
   dialect.quote.Set(csv ? copy.quote : '\0');
   dialect.escape.Set(csv ? copy.escape : '\0');

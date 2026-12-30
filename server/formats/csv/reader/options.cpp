@@ -110,8 +110,7 @@ void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
 void CSVReaderOptions::SetReadOption(
   const Identifier& loption, const Value& value,
   std::span<const Identifier> expected_names) {
-  const auto option =
-    ParseCopyOption(CopyDialect::ForDuckDB(), loption, std::span(&value, 1));
+  const auto option = ParseReadCsvOption(loption, value);
   auto& state = dialect_options.state_machine_options;
   switch (option.id) {
     case CopyOptionId::DELIMITER:

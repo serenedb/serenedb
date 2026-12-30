@@ -463,7 +463,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     auto rules = std::make_shared<CopyFromRules>();
     rules->options.format = CopyFormat::TEXT;
     rules->options.delimiter =
-      options.dialect_options.state_machine_options.delimiter.GetValue()[0];
+      options.dialect_options.state_machine_options.delimiter.GetValue();
     rules->options.null_str =
       options.null_str.empty() ? std::string() : options.null_str[0];
     for (auto& name : source.names) {

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 #include <absl/numeric/int128.h>
 
 #include <algorithm>
@@ -250,7 +251,7 @@ constexpr size_t BeginOfPair(size_t bytes, size_t pair) {
 template<size_t LaneBytes>
 IRS_FORCE_INLINE U8x16 PairOf(const bignum_t& value, U8x16 flip) {
   constexpr size_t kHalf = sizeof(uint64_t);
-  alignas(ABSL_CACHELINE_SIZE) static constexpr auto kBytes = [] {
+  ABSL_CACHELINE_ALIGNED static constexpr auto kBytes = [] {
     std::array<std::array<uint8_t, sizeof(U8x16)>,
                kHeaderBytes + kPairBytes<LaneBytes> + 1>
       bytes{};
@@ -281,7 +282,7 @@ IRS_FORCE_INLINE simd::Vec<uint64_t, N> PairsOf(const bignum_t& value) {
   constexpr size_t kMost =
     std::min(N / 2 * kLeast, sizeof(Words<kMostWords<LaneBytes>>));
   constexpr size_t kBefore = sizeof(U8x16) - kLeast;
-  alignas(ABSL_CACHELINE_SIZE) static constexpr auto kLanes = [] {
+  ABSL_CACHELINE_ALIGNED static constexpr auto kLanes = [] {
     std::array<std::array<uint8_t, sizeof(Words<N>)>, kMost - kLeast + 1> lanes;
     for (size_t row = 0; row != lanes.size(); ++row) {
       const auto bytes = kLeast + row;
@@ -505,7 +506,7 @@ IRS_FORCE_INLINE void SplitRows(const uint64_t* __restrict rows, size_t count,
     }
   } else {
     using Part = Words<kPart<N>>;
-    alignas(ABSL_CACHELINE_SIZE) std::array<Part, kRunRows> parts;
+    ABSL_CACHELINE_ALIGNED std::array<Part, kRunRows> parts;
     for (size_t i = 0; i != N; i += kPart<N>) {
       for (size_t row = 0; row != count; ++row) {
         parts[row] = simd::Load<Part>(rows + N * row + i);
@@ -521,7 +522,7 @@ void ReadColumns(size_t words, size_t count, Column* columns, Read&& read) {
     read(columns->data());
     return;
   }
-  alignas(ABSL_CACHELINE_SIZE) std::array<uint64_t, kRunWords * kRunRows> rows;
+  ABSL_CACHELINE_ALIGNED std::array<uint64_t, kRunWords * kRunRows> rows;
   read(rows.data());
   irs::Resolve<SizeAxis<2, 4, kDivisorWords, kRunWords>>(
     words, [&]<size_t N>() IRS_FORCE_INLINE {
@@ -710,7 +711,7 @@ void WriteTexts(ArenaAllocator& arena, Results& results, size_t count,
         char_ptr_cast(arena.Allocate(margin + count * stride)) + margin +
         stride;
       write_entries(end_of_first);
-      alignas(ABSL_CACHELINE_SIZE) Payloads<N> payloads;
+      ABSL_CACHELINE_ALIGNED Payloads<N> payloads;
       irs::WithAvx512([&] IRS_FORCE_INLINE {
         for (size_t i = 0; i != payloads.size(); ++i) {
           JoinRows<kPart<N>>(words + i * kPart<N>, count,
@@ -1093,9 +1094,8 @@ IRS_FORCE_INLINE void FillZeros(Digits* digits, size_t begin, size_t end,
 IRS_FORCE_INLINE void DivideRows(const Operand& left, const Divisor& right,
                                  bool is_modulo, size_t count,
                                  Results& results) {
-  alignas(ABSL_CACHELINE_SIZE)
-    std::array<Digits, kNumberDigits + kDivisorDigits>
-      number;
+  ABSL_CACHELINE_ALIGNED std::array<Digits, kNumberDigits + kDivisorDigits>
+    number;
   const auto lefts = left.Words();
   const auto divisor = right.NumberDigits();
   const auto* const inverse = right.Inverse().data();

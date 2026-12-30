@@ -20,6 +20,7 @@
 
 #include "server/parser/statement/export.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -41,6 +42,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/table_columns.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/parser.hpp"
@@ -65,11 +67,46 @@ constexpr std::array<std::string_view, 2> kScriptSettings{
 };
 constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
 constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
-  {"csv", "force_quote"},
-  {"json", "encoding"},
-  {"arrow", "compression"},
+  {"csv", "comment"},        {"csv", "force_quote"}, {"csv", "new_line"},
+  {"csv", "strict_mode"},    {"json", "encoding"},   {"arrow", "compression"},
   {"arrows", "compression"},
 };
+constexpr std::array<std::string_view, 3> kLineEnds{"\n", "\r", "\r\n"};
+
+void RequireReadable(const CopyInfo& written) {
+  if (written.format != "csv") {
+    return;
+  }
+  const auto options =
+    ParseCopyFormatOptions(CopyFormat::CSV, false, written.options);
+  const auto unreadable = [&] -> std::string_view {
+    if (options.delimiter.empty()) {
+      return "an empty DELIMITER";
+    }
+    if (options.delimiter.find_first_of("\r\n") != std::string::npos) {
+      return "a line break in DELIMITER";
+    }
+    if (options.quote == '\0') {
+      return "an empty QUOTE";
+    }
+    if (options.escape == '\0') {
+      return "an empty ESCAPE";
+    }
+    if (!options.prefix.empty() || !options.suffix.empty()) {
+      return "PREFIX and SUFFIX";
+    }
+    if (!absl::c_contains(kLineEnds, options.new_line)) {
+      return "a NEW_LINE that is no line break";
+    }
+    return {};
+  }();
+  if (!unreadable.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot export with ", unreadable),
+      ERR_DETAIL("IMPORT DATABASE could not read the files back."));
+  }
+}
 
 std::string PlainName(std::string_view name) {
   std::string plain{name};
@@ -124,14 +161,14 @@ class Exporter final {
     for (const auto* table : script.tables) {
       RequireKept(*table);
     }
-    if (!_files.DirectoryExists(directory)) {
-      _files.CreateDirectory(directory);
-    }
-    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
     _load = script.head;
     for (const auto* table : script.tables) {
       Add(*table);
     }
+    if (!_files.DirectoryExists(directory)) {
+      _files.CreateDirectory(directory);
+    }
+    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
     RunTogether(*_binder, std::move(_copies));
     absl::StrAppend(&_load, script.after_rows);
     Write(kLoadFile, _load);
@@ -143,7 +180,8 @@ class Exporter final {
     read->is_from = true;
     auto& options = read->options;
     if (IsCsv()) {
-      if (!options.contains("sep") && !options.contains("delim")) {
+      if (!options.contains("delim") && !options.contains("sep") &&
+          !options.contains("separator")) {
         options.try_emplace("delimiter", std::vector{Value{","}});
       }
       options.try_emplace("quote", std::vector{Value{"\""}});
@@ -333,6 +371,7 @@ BoundStatement Binder::Bind(ExportStatement& statement) {
     info.options.emplace("header", std::vector{Value::BOOLEAN(true)});
   }
   BindCopyOptions(info);
+  RequireReadable(info);
   info.is_format_auto_detected = false;
   return BindRun(
     *this, "EXPORT",

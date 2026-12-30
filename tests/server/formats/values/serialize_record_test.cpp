@@ -118,9 +118,7 @@ std::vector<Mode> Modes() {
      all(VarFormat::CopyText),
      {.tag = 'd', .delimited = true, .after = "\n"}},
     {"csv",
-     [](irs::pg::SerializationContext& ctx) {
-       irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", false);
-     },
+     [](irs::pg::SerializationContext& ctx) { irs::pg::SetCopyCsv(ctx, {}); },
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
   };

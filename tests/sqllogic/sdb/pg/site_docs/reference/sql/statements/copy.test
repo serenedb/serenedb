@@ -830,6 +830,47 @@ COPY towns FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MATC
 db error: ERROR: column name mismatch in header line field 1: got "name", expected "town"
 
 
+# DOCS_TEST: csv_delimiter
+
+# DOCS_TEST_RAW
+#| COPY (SELECT 1 AS id, 'left|right' AS sides, 2.5 AS size) TO 'sides.csv' (FORMAT csv, DELIMITER '||');
+#|
+#| SELECT rtrim(content, chr(10)) AS content
+#| FROM read_text('sides.csv');
+#|
+#| CREATE TABLE sides (id INTEGER, sides TEXT, size DOUBLE);
+#|
+#| COPY sides FROM 'sides.csv' (FORMAT csv, DELIMITER '||');
+#|
+#| SELECT *
+#| FROM sides;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT 1 AS id, 'left|right' AS sides, 2.5 AS size) TO '${__TEST_DIR__}/copy_index_sides.csv' (FORMAT csv, DELIMITER '||');
+
+query
+SELECT rtrim(content, chr(10)) AS content
+FROM read_text('${__TEST_DIR__}/copy_index_sides.csv');
+----
+content
+1||"left|right"||2.5
+
+statement ok
+CREATE TABLE sides (id INTEGER, sides TEXT, size DOUBLE);
+
+statement ok
+COPY sides FROM '${__TEST_DIR__}/copy_index_sides.csv' (FORMAT csv, DELIMITER '||');
+
+query
+SELECT *
+FROM sides;
+----
+id	sides	size
+1	left|right	2.5
+
+
 # DOCS_TEST: csv_nulls
 
 statement ok

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "server/formats/csv/grammar.hpp"
@@ -37,8 +38,8 @@ enum class RowQuoting : uint8_t {
 
 struct RowDialect {
   static RowDialect DuckDB(const CsvGrammar& grammar);
-  static RowDialect PostgresCsv(char delimiter, char quote, char escape,
-                                char line_break = '\n');
+  static RowDialect PostgresCsv(std::string_view delimiter, char quote,
+                                char escape, char line_break = '\n');
   static RowDialect PostgresText(char delimiter, char line_break = '\n');
   static RowDialect Postgres(
     const CopyFormatOptions& options,

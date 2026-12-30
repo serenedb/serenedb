@@ -48,18 +48,17 @@ std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo& file,
 
 void BaseCSVData::Validate(CSVReaderOptions& options) {
   const auto& state = options.dialect_options.state_machine_options;
-  CopyOptionView view;
-  view.delimiter = state.delimiter.GetValue();
-  view.quote = state.quote.GetValue();
-  view.escape = state.escape.GetValue();
-  view.comment = state.comment.GetValue();
-  view.nulls = &options.null_str;
-  view.thousands = options.thousands_separator;
-  view.decimal_separator = options.decimal_separator;
-  view.escape_sequences = options.escape_sequences;
-  view.strict_mode = state.strict_mode.GetValue();
-  view.compression = &options.compression;
-  CheckCopyOptions(CopyDialect::ForDuckDB(), view);
+  CheckReadCsvOptions({
+    .delimiter = state.delimiter.GetValue(),
+    .quote = state.quote.GetValue(),
+    .escape = state.escape.GetValue(),
+    .comment = state.comment.GetValue(),
+    .thousands = options.thousands_separator,
+    .escape_sequences = options.escape_sequences,
+    .strict_mode = state.strict_mode.GetValue(),
+    .nulls = options.null_str,
+    .decimal_separator = options.decimal_separator,
+  });
 }
 
 ReadCSVData::ReadCSVData() {}

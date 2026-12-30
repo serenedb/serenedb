@@ -53,19 +53,23 @@ class Framing(NamedTuple):
     null: str
     sql: str
     text: Callable[[str], str]
+    only_written: str = ""
+
+
+def quoted_at(specials, options, delimiter, only_written=""):
+    return Framing(options, delimiter, "", f"CASE WHEN {{x}} ~ '[{specials}]' THEN '\"' || {{x}} || '\"' ELSE {{x}} END",
+                   lambda text: f'"{text}"' if any(special in text for special in specials) else text, only_written)
 
 
 FRAMINGS = {
-    "forced": Framing("FORMAT csv, FORCE_QUOTE *", ",", "", "'\"' || {x} || '\"'", lambda text: f'"{text}"'),
+    "forced": Framing("FORMAT csv", ",", "", "'\"' || {x} || '\"'", lambda text: f'"{text}"', ", FORCE_QUOTE *"),
     "quote": Framing("FORMAT csv, QUOTE '1'", ",", "",
                      "CASE WHEN {x} LIKE '%1%' THEN '1' || replace({x}, '1', '11') || '1' ELSE {x} END",
                      lambda text: f"1{text.replace('1', '11')}1" if "1" in text else text),
-    "delimiter": Framing("FORMAT csv, DELIMITER '-'", "-", "",
-                         "CASE WHEN {x} LIKE '%-%' THEN '\"' || {x} || '\"' ELSE {x} END",
-                         lambda text: f'"{text}"' if "-" in text else text),
-    "letter": Framing("FORMAT csv, DELIMITER 't'", "t", "",
-                      "CASE WHEN {x} LIKE '%t%' THEN '\"' || {x} || '\"' ELSE {x} END",
-                      lambda text: f'"{text}"' if "t" in text else text),
+    "delimiter": quoted_at("-", "FORMAT csv, DELIMITER '-'", "-"),
+    "letter": quoted_at("t", "FORMAT csv, DELIMITER 't'", "t"),
+    "long": quoted_at("-1;.", "FORMAT csv, DELIMITER '.1-;'", ".1-;"),
+    "comment": quoted_at("0", "FORMAT csv", ",", ", COMMENT '0'"),
     "escaped": Framing("FORMAT text, DELIMITER '-'", "-", "\\N", "replace({x}, '-', '\\-')",
                        lambda text: text.replace("-", "\\-")),
 }
@@ -93,12 +97,12 @@ def round_trips(name, rows, check_lines):
     copied = f"statement count {rows}"
     for label, framing in FRAMINGS.items():
         path = f"${{__TEST_DIR__}}/{name}_{label}"
-        t.statement(f"COPY {name} TO '{path}' ({framing.options})", copied)
+        t.statement(f"COPY {name} TO '{path}' ({framing.options}{framing.only_written})", copied)
         t.statement(f"COPY cfv_lines FROM '{path}' (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02')", copied)
         check_lines(framing)
         t.statement("TRUNCATE cfv_lines")
         t.statement(f"CREATE TABLE cfv_back AS FROM {name} LIMIT 0")
-        t.statement(f"COPY cfv_back FROM '{path}' ({framing.options.replace(', FORCE_QUOTE *', '')})", copied)
+        t.statement(f"COPY cfv_back FROM '{path}' ({framing.options})", copied)
         expect_same(f"FROM {name}", "FROM cfv_back")
         t.statement("DROP TABLE cfv_back")
     t.statement(f"DROP TABLE {name}")

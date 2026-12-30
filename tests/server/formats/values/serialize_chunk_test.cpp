@@ -676,13 +676,12 @@ std::string CopyTextField(std::string_view text, char delim) {
 std::string CsvField(std::string_view text,
                      const irs::pg::SerializationContext& ctx, bool force) {
   const auto quote = ctx.csv_quote;
-  const char specials[] = {ctx.copy_delim, quote, '\n', '\r'};
+  const auto specials =
+    absl::StrCat(ctx.copy_delim, std::string_view{&quote, 1}, "\n\r");
   const bool quoted =
-    quote != '\0' &&
-    (force || text == ctx.copy_null ||
-     (ctx.csv_single_column && text == "\\.") ||
-     text.find_first_of(std::string_view{specials, std::size(specials)}) !=
-       std::string_view::npos);
+    quote != '\0' && (force || text == ctx.copy_null ||
+                      (ctx.csv_single_column && text == "\\.") ||
+                      text.find_first_of(specials) != std::string_view::npos);
   if (!quoted) {
     return std::string{text};
   }
@@ -710,7 +709,7 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
       return out;
     }
     case VarFormat::CopyText:
-      return text ? CopyTextField(*text, ctx.copy_delim) : ctx.copy_null;
+      return text ? CopyTextField(*text, ctx.copy_delim[0]) : ctx.copy_null;
     case VarFormat::CopyCsv:
     case VarFormat::CopyCsvQuoted:
       return text ? CsvField(*text, ctx, format == VarFormat::CopyCsvQuoted)
@@ -754,7 +753,7 @@ std::string Reference(irs::pg::SerializationContext& ctx,
     }
     for (size_t column = 0; column < types.size(); ++column) {
       if (column > 0 && shape.delimited) {
-        writer.Write({&ctx.copy_delim, 1});
+        writer.Write(ctx.copy_delim);
       }
       if (binary[column]) {
         binary[column](ctx, decoded[column], row);
@@ -817,10 +816,9 @@ std::vector<Mode> Modes() {
       irs::pg::SetCopyText(ctx, delim, null);
     };
   };
-  const auto csv = [](char delim, char quote, char escape, std::string null,
-                      std::string new_line) {
-    return [=](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, delim, quote, escape, null, new_line, false);
+  const auto csv = [](irs::pg::CopyCsvFormat format) {
+    return [format](irs::pg::SerializationContext& ctx) {
+      irs::pg::SetCopyCsv(ctx, format);
     };
   };
   return {
@@ -873,25 +871,33 @@ std::vector<Mode> Modes() {
      all(VarFormat::CopyText),
      {.delimited = true, .before = "\n"}},
     {"csv",
-     csv(',', '"', '"', "", "\n"),
+     csv({}),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
     {"csv backslash escape",
-     csv('|', '"', '\\', "NULL", "\r\n"),
+     csv({.delimiter = "|", .escape = '\\', .null_str = "NULL"}),
      all(VarFormat::CopyCsv),
      {.tag = 'd', .delimited = true, .after = "\r\n"}},
     {"csv dot delimiter",
-     csv('.', '\'', '\'', "\\N", "\n"),
+     csv({.delimiter = ".", .quote = '\'', .escape = '\'', .null_str = "\\N"}),
+     all(VarFormat::CopyCsv),
+     {.delimited = true, .after = "\n"}},
+    {"csv two byte delimiter",
+     csv({.delimiter = "||"}),
+     all(VarFormat::CopyCsv),
+     {.tag = 'd', .delimited = true, .after = "\n"}},
+    {"csv four byte delimiter",
+     csv({.delimiter = "-1;."}),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
     {"csv force quote",
-     csv(',', '"', '"', "", "\n"),
+     csv({}),
      [](size_t column) {
        return column % 2 == 0 ? VarFormat::CopyCsvQuoted : VarFormat::CopyCsv;
      },
      {.delimited = true, .after = "\n"}},
     {"csv without quote",
-     csv('\t', '\0', '\0', "", "\n"),
+     csv({.delimiter = "\t", .quote = '\0', .escape = '\0'}),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
   };
@@ -1044,7 +1050,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const Mode mode{
     "csv single column",
     [](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", true);
+      irs::pg::SetCopyCsv(ctx, {.single_column = true});
     },
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},

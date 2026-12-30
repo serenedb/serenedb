@@ -29,9 +29,8 @@ SELECT count(b) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/invalid_utf8_se
 ----
 2
 
-# the tab is written E'\t': serened's COPY reads '\t' as two characters and takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement ok
-COPY (FROM (VALUES ('1,234|5'), ('22,345|6'), ('3|7'))) TO '${__TEST_DIR__}/thousands.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,234|5'), ('22,345|6'), ('3|7'))) TO '${__TEST_DIR__}/thousands.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query rowsort
 SELECT * FROM read_csv('${__TEST_DIR__}/thousands.csv', delim = '|', thousands = ',', header = false);
@@ -46,17 +45,14 @@ SELECT typeof(column0) FROM read_csv('${__TEST_DIR__}/thousands.csv', delim = '|
 BIGINT
 
 # with a thousands separator, the columns it does not apply to still decode, and escaped strings keep their text
-# as above
 statement ok
-COPY (FROM (VALUES ('1,234|2024-01-02|"a""b"|1.5'), ('5|2024-03-04|c|2,000.25'), ('x|2024-05-06|d|1'))) TO '${__TEST_DIR__}/thousands_typed.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,234|2024-01-02|"a""b"|1.5'), ('5|2024-03-04|c|2,000.25'), ('x|2024-05-06|d|1'))) TO '${__TEST_DIR__}/thousands_typed.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
-# as above
 statement ok
-COPY (SELECT CASE WHEN x >= 1000 THEN (x // 1000)::VARCHAR || ',' || lpad((x % 1000)::VARCHAR, 3, '0') ELSE x::VARCHAR END || '|' || i FROM (SELECT i, i * 1000 + 7 AS x FROM range(3000) r(i)) ORDER BY i) TO '${__TEST_DIR__}/thousands_long.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (SELECT CASE WHEN x >= 1000 THEN (x // 1000)::VARCHAR || ',' || lpad((x % 1000)::VARCHAR, 3, '0') ELSE x::VARCHAR END || '|' || i FROM (SELECT i, i * 1000 + 7 AS x FROM range(3000) r(i)) ORDER BY i) TO '${__TEST_DIR__}/thousands_long.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
-# as above
 statement ok
-COPY (FROM (VALUES ('123456789012345678901234567890,1'), (' 42 ,2'), ('x,3'), ('-7,4'))) TO '${__TEST_DIR__}/bignum.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('123456789012345678901234567890,1'), (' 42 ,2'), ('x,3'), ('-7,4'))) TO '${__TEST_DIR__}/bignum.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 statement ok
 CREATE TABLE copied (a BIGNUM, b INTEGER);
@@ -69,9 +65,8 @@ SELECT count(*), sum(b) FROM copied;
 ----
 3	7
 
-# as above
 statement ok
-COPY (FROM (VALUES ('-128,1'), ('-129,2'), ('127,3'), ('128,4'))) TO '${__TEST_DIR__}/tinyint_bounds.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('-128,1'), ('-129,2'), ('127,3'), ('128,4'))) TO '${__TEST_DIR__}/tinyint_bounds.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/tinyint_bounds.csv', auto_detect = false, header = false, columns = {'a': 'TINYINT', 'b': 'INTEGER'}, ignore_errors = true) ORDER BY b;
@@ -79,9 +74,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/tinyint_bounds.csv', auto_detect = false
 -128	1
 127	3
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,a'), (',b'), ('3,c'))) TO '${__TEST_DIR__}/force_not_null_typed.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,a'), (',b'), ('3,c'))) TO '${__TEST_DIR__}/force_not_null_typed.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 statement error Error when converting column "a"
 SELECT * FROM read_csv('${__TEST_DIR__}/force_not_null_typed.csv', auto_detect = false, header = false, columns = {'a': 'INTEGER', 'b': 'VARCHAR'}, force_not_null = ['a']);
@@ -95,9 +89,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/force_not_null_typed.csv', auto_detect =
 statement ok
 CREATE TABLE filtered AS SELECT i AS a, i * 3 AS b, 'v' || i AS c FROM range(5000) r(i);
 
-# as above
 statement ok
-COPY (SELECT line FROM (SELECT a, a || '|' || b || '|' || c AS line FROM filtered UNION ALL SELECT a + 0.5, 'bad|row' FROM filtered WHERE a % 1000 = 500) ORDER BY a) TO '${__TEST_DIR__}/filtered_bad.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (SELECT line FROM (SELECT a, a || '|' || b || '|' || c AS line FROM filtered UNION ALL SELECT a + 0.5, 'bad|row' FROM filtered WHERE a % 1000 = 500) ORDER BY a) TO '${__TEST_DIR__}/filtered_bad.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 foreach parallel true false
 
@@ -113,13 +106,11 @@ SELECT count(*), sum(b), count(DISTINCT c) FROM read_csv('${__TEST_DIR__}/filter
 
 endloop
 
-# as above
 statement ok
-COPY (FROM (VALUES ('true,"x"'), ('fa\lse,y'), ('false,z'))) TO '${__TEST_DIR__}/bool_escape.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('true,"x"'), ('fa\lse,y'), ('false,z'))) TO '${__TEST_DIR__}/bool_escape.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
-# as above
 statement ok
-COPY (FROM (VALUES ('true,x'), ('fa\lse,y'), ('false,z'))) TO '${__TEST_DIR__}/bool_escape_unquoted.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('true,x'), ('fa\lse,y'), ('false,z'))) TO '${__TEST_DIR__}/bool_escape_unquoted.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 # the engines quote the string and the type differently: a regex matches both messages
 statement error
@@ -138,9 +129,8 @@ f	z
 
 endloop
 
-# as above
 statement ok
-COPY (FROM (VALUES ('0,\X'), ('1,X'), ('2,\N'), ('3,plain'))) TO '${__TEST_DIR__}/escaped_nulls.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('0,\X'), ('1,X'), ('2,\N'), ('3,plain'))) TO '${__TEST_DIR__}/escaped_nulls.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/escaped_nulls.csv', auto_detect = false, header = false, escape = '\', strict_mode = false, nullstr = ['X', '\N'], columns = {'i': 'INTEGER', 's': 'VARCHAR'}) ORDER BY i;
@@ -158,9 +148,8 @@ SELECT i, length(s) FROM read_csv('${__TEST_DIR__}/escaped_nulls.csv', auto_dete
 2	0
 3	5
 
-# as above
 statement ok
-COPY (FROM (VALUES ('0,a\bc'), ('1,plain'))) TO '${__TEST_DIR__}/blob_escape.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('0,a\bc'), ('1,plain'))) TO '${__TEST_DIR__}/blob_escape.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 onlyif duckdb
 query
@@ -176,18 +165,16 @@ SELECT i, b::VARCHAR FROM read_csv('${__TEST_DIR__}/blob_escape.csv', auto_detec
 0	\\x616263
 1	\\x706c61696e
 
-# as above
 statement ok
-COPY (FROM (VALUES ('   ,1'), ('5,2'))) TO '${__TEST_DIR__}/bignum_blank.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('   ,1'), ('5,2'))) TO '${__TEST_DIR__}/bignum_blank.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT a = 5::BIGNUM, b FROM read_csv('${__TEST_DIR__}/bignum_blank.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'}, ignore_errors = true);
 ----
 t	2
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,000|x'), ('NA|y'), ('NB|z'), ('2,500|w'))) TO '${__TEST_DIR__}/thousands_null.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,000|x'), ('NA|y'), ('NB|z'), ('2,500|w'))) TO '${__TEST_DIR__}/thousands_null.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 # as above
 statement error
@@ -201,9 +188,8 @@ SELECT count(*), count(a), sum(a) FROM read_csv('${__TEST_DIR__}/thousands_null.
 ----
 3	2	3500
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,a'), ('"",b'), ('3,c'))) TO '${__TEST_DIR__}/quoted_empty_int.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,a'), ('"",b'), ('3,c'))) TO '${__TEST_DIR__}/quoted_empty_int.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/quoted_empty_int.csv', auto_detect = false, header = false, allow_quoted_nulls = false, ignore_errors = true, columns = {'a': 'INTEGER', 'b': 'VARCHAR'}) ORDER BY b;
@@ -218,9 +204,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/quoted_empty_int.csv', auto_detect = fal
 NULL	b
 3	c
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,000|x|2'), ('2,000|y'), ('3,000|x|4,000'), ('4,000|x'))) TO '${__TEST_DIR__}/thousands_padded.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,000|x|2'), ('2,000|y'), ('3,000|x|4,000'), ('4,000|x'))) TO '${__TEST_DIR__}/thousands_padded.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT a, s, b FROM read_csv('${__TEST_DIR__}/thousands_padded.csv', auto_detect = false, header = false, delim = '|', thousands = ',', null_padding = true, columns = {'a': 'INTEGER', 's': 'VARCHAR', 'b': 'INTEGER'}) WHERE s = 'x' ORDER BY a;
@@ -229,9 +214,8 @@ SELECT a, s, b FROM read_csv('${__TEST_DIR__}/thousands_padded.csv', auto_detect
 3000	x	4000
 4000	x	NULL
 
-# as above
 statement ok
-COPY (SELECT i || ',00000000-0000-0000-0000-' || lpad(i::VARCHAR, 12, '0') FROM range(100) r(i) ORDER BY i) TO '${__TEST_DIR__}/uuid_rows.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (SELECT i || ',00000000-0000-0000-0000-' || lpad(i::VARCHAR, 12, '0') FROM range(100) r(i) ORDER BY i) TO '${__TEST_DIR__}/uuid_rows.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*), max(u)::VARCHAR FROM read_csv('${__TEST_DIR__}/uuid_rows.csv', auto_detect = false, header = false, columns = {'a': 'INTEGER', 'u': 'UUID'}) WHERE a >= 90;
@@ -306,9 +290,8 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/invalid_utf8_quoted.csv', auto_de
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
 
 
-# as above
 statement ok
-COPY (FROM (VALUES ('a,b'), ('1,2'))) TO '${__TEST_DIR__}/space_dialect.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('a,b'), ('1,2'))) TO '${__TEST_DIR__}/space_dialect.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 foreach option quote escape comment
 
@@ -319,9 +302,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/space_dialect.csv', auto_detect = false,
 
 endloop
 
-# as above
 statement ok
-COPY (FROM (VALUES ('a,b,c,d,e'), ('1,2,3,4,1.5'), ('200,70000,5000000000,20000000000000000000,2.5'))) TO '${__TEST_DIR__}/candidates.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('a,b,c,d,e'), ('1,2,3,4,1.5'), ('200,70000,5000000000,20000000000000000000,2.5'))) TO '${__TEST_DIR__}/candidates.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/candidates.csv', types = {'a': 'UTINYINT', 'b': 'UINTEGER', 'c': 'UBIGINT', 'd': 'UHUGEINT', 'e': 'DECIMAL(4,1)'});
@@ -333,9 +315,8 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/candidates.csv', auto_type_candid
 ----
 2
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,a'), (',b'), ('-,c'), ('NA,d'))) TO '${__TEST_DIR__}/tinyint_empty.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,a'), (',b'), ('-,c'), ('NA,d'))) TO '${__TEST_DIR__}/tinyint_empty.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT * FROM read_csv('${__TEST_DIR__}/tinyint_empty.csv', auto_detect = false, header = false, nullstr = 'NA', ignore_errors = true, columns = {'t': 'TINYINT', 's': 'VARCHAR'}) ORDER BY s;
@@ -343,9 +324,8 @@ SELECT * FROM read_csv('${__TEST_DIR__}/tinyint_empty.csv', auto_detect = false,
 1	a
 NULL	d
 
-# as above
 statement ok
-COPY (FROM (VALUES ('2024-01+05,2024-01+05'), ('2024-0a-05,2024-0a-05'), ('0000-01-05,0000-01-05'), ('2024-00-05,2024-00-05'), ('2024-13-05,2024-13-05'), ('2024-01-00,2024-01-00'), ('2024-02-29,2024-02-29'))) TO '${__TEST_DIR__}/fast_dates.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('2024-01+05,2024-01+05'), ('2024-0a-05,2024-0a-05'), ('0000-01-05,0000-01-05'), ('2024-00-05,2024-00-05'), ('2024-13-05,2024-13-05'), ('2024-01-00,2024-01-00'), ('2024-02-29,2024-02-29'))) TO '${__TEST_DIR__}/fast_dates.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) = (SELECT count(TRY_CAST(s AS DATE)) FROM read_csv('${__TEST_DIR__}/fast_dates.csv', auto_detect = false, header = false, columns = {'r': 'VARCHAR', 's': 'VARCHAR'})), bool_and(d = TRY_CAST(s AS DATE)) FROM read_csv('${__TEST_DIR__}/fast_dates.csv', auto_detect = false, header = false, ignore_errors = true, columns = {'d': 'DATE', 's': 'VARCHAR'});
@@ -357,9 +337,8 @@ SELECT d FROM read_csv('${__TEST_DIR__}/fast_dates.csv', auto_detect = false, he
 ----
 2024-02-29
 
-# as above
 statement ok
-COPY (FROM (VALUES ('.5|.5'), ('5.|5.'), ('|'), ('12.3|12.3'), ('-|-'))) TO '${__TEST_DIR__}/short_decimals.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('.5|.5'), ('5.|5.'), ('|'), ('12.3|12.3'), ('-|-'))) TO '${__TEST_DIR__}/short_decimals.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) = (SELECT count(TRY_CAST(s AS DECIMAL(4, 1))) FROM read_csv('${__TEST_DIR__}/short_decimals.csv', auto_detect = false, header = false, delim = '|', nullstr = 'NA', columns = {'r': 'VARCHAR', 's': 'VARCHAR'})), bool_and(d = TRY_CAST(s AS DECIMAL(4, 1))) FROM read_csv('${__TEST_DIR__}/short_decimals.csv', auto_detect = false, header = false, delim = '|', nullstr = 'NA', ignore_errors = true, columns = {'d': 'DECIMAL(4,1)', 's': 'VARCHAR'});
@@ -371,9 +350,8 @@ SELECT d FROM read_csv('${__TEST_DIR__}/short_decimals.csv', auto_detect = false
 ----
 12.3
 
-# as above
 statement ok
-COPY (FROM (VALUES ('0.01|0.01'), ('-0.5|-0.5'), ('7.25|7.25'), ('1234567.8|1234567.8'), ('-123456.78|-123456.78'), ('99999.99|99999.99'), ('12345678.9|12345678.9'), ('1.2.3|1.2.3'), ('12a4.56|12a4.56'), ('1234.567|1234.567'), ('0000001.10|0000001.10'))) TO '${__TEST_DIR__}/joined_decimals.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('0.01|0.01'), ('-0.5|-0.5'), ('7.25|7.25'), ('1234567.8|1234567.8'), ('-123456.78|-123456.78'), ('99999.99|99999.99'), ('12345678.9|12345678.9'), ('1.2.3|1.2.3'), ('12a4.56|12a4.56'), ('1234.567|1234.567'), ('0000001.10|0000001.10'))) TO '${__TEST_DIR__}/joined_decimals.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) = (SELECT count(TRY_CAST(s AS DECIMAL(15, 2))) FROM read_csv('${__TEST_DIR__}/joined_decimals.csv', auto_detect = false, header = false, delim = '|', columns = {'r': 'VARCHAR', 's': 'VARCHAR'})), bool_and(d = TRY_CAST(s AS DECIMAL(15, 2))) FROM read_csv('${__TEST_DIR__}/joined_decimals.csv', auto_detect = false, header = false, delim = '|', ignore_errors = true, columns = {'d': 'DECIMAL(15,2)', 's': 'VARCHAR'});
@@ -393,9 +371,8 @@ SELECT d FROM read_csv('${__TEST_DIR__}/joined_decimals.csv', auto_detect = fals
 1234567.80
 12345678.90
 
-# as above
 statement ok
-COPY (FROM (VALUES ('0001-01-01,0001-01-01'), ('9999-12-31,9999-12-31'), ('2000-02-29,2000-02-29'), ('1900-02-29,1900-02-29'), ('2023-02-29,2023-02-29'), ('1999-12-31,1999-12-31'))) TO '${__TEST_DIR__}/edge_dates.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('0001-01-01,0001-01-01'), ('9999-12-31,9999-12-31'), ('2000-02-29,2000-02-29'), ('1900-02-29,1900-02-29'), ('2023-02-29,2023-02-29'), ('1999-12-31,1999-12-31'))) TO '${__TEST_DIR__}/edge_dates.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) = (SELECT count(TRY_CAST(s AS DATE)) FROM read_csv('${__TEST_DIR__}/edge_dates.csv', auto_detect = false, header = false, columns = {'r': 'VARCHAR', 's': 'VARCHAR'})), bool_and(d = TRY_CAST(s AS DATE)) FROM read_csv('${__TEST_DIR__}/edge_dates.csv', auto_detect = false, header = false, ignore_errors = true, columns = {'d': 'DATE', 's': 'VARCHAR'});
@@ -410,9 +387,8 @@ SELECT d FROM read_csv('${__TEST_DIR__}/edge_dates.csv', auto_detect = false, he
 2000-02-29
 9999-12-31
 
-# as above
 statement ok
-COPY (SELECT 'r' || lpad(i::VARCHAR, 6, '0') || ',v' || lpad(i::VARCHAR, 6, '0') FROM range(128) r(i) ORDER BY i) TO '${__TEST_DIR__}/exact_buffers.csv.gz' (HEADER false, DELIMITER E'\t', QUOTE '', COMPRESSION gzip);
+COPY (SELECT 'r' || lpad(i::VARCHAR, 6, '0') || ',v' || lpad(i::VARCHAR, 6, '0') FROM range(128) r(i) ORDER BY i) TO '${__TEST_DIR__}/exact_buffers.csv.gz' (HEADER false, DELIMITER '\t', QUOTE '', COMPRESSION gzip);
 
 query
 WITH RECURSIVE t(i, c) AS (
@@ -431,9 +407,8 @@ SELECT count(*) FROM read_csv('${__TEST_DIR__}/exact_buffers.csv.gz', auto_detec
 ----
 0
 
-# as above
 statement ok
-COPY (FROM (VALUES ('1,2,""'), ('3,4'), ('5,6,NB'), ('7,8,NA'))) TO '${__TEST_DIR__}/null_extras.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
+COPY (FROM (VALUES ('1,2,""'), ('3,4'), ('5,6,NB'), ('7,8,NA'))) TO '${__TEST_DIR__}/null_extras.csv' (HEADER false, DELIMITER '\t', QUOTE '');
 
 query
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/null_extras.csv', auto_detect = false, header = false, ignore_errors = true, columns = {'a': 'INTEGER', 'b': 'INTEGER'}) WHERE a < 5;

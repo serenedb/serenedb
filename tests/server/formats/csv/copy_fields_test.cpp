@@ -99,7 +99,7 @@ Lexed Lex(const RowDialect& dialect, idx_t columns, std::string_view input,
                            : fields.extras[anomaly->extras + column - columns];
         const auto end = (end_bits & duckdb::ROW_FIELD_MASK) + shift;
         row_fields.emplace_back(window.data + begin, end - begin);
-        begin = end + 1;
+        begin = end + dialect.delimiter_size;
       }
     }
     result.unfinished = reader.cursor.unfinished;
@@ -119,8 +119,9 @@ struct PostgresCsvReference {
 };
 
 // Keep record boundaries independent of field unquoting, as in PostgreSQL COPY.
-PostgresCsvReference ParseCsv(std::string_view input, char delimiter,
-                              char quote, char escape) {
+PostgresCsvReference ParseCsv(std::string_view input,
+                              std::string_view delimiter, char quote,
+                              char escape) {
   PostgresCsvReference result;
   const char quoted_escape = escape == quote ? '\0' : escape;
   size_t start = 0;
@@ -141,8 +142,9 @@ PostgresCsvReference ParseCsv(std::string_view input, char delimiter,
       } else if (c == quote) {
         quoted = !quoted;
         fields.back().quoted = true;
-      } else if (!quoted && c == delimiter) {
+      } else if (!quoted && text.substr(i - 1).starts_with(delimiter)) {
         fields.emplace_back();
+        i += delimiter.size() - 1;
       } else {
         fields.back().value.push_back(c);
       }
@@ -232,24 +234,36 @@ void RandomInput(std::mt19937_64& rng, size_t limit, std::string_view alphabet,
 }
 
 TEST(CopyFieldsTest, CsvFieldsMatchPostgres) {
+  constexpr std::string_view kDelimiters[] = {",",   ",",    ",",   "||",
+                                              "aab", "<,;>", "abab"};
   std::mt19937_64 rng{17};
   std::string input;
-  input.reserve(160);
-  char out[160];
+  input.reserve(170);
+  char out[170];
   CopyFromRules rules;
   rules.options.format = CopyFormat::CSV;
-  rules.options.delimiter = ',';
   rules.options.quote = '"';
   rules.options.null_str = "\x01";
-  for (size_t iter = 0; iter < 100'000; ++iter) {
+  for (size_t iter = 0; iter < 200'000; ++iter) {
     const char escape = iter % 4 == 3 ? '\\' : '"';
     const auto columns = 1 + rng() % 3;
-    RandomInput(rng, 160, "a,\"\n\r\\b ", input);
+    const auto delimiter = kDelimiters[rng() % std::size(kDelimiters)];
+    input.clear();
+    for (const auto size = rng() % 160; input.size() < size;) {
+      constexpr std::string_view kAlphabet = "a\"\n\r\\b ";
+      const auto at = rng() % (kAlphabet.size() + 2);
+      if (at < kAlphabet.size()) {
+        input += kAlphabet[at];
+      } else {
+        input += delimiter.substr(0, delimiter.size() - rng() % 2);
+      }
+    }
     SCOPED_TRACE(absl::StrCat("iteration ", iter, ", columns ", columns,
-                              ", input ", absl::CEscape(input)));
-    const auto expected = ParseCsv(input, ',', '"', escape);
-    const auto lexed = Lex(RowDialect::PostgresCsv(',', '"', escape), columns,
-                           input, 1 + rng() % 6);
+                              ", delimiter ", delimiter, ", input ",
+                              absl::CEscape(input)));
+    const auto expected = ParseCsv(input, delimiter, '"', escape);
+    const auto lexed = Lex(RowDialect::PostgresCsv(delimiter, '"', escape),
+                           columns, input, 1 + rng() % 6);
     ASSERT_EQ(lexed.unfinished, expected.unterminated);
     if (expected.unterminated) {
       continue;
@@ -501,7 +515,6 @@ TEST(CopyFieldsTest, StopsOnlyAtAnEndMarkerOnItsOwnLineAcrossSplits) {
 TEST(CopyFieldsTest, ReadsNullAndDefaultMarkersLikePostgres) {
   CopyFromRules rules;
   rules.options.format = CopyFormat::CSV;
-  rules.options.delimiter = ',';
   rules.options.null_str.clear();
   rules.options.has_default = true;
   rules.options.default_str = "D";

@@ -40,7 +40,9 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/size.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -264,9 +266,7 @@ class BignumInput {
   }
 
   void Load(const sel_t* rows, idx_t begin, idx_t count) const {
-    if (_is_constant) {
-      return;
-    }
+    SDB_ASSERT(!_is_constant);
     if (_is_decoded) {
       Load(_argument.stored.Entries(), rows, begin, count, _argument.operand);
     } else if (_entries) {
@@ -328,10 +328,12 @@ class BignumEvaluator {
       }
       _computed.push_back(i);
       const auto& [op, left, right] = _formula.steps[i];
-      for (const auto value : {left, right}) {
-        if ((!value.is_step || IsKnown(value.index)) &&
-            !absl::c_linear_search(_loaded, value)) {
-          _loaded.push_back(value);
+      for (const auto [index, is_step] : {left, right}) {
+        const auto bit = uint64_t{1} << index;
+        if (!is_step) {
+          _loaded_arguments |= _inputs[index].IsConstant() ? 0 : bit;
+        } else if (IsKnown(index)) {
+          _loaded_steps |= bit;
         }
       }
       if (IsDivision(op) && IsConstant(right) &&
@@ -344,15 +346,14 @@ class BignumEvaluator {
 
   void Evaluate(const sel_t* rows, idx_t begin, idx_t count, bignum_t* out) {
     _left_out.reset();
-    for (const auto [index, is_step] : _loaded) {
-      if (is_step) {
-        auto& step = _state.steps[index];
-        _inputs[step.argument].Load(step.numbers, rows, begin, count,
-                                    step.operand);
-      } else {
-        _inputs[index].Load(rows, begin, count);
-      }
-    }
+    irs::ForEachSetBit(_loaded_arguments, [&](uint32_t argument) {
+      _inputs[argument].Load(rows, begin, count);
+    });
+    irs::ForEachSetBit(_loaded_steps, [&](uint32_t i) {
+      auto& step = _state.steps[i];
+      _inputs[step.argument].Load(step.numbers, rows, begin, count,
+                                  step.operand);
+    });
     Compute(_computed, count, _texts, out);
     if (_left_out.any()) {
       for (idx_t row = 0; row != count; ++row) {
@@ -535,8 +536,9 @@ class BignumEvaluator {
 
   std::bitset<bignum::kRunRows> _left_out;
   std::bitset<kMaxSteps + 1> _known;
+  uint64_t _loaded_arguments = 0;
+  uint64_t _loaded_steps = 0;
   absl::InlinedVector<uint8_t, 8> _computed;
-  absl::InlinedVector<BignumValue, 8> _loaded;
   absl::InlinedVector<BignumInput, 2> _inputs;
   const BoundFunctionExpression& _call;
   const BignumFormula& _formula;

@@ -58,10 +58,12 @@ struct CopyColumns {
 
 struct CopyFormatOptions {
   CopyFormat format = CopyFormat::TEXT;
-  char delimiter = '\t';
   char quote = '"';
   char escape = '"';
+  char comment = '\0';
+  bool strict_mode = false;
   bool has_default = false;
+  std::string delimiter = "\t";
   std::string null_str = "\\N";
   std::string default_str;
   bool header = false;
@@ -92,22 +94,6 @@ struct CopyFormatOptions {
 enum class CopyDialectKind : uint8_t {
   PG_COPY,
   DUCKDB_CSV,
-};
-
-struct CopyDialect {
-  CopyDialectKind kind = CopyDialectKind::PG_COPY;
-  CopyFormat format = CopyFormat::CSV;
-  bool from = true;
-  char default_delimiter = ',';
-  bool tab_escape = false;
-  bool empty_disables = false;
-  std::string default_null;
-  idx_t max_delimiter_bytes = 1;
-
-  bool Postgres() const { return kind == CopyDialectKind::PG_COPY; }
-
-  static CopyDialect ForPostgres(CopyFormat format, bool from);
-  static CopyDialect ForDuckDB();
 };
 
 enum class CopyOptionId : uint8_t {
@@ -171,13 +157,9 @@ struct CsvOptionValue {
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 };
 
-CsvOptionValue ParseCopyOption(const CopyDialect& dialect,
-                               const Identifier& key,
-                               std::span<const Value> values);
+CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value);
 
-void ApplyCopyOption(CopyFormatOptions& options, const CsvOptionValue& option);
-
-struct CopyOptionView {
+struct ReadCsvOptionView {
   std::string_view delimiter;
   char quote = '\0';
   char escape = '\0';
@@ -185,13 +167,11 @@ struct CopyOptionView {
   char thousands = '\0';
   bool escape_sequences = false;
   bool strict_mode = false;
-  const std::vector<std::string>* nulls = nullptr;
+  std::span<const std::string> nulls;
   std::string_view decimal_separator;
-  const FileCompressionType* compression = nullptr;
-  const CopyFormatOptions* postgres = nullptr;
 };
 
-void CheckCopyOptions(const CopyDialect& dialect, const CopyOptionView& view);
+void CheckReadCsvOptions(const ReadCsvOptionView& view);
 
 std::string ParseDateFormatOption(LogicalTypeId type, const std::string& text);
 bool CopyOptionBool(const Value& value, const Identifier& key);

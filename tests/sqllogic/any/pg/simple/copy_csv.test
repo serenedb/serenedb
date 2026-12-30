@@ -427,8 +427,25 @@ COPY ccsv_three (a, b) FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FORCE_
 db error: ERROR: FORCE_NOT_NULL column "c" not referenced by COPY
 
 
+# In csv, SereneDB takes a delimiter of up to four bytes.
+onlyif postgres
 statement error
-COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER 'ab');
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_long.csv' (FORMAT csv, DELIMITER 'ab');
+----
+db error: ERROR: COPY delimiter must be a single one-byte character
+
+
+skipif postgres
+statement ok
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_long.csv' (FORMAT csv, DELIMITER 'ab');
+
+
+statement error (COPY delimiter must be a single one-byte character|The delimiter option cannot exceed a size of 4 bytes)
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER 'abcde');
+
+
+statement error
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT text, DELIMITER '||');
 ----
 db error: ERROR: COPY delimiter must be a single one-byte character
 

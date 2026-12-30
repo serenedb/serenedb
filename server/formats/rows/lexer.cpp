@@ -27,8 +27,10 @@
 #include <bit>
 #include <cstring>
 #include <span>
+#include <string_view>
 
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/rows/run.hpp"
@@ -194,6 +196,22 @@ bool EmitShape(void* shapes, const RowCount& row) {
   return target.rows.size() >= target.limit;
 }
 
+void SetDelimiter(RowDialect& dialect, std::string_view delimiter) {
+  SDB_ASSERT(delimiter.size() <= 1 + std::size(dialect.delimiter_tail));
+  if (delimiter.empty()) {
+    dialect.delimiter = '\0';
+    return;
+  }
+  dialect.delimiter = delimiter[0];
+  dialect.delimiter_size = delimiter.size();
+  absl::c_copy(delimiter.substr(1), dialect.delimiter_tail);
+  for (idx_t i = 0; i < delimiter.size(); i++) {
+    dialect.distinct_delimiter =
+      dialect.distinct_delimiter &&
+      !delimiter.substr(i + 1).contains(delimiter[i]);
+  }
+}
+
 }  // namespace
 
 #ifdef DUCKDB_ROW_RUN_AVX512
@@ -215,12 +233,7 @@ bool RowRunAvx512Supported() {
 
 RowDialect RowDialect::DuckDB(const CsvGrammar& grammar) {
   RowDialect result;
-  result.delimiter = grammar.delimiter[0];
-  result.delimiter_size = grammar.delimiter_size;
-  for (idx_t i = 1; i < grammar.delimiter_size; i++) {
-    result.delimiter_tail[i - 1] = grammar.delimiter[i];
-  }
-  result.distinct_delimiter = grammar.distinct_delimiter;
+  SetDelimiter(result, {grammar.delimiter, grammar.delimiter_size});
   result.quote = grammar.quote;
   result.escape = grammar.escape;
   result.comment = grammar.comment;
@@ -240,10 +253,10 @@ RowDialect RowDialect::DuckDB(const CsvGrammar& grammar) {
   return result;
 }
 
-RowDialect RowDialect::PostgresCsv(char delimiter, char quote, char escape,
-                                   char line_break) {
+RowDialect RowDialect::PostgresCsv(std::string_view delimiter, char quote,
+                                   char escape, char line_break) {
   RowDialect result;
-  result.delimiter = delimiter;
+  SetDelimiter(result, delimiter);
   result.quote = quote;
   result.escape = escape;
   result.quoting = RowQuoting::ANYWHERE;
@@ -271,7 +284,7 @@ RowDialect RowDialect::Postgres(const CopyFormatOptions& options,
   const char line_break =
     line_ends == NewLineIdentifier::SINGLE_R ? '\r' : '\n';
   auto result = options.format == CopyFormat::TEXT
-                  ? PostgresText(options.delimiter, line_break)
+                  ? PostgresText(options.delimiter[0], line_break)
                   : PostgresCsv(options.delimiter, options.quote,
                                 options.escape, line_break);
   result.new_line = line_ends;

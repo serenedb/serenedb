@@ -331,10 +331,6 @@ void Change::Notice(std::string_view message, std::string_view detail,
                                     ERR_HINT(hint)));
 }
 
-void Change::Warn(int code, std::string_view message) {
-  _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
-}
-
 void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
   View().ForEachReference(changed.header.oid, [&](const ReferenceKey& key) {

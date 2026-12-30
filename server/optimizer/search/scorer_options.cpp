@@ -47,14 +47,6 @@
 namespace sdb::search {
 namespace {
 
-const duckdb::Value* TryGetConstantValue(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
-            .GetValue();
-}
-
 std::optional<irs::ScorerOptions> ExtractScorer(
   std::string_view name, std::span<const duckdb::Value* const> args) {
   using S = irs::ScorerOptions;
@@ -214,7 +206,7 @@ std::optional<irs::ScorerOptions> ExtractScorerFromBound(
   std::vector<const duckdb::Value*> args;
   args.reserve(children.size());
   for (const auto& child : children) {
-    args.push_back(TryGetConstantValue(*child));
+    args.push_back(duckdb::BoundConstantExpression::TryGet(*child));
   }
   return ExtractScorer(name, args);
 }
@@ -294,7 +286,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"));
   }
-  return std::move(*extracted);
+  return *extracted;
 }
 
 }  // namespace sdb::search

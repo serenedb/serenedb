@@ -93,9 +93,8 @@ std::string QueryNode::SelectListToString(
 std::string QueryNode::WithResultModifiers(std::string result) const {
   bool ordered = false;
   bool limited = false;
-  for (idx_t modifier_idx = 0; modifier_idx < modifiers.size();
-       modifier_idx++) {
-    auto& modifier = *modifiers[modifier_idx];
+  for (const auto& entry : modifiers) {
+    auto& modifier = *entry;
     if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
       auto& order_modifier = downCast<OrderModifier>(modifier);
       if (ordered || limited) {

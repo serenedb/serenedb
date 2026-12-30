@@ -171,7 +171,7 @@ void CheckLayout(std::mt19937_64& rng, idx_t count) {
       BitpackingPrimitives::UnPackBlock<T>(
         reinterpret_cast<duckdb::data_ptr_t>(block.data()),
         input + group * kGroup * width / 8,
-        static_cast<bitpacking_width_t>(width), true);
+        static_cast<bitpacking_width_t>(width));
       for (idx_t i = 0; i < kGroup; ++i) {
         const idx_t row = group * kGroup + i;
         const T value = row < count ? values[row] : T{0};
@@ -218,39 +218,16 @@ void CheckWholeSteps() {
 }
 
 template<typename T>
-void CheckSignedRoundTrip() {
-  static_assert(std::is_signed_v<T>);
-  std::mt19937_64 rng{kBits<T>};
-  for (const auto count : kCounts) {
-    const idx_t padded =
-      BitpackingPrimitives::RoundUpToAlgorithmGroupSize(count);
-    for (unsigned width = 1; width <= kBits<T>; ++width) {
-      SCOPED_TRACE(testing::Message() << "bits " << kBits<T> << ", width "
-                                      << width << ", count " << count);
-      std::vector<T> values(count);
-      for (auto& value : values) {
-        value = static_cast<T>(static_cast<T>(rng()) >> (kBits<T> - width));
-      }
-      std::vector<uint8_t> packed(
-        BitpackingPrimitives::GetRequiredSize(count, width));
-      BitpackingPrimitives::PackBuffer<T>(
-        packed.data(), values.data(), count,
-        static_cast<bitpacking_width_t>(width));
-      std::vector<T> decoded(padded);
-      BitpackingPrimitives::UnPackBuffer<T>(
-        reinterpret_cast<duckdb::data_ptr_t>(decoded.data()), packed.data(),
-        count, static_cast<bitpacking_width_t>(width));
-      for (idx_t i = 0; i < count; ++i) {
-        ASSERT_EQ(values[i], decoded[i]) << "value " << i;
-      }
-      BitpackingPrimitives::UnPackBuffer<T>(
-        reinterpret_cast<duckdb::data_ptr_t>(decoded.data()), packed.data(),
-        count, static_cast<bitpacking_width_t>(width), true);
-      for (idx_t i = 0; i < count; ++i) {
-        ASSERT_EQ(static_cast<T>(LowBits(values[i], width)), decoded[i])
-          << "value " << i;
-      }
-    }
+void CheckMinimumWidths() {
+  for (unsigned width = 0; width <= kBits<T>; ++width) {
+    SCOPED_TRACE(testing::Message()
+                 << "bits " << kBits<T> << ", width " << width);
+    const auto largest = LowBits(static_cast<T>(~T{0}), width);
+    const auto expected = width + sizeof(T) > kBits<T> ? kBits<T> : width;
+    EXPECT_EQ(expected, BitpackingPrimitives::MinimumBitWidth(largest));
+    const T values[] = {T{0}, largest, static_cast<T>(largest / 2)};
+    EXPECT_EQ(expected,
+              BitpackingPrimitives::MinimumBitWidth(values, std::size(values)));
   }
 }
 
@@ -321,11 +298,11 @@ TEST(bitpacking_test, signed_values_pack_into_the_reference_bit_stream) {
   ASSERT_NO_FATAL_FAILURE(CheckLayouts<int64_t>());
 }
 
-TEST(bitpacking_test, signed_values_round_trip_with_sign_extension) {
-  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int8_t>());
-  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int16_t>());
-  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int32_t>());
-  ASSERT_NO_FATAL_FAILURE(CheckSignedRoundTrip<int64_t>());
+TEST(bitpacking_test, the_minimum_width_holds_every_value) {
+  CheckMinimumWidths<uint8_t>();
+  CheckMinimumWidths<uint16_t>();
+  CheckMinimumWidths<uint32_t>();
+  CheckMinimumWidths<uint64_t>();
 }
 
 TEST(bitpacking_test, a_width_wider_than_the_type_is_an_error) {

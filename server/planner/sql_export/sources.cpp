@@ -228,10 +228,8 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(
   auto source_alias = export_context.NextRelationAlias();
   auto table = std::make_unique<BaseTableRef>(view.source_name);
   table->alias = source_alias;
-  for (idx_t i = 0; i < view.source_types.size(); i++) {
-    table->column_name_alias.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  table->column_name_alias =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(view.source_types.size());
   if (view.has_at_clause) {
     table->at_clause = std::make_unique<AtClause>(
       view.at_unit, ConstantExpression::FromValue(view.at_value));

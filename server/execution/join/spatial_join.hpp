@@ -130,7 +130,7 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
                            GlobalSourceState& gstate) const override;
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-  std::string GetName() const override;
+  std::string GetName() const override { return "SPATIAL_JOIN"; }
 };
 
 }  // namespace duckdb

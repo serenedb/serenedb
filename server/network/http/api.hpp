@@ -32,7 +32,7 @@
 namespace sdb::network::http {
 
 struct Route {
-  HttpMethod method;
+  irs::http::Method method;
   std::string_view pattern;
   std::unique_ptr<HttpHandler> (*make)();
   SessionScope session = SessionScope::Connection;

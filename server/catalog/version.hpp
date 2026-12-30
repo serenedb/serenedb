@@ -187,7 +187,9 @@ class CatalogVersion final {
   }
 
   std::shared_ptr<CatalogVersion> With(
-    std::span<const Operation> operations) const;
+    std::span<const Operation> operations) const {
+    return Changed(LastOf(operations));
+  }
   std::shared_ptr<const CatalogVersion> WithHashedNames() const;
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations, const CatalogVersion& base) const;

@@ -28,6 +28,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/table/listing_function.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
 #include "server/remote/iceberg/planning/scan_info.hpp"
@@ -66,11 +67,7 @@ class ListedFiles {
     : _manifests{scan.Manifests()} {}
 
   const ListedFile* Next(ClientContext& context);
-  double Progress() const noexcept {
-    return _manifests.empty() ? 100.0
-                              : 100.0 * static_cast<double>(_manifest) /
-                                  static_cast<double>(_manifests.size());
-  }
+  double Progress() const { return Percent(_manifest, _manifests.size()); }
 
  private:
   std::span<const IcebergManifestListEntry> _manifests;

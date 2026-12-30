@@ -14,6 +14,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -49,7 +50,7 @@ struct DecimalDivBindData : public FunctionData {
 // Execute functions
 //
 // COMPUTE_TYPE controls intermediate arithmetic:
-//   int64_t   -- when input_max_width + |scale_exp| < CACHED_POWERS_OF_TEN
+//   int64_t   -- when input_max_width + |scale_exp| < 19
 //   (product fits in int64_t) hugeint_t -- otherwise
 //===--------------------------------------------------------------------===//
 
@@ -62,13 +63,9 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
   bool scale_divisor = bind_data.scale_exp < 0;
   uint8_t abs_exp = UnsafeNumericCast<uint8_t>(std::abs(bind_data.scale_exp));
 
-  COMPUTE_TYPE scale_factor;
-  if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
-    scale_factor = NumericHelper::POWERS_OF_TEN[abs_exp];
-  } else {
-    scale_factor = Hugeint::POWERS_OF_TEN[abs_exp];
-  }
-  auto result_width = DecimalType::GetWidth(result.GetType());
+  const auto scale_factor = kPowersOfTen<COMPUTE_TYPE>[abs_exp];
+  const auto result_limit =
+    kPowersOfTen<COMPUTE_TYPE>[DecimalType::GetWidth(result.GetType())];
 
   BinaryExecutor::Execute<INPUT_TYPE, INPUT_TYPE, RESULT_TYPE>(
     args.data[0], args.data[1], result, args.size(),
@@ -110,14 +107,7 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
         q = abs_num / abs_div;
         remainder = abs_num % abs_div;
       } else {
-        if (abs_div.upper == 0 &&
-            abs_div.lower <= uint64_t(std::numeric_limits<int64_t>::max())) {
-          uint64_t r64;
-          q = Hugeint::DivModPositive(abs_num, abs_div.lower, r64);
-          remainder = hugeint_t(int64_t(r64));
-        } else {
-          q = Hugeint::DivMod(abs_num, abs_div, remainder);
-        }
+        q = hugeint_t::DivMod(abs_num, abs_div, remainder);
       }
 
       auto distance_to_next = abs_div - remainder;
@@ -137,13 +127,7 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
         }
       }
 
-      bool result_out_of_range;
-      if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
-        result_out_of_range = q >= NumericHelper::POWERS_OF_TEN[result_width];
-      } else {
-        result_out_of_range = q >= Hugeint::POWERS_OF_TEN[result_width];
-      }
-      if (result_out_of_range) {
+      if (q >= result_limit) {
         throw OutOfRangeException(
           "decimal_division: result out of range for result type");
       }
@@ -168,16 +152,9 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
 template<typename INPUT_TYPE, typename COMPUTE_TYPE>
 static scalar_function_t GetDecimalDivExecuteFunction(
   PhysicalType result_physical) {
-  switch (result_physical) {
-    case PhysicalType::INT16:
-      return DecimalDivExecute<INPUT_TYPE, int16_t, COMPUTE_TYPE>;
-    case PhysicalType::INT32:
-      return DecimalDivExecute<INPUT_TYPE, int32_t, COMPUTE_TYPE>;
-    case PhysicalType::INT64:
-      return DecimalDivExecute<INPUT_TYPE, int64_t, COMPUTE_TYPE>;
-    default:
-      return DecimalDivExecute<INPUT_TYPE, hugeint_t, COMPUTE_TYPE>;
-  }
+  return irs::Resolve<DecimalTypes>(result_physical, [&]<typename T> {
+    return DecimalDivExecute<INPUT_TYPE, T, COMPUTE_TYPE>;
+  });
 }
 
 //===--------------------------------------------------------------------===//
@@ -242,19 +219,9 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
       result_width, Decimal::MAX_WIDTH_DECIMAL);
   }
 
-  PhysicalType result_physical;
-  if (result_width <= Decimal::MAX_WIDTH_INT16) {
-    result_physical = PhysicalType::INT16;
-  } else if (result_width <= Decimal::MAX_WIDTH_INT32) {
-    result_physical = PhysicalType::INT32;
-  } else if (result_width <= Decimal::MAX_WIDTH_INT64) {
-    result_physical = PhysicalType::INT64;
-  } else {
-    result_physical = PhysicalType::INT128;
-  }
-
-  bound_function.SetReturnType(
-    LogicalType::DECIMAL(result_width, result_scale));
+  const auto result_type = LogicalType::DECIMAL(result_width, result_scale);
+  const auto result_physical = result_type.InternalType();
+  bound_function.SetReturnType(result_type);
 
   auto lhs_physical = arguments[0]->GetReturnType().InternalType();
   auto rhs_physical = arguments[1]->GetReturnType().InternalType();
@@ -263,23 +230,8 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
   int32_t scale_exp = s2 + result_scale - s1;
   int32_t abs_scale_exp = scale_exp < 0 ? -scale_exp : scale_exp;
 
-  uint8_t input_max_width;
-  switch (wider) {
-    case PhysicalType::INT16:
-      input_max_width = Decimal::MAX_WIDTH_INT16;
-      break;
-    case PhysicalType::INT32:
-      input_max_width = Decimal::MAX_WIDTH_INT32;
-      break;
-    case PhysicalType::INT64:
-      input_max_width = Decimal::MAX_WIDTH_INT64;
-      break;
-    case PhysicalType::INT128:
-      input_max_width = Decimal::MAX_WIDTH_DECIMAL;
-      break;
-    default:
-      throw InternalException("decimal_division: unexpected physical type");
-  }
+  const auto input_max_width = irs::Resolve<DecimalTypes>(
+    wider, []<typename T> { return DecimalWidth<T>::max; });
 
   // For same-tier inputs, preserve the original argument type so bind is
   // idempotent during plan deserialization (bind is re-called with the stored
@@ -293,42 +245,16 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
     (rhs_physical != wider) ? LogicalType::DECIMAL(input_max_width, s2)
                             : arguments[1]->GetReturnType();
 
-  switch (wider) {
-    case PhysicalType::INT16:
-      if (Decimal::MAX_WIDTH_INT16 + abs_scale_exp <
-          NumericHelper::CACHED_POWERS_OF_TEN) {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int16_t, int64_t>(result_physical));
-      } else {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int16_t, hugeint_t>(result_physical));
+  bound_function.SetFunctionCallback(
+    irs::Resolve<DecimalTypes>(wider, [&]<typename T> {
+      if constexpr (!std::is_same_v<T, hugeint_t>) {
+        if (DecimalWidth<T>::max + abs_scale_exp <
+            std::ssize(kPowersOfTen<int64_t>)) {
+          return GetDecimalDivExecuteFunction<T, int64_t>(result_physical);
+        }
       }
-      break;
-    case PhysicalType::INT32:
-      if (Decimal::MAX_WIDTH_INT32 + abs_scale_exp <
-          NumericHelper::CACHED_POWERS_OF_TEN) {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int32_t, int64_t>(result_physical));
-      } else {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int32_t, hugeint_t>(result_physical));
-      }
-      break;
-    case PhysicalType::INT64:
-      if (Decimal::MAX_WIDTH_INT64 + abs_scale_exp <
-          NumericHelper::CACHED_POWERS_OF_TEN) {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int64_t, int64_t>(result_physical));
-      } else {
-        bound_function.SetFunctionCallback(
-          GetDecimalDivExecuteFunction<int64_t, hugeint_t>(result_physical));
-      }
-      break;
-    default:
-      bound_function.SetFunctionCallback(
-        GetDecimalDivExecuteFunction<hugeint_t, hugeint_t>(result_physical));
-      break;
-  }
+      return GetDecimalDivExecuteFunction<T, hugeint_t>(result_physical);
+    }));
 
   return std::make_unique<DecimalDivBindData>(scale_exp);
 }

@@ -110,69 +110,18 @@ static bool ColumnBecomesNull(
          ContainsRelation(null_relations, entry->second);
 }
 
-static bool ExpressionRejectsNulls(
-  const Expression& expression,
-  const std::function<bool(const BoundColumnRefExpression&)>&
-    column_becomes_null) {
-  if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND ||
-      expression.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
-    auto& conjunction = downCast<BoundConjunctionExpression>(expression);
-    if (conjunction.GetChildren().empty()) {
-      return false;
-    }
-    auto rejects =
-      expression.GetExpressionType() == ExpressionType::CONJUNCTION_OR;
-    for (auto& child : conjunction.GetChildren()) {
-      if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-        rejects |= ExpressionRejectsNulls(*child, column_becomes_null);
-      } else {
-        rejects &= ExpressionRejectsNulls(*child, column_becomes_null);
-      }
-    }
-    return rejects;
-  }
-  if (expression.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto& op = downCast<BoundOperatorExpression>(expression);
-    return !op.GetChildren().empty() &&
-           ExpressionBecomesNull(*op.GetChildren()[0], column_becomes_null);
-  }
-  if (BoundComparisonExpression::IsComparison(expression)) {
-    if (ComparisonAcceptsNulls(expression.GetExpressionType())) {
-      return false;
-    }
-    auto& comparison = downCast<BoundFunctionExpression>(expression);
-    return ExpressionBecomesNull(BoundComparisonExpression::Left(comparison),
-                                 column_becomes_null) ||
-           ExpressionBecomesNull(BoundComparisonExpression::Right(comparison),
-                                 column_becomes_null);
-  }
-  return expression.GetReturnType().id() == LogicalTypeId::BOOLEAN &&
-         ExpressionBecomesNull(expression, column_becomes_null);
-}
-
 static bool PredicateRejectsNulls(
   std::span<const JoinCondition> conditions,
   const JoinRelationSet& null_relations,
   const irs::containers::FlatHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
-  auto column_becomes_null = [&](const BoundColumnRefExpression& column) {
-    return ColumnBecomesNull(column, null_relations, relation_mapping);
+  const auto is_null = [&](const Expression& expression) {
+    return ExpressionBecomesNull(
+      expression, [&](const BoundColumnRefExpression& column) {
+        return ColumnBecomesNull(column, null_relations, relation_mapping);
+      });
   };
-  for (auto& condition : conditions) {
-    if (condition.IsComparison()) {
-      if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
-        continue;
-      }
-      if (ExpressionBecomesNull(condition.GetLHS(), column_becomes_null) ||
-          ExpressionBecomesNull(condition.GetRHS(), column_becomes_null)) {
-        return true;
-      }
-    } else if (ExpressionRejectsNulls(condition.GetJoinExpression(),
-                                      column_becomes_null)) {
-      return true;
-    }
-  }
-  return false;
+  return ConditionsAreNotTrue(conditions, is_null, is_null);
 }
 
 static bool IsAssociative(
@@ -196,8 +145,6 @@ static bool IsAssociative(
 
 static bool IsLeftAssociativeCommutative(const JoinOrderOperator& left,
                                          const JoinOrderOperator& right) {
-  (void)left;
-  (void)right;
   // For INNER, LEFT OUTER, ANTI, and SEMI joins every left
   // associative-commutative entry in Table 3 is true.
   return true;
@@ -310,7 +257,7 @@ void JoinOrderConflictDetector::Build(
     SimplifyConflictRules(*op, set_manager);
     D_ASSERT(
       ContainedInUnion(op->total_set, op->left_relations, op->right_relations));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     for (auto& rule : op->conflict_rules) {
       D_ASSERT(ContainedInUnion(rule.trigger, op->left_relations,
                                 op->right_relations));

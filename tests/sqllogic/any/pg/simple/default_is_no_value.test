@@ -1,0 +1,103 @@
+# DEFAULT stands for the value of a column that INSERT, UPDATE or MERGE writes, and is a syntax error anywhere else
+
+statement ok
+CREATE TABLE dnv (a INT PRIMARY KEY DEFAULT 5, b INT);
+
+
+statement ok
+INSERT INTO dnv VALUES (DEFAULT, 1);
+
+
+statement ok
+UPDATE dnv SET b = DEFAULT;
+
+
+query
+SELECT a, b FROM dnv;
+----
+a	b
+5	NULL
+
+
+statement error
+SELECT DEFAULT;
+----
+db error: ERROR: DEFAULT is not allowed in this context
+
+
+statement error
+INSERT INTO dnv VALUES (1, 2) RETURNING DEFAULT;
+----
+db error: ERROR: DEFAULT is not allowed in this context
+
+
+statement error (42601)
+UPDATE dnv SET b = 1 RETURNING DEFAULT;
+
+
+statement error (42601)
+DELETE FROM dnv RETURNING abs(DEFAULT);
+
+
+statement error (42601)
+UPDATE dnv SET b = DEFAULT + 1;
+
+
+statement error (42601)
+INSERT INTO dnv VALUES (DEFAULT + 1);
+
+
+statement error (42601)
+SELECT a FROM dnv LIMIT DEFAULT;
+
+
+statement error (42601)
+SELECT a FROM dnv WHERE a = DEFAULT;
+
+
+statement error (42601)
+SELECT count(*) FROM dnv GROUP BY DEFAULT;
+
+
+statement error (42601)
+SELECT sum(a) OVER (ORDER BY DEFAULT) FROM dnv;
+
+
+statement error (42601)
+SELECT * FROM generate_series(1, DEFAULT);
+
+
+statement error (42601)
+VALUES (DEFAULT);
+
+
+statement error (42601)
+CREATE INDEX ON dnv ((DEFAULT));
+
+
+statement error (42601)
+CREATE INDEX ON dnv (a) WHERE DEFAULT;
+
+
+statement error (42601)
+ALTER TABLE dnv ADD CHECK (a > DEFAULT);
+
+
+statement error (42601)
+ALTER TABLE dnv ALTER COLUMN b TYPE TEXT USING DEFAULT;
+
+
+statement error (42601)
+CREATE TABLE dnv_generated (a INT, b INT GENERATED ALWAYS AS (DEFAULT) STORED);
+
+
+statement error (42601)
+CREATE TABLE dnv_default (a INT DEFAULT (DEFAULT));
+
+
+statement error (42601)
+CREATE DOMAIN dnv_domain AS INT CHECK (VALUE > DEFAULT);
+
+
+statement ok
+DROP TABLE dnv;

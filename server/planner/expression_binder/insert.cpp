@@ -13,7 +13,6 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/planner/expression/default.hpp"
 
 namespace duckdb {
 
@@ -22,10 +21,6 @@ BindResult InsertBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("DEFAULT is not allowed here!"),
-                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BIND_ERROR(
         ERR_CODE(ERRCODE_WINDOWING_ERROR),

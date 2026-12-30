@@ -49,10 +49,6 @@ BindResult ConstantBinder::BindExpression(
       THROW_SQL_ERROR(ERR_CODE(subquery_errcode),
                       ERR_MSG(clause, " cannot contain subqueries"),
                       CURSOR_POS(expr));
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, ERRCODE_SYNTAX_ERROR,
-        absl::StrCat(clause, " cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
         expr, depth, ERRCODE_WINDOWING_ERROR,

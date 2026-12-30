@@ -240,16 +240,12 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
   const auto& info =
     *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
   CopyFormat format = CopyFormat::Other;
-  const bool encoded_out =
-    !info.is_from && sdb::connector::HasEncodingOption(info);
   if (info.format == "binary") {
     format = CopyFormat::Binary;
-  } else if (info.format == "text") {
-    format = encoded_out ? CopyFormat::Other : CopyFormat::Text;
-  } else if (info.format == "csv") {
-    format = encoded_out || sdb::connector::HasForeignCopyOption(info)
-               ? CopyFormat::Other
-               : CopyFormat::Csv;
+  } else if (info.format == "text" || info.format == "csv") {
+    if (info.is_from || sdb::connector::WritesToWire(info)) {
+      format = info.format == "text" ? CopyFormat::Text : CopyFormat::Csv;
+    }
   } else if (info.format == "parquet") {
     format = CopyFormat::Parquet;
   } else if (info.format == "arrow") {

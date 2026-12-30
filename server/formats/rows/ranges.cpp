@@ -52,7 +52,7 @@ constexpr idx_t INTAKE_OWNERS = 2;
 constexpr idx_t CUT_SEARCH_BYTES = 1 << 16;
 constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
-[[noreturn]] void ThrowRowTooLong(idx_t at, const std::string& path) {
+[[noreturn]] void ThrowRowTooLong(idx_t at, std::string_view path) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
     ERR_MSG("The row at byte ", at, " of \"", path, "\" is longer than ",
@@ -126,7 +126,7 @@ bool Contains(std::string_view bytes, char byte) {
 
 bool QuoteParity(const RowDialect& dialect) {
   return dialect.quoting == RowQuoting::ANYWHERE &&
-         dialect.escape == dialect.quote;
+         dialect.escape == dialect.quote && dialect.comment == '\0';
 }
 
 idx_t FirstNewline(const RowDialect& dialect, const char* bytes, idx_t base,

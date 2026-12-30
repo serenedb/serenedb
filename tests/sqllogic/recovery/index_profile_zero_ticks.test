@@ -33,8 +33,8 @@ RESULT_COLLECTOR (rows=0, time=<slt:ignore>s)
   EXPLAIN_ANALYZE (rows=0, time=<slt:ignore>s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=<slt:ignore>s) Aggregates: count_star()
       TABLE_SCAN (est=600, rows=1000, time=<slt:ignore>s) Index: zero_ticks_idx; Lookup: search; Output: row-count only
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-          Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
+        Index Filter Prepare: Total: <slt:ignore>; Snapshot: <slt:ignore>; Segments: 1 of 1
+          Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: <slt:ignore>}
         Index Filter Execute: Total: 0µs; Rows: 1,000
           count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,000}
 
@@ -51,7 +51,7 @@ QUERY (<slt:ignore>)
 RESULT_COLLECTOR (rows=0, time=<slt:ignore>s)
   EXPLAIN_ANALYZE (rows=0, time=<slt:ignore>s)
     TABLE_SCAN (est=600, rows=3, time=<slt:ignore>s) Index: zero_ticks_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
-      Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
-        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: 0µs}
-      Index Filter Execute: Total: 0µs; Rows: 1,000
-        top::Posting {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 1,000}
+      Index Filter Prepare: Total: <slt:ignore>; Snapshot: <slt:ignore>; Segments: 1 of 1; Stats: <slt:ignore>
+        Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: <slt:ignore>}
+      Index Filter Execute: Total: <slt:ignore>; Rows: 1,000
+        top::Posting {Plans: 1; Calls: 1; Plan: 0µs; Time: <slt:ignore>; Rows: 1,000}

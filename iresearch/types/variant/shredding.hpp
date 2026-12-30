@@ -84,7 +84,6 @@ struct VariantShredding {
                         const SelectionVector& sel,
                         const SelectionVector& value_index_sel,
                         const SelectionVector& result_sel, idx_t count);
-  //! Writes the values that 'state' has collected, every other row is NULL
   void WriteTypedOrNull(UnifiedVariantVectorData& variant, Vector& typed_value,
                         const VariantShreddingState& state,
                         optional_ptr<const SelectionVector> result_sel,

@@ -202,7 +202,7 @@ static std::vector<std::string> MetadataFileNames(
 }
 
 static std::string GenerateMetaDataUrl(FileSystem& fs,
-                                       const std::string& meta_path,
+                                       std::string_view meta_path,
                                        std::string_view table_version,
                                        const IcebergOptions& options) {
   std::vector<std::string> tried_paths;
@@ -237,14 +237,14 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 }
 
 std::string IcebergTableMetadata::GetTableVersionFromHint(
-  const std::string& meta_path, FileSystem& fs,
+  std::string_view meta_path, FileSystem& fs,
   const std::string& version_file = DEFAULT_VERSION_HINT_FILE) {
   return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs,
                                     CachingMode::NO_CACHING);
 }
 
 std::string IcebergTableMetadata::GuessTableVersion(
-  const std::string& meta_path, FileSystem& fs, const IcebergOptions& options) {
+  std::string_view meta_path, FileSystem& fs, const IcebergOptions& options) {
   // TODO: Different "table_version" strings could customize the pattern. For
   // now: any version, and the largest of those that are there
   for (const auto& pattern : MetadataFileNames(options, "*")) {
@@ -527,7 +527,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
 
 std::string IcebergTableMetadata::PathOf(FileSystem& fs,
                                          std::string_view property,
-                                         const std::string& directory) const {
+                                         std::string_view directory) const {
   const auto path = GetTableProperty(property);
   return path.empty() ? fs.JoinPath(location, directory) : std::string{path};
 }

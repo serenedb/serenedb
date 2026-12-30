@@ -139,7 +139,6 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
     }
 
     if (!is_unshredded) {
-      //! Fully shredded, or a NULL Variant value
       if (untyped_values) {
         FlatVector::ValidityMutable(*untyped_values).SetInvalid(result_index);
       }

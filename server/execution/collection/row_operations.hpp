@@ -64,7 +64,6 @@ struct RowOperations {
                                    AggregateFilterData& filter_data,
                                    AggregateObject& aggr, Vector& addresses,
                                    DataChunk& payload, idx_t arg_idx);
-  //! update of all aggregates of a layout - aligned addresses, updated
   static void UpdateAggregates(RowOperationsState& state,
                                std::span<AggregateObject> aggregates,
                                AggregateFilterDataSet* filter_set,

@@ -41,8 +41,6 @@ struct ArrowInterval {
 //! Implementations retain any external objects needed by the produced streams.
 struct ArrowScanFactory : public TableFunctionInfo {
   virtual void GetSchema(ArrowSchema& schema) = 0;
-  //! 'columns' are those of the file that are read, in the order of the output.
-  //! All of them if there are none
   virtual std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
     std::span<const idx_t> columns) = 0;
 };
@@ -258,7 +256,6 @@ struct ArrowTableFunction {
   static void BindSchema(ArrowScanFunctionData& data,
                          std::vector<LogicalType>& return_types,
                          std::vector<Identifier>& names);
-  //! The columns that a file stores
   static std::vector<idx_t> StoredColumns(std::span<const column_t> column_ids);
 
  protected:

@@ -37,7 +37,6 @@ class BaseUUID {
   static void ToString(hugeint_t input, char* buf);
   static void BytesToString(const uint8_t* bytes, char* buf);
 
-  //! The first eight bytes of a UUID: its value keeps their top bit flipped
   static uint64_t UpperBits(hugeint_t input) {
     return static_cast<uint64_t>(input.upper) ^ (uint64_t{1} << 63);
   }

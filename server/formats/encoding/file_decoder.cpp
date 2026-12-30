@@ -18,6 +18,11 @@
 #include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
+namespace {
+
+constexpr idx_t LONGEST_SEQUENCE = 4;
+
+}  // namespace
 
 CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
                        idx_t buffer_size)
@@ -34,9 +39,7 @@ CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
   }
   encoding = found->encoding;
   if (encoding) {
-    // at least the longest sequence that can't be divided: the two units of a
-    // UTF-16 pair, or one UTF-32 unit
-    input_capacity = std::max<idx_t>(buffer_size - buffer_size % 2, 4);
+    input_capacity = std::max(buffer_size - buffer_size % 2, LONGEST_SEQUENCE);
     input = std::make_unique_for_overwrite<char[]>(input_capacity);
   }
 }
@@ -68,7 +71,7 @@ void CSVEncoder::Decode(char* output, idx_t& written, idx_t output_size) {
       if (fit == 0) {
         return;
       }
-      char utf8[4];
+      char utf8[LONGEST_SEQUENCE];
       const auto next =
         DecodeToUtf8(*encoding, input.get() + input_pos, input_size - input_pos,
                      utf8, sizeof(utf8));
@@ -105,7 +108,6 @@ idx_t CSVEncoder::Encode(FileHandle& file_handle_input, char* output,
   }
   while (written < output_size) {
     const auto start = written;
-    // the first bytes of a character whose others were not read yet
     const auto carried = input_size - input_pos;
     memmove(input.get(), input.get() + input_pos, carried);
     const auto read = static_cast<idx_t>(file_handle_input.Read(

@@ -29,7 +29,6 @@ enum class TextEncoding : uint8_t {
 
 struct NamedEncoding {
   std::string_view name;
-  //! None for UTF-8, which the others are converted from and to
   std::optional<TextEncoding> encoding;
 };
 

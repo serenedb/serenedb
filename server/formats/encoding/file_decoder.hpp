@@ -32,16 +32,13 @@ class CSVEncoder {
   std::string encoding_name;
 
  private:
-  //! Converts what was read of the file, until 'output' is full
   void Decode(char* output, idx_t& written, idx_t output_size);
 
   QueryContext context;
   std::optional<TextEncoding> encoding;
   bool last_buffer = false;
   uint8_t rest_size = 0;
-  //! The bytes of a character that did not fit into the last output
   char rest[3];
-  //! What was read of the file, UTF-8 files are read directly
   std::unique_ptr<char[]> input;
   idx_t input_capacity = 0;
   idx_t input_size = 0;

@@ -29,9 +29,6 @@ namespace {
 
 constexpr idx_t MAX_SEGMENT_CAPACITY = std::numeric_limits<uint16_t>::max();
 
-//===--------------------------------------------------------------------===//
-// Layout
-//===--------------------------------------------------------------------===//
 template<typename T, typename Segment>
 auto* At(Segment* segment, idx_t offset) {
   D_ASSERT((cast_pointer_to_uint64(segment) + offset) % alignof(T) == 0);
@@ -57,8 +54,6 @@ auto* ValuesOf(Segment* segment) {
   return At<T>(segment, GetValuesOffset<T>(segment->capacity));
 }
 
-//! The linked list of the children stands behind the lengths of lists and
-//! strings. Arrays store no lengths, all of them are the same
 template<bool HasLengths>
 idx_t ChildListOffset(uint16_t capacity) {
   if constexpr (HasLengths) {
@@ -151,7 +146,6 @@ ListSegment* AddSegment(const ListSegmentFunctions& functions,
 //===--------------------------------------------------------------------===//
 // Append
 //===--------------------------------------------------------------------===//
-//! Writes the NULL mask and calls write(input row, segment row, valid) per row
 template<typename Write>
 IRS_FORCE_INLINE void WriteRows(ListSegment* segment,
                                 const UnifiedVectorFormat& input, idx_t offset,
@@ -308,8 +302,6 @@ void WriteStructs(const ListSegmentFunctions& functions,
 //===--------------------------------------------------------------------===//
 // Scan
 //===--------------------------------------------------------------------===//
-//! Calls scan(segment, rows, row of the result) for every segment that has rows
-//! left to read, until it read 'count' rows
 template<typename Scan>
 IRS_FORCE_INLINE idx_t ScanSegments(ListSegmentScanState& state, idx_t count,
                                     idx_t result_offset, Scan&& scan) {
@@ -330,7 +322,6 @@ IRS_FORCE_INLINE idx_t ScanSegments(ListSegmentScanState& state, idx_t count,
   return total_read;
 }
 
-//! The state of the children, at their start when the segment is entered
 template<bool HasLengths>
 ListSegmentScanState& ChildStateOf(ListSegmentScanState& state) {
   if (state.children.empty()) {

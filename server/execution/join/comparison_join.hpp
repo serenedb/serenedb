@@ -35,7 +35,6 @@ class PhysicalComparisonJoin : public PhysicalJoin {
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   void ClearStates() override;
 
-  //! Null when no scan takes the generated filters
   std::unique_ptr<JoinFilterGlobalState> GlobalFilterState(
     ClientContext& context) const;
   std::unique_ptr<JoinFilterLocalState> LocalFilterState(

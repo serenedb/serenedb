@@ -115,8 +115,6 @@ simd::F32x4 InnerProduct4(const float* x, const float* const* y,
                           size_t d) noexcept;
 simd::F32x4 L2Sqr4(const float* x, const float* const* y, size_t d) noexcept;
 
-//! Whether the CPU has the instructions that the kernels below are compiled
-//! for: AVX-512 on amd64, SVE on arm64
 IRS_FORCE_INLINE inline bool HasWide() noexcept {
 #if defined(__x86_64__)
   return HasAvx512();

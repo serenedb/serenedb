@@ -115,8 +115,6 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
 
   bool ReadTo(doc_id_t target);
 
-  // Calls visit(i) for the first document of each leaf, which returns the first
-  // one behind that leaf. Returns the first one behind the end of the list.
   template<typename Visit>
   IRS_FORCE_INLINE uint32_t ForEachLeafOf(const doc_id_t* docs, uint32_t n,
                                           Visit&& visit) {

@@ -161,7 +161,6 @@ class BufferedData {
   static idx_t LowWaterMark(idx_t capacity) {
     return std::max<idx_t>(capacity / 2, 1);
   }
-  //! Called when 'queued_bytes' or 'parked_bytes' grew
   void NotePeaks(idx_t queued_bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock) {
     peak_buffered_bytes = std::max(peak_buffered_bytes, queued_bytes);
     peak_streaming_bytes =

@@ -117,10 +117,10 @@ struct IcebergTableMetadata {
     timestamp_ms_t timestamp) const;
 
   //! Version extraction and identification
-  static std::string GetTableVersionFromHint(const std::string& path,
+  static std::string GetTableVersionFromHint(std::string_view path,
                                              FileSystem& fs,
                                              const std::string& version_format);
-  static std::string GuessTableVersion(const std::string& meta_path,
+  static std::string GuessTableVersion(std::string_view meta_path,
                                        FileSystem& fs,
                                        const IcebergOptions& options);
 
@@ -175,7 +175,7 @@ struct IcebergTableMetadata {
   IcebergTableMetadata(const IcebergTableMetadata&) = default;
 
   std::string PathOf(FileSystem& fs, std::string_view property,
-                     const std::string& directory) const;
+                     std::string_view directory) const;
   JSONMutableValue SchemasToJSON(JSONWriter& writer) const;
   JSONMutableValue TablePropertiesToJSON(JSONWriter& writer) const;
   JSONMutableValue SnapshotLogToJSON(JSONWriter& writer) const;

@@ -51,7 +51,7 @@ class TopGroups {
     size_t noted_chunks = 0;
     size_t noted_rows = 0;
     size_t next_look = 1;
-    bool is_looking = false;
+    size_t rows_to_look_at = 0;
     std::unique_ptr<KeyLook> look;
   };
 
@@ -114,7 +114,7 @@ class TopGroups {
   };
 
   ReadSoFar Note(Trial& trial);
-  bool TakesLook(Trial& trial);
+  size_t RowsToLookAt(Trial& trial);
   bool PaysToCount(const KeysMet& met, double rows_of_table,
                    double memory) const;
 

@@ -40,7 +40,7 @@ class KeyLook {
 
   KeyLook(duckdb::ClientContext& context, const GroupKeys& keys, size_t top);
 
-  bool Add(duckdb::DataChunk& chunk);
+  size_t Add(duckdb::DataChunk& chunk);
 
  private:
   friend class KeyLooks;

@@ -40,7 +40,7 @@ KeyLook::KeyLook(duckdb::ClientContext& context, const GroupKeys& keys,
     _keys{context, keys},
     _loads(top == 0 ? 0 : kLoads) {}
 
-bool KeyLook::Add(duckdb::DataChunk& chunk) {
+size_t KeyLook::Add(duckdb::DataChunk& chunk) {
   _runs.Hash(_keys.Read(chunk), _hashes);
   const bool is_constant =
     _hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
@@ -64,7 +64,7 @@ bool KeyLook::Add(duckdb::DataChunk& chunk) {
   }
   _row_count += rows;
   _run_count += runs;
-  return _row_count >= kRows;
+  return _row_count;
 }
 
 void KeyLook::Restart() {

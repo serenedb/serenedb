@@ -217,27 +217,29 @@ TopGroups::ReadSoFar TopGroups::Note(Trial& trial) {
   return {rows, part, static_cast<double>(rows) / part};
 }
 
-bool TopGroups::TakesLook(Trial& trial) {
+size_t TopGroups::RowsToLookAt(Trial& trial) {
   static constexpr double kMostRead = 0.25;
   static constexpr size_t kFirstLooks = 16;
+  static constexpr size_t kRowsOfLaterLook = 8 * KeyLook::kRows;
   if (trial.chunks < trial.next_look) {
-    return false;
+    return 0;
   }
   trial.next_look = 2 * trial.chunks;
   const auto read = Note(trial);
   if (read.part > kMostRead || read.rows_of_table < _least_rows) {
-    return false;
+    return 0;
   }
   auto& taken = _shared->looks_taken;
   if (taken.load(std::memory_order_relaxed) < kFirstLooks &&
       taken.fetch_add(1, std::memory_order_relaxed) < kFirstLooks) {
-    return true;
+    return KeyLook::kRows;
   }
   auto& next = _shared->next_look;
   size_t due = next.load(std::memory_order_relaxed);
-  return read.rows >= std::max(due, 2 * kFirstLooks * KeyLook::kRows) &&
-         next.compare_exchange_strong(due, 2 * read.rows,
-                                      std::memory_order_relaxed);
+  const bool is_due =
+    read.rows >= std::max(due, 2 * kFirstLooks * KeyLook::kRows) &&
+    next.compare_exchange_strong(due, 2 * read.rows, std::memory_order_relaxed);
+  return is_due ? kRowsOfLaterLook : 0;
 }
 
 bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
@@ -248,17 +250,20 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
   }
   ++trial.chunks;
   trial.rows += chunk.size();
-  if (!trial.is_looking && !TakesLook(trial)) {
-    return false;
+  if (trial.rows_to_look_at == 0) {
+    trial.rows_to_look_at = RowsToLookAt(trial);
+    if (trial.rows_to_look_at == 0) {
+      return false;
+    }
   }
   if (!trial.look) {
     trial.look = std::make_unique<KeyLook>(context, _input_keys,
                                            _keys.are_columns ? 0 : _limit);
   }
-  trial.is_looking = !trial.look->Add(chunk);
-  if (trial.is_looking) {
+  if (trial.look->Add(chunk) < trial.rows_to_look_at) {
     return false;
   }
+  trial.rows_to_look_at = 0;
   trial.next_look = trial.chunks + 1;
   const auto met = _shared->looks.Add(*trial.look);
   const auto memory = static_cast<double>(

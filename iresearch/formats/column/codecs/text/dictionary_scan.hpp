@@ -1258,9 +1258,13 @@ struct DictionaryScan final : SegmentScanState {
     SDB_ASSERT(!streams);
     const bool dense = sel_count * 4 >= vector_count;
     auto& strings = dictionary.Strings();
-    const bool unknown = verdicts.Empty() || strings.BoundMoved();
-    if (unknown || verdicts.Lazy()) {
-      FilterEntries(state, vector_count, sel_count, filter_state, unknown);
+    if (verdicts.Empty() || verdicts.Lazy() || strings.BoundMoved()) {
+      auto asked = Ask(state, sel_count, vector_count, false);
+      if (state.rows_offered != 0) {
+        asked.span = state.rows_offered;
+        asked.rest = state.rows_to_come;
+      }
+      FilterEntries(filter_state, asked);
       state.every_entry_filtered = !verdicts.Lazy();
     }
     const bool lazy = verdicts.Lazy();
@@ -1339,26 +1343,19 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  void FilterEntries(const ColumnScanState& state, idx_t vector_count,
-                     idx_t sel_count, duckdb::TableFilterState& filter_state,
-                     bool unknown) {
+  void FilterEntries(duckdb::TableFilterState& filter_state,
+                     const RowsAsked& asked) {
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
+    const bool unknown = verdicts.Empty() || strings.BoundMoved();
     if (unknown && strings.Resolve(filter, verdicts)) {
       return;
     }
     if (!filter_state.can_throw) {
-      uint64_t offered = state.rows_offered;
-      uint64_t to_come = state.rows_to_come;
-      if (offered == 0) {
-        offered = vector_count;
-        to_come =
-          strings.entries.header.row_count - state.GetPositionInSegment();
-      }
-      const bool dense = sel_count * 4 >= offered;
+      const bool dense = asked.count * 4 >= asked.span;
       const bool small = dict_count < kLazyFilterEntries;
       if ((dense || (unknown && (small || dictionary.FiltersAtOnce()))) &&
-          FilterPaysWhole(filter, sel_count * to_come / offered)) {
+          FilterPaysWhole(filter, asked.InBlock())) {
         FilterEveryEntry(filter);
         return;
       }

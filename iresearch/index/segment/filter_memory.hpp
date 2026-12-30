@@ -160,72 +160,33 @@ class WholePieces {
   std::array<uint64_t, 2> _pieces{};
 };
 
-class EmptyRun {
+class EmptyNotes {
  public:
-  EmptyRun() = default;
-  EmptyRun(FilterMemory& memory, std::span<const FilterOnColumn> filters,
-           uint64_t rows) noexcept
+  EmptyNotes() = default;
+  EmptyNotes(FilterMemory& memory, std::span<const FilterOnColumn> filters,
+             uint64_t rows) noexcept
     : _memory{&memory}, _filters{filters}, _rows{rows} {}
 
   bool Records() const noexcept { return _memory != nullptr; }
-  void NotePieces() noexcept { _least = FilterMemory::kPieceRows; }
-  bool NotesPieces() const noexcept {
-    return _memory && _least == FilterMemory::kPieceRows;
-  }
+  void NotePieces() noexcept { _notes_pieces = true; }
+  bool NotesPieces() const noexcept { return _memory && _notes_pieces; }
   WholePieces FindWhole(uint64_t anchor, const duckdb::SelectionVector& given,
                         duckdb::idx_t count) const noexcept {
     return {anchor, given, count, _rows};
   }
-
-  IRS_FORCE_INLINE void Note(uint64_t anchor, duckdb::idx_t span,
-                             const duckdb::SelectionVector& sel,
-                             duckdb::idx_t passed) {
-    if (!_memory) {
-      return;
-    }
-    if (_end != anchor) {
-      _begin = anchor;
-    }
-    _end = EndOf(anchor + span);
-    if (passed == span) {
-      _begin = _end;
-      return;
-    }
-    if (passed * _least < span) {
-      MarkGaps(anchor, sel, passed, nullptr);
-      return;
-    }
-    MarkUntil(anchor + sel.get_index(0));
-    _begin = anchor + sel.get_index(passed - 1) + 1;
-    MarkUntil(_end);
-  }
-  void NoteWithin(const WholePieces& whole, uint64_t anchor, duckdb::idx_t span,
-                  const duckdb::SelectionVector& sel, duckdb::idx_t passed);
+  void Note(uint64_t anchor, duckdb::idx_t span,
+            const duckdb::SelectionVector& sel, duckdb::idx_t passed,
+            const std::optional<WholePieces>& whole);
 
  private:
-  void MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
-                duckdb::idx_t passed, const WholePieces* whole);
   bool Open();
-  template<typename Without>
-  void Mark(uint64_t end, Without without);
-  void Mark(uint64_t end);
-  void MarkUntil(uint64_t end) {
-    if (end - _begin >= _least) {
-      Mark(end);
-    }
-  }
-  uint64_t EndOf(uint64_t row) const noexcept {
-    return row == _rows
-             ? math::DivCeil64(row, STANDARD_VECTOR_SIZE) * STANDARD_VECTOR_SIZE
-             : row;
-  }
 
   FilterMemory* _memory = nullptr;
   std::span<const FilterOnColumn> _filters;
   uint64_t _rows = 0;
-  uint64_t _least = STANDARD_VECTOR_SIZE;
   uint64_t _begin = 0;
   uint64_t _end = 0;
+  bool _notes_pieces = false;
   FilterMemory::Pieces _pieces;
 };
 

@@ -332,7 +332,7 @@ WholePieces::WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
   }
 }
 
-bool EmptyRun::Open() {
+bool EmptyNotes::Open() {
   if (!_pieces && _memory && _memory->Remember(_filters, _rows, _pieces) &&
       !_pieces) {
     _memory = nullptr;
@@ -340,63 +340,40 @@ bool EmptyRun::Open() {
   return static_cast<bool>(_pieces);
 }
 
-template<typename Without>
-void EmptyRun::Mark(uint64_t end, Without without) {
-  const auto first = math::DivCeil64(_begin, kPieceRows);
-  VisitWords(first, end / kPieceRows, [&](uint64_t word, uint64_t bits) {
-    bits = without(word, bits) & ~UpdatedPieces(_filters, word);
-    if (bits == 0 || !Open()) {
-      return;
-    }
-    AddPieces(_pieces.get(), _rows, word, bits);
-  });
-}
-
-void EmptyRun::Mark(uint64_t end) {
-  Mark(end, [](uint64_t, uint64_t bits) { return bits; });
-  if (_pieces) {
-    _begin = std::max(_begin, end / kPieceRows * kPieceRows);
-  }
-}
-
-void EmptyRun::NoteWithin(const WholePieces& whole, uint64_t anchor,
-                          duckdb::idx_t span,
-                          const duckdb::SelectionVector& sel,
-                          duckdb::idx_t passed) {
-  if (!NotesPieces() || passed * kPieceRows >= span) {
+void EmptyNotes::Note(uint64_t anchor, duckdb::idx_t span,
+                      const duckdb::SelectionVector& sel, duckdb::idx_t passed,
+                      const std::optional<WholePieces>& whole) {
+  if (!_memory || (passed != 0 && !_notes_pieces) ||
+      passed * kPieceRows >= span) {
     return;
   }
-  _begin = anchor;
-  _end = EndOf(anchor + span);
-  MarkGaps(anchor, sel, passed, &whole);
-  _begin = _end;
-}
-
-void EmptyRun::MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
-                        duckdb::idx_t passed, const WholePieces* whole) {
-  if (passed == 0 && !whole) {
-    MarkUntil(_end);
-    return;
-  }
-  SDB_ASSERT(_least == kPieceRows);
+  const auto first = anchor == _end && !whole ? _begin : anchor;
+  _end = anchor + span;
+  const auto last = _end == _rows ? Vectors(_end) * 64 : _end / kPieceRows;
   duckdb::idx_t i = 0;
-  Mark(_end, [&](uint64_t word, uint64_t bits) {
-    if (whole) {
-      bits &= whole->InWord(word);
-    }
-    for (; i < passed; ++i) {
-      const auto piece = (anchor + sel.get_index(i)) / kPieceRows;
-      if (piece / 64 > word) {
-        break;
-      }
-      if (piece / 64 == word) {
-        bits &= ~(uint64_t{1} << (piece % 64));
-      }
-    }
-    return bits;
-  });
-  if (passed != 0) {
+  VisitWords(math::DivCeil64(first, kPieceRows), last,
+             [&](uint64_t word, uint64_t bits) {
+               if (whole) {
+                 bits &= whole->InWord(word);
+               }
+               for (; i < passed; ++i) {
+                 const auto piece = (anchor + sel.get_index(i)) / kPieceRows;
+                 if (piece / 64 > word) {
+                   break;
+                 }
+                 bits &= ~(uint64_t{piece / 64 == word} << (piece % 64));
+               }
+               bits &= ~UpdatedPieces(_filters, word);
+               if (bits != 0 && Open()) {
+                 AddPieces(_pieces.get(), _rows, word, bits);
+               }
+             });
+  if (whole) {
+    _begin = _end;
+  } else if (passed != 0) {
     _begin = anchor + sel.get_index(passed - 1) + 1;
+  } else {
+    _begin = _pieces ? std::max(first, last * kPieceRows) : first;
   }
 }
 

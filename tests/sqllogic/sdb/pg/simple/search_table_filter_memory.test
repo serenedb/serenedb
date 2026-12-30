@@ -340,6 +340,54 @@ round	charts	fewest	most
 1	20	64	64
 2	20	2	3
 
+# Long texts: a block holds fewer rows than a scan reads at once, and it ends inside 32 rows. A comparison that comes for the third time still has nothing left to read.
+
+statement ok
+CREATE TABLE fm_long (line TEXT) WITH (compaction_interval = 0, row_group_size = 10240);
+
+statement ok
+INSERT INTO fm_long SELECT repeat(md5(i::TEXT), 40) FROM range(40960) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_long;
+
+query
+SELECT max(count) < 2048 AS short, count(*) FILTER (count % 32 <> 0) > count(*) / 2 AS uneven FROM pragma_storage_info('fm_long') WHERE segment_type = 'VARCHAR';
+----
+short	uneven
+t	t
+
+statement ok
+SET enable_profiling = 'json';
+
+foreach round 1 2 3
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_long_${round}.json';
+
+query
+SELECT count(*) AS found FROM fm_long WHERE line = 'f';
+----
+found
+0
+
+endloop
+
+statement ok
+RESET enable_profiling;
+
+statement ok
+RESET profiling_output;
+
+query
+SELECT split_part(parse_filename(filename, true), '_', 3) AS round, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned')::INT AS scanned
+FROM read_text('${__TEST_DIR__}/fm_long_*.json') ORDER BY round;
+----
+round	scanned
+1	4
+2	4
+3	0
+
 # A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
 
 statement ok

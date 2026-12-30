@@ -464,25 +464,31 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::SelectionVector& sel,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
+  return _known || _empty.Records()
+           ? ApplyFilters<true>(anchor, span, sel, survivors, output)
+           : ApplyFilters<false>(anchor, span, sel, survivors, output);
+}
+
+template<bool Remembers>
+duckdb::idx_t ColFilterChain::ApplyFilters(uint64_t anchor, duckdb::idx_t span,
+                                           duckdb::SelectionVector& sel,
+                                           duckdb::idx_t survivors,
+                                           duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   const auto rows_given = survivors;
+  const auto* const known = Remembers ? _known : nullptr;
+  const bool records = Remembers && _empty.Records();
   std::optional<WholePieces> whole;
-  if (rows_given != span && _empty.NotesPieces()) {
+  if (records && rows_given != span && _empty.NotesPieces()) {
     whole = _empty.FindWhole(anchor, sel, rows_given);
   }
-  const auto note = [&](EmptyRun& empty) {
-    if (survivors != 0 && !empty.NotesPieces()) {
-      return;
-    }
-    if (whole) {
-      empty.NoteWithin(*whole, anchor, span, sel, survivors);
-    } else if (rows_given == span) {
-      empty.Note(anchor, span, sel, survivors);
+  const auto note = [&](EmptyNotes& empty) {
+    if (whole || rows_given == span) {
+      empty.Note(anchor, span, sel, survivors, whole);
     }
   };
-  const bool records = _empty.Records();
   bool lasting = records;
-  bool leaves_out = _known != nullptr;
+  bool leaves_out = known;
   auto rows_offered = span;
   Col* last = nullptr;
   duckdb::idx_t offered = 0;
@@ -505,11 +511,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     note_last();
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     const bool evaluates =
-      _known && f.slow &&
+      known && f.slow &&
       !(f.scan.st.every_entry_filtered && anchor >= f.checked.begin &&
         anchor + span <= f.checked.end);
     if (leaves_out && evaluates) {
-      const auto others = _known->KeepOthers(anchor, span, sel, survivors);
+      const auto others = known->KeepOthers(anchor, span, sel, survivors);
       rows_offered = others.offered;
       survivors = others.kept;
       leaves_out = false;
@@ -597,12 +603,14 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
-    if (_known) {
+    if (known) {
       f.scan.st.rows_offered = 0;
-      if (evaluates) {
+      const bool is_text =
+        f.reader->Type().InternalType() == duckdb::PhysicalType::VARCHAR;
+      if (evaluates && is_text) {
         f.scan.st.rows_offered = rows_offered;
         f.scan.st.rows_to_come = std::max<uint64_t>(
-          rows_offered, _known->CountOthers(anchor, f.checked.end));
+          rows_offered, known->CountOthers(anchor, f.checked.end));
       }
     }
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
@@ -937,7 +945,6 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
-  auto block_end = std::numeric_limits<uint64_t>::max();
   for (auto& f : _cols) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
@@ -950,12 +957,17 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
       f.verdict = f.expr->CheckStatistics(stats, *f.state);
     }
-    block_end = std::min<uint64_t>(block_end, f.checked.end);
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }
   }
   if (_known && dead_end == 0) {
+    auto block_end = std::numeric_limits<uint64_t>::max();
+    for (const auto& f : _cols) {
+      if (!f.nested && row < f.reader->RowCount()) {
+        block_end = std::min<uint64_t>(block_end, f.checked.end);
+      }
+    }
     const auto next = _known->SkipVectors(row, block_end);
     dead_end = next != row ? next : 0;
   }

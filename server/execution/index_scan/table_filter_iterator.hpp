@@ -217,7 +217,7 @@ class ColFilterChain {
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
-    EmptyRun empty;
+    EmptyNotes empty;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
@@ -357,6 +357,11 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
+  template<bool Remembers>
+  duckdb::idx_t ApplyFilters(uint64_t anchor, duckdb::idx_t span,
+                             duckdb::SelectionVector& sel,
+                             duckdb::idx_t survivors,
+                             duckdb::DataChunk* output);
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -368,7 +373,7 @@ class ColFilterChain {
   std::vector<Row> _rows;
   const EmptyRows* _known = nullptr;
   std::vector<FilterOnColumn> _lasting;
-  EmptyRun _empty;
+  EmptyNotes _empty;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};

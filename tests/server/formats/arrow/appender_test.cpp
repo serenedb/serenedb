@@ -23,17 +23,20 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -152,23 +155,39 @@ TEST(ArrowAppenderTest, list_and_map_ranges_across_appends) {
   }
 }
 
-TEST(ArrowAppenderTest, repeated_lists_exceed_regular_offsets) {
+TEST(ArrowAppenderTest, repeated_lists_and_maps_exceed_regular_offsets) {
   constexpr size_t kRows = 2048;
   constexpr size_t kLength = 1 << 20;
-  const std::vector types{
-    duckdb::LogicalType::LIST(duckdb::LogicalType::TINYINT)};
-  duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, kRows);
-  auto& lists = chunk.data[0];
-  duckdb::ListVector::SetListSize(lists, kLength);
-  auto& child = duckdb::ListVector::GetChildMutable(lists);
-  duckdb::FlatVector::ValidityMutable(child).SetAllInvalid(kLength);
-  auto* rows = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
-  for (size_t i = 0; i < kRows; ++i) {
-    rows[i] = {0, kLength};
+  using duckdb::LogicalType;
+  for (bool map : {false, true}) {
+    const std::vector types{
+      map ? LogicalType::MAP(LogicalType::INTEGER, LogicalType::TINYINT)
+          : LogicalType::LIST(LogicalType::TINYINT)};
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, kRows);
+    auto& lists = chunk.data[0];
+    duckdb::ListVector::SetListSize(lists, kLength);
+    auto& child = duckdb::ListVector::GetChildMutable(lists);
+    if (map) {
+      auto& fields = duckdb::StructVector::GetEntries(child);
+      auto* keys = duckdb::FlatVector::GetDataMutable<int32_t>(fields[0]);
+      std::iota(keys, keys + kLength, 0);
+      duckdb::FlatVector::ValidityMutable(fields[1]).SetAllInvalid(kLength);
+    } else {
+      duckdb::FlatVector::ValidityMutable(child).SetAllInvalid(kLength);
+    }
+    auto* rows =
+      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+    std::fill_n(rows, kRows, duckdb::list_entry_t{0, kLength});
+    chunk.SetChildCardinality(kRows);
+    duckdb::ArrowAppender appender{types, kRows, {}, {}};
+    try {
+      appender.Append(chunk, 0, kRows, kRows);
+      FAIL() << "accepted 2147483648 elements with 32-bit offsets";
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(e.error().errcode, ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+      EXPECT_TRUE(e.message().contains("2147483648")) << e.message();
+      EXPECT_EQ(e.error().errhint.contains("arrow_large_buffer_size"), !map);
+    }
   }
-  chunk.SetChildCardinality(kRows);
-  duckdb::ArrowAppender appender{types, kRows, {}, {}};
-  EXPECT_THROW(appender.Append(chunk, 0, kRows, kRows),
-               duckdb::InvalidInputException);
 }

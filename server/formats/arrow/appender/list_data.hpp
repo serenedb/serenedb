@@ -15,7 +15,7 @@
 #include <limits>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/list_range.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -25,12 +25,16 @@
 
 namespace duckdb {
 
-[[noreturn]] IRS_NO_INLINE inline void ThrowArrowListOffset(idx_t offset) {
-  throw InvalidInputException(
-    "Arrow Appender: The maximum combined list offset for regular list buffers "
-    "is %u but the offset of %lu exceeds this.\n* SET "
-    "arrow_large_buffer_size=true to use large list buffers",
-    std::numeric_limits<int32_t>::max(), offset);
+[[noreturn]] IRS_NO_INLINE inline void ThrowArrowListOffset(idx_t offset,
+                                                            bool map) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("Arrow ", map ? "map" : "list", " offset ", offset,
+            " exceeds the 32-bit limit of ",
+            std::numeric_limits<int32_t>::max()),
+    ERR_HINT(
+      map ? "Export fewer map entries per batch."
+          : "SET arrow_large_buffer_size=true to use 64-bit list offsets."));
 }
 
 template<typename Offset = int64_t, bool View = false>
@@ -107,7 +111,8 @@ struct ArrowListData {
       const auto offset = base + range.length;
       if (sizeof(Offset) == sizeof(int32_t) &&
           offset + entry.length > std::numeric_limits<int32_t>::max()) {
-        ThrowArrowListOffset(offset);
+        ThrowArrowListOffset(offset + entry.length,
+                             input.GetType().id() == LogicalTypeId::MAP);
       }
       range.Add(entry);
       if constexpr (View) {

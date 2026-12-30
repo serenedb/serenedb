@@ -42,9 +42,9 @@ struct JSONObjectMembers {
     for (auto& key : obj.Keys()) {
       const Member member{string_t(key.GetString()), &key + 1};
       const auto position =
-        begin +
-        keys.Add(member.key, members.size() - begin,
-                 [&](size_t number) { return members[begin + number].key; });
+        begin + keys.NumberOf(
+                  member.key, members.size() - begin,
+                  [&](size_t number) { return members[begin + number].key; });
       if (position == members.size()) {
         members.push_back(member);
       } else {

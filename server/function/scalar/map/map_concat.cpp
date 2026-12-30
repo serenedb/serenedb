@@ -135,7 +135,7 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
   irs::containers::RowKeys<string_t> row_keys;
   std::vector<MapConcatKey> known;
   const auto number_of = [&](const string_t& key) {
-    return row_keys.Add(
+    return row_keys.NumberOf(
       key, known.size(),
       [&](size_t number) -> const string_t& { return known[number].key; });
   };

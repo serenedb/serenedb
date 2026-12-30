@@ -45,8 +45,8 @@ TEST(RowKeysTest, NumbersTheKeysOfEveryRowInOrder) {
     };
     keys.Start(2 * count);
     for (size_t i = 0; i < count; ++i) {
-      ASSERT_EQ(keys.Add(key_of(i), i, key_of), i);
-      ASSERT_EQ(keys.Add(key_of(i / 2), i + 1, key_of), i / 2);
+      ASSERT_EQ(keys.NumberOf(key_of(i), i, key_of), i);
+      ASSERT_EQ(keys.NumberOf(key_of(i / 2), i + 1, key_of), i / 2);
     }
   }
 }

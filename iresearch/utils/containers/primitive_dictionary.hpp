@@ -154,7 +154,6 @@ class PrimitiveDictionary {
     return GetIndexHashed(value, HashOf(value));
   }
 
-  //! Pass on the dictionary indices of already inserted values
   template<typename F>
   void GetIndices(std::span<const SRC> values, F&& take_index) const {
     ForEachHash(values, [&](const SRC& value, uint32_t hash) {

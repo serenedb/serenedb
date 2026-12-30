@@ -42,13 +42,11 @@ class RowKeys {
     }
   }
 
-  //! The number of the key, or `count` when it isn't one of the `count` keys
-  //! the row has so far. The caller keeps them, `key_of` finds one by its
-  //! number
   template<typename KeyOf>
-  IRS_FORCE_INLINE size_t Add(const Key& key, size_t count, KeyOf&& key_of) {
+  IRS_FORCE_INLINE size_t NumberOf(const Key& key, size_t count,
+                                   KeyOf&& key_of) {
     if (!_compares) {
-      return AddHashed(key, count);
+      return NumberOfHashed(key, count);
     }
     size_t number = 0;
     while (number != count && !(key_of(number) == key)) {
@@ -57,7 +55,6 @@ class RowKeys {
     return number;
   }
 
-  //! Whether the `count` keys of a row are different
   template<typename KeyOf>
   bool AreDifferent(size_t count, KeyOf&& key_of) {
     if (count > kCompared) {
@@ -83,7 +80,7 @@ class RowKeys {
  private:
   static constexpr size_t kCompared = 16;
 
-  IRS_NO_INLINE size_t AddHashed(const Key& key, size_t count) {
+  IRS_NO_INLINE size_t NumberOfHashed(const Key& key, size_t count) {
     SDB_ASSERT(_numbers.size() == count);
     return _numbers.try_emplace(key, count).first->second;
   }

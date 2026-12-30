@@ -1,11 +1,11 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 20,000 equally frequent ones, where nearly all rows belong to frequent groups or a large part of them to the groups of the result, where the rows are few for the number of threads, and where a WHERE leaves so few rows that too much of the table is read before enough of them have come; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 40,000 equally frequent ones, where nearly all rows belong to frequent groups or a large part of them to the groups of the result, where the rows are few for the number of threads, where a WHERE keeps few rows or only a few row groups, and where the table is small; a table whose first rows all have one key counts first; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
-CREATE TABLE shapes AS
+CREATE TABLE shapes WITH (row_group_size = 8192) AS
 SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := h2 % 100) AS fields,
-       hash(i // 6) % 1000000000 AS repeated,
+       hash(i // 3) % 1000000000 AS repeated,
        CASE WHEN h2 % 4 = 0 THEN 'phrase ' || h1 % 1000000 ELSE '' END AS phrase,
        CASE WHEN h2 % 100 < 30 THEN h3 % 10 ELSE h1 % 1000000000 END AS third_in_ten,
        CASE WHEN h2 % 100 < 50 THEN h3 % 1000 ELSE h1 % 1000000000 END AS half_in_thousand,
@@ -13,14 +13,14 @@ SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := 
        CASE WHEN h2 % 100 < 95 THEN h3 % 100 ELSE h1 % 1000000000 END AS nearly_all_in_hundred,
        host, 'https://' || host || '/page/' || i % 1000 AS url,
        'group ' || h1 % 50000 AS many, 'group ' || h1 % 25000 AS less_than_many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
-FROM (SELECT *, CASE WHEN h2 % 100 < 45 THEN 'often' || h3 % 10 WHEN h2 % 100 < 65 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
+FROM (SELECT *, CASE WHEN h2 % 100 < 60 THEN 'often' || h3 % 10 WHEN h2 % 100 < 80 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
       FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q) q;
 
 statement ok
 CREATE TABLE small_shapes AS SELECT rare FROM shapes LIMIT 25000;
 
 statement ok
-CREATE TABLE sparse AS SELECT i * 1000003 AS rare, CASE WHEN i % 100 = 7 THEN 1 WHEN i // 2048 % 200 = 5 THEN 2 ELSE i % 2 * 3 END AS kind FROM range(6000000) r(i);
+CREATE TABLE sparse AS SELECT i * 1000003 AS rare, CASE WHEN i % 200 = 7 THEN 1 WHEN i // 2048 % 200 = 5 THEN 2 ELSE i % 2 * 3 END AS kind FROM range(6000000) r(i);
 
 statement ok
 SET enable_profiling = 'json';
@@ -30,7 +30,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach key rare (fields).rare repeated third_in_ten half_in_thousand many less_than_many rare,duration phrase
+foreach key rare (fields).rare repeated third_in_ten half_in_thousand many rare,duration phrase
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
@@ -52,7 +52,7 @@ counted first
 
 endloop
 
-foreach key most_in_ten nearly_all_in_hundred split_part(url,'/',3) few
+foreach key most_in_ten nearly_all_in_hundred split_part(url,'/',3) less_than_many few
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
@@ -105,7 +105,7 @@ statement ok
 SET threads = 1;
 
 statement ok
-CREATE TABLE one_key_in_front AS SELECT CASE WHEN i < 60000 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i FROM range(2000000) r(i);
+CREATE TABLE one_key_in_front WITH (row_group_size = 8192) AS SELECT CASE WHEN i < 60000 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i FROM range(2000000) r(i);
 
 statement ok
 PREPARE frequent (INTEGER) AS SELECT rare, count(*), sum(duration) FROM shapes WHERE percent >= $1 GROUP BY rare ORDER BY count(*) DESC LIMIT 10;
@@ -157,7 +157,7 @@ endloop
 foreach name,key ordinary,150002 greatest_hash,8273811411650234755
 
 statement ok
-CREATE TABLE ${name} AS SELECT CASE WHEN i % 100 = 0 THEN -6774320697062352532 WHEN i = 150002 THEN ${key} ELSE i END AS k FROM range(400000) r(i);
+CREATE TABLE ${name} WITH (row_group_size = 8192) AS SELECT CASE WHEN i % 100 = 0 THEN -6774320697062352532 WHEN i = 150002 THEN ${key} ELSE i END AS k FROM range(400000) r(i);
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/${name}.json';

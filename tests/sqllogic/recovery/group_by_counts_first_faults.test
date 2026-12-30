@@ -7,7 +7,7 @@ SET threads = 4;
 
 
 statement ok
-CREATE TABLE visits AS
+CREATE TABLE visits WITH (row_group_size = 8192) AS
 SELECT i, (CASE WHEN i % 5 = 0 THEN i % 1000 ELSE hash(i) % 150000 END)::BIGINT AS visitor, 'https://example.com/a/longer/path/' || hash(i) % 90000 AS url
 FROM range(400000) r(i);
 

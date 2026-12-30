@@ -60,7 +60,10 @@ class KeyLook {
 };
 
 struct KeysMet {
-  double GroupsIn(double rows_of_table) const;
+  double Groups() const;
+  double MostGroupsIn(double rows_of_table) const {
+    return keys + once / rows * rows_of_table;
+  }
 
   double looks = 0;
   double rows = 0;

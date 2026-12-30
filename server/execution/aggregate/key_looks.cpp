@@ -74,12 +74,11 @@ void KeyLook::Restart() {
   _run_count = 0;
 }
 
-double KeysMet::GroupsIn(double rows_of_table) const {
+double KeysMet::Groups() const {
   static constexpr double kKeys = KeyLook::kKeys;
-  const double most = keys + once / rows * rows_of_table;
-  const double all =
-    keys + (looks - 1) / looks * once * (once - 1) / (2 * (twice + 1));
-  return all < kKeys ? std::min(most, DrawsForDistinct(all, kKeys)) : most;
+  const double unmet =
+    (looks - 1) / looks * once * (once - 1) / (2 * (twice + 1));
+  return DrawsForDistinct(std::min(keys + unmet, kKeys - 1), kKeys);
 }
 
 KeysMet KeyLooks::Add(KeyLook& look) {

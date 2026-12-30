@@ -277,13 +277,15 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   const auto least_groups = static_cast<double>(
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
-  const double groups = met.GroupsIn(rows_of_table);
+  const double most_groups = met.MostGroupsIn(rows_of_table);
+  const double bytes_of_groups =
+    most_groups * static_cast<double>(_bytes_per_group);
   const double bytes_of_runs =
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
   return met.once >= kLeastRare * met.runs &&
-         met.rows_of_top <= met.keys_of_looks && groups >= least_groups &&
-         (bytes_of_runs <= memory ||
-          groups * static_cast<double>(_bytes_per_group) > memory);
+         met.rows_of_top <= met.keys_of_looks &&
+         std::min(met.Groups(), most_groups) >= least_groups &&
+         (bytes_of_runs <= memory || bytes_of_groups > memory);
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

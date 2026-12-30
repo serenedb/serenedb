@@ -153,7 +153,7 @@ bool GroupRuns::Mark(DataChunk& chunk, idx_t rows, idx_t most) {
       return false;
     }
   }
-  starts.SelectMask(bits, rows);
+  irs::MaterializeWords(sel_t{0}, bits, words, starts.data());
   starts.set_index(count, rows);
   return true;
 }

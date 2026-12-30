@@ -531,23 +531,16 @@ TEST(SqlExportPlanRelationsTest, DiscardsExtractedScanOrderHints) {
     connection, "SELECT i FROM sample_source ORDER BY i DESC LIMIT 5");
   auto& ordered_get = downCast<LogicalGet>(*FindLogicalPlanExportOperator(
     *ordered_plan, LogicalOperatorType::LOGICAL_GET));
-  ASSERT_TRUE(ordered_get.row_group_order_options);
-  for (bool use_copy : {false, true}) {
-    auto copy = use_copy ? ordered_get.Copy() : nullptr;
-    ASSERT_EQ(use_copy, copy != nullptr);
-    auto ordered_export = LogicalPlanSQLExporter::Export(
-      *connection.context, copy ? *copy : ordered_get);
-    SCOPED_TRACE((ordered_export.HasError()
-                    ? ordered_export.GetIssues()[0].message
-                    : std::string()));
-    ASSERT_TRUE(ordered_export.IsSuccess());
-    auto actual = connection.Query(ordered_export.GetValue().query->ToString());
-    actual->ThrowIfError();
-    ASSERT_EQ(actual->RowCount(), 10000);
-    auto rows = actual->Collection().GetRows();
-    for (idx_t row = 0; row < rows.size(); ++row) {
-      EXPECT_EQ(rows.GetValue(0, row), Value::BIGINT(row));
-    }
+  auto copy = ordered_get.Copy();
+  ASSERT_TRUE(copy);
+  for (auto* scan : {&ordered_get, &downCast<LogicalGet>(*copy)}) {
+    ASSERT_TRUE(scan->row_group_order_options);
+    auto hinted = LogicalPlanSQLExporter::Export(*connection.context, *scan);
+    ASSERT_TRUE(hinted.IsSuccess());
+    scan->row_group_order_options.reset();
+    auto plain = LogicalPlanSQLExporter::Export(*connection.context, *scan);
+    ASSERT_TRUE(plain.IsSuccess());
+    EXPECT_TRUE(hinted.GetValue().query->Equals(plain.GetValue().query.get()));
   }
   connection.Rollback();
 }

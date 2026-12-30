@@ -17,6 +17,13 @@ statement ok
 SET sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
+SELECT count(*) AS rows_read, count(DISTINCT i) AS distinct_values, min(i) AS first_i, max(i) AS last_i
+FROM stream_numbers;
+----
+rows_read	distinct_values	first_i	last_i
+10000	10000	0	9999
+
+query
 SELECT i FROM stream_numbers ORDER BY i DESC LIMIT 5;
 ----
 i

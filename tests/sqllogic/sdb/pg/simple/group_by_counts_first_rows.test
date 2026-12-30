@@ -17,31 +17,31 @@ query
 EXECUTE frequent(500000);
 ----
 visitor	c	first	last
-315	631	396900	399420
-314	629	394384	396896
-313	627	391876	394380
-312	625	389376	391872
-311	623	386884	389372
+352	705	495616	498432
+351	703	492804	495612
+350	701	490000	492800
+349	699	487204	489996
+348	697	484416	487200
 
 query
 EXECUTE frequent(400000);
 ----
 visitor	c	first	last
-272	545	295936	298112
-271	543	293764	295932
-270	541	291600	293760
-269	539	289444	291596
-268	537	287296	289440
-
-query
-EXECUTE frequent(500000);
-----
-visitor	c	first	last
 315	631	396900	399420
 314	629	394384	396896
 313	627	391876	394380
 312	625	389376	391872
 311	623	386884	389372
+
+query
+EXECUTE frequent(500000);
+----
+visitor	c	first	last
+352	705	495616	498432
+351	703	492804	495612
+350	701	490000	492800
+349	699	487204	489996
+348	697	484416	487200
 
 statement ok
 CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(400000) r(i);
@@ -55,7 +55,7 @@ query
 SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most, bool_and(total >= last) AS sums FROM (SELECT number::INTEGER + 1 AS k, count(*) AS c, sum(i) AS total, max(i) AS last FROM events WHERE number <> 'none' GROUP BY k ORDER BY count(*) DESC LIMIT 20) q;
 ----
 rows	fewest	most	sums
-20	3	3	t
+20	4	4	t
 
 query
 SELECT count(*) AS rows, count(*) FILTER (WHERE q.last = t.last AND q.bits = t.bits AND q.middle = t.middle AND q.high = t.high AND round(q.spread, 6) = round(t.spread, 6)) AS same
@@ -69,8 +69,8 @@ query
 SELECT * FROM (SELECT k, count(*) AS c, min(i) AS first, max(i) AS last FROM greatest_hash GROUP BY k ORDER BY count(*) DESC LIMIT 2) q ORDER BY k;
 ----
 k	c	first	last
--6774320697062352532	3000	1	299901
-8273811411650234755	3000	0	299900
+-6774320697062352532	4000	1	399901
+8273811411650234755	4000	0	399900
 
 statement error
 SELECT number::INTEGER + 1 AS k, count(*) FROM events GROUP BY k ORDER BY count(*) DESC LIMIT 20;
@@ -79,9 +79,9 @@ db error: ERROR: Could not convert string 'none' to INT32 when casting from sour
 
 
 statement error
-SELECT visitor, count(*), bitstring_agg(i, 0, 499998) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
+SELECT visitor, count(*), bitstring_agg(CASE WHEN i = 499999 THEN 1000 ELSE 0 END, 0, 999) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
 ----
-db error: ERROR: Value 399999 is outside of provided min and max range (0 <-> 399998)
+db error: ERROR: Value 1000 is outside of provided min and max range (0 <-> 999)
 
 
 endloop

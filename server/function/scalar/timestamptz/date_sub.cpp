@@ -151,7 +151,8 @@ struct ICUDateCount : public ICUDateFunc {
     return fun;
   }
 
-  static void AddFunctions(const Identifier& name, BuiltinFunctions& loader) {
+  static void AddFunctions(const Identifier& name, BuiltinFunctions& loader,
+                           std::string_view alias_of = {}) {
     ScalarFunctionSet set{name};
     set.AddFunction(GetFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
     if constexpr (std::is_same_v<COUNTER, ICUDateDiff>) {
@@ -163,16 +164,16 @@ struct ICUDateCount : public ICUDateFunc {
     set.SetFallible();
     set.SetArgProperties(1, ArgProperties().NonIncreasing());
     set.SetArgProperties(2, ArgProperties().NonDecreasing());
-    loader.AddFunction(set);
+    loader.AddFunction(set, alias_of);
   }
 };
 
 void RegisterICUDateSubFunctions(BuiltinFunctions& loader) {
   ICUDateCount<ICUDateSub>::AddFunctions("date_sub", loader);
-  ICUDateCount<ICUDateSub>::AddFunctions("datesub", loader);
+  ICUDateCount<ICUDateSub>::AddFunctions("datesub", loader, "date_sub");
 
   ICUDateCount<ICUDateDiff>::AddFunctions("date_diff", loader);
-  ICUDateCount<ICUDateDiff>::AddFunctions("datediff", loader);
+  ICUDateCount<ICUDateDiff>::AddFunctions("datediff", loader, "date_diff");
 }
 
 }  // namespace duckdb

@@ -176,7 +176,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             std::move(sql.errmsg)};
   }
-  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE) {
+  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE ||
+      sql.errcode == ERRCODE_INVALID_CATALOG_NAME) {
     return {HttpStatus::Forbidden, kCodePermissionDenied,
             std::move(sql.errmsg)};
   }
@@ -210,7 +211,7 @@ yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
                                            std::string_view sql) {
   auto prepared = network::PrepareCached(ctx, slot, sql);
   if (prepared.error) {
-    co_return Failed(*prepared.error);
+    co_return NotPrepared(*prepared.error);
   }
   auto result = co_await ctx.RunPrepared(*prepared.statement);
   if (!result->HasError()) {
@@ -228,11 +229,22 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);
-  auto prepared = network::PrepareCached(ctx, Signal::kSlots[target], sql);
-  if (prepared.error) {
+  const network::CachedStatement prepared =
+    network::PrepareCached(ctx, Signal::kSlots[target], sql);
+  if (!prepared.connection) {
     co_return NotPrepared(*prepared.error);
   }
-  auto& connection = ConnectionContext::Get(*ctx.Connection().context);
+  auto& connection = ConnectionContext::Get(*prepared.connection->context);
+  const auto denied_or = [&](InsertOutcome outcome) -> InsertOutcome {
+    if (IsHidden(connection.Session(), schema, table)) {
+      return {HttpStatus::Forbidden, kCodePermissionDenied,
+              absl::StrCat("permission denied for table ", table)};
+    }
+    return outcome;
+  };
+  if (prepared.error) {
+    co_return denied_or(NotPrepared(*prepared.error));
+  }
   connection.SetSideChannel(&request);
   const absl::Cleanup clear = [&] {
     connection.SetSideChannel<Request>(nullptr);
@@ -241,7 +253,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }
-  co_return Failed(result->GetErrorObject());
+  co_return denied_or(Failed(result->GetErrorObject()));
 }
 
 struct LogsSignal {

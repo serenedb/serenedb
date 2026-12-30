@@ -226,8 +226,7 @@ class ParseResultAllocator {
   }
   static idx_t CopyUnquoted(std::string_view body, char quote, char* target);
   static idx_t CopyUnescaped(std::string_view body, char* target);
-  static idx_t CopyUnicode(std::string_view token, idx_t prefix_length,
-                           char* target);
+  static idx_t CopyUnicode(std::string_view token, char* target);
   static void VerifyUnescaped(std::string_view text);
 
   idx_t ChildCount() const { return children.size(); }

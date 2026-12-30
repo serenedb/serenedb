@@ -44,6 +44,7 @@
 #include "server/parser/expression/subquery_type.hpp"
 #include "server/parser/keyword_reference.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/peg/special_string_utils.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/tableref/empty.hpp"
@@ -53,7 +54,7 @@ namespace duckdb {
 namespace {
 
 bool HasQuotes(const MatcherToken& token) {
-  return token.text.starts_with('"');
+  return token.text.starts_with('"') || HasUnicodePrefix(token.text);
 }
 
 struct IntervalFunction {

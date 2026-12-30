@@ -21,6 +21,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -275,6 +276,7 @@ void TemplatedGetSortKeyLength(SortKeyVectorData& vector_data,
 
 void GetSortKeyLengthStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
                             SortKeyLengthInfo& result) {
+  StackDepth::Check();
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     auto result_index = chunk.GetResultIndex(r);
     result.variable_lengths[result_index]++;  // every struct is prefixed by a
@@ -289,6 +291,7 @@ void GetSortKeyLengthStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
 template<typename OP>
 void GetSortKeyLengthList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
                           SortKeyLengthInfo& result) {
+  StackDepth::Check();
   auto& child_data = vector_data.child_data[0];
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     auto idx = vector_data.format.sel->get_index(r);
@@ -483,6 +486,7 @@ void TemplatedConstructSortKey(SortKeyVectorData& vector_data,
 
 void ConstructSortKeyStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
                             SortKeyConstructInfo& info) {
+  StackDepth::Check();
   bool list_of_structs = chunk.has_result_index;
   // write the validity data of the struct
   auto& offsets = info.offsets;
@@ -517,6 +521,7 @@ void ConstructSortKeyStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
 template<typename OP>
 void ConstructSortKeyList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
                           SortKeyConstructInfo& info) {
+  StackDepth::Check();
   auto& offsets = info.offsets;
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     auto result_index = chunk.GetResultIndex(r);

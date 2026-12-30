@@ -303,14 +303,14 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   if (delete_manifest.partition_spec_id != data_manifest.partition_spec_id) {
     return false;
   }
-  if (!delete_manifest.partitions.has_partitions) {
+  auto& field_summaries = delete_manifest.partitions;
+  if (field_summaries.empty()) {
     //! NOTE: This is conservative: the manifest doesn't have partition stats,
     //! but the partition spec matches So the manifest entries in the delete
     //! manifest might still apply
     return true;
   }
 
-  auto& field_summaries = delete_manifest.partitions.field_summary;
   if (delete_partition_spec.fields.size() != field_summaries.size()) {
     throw InvalidInputException(
       "Delete manifest has %d partition summaries but partition spec %d has %d "
@@ -521,11 +521,11 @@ bool IcebergFilePruner::ManifestMatchesFilter(
       manifest.manifest_path, spec_id);
   }
   auto& partition_spec = partition_spec_it->second;
-  if (!manifest.partitions.has_partitions) {
+  auto& field_summaries = manifest.partitions;
+  if (field_summaries.empty()) {
     return true;
   }
 
-  auto& field_summaries = manifest.partitions.field_summary;
   if (partition_spec.fields.size() != field_summaries.size()) {
     throw InvalidInputException(
       "Manifest has %d 'field_summary' entries but the referenced partition "

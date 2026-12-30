@@ -171,14 +171,14 @@ static char UnicodeEscapeCharacter(std::string_view clause) {
   return escape;
 }
 
-idx_t ParseResultAllocator::CopyUnicode(std::string_view token,
-                                        idx_t prefix_length, char* target) {
-  const char quote = token[prefix_length - 1];
-  idx_t end = token.find(quote, prefix_length);
+idx_t ParseResultAllocator::CopyUnicode(std::string_view token, char* target) {
+  constexpr idx_t kPrefix = 3;
+  const char quote = token[kPrefix - 1];
+  idx_t end = token.find(quote, kPrefix);
   while (end + 1 < token.size() && token[end + 1] == quote) {
     end = token.find(quote, end + 2);
   }
-  const auto text = token.substr(prefix_length, end - prefix_length);
+  const auto text = token.substr(kPrefix, end - kPrefix);
   const char escape = UnicodeEscapeCharacter(token.substr(end + 1));
   idx_t size = 0;
   for (idx_t pos = 0; pos < text.size(); pos++) {
@@ -212,7 +212,7 @@ idx_t ParseResultAllocator::CopyUnicode(std::string_view token,
 
 std::string_view ParseResultAllocator::UnquoteUnicode(std::string_view token) {
   auto data = AllocateText(token.size());
-  return FinishText(data, CopyUnicode(token, 3, data));
+  return FinishText(data, CopyUnicode(token, data));
 }
 
 idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {

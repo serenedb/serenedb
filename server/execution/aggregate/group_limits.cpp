@@ -664,6 +664,7 @@ size_t GroupBoundFilter::Select(const duckdb::TupleDataCollection& groups,
     _gathered.Initialize(_allocator, _bound.keys.OrderTypes());
   }
   GatherKeys(_bound, groups, rows, count, _gathered);
+  _filter.TakeNewest(_bound.boundary);
   return _filter.Select(_bound.boundary, _gathered, true, sel);
 }
 
@@ -1761,6 +1762,7 @@ std::vector<duckdb::data_ptr_t> BoundedGroups::BestRows(
     return RowsOf(table);
   }
   _own->Cut();
+  _own->PublishCut();
   const auto* const rows =
     FlatVector::GetData<duckdb::data_ptr_t>(_own->Rows().data.back());
   const auto oldest = table.OldestRows();

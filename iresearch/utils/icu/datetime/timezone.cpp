@@ -11,6 +11,7 @@
 
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -19,6 +20,7 @@
 #include <climits>
 #include <cstdlib>
 
+#include "iresearch/types/time.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
@@ -514,27 +516,29 @@ static const TZZone* FindZone(std::string_view id) {
   return nullptr;
 }
 
-//! Parses the offset of a GMT[+-]hh[:mm[:ss]] identifier, returning false if it
-//! is not one
+//! Parses an identifier that ends in an offset, such as UTC+3 or
+//! <+03:30>-03:30, returning false if it is not one. As in POSIX, a positive
+//! offset is west of Greenwich.
 static bool TryParseCustomOffset(std::string_view id, int32_t& offset) {
-  static constexpr idx_t GMT_LENGTH = 3;
   // the maximum offset that can be expressed is 23:59:59
   static constexpr int32_t MAX_HOUR = 23;
   static constexpr int32_t MAX_MINUTE = 59;
   static constexpr int32_t MAX_SECOND = 59;
 
-  if (id.size() < GMT_LENGTH + 2 ||
-      !absl::EqualsIgnoreCase(id.substr(0, GMT_LENGTH), "GMT")) {
-    return false;
-  }
-  int32_t sign;
-  if (id[GMT_LENGTH] == '-') {
-    sign = -1;
-  } else if (id[GMT_LENGTH] == '+') {
-    sign = 1;
+  idx_t pos;
+  if (id.starts_with('<')) {
+    pos = id.find('>');
+    if (pos == std::string_view::npos) {
+      return false;
+    }
+    ++pos;
   } else {
+    pos = absl::c_find_if_not(id, absl::ascii_isalpha) - id.begin();
+  }
+  if (pos + 1 >= id.size() || (id[pos] != '+' && id[pos] != '-')) {
     return false;
   }
+  const int32_t sign = id[pos++] == '+' ? -1 : 1;
 
   //! Reads a run of digits, returning the value and the number of digits read
   auto read_number = [&](idx_t& pos, int32_t& result) {
@@ -550,7 +554,6 @@ static bool TryParseCustomOffset(std::string_view id, int32_t& offset) {
     return pos - start;
   };
 
-  idx_t pos = GMT_LENGTH + 1;
   int32_t hour = 0;
   int32_t minute = 0;
   int32_t second = 0;
@@ -562,6 +565,10 @@ static bool TryParseCustomOffset(std::string_view id, int32_t& offset) {
       case 2:
         break;
       case 3:
+        if (hour < 100) {
+          break;
+        }
+        [[fallthrough]];
       case 4:
         minute = hour % 100;
         hour /= 100;
@@ -613,6 +620,20 @@ std::unique_ptr<TimeZone> TimeZone::TryCreate(std::string_view id) {
     return std::make_unique<SimpleTimeZone>(std::string(id), offset);
   }
   return nullptr;
+}
+
+std::optional<int32_t> TimeZone::FixedOffset(std::string_view id) {
+  int32_t millis;
+  if (FindZone(id) || !TryParseCustomOffset(id, millis)) {
+    return std::nullopt;
+  }
+  return millis / int32_t(MILLIS_PER_SECOND);
+}
+
+std::string TimeZone::FixedOffsetId(int32_t seconds) {
+  const auto offset = Time::UTCOffsetText(seconds);
+  return absl::StrCat("<", offset, ">", offset.starts_with('-') ? "+" : "-",
+                      std::string_view{offset}.substr(1));
 }
 
 const std::vector<std::string>& TimeZone::GetAvailableIds() {

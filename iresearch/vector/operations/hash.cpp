@@ -18,6 +18,7 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -120,6 +121,7 @@ void TemplatedLoopHash(const Vector& input, Vector& result,
 template<bool HAS_RSEL, bool FIRST_HASH>
 void StructLoopHash(const Vector& input, Vector& hashes,
                     const SelectionVector* rsel, idx_t count) {
+  StackDepth::Check();
   const auto& children = StructVector::GetEntries(input);
 
   if (children.empty()) {
@@ -175,6 +177,7 @@ hash_t* GetRowHashes(Vector& hashes, const SelectionVector* rsel, idx_t count) {
 template<typename OP, bool HAS_RSEL, bool FIRST_HASH>
 void NestedLoopHash(const Vector& input, Vector& hashes,
                     const SelectionVector* rsel, idx_t count) {
+  StackDepth::Check();
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR &&
       (FIRST_HASH || hashes.GetVectorType() == VectorType::CONSTANT_VECTOR)) {
     hashes.SetVectorType(VectorType::CONSTANT_VECTOR);

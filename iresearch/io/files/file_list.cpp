@@ -11,6 +11,9 @@
 
 #include "iresearch/io/files/file_list.hpp"
 
+#include <mutex>
+#include <utility>
+
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 
@@ -106,6 +109,15 @@ bool MultiFileList::Scan(MultiFileListScanData& iterator,
 
 bool MultiFileList::FileIsAvailable(idx_t i) const { return true; }
 
+bool MultiFileList::TakeFiles(MultiFileListScanData& taken,
+                              std::vector<OpenFileInfo>& files) {
+  OpenFileInfo file;
+  while (Scan(taken, file)) {
+    files.push_back(std::move(file));
+  }
+  return !files.empty();
+}
+
 //===--------------------------------------------------------------------===//
 // SimpleMultiFileList
 //===--------------------------------------------------------------------===//
@@ -150,28 +162,26 @@ idx_t SimpleMultiFileList::GetTotalFileCount() const { return paths.size(); }
 // LazyFileList
 //===--------------------------------------------------------------------===//
 std::vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
+  ExpandUntil(DConstants::INVALID_INDEX);
   absl::MutexLock lck(lock);
-  while (ExpandNextPathInternal()) {
-  }
   return expanded_files;
 }
 
 idx_t LazyMultiFileList::GetTotalFileCount() const {
+  ExpandUntil(DConstants::INVALID_INDEX);
   absl::MutexLock lck(lock);
-  while (ExpandNextPathInternal()) {
-  }
   return expanded_files.size();
 }
 
 MultiFileCount LazyMultiFileList::GetFileCount(idx_t min_exact_count) const {
-  absl::MutexLock lck(lock);
   // expand files so that we get to min_exact_count
-  while (!all_files_expanded && expanded_files.size() < min_exact_count &&
-         ExpandNextPathInternal()) {
-  }
-  auto type = all_files_expanded ? FileExpansionType::ALL_FILES_EXPANDED
-                                 : FileExpansionType::NOT_ALL_FILES_KNOWN;
-  return MultiFileCount(expanded_files.size(), type);
+  ExpandUntil(min_exact_count);
+  absl::MutexLock lck(lock);
+  return MultiFileCount(expanded_files.size(),
+                        all_files_expanded
+                          ? FileExpansionType::ALL_FILES_EXPANDED
+                          : FileExpansionType::NOT_ALL_FILES_KNOWN,
+                        expanded_share);
 }
 
 FileExpandResult LazyMultiFileList::GetExpandResult() const {
@@ -194,32 +204,82 @@ bool LazyMultiFileList::FileIsAvailable(idx_t i) const {
 }
 
 OpenFileInfo LazyMultiFileList::GetFile(idx_t i) const {
-  absl::MutexLock lck(lock);
-  while (expanded_files.size() <= i) {
-    if (!ExpandNextPathInternal()) {
+  for (;; ExpandUntil(i + 1)) {
+    absl::MutexLock lck(lock);
+    if (i < expanded_files.size()) {
+      return expanded_files[i];
+    }
+    if (all_files_expanded) {
       return OpenFileInfo("");
     }
   }
-  D_ASSERT(expanded_files.size() > i);
-  return expanded_files[i];
 }
 
-bool LazyMultiFileList::ExpandNextPathInternal() const {
+bool LazyMultiFileList::ExpandAhead(idx_t count) const {
+  if (IsExpanded(count)) {
+    return false;
+  }
+  const std::unique_lock expansion{expansion_lock, std::try_to_lock};
+  if (!expansion || all_files_expanded || error) {
+    return false;
+  }
+  try {
+    ExpandPath();
+    return true;
+  } catch (const InterruptException&) {
+    throw;
+  } catch (...) {
+    error = std::current_exception();
+    return false;
+  }
+}
+
+bool LazyMultiFileList::TakeFiles(MultiFileListScanData&,
+                                  std::vector<OpenFileInfo>& files) {
+  if (!expanded_files.empty()) {
+    files = std::exchange(expanded_files, {});
+    return true;
+  }
   if (all_files_expanded) {
     return false;
+  }
+  all_files_expanded = !ExpandNextPath(files);
+  return true;
+}
+
+bool LazyMultiFileList::IsExpanded(idx_t count) const {
+  absl::MutexLock lck(lock);
+  return all_files_expanded || expanded_files.size() >= count;
+}
+
+void LazyMultiFileList::ExpandUntil(idx_t count) const {
+  if (IsExpanded(count)) {
+    return;
+  }
+  absl::MutexLock expansion(expansion_lock);
+  while (!IsExpanded(count)) {
+    ExpandPath();
+  }
+}
+
+void LazyMultiFileList::ExpandPath() const {
+  if (error) {
+    std::rethrow_exception(std::exchange(error, nullptr));
   }
   if (context) {
     context->InterruptCheck();
   }
-  auto file_index = expanded_files.size();
-  if (!ExpandNextPath()) {
-    all_files_expanded = true;
-    return false;
+  std::vector<OpenFileInfo> files;
+  const bool expanded = ExpandNextPath(files);
+  const auto share = expanded ? ListedShare() : 1;
+
+  absl::MutexLock lck(lock);
+  for (auto& file : files) {
+    file.file_index = expanded_files.size();
+    expanded_files.push_back(std::move(file));
   }
-  for (; file_index < expanded_files.size(); file_index++) {
-    expanded_files[file_index].file_index = file_index;
-  }
-  return true;
+  expanded_share = share;
+  all_files_expanded = !expanded;
 }
 
 }  // namespace duckdb

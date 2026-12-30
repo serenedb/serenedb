@@ -58,7 +58,15 @@ std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
   return result;
 }
 
-bool GlobMultiFileList::ExpandNextPath() const {
+double GlobMultiFileList::ListedShare() const {
+  auto listed = static_cast<double>(current_glob);
+  if (file_list) {
+    listed += file_list->ListedShare();
+  }
+  return listed / static_cast<double>(globs.size());
+}
+
+bool GlobMultiFileList::ExpandNextPath(std::vector<OpenFileInfo>& files) const {
   if (current_glob >= globs.size()) {
     return false;
   }
@@ -66,46 +74,23 @@ bool GlobMultiFileList::ExpandNextPath() const {
   if (current_entry.extended_info) {
     // the file was specified together with the options to open it with - use it
     // as-is
-    expanded_files.push_back(current_entry);
+    files.push_back(current_entry);
     current_glob++;
     return true;
   }
-  if (current_glob >= file_lists.size()) {
-    file_lists.resize(current_glob + 1);
-  }
-  if (!file_lists[current_glob]) {
+  if (!file_list) {
     // glob is not yet started for this file - start it and initiate the scan
     // over this file
     auto& fs = FileSystem::GetFileSystem(context);
-    auto glob_result = fs.GlobFileList(current_entry.path, glob_input);
-    scan_state = MultiFileListScanData();
-    glob_result->InitializeScan(scan_state);
-    file_lists[current_glob] = std::move(glob_result);
+    file_list = fs.GlobFileList(current_entry.path, glob_input);
+    file_list->InitializeScan(scan_state);
   }
-  // get the next batch of files we can fetch through the glob
-  auto& glob_list = *file_lists[current_glob];
-  scan_state.scan_type = MultiFileListScanType::ALWAYS_FETCH;
-  OpenFileInfo file;
-  if (!glob_list.Scan(scan_state, file)) {
+  if (!file_list->TakeFiles(scan_state, files)) {
     // no more files available in this glob - move to the next glob
+    file_list.reset();
     current_glob++;
-    return true;
   }
-  // we found a file as part of this glob - add it to the result
-  std::vector<OpenFileInfo> glob_files;
-  glob_files.push_back(std::move(file));
-
-  // now continue scanning files that are already available (i.e. that don't
-  // require extra I/O operations to fetch)
-  scan_state.scan_type = MultiFileListScanType::FETCH_IF_AVAILABLE;
-  while (glob_list.Scan(scan_state, file)) {
-    glob_files.push_back(std::move(file));
-  }
-
-  // sort the files and add them to the list of files
-  absl::c_sort(glob_files);
-  expanded_files.append_range(std::views::as_rvalue(glob_files));
-
+  absl::c_sort(files);
   return true;
 }
 

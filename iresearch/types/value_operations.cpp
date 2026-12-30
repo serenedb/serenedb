@@ -20,6 +20,7 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -49,6 +50,7 @@ int CompareAs(const T& left, const T& right) {
 
 std::optional<int> CompareEach(std::span<const Value> left,
                                std::span<const Value> right) {
+  StackDepth::Check();
   for (size_t i = 0; i < std::min(left.size(), right.size()); ++i) {
     if (const auto order = CompareNullable(left[i], right[i]); order != 0) {
       return order;

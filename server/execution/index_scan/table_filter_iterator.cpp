@@ -94,6 +94,21 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
+void CollectLastingFilters(std::span<const ColFilterSpec> specs,
+                           std::vector<FilterOnColumn>& filters) {
+  filters.clear();
+  for (const auto& spec : specs) {
+    if (spec.lasting) {
+      filters.push_back({
+        .field = spec.field,
+        .filter = spec.lasting,
+        .path = spec.extract_path,
+        .updates = spec.updates,
+      });
+    }
+  }
+}
+
 void ColFilterLeaf::Prepare() {
   _query = _filter->PrepareSegment(*_segment, {});
   _filter = nullptr;
@@ -194,12 +209,11 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           irs::ReadContext& ctx,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
-                          ColFilterStateCache& states) {
+                          ColFilterStateCache& states, const EmptyRows* known) {
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
-  _cols.clear();
-  _rows.clear();
+  Clear();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -252,12 +266,35 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .list_like = list_like,
       .nested = nested,
       .row_gather = spec.row_gather,
+      .lasting = spec.lasting,
       .state = &states.State(context, *spec.filter),
       .scan = reader->InitScan(ctx),
       .extract_path = spec.extract_path,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
+  }
+  if (!known) {
+    return;
+  }
+  _known = known->Any() ? known : nullptr;
+  auto* memory = known->Records();
+  if (!memory) {
+    return;
+  }
+  CollectLastingFilters(specs, _lasting);
+  if (_lasting.empty()) {
+    return;
+  }
+  _empty = {*memory, _lasting, segment.Docs()};
+  if (_cols.size() == 1) {
+    return;
+  }
+  auto filter = _lasting.begin();
+  for (auto& col : _cols) {
+    if (col.lasting) {
+      col.empty = {*memory, {filter++, 1}, segment.Docs()};
+    }
   }
 }
 
@@ -305,6 +342,11 @@ void ColFilterChain::FinishBind() {
     c.column_filter = derived ? c.split->filter.get() : c.filter;
     c.column_state =
       derived ? &_states->State(*_context, *c.column_filter) : c.state;
+    c.slow = !duckdb::ExpressionFilterState::IsFast(*c.column_state);
+    if (c.lasting && c.slow) {
+      c.empty.NotePieces();
+      _empty.NotePieces();
+    }
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.column_filter,
@@ -433,15 +475,61 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  const auto rows_given = survivors;
+  std::optional<WholePieces> whole;
+  if (rows_given != span && _empty.NotesPieces()) {
+    whole = _empty.FindWhole(anchor, sel, rows_given);
+  }
+  const auto note = [&](EmptyRun& empty) {
+    if (survivors != 0 && !empty.NotesPieces()) {
+      return;
+    }
+    if (whole) {
+      empty.NoteWithin(*whole, anchor, span, sel, survivors);
+    } else if (rows_given == span) {
+      empty.Note(anchor, span, sel, survivors);
+    }
+  };
+  const bool records = _empty.Records();
+  bool lasting = records;
+  bool leaves_out = _known != nullptr;
+  auto rows_offered = span;
+  Col* last = nullptr;
+  duckdb::idx_t offered = 0;
+  const auto note_last = [&] {
+    if (last && last->lasting) {
+      if (offered == rows_given) {
+        note(last->empty);
+      }
+    } else if (last) {
+      lasting = lasting && survivors == offered;
+    }
+    last = nullptr;
+  };
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
+    note_last();
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    const bool evaluates =
+      _known && f.slow &&
+      !(f.scan.st.every_entry_filtered && anchor >= f.checked.begin &&
+        anchor + span <= f.checked.end);
+    if (leaves_out && evaluates) {
+      const auto others = _known->KeepOthers(anchor, span, sel, survivors);
+      rows_offered = others.offered;
+      survivors = others.kept;
+      leaves_out = false;
+    }
     if (survivors == 0) {
       break;
+    }
+    if (records) {
+      last = &f;
+      offered = survivors;
     }
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
@@ -519,12 +607,24 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
+    if (_known) {
+      f.scan.st.rows_offered = 0;
+      if (evaluates) {
+        f.scan.st.rows_offered = rows_offered;
+        f.scan.st.rows_to_come = std::max<uint64_t>(
+          rows_offered, _known->CountOthers(anchor, f.checked.end));
+      }
+    }
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.column_state, null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
     _adaptive->EndFilter(timing);
+  }
+  note_last();
+  if (lasting) {
+    note(_empty);
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
 }
@@ -847,6 +947,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
+  auto block_end = std::numeric_limits<uint64_t>::max();
   for (auto& f : _cols) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
@@ -859,9 +960,14 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
       f.verdict = f.expr->CheckStatistics(stats, *f.state);
     }
+    block_end = std::min<uint64_t>(block_end, f.checked.end);
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }
+  }
+  if (_known && dead_end == 0) {
+    const auto next = _known->SkipVectors(row, block_end);
+    dead_end = next != row ? next : 0;
   }
   return dead_end;
 }

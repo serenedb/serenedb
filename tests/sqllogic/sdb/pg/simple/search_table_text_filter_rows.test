@@ -1,0 +1,138 @@
+control substitution on
+
+# description: A filter on a text column with many different texts finds the same rows, however few of them another filter leaves and wherever they lie in a row group
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE tfr (id BIGINT, place INTEGER, one_of_64 BOOLEAN, one_of_8 BOOLEAN, one_of_3 BOOLEAN, many TEXT USING COMPRESSION dict_fsst, near TEXT USING COMPRESSION dict_fsst, few TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO tfr SELECT i, i % 122880, i % 64 = 5, i % 8 = 3, i % 3 = 1,
+  CASE WHEN i % 1000 = 7 THEN NULL ELSE 'https://example.org/' || (i * 7919 % 30011) || '/page' END, 'page ' || lpad((i % 122880 // 4)::text, 8, '0'), 'section ' || (i * 31 % 2003) FROM range(245760) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tfr;
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('tfr') WHERE column_name IN ('many', 'near', 'few') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+few	DICT_FSST
+many	DICT_FSST
+near	DICT_FSST
+
+statement ok
+CREATE TEMP TABLE found (text TEXT, rows TEXT, run INTEGER, n BIGINT, ids BIGINT);
+
+foreach column near many few
+
+foreach rows (one_of_8)AND(id<122880) id>=222880 id%30000=77 one_of_64 one_of_3 place<2048 place%40960<30 place>=0
+
+foreach run 1 2 3
+
+statement ok
+INSERT INTO found SELECT '${column}', '${rows}', ${run}, count(*), sum(id) FROM tfr WHERE ${rows} AND ${column} LIKE '%7%1%';
+
+endloop
+
+endloop
+
+endloop
+
+foreach column near many few
+
+foreach rows (one_of_8)AND(id<122880) id>=222880 id%30000=77 one_of_64 one_of_3 place<2048 place%40960<30 place>=0
+
+statement ok
+INSERT INTO found SELECT '${column}', '${rows}', 0, count(*) FILTER (WHERE ${rows} AND ${column} LIKE '%7%1%'), sum(id) FILTER (WHERE ${rows} AND ${column} LIKE '%7%1%') FROM tfr;
+
+endloop
+
+endloop
+
+query
+SELECT text, rows, min(n) AS n, min(ids) AS ids, count(DISTINCT n) AS different_n, count(DISTINCT ids) AS different_ids, count(ids) AS runs FROM found GROUP BY text, rows ORDER BY text, rows;
+----
+text	rows	n	ids	different_n	different_ids	runs
+few	(one_of_8)AND(id<122880)	428	26311044	1	1	4
+few	id%30000=77	0	NULL	1	0	0
+few	id>=222880	638	149495015	1	1	4
+few	one_of_3	2293	281603941	1	1	4
+few	one_of_64	107	13133591	1	1	4
+few	place%40960<30	6	491581	1	1	4
+few	place<2048	116	7246516	1	1	4
+few	place>=0	6869	844076643	1	1	4
+many	(one_of_8)AND(id<122880)	799	50087669	1	1	4
+many	id%30000=77	0	NULL	1	0	0
+many	id>=222880	1191	278986559	1	1	4
+many	one_of_3	4283	526643540	1	1	4
+many	one_of_64	209	25380501	1	1	4
+many	place%40960<30	16	1638630	1	1	4
+many	place<2048	210	13599736	1	1	4
+many	place>=0	12822	1575228210	1	1	4
+near	(one_of_8)AND(id<122880)	425	28422075	1	1	4
+near	id%30000=77	1	30077	1	1	4
+near	id>=222880	1604	374200662	1	1	4
+near	one_of_3	4230	536481564	1	1	4
+near	one_of_64	204	25995132	1	1	4
+near	place%40960<30	0	NULL	1	0	0
+near	place<2048	40	2501020	1	1	4
+near	place>=0	12696	1609825188	1	1	4
+
+statement ok
+CREATE TEMP TABLE derived (text TEXT, filter TEXT, output TEXT, run INTEGER, n BIGINT, different BIGINT, hashes HUGEINT);
+
+foreach column many few
+
+foreach filter t~~'%7%1%' length(t)>11 length(t)=30 t<>''
+
+foreach output length(t) octet_length(t) left(t,22)
+
+foreach run 1 2
+
+statement ok
+INSERT INTO derived SELECT '${column}', trim($$ ${filter} $$), '${output}', ${run}, count(*), count(DISTINCT ${output}), sum(hash(${output})) FROM (SELECT ${column} AS t FROM tfr) q WHERE ${filter};
+
+endloop
+
+statement ok
+INSERT INTO derived SELECT '${column}', trim($$ ${filter} $$), '${output}', 0, count(*), count(DISTINCT ${output}), sum(hash(${output})) FROM (SELECT replace(${column}, '~none~', '') AS t FROM tfr) q WHERE ${filter};
+
+endloop
+
+endloop
+
+endloop
+
+query
+SELECT text, filter, output, min(n) AS n, min(different) AS different, count(DISTINCT n) AS different_n, count(DISTINCT different) AS different_counts, count(DISTINCT hashes) AS different_hashes, count(*) AS runs
+FROM derived GROUP BY text, filter, output ORDER BY text, filter, output;
+----
+text	filter	output	n	different	different_n	different_counts	different_hashes	runs
+few	length(t)=30	left(t,22)	0	0	1	1	0	3
+few	length(t)=30	length(t)	0	0	1	1	0	3
+few	length(t)=30	octet_length(t)	0	0	1	1	0	3
+few	length(t)>11	left(t,22)	123050	1003	1	1	1	3
+few	length(t)>11	length(t)	123050	1	1	1	1	3
+few	length(t)>11	octet_length(t)	123050	1	1	1	1	3
+few	t<>''	left(t,22)	245760	2003	1	1	1	3
+few	t<>''	length(t)	245760	4	1	1	1	3
+few	t<>''	octet_length(t)	245760	4	1	1	1	3
+few	t~~'%7%1%'	left(t,22)	6869	56	1	1	1	3
+few	t~~'%7%1%'	length(t)	6869	3	1	1	1	3
+few	t~~'%7%1%'	octet_length(t)	6869	3	1	1	1	3
+many	length(t)=30	left(t,22)	163706	21	1	1	1	3
+many	length(t)=30	length(t)	163706	1	1	1	1	3
+many	length(t)=30	octet_length(t)	163706	1	1	1	1	3
+many	length(t)>11	left(t,22)	245514	100	1	1	1	3
+many	length(t)>11	length(t)	245514	5	1	1	1	3
+many	length(t)>11	octet_length(t)	245514	5	1	1	1	3
+many	t<>''	left(t,22)	245514	100	1	1	1	3
+many	t<>''	length(t)	245514	5	1	1	1	3
+many	t<>''	octet_length(t)	245514	5	1	1	1	3
+many	t~~'%7%1%'	left(t,22)	12822	90	1	1	1	3
+many	t~~'%7%1%'	length(t)	12822	4	1	1	1	3
+many	t~~'%7%1%'	octet_length(t)	12822	4	1	1	1	3

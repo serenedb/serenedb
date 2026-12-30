@@ -25,6 +25,7 @@ target_sources(
         merge/work.cpp
         merge/writer.cpp
         norm.cpp
+        segment/filter_memory.cpp
         segment/list.cpp
         segment/meta.cpp
         segment/patches.cpp

@@ -60,7 +60,8 @@ HitBatcher::~HitBatcher() = default;
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
-                              std::span<const ColFilterSpec> filters) {
+                              std::span<const ColFilterSpec> filters,
+                              const EmptyRows* known) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
   SDB_ASSERT(filters.empty() || states != nullptr,
              "bound filters need the worker's state cache");
@@ -96,7 +97,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     }
   }
   if (!filters.empty()) {
-    _filters.Bind(segment, *_ctx, filters, *context, *states);
+    _filters.Bind(segment, *_ctx, filters, *context, *states, known);
   }
   _rg_col = _filters.WindowColumn();
 

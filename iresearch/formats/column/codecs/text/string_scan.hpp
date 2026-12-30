@@ -61,6 +61,8 @@ inline constexpr uint64_t kSingleRowCost = 100;
 inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint64_t kMeasuredRowCost = 16;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
+inline constexpr uint64_t kPassBytesPerFilterCall = 64;
+inline constexpr uint64_t kPassBytesPerMemoryWait = 512;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
 template<ColumnOutput O>

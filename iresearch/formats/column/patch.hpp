@@ -232,6 +232,10 @@ class PatchedColumnReader final : public ColumnReader {
   bool ValidPoint(PointReader& reader, uint64_t row,
                   duckdb::Vector& scratch) const final;
 
+  const std::shared_ptr<const ColumnPatch>& Patch() const noexcept {
+    return _patch;
+  }
+
  private:
   PatchedColumnReader(const ColumnReader& base,
                       std::vector<ColumnBlockMeta> blocks,

@@ -56,7 +56,8 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     }
     SDB_ASSERT(l.hit_batcher->Empty());
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
-                                &l.filter_states, l.seg_cls.active);
+                                &l.filter_states, l.seg_cls.active,
+                                g.KnownEmpty(seg_idx));
   } else if (!g.remote) {
     l.unit_done = !l.root;
     return;

@@ -18,6 +18,7 @@
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -58,6 +59,10 @@ struct ExpressionFilterState final : TableFilterState {
   ExpressionFilterState(ClientContext& context, const Expression& expression);
   ~ExpressionFilterState() final;
 
+  static bool IsFast(const TableFilterState& state) {
+    return static_cast<bool>(
+      downCast<ExpressionFilterState>(state).fast_executor);
+  }
   ExpressionExecutor& Evaluator();
 
   ClientContext& context;

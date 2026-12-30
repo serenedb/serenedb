@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/filter_memory.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
@@ -112,7 +113,12 @@ struct ColFilterSpec {
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
+  const LastingFilter* lasting = nullptr;
+  const ColumnPatch* updates = nullptr;
 };
+
+void CollectLastingFilters(std::span<const ColFilterSpec> specs,
+                           std::vector<FilterOnColumn>& filters);
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
@@ -187,6 +193,8 @@ class ColFilterChain {
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
+    const LastingFilter* lasting = nullptr;
+    bool slow = false;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
@@ -209,6 +217,7 @@ class ColFilterChain {
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
+    EmptyRun empty;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
@@ -216,6 +225,9 @@ class ColFilterChain {
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _known = nullptr;
+    _lasting.clear();
+    _empty = {};
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -229,7 +241,8 @@ class ColFilterChain {
   // states and scratches come from the worker's `states` cache.
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
-            duckdb::ClientContext& context, ColFilterStateCache& states);
+            duckdb::ClientContext& context, ColFilterStateCache& states,
+            const EmptyRows* known = nullptr);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
   // Allocates the private scratches of filter-only columns; call once after
@@ -355,6 +368,9 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
+  const EmptyRows* _known = nullptr;
+  std::vector<FilterOnColumn> _lasting;
+  EmptyRun _empty;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};

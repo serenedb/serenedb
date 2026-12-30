@@ -56,6 +56,8 @@ using utils::downCast;
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
+constexpr size_t kNever = std::numeric_limits<size_t>::max();
+
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
   const auto& limit = data.group_limit;
   if (limit.columns.size() != 1 || limit.columns[0] < data.groups.size() ||
@@ -230,13 +232,13 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
   if (read.part > kMostRead || read.rows_of_table < _least_rows) {
     return 0;
   }
+  auto& next = _shared->next_look;
+  size_t due = next.load(std::memory_order_relaxed);
   auto& taken = _shared->looks_taken;
-  if (taken.load(std::memory_order_relaxed) < kFirstLooks &&
+  if (due != kNever && taken.load(std::memory_order_relaxed) < kFirstLooks &&
       taken.fetch_add(1, std::memory_order_relaxed) < kFirstLooks) {
     return KeyLook::kRows;
   }
-  auto& next = _shared->next_look;
-  size_t due = next.load(std::memory_order_relaxed);
   const bool is_due =
     read.rows >= std::max(due, 2 * kFirstLooks * KeyLook::kRows) &&
     next.compare_exchange_strong(due, 2 * read.rows, std::memory_order_relaxed);
@@ -273,7 +275,7 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
     return false;
   }
   if (met.rows_of_top > met.keys_of_looks) {
-    _shared->next_look = std::numeric_limits<size_t>::max();
+    _shared->next_look = kNever;
     return false;
   }
   if (!PaysToCount(met, Note(trial).rows_of_table, memory)) {

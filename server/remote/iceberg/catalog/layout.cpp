@@ -51,7 +51,6 @@ namespace sdb::remote {
 namespace {
 
 using duckdb::Expression;
-using duckdb::IcebergColumnDefinition;
 using duckdb::IcebergTransformType;
 using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
@@ -129,21 +128,6 @@ LogicalType WrittenType(const LogicalType& type, const Place& place) {
     default:
       return type;
   }
-}
-
-Value FieldIdOf(const IcebergColumnDefinition& column) {
-  auto id = Value::BIGINT(column.id);
-  if (column.GetChildCount() == 0) {
-    return id;
-  }
-  duckdb::child_list_t<Value> ids;
-  ids.emplace_back("__duckdb_field_id", std::move(id));
-  for (const auto& child : column.GetChildren()) {
-    if (IsWritten(child->type)) {
-      ids.emplace_back(child->name, FieldIdOf(*child));
-    }
-  }
-  return Value::STRUCT(std::move(ids));
 }
 
 duckdb::ColumnIndex SourceOf(const duckdb::IcebergTableSchema& schema,
@@ -227,7 +211,7 @@ class Builder final {
         value = duckdb::BoundCastExpression::AddCastToType(
           _context, std::move(value), type);
       }
-      _field_ids.emplace_back(column.name, FieldIdOf(column));
+      _field_ids.emplace_back(column.name, column.GetFieldIds(false));
       Add(column.name, std::move(type), std::move(value));
     }
     if (_layout->names.empty()) {

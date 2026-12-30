@@ -48,7 +48,6 @@ services:
   network-tests:
     image: ${BUILD_IMAGE}
     labels: *owner
-    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     volumes:
       - "${WORKSPACE}:/workspace:ro"
     environment:
@@ -85,7 +84,8 @@ services:
         done &&
         PGPASSWORD=postgres psql -h as-released -p 7890 -U postgres \
           -c "CREATE TABLE t AS SELECT 1 AS a" -c "SELECT a FROM t" &&
-        pg_isready -h 127.0.0.1 -p 7890 -U postgres &&
+        PGPASSWORD=postgres psql -h 127.0.0.1 -p 7890 -U postgres \
+          -c "SET GLOBAL fsync_mode = none" &&
         exec python3 /workspace/scripts/ci/test.py --server 127.0.0.1:7890 \
           --build-dir /workspace/out/docker-rta --suite sqllogic --fast \
           --out /workspace/out/test-docker-rta

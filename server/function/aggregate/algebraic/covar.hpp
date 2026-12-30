@@ -43,36 +43,6 @@ struct CovarOperation : public PairAggregate<CovarOperation> {
     state.meany = moments.mean_y;
     state.co_moment = moments.products;
   }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (target.count == 0) {
-      target = source;
-    } else if (source.count > 0) {
-      const auto count = target.count + source.count;
-      D_ASSERT(count >=
-               target.count);  // This is a check that we are not overflowing
-      const auto target_count = static_cast<double>(target.count);
-      const auto source_count = static_cast<double>(source.count);
-      const auto total_count = static_cast<double>(count);
-      const auto meanx =
-        (source_count * source.meanx + target_count * target.meanx) /
-        total_count;
-      const auto meany =
-        (source_count * source.meany + target_count * target.meany) /
-        total_count;
-
-      //  Schubert and Gertz SSDBM 2018, equation 21
-      const auto deltax = target.meanx - source.meanx;
-      const auto deltay = target.meany - source.meany;
-      target.co_moment =
-        source.co_moment + target.co_moment +
-        deltax * deltay * source_count * target_count / total_count;
-      target.meanx = meanx;
-      target.meany = meany;
-      target.count = count;
-    }
-  }
 };
 
 struct CovarPopOperation : public CovarOperation {

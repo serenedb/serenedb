@@ -156,8 +156,10 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
+  const auto millis = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
   for (idx_t i = 0; i < args.size(); i++) {
-    result_data.WriteValue(UUIDv7::GenerateRandomUUID(lstate.random_engine));
+    result_data.WriteValue(
+      UUIDv7::GenerateRandomUUID(lstate.random_engine, millis));
   }
 }
 
@@ -168,13 +170,14 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
       .random_engine;
   const auto& info = downCast<ICUDateFunc::BindData>(
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
+  const auto moment =
+    info.lut ? ICUScalarFast::Moment::Of(*info.lut, now.value) : std::nullopt;
   std::optional<TZCalendar> calendar;
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
   std::optional<interval_exact_t> added;
-  std::optional<ICUScalarFast::Moment> moment;
-  int64_t second = 0;
-  int64_t offset = 0;
+  uint64_t millis = 0;
   for (idx_t row = 0; row < args.size(); row++) {
     const auto entry = shifts[row];
     if (!entry.IsValid()) {
@@ -182,36 +185,25 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
       continue;
     }
     const interval_exact_t shift{entry.GetValue()};
-    const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
-    if (static_cast<uint64_t>(now.value - second) >= Interval::MICROS_PER_SEC) {
-      second = now.value - now.value % Interval::MICROS_PER_SEC;
-      moment =
-        info.lut ? ICUScalarFast::Moment::Of(*info.lut, second) : std::nullopt;
-      added.reset();
-    }
-    timestamp_tz_t at;
-    if (!moment || !moment->TryAddWithinPeriod(shift, at.value)) {
-      if (!added || *added != shift) {
-        if (!moment || !moment->TryAdd(*info.lut, shift, at.value)) {
-          if (!calendar) {
-            calendar.emplace(*info.calendar, info.cal_setting);
-          }
-          at = ICUDateFunc::Add(*calendar, timestamp_tz_t{second}, shift);
+    if (!added || *added != shift) {
+      timestamp_tz_t at;
+      if (!moment || (!moment->TryAddWithinPeriod(shift, at.value) &&
+                      !moment->TryAdd(*info.lut, shift, at.value))) {
+        if (!calendar) {
+          calendar.emplace(*info.calendar, info.cal_setting);
         }
-        offset = at.value - second;
-        added = shift;
+        at = ICUDateFunc::Add(*calendar, now, shift);
       }
-      at.value = second + offset;
-    }
-    const auto millis = (static_cast<uint64_t>(at.value) +
-                         static_cast<uint64_t>(now.value - second)) /
-                        static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
-    if (millis >= uint64_t{1} << 48) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-        ERR_MSG("timestamp out of range for UUID version 7"),
-        ERR_DETAIL("UUID version 7 supports timestamps from 1970-01-01 to "
-                   "approximately year 10889."));
+      millis = static_cast<uint64_t>(at.value) /
+               static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
+      if (millis >= uint64_t{1} << 48) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG("timestamp out of range for UUID version 7"),
+          ERR_DETAIL("UUID version 7 supports timestamps from 1970-01-01 to "
+                     "approximately year 10889."));
+      }
+      added = shift;
     }
     rows.WriteValue(UUIDv7::GenerateRandomUUID(engine, millis));
   }

@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -48,18 +49,9 @@ template<typename SRC_TYPE>
 static BoundCastInfo EnumEnumCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target) {
-  switch (target.InternalType()) {
-    case PhysicalType::UINT8:
-      return EnumEnumCast<SRC_TYPE, uint8_t>;
-    case PhysicalType::UINT16:
-      return EnumEnumCast<SRC_TYPE, uint16_t>;
-    case PhysicalType::UINT32:
-      return EnumEnumCast<SRC_TYPE, uint32_t>;
-    default:
-      throw InternalException(
-        "ENUM can only have unsigned integers (except UINT64) as physical "
-        "types");
-  }
+  return irs::Resolve<EnumTypes>(target.InternalType(), [&]<typename T> {
+    return EnumEnumCast<SRC_TYPE, T>;
+  });
 }
 
 template<typename SRC>
@@ -156,32 +148,13 @@ BoundCastInfo DefaultCasts::EnumCastSwitch(BindCastInput& input,
 
   if (target.id() == LogicalTypeId::ENUM) {
     // This means they are both ENUMs, but of different types.
-    switch (enum_physical_type) {
-      case PhysicalType::UINT8:
-        return EnumEnumCastSwitch<uint8_t>(input, source, target);
-      case PhysicalType::UINT16:
-        return EnumEnumCastSwitch<uint16_t>(input, source, target);
-      case PhysicalType::UINT32:
-        return EnumEnumCastSwitch<uint32_t>(input, source, target);
-      default:
-        throw InternalException(
-          "ENUM can only have unsigned integers (except UINT64) as physical "
-          "types");
-    }
+    return irs::Resolve<EnumTypes>(enum_physical_type, [&]<typename T> {
+      return EnumEnumCastSwitch<T>(input, source, target);
+    });
   }
   if (target == LogicalType::VARCHAR) {
-    switch (enum_physical_type) {
-      case PhysicalType::UINT8:
-        return EnumToVarcharCast<uint8_t>;
-      case PhysicalType::UINT16:
-        return EnumToVarcharCast<uint16_t>;
-      case PhysicalType::UINT32:
-        return EnumToVarcharCast<uint32_t>;
-      default:
-        throw InternalException(
-          "ENUM can only have unsigned integers (except UINT64) as physical "
-          "types");
-    }
+    return irs::Resolve<EnumTypes>(
+      enum_physical_type, [&]<typename T> { return EnumToVarcharCast<T>; });
   }
   // Otherwise, fall back to ANY cast
   return BoundCastInfo(EnumToAnyCast, BindEnumCast(input, source, target),

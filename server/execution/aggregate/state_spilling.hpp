@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
 #include <span>
 
 #include "server/execution/collection/column_data_collection.hpp"
@@ -53,7 +54,7 @@ class AggregateStateSpilling {
     ClientContext& context, const std::shared_ptr<TupleDataLayout>& layout,
     const AggregateStateSpillPlan& plan, ColumnDataCollection& exported,
     ArenaAllocator& allocator,
-    const std::function<void(TupleDataCollection&)>& combine);
+    absl::FunctionRef<void(TupleDataCollection&)> combine);
 };
 
 }  // namespace duckdb

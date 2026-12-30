@@ -109,8 +109,8 @@ class ScopedJob {
 
 class SyncSession {
  public:
-  explicit SyncSession(ReplicationTarget target);
-  virtual ~SyncSession();
+  explicit SyncSession(ReplicationTarget target) : _target{std::move(target)} {}
+  virtual ~SyncSession() = default;
 
   SyncSession(const SyncSession&) = delete;
   SyncSession& operator=(const SyncSession&) = delete;
@@ -183,7 +183,8 @@ struct SyncPlan {
 
 class TableSyncWorker final : public SyncSession {
  public:
-  TableSyncWorker(ReplicationTarget target, SyncPlan& plan);
+  TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
+    : SyncSession{std::move(target)}, _plan{plan} {}
 
   bool Run();
 

@@ -103,8 +103,6 @@ inline bool HasSve() noexcept { return gCpuFeatures.sve; }
 
 inline bool HasSve2() noexcept { return gCpuFeatures.sve2; }
 
-inline uint32_t SveBytes() noexcept { return gCpuFeatures.sve_bytes; }
-
 #if defined(__x86_64__)
 enum class CpuidRegister : uint8_t {
   kEax,

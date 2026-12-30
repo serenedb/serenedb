@@ -194,7 +194,9 @@ struct CopyFunctionBatchAnalyzer {
                             optional_idx batch_size,
                             optional_idx batch_size_bytes);
 
-  bool MeetsFlushCriteria() const;
+  bool MeetsFlushCriteria() const {
+    return ToReason() != CopyFunctionFlushBatchReason::FORCED_FLUSH;
+  }
   CopyFunctionFlushBatchReason ToReason() const;
   bool IsAcceptable() const;
 

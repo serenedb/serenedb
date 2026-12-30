@@ -200,7 +200,7 @@ class BoundedTermIterator : public SeekTermIterator {
       if (!_upper.empty() && key >= _upper) {
         return Stop();
       }
-      if (_predicate == nullptr || _predicate->Accepts(key)) {
+      if (!_predicate || _predicate->Accepts(key)) {
         _value = key;
         return true;
       }

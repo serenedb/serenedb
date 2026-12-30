@@ -69,7 +69,8 @@ class TypeExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  TypeExpression();
+  TypeExpression()
+    : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE) {}
 
   QualifiedName qualified_name;
 

@@ -1,0 +1,14 @@
+control substitution on
+
+query
+WITH max_period AS (
+    SELECT max(reporting_date) AS max_record
+    FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue9417.parquet'
+)
+SELECT count(*) AS records
+FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue9417.parquet' e
+JOIN max_period ON e.reporting_date = max_period.max_record
+WHERE e.record_date BETWEEN '2012-01-31' AND '2023-06-30';
+----
+records
+46

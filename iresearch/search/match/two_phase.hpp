@@ -32,6 +32,7 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/attribute_helper.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
@@ -94,7 +95,7 @@ class SlotsScore {
       std::get<ScaleBlockAttr>(_provider.attrs).value = _scales;
     }
     const auto& recipe = _provider.recipe;
-    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
+    SDB_ASSERT(recipe.segment && recipe.field);
     return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
                         _provider);
   }

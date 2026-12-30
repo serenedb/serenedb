@@ -23,9 +23,9 @@
 namespace irs {
 
 inline void Relax() noexcept {
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(__x86_64__)
   __builtin_ia32_pause();
-#elif defined(__aarch64__)
+#else
   asm volatile("yield");
 #endif
 }

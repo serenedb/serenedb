@@ -18,7 +18,6 @@
 namespace duckdb {
 
 class CSVBuffer;
-class CSVStateMachine;
 class MappedRowSource;
 
 //! This class is used to manage the CSV buffers.  Buffers are cached when used
@@ -65,16 +64,18 @@ class CSVBufferManager {
   std::shared_ptr<MappedRowSource> mapped;
 
   //! Whether buffer byte ranges follow deterministically from the file size
-  bool HasKnownBufferRanges() const;
+  bool HasKnownBufferRanges() const {
+    return file_handle->HasKnownBufferRanges();
+  }
   //! For files with known buffer ranges, the number of buffers in the file
   idx_t KnownBufferCount() const;
   //! For files with known buffer range, the actual size of a given buffer
   idx_t KnownBufferSize(const idx_t buffer_idx) const;
 
   //! Returns the buffer size set for this CSV buffer manager
-  idx_t GetBufferSize() const;
+  idx_t GetBufferSize() const { return buffer_size; }
 
-  std::string GetFilePath() const;
+  std::string GetFilePath() const { return file.path; }
 
   bool AnyBufferUnpinned() const;
 

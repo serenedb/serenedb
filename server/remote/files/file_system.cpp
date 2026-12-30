@@ -203,11 +203,8 @@ Ranges FileState::Probe() {
     return support;
   }
   absl::MutexLock lock{&_mutex};
-  if (_probing) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; };
-    _mutex.Await(absl::Condition{&ready});
-  }
+  duckdb::TaskScheduler::Await(
+    _mutex, [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; });
   const auto support = _support.load(std::memory_order_relaxed);
   _probing = support == Ranges::Unknown;
   return support;
@@ -339,7 +336,7 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
                            const duckdb::OpenFileInfo& file,
                            duckdb::FileOpenFlags flags,
                            std::shared_ptr<Store> store, std::string key)
-  : duckdb::FileHandle{fs, file.path, flags},
+  : duckdb::FileHandle{fs, file.path, std::move(flags)},
     store{std::move(store)},
     extended{file.extended_info},
     indexed{file.Indexed()},
@@ -480,10 +477,6 @@ http::Stats* RemoteFileSystem::StatsOf(
   return &query.stats;
 }
 
-bool RemoteFileSystem::ProbeWithRange(const Failure& failure) const {
-  return failure.status != 404 && failure.status != 301;
-}
-
 std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
@@ -520,14 +513,15 @@ void RemoteFileSystem::Configure(
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
   handle.allocator = context ? &duckdb::BufferAllocator::Get(*context)
                              : &duckdb::BufferAllocator::Get();
-  handle.force_download = Setting(opener, "force_download", false);
+  handle.force_download = Setting<duckdb::ForceDownloadSetting>(opener);
   handle.download_threshold =
-    Setting<uint64_t>(opener, "force_download_threshold", 0);
+    Setting<duckdb::ForceDownloadThresholdSetting>(opener);
   handle.fallback_setting =
-    Setting(opener, "auto_fallback_to_full_download", true);
-  handle.validate_etag = !Setting(opener, "unsafe_disable_etag_checks", false);
+    Setting<duckdb::AutoFallbackToFullDownloadSetting>(opener);
+  handle.validate_etag =
+    !Setting<duckdb::UnsafeDisableEtagChecksSetting>(opener);
   handle.pin_versions =
-    handle.pin_versions && Setting(opener, "s3_version_id_pinning", false);
+    handle.pin_versions && Setting<duckdb::S3VersionIdPinningSetting>(opener);
   handle.ignore_freshness =
     context &&
     duckdb::RuntimeConfig::GetConfig(*context).user_settings.IsSet(
@@ -589,7 +583,7 @@ void RemoteFileSystem::Initialize(
   Configure(handle, opener);
   std::shared_ptr<MetadataCache> cache;
   if (!(handle.indexed && handle.initialized) && opener) {
-    if (Setting(opener, "enable_http_metadata_cache", false)) {
+    if (Setting<duckdb::EnableHTTPMetadataCacheSetting>(opener)) {
       cache = GlobalCache();
     } else if (duckdb::FileOpener::TryGetClientContext(opener)) {
       cache = {handle.query, &handle.query->metadata};
@@ -649,6 +643,24 @@ void RemoteFileSystem::Initialize(
   }
 }
 
+struct MetaSink {
+  RemoteHandle& handle;
+  ObjectMeta meta;
+  duckdb::timestamp_t requested = Now();
+  char scratch[256];
+
+  bool OnHead(const http::Head& head) {
+    ReadMeta(head, meta);
+    meta.version = handle.store->VersionOf(head.headers);
+    meta.directory = handle.store->Directory(handle.key, head.headers);
+    meta.valid_until =
+      FreshUntil(head.headers, requested, handle.store->Options());
+    return true;
+  }
+  std::span<char> Body(uint64_t) { return scratch; }
+  void Commit(size_t) {}
+};
+
 void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
   if (auto data = handle.state->download.Find()) {
     if (!handle.initialized) {
@@ -664,23 +676,7 @@ void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
     handle.initialized = true;
     return;
   }
-  struct Sink {
-    RemoteHandle& handle;
-    ObjectMeta meta;
-    duckdb::timestamp_t requested;
-    char scratch[256];
-
-    bool OnHead(const http::Head& head) {
-      ReadMeta(head, meta);
-      meta.version = handle.store->VersionOf(head.headers);
-      meta.directory = handle.store->Directory(handle.key, head.headers);
-      meta.valid_until =
-        FreshUntil(head.headers, requested, handle.store->Options());
-      return true;
-    }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  } sink{handle, {}, Now()};
+  MetaSink sink{handle};
   Call call{.method = http::Method::Head, .op = Op::Head, .key = handle.key};
   if (handle.requested.IsSet()) {
     handle.store->Select(call, {.version = &handle.requested});
@@ -721,29 +717,17 @@ void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
 }
 
 void RemoteFileSystem::Probe(RemoteHandle& handle) {
-  struct Sink {
-    RemoteHandle& handle;
-    ObjectMeta meta;
-    duckdb::timestamp_t requested;
+  struct Sink : MetaSink {
     bool unsupported = false;
-    char scratch[16];
 
     bool OnHead(const http::Head& head) {
-      ReadMeta(head, meta);
-      meta.version = handle.store->VersionOf(head.headers);
-      meta.valid_until =
-        FreshUntil(head.headers, requested, handle.store->Options());
-      if (head.status == 200 && head.content_length &&
-          *head.content_length != 2 && handle.fallback &&
-          handle.fallback_setting) {
-        unsupported = true;
-        return false;
-      }
-      return true;
+      MetaSink::OnHead(head);
+      unsupported = head.status == 200 && head.content_length &&
+                    *head.content_length != 2 && handle.fallback &&
+                    handle.fallback_setting;
+      return !unsupported;
     }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  } sink{handle, {}, Now()};
+  } sink{{handle}};
   Call call{.method = http::Method::Get,
             .op = Op::Get,
             .key = handle.key,
@@ -875,13 +859,10 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
     std::shared_ptr<const Download::Data> ready;
     {
       absl::MutexLock lock{&download.mutex};
-      auto idle = [&]() ABSL_SHARED_LOCKS_REQUIRED(download.mutex) {
+      auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(download.mutex) {
         return !download.running;
       };
-      if (!idle()) {
-        duckdb::TaskScheduler::BlockingScope blocking;
-        download.mutex.Await(absl::Condition{&idle});
-      }
+      duckdb::TaskScheduler::Await(download.mutex, idle);
       ready = download.data;
       if (!ready) {
         download.running = true;

@@ -38,21 +38,6 @@ void CastParameters::InterruptCheck() const {
   }
 }
 
-BindCastInfo::~BindCastInfo() = default;
-
-BoundCastData::~BoundCastData() = default;
-
-CastStatisticsInput::CastStatisticsInput(BoundCastInfo& bound_cast_p,
-                                         const LogicalType& source_type_p,
-                                         const LogicalType& target_type_p,
-                                         const BaseStatistics& child_stats_p,
-                                         optional_ptr<ClientContext> context_p)
-  : source_type(source_type_p),
-    target_type(target_type_p),
-    child_stats(child_stats_p),
-    context(context_p),
-    bound_cast(bound_cast_p) {}
-
 void CastStatisticsInput::SetFunction(cast_function_t new_function) {
   bound_cast.function = new_function;
 }
@@ -72,6 +57,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
   auto result = BoundCastInfo(function, cast_data ? cast_data->Copy() : nullptr,
                               init_local_state);
   result.statistics = statistics;
+  result.parallel_unsafe = parallel_unsafe;
   return result;
 }
 
@@ -250,27 +236,17 @@ BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput& input,
     case LogicalTypeId::DECIMAL:
       return DecimalCastSwitch(input, source, target);
     case LogicalTypeId::DATE:
-      return DateCastSwitch(input, source, target);
     case LogicalTypeId::TIME:
-      return TimeCastSwitch(input, source, target);
     case LogicalTypeId::TIME_NS:
-      return TimeNsCastSwitch(input, source, target);
     case LogicalTypeId::TIME_TZ:
-      return TimeTzCastSwitch(input, source, target);
     case LogicalTypeId::TIMESTAMP:
-      return TimestampCastSwitch(input, source, target);
     case LogicalTypeId::TIMESTAMP_TZ:
-      return TimestampTzCastSwitch(input, source, target);
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return TimestampTzNsCastSwitch(input, source, target);
     case LogicalTypeId::TIMESTAMP_NS:
-      return TimestampNsCastSwitch(input, source, target);
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_MS:
-      return TimestampMsCastSwitch(input, source, target);
     case LogicalTypeId::TIMESTAMP_SEC:
-      return TimestampSecCastSwitch(input, source, target);
     case LogicalTypeId::INTERVAL:
-      return IntervalCastSwitch(input, source, target);
+      return TemporalCastSwitch(input, source, target);
     case LogicalTypeId::VARCHAR:
       return StringCastSwitch(input, source, target);
     case LogicalTypeId::BLOB:

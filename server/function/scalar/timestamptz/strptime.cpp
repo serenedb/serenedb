@@ -122,7 +122,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
     timestamp_t instant;
-    if (!parsed.TryToTimestamp(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;
@@ -131,7 +131,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
     timestamp_ns_t instant;
-    if (!parsed.TryToTimestampNS(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;
@@ -173,7 +173,7 @@ struct ICUStrptime : public ICUDateFunc {
     }
 
     throw InvalidInputException(
-      parsed.FormatError(input, formats[0].format_specifier));
+      parsed.FormatError(input.AsView(), formats[0].format_specifier));
   }
 
   template<typename T>
@@ -383,8 +383,8 @@ struct ICUStrptime : public ICUDateFunc {
       str, len, us, true, has_offset, tz, nanos, parameters.strict);
     if (success != TimestampCastResult::SUCCESS) {
       HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE
-                                     ? Timestamp::RangeError(input)
-                                     : Timestamp::FormatError(input),
+                                     ? Timestamp::RangeError(input.AsView())
+                                     : Timestamp::FormatError(input.AsView()),
                                    parameters);
       return std::nullopt;
     } else if (!has_offset) {
@@ -441,7 +441,7 @@ struct ICUStrptime : public ICUDateFunc {
         timestamp_t us(ts_us->value);
         timestamp_ns_t result;
         if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input),
+          HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;
@@ -454,8 +454,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimeTZ(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
     CalendarPtr cal(info.calendar->Copy());
     const auto& session_zone = cal->GetTimeZone();
@@ -473,7 +472,7 @@ struct ICUStrptime : public ICUDateFunc {
         idx_t pos = 0;
         if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone,
                                     local, false)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
+          HandleCastError::AssignError(Time::ConversionError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;
@@ -488,7 +487,7 @@ struct ICUStrptime : public ICUDateFunc {
         int32_t offset;
         if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at,
                                             local.has_value(), offset)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
+          HandleCastError::AssignError(Time::ConversionError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;
@@ -716,8 +715,7 @@ struct ICUStrftime : public ICUDateFunc {
   template<typename T>
   static bool CastToVarchar(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     const auto zone = info.zone.get();
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
       return CastOperation<T>(zone, input, result);

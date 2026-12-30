@@ -6,7 +6,27 @@
       "type"
     ],
     "includes": [
-      "server/parser/expression/list.hpp",
+      "server/parser/expression/array_operator.hpp",
+      "server/parser/expression/between.hpp",
+      "server/parser/expression/case.hpp",
+      "server/parser/expression/cast.hpp",
+      "server/parser/expression/collate.hpp",
+      "server/parser/expression/columnref.hpp",
+      "server/parser/expression/comparison.hpp",
+      "server/parser/expression/conjunction.hpp",
+      "server/parser/expression/constant.hpp",
+      "server/parser/expression/default.hpp",
+      "server/parser/expression/function.hpp",
+      "server/parser/expression/lambda.hpp",
+      "server/parser/expression/lambdaref.hpp",
+      "server/parser/expression/operator.hpp",
+      "server/parser/expression/parameter.hpp",
+      "server/parser/expression/pattern.hpp",
+      "server/parser/expression/positional_reference.hpp",
+      "server/parser/expression/star.hpp",
+      "server/parser/expression/subquery.hpp",
+      "server/parser/expression/type.hpp",
+      "server/parser/expression/window.hpp",
       "server/parser/result_modifier.hpp",
       "server/parser/text_form.hpp",
       "iresearch/utils/meta/down_cast.hpp"
@@ -146,6 +166,23 @@
         "type": "ParsedExpression*",
         "accessor_mut": "UpperBoundMutable()",
         "accessor": "UpperBound()"
+      },
+      {
+        "id": 203,
+        "name": "symmetric",
+        "type": "bool",
+        "accessor": "Symmetric()"
+      }
+    ],
+    "text": [
+      "input",
+      "lower",
+      "upper",
+      {
+        "name": "symmetric",
+        "type": "bool",
+        "property": "symmetric",
+        "optional": true
       }
     ]
   },

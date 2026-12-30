@@ -48,8 +48,8 @@ static void SetGenericCopyOptionExpression(
     copy_option.children.push_back(
       downCast<ConstantExpression>(*expression).GetLiteral().ToValue());
   } else if (expression->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    copy_option.children.push_back(
-      Value(downCast<ColumnRefExpression>(*expression).GetColumnName()));
+    copy_option.children.emplace_back(
+      downCast<ColumnRefExpression>(*expression).GetColumnName());
   } else if (expression->GetExpressionType() == ExpressionType::PLACEHOLDER) {
     auto& op_expr = downCast<OperatorExpression>(*expression);
     for (auto& child : op_expr.GetChildren()) {
@@ -57,8 +57,8 @@ static void SetGenericCopyOptionExpression(
         copy_option.children.push_back(
           downCast<ConstantExpression>(*child).GetLiteral().ToValue());
       } else if (child->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-        copy_option.children.push_back(
-          Value(downCast<ColumnRefExpression>(*child).GetColumnName()));
+        copy_option.children.emplace_back(
+          downCast<ColumnRefExpression>(*child).GetColumnName());
       } else {
         throw InternalException(
           "Unexpected expression type %s encountered for GenericCopyOption",
@@ -66,18 +66,18 @@ static void SetGenericCopyOptionExpression(
       }
     }
   } else if (expression->GetExpressionType() == ExpressionType::STAR) {
-    copy_option.children.push_back(Value("*"));
+    copy_option.children.emplace_back("*");
   } else if (expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-    copy_option.children.push_back(Value("default"));
+    copy_option.children.emplace_back("default");
   } else if (expression->GetExpressionType() == ExpressionType::OPERATOR_CAST) {
     auto& cast_expr = downCast<CastExpression>(*expression);
     if (cast_expr.Child().GetExpressionClass() == ExpressionClass::CONSTANT) {
       auto& literal =
         downCast<ConstantExpression>(cast_expr.Child()).GetLiteral();
       if (literal.kind == LiteralKind::STRING && literal.text == "t") {
-        copy_option.children.push_back(Value(true));
+        copy_option.children.emplace_back(true);
       } else if (literal.kind == LiteralKind::STRING && literal.text == "f") {
-        copy_option.children.push_back(Value(false));
+        copy_option.children.emplace_back(false);
       } else {
         copy_option.expression = std::move(expression);
       }

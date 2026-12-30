@@ -29,8 +29,6 @@ class ConnectionContext;
 }  // namespace sdb
 namespace duckdb {
 
-class QueryResult;
-
 class SimpleBufferedData : public BufferedData {
  public:
   static constexpr const BufferedData::Type TYPE = BufferedData::Type::SIMPLE;
@@ -38,8 +36,11 @@ class SimpleBufferedData : public BufferedData {
  public:
   SimpleBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                      ResultFormatContext format_context,
-                     std::shared_ptr<ResultFormat> format);
-  ~SimpleBufferedData() override;
+                     std::shared_ptr<ResultFormat> format)
+    : BufferedData(BufferedData::Type::SIMPLE, context, lifetime,
+                   std::move(format_context), std::move(format)),
+      buffered_count(0),
+      buffer_size(total_buffer_size) {}
 
  public:
   //! Buffer the finished unit, or block the sink when the unit does not fit.
@@ -55,7 +56,7 @@ class SimpleBufferedData : public BufferedData {
   void UnblockSinks() override;
   void AssertNoBlockedSinks() override;
   std::unique_ptr<ResultUnit> Scan() override;
-  inline idx_t BufferSize() const { return buffer_size; }
+  idx_t BufferSize() const { return buffer_size; }
 
  protected:
   //! The buffer will not accept more input, and blocking requires a non-empty

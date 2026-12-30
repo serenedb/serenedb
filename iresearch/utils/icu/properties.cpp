@@ -33,8 +33,7 @@
 
 #include "iresearch/utils/icu/property_data.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr uint32_t BINARY_LIMIT = 0x1000;
@@ -473,5 +472,4 @@ bool UnicodeProperties::Lookup(std::string_view expression,
   return ApplyWithoutValue(data, TruncateAtNul(name), ranges);
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

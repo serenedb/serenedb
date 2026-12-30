@@ -20,7 +20,7 @@ template<typename VALUE_TYPE>
 struct TemplatedParquetValueConversion {
   template<bool CHECKED>
   static VALUE_TYPE PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       return plain_data.read<VALUE_TYPE>();
     } else {
       return plain_data.unsafe_read<VALUE_TYPE>();
@@ -29,7 +29,7 @@ struct TemplatedParquetValueConversion {
 
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.inc(sizeof(VALUE_TYPE));
     } else {
       plain_data.unsafe_inc(sizeof(VALUE_TYPE));
@@ -74,7 +74,7 @@ struct CallbackParquetValueConversion {
   template<bool CHECKED>
   static DUCKDB_PHYSICAL_TYPE PlainRead(ByteBuffer& plain_data,
                                         ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       return FUNC(plain_data.read<PARQUET_PHYSICAL_TYPE>());
     } else {
       return FUNC(plain_data.unsafe_read<PARQUET_PHYSICAL_TYPE>());
@@ -83,7 +83,7 @@ struct CallbackParquetValueConversion {
 
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.inc(sizeof(PARQUET_PHYSICAL_TYPE));
     } else {
       plain_data.unsafe_inc(sizeof(PARQUET_PHYSICAL_TYPE));

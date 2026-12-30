@@ -83,11 +83,31 @@ FROM check_arrow_testing_file('2.0.0-compression/generated_uncompressible_lz4')
 statement ok
 FROM check_arrow_testing_file('2.0.0-compression/generated_lz4')
 
-# Following tests are failing but are unrelated to the extension:
-# Could not convert interval to microsecond?
-# statement ok
-# SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_interval')
+statement error Could not convert Interval to Microsecond
+SELECT f1 FROM check_arrow_testing_file('1.0.0-littleendian/generated_interval')
 
+query rowsort
+SELECT f5, f6 FROM check_arrow_testing_file('1.0.0-littleendian/generated_interval');
+----
+-276 years -11 mons	NULL
+-3770 years	NULL
+-4040 years -10 mons	-472345 days -21:16:31.681
+-5465 years -5 mons	833172 days -09:24:15.225
+-635 years -4 mons	2087697 days -20:22:08.787
+-8585 years -2 mons	NULL
+1911 years 8 mons	NULL
+2991 years 8 mons	NULL
+407 years 11 mons	2758322 days -21:02:41.219
+6820 years 6 mons	NULL
+NULL	-2622376 days -18:40:27.994
+NULL	-3168416 days -00:43:18.138
+NULL	1633668 days 06:04:33.796
+NULL	187055 days -11:22:17.103
+NULL	589643 days 06:29:03.218
+NULL	NULL
+NULL	NULL
+
+# Following tests are failing but are unrelated to the extension:
 # Dense unions not supported?
 # statement ok
 # SELECT * FROM check_arrow_testing_file('1.0.0-littleendian/generated_union')

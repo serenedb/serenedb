@@ -128,7 +128,7 @@ IRS_FORCE_INLINE inline void ReadNormSlots(const NormRegion& region,
     std::fill_n(values, n, region.value);
     return;
   }
-  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes> IRS_FORCE_INLINE {
     ReadNormSlotsOf<Bytes>(region, docs, values, n);
   });
 }
@@ -195,7 +195,7 @@ IRS_FORCE_INLINE inline bool ReadNormBits(
       !HasAvx512Vbmi2()) {
     return false;
   }
-  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes> IRS_FORCE_INLINE {
     ReadNormBitsOf<Bytes>(region.base, bits, values);
   });
   return true;

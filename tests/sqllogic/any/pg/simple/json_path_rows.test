@@ -1,0 +1,22 @@
+query
+SELECT id, doc ->> pos AS item,
+       json_extract_path_text(doc, pos::text, field) AS by_name,
+       doc #>> path AS by_path,
+       doc #>> '{0,NULL}'::text[] AS null_step
+FROM (VALUES
+  (1, '[{"x":"first"},{"y":"last"}]'::json, -1, 'y', ARRAY['-1', 'y']),
+  (2, '[{"x":"second"}]'::json, 0, 'x', ARRAY['0', NULL]),
+  (3, '[{"x":"third"}]'::json, 0, NULL, ARRAY['0', 'x']),
+  (4, '[{"x":"fourth"}]'::json, NULL, 'x', NULL::text[]),
+  (5, '[{"NULL":"literal"}]'::json, 2, 'x', ARRAY['0', 'NULL']),
+  (6, '[{"x":"a value longer than twelve"}]'::json, 0, 'x', ARRAY['0', 'x'])
+) AS t(id, doc, pos, field, path)
+ORDER BY id;
+----
+id	item	by_name	by_path	null_step
+1	{"y":"last"}	last	last	NULL
+2	{"x":"second"}	second	NULL	NULL
+3	{"x":"third"}	NULL	third	NULL
+4	NULL	NULL	NULL	NULL
+5	NULL	NULL	literal	NULL
+6	{"x":"a value longer than twelve"}	a value longer than twelve	a value longer than twelve	NULL

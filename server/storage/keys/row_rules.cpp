@@ -237,7 +237,7 @@ class RuleExecutor {
     for (const auto& rule : rules.rules) {
       if (rule.check) {
         _executor.AddExpression(*rule.check);
-        types.push_back(duckdb::LogicalType::BOOLEAN);
+        types.emplace_back(duckdb::LogicalType::BOOLEAN);
       }
     }
     if (!types.empty()) {
@@ -391,13 +391,20 @@ void CheckRules(duckdb::ClientContext& context, const catalog::Object& table,
     return;
   }
   const auto bound = BindRules(context, table, rules);
-  irs::On(context)(rows.size(), [&](size_t i) {
+  const auto check_part = [&](size_t i) {
     RuleExecutor executor{context, table, bound, check};
     const auto& [segment, some] = rows[i];
     ScanRows(context, segment, some ? &*some : nullptr, bound.columns,
              bound.types,
              [&](duckdb::DataChunk& chunk) { executor.Check(chunk); });
-  });
+  };
+  if (absl::c_any_of(bound.rules, [](const Rule& rule) {
+        return rule.check && rule.check->IsParallelUnsafe();
+      })) {
+    irs::Serial(rows.size(), check_part);
+  } else {
+    irs::On(context)(rows.size(), check_part);
+  }
 }
 
 }  // namespace sdb::search

@@ -345,14 +345,14 @@ WindowBoundariesState::WindowBoundariesState(
     type(gstate.executor.wexpr.GetExpressionType()),
     start_boundary(gstate.executor.wexpr.WindowStart()),
     end_boundary(gstate.executor.wexpr.WindowEnd()),
+    range_sense(gstate.executor.wexpr.OrderBy().empty()
+                  ? OrderType::INVALID
+                  : gstate.executor.wexpr.OrderBy()[0].type),
     input_size(gstate.payload_count),
     boundary_start_idx(gstate.executor.boundary_start_idx),
     boundary_end_idx(gstate.executor.boundary_end_idx),
     partition_count(gstate.executor.wexpr.Partitions().size()),
     order_count(gstate.executor.wexpr.OrderBy().size()),
-    range_sense(gstate.executor.wexpr.OrderBy().empty()
-                  ? OrderType::INVALID
-                  : gstate.executor.wexpr.OrderBy()[0].type),
     range_idx(gstate.executor.range_idx) {
   std::array<LogicalType, 8> bounds_types;
   bounds_types.fill(LogicalType::UBIGINT);

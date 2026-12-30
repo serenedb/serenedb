@@ -171,9 +171,9 @@ std::string LabelExists(std::string_view label) {
   return absl::StrCat("enum label \"", label, "\" already exists");
 }
 
-class Labels final {
+class ChangedLabels final {
  public:
-  explicit Labels(const LogicalType& type) {
+  explicit ChangedLabels(const LogicalType& type) {
     _labels.reserve(EnumType::GetSize(type) + 1);
     for (const auto label :
          EnumType::GetValuesInsertOrder(type).Values<string_t>()) {
@@ -377,7 +377,7 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(object.header.name, " is not an enum"));
   }
-  Labels labels{definition.type};
+  ChangedLabels labels{definition.type};
   if (const auto* add = std::get_if<AlterEnumInfo::AddValue>(&info.action);
       add && add->if_not_exists && labels.Has(add->value)) {
     return BindNotice(binder, kAlterType,

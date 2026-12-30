@@ -38,10 +38,9 @@ class ListSearch : public FunctionLocalState {
     if (lists.GetVectorType() != VectorType::CONSTANT_VECTOR ||
         ConstantVector::IsNull(lists)) {
       Elements own{lists, elements};
-      Search<RETURN_TYPE, FIND_NULLS>(
-        own, wanted, result, count, [&](const auto& list, const T& value) {
-          return Find<RETURN_TYPE>(own, list, own.Of(list), value);
-        });
+      own.VisitSearch([&](const auto& find) {
+        Search<RETURN_TYPE, FIND_NULLS>(own, wanted, result, count, find);
+      });
       return;
     }
     std::optional<ConstantList> own;
@@ -55,12 +54,14 @@ class ListSearch : public FunctionLocalState {
         [&](const auto&, const T& value) { return constant->Find(value); });
       return;
     }
-    Search<RETURN_TYPE, FIND_NULLS>(constant->elements, wanted, result, count,
-                                    [&](const auto& list, const T& value) {
-                                      return Find<RETURN_TYPE>(
-                                        constant->elements, list,
-                                        constant->values, value);
-                                    });
+    Search<RETURN_TYPE, FIND_NULLS>(
+      constant->elements, wanted, result, count,
+      [&](const auto& list, const T& value) {
+        const auto position = FindElement(constant->values, value);
+        return position == DConstants::INVALID_INDEX
+                 ? position
+                 : PositionOf(constant->elements, list, position);
+      });
   }
 
  private:
@@ -123,19 +124,6 @@ class ListSearch : public FunctionLocalState {
   static idx_t PositionOf(const Elements& elements, const list_entry_t& list,
                           idx_t position) {
     return elements.RowOf(list, position) - list.offset;
-  }
-
-  template<typename RETURN_TYPE>
-  static idx_t Find(const Elements& elements, const list_entry_t& list,
-                    std::span<const T> values, const T& value) {
-    if constexpr (std::is_same_v<RETURN_TYPE, bool>) {
-      return HasElement(values, value) ? 0 : DConstants::INVALID_INDEX;
-    } else {
-      const auto position = FindElement(values, value);
-      return position == DConstants::INVALID_INDEX
-               ? position
-               : PositionOf(elements, list, position);
-    }
   }
 
   template<typename RETURN_TYPE, bool FIND_NULLS, typename FindValue>

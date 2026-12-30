@@ -21,13 +21,17 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 
 #include <algorithm>
+#include <bit>
 #include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -96,49 +100,176 @@ inline constexpr size_t kFewElements =
   std::is_integral_v<T> ? 512 / sizeof(T) : 16;
 
 template<typename T>
+IRS_FORCE_INLINE auto AreSame(const T& left, const T& right) {
+  if constexpr (std::is_same_v<T, string_t> || std::is_same_v<T, interval_t>) {
+    return Equals::Operation(left, right);
+  } else if constexpr (std::is_integral_v<T> || std::is_same_v<T, uhugeint_t>) {
+    return left == right;
+  } else {
+    return (left == right) | ((left != left) & (right != right));
+  }
+}
+
+template<typename T>
 bool IsAmongFew(std::span<const T> elements, const T& wanted) {
   if constexpr (std::is_arithmetic_v<T>) {
     using Found = std::conditional_t<std::is_integral_v<T>, T, bool>;
     Found found = 0;
     for (const T element : elements) {
-      found |= static_cast<Found>(Equals::Operation(element, wanted));
+      found |= static_cast<Found>(AreSame(element, wanted));
     }
     return found != 0;
   } else {
-    return absl::c_any_of(elements, [&](const T& element) {
-      return Equals::Operation(element, wanted);
-    });
+    return absl::c_any_of(
+      elements, [&](const T& element) { return AreSame(element, wanted); });
   }
 }
 
+struct EveryElement {
+  constexpr bool operator()(size_t) const { return true; }
+};
+
 template<typename T>
-std::span<const T> FromBlockWith(std::span<const T> elements, const T& wanted) {
-  constexpr size_t kBlock = 64;
-  for (; elements.size() >= kBlock; elements = elements.subspan(kBlock)) {
-    if (IsAmongFew(elements.first(kBlock), wanted)) {
-      return elements;
+class ElementLanes {
+  using Lanes = irs::simd::Vec<T, 32 / sizeof(T)>;
+
+ public:
+  static constexpr size_t kCount = irs::simd::kLanes<Lanes>;
+
+  explicit ElementLanes(const T& wanted) : _wanted{Lanes{} + wanted} {}
+
+  IRS_FORCE_INLINE auto Matches(const T* elements) const {
+    return AreSame(irs::simd::Load<Lanes>(elements), _wanted);
+  }
+
+ private:
+  const Lanes _wanted;
+};
+
+template<>
+class ElementLanes<string_t> {
+  using Lanes = irs::simd::U64x4;
+  using Words = irs::simd::U64x2;
+  static_assert(sizeof(string_t) == sizeof(Words));
+
+ public:
+  static constexpr size_t kCount = irs::simd::kLanes<Lanes>;
+
+  explicit ElementLanes(const string_t& wanted)
+    : _wanted{irs::simd::Join(irs::simd::Load<Words>(&wanted),
+                              irs::simd::Load<Words>(&wanted))} {
+    SDB_ASSERT(wanted.IsInlined());
+  }
+
+  IRS_FORCE_INLINE auto Matches(const string_t* elements) const {
+    const Lanes low = irs::simd::Load<Lanes>(elements) ^ _wanted;
+    const Lanes high = irs::simd::Load<Lanes>(elements + 2) ^ _wanted;
+    return (__builtin_shufflevector(low, high, 0, 2, 4, 6) |
+            __builtin_shufflevector(low, high, 1, 3, 5, 7)) == uint64_t{0};
+  }
+
+ private:
+  const Lanes _wanted;
+};
+
+inline constexpr size_t kFirstElements = 2;
+inline constexpr size_t kManyTexts = 16;
+
+template<typename T, typename IsValid>
+IRS_NO_INLINE idx_t FindAfterFirst(const T* values, size_t size, T wanted,
+                                   const IsValid& is_valid) {
+  const ElementLanes<T> lanes{wanted};
+  constexpr size_t kCount = ElementLanes<T>::kCount;
+  constexpr size_t kBlock = 4 * kCount;
+  const auto matches = [&](const T* from)
+                         IRS_FORCE_INLINE { return lanes.Matches(from); };
+  const auto first_valid = [&](size_t at, uint32_t found) -> idx_t {
+    for (; found != 0; found &= found - 1) {
+      const size_t position = at + std::countr_zero(found);
+      if (is_valid(position)) {
+        return position;
+      }
+    }
+    return DConstants::INVALID_INDEX;
+  };
+  size_t at = kFirstElements;
+  while (at + kCount <= size) {
+    if (at + kBlock <= size &&
+        !irs::simd::AnyHighBit(matches(values + at) |
+                               matches(values + at + kCount) |
+                               matches(values + at + 2 * kCount) |
+                               matches(values + at + 3 * kCount))) {
+      at += kBlock;
+      continue;
+    }
+    const auto found =
+      first_valid(at, irs::simd::MoveMask(matches(values + at)));
+    if (found != DConstants::INVALID_INDEX) {
+      return found;
+    }
+    at += kCount;
+  }
+  if (at == size) {
+    return DConstants::INVALID_INDEX;
+  }
+  if (const auto* readable = ReadableWithinPage(
+        reinterpret_cast<const char*>(values + at), kCount * sizeof(T))) {
+    const auto rest = (uint32_t{1} << (size - at)) - 1;
+    return first_valid(
+      at, irs::simd::MoveMask(matches(reinterpret_cast<const T*>(readable))) &
+            rest);
+  }
+  for (; at < size; ++at) {
+    if (is_valid(at) && AreSame(values[at], wanted)) {
+      return at;
     }
   }
-  return IsAmongFew(elements, wanted) ? elements : std::span<const T>{};
+  return DConstants::INVALID_INDEX;
+}
+
+template<typename T, typename IsValid = EveryElement>
+IRS_FORCE_INLINE idx_t FindElement(std::span<const T> elements, const T& wanted,
+                                   const IsValid& is_valid = {}) {
+  const T* const begin = elements.data();
+  const T* const end = begin + elements.size();
+  const auto is_wanted = [&](const T* element) IRS_FORCE_INLINE {
+    const auto position = static_cast<size_t>(element - begin);
+    if constexpr (std::is_arithmetic_v<T>) {
+      return AreSame(*element, wanted) && is_valid(position);
+    } else {
+      return is_valid(position) && AreSame(*element, wanted);
+    }
+  };
+  for (size_t position = 0; position < kFirstElements; ++position) {
+    if (position == elements.size()) {
+      return DConstants::INVALID_INDEX;
+    }
+    if (is_wanted(begin + position)) {
+      return position;
+    }
+  }
+  if (elements.size() == kFirstElements) {
+    return DConstants::INVALID_INDEX;
+  }
+  if constexpr (std::is_arithmetic_v<T>) {
+    return FindAfterFirst(begin, elements.size(), wanted, is_valid);
+  }
+  if constexpr (std::is_same_v<T, string_t>) {
+    if (elements.size() >= kManyTexts && wanted.IsInlined()) {
+      return FindAfterFirst(begin, elements.size(), wanted, is_valid);
+    }
+  }
+  for (const T* element = begin + kFirstElements; element != end; ++element) {
+    if (is_wanted(element)) {
+      return static_cast<idx_t>(element - begin);
+    }
+  }
+  return DConstants::INVALID_INDEX;
 }
 
 template<typename T>
 bool HasElement(std::span<const T> elements, const T& wanted) {
-  return !FromBlockWith(elements, wanted).empty();
-}
-
-template<typename T>
-idx_t FindElement(std::span<const T> elements, const T& wanted) {
-  auto rest = elements;
-  if constexpr (std::is_arithmetic_v<T>) {
-    rest = FromBlockWith(elements, wanted);
-  }
-  for (const T& element : rest) {
-    if (Equals::Operation(element, wanted)) {
-      return UnsafeNumericCast<idx_t>(&element - elements.data());
-    }
-  }
-  return DConstants::INVALID_INDEX;
+  return FindElement(elements, wanted) != DConstants::INVALID_INDEX;
 }
 
 template<typename T>
@@ -193,7 +324,8 @@ class ListElements {
       KeepUsedElements();
     }
     _values.emplace(*_elements, _elements->size());
-    _is_plain = _values->AreFlat() && _values->AreValid();
+    _is_flat = _values->AreFlat();
+    _is_plain = _is_flat && _values->AreValid();
   }
 
   ListElements(const ListElements&) = delete;
@@ -219,6 +351,35 @@ class ListElements {
              : _rows[position];
   }
 
+  template<typename Visit>
+  void VisitSearch(Visit&& visit) {
+    const T* const values = _values->Data();
+    const auto& validity = _values->Validity();
+    if (_is_plain) {
+      visit([&](const list_entry_t& list, const T& wanted) IRS_FORCE_INLINE {
+        return FindElement(std::span{values + list.offset, list.length},
+                           wanted);
+      });
+    } else if (_is_flat) {
+      ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(values,
+                                          _elements->size() * sizeof(T));
+      visit([&](const list_entry_t& list, const T& wanted) IRS_FORCE_INLINE {
+        return FindElement(
+          std::span{values + list.offset, list.length}, wanted,
+          [&](size_t position) IRS_FORCE_INLINE {
+            return validity.RowIsValidUnsafe(list.offset + position);
+          });
+      });
+    } else {
+      visit([&](const list_entry_t& list, const T& wanted) {
+        const auto position = FindElement(Of(list), wanted);
+        return position == DConstants::INVALID_INDEX
+                 ? position
+                 : RowOf(list, position) - list.offset;
+      });
+    }
+  }
+
   idx_t FirstNull(const list_entry_t& list) const {
     for (idx_t position = 0; !_is_plain && position < list.length; ++position) {
       if (!_values->IsValid(_values->IndexOf(list.offset + position))) {
@@ -230,7 +391,8 @@ class ListElements {
 
  private:
   void KeepUsedElements() {
-    if (_lists->GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    if (_lists->GetVectorType() != VectorType::DICTIONARY_VECTOR ||
+        _elements->size() <= 2 * _lists->size()) {
       return;
     }
     auto lists = _lists->template Values<list_entry_t>();
@@ -263,7 +425,7 @@ class ListElements {
     _list = list;
     const auto begin = list.offset;
     const auto end = begin + list.length;
-    if (_values->AreFlat() &&
+    if (_is_flat &&
         CountValid(_values->Validity(), begin, end) == list.length) {
       _current = {_values->Data() + begin, list.length};
       return;
@@ -289,6 +451,7 @@ class ListElements {
     _current = {gathered, count};
   }
 
+  bool _is_flat = false;
   bool _is_plain = false;
   const Vector* _lists;
   const Vector* _elements;

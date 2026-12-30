@@ -40,7 +40,8 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/app/docs/search.hpp"
 #include "server/function/scalar/markdown/render.hpp"
 #include "server/network/http/common.hpp"
@@ -441,21 +442,23 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
     co_return Error("check_sql: sql must not be empty");
   }
   std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
-  std::optional<duckdb::ErrorData> invalid;
+  irs::pg::SqlErrorData invalid;
   duckdb::optional_ptr<duckdb::ClientContext> context;
   try {
     auto& connection = ctx.Connection();
     context = connection.context.get();
     statements = connection.ExtractStatements(sql);
   } catch (const std::exception& e) {
-    invalid.emplace(e);
+    invalid = irs::pg::ToSqlError(e);
   }
-  if (invalid && !context) {
-    co_return Error(absl::StrCat("check_sql failed: ", invalid->Message()));
+  if (invalid.errcode && !context) {
+    co_return Error(
+      absl::StrCat("check_sql failed: ", irs::pg::FullMessage(invalid)));
   }
-  if (invalid) {
-    ConnectionContext::Get(*context).ProcessError(*invalid, sql);
-    co_return ToolResult{absl::StrCat("Invalid: ", invalid->Message())};
+  if (invalid.errcode) {
+    ConnectionContext::Get(*context).ProcessError(invalid, sql);
+    co_return ToolResult{
+      absl::StrCat("Invalid: ", irs::pg::FullMessage(invalid, sql))};
   }
   if (statements.size() != 1) {
     co_return Error("check_sql: pass one statement at a time");
@@ -468,7 +471,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   const auto explain = absl::StrCat("EXPLAIN ", sql);
   try {
     ctx.Connection().ExtractStatements(explain);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     co_return ToolResult{
       "Valid syntax. EXPLAIN does not take this kind of statement, so the "
       "names in it were not checked."};

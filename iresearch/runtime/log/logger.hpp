@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <atomic>
 #include <memory>
 #include <string_view>
@@ -27,7 +29,6 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/log/logging.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
@@ -59,9 +60,10 @@ class Logger final {
                 std::string_view message);
 
   template<typename Arg, typename... Args>
-  void WriteLog(std::string_view type, LogLevel level, std::string_view format,
-                const Arg& arg, const Args&... args) {
-    WriteLog(type, level, StringUtil::Format(format, arg, args...));
+  void WriteLog(std::string_view type, LogLevel level,
+                const absl::FormatSpec<Arg, Args...>& format, const Arg& arg,
+                const Args&... args) {
+    WriteLog(type, level, absl::StrFormat(format, arg, args...));
   }
 
   void Flush();

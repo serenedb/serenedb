@@ -32,8 +32,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/function/function.hpp"
 #include "server/function/set_base.hpp"
@@ -86,10 +86,9 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
                                 std::span<const ArgumentType> arguments,
                                 std::span<const uint32_t> cheapest);
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest);
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest);
 [[noreturn]] void ThrowUnknownParameter(
   const Identifier& name, std::span<const SimpleFunction* const> functions,
   const Identifier& argument, QueryLocation location);
@@ -172,7 +171,8 @@ template<typename T>
 optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             const FunctionSet<T>& set,
                             std::span<const ArgumentType> arguments,
-                            ErrorData& error, bool infer_parameters = false) {
+                            std::unique_ptr<irs::pg::SqlErrorData>& error,
+                            bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
   if (set.functions.size() > 1 &&
       (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {
@@ -193,7 +193,8 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
     const auto types = ToCallTypes(arguments);
     set.no_match_error(context, set, types.positional, types.named);
   }
-  error = OverloadError(name, FunctionsOf(set), arguments, cheapest);
+  error = std::make_unique<irs::pg::SqlErrorData>(
+    OverloadError(name, FunctionsOf(set), arguments, cheapest));
   return {};
 }
 

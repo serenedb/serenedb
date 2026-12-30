@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -79,7 +80,8 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
     // Cant cast between arrays of different sizes
     auto msg = absl::StrCat("Cannot cast array of size ", source_array_size,
                             " to array of size ", target_array_size);
-    HandleCastError::AssignError(msg, parameters);
+    HandleCastError::AssignError(msg, parameters,
+                                 ERRCODE_ARRAY_SUBSCRIPT_ERROR);
     // every row fails, so just return null
     ConstantVector::SetNull(result, count_t(count));
     return false;

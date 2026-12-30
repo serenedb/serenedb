@@ -472,8 +472,8 @@ class ConcurrentVersionTest : public ::testing::Test {
       static_cast<void>(newest->With(second, *_base));
       FAIL();
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, ERRCODE_T_R_SERIALIZATION_FAILURE);
-      EXPECT_EQ(error.message(),
+      EXPECT_EQ(error.Code(), ERRCODE_T_R_SERIALIZATION_FAILURE);
+      EXPECT_EQ(error.Message(),
                 absl::StrCat("could not serialize access due to concurrent "
                              "update of \"",
                              name, "\""));

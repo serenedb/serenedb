@@ -13,6 +13,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/hash.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
@@ -607,8 +609,10 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(
       if (!delta.pending_finalized.Scan(finalized_scan_state,
                                         delta.aggregate_rows) ||
           delta.aggregate_rows.size() != delta.previous_scan_rows.size()) {
-        throw InternalException(
-          "USING KEY candidate reuse buffered a mismatched finalized chunk");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "USING KEY candidate reuse buffered a mismatched finalized chunk"));
       }
       const auto row_count = delta.previous_scan_rows.size();
       CopySelectedAddresses(delta.previous_scan_rows.data[0],
@@ -748,9 +752,10 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(
     const auto found_count = ht->LookupGroups(
       delta.key_scan_rows, delta.lookup_state, delta.found_groups);
     if (found_count != row_count) {
-      throw InternalException(
-        "USING KEY delta finalization could not find %d of %d new groups",
-        row_count - found_count, row_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("USING KEY delta finalization could not find ",
+                row_count - found_count, " of ", row_count, " new groups"));
     }
     finalize_new_groups(delta.lookup_state.addresses, row_count);
   }

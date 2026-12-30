@@ -70,7 +70,7 @@ class MemoryFileSystem : public FileSystem {
 
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override;
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   void CreateDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override {}
   void RemoveDirectory(const std::string& directory,
@@ -80,7 +80,7 @@ class MemoryFileSystem : public FileSystem {
                  FileOpener* opener = nullptr) override;
   FileExistence TryFileExists(
     const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override {
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override {
     return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
   }
   void RemoveFile(const std::string& filename,

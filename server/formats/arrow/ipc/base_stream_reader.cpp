@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 
 namespace duckdb::ext_arrow {
@@ -65,8 +67,9 @@ bool IPCStreamReader::GetNextBatch(ArrowArray* out) {
 void IPCStreamReader::SetColumnProjection(
   const std::vector<idx_t>& column_indexes) {
   if (column_indexes.empty()) {
-    throw InternalException(
-      "Can't request zero fields projected from IpcStreamReader");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Can't request zero fields projected from IpcStreamReader"));
   }
   // Ensure we have a file schema to work with
   GetBaseSchema();
@@ -87,14 +90,17 @@ idx_t IPCStreamReader::DecodeMetadata() {
   if (message_prefix.continuation_token != kContinuationToken) {
     const auto size = static_cast<int32_t>(message_prefix.continuation_token);
     if (size < 0) {
-      throw IOException("Expected continuation token (0xFFFFFFFF) but got %u",
-                        message_prefix.continuation_token);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ",
+                message_prefix.continuation_token));
     }
     return sizeof(uint32_t) + static_cast<idx_t>(size);
   }
   if (message_prefix.metadata_size < 0) {
-    throw IOException("Arrow IPC message metadata size %d is negative",
-                      message_prefix.metadata_size);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Arrow IPC message metadata size ",
+                            message_prefix.metadata_size, " is negative"));
   }
   return sizeof(message_prefix) +
          static_cast<idx_t>(message_prefix.metadata_size);
@@ -140,8 +146,9 @@ ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
   const char* actual = actual_type == ArrowIpcMessageType::NONE
                          ? "end of stream"
                          : MessageTypeString(actual_type);
-  throw IOException("Expected %s Arrow IPC message but got %s", expected,
-                    actual);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Expected ", expected, " Arrow IPC message but got ", actual));
 }
 
 const char* IPCStreamReader::MessageTypeString(

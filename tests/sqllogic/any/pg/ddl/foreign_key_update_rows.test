@@ -50,5 +50,24 @@ id	code
 25	A
 26	old
 
+statement count 128
+WITH added AS (
+    INSERT INTO fk_rows
+    SELECT 1000 + i, CASE WHEN i % 5 <> 0 THEN 'a valid parent code longer than twenty-two bytes' END
+    FROM generate_series(0, 2047) AS g(i) ORDER BY i
+    RETURNING id, code
+)
+INSERT INTO fk_rows SELECT id + 2048, code FROM added WHERE id < 1128 ORDER BY id;
+
+statement count 2176
+UPDATE fk_rows SET id = id + 3000 WHERE id >= 1000;
+
+query
+SELECT count(*) AS rows, count(code) AS codes, min(id) AS first_id, max(id) AS last_id
+FROM fk_rows WHERE id >= 1000;
+----
+rows	codes	first_id	last_id
+2176	1740	4000	6175
+
 statement ok
 DROP TABLE fk_rows, fk_codes;

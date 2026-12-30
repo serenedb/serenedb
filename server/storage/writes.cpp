@@ -26,6 +26,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
 
+#include <bit>
 #include <bitset>
 #include <deque>
 #include <iterator>
@@ -327,6 +328,13 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
   }
 }
 
+void ReserveKeys(std::vector<duckdb::string_t>& keys, size_t count) {
+  const auto total = keys.size() + count;
+  if (total > keys.capacity()) {
+    keys.reserve(std::bit_ceil(total));
+  }
+}
+
 struct KeyedRows {
   std::vector<duckdb::string_t> keys;
   std::vector<irs::doc_id_t> docs;
@@ -339,8 +347,8 @@ struct KeyedRows {
     if (!count) {
       return;
     }
-    irs::containers::ReserveMore(keys, count);
-    irs::containers::ReserveMore(docs, count);
+    ReserveKeys(keys, count);
+    docs.reserve(keys.capacity());
     for (const auto value : values) {
       if (value.IsValid()) {
         keys.push_back(heap.CopyBlob(value.GetValue()));
@@ -1797,7 +1805,7 @@ void Writes::KeepReferences(duckdb::ClientContext& context,
     auto& w = EnsureStoreWrites(store);
     absl::MutexLock lock{&w.mutex};
     auto& kept = w.kept_references[spec.key.field];
-    irs::containers::ReserveMore(kept, count);
+    ReserveKeys(kept, count);
     for (const auto reference : references) {
       if (changes ? matched[reference.GetIndex()] : reference.IsValid()) {
         kept.push_back(w.statement_heap.CopyBlob(reference.GetValue()));
@@ -2019,9 +2027,10 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
     auto& keys = w.statement_references[spec];
     auto& added = fresh[spec].keys;
-    if (keys.empty() && added.capacity() == added.size()) {
+    if (keys.empty()) {
       keys = std::move(added);
     } else {
+      ReserveKeys(keys, added.size());
       keys.append_range(added);
     }
     ForEachSegmentKey(

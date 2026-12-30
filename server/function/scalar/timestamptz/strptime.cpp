@@ -173,7 +173,7 @@ struct ICUStrptime : public ICUDateFunc {
     }
 
     throw InvalidInputException(
-      parsed.FormatError(input, formats[0].format_specifier));
+      parsed.FormatError(input.AsView(), formats[0].format_specifier));
   }
 
   template<typename T>

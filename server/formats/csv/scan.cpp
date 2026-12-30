@@ -246,6 +246,89 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
   }
 }
 
+template<typename T>
+class FormatBatch {
+ public:
+  FormatBatch(FormatParser<T> parse, Vector& vector, std::vector<idx_t>& retry)
+    : parse(parse),
+      vector(vector),
+      out(FlatVector::GetDataMutable<T>(vector)),
+      retry(retry) {}
+
+  bool Add(const char* value, idx_t size, T& target) {
+    if (!plan || size != plan->layout.size) {
+      const auto* const other =
+        count == 0 ? parse.format.Plans().ForText(size) : nullptr;
+      if (!other) {
+        return parse(value, size, target);
+      }
+      plan = other;
+    }
+    values[count] = value;
+    rows[count++] = UnsafeNumericCast<uint32_t>(&target - out);
+    if (count == ROWS) {
+      Finish();
+    }
+    return true;
+  }
+
+  void Finish() {
+    if (count == 0) {
+      return;
+    }
+    reader.Read(*plan, std::span(values).first(count));
+    const bool dense = rows[count - 1] - rows[0] == count - 1;
+    T* const into = dense ? out + rows[0] : parsed.data();
+    if constexpr (std::is_same_v<T, date_t>) {
+      reader.Store(&into->days);
+    } else {
+      reader.Store(&into->value);
+    }
+    for (idx_t i = 0; !dense && i < count; i++) {
+      out[rows[i]] = parsed[i];
+    }
+    for (idx_t at = 0; at < count; at += reader.kMaskRows) {
+      for (auto rest = reader.Irregular()[at / reader.kMaskRows]; rest != 0;
+           rest &= rest - 1) {
+        const idx_t i = at + std::countr_zero(rest);
+        if (!parse(values[i], plan->layout.size, out[rows[i]])) {
+          retry.push_back(rows[i]);
+          FlatVector::SetNull(vector, rows[i], true);
+        }
+      }
+    }
+    count = 0;
+  }
+
+ private:
+  static constexpr idx_t ROWS = irs::civil::kMaxRows;
+
+  const FormatParser<T> parse;
+  Vector& vector;
+  T* const out;
+  std::vector<idx_t>& retry;
+  const irs::civil::ReadPlan* plan = nullptr;
+  idx_t count = 0;
+  std::array<const char*, ROWS> values;
+  std::array<uint32_t, ROWS> rows;
+  std::array<T, ROWS> parsed;
+  irs::civil::RowReader reader;
+};
+
+template<typename T>
+void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
+                Vector& vector, FormatParser<T> parse,
+                std::vector<idx_t>& retry) {
+  FormatBatch<T> batch(parse, vector, retry);
+  LeanValues<T>(
+    source, count, force_not_null, vector,
+    [&](const char* value, idx_t size, T& target) {
+      return batch.Add(value, size, target);
+    },
+    retry);
+  batch.Finish();
+}
+
 void LeanRawPredicates(const LeanSource& source, idx_t count,
                        std::span<const RawPredicate> predicates,
                        const RawContains* contains,

@@ -179,9 +179,7 @@ bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {
     SDB_ASSERT(error.empty());
     return format;
   }();
-  duckdb::StrpTimeFormat::ParseResult parsed;
-  return kFormat.Parse(text.data(), text.size(), parsed) &&
-         parsed.TryToTimestamp(result);
+  return kFormat.TryParse(text, result);
 }
 
 std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,

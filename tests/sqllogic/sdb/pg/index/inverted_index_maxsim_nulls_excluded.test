@@ -174,7 +174,7 @@ CREATE TABLE many (id INTEGER, part INTEGER, name TEXT, toks FLOAT[2][]);
 statement ok
 INSERT INTO many SELECT i, i % 5, CASE WHEN i % 5 = 2 THEN 'null' ELSE 'n' || (i % 3) END,
   CASE WHEN i % 5 = 2 THEN [[i, 0], NULL]::FLOAT[2][] WHEN i % 50 = 3 THEN [] ELSE [[i / 10000.0, 0], [0, i % 7]]::FLOAT[2][] END
-FROM range(10000) t(i);
+FROM range(12000) t(i);
 
 statement ok
 CREATE TABLE m_parts (id INTEGER, part INTEGER, name TEXT, toks FLOAT[2][]);
@@ -218,15 +218,15 @@ query
 SELECT id FROM ${source} WHERE name <> 'null' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;
 ----
 id
-9999
-9998
-9996
+11999
+11998
+11996
 
 query
 SELECT count(*) AS n, round(sum(maxsim(toks, [[1, 0]]))::NUMERIC, 1) AS s FROM ${source} WHERE name <> 'null';
 ----
 n	s
-8000	3900.0
+9600	5616.0
 
 query
 SELECT count(*) AS n FROM ${source} WHERE name <> 'null' AND maxsim(toks, [[1, 0]]) < 0.5;
@@ -238,16 +238,16 @@ query
 SELECT id FROM ${source} WHERE part <> 2 AND name <> 'n0' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;
 ----
 id
-9998
-9995
-9994
+11999
+11998
+11996
 
 query
 SELECT count(*) AS n, min(id) AS least FROM (
   SELECT id FROM ${source} WHERE name <> 'null' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3000);
 ----
 n	least
-3000	6155
+3000	8155
 
 query error
 SELECT id FROM ${source} WHERE name <> 'n1' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;

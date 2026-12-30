@@ -37,10 +37,6 @@ std::string Sorted(const auto& list, const auto& text) {
 
 }  // namespace
 
-StarExpression::StarExpression(Identifier relation_name_p)
-  : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR),
-    relation_name(std::move(relation_name_p)) {}
-
 std::string StarExpression::ToString() const {
   if (expr) {
     return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")")

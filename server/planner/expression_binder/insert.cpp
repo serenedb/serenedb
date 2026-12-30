@@ -15,9 +15,6 @@
 
 namespace duckdb {
 
-InsertBinder::InsertBinder(Binder& binder, ClientContext& context)
-  : ExpressionBinder(binder, context) {}
-
 BindResult InsertBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -32,10 +29,6 @@ BindResult InsertBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string InsertBinder::UnsupportedAggregateMessage() {
-  return "INSERT statement cannot contain aggregates!";
 }
 
 }  // namespace duckdb

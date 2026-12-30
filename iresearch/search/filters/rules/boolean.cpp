@@ -153,7 +153,7 @@ BooleanFilter* AsNested(Filter& child, const BooleanFilter& parent, Occur occur,
 void PushDown(BooleanFilter& node) {
   const auto boost = node.GetBoost();
   const auto* const scorer = node.GetScorer();
-  if (boost == kNoBoost && scorer == nullptr) {
+  if (boost == kNoBoost && !scorer) {
     return;
   }
   for (const auto occur : kAllOccur) {
@@ -621,7 +621,7 @@ bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   for (const auto occur : kAllOccur) {
     for (auto& child : node.Bucket(occur).filters) {
       const auto* inner = AsNested(*child, node, occur, ctx);
-      if (inner != nullptr && dissolves(occur, *inner)) {
+      if (inner && dissolves(occur, *inner)) {
         nested.emplace_back(occur, std::move(child));
       }
     }
@@ -818,8 +818,8 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   bstring buf;
   if (type == Type<ByWildcard>::id()) {
     const auto& options = irs::utils::downCast<ByWildcard>(child).options();
-    return ExecuteWildcard(
-      buf, options.term, options.bytes, part(Kind::Term), part(Kind::Prefix),
+    return ExecutePattern(
+      buf, options, part(Kind::Term), part(Kind::Prefix),
       part(options.bytes ? Kind::WildcardBytes : Kind::Wildcard));
   }
   if (type == Type<AutomatonFilter>::id()) {
@@ -851,8 +851,8 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   const auto kind = options.syntax == RegexpSyntax::Perl
                       ? (options.bytes ? Kind::PerlBytes : Kind::Perl)
                       : (options.bytes ? Kind::PosixEreBytes : Kind::PosixEre);
-  return ExecuteRegexp(buf, options.pattern, options.syntax, part(Kind::Term),
-                       part(Kind::Prefix), part(kind));
+  return ExecutePattern(buf, options, part(Kind::Term), part(Kind::Prefix),
+                        part(kind));
 }
 
 bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
@@ -1005,7 +1005,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
       irs::utils::downCast<LevenshteinAutomatonFilter>(child);
     const auto& options = filter.options();
     SDB_ASSERT(options.parametric);
-    if (options.starts_with) {
+    if (options.starts_with || options.max_terms != 0) {
       return std::nullopt;
     }
     auto pattern = options.target;

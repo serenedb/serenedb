@@ -17,8 +17,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The positions of the sun and the moon at an instant, which the lunisolar
 //! calendars use to decide where their months and years start.
@@ -82,5 +81,4 @@ class Astronomer {
   bool moon_longitude_set;
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

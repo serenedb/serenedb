@@ -1138,6 +1138,39 @@ def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
     assert sqlstates(conn.drain_to_ready()) == [sqlstate]
 
 
+@pytest.mark.parametrize("levels", [6000, 9000, 12000, 16000, 25000])
+@pytest.mark.parametrize("query", [
+    "select $1 is null",
+    "select $1 = $1",
+    "select $1 < $1",
+    "select distinct $1",
+    "select $1 as a order by a",
+    "select count(*) from deep_arrays where x = $1",
+    "select count(*) from deep_arrays where x <> $1",
+    "explain select count(*) from deep_arrays where x = $1",
+])
+def test_a_deeply_nested_array_never_ends_the_server(conn, query, levels):
+    conn.send("Q", _cstr("CREATE TEMP TABLE deep_arrays (x numeric[]); "
+                         "INSERT INTO deep_arrays VALUES ('{1,2}')"))
+    conn.drain_to_ready()
+    param = (struct.pack("!iiI", levels, 0, 1700) + struct.pack("!ii", 1, 1) * levels
+             + struct.pack("!i", -1))
+    conn.parse("", query, oids=(1231,))
+    conn.bind("", "", params=(param,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["22P02"])
+
+
+def test_the_text_of_a_deeply_nested_array_never_ends_the_server(conn):
+    levels = 25000
+    conn.parse("", "select $1 is null", oids=(1231,))
+    conn.bind("", "", params=(b"{" * levels + b"1" + b"}" * levels,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"])
+
+
 @pytest.mark.parametrize(
     "sql, param, sqlstate, message",
     [
@@ -4536,6 +4569,36 @@ def test_copy_text_rejects_unknown_option(conn):
         conn.run_ok("drop table if exists smoke_copy_txtopt")
 
 
+@pytest.mark.parametrize("option,delimiter", [
+    ("left('|' || current_query(), 1)", "|"),
+    ("left(json_serialize_plan('PIVOT copy_pivoted ON q USING sum(a)')::text, 1)", "{"),
+])
+def test_copy_option_that_names_or_plans_a_query(conn, option, delimiter):
+    _pivot_setup(conn, "copy_pivoted")
+    line = f"Q4{delimiter}40\n".encode()
+    conn.send("Q", _cstr(f"COPY copy_pivoted FROM STDIN (DELIMITER ({option}))"))
+    assert conn.read_msg()[0] == "G"
+    conn.send("d", line)
+    conn.send("c")
+    m = conn.drain_to_ready()
+    assert tags(m) == [b"COPY 1\x00"], errors(m)
+    conn.send("Q", _cstr("COPY (SELECT * FROM copy_pivoted WHERE q = 'Q4') TO STDOUT "
+                         f"(DELIMITER ({option}))"))
+    m = conn.drain_to_ready()
+    assert [p for t, p in m if t == "d"] == [line], errors(m)
+    conn.run_ok("DROP TABLE copy_pivoted")
+
+
+@pytest.mark.parametrize("options", ["", " (FORMAT csv)", " (FORMAT binary)", " (FORMAT json)"])
+def test_copied_query_runs_with_the_text_of_its_copy(conn, options):
+    copy = ("COPY (SELECT current_query(), query FROM pg_stat_activity "
+            f"WHERE pid = pg_backend_pid()) TO STDOUT{options}")
+    conn.send("Q", _cstr(copy))
+    for m in (conn.drain_to_ready(), conn.run(copy)):
+        data = b"".join(p for t, p in m if t == "d")
+        assert data.count(copy.encode()) == 2, (data, errors(m))
+
+
 def test_application_name_ascii_sanitized():
     # PG pg_clean_ascii escapes control/non-ASCII bytes in application_name to
     # \xHH before reporting it (and storing it). Verified vs PostgreSQL.
@@ -4633,6 +4696,83 @@ def test_pivot_reads_again_when_something_ran_in_between(conn):
     assert [f.decode() for f in all_fields(msgs)] == ["15", "20", "30", "40"]
     conn.run_ok("ROLLBACK")
     conn.run_ok("DROP TABLE pivot_between")
+
+
+@pytest.mark.parametrize("values", ["", " IN (SELECT DISTINCT q FROM pivot_beside ORDER BY q)"])
+def test_pivot_beside_a_function_whose_columns_need_a_value(conn, values):
+    _pivot_setup(conn, "pivot_beside")
+    query = f"SELECT * FROM (PIVOT pivot_beside ON q{values} USING sum(a)), range($1::int)"
+    assert _run_pivot(conn, query, params=(b"1",)) == (
+        ["Q1", "Q2", "Q3", "range"], ["15", "20", "30", "0"])
+    conn.run_ok("DROP TABLE pivot_beside")
+
+
+def test_search_index_whose_dictionary_plans_a_pivot(conn):
+    _pivot_setup(conn, "plans_pivoted")
+    pivot = "PIVOT plans_pivoted ON q USING sum(a)"
+    try:
+        for sql in (
+            "CREATE TEXT SEARCH DICTIONARY plans AS (lambda x: json_serialize_plan(x)::text)",
+            "CREATE TABLE plans_docs (id INT PRIMARY KEY, body TEXT)",
+            "CREATE INDEX plans_idx ON plans_docs USING inverted (id, body plans)",
+            f"INSERT INTO plans_docs VALUES (1, 'SELECT 1'), (2, '{pivot}')",
+        ):
+            conn.run_ok(sql)
+        m = conn.run_ok(f"SELECT id FROM plans_idx WHERE body @@ ts_tokenize('{pivot}')")
+        assert all_fields(m) == [b"2"], errors(m)
+    finally:
+        conn.run("DROP TABLE IF EXISTS plans_docs, plans_pivoted")
+        conn.run("DROP TEXT SEARCH DICTIONARY IF EXISTS plans")
+
+
+@pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
+@pytest.mark.parametrize("step, slow_read", [("describe", 2), ("describe", 3), ("execute", 2)])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_read, ended_by):
+    reads = "SELECT coalesce(last_value, 0) FROM pg_sequences WHERE sequencename = 'pivot_reads'"
+    other = WireConn()
+    try:
+        conn.run_ok("DROP SEQUENCE IF EXISTS pivot_reads")
+        conn.run_ok("CREATE SEQUENCE pivot_reads")
+        if ended_by == "time limit":
+            conn.run_ok("SET statement_timeout = '1s'")
+        conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') "
+                       f">= {slow_read} THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
+        conn.bind("", "", params=(b"1",))
+        if step == "describe":
+            conn.describe("P", "")
+        else:
+            conn.execute("")
+        conn.sync()
+        if ended_by == "cancel":
+            deadline = time.monotonic() + 30
+            while int(first_field(other.run_ok(reads))) < slow_read:
+                assert time.monotonic() < deadline, "the values were never read again"
+                time.sleep(0.05)
+            conn.cancel()
+        msgs = conn.drain_to_ready()
+        assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+        assert int(first_field(other.run_ok(reads))) == slow_read
+    finally:
+        other.run("DROP SEQUENCE IF EXISTS pivot_reads")
+        other.close()
+
+
+def test_the_time_limit_of_a_describe_ends_with_it(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_kept", "SELECT * FROM range(5000)")
+        assert not errors(_simple(conn, "SET LOCAL statement_timeout = '1s'"))
+        conn.parse("", "SELECT * FROM range($1::int)")
+        conn.bind("", "", params=(b"3",))
+        conn.describe("P", "")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert types(m) == ["1", "2", "T", "Z"], errors(m)
+        time.sleep(1.2)
+        m = _page(conn, "sp_kept", 2)
+        assert types(m) == ["D", "D", "s", "Z"], errors(m)
+    finally:
+        conn.run("ROLLBACK")
 
 
 # ---------------------------------------------------------------------------
@@ -5082,6 +5222,131 @@ def test_statement_that_needs_a_value_reshaped_without_redescribe(conn):
     _drop(conn, "ddl_fv")
 
 
+@pytest.fixture
+def unresolved_write(conn, tmp_path):
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+    path = tmp_path / "rows.parquet"
+    conn.run_ok(f"COPY (SELECT i::int8 AS id FROM range(3) t(i)) TO '{path}'")
+    conn.run_ok("CREATE TABLE unresolved_write AS SELECT 2::int8 AS id")
+    yield str(path).encode()
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+
+
+@pytest.mark.parametrize("max_rows", [0, 1])
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, tag",
+    [
+        ("INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", b"INSERT 0 3"),
+        (
+            "WITH w AS (INSERT INTO unresolved_write VALUES (9) RETURNING id) "
+            "INSERT INTO unresolved_write SELECT p.id + w.id FROM read_parquet($1) p, w",
+            b"INSERT 0 3",
+        ),
+        (
+            "UPDATE unresolved_write t SET id = 7 FROM read_parquet($1) p WHERE p.id = t.id",
+            b"UPDATE 1",
+        ),
+        (
+            "DELETE FROM unresolved_write t USING read_parquet($1) p WHERE p.id = t.id",
+            b"DELETE 1",
+        ),
+        (
+            "MERGE INTO unresolved_write t USING read_parquet($1) p ON p.id = t.id "
+            "WHEN NOT MATCHED THEN INSERT VALUES (p.id)",
+            b"MERGE 2",
+        ),
+        ("CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1)", b"SELECT 3"),
+        (
+            "CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1) WITH NO DATA",
+            b"CREATE TABLE AS",
+        ),
+        (
+            "SET VARIABLE unresolved_rows = (SELECT count(*) FROM read_parquet($1))",
+            b"SET",
+        ),
+        ("COPY unresolved_write FROM $1 (FORMAT parquet)", b"COPY 3"),
+        ("COPY unresolved_write TO $1 (FORMAT parquet)", b"COPY 1"),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS false)",
+            b"COPY 3",
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_no_rows(
+    conn, unresolved_write, tmp_path, query, tag, describe, max_rows
+):
+    conn.parse("uw", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "uw")
+    conn.bind("uwp", "uw", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "uwp")
+    conn.execute("uwp", max_rows)
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    if describe == "P":
+        assert "n" in types(m) and "T" not in types(m)
+    assert rows(m) == []
+    assert tags(m) == [tag + b"\0"]
+
+
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, count",
+    [
+        (
+            "INSERT INTO unresolved_write SELECT id FROM read_parquet($1) RETURNING id",
+            3,
+        ),
+        ("EXPLAIN INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", None),
+        ("COPY unresolved_write TO $1 (FORMAT parquet, RETURN_STATS)", 1),
+        ("COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS)", 1),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' "
+            "(FORMAT json, RETURN_FILES)",
+            1,
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_the_rows_asked_for(
+    conn, unresolved_write, tmp_path, query, count, describe
+):
+    conn.parse("ur", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "ur")
+    conn.bind("urp", "ur", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "urp")
+    conn.execute("urp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    if describe == "S" and query.startswith("COPY"):
+        assert rows(m) == [] and sqlstates(m) == ["0A000"], errors(m)
+        return
+    assert not errors(m), errors(m)
+    assert types(m).count("T") == (describe is not None)
+    assert len(rows(m)) == count if count else rows(m)
+
+
+def test_a_call_that_returns_nothing_runs_after_its_portal_is_described(conn):
+    conn.run_ok("DROP SCHEMA IF EXISTS unresolved_call CASCADE")
+    conn.run_ok("CREATE SCHEMA unresolved_call")
+    conn.parse("uc", "CALL dbgen(sf => $1::float8, schema => $2)")
+    conn.bind("ucp", "uc", params=[b"0", b"unresolved_call"])
+    conn.describe("P", "ucp")
+    conn.execute("ucp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert types(m).count("n") == 1 and "T" not in types(m)
+    assert tags(m) == [b"CALL\0"]
+    conn.run_ok("DROP SCHEMA unresolved_call CASCADE")
+
+
 def test_every_execution_of_a_statement_starts_anew(conn):
     probe = "SELECT query_start_us FROM sdb_progress WHERE pid = pg_backend_pid()"
 
@@ -5189,6 +5454,63 @@ def test_kept_pages_match_an_unpaged_read(conn, result_format, rendering):
     finally:
         _simple(conn, "ROLLBACK")
         conn.run_ok("RESET sdb_rendering")
+
+
+@pytest.mark.parametrize("portal", ["", "sp_described"])
+@pytest.mark.parametrize("query, count", [
+    ("SELECT t.a, r.range FROM sp_pivoted t, range($1::int) r", b"1"),
+    ("SELECT * FROM (PIVOT sp_pivoted ON q USING sum(a)), range($1::int)", b"4"),
+    ("SELECT t.a, $1::int FROM sp_pivoted t", b"1"),
+])
+def test_a_started_portal_is_described_without_losing_its_rest(conn, query, count, portal):
+    _pivot_setup(conn, "sp_pivoted")
+    conn.parse("", query)
+    conn.bind(portal, "", params=(count,))
+    conn.describe("P", portal)
+    for max_rows in (2, 1, 0):
+        conn.execute(portal, max_rows)
+        conn.describe("P", portal)
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert types(m) == ["1", "2", "T", "D", "D", "s", "T", "D", "s", "T", "D", "C", "T", "Z"], errors(m)
+    assert len({p for t, p in m if t == "T"}) == 1
+    conn.run_ok("DROP TABLE sp_pivoted")
+
+
+@pytest.mark.parametrize("query", [
+    "SELECT 10 / (3000 - range) FROM range($1::int)",
+    "SELECT 10 / (3000 - i) FROM generate_series(1, 5000) g(i) WHERE i <= $1::int",
+])
+def test_a_portal_that_failed_is_not_described(conn, query):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_failed", query)
+        conn.bind("sp_failed", "sp_failed", params=(b"5000",))
+        assert types(_page(conn, "sp_failed", 2)).count("s") == 1
+        assert sqlstates(_page(conn, "sp_failed")) == ["22012"]
+        conn.describe("P", "sp_failed")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert sqlstates(m) == ["25P02"] and statuses(m) == ["E"], (types(m), errors(m))
+    finally:
+        _simple(conn, "ROLLBACK")
+
+
+def test_a_portal_is_described_with_its_own_columns(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_done", "SELECT * FROM range($1::int)")
+        conn.bind("sp_done", "sp_done", params=(b"1",))
+        assert not errors(_page(conn, "sp_done"))
+        _suspend(conn, "sp_first", "SELECT i AS mine FROM generate_series(1, 9) g(i)")
+        conn.describe("P", "sp_done")
+        _suspend(conn, "sp_second", "SELECT i AS theirs, i AS more FROM generate_series(1, 9) g(i)")
+        conn.describe("P", "sp_first")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert [name for name, *_ in described_columns(m)] == ["mine"], errors(m)
+    finally:
+        _simple(conn, "ROLLBACK")
 
 
 def test_an_error_in_the_rest_belongs_to_its_portal(conn):

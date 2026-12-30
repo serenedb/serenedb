@@ -26,6 +26,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

@@ -920,7 +920,7 @@ statement error
 SELECT id FROM test_shingle_bare_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
 ----
 db error: ERROR: ts_phrase on a shingle column without unigrams supports only phrases its shingles cover
-HINT: Slop, interval gaps and pattern parts match unigrams; create the dictionary with `output_unigrams := true`.
+HINT: Slop, interval gaps, pattern parts and maxwidth without positions match unigrams; create the dictionary with `output_unigrams := true`.
 
 
 statement error

@@ -62,16 +62,16 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
 
  public:
   //! Get the Executor for this MetaPipeline
-  Executor& GetExecutor() const;
+  Executor& GetExecutor() const { return executor; }
   //! Get the PipelineBuildState for this MetaPipeline
-  PipelineBuildState& GetState() const;
+  PipelineBuildState& GetState() const { return state; }
   //! Get the sink operator for this MetaPipeline
-  optional_ptr<PhysicalOperator> GetSink() const;
+  optional_ptr<PhysicalOperator> GetSink() const { return sink; }
   //! Get the parent pipeline
-  optional_ptr<Pipeline> GetParent() const;
+  optional_ptr<Pipeline> GetParent() const { return parent; }
 
   //! Get the initial pipeline of this MetaPipeline
-  std::shared_ptr<Pipeline>& GetBasePipeline();
+  std::shared_ptr<Pipeline>& GetBasePipeline() { return pipelines[0]; }
   //! Get the pipelines of this MetaPipeline
   void GetPipelines(std::vector<std::shared_ptr<Pipeline>>& result,
                     bool recursive);
@@ -83,15 +83,17 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! Remove the optional dependency of 'pipeline' on 'dependency', returns
   //! whether one was removed
   static bool RemoveOptionalDependency(Pipeline& pipeline,
-                                       Pipeline& dependency);
+                                       Pipeline& dependency) {
+    return pipeline.RemoveOptionalIntraDependency(dependency);
+  }
   //! Register an optional dependency of 'pipeline' on 'dependency'
   static void AddOptionalDependency(Pipeline& pipeline, Pipeline& dependency);
   //! Whether the sink of this pipeline is a join build
-  MetaPipelineType Type() const;
+  MetaPipelineType Type() const { return type; }
   //! Whether this MetaPipeline has a recursive CTE
-  bool HasRecursiveCTE() const;
+  bool HasRecursiveCTE() const { return recursive_cte; }
   //! Set the flag that this MetaPipeline is a recursive CTE pipeline
-  void SetRecursiveCTE();
+  void SetRecursiveCTE() { recursive_cte = true; }
   //! Assign a batch index to the given pipeline
   void AssignNextBatchIndex(Pipeline& pipeline);
   //! Let 'dependant' depend on all pipeline that were created since 'start',
@@ -116,7 +118,9 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! for IEJoin - double Finalize)
   void AddFinishEvent(Pipeline& pipeline);
   //! Whether the pipeline needs its own PipelineFinishEvent
-  bool HasFinishEvent(Pipeline& pipeline) const;
+  bool HasFinishEvent(Pipeline& pipeline) const {
+    return finish_pipelines.find(pipeline) != finish_pipelines.end();
+  }
   //! Whether this pipeline is part of a PipelineFinishEvent
   optional_ptr<Pipeline> GetFinishGroup(Pipeline& pipeline) const;
 
@@ -148,7 +152,9 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! Both pipelines belong to this MetaPipeline, or to one of its descendants
   static void AddPipelineDependency(
     Pipeline& dependant, Pipeline& dependency,
-    PipelineDependencyType type = PipelineDependencyType::REQUIRED);
+    PipelineDependencyType type = PipelineDependencyType::REQUIRED) {
+    dependant.AddIntraDependency(dependency, type);
+  }
 
  private:
   //! The executor for all MetaPipelines in the query plan
@@ -162,13 +168,13 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! The type of this MetaPipeline (regular, join build)
   MetaPipelineType type;
   //! Whether this MetaPipeline is a the recursive pipeline of a recursive CTE
-  bool recursive_cte;
+  bool recursive_cte{false};
   //! All pipelines with a different source, but the same sink
   std::vector<std::shared_ptr<Pipeline>> pipelines;
   //! Other MetaPipelines that this MetaPipeline depends on
   std::vector<std::shared_ptr<MetaPipeline>> children;
   //! Next batch index
-  idx_t next_batch_index;
+  idx_t next_batch_index{0};
   //! Pipelines (other than the base pipeline) that need their own
   //! PipelineFinishEvent (e.g., for IEJoin)
   reference_set_t<Pipeline> finish_pipelines;

@@ -45,12 +45,21 @@ class MergeStatement {
   MergeStatement(const MergeStatement&) = delete;
   MergeStatement& operator=(const MergeStatement&) = delete;
 
-  void OnFinished(std::function<void()> callback);
+  void OnFinished(std::function<void()> callback) {
+    _result->OnFinished(std::move(callback));
+  }
 
   void Finish();
 
  private:
   std::unique_ptr<duckdb::QueryResult> _result;
+};
+
+struct MergeStatus {
+  uint64_t parts_done = 0;
+  uint64_t parts_planned = 0;
+  uint64_t memory = 0;
+  uint64_t peak_memory = 0;
 };
 
 class RunningMerge {
@@ -63,7 +72,9 @@ class RunningMerge {
   RunningMerge& operator=(const RunningMerge&) = delete;
   ~RunningMerge();
 
-  void OnFinished(std::function<void()> callback);
+  void OnFinished(std::function<void()> callback) {
+    _statement.OnFinished(std::move(callback));
+  }
 
   [[nodiscard]] std::optional<WrittenSegment> Finish();
 
@@ -71,8 +82,13 @@ class RunningMerge {
     return _merge.Plan().Profile();
   }
 
+  MergeStatus Status() const noexcept;
+
+  size_t Threads() const noexcept { return _threads; }
+
  private:
   SegmentMerge _merge;
+  size_t _threads;
   MergeStatement _statement;
 };
 

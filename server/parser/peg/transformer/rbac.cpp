@@ -25,8 +25,8 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
-#include <iterator>
 #include <limits>
+#include <ranges>
 
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -198,9 +198,9 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateRoleStmt(
   if (clauses) {
     for (auto& clause : *clauses) {
       Add(info->attributes, clause.attributes);
-      absl::c_move(clause.in_roles, std::back_inserter(info->in_roles));
-      absl::c_move(clause.members, std::back_inserter(info->members));
-      absl::c_move(clause.admins, std::back_inserter(info->admins));
+      info->in_roles.append_range(std::views::as_rvalue(clause.in_roles));
+      info->members.append_range(std::views::as_rvalue(clause.members));
+      info->admins.append_range(std::views::as_rvalue(clause.admins));
     }
   }
   auto& attributes = info->attributes;

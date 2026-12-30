@@ -24,23 +24,18 @@
 
 namespace duckdb {
 
-LateralBinder::LateralBinder(Binder& binder, ClientContext& context)
-  : ExpressionBinder(binder, context) {}
-
-void LateralBinder::ExtractCorrelatedColumns(Expression& expr) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
-    if (bound_colref.Depth() > 0) {
-      // add the correlated column info
-      CorrelatedColumnInfo info(bound_colref);
+void LateralBinder::ExtractCorrelatedColumns(const Expression& expr) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& colref) {
+      if (colref.Depth() == 0) {
+        return;
+      }
+      CorrelatedColumnInfo info(colref);
       if (!absl::c_linear_search(correlated_columns, info)) {
         correlated_columns.AddColumn(
           std::move(info));  // TODO is adding to the front OK here?
       }
-    }
-  }
-  ExpressionIterator::EnumerateChildren(
-    expr, [&](Expression& child) { ExtractCorrelatedColumns(child); });
+    });
 }
 
 BindResult LateralBinder::BindColumnRef(
@@ -72,10 +67,6 @@ BindResult LateralBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string LateralBinder::UnsupportedAggregateMessage() {
-  return "LATERAL join cannot contain aggregates!";
 }
 
 static void ReduceColumnRefDepth(BoundColumnRefExpression& expr,
@@ -241,13 +232,12 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
   }
 
  private:
-  void CollectLocalBindings(LogicalOperator& op) {
-    for (auto& binding : op.GetColumnBindings()) {
-      local_bindings.insert(binding.table_index);
-    }
-    for (auto& child : op.children) {
-      CollectLocalBindings(*child);
-    }
+  void CollectLocalBindings(LogicalOperator& plan) {
+    EnumerateOperators(plan, [&](LogicalOperator& op) {
+      for (auto& binding : op.GetColumnBindings()) {
+        local_bindings.insert(binding.table_index);
+      }
+    });
   }
 
   bool NeedsRebase(const ColumnBinding& binding, idx_t depth,

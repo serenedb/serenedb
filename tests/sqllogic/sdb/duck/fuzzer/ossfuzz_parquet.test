@@ -1,0 +1,57 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (SELECT encode('PAR1PAR1')) TO '${__TEST_DIR__}/short.parquet' (FORMAT BLOB);
+
+statement ok
+COPY (SELECT from_hex('504152310000000050415231')) TO '${__TEST_DIR__}/empty_footer.parquet' (FORMAT BLOB);
+
+foreach reader read_parquet parquet_schema
+
+statement error
+SELECT * FROM ${reader}('${__TEST_DIR__}/short.parquet');
+----
+db error: ERROR: File '<slt:ignore>/short.parquet' too small to be a Parquet file
+
+
+statement error
+SELECT * FROM ${reader}('${__TEST_DIR__}/empty_footer.parquet');
+----
+db error: ERROR: Footer length error in file '<slt:ignore>/empty_footer.parquet'
+
+
+statement error
+SELECT * FROM ${reader}('${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_truncated.parquet');
+----
+db error: ERROR: Invalid Thrift: a value runs past the end of its bytes
+
+
+endloop
+
+foreach codec uncompressed snappy gzip zstd brotli
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i % 3 <> 0 THEN 'v' || i % 2 END AS s, i % 2 = 0 AS b
+      FROM range(4097) t(i))
+TO '${__TEST_DIR__}/${codec}.parquet' (FORMAT PARQUET, COMPRESSION ${codec}, ROW_GROUP_SIZE 2048);
+
+query
+SELECT name, type FROM parquet_schema('${__TEST_DIR__}/${codec}.parquet') WHERE type IS NOT NULL ORDER BY name;
+----
+name	type
+b	BOOLEAN
+id	INT64
+s	BYTE_ARRAY
+
+query
+SELECT count(*) AS rows_read, sum(id) AS total, count(s) AS present,
+       count(*) FILTER (WHERE s = 'v1') AS odd, count(*) FILTER (WHERE b) AS even
+FROM read_parquet('${__TEST_DIR__}/${codec}.parquet');
+----
+rows_read	total	present	odd	even
+4097	8390656	2731	1365	2049
+
+endloop

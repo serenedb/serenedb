@@ -227,12 +227,11 @@ void SplitDict::SampleTerms(
 }
 
 std::unique_ptr<BasicTermReader> SplitDict::MakeTerms(size_t part) const {
-  return Resolve(
-    _target.order,
-    [&]<MergedDocOrder Order>() -> std::unique_ptr<BasicTermReader> {
-      return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(*this, part,
-                                                                  _progress);
-    });
+  return Resolve(_target.order,
+                 [&]<MergedDocOrder Order> -> std::unique_ptr<BasicTermReader> {
+                   return std::make_unique<PartTerms<MergedPostingsOf<Order>>>(
+                     *this, part, _progress);
+                 });
 }
 
 std::unique_ptr<MergeItem> SplitDict::StartPart(size_t index,

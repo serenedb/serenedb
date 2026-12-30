@@ -33,6 +33,7 @@
 #include <string>
 #include <utility>
 
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -179,7 +180,7 @@ void AddS3(const duckdb::ClientContext& context,
   AddExpiration(config, "s3.session-token-expires-at-ms", values);
   if (const auto* style = Find(config, "s3.path-style-access")) {
     bool by_path = false;
-    if (!absl::SimpleAtob(*style, &by_path)) {
+    if (!duckdb::TryCastStringBool(*style, by_path, false)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
                       ERR_MSG("Unexpected value ('", *style,
                               "') for 's3.path-style-access' in 'config' "

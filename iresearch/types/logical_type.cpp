@@ -19,6 +19,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
+#include <algorithm>
 #include <cmath>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
@@ -32,10 +33,12 @@
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/oid.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -50,8 +53,6 @@
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-const idx_t UnionType::MAX_UNION_MEMBERS;
 
 //! Computes the physical type of a type with the given id and no parameters -
 //! returns false for an unknown id
@@ -224,7 +225,7 @@ struct BuiltinTypeInfos {
 
 const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
   LogicalTypeId id) noexcept {
-  static const auto* builtins = []() noexcept {
+  static const auto* builtins = [] noexcept {
     // zero-initialized and never destroyed - types can still be destroyed
     // during static destruction
     static BuiltinTypeInfos result;
@@ -250,8 +251,6 @@ const LogicalTypeInfo& LogicalType::GetBuiltinTypeInfo(LogicalTypeId id) {
   }
   return *info;
 }
-
-LogicalType::LogicalType() : LogicalType(LogicalTypeId::INVALID) {}
 
 LogicalType::LogicalType(LogicalTypeId id)
   : type_info_(GetBuiltinTypeInfo(id)) {}
@@ -380,48 +379,28 @@ const std::vector<LogicalType> LogicalType::AllTypes() {
 
 const PhysicalType ROW_TYPE = PhysicalType::INT64;
 
+void ThrowUnsupportedPhysicalType(PhysicalType type) {
+  throw InternalException("Unsupported physical type %s",
+                          magic_enum::enum_name(type));
+}
+
 idx_t GetTypeIdSize(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::BIT:
-    case PhysicalType::BOOL:
-      return sizeof(bool);
-    case PhysicalType::INT8:
-      return sizeof(int8_t);
-    case PhysicalType::INT16:
-      return sizeof(int16_t);
-    case PhysicalType::INT32:
-      return sizeof(int32_t);
-    case PhysicalType::INT64:
-      return sizeof(int64_t);
-    case PhysicalType::UINT8:
-      return sizeof(uint8_t);
-    case PhysicalType::UINT16:
-      return sizeof(uint16_t);
-    case PhysicalType::UINT32:
-      return sizeof(uint32_t);
-    case PhysicalType::UINT64:
-      return sizeof(uint64_t);
-    case PhysicalType::INT128:
-      return sizeof(hugeint_t);
-    case PhysicalType::UINT128:
-      return sizeof(uhugeint_t);
-    case PhysicalType::FLOAT:
-      return sizeof(float);
-    case PhysicalType::DOUBLE:
-      return sizeof(double);
-    case PhysicalType::VARCHAR:
-      return sizeof(string_t);
-    case PhysicalType::INTERVAL:
-      return sizeof(interval_t);
-    case PhysicalType::STRUCT:
-    case PhysicalType::UNKNOWN:
-    case PhysicalType::ARRAY:
-      return 0;  // no own payload
-    case PhysicalType::LIST:
-      return sizeof(list_entry_t);  // offset + len
-    default:
-      throw InternalException("Invalid PhysicalType for GetTypeIdSize");
-  }
+  return irs::ResolveOr<PrimitiveTypes>(
+    type, [&]<typename T> IRS_FORCE_INLINE { return idx_t{sizeof(T)}; },
+    [&] -> idx_t {
+      switch (type) {
+        case PhysicalType::BIT:
+          return sizeof(bool);
+        case PhysicalType::STRUCT:
+        case PhysicalType::UNKNOWN:
+        case PhysicalType::ARRAY:
+          return 0;  // no own payload
+        case PhysicalType::LIST:
+          return sizeof(list_entry_t);  // offset + len
+        default:
+          throw InternalException("Invalid PhysicalType for GetTypeIdSize");
+      }
+    });
 }
 
 bool TypeIsConstantSize(PhysicalType type) {
@@ -429,6 +408,21 @@ bool TypeIsConstantSize(PhysicalType type) {
          type == PhysicalType::INTERVAL || type == PhysicalType::INT128 ||
          type == PhysicalType::UINT128;
 }
+idx_t VectorRowBytes(const LogicalType& type) {
+  switch (type.InternalType()) {
+    case PhysicalType::STRUCT:
+      return absl::c_accumulate(StructType::GetChildTypes(type), idx_t{0},
+                                [](idx_t bytes, const auto& child) {
+                                  return bytes + VectorRowBytes(child.second);
+                                });
+    case PhysicalType::ARRAY:
+      return ArrayType::GetSize(type) *
+             VectorRowBytes(ArrayType::GetChildType(type));
+    default:
+      return GetTypeIdSize(type.InternalType());
+  }
+}
+
 bool TypeIsIntegral(PhysicalType type) {
   return (type >= PhysicalType::UINT8 && type <= PhysicalType::INT64) ||
          type == PhysicalType::INT128 || type == PhysicalType::UINT128;
@@ -591,7 +585,7 @@ std::string LogicalType::ToString() const {
       }
       case LogicalTypeId::TEMPLATE: {
         if (!type.HasParameters()) {
-          result += "T";
+          result += 'T';
           break;
         }
         result += TemplateType::GetName(type);
@@ -708,105 +702,6 @@ LogicalType LogicalType::FromText(std::string_view text) {
                          FromText(member.substr(space)));
   }
   return STRUCT(std::move(members));
-}
-
-bool LogicalType::IsIntegral() const {
-  switch (id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool LogicalType::IsSigned() const {
-  switch (id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-      return true;
-    default:
-      break;
-  }
-  return false;
-}
-
-bool LogicalType::IsUnsigned() const {
-  switch (id()) {
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-      return true;
-    default:
-      break;
-  }
-  return false;
-}
-
-bool LogicalType::IsFloating() const {
-  switch (id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool LogicalType::IsNumeric(const LogicalTypeId type) {
-  switch (type) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool LogicalType::IsTemporal() const {
-  switch (id()) {
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_NS:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool LogicalType::IsValid() const {
-  return id() != LogicalTypeId::INVALID && id() != LogicalTypeId::UNKNOWN;
 }
 
 bool LogicalType::IsComplete() const {
@@ -998,9 +893,7 @@ static LogicalType DecimalSizeCheck(const LogicalType& left,
     auto new_width = NumericCast<uint8_t>(other_width + scale);
     //! Cap the width at max, if an actual value exceeds this, an exception will
     //! be thrown later
-    if (new_width > DecimalType::MaxWidth()) {
-      new_width = DecimalType::MaxWidth();
-    }
+    new_width = std::min(new_width, DecimalType::MaxWidth());
     return LogicalType::DECIMAL(new_width, scale);
   }
   return right;
@@ -1144,15 +1037,13 @@ static bool TryGetMaxLogicalTypeInternal(
   auto& optional_context = logical_type_resolver.context;
   // with a context, check all combine rules, including ones registered by
   // extensions without one, check only the built-in rules
-  bool success;
-  bool matched = optional_context
-                   ? CastFunctionSet::Get().TryCombineTypes(
-                       logical_type_resolver, left, right, result, success)
-                   : CastFunctionSet::TryCombineTypes(
-                       DefaultCombineTypesRules(), logical_type_resolver, left,
-                       right, result, success);
-  if (matched) {
-    return success;
+  const auto combined =
+    optional_context
+      ? CastFunctionSet::Get().CombineTypes(logical_type_resolver, left, right,
+                                            result)
+      : CombineDefaultTypes(logical_type_resolver, left, right, result);
+  if (combined) {
+    return *combined;
   }
   // unequal types fallthrough
   if (left.id() != right.id()) {
@@ -1349,7 +1240,7 @@ LogicalType LogicalType::MaxLogicalType(ClientContext& context,
 }
 
 void LogicalType::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   switch (id()) {
     case LogicalTypeId::DECIMAL:
@@ -1483,11 +1374,17 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
       "Failed to deserialize type ", magic_enum::enum_name(id), ": type info ",
       magic_enum::enum_name(info_type), " does not match the type"));
   }
-  if ((result.IsNested() || id == LogicalTypeId::ENUM) &&
+  if ((result.IsNested() || id == LogicalTypeId::ENUM ||
+       (id == LogicalTypeId::DECIMAL && deserializer.IsText())) &&
       !result.HasParameters()) {
     deserializer.ThrowInvalid(
       absl::StrCat("Failed to deserialize type: ", magic_enum::enum_name(id),
                    " is missing its type info"));
+  }
+  if (id == LogicalTypeId::VARIANT && deserializer.IsText() &&
+      result != LogicalType::VARIANT()) {
+    deserializer.ThrowInvalid(
+      "Failed to deserialize type: VARIANT can't have other fields");
   }
   return result;
 }
@@ -1523,7 +1420,6 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
     return *this;
   }
   auto new_info = CopyTypeInfo(info);
-  new_info->numbers_objects = info.numbers_objects && info.oid == oid;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1532,10 +1428,8 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
 }
 
 LogicalType LogicalType::Builtin(const LogicalType& structure,
-                                 sdb::catalog::Oid oid, std::string name,
-                                 bool numbers_objects) {
+                                 sdb::catalog::Oid oid, std::string name) {
   auto info = CopyTypeInfo(structure.type_info_.get());
-  info->numbers_objects = numbers_objects;
   info->oid = oid;
   info->name = std::move(name);
   return CreateImmortal(structure.id(), std::move(info));
@@ -1544,7 +1438,6 @@ LogicalType LogicalType::Builtin(const LogicalType& structure,
 LogicalType LogicalType::WithServer(sdb::catalog::Oid server,
                                     std::string name) const {
   auto new_info = CopyTypeInfo(type_info_.get());
-  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = server;
@@ -1558,7 +1451,6 @@ LogicalType LogicalType::Derive(sdb::catalog::Oid oid, std::string name,
   auto new_info = CopyTypeInfo(type_info_.get());
   new_info->base = std::make_unique<const LogicalType>(Base());
   new_info->is_domain = is_domain;
-  new_info->numbers_objects = false;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1592,7 +1484,6 @@ LogicalType LogicalType::WithoutName() const {
     return id();
   }
   auto new_info = info.Copy();
-  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = 0;
@@ -1611,14 +1502,6 @@ bool LogicalType::ContainsNamed() const {
 bool LogicalType::ContainsDomain() const {
   return TypeVisitor::Contains(
     *this, [](const LogicalType& type) { return type.IsDomain(); });
-}
-
-bool LogicalType::HasExtensionInfo() const {
-  return type_info_.get().extension_info != nullptr;
-}
-
-optional_ptr<const ExtensionTypeInfo> LogicalType::GetExtensionInfo() const {
-  return type_info_.get().extension_info.get();
 }
 
 LogicalType LogicalType::WithExtensionInfo(
@@ -1697,8 +1580,8 @@ const LogicalType& ListType::GetChildType(const LogicalType& type) {
   return downCast<ListTypeInfo>(info).child_type;
 }
 
-LogicalType LogicalType::LIST(const LogicalType& child) {
-  auto info = std::make_unique<ListTypeInfo>(child);
+LogicalType LogicalType::LIST(LogicalType child) {
+  auto info = std::make_unique<ListTypeInfo>(std::move(child));
   return LogicalType(LogicalTypeId::LIST, std::move(info));
 }
 
@@ -1747,10 +1630,6 @@ idx_t StructType::GetChildIndexUnsafe(const LogicalType& type,
     type.ToString());
 }
 
-idx_t StructType::GetChildCount(const LogicalType& type) {
-  return StructType::GetChildTypes(type).size();
-}
-
 bool StructType::AllUnnamed(
   std::span<const std::pair<Identifier, LogicalType>> children) {
   if (children.empty()) {
@@ -1771,18 +1650,6 @@ LogicalType LogicalType::STRUCT(child_list_t<LogicalType> children) {
   }
   auto info = std::make_unique<StructTypeInfo>(std::move(children));
   return LogicalType(LogicalTypeId::STRUCT, std::move(info));
-}
-
-bool StructType::IsStruct(const LogicalType& type) {
-  return StructType::IsStruct(type.id());
-}
-
-bool StructType::IsStruct(LogicalTypeId id) {
-  return id == LogicalTypeId::STRUCT || id == LogicalTypeId::TUPLE;
-}
-
-std::string TupleType::GetChildName(idx_t index) {
-  return absl::StrCat("element", index + 1);
 }
 
 child_list_t<LogicalType> TupleType::NamedChildren(const LogicalType& type) {
@@ -1856,33 +1723,22 @@ LogicalType LogicalType::TUPLE(std::vector<LogicalType> children) {
 //===--------------------------------------------------------------------===//
 // Map Type
 //===--------------------------------------------------------------------===//
-LogicalType LogicalType::MAP(const LogicalType& child_p) {
-  D_ASSERT(child_p.id() == LogicalTypeId::STRUCT);
-  auto& children = StructType::GetChildTypes(child_p);
+LogicalType LogicalType::MAP(const LogicalType& child) {
+  D_ASSERT(child.id() == LogicalTypeId::STRUCT);
+  auto& children = StructType::GetChildTypes(child);
   D_ASSERT(children.size() == 2);
-
-  // We do this to enforce that for every MAP created, the keys are called "key"
-  // and the values are called "value"
-
-  // This is done because for Vector the keys of the STRUCT are used in equality
-  // checks. Vector::Reference will throw if the types don't match
-  child_list_t<LogicalType> new_children(2);
-  new_children[0] = children[0];
-  new_children[0].first = "key";
-
-  new_children[1] = children[1];
-  new_children[1].first = "value";
-
-  auto child = LogicalType::STRUCT(std::move(new_children));
-  auto info = std::make_unique<ListTypeInfo>(child);
-  return LogicalType(LogicalTypeId::MAP, std::move(info));
+  return MAP(children[0].second, children[1].second);
 }
 
 LogicalType LogicalType::MAP(LogicalType key, LogicalType value) {
+  // The names are the same in every map, since vectors compare them:
+  // Vector::Reference throws if the types don't match
   child_list_t<LogicalType> child_types;
+  child_types.reserve(2);
   child_types.emplace_back("key", std::move(key));
   child_types.emplace_back("value", std::move(value));
-  return LogicalType::MAP(LogicalType::STRUCT(child_types));
+  auto info = std::make_unique<ListTypeInfo>(STRUCT(std::move(child_types)));
+  return LogicalType(LogicalTypeId::MAP, std::move(info));
 }
 
 const LogicalType& MapType::KeyType(const LogicalType& type) {
@@ -1935,11 +1791,6 @@ const child_list_t<LogicalType> UnionType::CopyMemberTypes(
 }
 
 //===--------------------------------------------------------------------===//
-// Type Type
-//===--------------------------------------------------------------------===//
-LogicalType LogicalType::TYPE() { return LogicalType(LogicalTypeId::TYPE); }
-
-//===--------------------------------------------------------------------===//
 // Enum Type
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::ENUM(const Vector& ordered_data, idx_t size) {
@@ -1982,9 +1833,6 @@ LogicalType LogicalType::JSON() {
   return json_type;
 }
 
-bool LogicalType::IsAggregateState() const {
-  return Oid() == sdb::catalog::kAggregateStateType;
-}
 //===--------------------------------------------------------------------===//
 // Array Type
 //===--------------------------------------------------------------------===//
@@ -2032,11 +1880,11 @@ LogicalType ArrayType::ConvertDimensionsToList(const LogicalType& type) {
                                      : type;
 }
 
-LogicalType LogicalType::ARRAY(const LogicalType& child, optional_idx size) {
+LogicalType LogicalType::ARRAY(LogicalType child, optional_idx size) {
   const auto array_size = size.IsValid() ? size.GetIndex() : 0;
   D_ASSERT(array_size <= ArrayType::MAX_ARRAY_SIZE);
-  return LogicalType(LogicalTypeId::ARRAY,
-                     std::make_unique<ArrayTypeInfo>(child, array_size));
+  return LogicalType(LogicalTypeId::ARRAY, std::make_unique<ArrayTypeInfo>(
+                                             std::move(child), array_size));
 }
 
 //===--------------------------------------------------------------------===//
@@ -2135,10 +1983,6 @@ LogicalType LogicalType::VARIANT() {
 //===--------------------------------------------------------------------===//
 // Spatial Types
 //===--------------------------------------------------------------------===//
-
-LogicalType LogicalType::GEOMETRY() {
-  return LogicalType(LogicalTypeId::GEOMETRY);
-}
 
 LogicalType LogicalType::GEOMETRY(std::string_view crs) {
   return GEOMETRY(CoordinateReferenceSystem(crs));

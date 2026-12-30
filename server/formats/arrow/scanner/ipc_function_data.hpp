@@ -15,8 +15,7 @@
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 #include "server/formats/arrow/scan.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 //! Our FunctionData is the same as the ArrowScanFunctionData, which keeps the
 //! ArrowIPCStreamFactory alive, with typed access to it
@@ -29,5 +28,4 @@ struct ArrowIPCFunctionData : public ArrowScanFunctionData {
   }
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

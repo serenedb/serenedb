@@ -24,7 +24,6 @@
 #include <absl/random/distributions.h>
 
 #include <cmath>
-#include <iterator>
 #include <string_view>
 
 #include "iresearch/io/cache/input_file_reader.hpp"
@@ -88,7 +87,8 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
     compression::ForEachStored(packed, slots.data(), [&](bytes_view frame) {
       out.WriteData(frame.data(), frame.size());
     });
-    absl::c_copy(packed.sizes, std::back_inserter(frames.sizes));
+    frames.sizes.insert(frames.sizes.end(), packed.sizes.begin(),
+                        packed.sizes.end());
   }
   return frames;
 }

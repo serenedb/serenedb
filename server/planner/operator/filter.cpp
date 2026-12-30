@@ -23,19 +23,18 @@ LogicalFilter::LogicalFilter(std::unique_ptr<Expression> expression)
   SplitPredicates(expressions);
 }
 
-LogicalFilter::LogicalFilter()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER) {}
-
-void LogicalFilter::ResolveTypes() {
-  types = MapTypes(children[0]->types, projection_map);
+LogicalFilter::LogicalFilter(std::unique_ptr<Expression> expression,
+                             std::unique_ptr<LogicalOperator> child)
+  : LogicalFilter(std::move(expression)) {
+  children.push_back(std::move(child));
 }
 
-std::vector<ColumnBinding> LogicalFilter::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalFilter::GetBindingChild() {
-  return children[0].get();
+LogicalFilter::LogicalFilter(
+  std::vector<std::unique_ptr<Expression>> predicates,
+  std::unique_ptr<LogicalOperator> child)
+  : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER,
+                    std::move(predicates)) {
+  children.push_back(std::move(child));
 }
 
 void LogicalFilter::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
@@ -79,10 +78,7 @@ std::unique_ptr<LogicalOperator> LogicalFilter::SelectColumns(
   auto filter = std::make_unique<LogicalFilter>();
   filter->projection_map =
     ColumnBindingLayout(std::move(bindings)).CreateProjectionMap(columns);
-  if (op->has_estimated_cardinality) {
-    filter->SetEstimatedCardinality(op->estimated_cardinality);
-  }
-  filter->children.push_back(std::move(op));
+  filter->PutOnTopOf(std::move(op));
   return filter;
 }
 

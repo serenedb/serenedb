@@ -15,9 +15,6 @@
 
 namespace duckdb {
 
-PipelineEvent::PipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
-
 void PipelineEvent::Schedule() {
   auto event = shared_from_this();
   auto& executor = pipeline->executor;
@@ -31,11 +28,5 @@ void PipelineEvent::Schedule() {
       ErrorData("Unknown exception while calling pipeline->Schedule(event)!"));
   }  // LCOV_EXCL_STOP
 }
-
-bool PipelineEvent::AutoFinishWithoutTasks() const {
-  return !pipeline->IsExternalInput();
-}
-
-void PipelineEvent::FinishEvent() {}
 
 }  // namespace duckdb

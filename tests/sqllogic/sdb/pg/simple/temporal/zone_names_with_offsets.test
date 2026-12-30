@@ -1,0 +1,38 @@
+# strptime and strftime read and write GMT+3 as three hours east of Greenwich, as DuckDB does.
+query
+SELECT strptime('Mon Oct 17 2022 22:00:00 GMT+0300', '%a %b %d %Y %X %Z') = timestamptz '2022-10-17 19:00:00+00' AS javascript, strptime('2022-10-17 22:00:00 UTC-3', '%Y-%m-%d %H:%M:%S %Z') = timestamptz '2022-10-18 01:00:00+00' AS utc, try_strptime('2022-10-17 22:00:00 GMT+05:30', '%Y-%m-%d %H:%M:%S %Z') = timestamptz '2022-10-17 16:30:00+00' AS half_hour, strptime('2022-10-17 22:00:00 Etc/GMT-3', '%Y-%m-%d %H:%M:%S %Z') = timestamptz '2022-10-17 19:00:00+00' AS etc;
+----
+javascript	utc	half_hour	etc
+t	t	t	t
+
+statement ok
+SET TIME ZONE 5.5;
+
+query
+SELECT strftime(timestamptz '2022-10-17 16:30:00+00', '%H:%M %Z') AS written, strptime(strftime(timestamptz '2022-10-17 16:30:00+00', '%Y-%m-%d %H:%M:%S %Z'), '%Y-%m-%d %H:%M:%S %Z') = timestamptz '2022-10-17 16:30:00+00' AS read_back;
+----
+written	read_back
+22:00 GMT+05:30	t
+
+statement ok
+SET TimeZone = 'UTC+3';
+
+query
+SELECT strftime(timestamptz '2022-10-17 16:30:00+00', '%H:%M %Z') AS written, strptime(strftime(timestamptz '2022-10-17 16:30:00+00', '%Y-%m-%d %H:%M:%S %Z'), '%Y-%m-%d %H:%M:%S %Z') = timestamptz '2022-10-17 16:30:00+00' AS read_back;
+----
+written	read_back
+13:30 GMT-03	t
+
+statement ok
+RESET TimeZone;
+
+query
+SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+0530' AS digits, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC-0800' AS west, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+330' AS three_digits;
+----
+digits	west	three_digits
+2026-10-10 04:25:01	2026-10-10 17:55:01	2026-10-10 06:25:01
+
+statement error
+SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+99';
+----
+<REGEX>:(?s).*UTC\+99.*

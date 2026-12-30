@@ -14,8 +14,7 @@
 #include "server/formats/arrow/scan.hpp"
 #include "server/function/builtin/loader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 //! Arrow IPC Buffer, basically a pointer to the buffer and its size
 struct ArrowIPCBuffer {
@@ -32,5 +31,4 @@ struct ScanArrowIPC {
   static void RegisterReadArrowStream(BuiltinFunctions& loader);
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -30,9 +30,7 @@
 
 namespace duckdb {
 
-IcebergTransform::IcebergTransform() : raw_transform() {
-  type = IcebergTransformType::INVALID;
-}
+IcebergTransform::IcebergTransform() { type = IcebergTransformType::INVALID; }
 
 bool IcebergTransform::TransformFunctionSupported(
   const std::string& transform_name) {
@@ -48,17 +46,17 @@ static std::vector<Identifier> PathInSchema(
   const IcebergTableSchema& schema, const ColumnRefExpression& written) {
   auto path = written.ColumnNames();
   const auto* level = &schema.columns;
-  for (idx_t i = 0; i < path.size(); i++) {
+  for (auto& part : path) {
     const auto found = FindName(
-      *level, path[i],
+      *level, part,
       [](const auto& column) -> std::string_view { return column->name; });
     if (found.is_ambiguous) {
-      ThrowAmbiguousName(path[i], written.GetQueryLocation());
+      ThrowAmbiguousName(part, written.GetQueryLocation());
     }
     if (!found) {
       break;
     }
-    path[i] = Identifier(found.name);
+    part = Identifier(found.name);
     level = &(*level)[found.position]->GetChildren();
   }
   return path;
@@ -80,7 +78,7 @@ IcebergTransform IcebergTransform::FromExpression(
           "No column by the name '%s' exists in the current schema (id: %d)",
           column_name, schema.schema_id);
       }
-      source_columns.push_back(*column_lookup);
+      source_columns.emplace_back(*column_lookup);
       return IcebergTransform("identity");
     }
     case ExpressionType::STRUCT_EXTRACT: {
@@ -217,31 +215,6 @@ IcebergTransform::IcebergTransform(const std::string& transform)
     type = IcebergTransformType::VOID;
   } else {
     throw NotImplementedException("Unrecognized transform ('%s')", transform);
-  }
-}
-
-LogicalType IcebergTransform::GetBoundsType(const LogicalType& input) const {
-  switch (type) {
-    case IcebergTransformType::IDENTITY: {
-      //! Appendix A: Avro Data Type Mappings
-      //! The avro reader return will return the correct identity types now
-      return input;
-    }
-    case IcebergTransformType::BUCKET:
-      return LogicalType::INTEGER;
-    case IcebergTransformType::TRUNCATE:
-      return input;
-    case IcebergTransformType::DAY:
-    case IcebergTransformType::YEAR:
-    case IcebergTransformType::MONTH:
-    case IcebergTransformType::HOUR:
-      return LogicalType::INTEGER;
-    case IcebergTransformType::VOID:
-      return input;
-    default:
-      throw InvalidConfigurationException(
-        "Can't produce a result type for transform %s and input type %s",
-        raw_transform, input.ToString());
   }
 }
 

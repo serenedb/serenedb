@@ -249,10 +249,6 @@ PostgresSource::PostgresSource(const catalog::Options& options, bool restricted)
   : _settings{options, restricted},
     _pool{std::make_shared<PostgresPool>(_settings.limits)} {}
 
-void PostgresSource::Connect(catalog::RemoteCall& call) {
-  Take(call.session, call.server);
-}
-
 std::unique_ptr<catalog::RemoteSession> PostgresSource::Begin(
   catalog::RemoteCall& call, bool read_only) {
   if (Version() == 0) {

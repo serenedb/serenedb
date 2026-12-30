@@ -15,6 +15,7 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/hash.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -78,6 +79,36 @@ std::string BoundColumnRefExpression::ToString() const {
     return alias.GetIdentifierName();
   }
   return binding.ToString();
+}
+
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index, std::span<const LogicalType> types) {
+  irs::containers::ReserveMore(to, types.size());
+  for (idx_t i = 0; i < types.size(); i++) {
+    to.push_back(std::make_unique<BoundColumnRefExpression>(
+      types[i], ColumnBinding(index, ProjectionIndex(i))));
+  }
+}
+
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      TableIndex index,
+                      std::span<const std::unique_ptr<Expression>> sources) {
+  irs::containers::ReserveMore(to, sources.size());
+  for (idx_t i = 0; i < sources.size(); i++) {
+    to.push_back(std::make_unique<BoundColumnRefExpression>(
+      sources[i]->GetReturnType(), ColumnBinding(index, ProjectionIndex(i))));
+  }
+}
+
+void AppendColumnRefs(std::vector<std::unique_ptr<Expression>>& to,
+                      std::span<const ColumnBinding> bindings,
+                      std::span<const LogicalType> types) {
+  D_ASSERT(bindings.size() <= types.size());
+  irs::containers::ReserveMore(to, bindings.size());
+  for (idx_t i = 0; i < bindings.size(); i++) {
+    to.push_back(
+      std::make_unique<BoundColumnRefExpression>(types[i], bindings[i]));
+  }
 }
 
 }  // namespace duckdb

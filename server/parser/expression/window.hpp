@@ -52,7 +52,10 @@ class WindowExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::WINDOW;
 
  public:
-  explicit WindowExpression(QualifiedName function_name);
+  explicit WindowExpression(QualifiedName function_name)
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW},
+      qualified_name{std::move(function_name)} {}
   static std::unique_ptr<WindowExpression> Builtin(Identifier name,
                                                    sdb::catalog::Kind kind);
 
@@ -137,7 +140,7 @@ class WindowExpression : public ParsedExpression {
 
   template<typename T>
   static std::string ToString(const T& entry, std::string_view function_name) {
-    const auto& arguments = [&]() -> const auto& {
+    const auto& arguments = [&] -> const auto& {
       if constexpr (std::is_same_v<T, WindowExpression>) {
         return entry.GetArguments();
       } else {
@@ -242,7 +245,7 @@ class WindowExpression : public ParsedExpression {
       }
     }
 
-    const auto exclude_mode = [&]() -> std::string_view {
+    const auto exclude_mode = [&] -> std::string_view {
       switch (exclude_clause) {
         case WindowExcludeMode::CURRENT_ROW:
           return "CURRENT ROW";
@@ -318,7 +321,9 @@ class WindowExpression : public ParsedExpression {
   std::vector<OrderByNode> arg_orders;
 
  private:
-  WindowExpression();
+  WindowExpression()
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW} {}
 
   void VerifyOffsets(const Deserializer& deserializer) const;
 };

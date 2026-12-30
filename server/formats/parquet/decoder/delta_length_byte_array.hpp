@@ -50,7 +50,7 @@ class DeltaLengthByteArrayDecoder {
   ColumnReader& reader;
   ResizeableBuffer& length_buffer;
   idx_t byte_array_count = 0;
-  idx_t length_idx;
+  idx_t length_idx{0};
   bool reads_lengths = false;
 };
 

@@ -229,10 +229,6 @@ catalog::Transaction& ConnectionContext::Transaction() const {
   return _session->Active();
 }
 
-const catalog::CatalogView& ConnectionContext::View() const {
-  return Transaction().View();
-}
-
 const catalog::RoleAccess& ConnectionContext::Role(
   catalog::Oid bound, catalog::Oid database) const {
   const auto* access =
@@ -514,7 +510,7 @@ void ConnectionContext::OnQueryBegin() {
 
 void ConnectionContext::OnQueryEnd() {
   ResetAIQuery();
-  copy_stdin_open_count = 0;
+  copy_stdin_open_count.store(0, std::memory_order_relaxed);
   if (_send_gate) {
     _send_gate->EndQuery();
   }

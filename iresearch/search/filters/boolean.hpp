@@ -41,7 +41,7 @@ enum class Occur : uint8_t {
 
 inline constexpr size_t kNumOccur = 3;
 
-inline constexpr size_t OccurIndex(Occur occur) noexcept {
+constexpr size_t OccurIndex(Occur occur) noexcept {
   return static_cast<size_t>(occur);
 }
 
@@ -142,8 +142,7 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   void Add(FilterClause clause) { Add(std::move(clause.filter), clause.occur); }
 
   bool Transparent() const noexcept {
-    return Size(Occur::Should) == 0 && GetScorer() == nullptr &&
-           GetBoost() == kNoBoost;
+    return Size(Occur::Should) == 0 && !GetScorer() && GetBoost() == kNoBoost;
   }
 
   void SpliceInto(BooleanFilter& to) {
@@ -178,6 +177,9 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
+  TermPredicate::ptr CompileTermPredicateOver(
+    const TermReader& reader) const final;
+
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
@@ -199,6 +201,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   bool equals(const Filter& rhs) const noexcept final;
 
  private:
+  TermPredicate::ptr Compile(const TermReader* reader) const;
+
   Clauses _must;
   Clauses _should;
   Clauses _must_not;

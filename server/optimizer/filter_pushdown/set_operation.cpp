@@ -56,7 +56,7 @@ static bool ComparesArguments(const Expression& expr) {
   }
 }
 
-static bool AgreesOnEqualValues(const Expression& expr) {
+bool FilterPushdown::AgreesOnEqualValues(const Expression& expr) {
   const bool compares = ComparesArguments(expr);
   return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
     if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
@@ -85,7 +85,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   auto& setop = downCast<LogicalSetOperation>(*op);
 
   for (auto& child : op->children) {
-    const bool only_compared = compares_sides && &child != &op->children[0];
+    const bool only_compared = compares_sides && &child != op->children.data();
     auto child_bindings = child->GetColumnBindings();
 
     FilterPushdown child_pushdown(optimizer, options);

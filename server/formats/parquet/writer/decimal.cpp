@@ -69,12 +69,6 @@ class FixedDecimalStatistics : public ColumnWriterStatistics {
   }
 };
 
-FixedDecimalColumnWriter::FixedDecimalColumnWriter(
-  ParquetWriter& writer, ParquetColumnSchema&& column_schema,
-  std::vector<Identifier> schema_path_p)
-  : PrimitiveColumnWriter(writer, std::move(column_schema),
-                          std::move(schema_path_p)) {}
-
 std::unique_ptr<ColumnWriterStatistics>
 FixedDecimalColumnWriter::InitializeStatsState() {
   return std::make_unique<FixedDecimalStatistics>();
@@ -97,12 +91,6 @@ void FixedDecimalColumnWriter::WriteVector(WriteStream& temp_writer,
       temp_writer.WriteData(temp_buffer, 16);
     }
   }
-}
-
-idx_t FixedDecimalColumnWriter::GetRowSize(
-  const Vector& vector, const idx_t index,
-  const PrimitiveColumnWriterState& state) const {
-  return sizeof(hugeint_t);
 }
 
 }  // namespace duckdb

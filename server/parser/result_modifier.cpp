@@ -18,10 +18,6 @@
 
 namespace duckdb {
 
-bool ResultModifier::Equals(const ResultModifier& other) const {
-  return type == other.type;
-}
-
 bool LimitModifier::Equals(const ResultModifier& other_p) const {
   if (!ResultModifier::Equals(other_p)) {
     return false;
@@ -107,7 +103,7 @@ bool OrderByNode::ListEquals(const std::vector<OrderByNode>& left,
 }
 
 std::string OrderByNode::ToString() const {
-  const auto direction = [&]() -> std::string_view {
+  const auto direction = [&] -> std::string_view {
     switch (type) {
       case OrderType::ASCENDING:
         return " ASC";
@@ -117,7 +113,7 @@ std::string OrderByNode::ToString() const {
         return {};
     }
   }();
-  const auto nulls = [&]() -> std::string_view {
+  const auto nulls = [&] -> std::string_view {
     switch (null_order) {
       case OrderByNullType::NULLS_FIRST:
         return " NULLS FIRST";

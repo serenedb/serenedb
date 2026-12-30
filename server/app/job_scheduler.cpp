@@ -67,7 +67,7 @@ class CallerScope final : public duckdb::InterruptListener {
   CallerScope(duckdb::ClientContext& context,
               const duckdb::ClientContext& caller)
     : _context{context}, _caller{caller.GetSchedulerAccount()} {
-    ConnectionContext::Get(_context).caller_deadline = caller.query_deadline;
+    ConnectionContext::Get(_context).caller_deadline = caller.Deadline();
     _caller->interrupts.Listen(*this);
   }
   ~CallerScope() { _caller->interrupts.Unlisten(*this); }
@@ -305,7 +305,7 @@ void JobState::AwaitRuns() {
     _mutex.AssertHeld();
     return _status.running == 0;
   };
-  _mutex.Await(absl::Condition{&idle});
+  duckdb::TaskScheduler::Await(_mutex, idle);
 }
 
 void JobState::Arm() {

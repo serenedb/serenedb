@@ -1725,24 +1725,27 @@ void CsvScan::CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
   }
   const auto base_validity = base.Validity();
   const auto checked_validity = checked.Validity();
-  std::string null_message;
-  bool null_rejected = false;
-  if (base_validity.CanHaveNull()) {
-    Vector null_value(Value(base_type), count_t(1));
-    Vector null_checked(*column.domain, 1);
-    null_rejected = !VectorOperations::TryCast(global.context, null_value,
-                                               null_checked, 1, &null_message);
-  }
+  const auto row_message = [&](idx_t i) {
+    Vector value(base, i, i + 1);
+    Vector value_checked(*column.domain, 1);
+    std::string text;
+    VectorOperations::TryCast(global.context, value, value_checked, 1, &text);
+    return text;
+  };
+  std::optional<std::string> null_message;
   bool found = false;
   idx_t lines_now = DConstants::INVALID_INDEX;
   for (idx_t i = 0; i < decoded_count; i++) {
     const bool is_null = !base_validity.IsValid(i);
-    if (is_null ? !null_rejected : checked_validity.IsValid(i)) {
+    if (is_null && !null_message) {
+      null_message = row_message(i);
+    }
+    if (is_null ? null_message->empty() : checked_validity.IsValid(i)) {
       continue;
     }
     const idx_t row = SourceRow(decoded.get_index(i));
     if (!global.ignore_errors) {
-      ReportCast(column, is_null ? null_message : message, row,
+      ReportCast(column, is_null ? *null_message : row_message(i), row,
                  SourceRow(from + count - 1), !found, lines_now);
     }
     found = true;

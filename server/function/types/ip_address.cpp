@@ -63,9 +63,9 @@ static std::optional<INET_IPAddress> parse_ipv4(std::string_view text,
     ++pos;
   }
   INET_IPAddress result{
-    INET_IP_ADDRESS_V4,
-    uint64_t{address} << (8 * (4 - octets)),
-    IPV4_DEFAULT_MASK,
+    .type = INET_IP_ADDRESS_V4,
+    .mask = IPV4_DEFAULT_MASK,
+    .address = uint64_t{address} << (8 * (4 - octets)),
   };
   if (pos != end) {
     if (*pos != '/' || !parse_mask({pos + 1, end}, IPV4_DEFAULT_MASK, result) ||
@@ -82,7 +82,11 @@ static std::optional<INET_IPAddress> parse_ipv4(std::string_view text,
 }
 
 static std::optional<INET_IPAddress> parse_ipv6(std::string_view text) {
-  INET_IPAddress result{INET_IP_ADDRESS_V6, 0, IPV6_DEFAULT_MASK};
+  INET_IPAddress result{
+    .type = INET_IP_ADDRESS_V6,
+    .mask = IPV6_DEFAULT_MASK,
+    .address = 0,
+  };
   if (const auto slash = text.find('/'); slash != std::string_view::npos) {
     if (!parse_mask(text.substr(slash + 1), IPV6_DEFAULT_MASK, result)) {
       return std::nullopt;

@@ -843,6 +843,7 @@
         ]
       },
       "bound_type"
-    ]
+    ],
+    "verify": "VerifyUnbound"
   }
 ]

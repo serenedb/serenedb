@@ -62,6 +62,7 @@ sdb_unity_sources(
     info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
+    info/sample_options.cpp
     info/transaction.cpp
     info/vacuum.cpp
     info/write.cpp

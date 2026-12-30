@@ -24,6 +24,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/function/builtin/types.hpp"
@@ -90,6 +91,14 @@ static const ConstantExpression* CollationOf(
     return nullptr;
   }
   return &downCast<ConstantExpression>(*children.back());
+}
+
+void TypeExpression::VerifyUnbound(const Deserializer& deserializer) const {
+  if (deserializer.IsText() && bound_type.id() != LogicalTypeId::INVALID) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("The type of a statement can't be bound to ",
+                   LogicalType{bound_type.id()}.ToString()));
+  }
 }
 
 std::string TypeExpression::ToString() const {

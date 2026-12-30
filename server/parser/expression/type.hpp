@@ -67,6 +67,7 @@ class TypeExpression : public ParsedExpression {
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ParsedExpression> Deserialize(
     Deserializer& deserializer);
+  void VerifyUnbound(const Deserializer& deserializer) const;
 
  private:
   TypeExpression();

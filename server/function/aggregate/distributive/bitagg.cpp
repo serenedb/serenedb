@@ -288,21 +288,13 @@ struct BitStringXorOperation : public BitStringBitwiseOperation {
   }
 };
 
-template<typename OP>
-AggregateFunctionSet GetIntegerFunctions() {
-  AggregateFunctionSet functions;
-  for (const auto& type : LogicalType::Integral()) {
-    auto function = GetBitfieldUnaryAggregate<OP>(type);
-    function.SetNeverFails();
-    functions.AddFunction(std::move(function));
-  }
-  return functions;
-}
-
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-  auto bit_and = GetIntegerFunctions<BitAndOperation>();
+  AggregateFunctionSet bit_and;
+  for (auto& type : LogicalType::Integral()) {
+    bit_and.AddFunction(GetBitfieldUnaryAggregate<BitAndOperation>(type));
+  }
   bit_and.AddFunction(NameArgParameter(
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringAndOperation>(
@@ -311,7 +303,10 @@ AggregateFunctionSet BitAndFun::GetFunctions() {
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  auto bit_or = GetIntegerFunctions<BitOrOperation>();
+  AggregateFunctionSet bit_or;
+  for (auto& type : LogicalType::Integral()) {
+    bit_or.AddFunction(GetBitfieldUnaryAggregate<BitOrOperation>(type));
+  }
   bit_or.AddFunction(NameArgParameter(
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringOrOperation>(LogicalType::BIT,
@@ -320,7 +315,10 @@ AggregateFunctionSet BitOrFun::GetFunctions() {
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {
-  auto bit_xor = GetIntegerFunctions<BitXorOperation>();
+  AggregateFunctionSet bit_xor;
+  for (auto& type : LogicalType::Integral()) {
+    bit_xor.AddFunction(GetBitfieldUnaryAggregate<BitXorOperation>(type));
+  }
   bit_xor.AddFunction(NameArgParameter(
     AggregateFunction::UnaryAggregate<BitStringState, string_t, string_t,
                                       BitStringXorOperation>(

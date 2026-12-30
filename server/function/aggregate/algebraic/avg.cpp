@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cmath>
-#include <utility>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
@@ -410,33 +409,28 @@ static AggregateFunction NameXParameter(AggregateFunction fun) {
   return fun;
 }
 
-AggregateFunction AverageOfNumbers(AggregateFunction fun) {
-  fun.SetNeverFails();
-  return NameXParameter(std::move(fun));
-}
-
 AggregateFunction GetAverageAggregate(PhysicalType type) {
   switch (type) {
     case PhysicalType::INT8: {
-      return AverageOfNumbers(
+      return NameXParameter(
         AggregateFunction::UnaryAggregate<AvgState<int64_t>, int8_t, double,
                                           IntegerAverageOperation>(
           LogicalType::TINYINT, LogicalType::DOUBLE));
     }
     case PhysicalType::INT16: {
-      return AverageOfNumbers(
+      return NameXParameter(
         AggregateFunction::UnaryAggregate<AvgState<int64_t>, int16_t, double,
                                           IntegerAverageOperation>(
           LogicalType::SMALLINT, LogicalType::DOUBLE));
     }
     case PhysicalType::INT32: {
-      return AverageOfNumbers(
+      return NameXParameter(
         AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int32_t, double,
                                           IntegerAverageOperationHugeint>(
           LogicalType::INTEGER, LogicalType::DOUBLE));
     }
     case PhysicalType::INT64: {
-      return AverageOfNumbers(
+      return NameXParameter(
         AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, double,
                                           IntegerAverageOperationHugeint>(
           LogicalType::BIGINT, LogicalType::DOUBLE));
@@ -497,11 +491,13 @@ AggregateFunctionSet AvgFun::GetFunctions() {
   avg.AddFunction(GetAverageAggregate(PhysicalType::INT64));
   avg.AddFunction(GetAverageAggregate(PhysicalType::INT128));
   avg.AddFunction(GetAverageAggregate(PhysicalType::INTERVAL));
-  avg.AddFunction(AverageOfNumbers(
+  auto numeric_avg =
     AggregateFunction::UnaryAggregate<AvgState<double>, double, double,
                                       NumericAverageOperation>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE)));
-  avg.AddFunction(AverageOfNumbers(
+      LogicalType::DOUBLE, LogicalType::DOUBLE);
+  numeric_avg.GetSignature().GetParameter(0).SetName("x");
+  avg.AddFunction(numeric_avg);
+  avg.AddFunction(NameXParameter(
     AggregateFunction::UnaryAggregate<AvgState<double>, float, double,
                                       NumericAverageOperation>(
       LogicalType::FLOAT, LogicalType::DOUBLE)));

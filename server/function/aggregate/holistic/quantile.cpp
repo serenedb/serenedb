@@ -499,7 +499,6 @@ struct ScalarDiscreteQuantile {
     fun.SetStructStateExport(QuantileStateLayout<STATE>);
     fun.SetWindowBatchCallback(OP::Window<STATE, INPUT_TYPE, INPUT_TYPE>);
     fun.SetWindowInitCallback(OP::WindowInit<STATE, INPUT_TYPE>);
-    fun.SetNeverFails();
     return fun;
   }
 
@@ -689,9 +688,6 @@ struct ScalarContinuousQuantile {
     fun.SetWindowBatchCallback(
       OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
     fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-    if (input_type.IsNumeric()) {
-      fun.SetNeverFails();
-    }
     return fun;
   }
 };

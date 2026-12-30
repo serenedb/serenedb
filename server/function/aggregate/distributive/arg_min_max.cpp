@@ -467,7 +467,6 @@ AggregateFunction GetGenericArgMinMaxFunction(
     .AddParameter("val", LogicalType::ANY);
   AggregateFunction::WireStructStateType<STATE>(function);
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetNeverFails();
   return function;
 }
 
@@ -487,7 +486,6 @@ AggregateFunction GetVectorArgMinMaxFunctionInternal(
     .AddParameter("val", by_type);
   AggregateFunction::WireStructStateType<STATE>(function);
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetNeverFails();
   return function;
 }
 
@@ -547,7 +545,6 @@ AggregateFunction GetArgMinMaxFunctionInternal(
   function.GetSignature().GetParameter(1).SetName("val");
   function.SetBindCallback(GetBindFunction<OP>(null_handling));
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetNeverFails();
   return function;
 }
 

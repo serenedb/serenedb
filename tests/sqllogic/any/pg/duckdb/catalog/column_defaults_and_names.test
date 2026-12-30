@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE many_columns (
+  c00 varchar, c01 varchar, c02 varchar, c03 varchar, c04 varchar, c05 varchar, c06 varchar, c07 varchar,
+  c08 varchar, c09 varchar, c10 varchar, c11 varchar, c12 varchar, c13 varchar, c14 varchar, c15 varchar,
+  c16 varchar, c17 varchar, c18 varchar, c19 varchar, c20 varchar, c21 varchar, c22 varchar, c23 varchar,
+  c24 varchar, c25 varchar, c26 varchar, c27 varchar, c28 varchar, c29 varchar, c30 varchar, c31 varchar,
+  c32 varchar, c33 varchar, c34 varchar, c35 varchar, c36 varchar, c37 varchar, c38 varchar, c39 varchar
+);
+
+query
+SELECT count(*) AS columns_, count(column_default) AS defaults_
+FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'many_columns';
+----
+columns_	defaults_
+40	0
+
+statement ok
+ALTER TABLE many_columns ALTER COLUMN c33 SET DEFAULT 'tail';
+
+query
+SELECT column_name, column_default IS NOT NULL AS has_default
+FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'many_columns' AND ordinal_position BETWEEN 32 AND 35
+ORDER BY ordinal_position;
+----
+column_name	has_default
+c31	f
+c32	f
+c33	t
+c34	f
+
+statement ok
+CREATE SCHEMA "Mixed Case";
+
+statement ok
+CREATE TABLE "Mixed Case"."we""ird" (plain INTEGER, "select" VARCHAR DEFAULT 'x', "1abc" INTEGER GENERATED ALWAYS AS (plain + 1) STORED);
+
+statement ok
+INSERT INTO "Mixed Case"."we""ird"(plain) VALUES (41);
+
+query
+SELECT plain, "select", "1abc" FROM "Mixed Case"."we""ird";
+----
+plain	select	1abc
+41	x	42
+
+query
+SELECT column_name, ordinal_position, column_default IS NOT NULL AS has_default, is_generated
+FROM information_schema.columns
+WHERE table_schema = 'Mixed Case' AND table_name = 'we"ird'
+ORDER BY ordinal_position;
+----
+column_name	ordinal_position	has_default	is_generated
+plain	1	f	NEVER
+select	2	t	NEVER
+1abc	3	f	ALWAYS

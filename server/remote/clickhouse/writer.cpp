@@ -33,9 +33,9 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
-#include "server/remote/cloud/aws/sigv4.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -87,7 +87,7 @@ class Insert final : public catalog::RemoteSink {
     _sql = absl::StrCat("INSERT INTO ", own.from, columns.empty() ? "" : " (",
                         names, columns.empty() ? "" : ")", " FORMAT ",
                         columns.empty() ? "JSONEachRow" : "ArrowStream");
-    irs::aws::AppendUriEncoded(_params, _sql, true);
+    irs::url::AppendEncoded(_params, _sql);
     if (!columns.empty()) {
       _sent.Initialize(_channel.context, SentTypes(object, columns));
     }

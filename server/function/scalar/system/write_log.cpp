@@ -153,8 +153,7 @@ void WriteLogFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 
 //! write_log captures its named arguments as child aliases rather than as named
 //! parameters, so they are reattached as names when the call is rendered
-static std::unique_ptr<ParsedExpression> WriteLogUnbind(
-  FunctionUnbindInput& input) {
+std::unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput& input) {
   std::vector<FunctionArgument> arguments;
   for (idx_t i = 0; i < input.children.size(); i++) {
     auto name =

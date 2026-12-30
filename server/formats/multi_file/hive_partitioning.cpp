@@ -111,10 +111,6 @@ static void ConvertKnownColRefToConstants(
   }
 }
 
-std::string HivePartitioning::Escape(std::string_view input) {
-  return StringUtil::URLEncode(input);
-}
-
 std::string HivePartitioning::EscapeValue(std::string_view input) {
   auto result = Escape(input);
   // the comparison is case-insensitive because on a case-insensitive file
@@ -132,10 +128,6 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
   return absl::StrCat(
     std::string_view(percent_encoded, sizeof(percent_encoded)),
     std::string_view(result).substr(1));
-}
-
-std::string HivePartitioning::Unescape(std::string_view input) {
-  return StringUtil::URLDecode(input);
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {
@@ -166,7 +158,7 @@ absl::btree_map<std::string, std::string> HivePartitioning::Parse(
           filename.substr(partition_start, equality_sign - partition_start));
         std::string value(
           filename.substr(equality_sign + 1, c - equality_sign - 1));
-        result.insert(std::make_pair(std::move(key), std::move(value)));
+        result.emplace(std::move(key), std::move(value));
       }
       partition_start = c + 1;
       candidate_partition = true;
@@ -246,8 +238,7 @@ void HivePartitioning::ApplyFiltersToFileList(
       std::vector<std::unique_ptr<Expression>>();
   }
 
-  for (idx_t i = 0; i < files.size(); i++) {
-    auto& file = files[i];
+  for (auto& file : files) {
     bool should_prune_file = false;
     auto known_values = GetKnownColumnValues(file.path, filter_info);
 

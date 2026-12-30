@@ -54,13 +54,16 @@ class GroupedAggregateData {
   optional_idx hash_column;
 
  public:
-  idx_t GroupCount() const;
+  idx_t GroupCount() const { return groups.size(); }
   bool StopsAtLimit() const {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
 
-  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
+  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()
+    const {
+    return grouping_functions;
+  }
 
   static bool CanLimitGroups(
     std::span<const std::unique_ptr<Expression>> groups,

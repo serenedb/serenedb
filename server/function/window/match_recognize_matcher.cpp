@@ -131,8 +131,6 @@ void PatternProgram::Compile(const MatchRecognizePattern& node, idx_t limit,
   }
 }
 
-void PatternProgram::Finish() { Emit(PatternOp::MATCH); }
-
 idx_t PatternProgram::Emit(PatternOp op) {
   PatternInstruction instruction;
   instruction.op = op;
@@ -338,13 +336,6 @@ void PatternMatcher::NextEpoch() {
   }
 }
 
-//! Open the stretch of the walk that starts where the last row was matched.
-//! Scope 0 is the one no mark was ever taken in, and a 64 bit counter never
-//! comes back round to a scope still in use.
-idx_t PatternMatcher::NextScope() {
-  return memo == PatternMemo::HISTORY ? ++history_scope : 0;
-}
-
 //! Put the marks back the way the path being resumed left them
 void PatternMatcher::UnwindHistory(idx_t trail_size) {
   while (history_trail.size() > trail_size) {
@@ -352,10 +343,6 @@ void PatternMatcher::UnwindHistory(idx_t trail_size) {
     history_marks[entry.pc] = entry.scope;
     history_trail.pop_back();
   }
-}
-
-void PatternMatcher::ClearExplored() {
-  memset(explored.get(), 0, explored_size);
 }
 
 }  // namespace duckdb

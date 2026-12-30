@@ -11,6 +11,7 @@
 
 #include "server/formats/csv/reader/options.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -20,7 +21,6 @@
 
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/multiply.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/formats/copy/options.hpp"
@@ -55,14 +55,6 @@ void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
 
 }  // namespace
 
-void CSVReaderOptions::SetHeader(bool input) {
-  this->dialect_options.header.Set(input);
-}
-
-idx_t CSVReaderOptions::GetSkipRows() const {
-  return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
-}
-
 void CSVReaderOptions::SetDelimiter(const std::string& input) {
   if (this->dialect_options.state_machine_options.delimiter.IsSetByUser()) {
     throw BinderException(
@@ -70,10 +62,6 @@ void CSVReaderOptions::SetDelimiter(const std::string& input) {
       "supplied");
   }
   this->dialect_options.state_machine_options.delimiter.Set(input);
-}
-
-void CSVReaderOptions::SetRFC4180(bool input) {
-  this->dialect_options.state_machine_options.strict_mode.Set(input);
 }
 
 bool CSVReaderOptions::IgnoreErrors() const {
@@ -316,66 +304,51 @@ std::vector<optional_idx> CSVReaderOptions::TypesByName(
 
 std::string CSVReaderOptions::ToString(
   std::string_view current_file_path) const {
-  auto& delimiter = dialect_options.state_machine_options.delimiter;
-  auto& quote = dialect_options.state_machine_options.quote;
-  auto& escape = dialect_options.state_machine_options.escape;
-  auto& comment = dialect_options.state_machine_options.comment;
-  auto& new_line = dialect_options.state_machine_options.new_line;
-  auto& strict_mode = dialect_options.state_machine_options.strict_mode;
-  auto& skip_rows = dialect_options.skip_rows;
-
-  auto& header = dialect_options.header;
-  auto& date_format = dialect_options.date_format.at(LogicalType::DATE);
-  auto& timestamp_format =
-    dialect_options.date_format.at(LogicalType::TIMESTAMP);
-  return absl::StrCat(
-    "  file = ", current_file_path, "\n  delimiter = ", delimiter.FormatValue(),
-    " ", delimiter.FormatSet(), "\n  quote = ", quote.FormatValue(), " ",
-    quote.FormatSet(), "\n  escape = ", escape.FormatValue(), " ",
-    escape.FormatSet(), "\n  new_line = ", new_line.FormatValue(), " ",
-    new_line.FormatSet(), "\n  header = ", header.FormatValue(), " ",
-    header.FormatSet(), "\n  skip_rows = ", skip_rows.FormatValue(), " ",
-    skip_rows.FormatSet(), "\n  comment = ", comment.FormatValue(), " ",
-    comment.FormatSet(), "\n  strict_mode = ", strict_mode.FormatValue(), " ",
-    strict_mode.FormatSet(), "\n  date_format = ", date_format.FormatValue(),
-    " ", date_format.FormatSet(),
-    "\n  timestamp_format = ", timestamp_format.FormatValue(), " ",
-    timestamp_format.FormatSet(), "\n  null_padding = ", null_padding,
+  static constexpr size_t kUsualSize = 512;
+  const auto& marks = dialect_options.state_machine_options;
+  std::string result;
+  result.reserve(current_file_path.size() + kUsualSize);
+  absl::StrAppend(&result, "  file = ", current_file_path);
+  const auto add = [&](std::string_view name, const auto& option) {
+    absl::StrAppend(&result, "\n  ", name, " = ", option.FormatValue(), " ",
+                    option.FormatSet());
+  };
+  add("delimiter", marks.delimiter);
+  add("quote", marks.quote);
+  add("escape", marks.escape);
+  add("new_line", marks.new_line);
+  add("header", dialect_options.header);
+  add("skip_rows", dialect_options.skip_rows);
+  add("comment", marks.comment);
+  add("strict_mode", marks.strict_mode);
+  add("date_format", dialect_options.date_format.at(LogicalType::DATE));
+  add("timestamp_format",
+      dialect_options.date_format.at(LogicalType::TIMESTAMP));
+  absl::StrAppend(
+    &result, "\n  null_padding = ", null_padding,
     "\n  sample_size = ", sample_size_chunks * STANDARD_VECTOR_SIZE,
     "\n  ignore_errors = ", ignore_errors.FormatValue(),
     "\n  all_varchar = ", all_varchar, "\n", sniffer_user_mismatch_error);
+  return result;
 }
 
 static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
-  //! Const ht with accepted auto_types and their weights in specificity
-  const irs::containers::FlatHashMap<uint8_t, uint8_t>
-    auto_type_candidates_specificity{
-      {static_cast<uint8_t>(LogicalTypeId::VARCHAR), 0},
-      {static_cast<uint8_t>(LogicalTypeId::DOUBLE), 1},
-      {static_cast<uint8_t>(LogicalTypeId::FLOAT), 2},
-      {static_cast<uint8_t>(LogicalTypeId::DECIMAL), 3},
-      {static_cast<uint8_t>(LogicalTypeId::BIGNUM), 4},
-      {static_cast<uint8_t>(LogicalTypeId::HUGEINT), 5},
-      {static_cast<uint8_t>(LogicalTypeId::BIGINT), 6},
-      {static_cast<uint8_t>(LogicalTypeId::INTEGER), 7},
-      {static_cast<uint8_t>(LogicalTypeId::SMALLINT), 8},
-      {static_cast<uint8_t>(LogicalTypeId::TINYINT), 9},
-      {static_cast<uint8_t>(LogicalTypeId::TIMESTAMP_TZ), 10},
-      {static_cast<uint8_t>(LogicalTypeId::TIMESTAMP), 11},
-      {static_cast<uint8_t>(LogicalTypeId::DATE), 12},
-      {static_cast<uint8_t>(LogicalTypeId::TIME), 13},
-      {static_cast<uint8_t>(LogicalTypeId::BOOLEAN), 14},
-      {static_cast<uint8_t>(LogicalTypeId::SQLNULL), 15}};
-
-  auto id = static_cast<uint8_t>(candidate_type.id());
-  auto it = auto_type_candidates_specificity.find(id);
-  if (it == auto_type_candidates_specificity.end()) {
+  //! The types that can be sniffed, from the least to the most specific
+  using enum LogicalTypeId;
+  static constexpr LogicalTypeId kBySpecificity[] = {
+    VARCHAR, DOUBLE,  FLOAT,    DECIMAL, BIGNUM,       HUGEINT,
+    BIGINT,  INTEGER, SMALLINT, TINYINT, TIMESTAMP_TZ, TIMESTAMP,
+    DATE,    TIME,    BOOLEAN,  SQLNULL,
+  };
+  const auto* const found = absl::c_find(kBySpecificity, candidate_type.id());
+  if (found == std::end(kBySpecificity)) {
     throw BinderException(
       "Auto Type Candidate of type %s is not accepted as a valid input",
       magic_enum::enum_name(candidate_type.id()));
   }
-  return it->second;
+  return static_cast<uint8_t>(found - std::begin(kBySpecificity));
 }
+
 bool StoreUserDefinedParameter(const Identifier& option) {
   if (option == "column_types" || option == "types" || option == "dtypes" ||
       option == "auto_detect" || option == "auto_type_candidates" ||

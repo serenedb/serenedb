@@ -17,14 +17,6 @@
 
 namespace duckdb {
 
-std::vector<ColumnBinding> LogicalUnnest::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalUnnest::GetBindingChild() {
-  return children[0].get();
-}
-
 void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
   for (auto unnest_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
     bindings.emplace_back(unnest_index, unnest_col_idx);
@@ -32,8 +24,7 @@ void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
 }
 
 void LogicalUnnest::ResolveTypes() {
-  types.insert(types.end(), children[0]->types.begin(),
-               children[0]->types.end());
+  types.append_range(children[0]->types);
   for (auto& expr : expressions) {
     types.push_back(expr->GetReturnType());
   }

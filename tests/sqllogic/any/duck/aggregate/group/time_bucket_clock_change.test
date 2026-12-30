@@ -1,0 +1,82 @@
+statement ok
+SET SESSION TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TEMP TABLE autumn(id INTEGER, instant TIMESTAMPTZ, width INTERVAL);
+
+
+statement ok
+INSERT INTO autumn VALUES
+    (1, '2024-11-03 03:59:59.999999+00', '1 day'),
+    (2, '2024-11-03 04:00:00+00', '1 day'),
+    (3, '2024-11-03 05:30:00+00', '1 hour'),
+    (4, '2024-11-03 06:30:00+00', '1 hour'),
+    (5, '2024-11-04 04:59:59.999999+00', '1 day'),
+    (6, '2024-11-04 05:00:00+00', '1 day'),
+    (7, NULL, '1 day'),
+    (8, '2024-11-03 06:30:00+00', NULL);
+
+
+query
+SELECT strftime(instant, '%H:%M') AS local_clock, count(*) AS n, sum(id) AS ids
+FROM autumn GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+local_clock	n	ids
+00:00	2	8
+01:30	3	15
+23:59	2	6
+NULL	1	7
+
+
+query
+SELECT bucket AT TIME ZONE 'UTC' AS midnight_utc, n, ids
+FROM (SELECT time_bucket(INTERVAL '1 day', instant, 'America/New_York') AS bucket,
+             count(*) AS n, sum(id) AS ids FROM autumn GROUP BY 1) t
+ORDER BY 1 NULLS LAST;
+----
+midnight_utc	n	ids
+2024-11-02 04:00:00	1	1
+2024-11-03 04:00:00	5	22
+2024-11-04 05:00:00	1	6
+NULL	1	7
+
+
+query
+SELECT bucket AT TIME ZONE 'UTC' AS start_utc, n, ids
+FROM (SELECT time_bucket(width, instant, 'America/New_York') AS bucket,
+             count(*) AS n, sum(id) AS ids FROM autumn GROUP BY 1) t
+ORDER BY 1 NULLS LAST;
+----
+start_utc	n	ids
+2024-11-02 04:00:00	1	1
+2024-11-03 04:00:00	2	7
+2024-11-03 05:00:00	1	3
+2024-11-03 06:00:00	1	4
+2024-11-04 05:00:00	1	6
+NULL	2	15
+
+
+query
+SELECT bucket AT TIME ZONE 'UTC' AS start_utc, n, ids
+FROM (SELECT time_bucket(INTERVAL '1 month', instant, INTERVAL '2 days 6 hours') AS bucket,
+             count(*) AS n, sum(id) AS ids FROM autumn GROUP BY 1) t
+ORDER BY 1 NULLS LAST;
+----
+start_utc	n	ids
+2024-10-03 06:00:00	3	6
+2024-11-03 06:00:00	4	23
+NULL	1	7
+
+
+query
+SELECT time_bucket(INTERVAL '2 days', instant, TIMESTAMPTZ '-infinity') AS bucket,
+       count(*) AS n
+FROM autumn GROUP BY 1;
+----
+bucket	n
+NULL	8
+
+
+statement ok
+RESET TimeZone;

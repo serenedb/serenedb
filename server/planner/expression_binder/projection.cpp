@@ -17,15 +17,6 @@
 
 namespace duckdb {
 
-ProjectionBinder::ProjectionBinder(
-  Binder& binder, ClientContext& context, TableIndex proj_index_p,
-  std::vector<std::unique_ptr<Expression>>& proj_expressions_p,
-  std::string clause_p)
-  : ExpressionBinder(binder, context),
-    proj_index(proj_index_p),
-    proj_expressions(proj_expressions_p),
-    clause(std::move(clause_p)) {}
-
 BindResult ProjectionBinder::BindColumnRef(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -71,10 +62,6 @@ BindResult ProjectionBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string ProjectionBinder::UnsupportedAggregateMessage() {
-  return absl::StrCat(clause, " cannot contain aggregate functions");
 }
 
 }  // namespace duckdb

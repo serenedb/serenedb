@@ -43,7 +43,14 @@ class PartsAhead {
  public:
   PartsAhead(duckdb::ClientContext& context,
              duckdb::StateWithBlockableTasks& reader, RowMerge& merge,
-             const RowFormat& format, size_t window);
+             const RowFormat& format, size_t window)
+    : _context{context},
+      _reader{reader},
+      _merge{merge},
+      _format{format},
+      _merger{format},
+      _slots(window),
+      _executor{context} {}
 
   PartsAhead(const PartsAhead&) = delete;
   PartsAhead& operator=(const PartsAhead&) = delete;

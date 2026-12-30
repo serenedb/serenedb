@@ -472,7 +472,7 @@ struct FingerprintedStringFinder {
   }
 
   MultiStringFinder strings;
-  mutable std::optional<re2::MultiLiteralFinder> finder{};
+  mutable std::optional<re2::MultiLiteralFinder> finder;
 };
 
 using DelimitersFinder =

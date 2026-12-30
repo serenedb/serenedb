@@ -24,12 +24,6 @@ PhysicalSetVariable::PhysicalSetVariable(PhysicalPlan& physical_plan,
                      {LogicalType::BOOLEAN}, estimated_cardinality),
     name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())) {}
 
-SourceResultType PhysicalSetVariable::GetDataInternal(
-  ExecutionContext& context, DataChunk& chunk,
-  OperatorSourceInput& input) const {
-  return SourceResultType::FINISHED;
-}
-
 class SetVariableGlobalState : public GlobalSinkState {
  public:
   SetVariableGlobalState() {}

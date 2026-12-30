@@ -97,43 +97,6 @@ bool TableFunctionInput::HandleBlocked(AsyncResult& blocked) {
   return false;
 }
 
-TableFunction::TableFunction(Identifier name, FunctionSignature signature,
-                             table_function_t function,
-                             table_function_bind_t bind,
-                             table_function_init_global_t init_global,
-                             table_function_init_local_t init_local)
-  : BaseTableFunction{function, bind, init_global, init_local},
-    SimpleFunction{std::move(name), std::move(signature)} {}
-
-TableFunction::TableFunction(FunctionSignature signature,
-                             table_function_t function,
-                             table_function_bind_t bind,
-                             table_function_init_global_t init_global,
-                             table_function_init_local_t init_local)
-  : TableFunction{Identifier{}, std::move(signature), function,
-                  bind,         init_global,          init_local} {}
-
-TableFunction::TableFunction(Identifier name,
-                             std::vector<LogicalType> arguments,
-                             table_function_t function,
-                             table_function_bind_t bind,
-                             table_function_init_global_t init_global,
-                             table_function_init_local_t init_local)
-  : TableFunction{std::move(name),
-                  FunctionSignature{std::move(arguments), LogicalType::INVALID},
-                  function,
-                  bind,
-                  init_global,
-                  init_local} {}
-
-TableFunction::TableFunction(std::vector<LogicalType> arguments,
-                             table_function_t function,
-                             table_function_bind_t bind,
-                             table_function_init_global_t init_global,
-                             table_function_init_local_t init_local)
-  : TableFunction{Identifier{}, std::move(arguments), function,
-                  bind,         init_global,          init_local} {}
-
 TableFunction::TableFunction(Identifier name,
                              std::initializer_list<LogicalType> arguments,
                              table_function_t function,

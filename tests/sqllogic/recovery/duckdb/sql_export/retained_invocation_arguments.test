@@ -1,0 +1,32 @@
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT struct_insert({'a': 1}, "new field" := 2) AS result;
+----
+result
+(1,2)
+
+query
+SELECT alias(42);
+----
+alias
+42
+
+query
+SELECT ([1, 2, 3])[:2] AS result;
+----
+result
+{1,2}
+
+query
+SELECT ([1, 2, 3])[2:] AS result;
+----
+result
+{2,3}
+
+statement ok
+RESET sdb_faults;

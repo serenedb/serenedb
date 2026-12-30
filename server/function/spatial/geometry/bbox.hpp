@@ -19,7 +19,7 @@ namespace duckdb {
 template<typename V>
 struct Box {
   using VERTEX_TYPE = V;
-  using VALUE_TYPE = typename V::VALUE_TYPE;
+  using VALUE_TYPE = V::VALUE_TYPE;
 
   V min;
   V max;

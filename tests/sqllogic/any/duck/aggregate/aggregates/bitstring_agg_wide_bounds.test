@@ -1,0 +1,23 @@
+query
+WITH marks(n) AS (VALUES (0), (3), (6), (3), (NULL))
+SELECT bitstring_agg('-18446744073709551616'::HUGEINT + n,
+                     '-18446744073709551616'::HUGEINT,
+                     '-18446744073709551610'::HUGEINT) AS negative,
+       bitstring_agg('340282366920938463463374607431768211449'::UHUGEINT + n::UHUGEINT,
+                     '340282366920938463463374607431768211449'::UHUGEINT,
+                     '340282366920938463463374607431768211455'::UHUGEINT) AS positive
+FROM marks;
+----
+negative	positive
+1001001	1001001
+
+statement error
+SELECT bitstring_agg(0::HUGEINT, '-18446744073709551616'::HUGEINT, 0::HUGEINT);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): The range between min and max value \(-18446744073709551616 <-> 0\) is too large for bitstring aggregation\n$
+
+
+statement error
+SELECT bitstring_agg(1::UHUGEINT, 1::UHUGEINT, '18446744073709551617'::UHUGEINT);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): The range between min and max value \(1 <-> 18446744073709551617\) is too large for bitstring aggregation\n$

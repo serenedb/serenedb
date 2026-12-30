@@ -47,7 +47,8 @@ class BoxRendererContext {
 //! BoxRendererContext.
 class ClientBoxRendererContext : public BoxRendererContext {
  public:
-  explicit ClientBoxRendererContext(ClientContext& context);
+  explicit ClientBoxRendererContext(ClientContext& context)
+    : context(context) {}
 
   bool IsInterrupted() const override;
   Allocator& GetAllocator() override;

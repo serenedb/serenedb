@@ -54,13 +54,11 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
       // List/array shape: NULL-list -> empty bucket; folded constant
       // -> children values; list_value/array_value call -> children
       // expressions. Mirrors FromAnyAllOf's extraction.
-      if (arg.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-        const auto& val =
-          irs::utils::downCast<duckdb::BoundConstantExpression>(arg).GetValue();
-        if (val.IsNull()) {
+      if (const auto* val = duckdb::BoundConstantExpression::TryGet(arg)) {
+        if (val->IsNull()) {
           return;
         }
-        const auto& children = ListOrArrayChildren(val);
+        const auto& children = ListOrArrayChildren(*val);
         irs::containers::ReserveMore(out, children.size());
         irs::containers::ReserveMore(synthesised, children.size());
         for (const auto& child_val : children) {

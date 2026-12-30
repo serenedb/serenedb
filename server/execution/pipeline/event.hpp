@@ -25,7 +25,12 @@ class Task;
 
 class Event : public std::enable_shared_from_this<Event> {
  public:
-  explicit Event(Executor& executor);
+  explicit Event(Executor& executor_p)
+    : executor(executor_p),
+      finished_tasks(0),
+      total_tasks(0),
+      finished_dependencies(0),
+      finished(false) {}
   virtual ~Event() = default;
 
  public:
@@ -56,9 +61,7 @@ class Event : public std::enable_shared_from_this<Event> {
 
   bool IsFinished() const { return finished; }
 
-  virtual void PrintPipeline() {}
-
-  ClientContext& GetClientContext();
+  ClientContext& GetClientContext() { return executor.context; }
 
  protected:
   Executor& executor;
@@ -72,7 +75,7 @@ class Event : public std::enable_shared_from_this<Event> {
   //! executing
   std::atomic<idx_t> finished_dependencies;
   //! The total amount of dependencies
-  idx_t total_dependencies;
+  idx_t total_dependencies{0};
 
   //! The events that depend on this event to run
   std::vector<std::weak_ptr<Event>> parents;

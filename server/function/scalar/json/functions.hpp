@@ -23,11 +23,7 @@
 
 namespace duckdb {
 
-class TableRef;
-class Expression;
 class ClientContext;
-class CastFunctionSet;
-struct CastParameters;
 struct CastLocalStateParameters;
 struct JSONScanInfo;
 class BuiltinFunctions;
@@ -56,7 +52,9 @@ struct JSONReadManyFunctionData : public FunctionData {
  public:
   JSONReadManyFunctionData(std::vector<std::string> paths_p,
                            std::vector<idx_t> lens_p);
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<JSONReadManyFunctionData>(paths, lens);
+  }
   bool Equals(const FunctionData& other_p) const override;
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
 
@@ -74,7 +72,9 @@ struct JSONFunctionLocalState : public FunctionLocalState {
   explicit JSONFunctionLocalState(ClientContext& context);
   static std::unique_ptr<FunctionLocalState> Init(
     ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    FunctionData* bind_data) {
+    return std::make_unique<JSONFunctionLocalState>(state.GetContext());
+  }
   static std::unique_ptr<FunctionLocalState> InitCastLocalState(
     CastLocalStateParameters& parameters);
   static JSONFunctionLocalState& ResetAndGet(ExpressionState& state);

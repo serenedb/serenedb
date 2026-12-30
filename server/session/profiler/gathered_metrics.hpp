@@ -43,7 +43,7 @@ class GatheredMetrics {
   GatheredMetrics& operator=(const GatheredMetrics&) = default;
 
  public:
-  void ResetMetrics();
+  void ResetMetrics() { metrics.clear(); }
   //! Returns true if this metric is enabled (and should therefore be collected
   //! and output).
   bool MetricIsTracked(std::string_view key) const;
@@ -65,7 +65,7 @@ class GatheredMetrics {
   bool AnyOperatorMetricTracked() const;
 
   template<typename T>
-  void SetMetric(const typename T::METRIC_TYPE& value) {
+  void SetMetric(const T::METRIC_TYPE& value) {
     SetMetric(T::Name, value);
   }
 

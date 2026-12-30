@@ -40,11 +40,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string/string.hpp"
 
-namespace duckdb {
-
-class Vector;
-}
-
 namespace irs {
 
 class ColumnReader;
@@ -66,7 +61,7 @@ class QuantizerWriter;
 
 class IvfBuilder {
  public:
-  explicit IvfBuilder(AnnInfo info) : _info{std::move(info)} {}
+  explicit IvfBuilder(AnnInfo info) : _info{info} {}
 
   BuiltIvf Compute(const ColumnReader& vector_column, ReadContext& ctx,
                    QuantizerWriter* qw) const;
@@ -131,8 +126,6 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
 class IvfWriter final {
  public:
   explicit IvfWriter(AnnInfo info);
-
-  ~IvfWriter();
 
   void Compute(const ColumnReader& col, ReadContext& ctx);
 

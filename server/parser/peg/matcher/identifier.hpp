@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <absl/strings/strip.h>
+
+#include <magic_enum/magic_enum.hpp>
+
 #include "server/parser/peg/matcher/matcher.hpp"
 
 namespace duckdb {
@@ -24,7 +28,7 @@ class IdentifierMatcher : public AtomicMatcher {
                     keyword_categories_t identifier_mask)
     : AtomicMatcher(TYPE),
       suggestion_type(suggestion_type),
-      token_type(GetTokenType(suggestion_type)),
+      token_type(InfoOf(suggestion_type).token),
       identifier_mask(identifier_mask) {}
 
   bool CanStartWith(const GrammarSymbol& symbol) const override {
@@ -42,65 +46,14 @@ class IdentifierMatcher : public AtomicMatcher {
       IdentifierText(state, token.text));
   }
 
-  static TokenType GetTokenType(SuggestionState suggestion_type) {
-    switch (suggestion_type) {
-      case SuggestionState::SUGGEST_CATALOG_NAME:
-        return TokenType::CATALOG_NAME;
-      case SuggestionState::SUGGEST_SCHEMA_NAME:
-        return TokenType::SCHEMA_NAME;
-      case SuggestionState::SUGGEST_TABLE_NAME:
-        return TokenType::TABLE_NAME;
-      case SuggestionState::SUGGEST_TYPE_NAME:
-        return TokenType::TYPE_NAME;
-      case SuggestionState::SUGGEST_COLUMN_NAME:
-        return TokenType::COLUMN_NAME;
-      case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
-        return TokenType::SCALAR_FUNCTION;
-      case SuggestionState::SUGGEST_TABLE_FUNCTION_NAME:
-        return TokenType::TABLE_FUNCTION;
-      case SuggestionState::SUGGEST_PRAGMA_NAME:
-        return TokenType::PRAGMA_FUNCTION;
-      case SuggestionState::SUGGEST_SETTING_NAME:
-        return TokenType::SETTING_NAME;
-      default:
-        return TokenType::IDENTIFIER;
-    }
-  }
-
   SuggestionType AddSuggestionInternal(MatchState& state) const override {
     state.suggestions->emplace_back(suggestion_type);
     return SuggestionType::MANDATORY;
   }
 
   std::string ToString() const override {
-    switch (suggestion_type) {
-      case SuggestionState::SUGGEST_KEYWORD:
-        return "KEYWORD";
-      case SuggestionState::SUGGEST_CATALOG_NAME:
-        return "CATALOG_NAME";
-      case SuggestionState::SUGGEST_SCHEMA_NAME:
-        return "SCHEMA_NAME";
-      case SuggestionState::SUGGEST_TABLE_NAME:
-        return "TABLE_NAME";
-      case SuggestionState::SUGGEST_TYPE_NAME:
-        return "TYPE_NAME";
-      case SuggestionState::SUGGEST_COLUMN_NAME:
-        return "COLUMN_NAME";
-      case SuggestionState::SUGGEST_FILE_NAME:
-        return "FILE_NAME";
-      case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
-        return "SCALAR_FUNCTION_NAME";
-      case SuggestionState::SUGGEST_TABLE_FUNCTION_NAME:
-        return "TABLE_FUNCTION_NAME";
-      case SuggestionState::SUGGEST_PRAGMA_NAME:
-        return "PRAGMA_NAME";
-      case SuggestionState::SUGGEST_SETTING_NAME:
-        return "SETTING_NAME";
-      case SuggestionState::SUGGEST_VARIABLE:
-        return "VARIABLE";
-      default:
-        return "?VARIABLE?";
-    }
+    return std::string{
+      absl::StripPrefix(magic_enum::enum_name(suggestion_type), "SUGGEST_")};
   }
 
  private:

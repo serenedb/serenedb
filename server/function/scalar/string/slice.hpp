@@ -68,8 +68,8 @@ inline Slice SliceOf(size_t size, int64_t start, int64_t length) {
 struct SliceBytes {
   static size_t Size(const string_t& data) { return data.GetSize(); }
 
-  static size_t Offset(const string_t& data, int64_t position) {
-    return std::min<size_t>(std::max<int64_t>(position, 1) - 1, Size(data));
+  static size_t Advance(const string_t& data, size_t from, size_t count) {
+    return from + std::min(Size(data) - from, count);
   }
 
   static string_t Take(Vector&, const string_t& data, Slice slice) {
@@ -94,17 +94,17 @@ struct SliceCharacters : SliceBytes {
     return Utf8CharacterCount(data.GetData(), data.GetSize());
   }
 
-  static size_t Offset(const string_t& data, int64_t position) {
-    return Utf8CharacterOffset(data.GetData(), data.GetSize(),
-                               std::max<int64_t>(position, 1) - 1);
+  static size_t Advance(const string_t& data, size_t from, size_t count) {
+    return from + Utf8CharacterOffset(data.GetData() + from,
+                                      data.GetSize() - from, count);
   }
 };
 
 struct SliceBits {
   static size_t Size(const string_t& data) { return Bit::BitLength(data); }
 
-  static size_t Offset(const string_t& data, int64_t position) {
-    return std::min<size_t>(std::max<int64_t>(position, 1) - 1, Size(data));
+  static size_t Advance(const string_t& data, size_t from, size_t count) {
+    return from + std::min(Size(data) - from, count);
   }
 
   static string_t Take(Vector& result, const string_t& data, Slice slice) {

@@ -182,7 +182,15 @@ class Timestamp {
   //! Convert the epoch (in microseconds) to a timestamp
   static timestamp_t FromEpochMicroSeconds(int64_t micros);
   //! Convert the epoch (in nanoseconds) to a timestamp
-  static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos);
+  static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos) {
+    if (nanos == std::numeric_limits<int64_t>::max()) {
+      return timestamp_t::infinity();
+    }
+    if (nanos == -std::numeric_limits<int64_t>::max()) {
+      return timestamp_t::ninfinity();
+    }
+    return timestamp_t(nanos / Interval::NANOS_PER_MICRO);
+  }
 
   //! Try convert a timestamp to epoch (in nanoseconds)
   static bool TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t& result);

@@ -460,16 +460,6 @@ timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
   return timestamp_t(micros);
 }
 
-timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
-  if (ns == std::numeric_limits<int64_t>::max()) {
-    return timestamp_t::infinity();
-  }
-  if (ns == -std::numeric_limits<int64_t>::max()) {
-    return timestamp_t::ninfinity();
-  }
-  return timestamp_t(ns / Interval::NANOS_PER_MICRO);
-}
-
 int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {
   D_ASSERT(timestamp.IsFinite());
   return timestamp.value / Interval::MICROS_PER_MSEC;

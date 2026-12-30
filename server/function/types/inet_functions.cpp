@@ -106,12 +106,13 @@ static uint16_t FullMask(uint8_t ip_type) {
 template<auto OP>
 static void InetFunction(DataChunk& args, ExpressionState&, Vector& result) {
   [&]<typename RESULT, typename... INPUTS>(RESULT (*)(INPUTS...)) {
+    const auto apply = [](INPUTS... inputs) { return OP(inputs...); };
     if constexpr (sizeof...(INPUTS) == 1) {
       GenericExecutor::ExecuteUnary<INPUTS..., RESULT>(args.data[0], result,
-                                                       args.size(), OP);
+                                                       args.size(), apply);
     } else {
       GenericExecutor::ExecuteBinary<INPUTS..., RESULT>(
-        args.data[0], args.data[1], result, args.size(), OP);
+        args.data[0], args.data[1], result, args.size(), apply);
     }
   }(OP);
 }
@@ -562,8 +563,8 @@ static INET_T BroadcastOf(INET_T input) {
 
 static bool InetToCidrCast(Vector& source, Vector& result, idx_t count,
                            CastParameters& parameters) {
-  GenericExecutor::ExecuteUnary<INET_T, INET_T>(source, result, count,
-                                                NetworkOf);
+  GenericExecutor::ExecuteUnary<INET_T, INET_T>(
+    source, result, count, [](INET_T input) { return NetworkOf(input); });
   return true;
 }
 

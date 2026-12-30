@@ -47,19 +47,19 @@ T LoadChecked(const_data_ptr_t ptr, const_data_ptr_t end) {
 //! conversion happens only when serializing the VARIANT to JSON).
 VariantLogicalType ShreddedLeafTypeId(const ShreddedGroupView& view,
                                       idx_t index) {
-  const auto type = view.typed_type.id();
-  if (!(VariantTypes::SetFromSQL(type) & kShreddedParquetVariantTypes)) {
+  const auto type = VariantTypes::FromSQL(view.typed_type.id());
+  if (!(VariantTypes::SetOf(type) & kShreddedParquetVariantTypes)) {
     throw NotImplementedException(
       "Variant shredding on type: '%s' is not implemented",
       view.typed_type.ToString());
   }
-  if (type == LogicalTypeId::BOOLEAN) {
+  if (type == VariantLogicalType::BOOL_TRUE) {
     auto leaf_index = view.leaf_format.sel->get_index(index);
     return UnifiedVectorFormat::GetData<bool>(view.leaf_format)[leaf_index]
              ? VariantLogicalType::BOOL_TRUE
              : VariantLogicalType::BOOL_FALSE;
   }
-  return VariantTypes::FromSQL(type);
+  return type;
 }
 
 constexpr auto kTypeOfPrimitive = [] {

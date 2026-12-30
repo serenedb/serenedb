@@ -406,9 +406,10 @@ void Bit::ThrowDifferentSizes(std::string_view verb) {
 void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {
   uint8_t* result_buf = reinterpret_cast<uint8_t*>(result.GetDataWriteable());
   const uint8_t* buf = reinterpret_cast<const uint8_t*>(input.GetData());
+  const idx_t size = input.GetSize();
 
   result_buf[0] = buf[0];
-  for (idx_t i = 1; i < input.GetSize(); i++) {
+  for (idx_t i = 1; i < size; i++) {
     result_buf[i] = static_cast<uint8_t>(~buf[i]);
   }
   Bit::Finalize(result);

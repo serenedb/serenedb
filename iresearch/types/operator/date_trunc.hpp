@@ -290,7 +290,7 @@ struct DateTrunc {
   }
 
   static int64_t YearsStart(int32_t days, int64_t years, int64_t first_year) {
-    const auto year = AnyDayToCivil(days).year - first_year;
+    const auto year = AnyDayToYearDay(days).year - first_year;
     return AnyCivilToDay(FloorDiv(year, years) * years + first_year, 1);
   }
 
@@ -395,7 +395,7 @@ struct DateTrunc {
       if (TryTableMonthStart(days, Interval::MONTHS_PER_YEAR, start)) {
         return start;
       }
-      return AnyCivilToDay(AnyDayToCivil(days).year, 1);
+      return int64_t{days} + 1 - AnyDayToYearDay(days).day;
     }
   };
 
@@ -449,8 +449,7 @@ struct DateTrunc {
 
     static int64_t Days(int32_t days) {
       const auto thursday = WeekOperator::Days(days) + 3;
-      return WeekOperator::Days(
-        AnyCivilToDay(AnyDayToCivil(thursday).year, 1, 4));
+      return WeekOperator::Days(thursday + 4 - AnyDayToYearDay(thursday).day);
     }
   };
 

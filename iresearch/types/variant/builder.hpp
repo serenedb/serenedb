@@ -296,31 +296,22 @@ struct VariantBuilder {
 //===--------------------------------------------------------------------===//
 // Emit (source: a VariantNode-like cursor)
 //===--------------------------------------------------------------------===//
-//! Collect the (non-missing) object children of a node in lexicographic key
-//! order
-template<typename NODE>
-auto CollectObjectChildren(const NODE& it) {
-  auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
-  using EntryT = std::decay_t<decltype(*object.begin())>;
-  std::vector<EntryT> children;
-  for (auto& entry : object) {
-    children.push_back(entry);
-  }
-  return children;
-}
-
 //! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
 //! into the builder.
 template<typename NODE>
 void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  using EntryT = decltype(CollectObjectChildren(root))::value_type;
+  const auto entries_of = [](const NODE& node) {
+    return node.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)
+      .OrderedEntries();
+  };
+  using EntriesT = decltype(entries_of(root));
   using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
 
   struct Frame {
     bool is_object = false;
     idx_t index = 0;
     idx_t block = 0;
-    std::vector<EntryT> object_children;
+    EntriesT object_children;
     std::optional<ArrayIterT> array_children;
   };
 
@@ -335,7 +326,7 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
     auto type_id = node.GetTypeId();
     switch (type_id) {
       case VariantLogicalType::OBJECT: {
-        auto children = CollectObjectChildren(node);
+        auto children = entries_of(node);
         auto n = children.size();
         if (stack.size() >= stack.capacity()) {
           stack.reserve(std::bit_ceil(stack.size() + 1));

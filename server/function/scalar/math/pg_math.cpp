@@ -221,7 +221,8 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
                                   duckdb::hugeint_t>(
-    args.data[0], args.data[1], result, args.size(), Apply);
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::hugeint_t a, duckdb::hugeint_t b) { return Apply(a, b); });
 }
 
 [[noreturn]] void ThrowInputOutOfRange() {
@@ -480,7 +481,8 @@ template<duckdb::interval_t (*Justify)(duckdb::interval_t)>
 void JustifyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
-    args.data[0], result, args.size(), Justify);
+    args.data[0], result, args.size(),
+    [](duckdb::interval_t span) { return Justify(span); });
 }
 
 duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,

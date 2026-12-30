@@ -480,7 +480,7 @@ void UnscaleDecimal(DataChunk& input, ExpressionState& state, Vector& result) {
   const auto scale =
     DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
   const auto power_of_ten = kPowersOfTen<T>[scale];
-  const auto half = UnsafeNumericCast<T>(power_of_ten / 2);
+  const auto half = kHalfPowersOfTen<T>[scale];
   UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T value) {
     return OP::Unscale(value, power_of_ten, half);
   });
@@ -556,7 +556,7 @@ struct RoundHalfToEven {
   static double Nearest(double value) { return RoundToNearestEven(value); }
   template<typename T>
   static bool RoundsAway(T quotient) {
-    return quotient % 2 != 0;
+    return (quotient & T{1}) != 0;
   }
 };
 
@@ -585,7 +585,7 @@ struct RoundPrecisionFunctionData : public FunctionData {
 };
 
 template<typename T, typename ROUND_POLICY>
-inline T RoundDivide(T input, T power_of_ten) {
+inline T RoundDivide(T input, T power_of_ten, T half) {
   if constexpr (!ROUND_POLICY::CAN_CARRY) {
     return UnsafeNumericCast<T>(input / power_of_ten);
   } else {
@@ -606,7 +606,6 @@ inline T RoundDivide(T input, T power_of_ten) {
     if (remainder < 0) {
       remainder = UnsafeNumericCast<T>(-remainder);
     }
-    T half = UnsafeNumericCast<T>(power_of_ten / 2);
     if (remainder > half ||
         (remainder == half && ROUND_POLICY::RoundsAway(quotient))) {
       quotient = UnsafeNumericCast<T>(input < 0 ? quotient - 1 : quotient + 1);
@@ -626,14 +625,15 @@ void RoundDecimalToNegativePrecision(DataChunk& input, ExpressionState& state,
     UnaryExecutor::Execute<T, T>(input.data[0], result, [](T) { return T{0}; });
     return;
   }
-  const auto divide_power_of_ten =
-    kPowersOfTen<T>[-info.target_scale + source_scale];
+  const auto dropped_digits = -info.target_scale + source_scale;
+  const auto divide_power_of_ten = kPowersOfTen<T>[dropped_digits];
+  const auto half = kHalfPowersOfTen<T>[dropped_digits];
   const auto multiply_power_of_ten = kPowersOfTen<T>[-info.target_scale];
   [[maybe_unused]] const bool check_overflow = info.check_overflow;
 
   UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
     auto rounded = UnsafeNumericCast<T>(
-      RoundDivide<T, ROUND_POLICY>(input, divide_power_of_ten) *
+      RoundDivide<T, ROUND_POLICY>(input, divide_power_of_ten, half) *
       multiply_power_of_ten);
     if constexpr (ROUND_POLICY::CAN_CARRY && std::is_same_v<T, hugeint_t>) {
       if (check_overflow &&
@@ -654,9 +654,11 @@ void RoundDecimalToPositivePrecision(DataChunk& input, ExpressionState& state,
   auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
   auto source_scale =
     DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
-  const auto power_of_ten = kPowersOfTen<T>[source_scale - info.target_scale];
+  const auto dropped_digits = source_scale - info.target_scale;
+  const auto power_of_ten = kPowersOfTen<T>[dropped_digits];
+  const auto half = kHalfPowersOfTen<T>[dropped_digits];
   UnaryExecutor::Execute<T, T>(input.data[0], result, [&](T input) {
-    return RoundDivide<T, ROUND_POLICY>(input, power_of_ten);
+    return RoundDivide<T, ROUND_POLICY>(input, power_of_ten, half);
   });
 }
 
@@ -796,7 +798,8 @@ struct RoundIntegerOperator {
     Wide rounded;
     TR result;
     if (!TryMultiplyOperator::Operation(
-          RoundDivide<Wide, ROUND_POLICY>(Wide(input), power_of_ten),
+          RoundDivide<Wide, ROUND_POLICY>(Wide(input), power_of_ten,
+                                          kHalfPowersOfTen<Wide>[-precision]),
           power_of_ten, rounded) ||
         !TryCast::Operation(rounded, result)) {
       throw OutOfRangeException("Overflow in %s of integer",

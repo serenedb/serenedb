@@ -396,8 +396,17 @@ void PhysicalOperator::Verify() {
 }
 
 static bool CanCacheType(const LogicalType& type) {
-  return !TypeVisitor::HoldsLists(type) &&
-         !TypeVisitor::Contains(type, LogicalTypeId::ARRAY);
+  return !TypeVisitor::Contains(type, [](const LogicalType& part) {
+    switch (part.id()) {
+      case LogicalTypeId::LIST:
+      case LogicalTypeId::MAP:
+      case LogicalTypeId::ARRAY:
+      case LogicalTypeId::VARIANT:
+        return true;
+      default:
+        return false;
+    }
+  });
 }
 
 CachingPhysicalOperator::CachingPhysicalOperator(

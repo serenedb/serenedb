@@ -548,13 +548,22 @@ static void ConvertValues(Vector& vector, ArrowArray& array, idx_t offset,
                           idx_t size, const ROWS& rows, OP&& convert) {
   const auto* source = ArrowBufferData<const SRC>(array, 1) + offset;
   auto* target = FlatVector::GetDataMutable<TGT>(vector);
+  for (idx_t row = 0; row < size; row++) {
+    target[row] = convert(source[rows[row]]);
+  }
+}
+
+//! For a conversion that not every value can take: a NULL can hide any value
+template<typename SRC, typename TGT, typename ROWS, typename OP>
+static void ConvertValidValues(Vector& vector, ArrowArray& array, idx_t offset,
+                               idx_t size, const ROWS& rows, OP&& convert) {
   const auto& validity = FlatVector::Validity(vector);
   if (validity.CannotHaveNull()) {
-    for (idx_t row = 0; row < size; row++) {
-      target[row] = convert(source[rows[row]]);
-    }
+    ConvertValues<SRC, TGT>(vector, array, offset, size, rows, convert);
     return;
   }
+  const auto* source = ArrowBufferData<const SRC>(array, 1) + offset;
+  auto* target = FlatVector::GetDataMutable<TGT>(vector);
   for (idx_t row = 0; row < size; row++) {
     if (validity.RowIsValid(row)) {
       target[row] = convert(source[rows[row]]);
@@ -584,7 +593,7 @@ static void ConvertTimes(Vector& vector, ArrowArray& array, idx_t offset,
   const auto day = source_units * Interval::SECS_PER_DAY;
   if (source_units > target_units) {
     D_ASSERT(source_units / target_units == Interval::NANOS_PER_MICRO);
-    ConvertValues<int64_t, TGT>(
+    ConvertValidValues<int64_t, TGT>(
       vector, array, offset, size, rows, [&](int64_t value) {
         return TGT(Time::CheckInDay(value, day, "Arrow") /
                    Interval::NANOS_PER_MICRO);
@@ -596,9 +605,11 @@ static void ConvertTimes(Vector& vector, ArrowArray& array, idx_t offset,
     return TGT(Time::CheckInDay(value, day, "Arrow") * factor);
   };
   if (source_units <= Interval::MSECS_PER_SEC) {
-    ConvertValues<int32_t, TGT>(vector, array, offset, size, rows, convert);
+    ConvertValidValues<int32_t, TGT>(vector, array, offset, size, rows,
+                                     convert);
   } else {
-    ConvertValues<int64_t, TGT>(vector, array, offset, size, rows, convert);
+    ConvertValidValues<int64_t, TGT>(vector, array, offset, size, rows,
+                                     convert);
   }
 }
 
@@ -612,12 +623,13 @@ static void ConvertTimestamps(Vector& vector, ArrowArray& array, idx_t offset,
   }
   if (source_units > target_units) {
     ConvertValues<int64_t, timestamp_t>(
-      vector, array, offset, size, rows,
-      Timestamp::FromEpochNanoSecondsPossiblyInfinite);
+      vector, array, offset, size, rows, [](int64_t nanoseconds) {
+        return Timestamp::FromEpochNanoSecondsPossiblyInfinite(nanoseconds);
+      });
     return;
   }
   const auto factor = target_units / source_units;
-  ConvertValues<int64_t, timestamp_t>(
+  ConvertValidValues<int64_t, timestamp_t>(
     vector, array, offset, size, rows, [&](int64_t value) {
       timestamp_t result;
       if (!Timestamp::TryFromEpochUnits(value, factor, result.value)) {
@@ -665,7 +677,7 @@ static void ConvertIntervals(Vector& vector, ArrowArray& array, idx_t offset,
       return;
     default: {
       const auto factor = Interval::MICROS_PER_SEC / UnitsPerSecond(unit);
-      ConvertValues<int64_t, interval_t>(
+      ConvertValidValues<int64_t, interval_t>(
         vector, array, offset, size, rows, [&](int64_t value) {
           interval_t result{0, 0, 0};
           if (__builtin_mul_overflow(value, factor, &result.micros)) {
@@ -839,8 +851,9 @@ static void ConvertDecimals(Vector& vector, ArrowArray& array, idx_t offset,
       if constexpr (sizeof(SRC) == sizeof(T)) {
         DirectConversion(vector, array, offset, size, rows);
       } else {
-        ConvertValues<SRC, T>(vector, array, offset, size, rows,
-                              [](SRC value) { return DecimalValue<T>(value); });
+        ConvertValidValues<SRC, T>(
+          vector, array, offset, size, rows,
+          [](SRC value) { return DecimalValue<T>(value); });
       }
     },
     [&] {
@@ -980,7 +993,7 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
             vector, array, offset, size, rows, [](int64_t milliseconds) {
               constexpr int64_t DAY =
                 Interval::MSECS_PER_SEC * Interval::SECS_PER_DAY;
-              return date_t(UnsafeNumericCast<int32_t>(milliseconds / DAY));
+              return date_t(static_cast<int32_t>(milliseconds / DAY));
             });
           break;
         default:

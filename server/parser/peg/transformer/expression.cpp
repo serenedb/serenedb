@@ -58,26 +58,44 @@ bool HasQuotes(const MatcherToken& token) {
 }
 
 struct IntervalFunction {
-  DatePartSpecifier unit;
   const char* name;
   LogicalTypeId argument;
 };
 
-constexpr IntervalFunction INTERVAL_FUNCTIONS[] = {
-  {DatePartSpecifier::YEAR, "to_years", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::MONTH, "to_months", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::DAY, "to_days", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::DECADE, "to_decades", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::CENTURY, "to_centuries", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::MILLENNIUM, "to_millennia", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::WEEK, "to_weeks", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::QUARTER, "to_quarters", LogicalTypeId::INTEGER},
-  {DatePartSpecifier::HOUR, "to_hours", LogicalTypeId::BIGINT},
-  {DatePartSpecifier::MINUTE, "to_minutes", LogicalTypeId::BIGINT},
-  {DatePartSpecifier::MICROSECONDS, "to_microseconds", LogicalTypeId::BIGINT},
-  {DatePartSpecifier::MILLISECONDS, "to_milliseconds", LogicalTypeId::DOUBLE},
-  {DatePartSpecifier::SECOND, "to_seconds", LogicalTypeId::DOUBLE},
-};
+constexpr std::optional<IntervalFunction> IntervalFunctionOf(
+  DatePartSpecifier unit) {
+  switch (unit) {
+    using enum DatePartSpecifier;
+    case YEAR:
+      return IntervalFunction{"to_years", LogicalTypeId::INTEGER};
+    case MONTH:
+      return IntervalFunction{"to_months", LogicalTypeId::INTEGER};
+    case DAY:
+      return IntervalFunction{"to_days", LogicalTypeId::INTEGER};
+    case DECADE:
+      return IntervalFunction{"to_decades", LogicalTypeId::INTEGER};
+    case CENTURY:
+      return IntervalFunction{"to_centuries", LogicalTypeId::INTEGER};
+    case MILLENNIUM:
+      return IntervalFunction{"to_millennia", LogicalTypeId::INTEGER};
+    case WEEK:
+      return IntervalFunction{"to_weeks", LogicalTypeId::INTEGER};
+    case QUARTER:
+      return IntervalFunction{"to_quarters", LogicalTypeId::INTEGER};
+    case HOUR:
+      return IntervalFunction{"to_hours", LogicalTypeId::BIGINT};
+    case MINUTE:
+      return IntervalFunction{"to_minutes", LogicalTypeId::BIGINT};
+    case MICROSECONDS:
+      return IntervalFunction{"to_microseconds", LogicalTypeId::BIGINT};
+    case MILLISECONDS:
+      return IntervalFunction{"to_milliseconds", LogicalTypeId::DOUBLE};
+    case SECOND:
+      return IntervalFunction{"to_seconds", LogicalTypeId::DOUBLE};
+    default:
+      return std::nullopt;
+  }
+}
 
 }  // namespace
 
@@ -3200,10 +3218,8 @@ PEGTransformerFactory::TransformIntervalLiteral(
     interval_unit = *interval;
   }
   auto expr = std::move(interval_parameter);
-  const auto* function = absl::c_find_if(
-    INTERVAL_FUNCTIONS,
-    [&](const IntervalFunction& each) { return each.unit == interval_unit; });
-  if (function == std::end(INTERVAL_FUNCTIONS)) {
+  const auto function = IntervalFunctionOf(interval_unit);
+  if (!function) {
     expr =
       std::make_unique<CastExpression>(LogicalType::INTERVAL, std::move(expr));
     return expr;

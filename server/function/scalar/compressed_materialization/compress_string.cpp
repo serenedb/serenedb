@@ -49,9 +49,10 @@ inline uint8_t StringCompress(const string_t& input) {
 template<typename RESULT_TYPE>
 void StringCompressFunction(DataChunk& args, ExpressionState& state,
                             Vector& result) {
-  UnaryExecutor::Execute<string_t, RESULT_TYPE>(args.data[0], result,
-                                                StringCompress<RESULT_TYPE>,
-                                                CMUtils::COMPRESS_ERRORS);
+  UnaryExecutor::Execute<string_t, RESULT_TYPE>(
+    args.data[0], result,
+    [](const string_t& input) { return StringCompress<RESULT_TYPE>(input); },
+    CMUtils::COMPRESS_ERRORS);
 }
 
 struct StringDecompressLocalState : public FunctionLocalState {

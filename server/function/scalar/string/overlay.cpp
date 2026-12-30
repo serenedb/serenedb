@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <optional>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -48,7 +49,7 @@ void OverlayFunction(DataChunk& args, ExpressionState&, Vector& result) {
       continue;
     }
     const auto& replacement = placing.GetValue();
-    auto length = static_cast<int64_t>(Units::Size(replacement));
+    int64_t length = 0;
     if (lengths) {
       const auto entry = (*lengths)[row];
       if (!entry.IsValid()) {
@@ -56,6 +57,8 @@ void OverlayFunction(DataChunk& args, ExpressionState&, Vector& result) {
         continue;
       }
       length = entry.GetValue();
+    } else {
+      length = static_cast<int64_t>(Units::Size(replacement));
     }
     if (start.GetValue() <= 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
@@ -66,9 +69,12 @@ void OverlayFunction(DataChunk& args, ExpressionState&, Vector& result) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                       ERR_MSG("integer out of range"));
     }
-    Units::Replace(writer, data.GetValue(),
-                   Units::Offset(data.GetValue(), start.GetValue()),
-                   Units::Offset(data.GetValue(), after), replacement);
+    const auto& text = data.GetValue();
+    const auto from = Units::Advance(text, 0, start.GetValue() - 1);
+    const auto to = length < 0
+                      ? Units::Advance(text, 0, std::max<int64_t>(after, 1) - 1)
+                      : Units::Advance(text, from, length);
+    Units::Replace(writer, text, from, to, replacement);
   }
 }
 

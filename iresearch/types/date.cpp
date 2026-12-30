@@ -321,49 +321,10 @@ int64_t Date::EpochMilliseconds(date_t date) {
   return result;
 }
 
-int32_t Date::ExtractYear(date_t date) { return AnyDayToCivil(date.days).year; }
-
-int32_t Date::ExtractMonth(date_t date) {
-  return static_cast<int32_t>(AnyDayToCivil(date.days).month);
-}
-
-int32_t Date::ExtractDay(date_t date) {
-  return static_cast<int32_t>(AnyDayToCivil(date.days).day);
-}
-
-int32_t Date::ExtractDayOfTheYear(date_t date) {
-  return static_cast<int32_t>(date.days - AnyCivilToDay(ExtractYear(date), 1) +
-                              1);
-}
-
 int64_t Date::ExtractJulianDay(date_t date) {
   // Julian Day 0 is (-4713, 11, 24) in the proleptic Gregorian calendar.
   static const int64_t JULIAN_EPOCH = -2440588;
   return date.days - JULIAN_EPOCH;
-}
-
-void Date::ExtractISOYearWeek(date_t date, int32_t& year, int32_t& week) {
-  const auto thursday = int64_t{date.days} + 4 - ExtractISODayOfTheWeek(date);
-  year = AnyDayToCivil(thursday).year;
-  week = static_cast<int32_t>((thursday - AnyCivilToDay(year, 1)) / 7 + 1);
-}
-
-int32_t Date::ExtractISOWeekNumber(date_t date) {
-  int32_t year, week;
-  ExtractISOYearWeek(date, year, week);
-  return week;
-}
-
-int32_t Date::ExtractISOYearNumber(date_t date) {
-  int32_t year, week;
-  ExtractISOYearWeek(date, year, week);
-  return year;
-}
-
-int32_t Date::ExtractWeekNumberRegular(date_t date, bool monday_first) {
-  const auto weekday = ExtractISODayOfTheWeek(date);
-  const auto since_first = monday_first ? weekday - 1 : weekday % 7;
-  return (ExtractDayOfTheYear(date) + 6 - since_first) / 7;
 }
 
 // Returns the date of the monday of the current week.

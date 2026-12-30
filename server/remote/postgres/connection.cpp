@@ -151,7 +151,7 @@ bool PostgresConnection::Reset() noexcept {
   const duckdb::TaskScheduler::BlockingScope blocking;
   _wire.SetDeadline(irs::network::Clock::now() + kResetLimit);
   const bool copying = _wire.InCopy();
-  if (copying && _copies_out) {
+  if (copying) {
     _wire.Cancel();
   }
   const auto status = _wire.TransactionStatus();
@@ -223,7 +223,6 @@ irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
 irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
                                             std::string_view select) {
   irs::pg::Result described;
-  _copies_out = true;
   Do(sql, [&](std::string_view sent) {
     return _wire.StartCopyOut(sql, {
                                      .before = SentBefore(sql, sent),
@@ -237,7 +236,6 @@ irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
 irs::pg::Result PostgresConnection::CopyIn(std::string_view sql,
                                            std::string_view select) {
   irs::pg::Result described;
-  _copies_out = false;
   Do(sql, [&](std::string_view sent) {
     return _wire.StartCopyIn(sql, {
                                     .before = SentBefore(sql, sent),

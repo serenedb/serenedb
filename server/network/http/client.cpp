@@ -46,6 +46,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -1262,6 +1263,7 @@ void Exchange::Log() {
   if (!Logged()) {
     return;
   }
+  SDB_IF_FAILURE("slow_http_log") { absl::SleepFor(absl::Milliseconds(500)); }
   auto* logger = _options.logger.get();
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;

@@ -1041,7 +1041,41 @@ def run(binary):
              "ALTER ROLE alice PASSWORD 'alice_db_pw'")
         check("oauth by role, an md5 password",
               login(f"{tcp} user=alice", "alice_db_pw").endswith(refused), True)
+        check("http oauth by role, a token beside an md5 password",
+              bearer_login(srv.http_port, token)[0], 401)
         su("ALTER ROLE alice PASSWORD 'alice_db_pw'")
+
+        su("CREATE ROLE staff")
+        su(f"SET hba = 'host all +staff 127.0.0.1/32 {jwt_rule}\n"
+           f"host all all 127.0.0.1/32 {jwt_rule} "
+           "password_method=scram-sha-256'")
+        carol = f"{tcp} user=carol sslmode=require"
+        token = issuer.token(dict(jwt_claims, sub="carol@example.com"))
+        check("jwt by role, a role gives itself a password",
+              login(carol, token, "ALTER ROLE CURRENT_USER PASSWORD 'own_pw'"),
+              "ALTER ROLE")
+        check("jwt by role, the password a role gave itself",
+              login(carol, "own_pw"), "scram-sha-256:carol")
+        check("jwt by role, a token of a role that gave itself a password",
+              login(carol, token).endswith(
+                  'password authentication failed for user "carol"'), True)
+        su("GRANT staff TO carol")
+        check("jwt, a token of a role in a group that keeps to tokens",
+              login(carol, token), "jwt:carol@example.com")
+        check("jwt, a password of a role in a group that keeps to tokens",
+              login(carol, "own_pw").endswith(
+                  'JWT authentication failed for user "carol"'), True)
+        check("jwt, a role cannot leave a group that keeps to tokens",
+              login(carol, token, "REVOKE staff FROM CURRENT_USER"),
+              'DETAIL:  Only roles with the ADMIN option on role "staff" may '
+              'revoke this role.')
+        su("REVOKE staff FROM carol")
+        check("jwt by role, a role clears its own password",
+              login(carol, "own_pw", "ALTER ROLE CURRENT_USER PASSWORD NULL"),
+              "ALTER ROLE")
+        check("jwt by role, a token of a role that cleared its password",
+              login(carol, token), "jwt:carol@example.com")
+        su("DROP ROLE staff")
 
         secret = os.urandom(32)
         keys = os.path.join(pki, "jwks.json")

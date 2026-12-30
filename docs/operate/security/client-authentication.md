@@ -157,7 +157,14 @@ An option a method does not take is refused with PostgreSQL's message, such as `
   hostssl all all 0.0.0.0/0 jwt map=okta jwt_jwks_url=https://example.okta.com/oauth2/v1/keys jwt_issuers=https://example.okta.com jwt_audiences=api://serenedb jwt_matching_claim_key=email
   ```
 
-- **`password_method=scram-sha-256`** lets one `oauth` or `jwt` rule serve people, who log in with tokens, and applications, which keep a password: a role that has a password logs in with it, as under a `scram-sha-256` rule, and a role without one logs in with a token. No role takes both. `ALTER ROLE reports PASSWORD NULL` moves a role to tokens and `ALTER ROLE reports PASSWORD '...'` moves it back, which a role may also do to itself; sessions that are open go on. A password past its `VALID UNTIL` is refused and does not open the role to tokens. The server asks for what the role takes, so anyone who can connect learns whether a role has a password.
+- **`password_method=scram-sha-256`** lets one `oauth` or `jwt` rule serve people, who log in with tokens, and applications, which keep a password: a role that has a password logs in with it, as under a `scram-sha-256` rule, and a role without one logs in with a token. No role takes both. `ALTER ROLE reports PASSWORD NULL` moves a role to tokens and `ALTER ROLE reports PASSWORD '...'` moves it back; sessions that are open go on. A password past its `VALID UNTIL` is refused, and so is one stored as MD5, which has to be set again; neither opens the role to tokens. The server asks for what the role takes, so anyone who can connect learns whether a role has a password.
+
+  A role may set and clear its own password, and so may its members after `SET ROLE`. Someone who logs in with tokens can therefore give their role a password, which works without the issuer, even after the issuer has disabled them. To keep roles on tokens whatever password they have, make them members of a group and put a rule for it, without the option, first. Here the members of `staff` always need a token:
+
+  ```text
+  hostssl all +staff 0.0.0.0/0 oauth map=okta issuer=https://example.okta.com scope=openid audience=api://serenedb
+  hostssl all all    0.0.0.0/0 oauth map=okta issuer=https://example.okta.com scope=openid audience=api://serenedb password_method=scram-sha-256
+  ```
 
 A login with a token, through `oauth` or `jwt`, also shows the token's claims to SQL as JSON in the setting `request.jwt.claims`, the name PostgREST and Supabase use, as in `current_setting('request.jwt.claims')::json->>'email'`; that session cannot change them. After any other login the setting is `NULL` until set, as an unset custom parameter is in PostgreSQL, and may be set, as PostgREST sets it with `set_config` for each request.
 

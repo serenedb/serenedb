@@ -81,8 +81,13 @@ class BinSet {
   template<typename Use>
   IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
     const size_t blocks = runs.size() / kBlock;
-    for (size_t block = NextBlock(runs.data(), 0, blocks); block < blocks;
-         block = NextBlock(runs.data(), block + 1, blocks)) {
+    for (size_t block = 0; block < blocks; ++block) {
+      if (!HasAny(runs.data() + block * kBlock)) {
+        block = NextBlock(runs.data(), block + 1, blocks);
+        if (block == blocks) {
+          break;
+        }
+      }
       for (size_t i = block * kBlock; i < (block + 1) * kBlock; ++i) {
         if (Has(runs[i])) {
           use(i);
@@ -99,6 +104,13 @@ class BinSet {
  private:
   static constexpr size_t kBlock = 8;
 
+  bool HasAny(const uint64_t* block) const {
+    uint8_t any = 0;
+    for (size_t i = 0; i < kBlock; ++i) {
+      any |= _has[HashRun::BinOf(block[i])];
+    }
+    return any != 0;
+  }
   size_t NextBlock(const uint64_t* runs, size_t block, size_t blocks) const;
 
   std::array<uint8_t, HashRun::kBins> _has{};

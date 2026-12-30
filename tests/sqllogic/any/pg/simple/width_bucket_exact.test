@@ -11,17 +11,17 @@ by_bounds	by_thresholds	midpoint	close_bounds	documented
 query
 SELECT x, width_bucket(x, 0.1, 0.7, 6) AS up, width_bucket(x, 0.7, 0.1, 6) AS down,
        width_bucket(x, -0.7, 0.1, 8) AS negative, width_bucket(x::numeric(38, 10), 0.1, 0.7, 6) AS wide
-FROM (VALUES (0.0), (0.1), (0.2), (0.3), (0.35), (0.6), (0.7), (0.8), (NULL)) t(x) ORDER BY x;
+FROM (VALUES (0.00), (0.10), (0.20), (0.30), (0.35), (0.60), (0.70), (0.80), (NULL)) t(x) ORDER BY x;
 ----
 x	up	down	negative	wide
-0.0	0	7	8	0
-0.1	1	7	9	1
-0.2	2	6	9	2
-0.3	3	5	9	3
+0.00	0	7	8	0
+0.10	1	7	9	1
+0.20	2	6	9	2
+0.30	3	5	9	3
 0.35	3	4	9	3
-0.6	6	2	9	6
-0.7	7	1	9	7
-0.8	7	0	9	7
+0.60	6	2	9	6
+0.70	7	1	9	7
+0.80	7	0	9	7
 NULL	NULL	NULL	NULL	NULL
 
 query

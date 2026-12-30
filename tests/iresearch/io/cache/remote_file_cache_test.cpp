@@ -484,24 +484,25 @@ TEST_F(RemoteFileCacheTest, ReadFailureAllowsRetry) {
 }
 
 TEST_F(RemoteFileCacheTest, FailedPieceReleasesUnscheduledBlocks) {
-  const tests::WorkerThreads workers{1};
+  const NoWorkers no_workers;
 
   CountingSourceFileSystem fs;
   ExternalFileCache cache;
-  constexpr idx_t PIECE_BLOCKS = PIECE_SIZE / BLOCK;
   TestFile file(test_dir() / "external_file_cache_cancelled_piece.bin",
-                2 * PIECE_BLOCKS * BLOCK);
+                2 * PIECE_SIZE);
   auto cached = file.Open(cache, fs);
 
   fs.Fail(1);
   try {
-    cache.PinRange(*cached, 0, 2 * PIECE_BLOCKS * BLOCK);
+    cache.PinRange(*cached, 0, 2 * PIECE_SIZE);
     ADD_FAILURE() << "Expected injected read failure";
   } catch (const IOException& error) {
     EXPECT_TRUE(
       std::string_view(error.what()).contains("injected read failure"));
   }
-  ASSERT_FALSE((cache.IsCached(*cached, PIECE_BLOCKS * BLOCK, BLOCK)));
+  ASSERT_EQ(fs.TakeReads(),
+            (std::vector<std::pair<idx_t, idx_t>>{{0, PIECE_SIZE}}));
+  ASSERT_FALSE(cache.IsCached(*cached, PIECE_SIZE, BLOCK));
   auto pin = cache.Pin(*cached, PIECE_BLOCKS);
   ASSERT_TRUE((HoldsExpectedBytes(pin, PIECE_BLOCKS)));
 }

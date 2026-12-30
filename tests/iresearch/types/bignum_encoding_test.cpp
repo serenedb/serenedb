@@ -39,18 +39,15 @@ TEST(BignumEncodingTest, BigEndianMagnitudeAndComplementedNegativeBytes) {
     EXPECT_EQ(static_cast<uint8_t>(encoded[0]), 0x80 ^ mask);
     EXPECT_EQ(static_cast<uint8_t>(encoded[1]), mask);
     EXPECT_EQ(static_cast<uint8_t>(encoded[2]), magnitude.size() ^ mask);
+    const bignum_t value{string_t{encoded}};
+    const BignumDigits digits{value};
+    EXPECT_EQ(digits.is_negative, negative);
+    ASSERT_EQ(digits.bytes.size(), magnitude.size());
     for (size_t i = 0; i < magnitude.size(); ++i) {
       EXPECT_EQ(static_cast<uint8_t>(encoded[i + 3]), magnitude[i] ^ mask);
+      EXPECT_EQ(digits.Digit(digits.bytes[i]), magnitude[i]);
     }
-    const bignum_t number{string_t{encoded}};
-    const BignumDigits digits{number};
-    std::vector<uint8_t> decoded;
-    for (const auto byte : digits.bytes) {
-      decoded.push_back(digits.Digit(byte));
-    }
-    EXPECT_EQ(digits.is_negative, negative);
-    EXPECT_EQ(decoded, magnitude);
-    EXPECT_EQ(Bignum::BignumToVarchar(number), decimal);
+    EXPECT_EQ(Bignum::BignumToVarchar(value), decimal);
   };
   check("0", {0}, false);
   check("-1", {1}, true);

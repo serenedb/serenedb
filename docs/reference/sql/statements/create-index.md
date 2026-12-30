@@ -240,4 +240,5 @@ Drop the index `title_idx`:
 
 - [Inverted Index](../../../search/index.md) — conceptual guide
 - [CREATE TEXT SEARCH DICTIONARY](create-text-search-dictionary/index.md) — analyzer reference
+- [A text search dictionary is an SQL expression](https://serenedb.com/blog/text-search-dictionary-expressions) — why a dictionary is an SQL expression and how its stages work as functions
 - [Full-Text Search Functions](../functions/search/full-text.md)

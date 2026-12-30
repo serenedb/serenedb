@@ -174,12 +174,6 @@ class BoundExpressionSQLExportState {
   BoundExpressionSQLExportResult ExportOperator(
     const BoundOperatorExpression& expression,
     const LogicalPlanVerificationPath& path);
-  BoundExpressionSQLExportResult CompressedMaterializationFailure(
-    const BoundFunctionExpression& expression,
-    const LogicalPlanVerificationPath& path, std::string message);
-  std::optional<BoundExpressionSQLExportResult>
-  TryExportCompressedMaterialization(const BoundFunctionExpression& expression,
-                                     const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportScalarFunction(
     const BoundFunctionExpression& expression,
     const LogicalPlanVerificationPath& path);

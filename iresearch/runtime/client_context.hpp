@@ -73,6 +73,9 @@ class ClientContext {
   }
   void ClearInterrupt();
   void SetDeadline(optional_idx deadline);
+  optional_idx Deadline() const {
+    return query_deadline.load(std::memory_order_relaxed);
+  }
   void SuppressInterrupts();
   void InterruptCheck() const;
   bool InterruptPending() const;
@@ -104,7 +107,7 @@ class ClientContext {
   const std::shared_ptr<SessionMemory> memory;
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
-  std::atomic<optional_idx> query_deadline;
+  std::atomic<optional_idx> query_deadline{optional_idx{}};
   std::shared_ptr<Logger> logger;
   ClientConfig config;
   QueryCounters counters;

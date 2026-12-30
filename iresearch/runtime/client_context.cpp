@@ -122,18 +122,17 @@ void ClientContext::InterruptCheck() const {
   if (IsInterrupted()) {
     throw InterruptException();
   }
-  if (DeadlinePassed(query_deadline.load(std::memory_order_relaxed))) {
+  if (DeadlinePassed(Deadline())) {
     throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
   }
 }
 
 bool ClientContext::InterruptPending() const {
-  return IsInterrupted() ||
-         DeadlinePassed(query_deadline.load(std::memory_order_relaxed));
+  return IsInterrupted() || DeadlinePassed(Deadline());
 }
 
 absl::Duration ClientContext::TimeLeft() const {
-  const auto deadline = query_deadline.load(std::memory_order_relaxed);
+  const auto deadline = Deadline();
   if (!deadline.IsValid()) {
     return absl::InfiniteDuration();
   }

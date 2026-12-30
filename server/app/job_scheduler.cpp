@@ -67,8 +67,7 @@ class CallerScope final : public duckdb::InterruptListener {
   CallerScope(duckdb::ClientContext& context,
               const duckdb::ClientContext& caller)
     : _context{context}, _caller{caller.GetSchedulerAccount()} {
-    ConnectionContext::Get(_context).caller_deadline =
-      caller.query_deadline.load(std::memory_order_relaxed);
+    ConnectionContext::Get(_context).caller_deadline = caller.Deadline();
     _caller->interrupts.Listen(*this);
   }
   ~CallerScope() { _caller->interrupts.Unlisten(*this); }

@@ -24,6 +24,9 @@ class BoundParameterExpression : public Expression {
  public:
   explicit BoundParameterExpression(const duckdb::Identifier& identifier);
 
+  static std::unique_ptr<Expression> OfResult(const duckdb::Identifier& name,
+                                              const LogicalType& type);
+
  public:
   const duckdb::Identifier& Identifier() const { return identifier; }
   duckdb::Identifier& IdentifierMutable() { return identifier; }

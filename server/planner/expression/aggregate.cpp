@@ -96,7 +96,8 @@ bool BoundAggregateExpression::IsNullWithoutRows() const {
 bool BoundAggregateExpression::PropagatesNullValues() const {
   const auto type = GetReturnType().InternalType();
   return type != PhysicalType::LIST && type != PhysicalType::STRUCT &&
-         type != PhysicalType::ARRAY && IsNullWithoutRows();
+         type != PhysicalType::ARRAY &&
+         !function.GetDefinition()->KeepsNullRows() && IsNullWithoutRows();
 }
 
 std::unique_ptr<Expression> BoundAggregateExpression::Copy() const {

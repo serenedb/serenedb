@@ -1023,15 +1023,19 @@ static bool BloomFilterExcludes(const Value& constant,
   // equal, so no single hash can rule out a row group containing one.
   switch (constant.type().InternalType()) {
     case PhysicalType::FLOAT: {
-      auto float_value = constant.GetValue<float>();
-      if (Value::IsNan(float_value)) {
+      const auto value = constant.GetValue<float>();
+      if (Value::IsNan(value)) {
         return false;
       }
-      if (float_value == 0.0f) {
-        return !bloom_filter.FilterCheck(ValueXH64FixedWidth(0.0f)) &&
-               !bloom_filter.FilterCheck(ValueXH64FixedWidth(-0.0f));
-      }
-      break;
+      const auto lacks = [&](float stored) {
+        if (schema.type_info != ParquetExtraTypeInfo::FLOAT16) {
+          return !bloom_filter.FilterCheck(ValueXH64FixedWidth(stored));
+        }
+        const auto half = static_cast<_Float16>(stored);
+        return half != stored || !bloom_filter.FilterCheck(ValueXH64FixedWidth(
+                                   std::bit_cast<uint16_t>(half)));
+      };
+      return lacks(value) && (value != 0 || lacks(-value));
     }
     case PhysicalType::DOUBLE: {
       auto double_value = constant.GetValue<double>();
@@ -1152,6 +1156,12 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
       return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
+      if (schema.parquet_type != duckdb_parquet::Type::FLOAT &&
+          schema.parquet_type != duckdb_parquet::Type::DOUBLE &&
+          schema.type_info != ParquetExtraTypeInfo::FLOAT16) {
+        return std::nullopt;
+      }
+      return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::DATE:

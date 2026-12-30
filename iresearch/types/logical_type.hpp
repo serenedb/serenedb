@@ -306,7 +306,6 @@ struct LogicalTypeInfo {
 
  public:
   bool is_domain : 1 = false;
-  bool numbers_objects : 1 = false;
 
  private:
   //! Atomic intrusive ref-count
@@ -515,8 +514,7 @@ struct LogicalType {
   LogicalType WithBases() const;
   LogicalType WithoutName() const;
   static LogicalType Builtin(const LogicalType& structure,
-                             sdb::catalog::Oid oid, std::string name,
-                             bool numbers_objects = false);
+                             sdb::catalog::Oid oid, std::string name);
 
   bool HasExtensionInfo() const {
     return type_info_.get().extension_info != nullptr;

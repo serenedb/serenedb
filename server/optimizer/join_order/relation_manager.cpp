@@ -11,6 +11,8 @@
 
 #include "server/optimizer/join_order/relation_manager.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -447,7 +449,11 @@ static bool RemovesDuplicates(const LogicalOperator& op) {
 
 static bool PassesThrough(const LogicalOperator& op) {
   return op.children.size() == 1 && !OperatorNeedsRelation(op.type) &&
-         !OperatorIsNonReorderable(op.type);
+         !OperatorIsNonReorderable(op.type) &&
+         (op.type != LogicalOperatorType::LOGICAL_FILTER ||
+          absl::c_all_of(op.expressions, [](const auto& condition) {
+            return ExpressionContainsColumnRef(*condition);
+          }));
 }
 
 bool RelationManager::ExtractJoinRelations(
@@ -577,6 +583,7 @@ bool RelationManager::ExtractRelations(
       }
       return AddRelation(input_op, parent, *operator_stats);
     }
+    case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_LIMIT: {
       RelationStats stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
@@ -586,17 +593,22 @@ bool RelationManager::ExtractRelations(
         stats_complete = false;
         return false;
       }
-      auto& limit = downCast<LogicalLimit>(*op);
-      if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-        stats.cardinality =
-          std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
-      }
-      limit.SetEstimatedCardinality(stats.cardinality);
-      if (!datasource_filters.empty()) {
+      const auto filter = [&] {
         stats.cardinality =
           std::max<idx_t>(1, LossyNumericCast<idx_t>(
                                static_cast<double>(stats.cardinality) *
                                RelationStatisticsHelper::DEFAULT_SELECTIVITY));
+      };
+      if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+        filter();
+      } else if (auto& limit = downCast<LogicalLimit>(*op);
+                 limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+        stats.cardinality =
+          std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
+      }
+      op->SetEstimatedCardinality(stats.cardinality);
+      if (!datasource_filters.empty()) {
+        filter();
       }
       return AddRelation(input_op, parent, stats);
     }

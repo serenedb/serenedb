@@ -30,6 +30,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::ann {
 
@@ -74,7 +75,7 @@ class MaxSimCandidates {
   BatchCollectors _tokens;
   irs::containers::FlatHashMap<doc_id_t, score_t> _best;
   irs::containers::FlatHashMap<doc_id_t, Reached> _reached;
-  std::vector<MaxSimBound> _bounds;
+  irs::ScratchVector<MaxSimBound> _bounds;
   std::vector<size_t> _group_first;
   std::vector<doc_id_t> _null_vectors;
 };

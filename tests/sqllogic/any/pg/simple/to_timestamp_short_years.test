@@ -65,6 +65,12 @@ SELECT i, to_timestamp(t, 'YYYY-MM-DD HH12:MI a.m.') AT TIME ZONE 'UTC' FROM (VA
 4	NULL
 
 query
+SELECT i, to_timestamp(t, 'YYYY-MM-DD HH12:MI A.M.') AT TIME ZONE 'UTC', to_timestamp(t, 'YYYY-MM-DD HH12:MI P.M.') AT TIME ZONE 'UTC', to_timestamp(t, 'YYYY-MM-DD HH12:MI p.m.') AT TIME ZONE 'UTC' FROM (VALUES (1, '2024-01-02 05:30 P.M.'), (2, '2024-01-02 12:00 a.m.')) v(i, t) ORDER BY i;
+----
+1	2024-01-02 17:30:00	2024-01-02 17:30:00	2024-01-02 17:30:00
+2	2024-01-02 00:00:00	2024-01-02 00:00:00	2024-01-02 00:00:00
+
+query
 SELECT i, to_date(t, 'FMDDth FMMonth YYYY') FROM (VALUES (1, '1st March 2024'), (2, '22nd May 2024'), (3, '3rd December 2023')) v(i, t) ORDER BY i;
 ----
 1	2024-03-01

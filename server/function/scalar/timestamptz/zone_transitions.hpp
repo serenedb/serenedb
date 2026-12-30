@@ -31,7 +31,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -91,13 +91,7 @@ struct ICUZoneTransitions {
 
  private:
   static std::shared_ptr<const ZoneLUT> SessionZone(ClientContext& context) {
-    Value zone;
-    if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                                   zone) ||
-        zone.IsNull()) {
-      return nullptr;
-    }
-    auto name = zone.ToString();
+    auto name = Settings::Get<"TimeZone", std::string>(context);
     return ZoneLUT::Get(name);
   }
 

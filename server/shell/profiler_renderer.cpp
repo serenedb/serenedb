@@ -371,7 +371,7 @@ bool OpenProfileInBrowser(ShellState& state) {
 
 std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(
   duckdb::ClientContext& context, std::string_view name) {
-  if (!duckdb_shell::ShellState::GetReference()) {
+  if (!duckdb_shell::ShellState::IsShell(context)) {
     return nullptr;
   }
   if (absl::EqualsIgnoreCase(name, "web")) {

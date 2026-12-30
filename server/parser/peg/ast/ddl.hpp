@@ -208,9 +208,4 @@ struct MemberOptionClause {
   bool value = true;
 };
 
-struct AnalyzeTarget {
-  QualifiedName table;
-  std::vector<Identifier> columns;
-};
-
 }  // namespace duckdb

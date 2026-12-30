@@ -20,6 +20,7 @@ import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
 from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.config import Build  # noqa: E402
 from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
                                Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
@@ -333,6 +334,36 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
 
 
+@pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])
+def test_a_running_server_is_changed_only_without_a_build_to_start_another(monkeypatch, tmp_path, build_dir,
+                                                                           server_of_set):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    (base / "session.test").write_text("statement ok\nSET threads = 1\n")
+    (base / "set.test").write_text("statement ok\nSET GLOBAL threads = 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sqllogic, "_private_run", lambda *args: lambda r: "own")
+    monkeypatch.setattr(sqllogic, "_shared_run", lambda *args: lambda r: "running")
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=build_dir))
+    args = SimpleNamespace(server="127.0.0.1:7890", corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    for rerun in (False, True):
+        assert {(u.id.rsplit("/", 1)[1], u.run(SimpleNamespace(alone=rerun)), u.fixtures_for(int(rerun)))
+                for u in units} == {("session.test", "running", ("servers",)),
+                                    ("set.test", server_of_set, () if server_of_set == "own" else ("servers",))}
+
+
+def test_an_installed_package_is_a_build(tmp_path):
+    with pytest.raises(SystemExit, match="neither a build directory nor an installed package"):
+        Build.load(tmp_path, tmp_path)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serened").write_text("")
+    build = Build.load(tmp_path, tmp_path)
+    assert (build.config_name(), build.fault_injection) == ("perf", False)
+    assert build.bin("serened") == tmp_path / "bin" / "serened"
+
+
 def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
     for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow",
@@ -358,6 +389,20 @@ def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypa
     assert "internet" in cli.DEFAULT_SUITES
 
 
+def test_a_server_of_one_file_does_not_wait_for_the_disk_either(monkeypatch, tmp_path):
+    class Started(Exception):
+        pass
+
+    def start(*args, settings, **kwargs):
+        raise Started(settings)
+
+    monkeypatch.setattr(sqllogic, "Server", start)
+    run = sqllogic._private_run(None, None, "sdb/set.test", "pg-wire-simple", None)
+    with pytest.raises(Started) as started:
+        run(SimpleNamespace(dir=tmp_path, profile_dir=tmp_path))
+    assert started.value.args == ({"fsync_mode": "none"},)
+
+
 def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
     ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
                                                 sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),
@@ -367,7 +412,7 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
     monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
     monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
-    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SERVER_SETTINGS)
     server.start()
     assert issued == ["SET GLOBAL fsync_mode = 'none'"]
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)
@@ -410,6 +455,56 @@ def test_a_test_waits_as_many_times_longer_as_its_build_runs_slower(monkeypatch,
                                "servers", "serenedb")
     assert run(r).status == PASSED
     assert argvs[0][argvs[0].index("--retry-scale") + 1] == "8"
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_record_can_ask_for_the_platform_it_needs(monkeypatch, tmp_path, platform):
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+    monkeypatch.setattr(sqllogic.sys, "platform", platform)
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0),
+                          timing=SimpleNamespace(expect=lambda unit: 1.0))
+    args = SimpleNamespace(override=False)
+    server = SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None, pid=lambda: 1, alive=lambda: True,
+                             stop=lambda: None)
+    argvs = [sqllogic._runner_args(ctx, args, "sdb/a.test", "pg-wire-simple", server, {})]
+
+    def spawn(argv, **kwargs):
+        argvs.append(argv)
+        raise InterruptedError
+
+    monkeypatch.setattr(fuzz, "Server", lambda *args, **kwargs: SimpleNamespace(start=lambda: server))
+    monkeypatch.setattr(fuzz.proc, "spawn", spawn)
+    r = SimpleNamespace(env={}, exec=lambda argv, **kwargs: argvs.append(argv), log=tmp_path / "log.txt",
+                        outcome=lambda res: Outcome(PASSED, ""), dir=tmp_path, profile_dir=tmp_path,
+                        deadline=math.inf, cancelled=lambda: False)
+    sqllogic._duck_run(ctx, args, "duck/a.test")(r)
+    with pytest.raises(InterruptedError):
+        fuzz._cancellation_run(ctx, ["sdb/a.test"], "pg-wire-simple", 60)(r)
+    labels = [[argv[i + 1] for i, arg in enumerate(argv) if arg == "--label"] for argv in argvs]
+    assert labels == [["serenedb", platform], ["duckdb", platform], ["serenedb", platform]]
+
+
+@pytest.mark.parametrize("cores, threads", [(3, 8), (8, 0), (64, 0)])
+def test_a_sql_test_can_count_on_eight_threads_however_few_cores_the_machine_has(
+        monkeypatch, tmp_path, cores, threads):
+    started = []
+
+    def start(*args, threads, **kwargs):
+        started.append(threads)
+        raise InterruptedError
+
+    monkeypatch.setattr(sqllogic, "cpu_count", lambda: cores)
+    for name in ("Server", "ServerPool", "RestartingServer"):
+        monkeypatch.setattr(sqllogic, name, start)
+    ctx = SimpleNamespace(jobs=1, config=SimpleNamespace(units_per_server=4))
+    args = SimpleNamespace(server=None, servers=1)
+    r = SimpleNamespace(dir=tmp_path, profile_dir=tmp_path)
+    for run in (lambda: sqllogic.fixture_factories(ctx, args)["servers"](ctx),
+                lambda: sqllogic._private_run(ctx, args, "sdb/a.test", "pg-wire-simple", None)(r),
+                lambda: sqllogic._recovery_run(ctx, args, "recovery/a.test")(r)):
+        with pytest.raises(InterruptedError):
+            run()
+    assert started == [threads] * 3
 
 
 def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
@@ -649,6 +744,7 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
                         outcome=lambda res: Outcome(PASSED, ""))
     assert units[0].run(r).status == PASSED
     assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
+                       "--label", sys.platform,
                        "--shutdown-timeout", "60", "--retry-scale", "1"], sqllogic.THREADS, base)]
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):

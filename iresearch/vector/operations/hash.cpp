@@ -597,10 +597,9 @@ TextHashes::TextHashes(const Vector& texts)
 
 static void HashIfUnknown(hash_t& known, const string_t& text,
                           const bool is_null) {
-  const std::atomic_ref hash(known);
-  if (auto unknown = hash.load(std::memory_order_acquire); unknown == 0) {
-    hash.compare_exchange_strong(unknown, HashOp::Operation(text, is_null),
-                                 std::memory_order_acq_rel);
+  if (const std::atomic_ref hash(known);
+      hash.load(std::memory_order_relaxed) == 0) {
+    hash.store(HashOp::Operation(text, is_null), std::memory_order_relaxed);
   }
 }
 
@@ -633,7 +632,7 @@ const Vector& TextHashes::Get(const Vector& texts,
   bool knows_all = true;
   for (idx_t i = 0; i < count; i++) {
     const auto entry = entry_of(i);
-    if (std::atomic_ref(known[entry]).load(std::memory_order_acquire) == 0) {
+    if (std::atomic_ref(known[entry]).load(std::memory_order_relaxed) == 0) {
       irs::PrefetchTwoLines(strings[entry].GetData());
       knows_all = false;
     }

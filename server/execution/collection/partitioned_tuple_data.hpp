@@ -87,6 +87,8 @@ class PartitionedTupleData {
                    PartitionedTupleData& new_partitioned_data,
                    optional_ptr<PartitionedTupleDataRepartitionKeyTracker>
                      key_tracker = nullptr,
+                   TupleDataPinProperties properties =
+                     TupleDataPinProperties::UNPIN_AFTER_DONE,
                    bool own_strings = false);
   //! Unpins the data
   void Unpin();

@@ -208,12 +208,11 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
 static const std::shared_ptr<TextHashes>& FindHashes(
   const DictionaryEntry& entry)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
-  if (!entry.cached_hashes && !entry.looked_for_hashes) {
+  if (!entry.cached_hashes) {
     if (const auto texts = entry.cached_texts.lock()) {
       entry.cached_hashes =
         GlobalObjectCache::Get().Get<TextHashes>(texts->cache, texts->key);
     }
-    entry.looked_for_hashes = true;
   }
   return entry.cached_hashes;
 }
@@ -257,16 +256,13 @@ void DictionaryVector::KeepHashes(const Vector& input) {
   }
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   const absl::MutexLock guard(entry.cached_hashes_lock);
-  if (FindHashes(entry)) {
-    return;
-  }
   const auto texts = entry.cached_texts.lock();
-  if (!texts) {
+  if (!texts || FindHashes(entry)) {
     return;
   }
   auto& cache = GlobalObjectCache::Get();
   const auto count = entry.data.size();
-  if (cache.HasRoom(count * sizeof(hash_t))) {
+  if (cache.CanAdmit(texts->cache, count * sizeof(hash_t))) {
     entry.cached_hashes = std::make_shared<TextHashes>(count);
     cache.Put(texts->cache, texts->key, entry.cached_hashes);
   }

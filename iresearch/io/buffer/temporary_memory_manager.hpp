@@ -72,7 +72,7 @@ class TemporaryMemoryState {
   void UpdateReservation(ClientContext& context);
   //! Get the reservation of this state
   idx_t GetReservation() const;
-  idx_t GetFairShare(ClientContext& context, idx_t competitors);
+  idx_t GetFairShare(ClientContext& context);
   //! Set the materialization penalty for this state
   void SetMaterializationPenalty(idx_t new_materialization_penalty);
   //! Get the materialization penalty for this state

@@ -3683,6 +3683,7 @@ void JoinHashTable::Repartition(JoinHashTable& global_ht) {
     buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, global_ht.radix_bits,
     layout_ptr->ColumnCount() - 1, context);
   sink_collection->Repartition(context, *new_sink_collection, nullptr,
+                               TupleDataPinProperties::UNPIN_AFTER_DONE,
                                !global_ht.string_references.Empty());
   sink_collection = std::move(new_sink_collection);
   global_ht.Merge(*this);

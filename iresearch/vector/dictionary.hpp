@@ -33,8 +33,6 @@ class TextHashes final : public ObjectCacheEntry {
                     const SelectionVector* rows, idx_t count);
 
  private:
-  CacheRank Rank() const final { return CacheRank::DerivedData; }
-
   Vector hashes;
   std::atomic<bool> complete{false};
 };
@@ -69,7 +67,6 @@ class DictionaryEntry {
   //! const)
   mutable absl::Mutex cached_hashes_lock;
   mutable std::shared_ptr<TextHashes> cached_hashes;
-  mutable bool looked_for_hashes = false;
   std::weak_ptr<const CachedTexts> cached_texts;
 };
 

@@ -357,13 +357,11 @@ idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {
 }
 
 SharedBudget::Failure BufferPool::Reclaim(
-  TryChargeFunction charge, const GlobalObjectCache::Handle& requester,
-  bool may_spill) {
+  TryChargeFunction charge, const GlobalObjectCache::Handle& requester) {
   return EvictUntil(charge, [&](auto failure, EvictionGenerations seen) {
     FlushOnBulkDeallocation();
     try {
-      return EvictAny(QueryContext(), failure, seen, requester, 0, nullptr,
-                      may_spill);
+      return EvictAny(QueryContext(), failure, seen, requester);
     } catch (const IOException& e) {
       throw OutOfMemoryException(
         "failed to free %s of memory: %s",
@@ -459,9 +457,9 @@ bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
 bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure,
                           EvictionGenerations seen,
                           const GlobalObjectCache::Handle& requester,
-                          idx_t reuse_size, std::unique_ptr<FileBuffer>* buffer,
-                          bool may_spill) {
-  EvictionRequest request{context, reuse_size, buffer, may_spill, {}};
+                          idx_t reuse_size,
+                          std::unique_ptr<FileBuffer>* buffer) {
+  EvictionRequest request{context, reuse_size, buffer, {}};
   if (TryEvict(request, failure, seen, requester)) {
     return true;
   }
@@ -478,13 +476,8 @@ bool BufferPool::TryEvict(EvictionRequest& request,
   const auto bytes = failure.missing;
   request.owner = failure.full == &root ? nullptr : failure.full;
   request.busy = false;
-  if (EvictQueues(request, bytes, requester)) {
-    return true;
-  }
-  if (!request.may_spill) {
-    return false;
-  }
-  if ((!request.owner || request.busy) && block_progress.Await(seen.blocks)) {
+  if (EvictQueues(request, bytes) ||
+      ((!request.owner || request.busy) && block_progress.Await(seen.blocks))) {
     return true;
   }
   return !request.owner &&
@@ -514,7 +507,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
     }
     return {};
   };
-  EvictionRequest request{context, 0, nullptr, true, {}};
+  EvictionRequest request{context, 0, nullptr, {}};
   const auto failure = EvictUntil(
     fits, [&](SharedBudget::Failure step, const EvictionGenerations seen) {
       step.missing = std::min(step.missing, BYTES_AT_ONCE);
@@ -523,8 +516,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
   return failure.missing;
 }
 
-idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes,
-                              const GlobalObjectCache::Handle& requester) {
+idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   auto& remote_files = *queues[kRemoteFiles.first];
   const auto remote_floor = request.owner ? 0 : GetExternalFileCacheMinMemory();
   const std::span all{queues};
@@ -532,15 +524,6 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes,
   for (auto& queue :
        request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count)
                      : all) {
-    if (!request.owner && queue == queues[kManagedBuffers.first]) {
-      freed += GlobalObjectCache::Get().EvictDecodedData(
-        bytes - freed,
-        request.may_spill ? GetMaxMemory() / CACHE_MIN_MEMORY_DIVISOR : 0,
-        requester);
-      if (freed >= bytes || !request.may_spill) {
-        return freed;
-      }
-    }
     const auto keep = queue.get() == &remote_files ? remote_floor : 0;
     freed += EvictQueue(request, *queue, bytes - freed, keep);
     if (freed >= bytes || (request.buffer && *request.buffer)) {
@@ -632,7 +615,7 @@ idx_t BufferPool::GetExternalFileCacheMinMemory() const {
   const auto size =
     external_file_cache_min_memory.load(std::memory_order_relaxed);
   if (size == DConstants::INVALID_INDEX) {
-    return GetMaxMemory() / CACHE_MIN_MEMORY_DIVISOR;
+    return GetMaxMemory() / EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR;
   }
   return size;
 }

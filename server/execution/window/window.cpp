@@ -909,11 +909,13 @@ WindowHashGroup::ExecutorGlobalStates& WindowHashGroup::GetGlobalStates(
   const auto order_begin = gsink.op.partition_info.RequiresPartitionColumns()
                              ? 0
                              : sort_expr.Partitions().size();
+  static const ValidityMask no_peers;
   for (auto& wexec : executors) {
     auto& wexpr = wexec->wexpr;
-    auto& order_mask = order_masks[order_begin + wexpr.OrderBy().size()];
-    gestates.emplace_back(
-      wexec->GetGlobalState(client, count, partition_mask, order_mask));
+    const auto peers = order_masks.find(order_begin + wexpr.OrderBy().size());
+    gestates.emplace_back(wexec->GetGlobalState(
+      client, count, partition_mask,
+      peers == order_masks.end() ? no_peers : peers->second));
   }
 
   return gestates;

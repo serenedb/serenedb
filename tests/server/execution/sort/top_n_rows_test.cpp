@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -34,6 +36,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -154,6 +157,20 @@ class TopN {
       bounds += bound.Refresh(_boundary.Key());
     }
     return bounds;
+  }
+
+  std::optional<std::string> PublishCutOf(const Table& table) {
+    const auto before = _boundary.Key().Newest();
+    irs::TopNRows top{duckdb::Allocator::DefaultAllocator(), _columns,
+                      irs::TopNRows::Texts::Copied, 1, _known};
+    for (const auto& chunk : table.chunks) {
+      top.Add(*chunk, *OrdersOf(*chunk));
+    }
+    top.Cut();
+    EXPECT_EQ(before, _boundary.Key().Newest());
+    EXPECT_FALSE(top.AreBestIn(_boundary));
+    top.PublishCut();
+    return _boundary.Key().Newest();
   }
 
   std::vector<uint64_t> Take() {
@@ -580,6 +597,24 @@ TEST(TopNRowsTest, TheBoundMovesOftenOnlyWhereThatDropsRows) {
   EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 500)), 26);
   const auto any = MakeTable(kRows, 1 << 30, rng);
   EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(any, 0)), 26);
+}
+
+TEST(TopNRowsTest, ACutThatMetABusyBoundIsPublishedOnRequest) {
+  if (!duckdb::FaultPoints::Arm("sort_key_boundary_is_busy")) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  constexpr size_t kLimit = 100;
+  constexpr uint64_t kDistinct = 1 << 30;
+  Rng rng{11};
+  TopN top{{{kNumber}}, kLimit};
+  EXPECT_FALSE(top.PublishCutOf(MakeTable(kLimit - 1, kDistinct, rng)));
+  const auto table = MakeTable(50 * kLimit, kDistinct, rng);
+  auto keys = top.KeysOf(table);
+  absl::c_sort(keys);
+  EXPECT_EQ(keys[kLimit - 1], top.PublishCutOf(table));
+  EXPECT_EQ(keys[kLimit - 1],
+            top.PublishCutOf(MakeTable(kLimit, kDistinct, rng)));
 }
 
 }  // namespace

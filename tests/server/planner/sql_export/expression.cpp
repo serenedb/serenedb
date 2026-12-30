@@ -12,7 +12,6 @@
 #include "tests/server/planner/sql_export/expression.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <gtest/gtest.h>
 
 #include <functional>
@@ -34,7 +33,6 @@
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/planner.hpp"
 #include "server/session/connection.hpp"
-#include "tests/server/check_result.hpp"
 
 namespace duckdb::expression_test {
 
@@ -109,36 +107,6 @@ BoundExpressionSQLExportContext ResolveBinding(ColumnBinding target,
     return ResolvedSQLColumnReference{names, type};
   };
   return context;
-}
-
-void RequireRoundTrip(Connection& connection, const Expression& expression,
-                      const BoundExpressionSQLExportContext& context,
-                      const std::string& from_clause,
-                      const std::string& oracle_expression) {
-  auto exported = BoundExpressionSQLExporter::Export(expression, context);
-  ASSERT_TRUE(exported.IsValid());
-  std::string issue_description;
-  if (exported.HasError()) {
-    for (auto& issue : exported.GetIssues()) {
-      issue_description += absl::StrFormat(
-        "code=%d message=%s; ", static_cast<idx_t>(issue.code), issue.message);
-    }
-  }
-  SCOPED_TRACE(issue_description);
-  ASSERT_TRUE(exported.IsSuccess());
-  auto exported_sql = "SELECT " + exported.GetValue()->ToString() + from_clause;
-  auto exported_result = connection.Query(exported_sql);
-  auto export_error =
-    exported_result->HasError() ? exported_result->GetError() : std::string();
-  SCOPED_TRACE(::testing::Message{} << "exported SQL=" << exported_sql);
-  SCOPED_TRACE(::testing::Message{} << "export error=" << export_error);
-  ASSERT_FALSE(exported_result->HasError());
-  auto oracle_result =
-    connection.Query("SELECT " + oracle_expression + from_clause);
-  ASSERT_FALSE(oracle_result->HasError());
-  SCOPED_TRACE(::testing::Message{} << "exported SQL=" << exported_sql);
-
-  test::CheckRows(*exported_result, *oracle_result);
 }
 
 void RequireIssue(const ExportResult& result,

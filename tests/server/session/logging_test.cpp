@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
@@ -33,11 +34,9 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/value.hpp"
 #include "iresearch/utils/log/logging.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
-#include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -48,6 +47,7 @@
 
 namespace {
 
+using duckdb::LogContextScope;
 using duckdb::LogLevel;
 
 class LoggingTest : public ::testing::Test {
@@ -66,49 +66,55 @@ class LoggingTest : public ::testing::Test {
   const duckdb::LogConfig _before = _manager.GetConfig();
 };
 
-void LogMessages(const auto& source) {
-  for (const auto level : magic_enum::enum_values<LogLevel>()) {
-    for (const auto type : {"default", "custom_type"}) {
-      DUCKDB_LOG_INTERNAL(source, type, level, "log-a-lot: simple");
-      DUCKDB_LOG_INTERNAL(source, type, level, "log-a-lot: %s", "format");
-      DUCKDB_LOG_INTERNAL(source, type, level,
-                          std::string{"log-a-lot: string"});
+struct TestLogStorage final : duckdb::LogStorage {
+  struct Message {
+    LogContextScope scope;
+    std::string type;
+    LogLevel level;
+    std::string text;
+  };
+
+  explicit TestLogStorage(std::string_view prefix) : prefix{prefix} {}
+
+  void Write(const duckdb::LogEntry& entry) final {
+    if (entry.message.starts_with(prefix)) {
+      messages.push_back({entry.origin.context.scope, std::string{entry.type},
+                          entry.level, std::string{entry.message}});
     }
   }
-}
+
+  std::string prefix;
+  std::vector<Message> messages;
+};
 
 TEST_F(LoggingTest, DatabaseAndConnectionLogOverloads) {
+  const auto storage = std::make_shared<TestLogStorage>("log-a-lot:");
+  _manager.SetLogStorage("test_log_storage", storage);
   _manager.SetLogLevel(LogLevel::LOG_TRACE);
   duckdb::Connection con;
-  LogMessages(_manager.GlobalLoggerReference());
-  LogMessages(*con.context);
-  _manager.Flush();
-
-  const auto result = con.Query(
-    "SELECT scope, type, log_level, message FROM "
-    "sdb_logs(denormalized_table=true) "
-    "WHERE starts_with(message, 'log-a-lot:') ORDER BY 1, 2, 3, 4");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  const auto rows = result->Collection().GetRows();
-  size_t row = 0;
-  for (const auto scope : {"CONNECTION", "DATABASE"}) {
-    for (const auto type : {"custom_type", "default"}) {
-      for (const auto level :
-           {"DEBUG", "ERROR", "FATAL", "INFO", "TRACE", "WARNING"}) {
-        for (const auto text :
-             {"log-a-lot: format", "log-a-lot: simple", "log-a-lot: string"}) {
-          SCOPED_TRACE(row);
-          ASSERT_LT(row, rows.size());
-          EXPECT_EQ(rows.GetValue(0, row).ToString(), scope);
-          EXPECT_EQ(rows.GetValue(1, row).ToString(), type);
-          EXPECT_EQ(rows.GetValue(2, row).ToString(), level);
-          EXPECT_EQ(rows.GetValue(3, row).ToString(), text);
-          ++row;
+  const auto check = [&](const auto& source, LogContextScope scope) {
+    for (const auto level : magic_enum::enum_values<LogLevel>()) {
+      for (const auto type : {"default", "custom_type"}) {
+        const auto first = storage->messages.size();
+        DUCKDB_LOG_INTERNAL(source, type, level, "log-a-lot: simple");
+        DUCKDB_LOG_INTERNAL(source, type, level, "log-a-lot: %s", "format");
+        DUCKDB_LOG_INTERNAL(source, type, level,
+                            std::string{"log-a-lot: string"});
+        ASSERT_EQ(storage->messages.size(), first + 3);
+        for (size_t i = first; i < first + 3; ++i) {
+          const auto& message = storage->messages[i];
+          EXPECT_EQ(message.scope, scope);
+          EXPECT_EQ(message.type, type);
+          EXPECT_EQ(message.level, level);
         }
+        EXPECT_EQ(storage->messages[first].text, "log-a-lot: simple");
+        EXPECT_EQ(storage->messages[first + 1].text, "log-a-lot: format");
+        EXPECT_EQ(storage->messages[first + 2].text, "log-a-lot: string");
       }
     }
-  }
-  EXPECT_EQ(row, rows.size());
+  };
+  check(_manager.GlobalLoggerReference(), LogContextScope::DATABASE);
+  check(*con.context, LogContextScope::CONNECTION);
 }
 
 struct ThreadLogState final : duckdb::LocalTableFunctionState {
@@ -142,36 +148,24 @@ void RegisterThreadLogger(duckdb::BuiltinFunctions& loader) {
 SDB_TEST_FUNCTIONS kThreadLogger{"thread logger", &RegisterThreadLogger};
 
 TEST_F(LoggingTest, ThreadContext) {
+  const auto storage = std::make_shared<TestLogStorage>("thread_logger");
+  _manager.SetLogStorage("test_log_storage", storage);
   duckdb::Connection con;
   con.Query("FROM test_thread_logger()")->ThrowIfError();
-  const auto result = con.Query(
-    "SELECT scope, message FROM sdb_logs(denormalized_table=true) "
-    "WHERE starts_with(message, 'thread_logger')");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  ASSERT_EQ(result->RowCount(), 1);
-  const auto& logs = result->Collection();
-  EXPECT_EQ(logs.GetValue(0, 0).ToString(), "THREAD");
-  EXPECT_EQ(logs.GetValue(1, 0).ToString(), "thread_logger");
+  ASSERT_EQ(storage->messages.size(), 1);
+  EXPECT_EQ(storage->messages.front().scope, LogContextScope::THREAD);
+  EXPECT_EQ(storage->messages.front().text, "thread_logger");
 }
-
-struct TestLogStorage final : duckdb::LogStorage {
-  void Write(const duckdb::LogEntry& entry) final {
-    if (entry.message == "HELLO, BRO") {
-      received = true;
-    }
-  }
-
-  bool received = false;
-};
 
 TEST_F(LoggingTest, PluggableStorage) {
   duckdb::Connection con;
-  const auto storage = std::make_shared<TestLogStorage>();
+  const auto storage = std::make_shared<TestLogStorage>("HELLO, BRO");
   _manager.SetLogStorage("test_log_storage", storage);
   _manager.SetLogStorage(duckdb::LogConfig::IN_MEMORY_STORAGE_NAME);
   con.Query("SET logging_storage = 'test_log_storage'")->ThrowIfError();
   con.Query("SELECT write_log('HELLO, BRO')")->ThrowIfError();
-  EXPECT_TRUE(storage->received);
+  ASSERT_EQ(storage->messages.size(), 1);
+  EXPECT_EQ(storage->messages.front().text, "HELLO, BRO");
 }
 
 struct TextLogType : duckdb::DefaultLogType {

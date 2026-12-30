@@ -47,11 +47,6 @@ BoundExpressionSQLExportContext ResolveBinding(ColumnBinding target,
                                                std::vector<Identifier> names,
                                                LogicalType type);
 
-void RequireRoundTrip(Connection& connection, const Expression& expression,
-                      const BoundExpressionSQLExportContext& context,
-                      const std::string& from_clause,
-                      const std::string& oracle_expression);
-
 void RequireIssue(const ExportResult& result,
                   LogicalPlanVerificationIssueCode code,
                   const LogicalPlanVerificationPath& path);

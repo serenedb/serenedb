@@ -67,10 +67,14 @@ statement ok
 CREATE TEMP TABLE payload(b BYTEA, d DATE);
 
 statement ok
-PREPARE add_payload AS INSERT INTO payload VALUES ($1::BYTEA, $2);
+PREPARE add_payload AS INSERT INTO payload VALUES ($1::BYTEA, $2)
+RETURNING octet_length(b) AS bytes, encode(b, 'hex') AS data, d;
 
-statement ok
+query
 EXECUTE add_payload('\x610062ff'::BYTEA, DATE '1992-01-03');
+----
+bytes	data	d
+4	610062ff	1992-01-03
 
 query
 SELECT octet_length(b) AS bytes, encode(b, 'hex') AS data, d FROM payload;
@@ -119,3 +123,33 @@ direct_1
 direct_2
 prepared_1
 prepared_2
+
+statement ok
+CREATE TEMP TABLE returning_ids(id INTEGER);
+
+statement ok
+PREPARE returning_insert AS INSERT INTO returning_ids(id) VALUES (1) RETURNING id AS inserted;
+
+statement ok
+PREPARE returning_update AS UPDATE returning_ids SET id = 1 RETURNING id AS updated;
+
+statement ok
+PREPARE returning_delete AS DELETE FROM returning_ids WHERE id = 1 RETURNING id AS deleted;
+
+query
+EXECUTE returning_insert;
+----
+inserted
+1
+
+query
+EXECUTE returning_update;
+----
+updated
+1
+
+query
+EXECUTE returning_delete;
+----
+deleted
+1

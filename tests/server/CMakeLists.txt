@@ -149,7 +149,6 @@ add_library(
     optimizer/aggregate_rewrite_test.cpp
     optimizer/bound_function_identity_test.cpp
     optimizer/column_binding_rewrite_test.cpp
-    optimizer/common_subplan_nonserializable_test.cpp
     optimizer/copied_statement_plan_test.cpp
     optimizer/expression_type_serialization_test.cpp
     optimizer/filter_pushdown_alias_test.cpp

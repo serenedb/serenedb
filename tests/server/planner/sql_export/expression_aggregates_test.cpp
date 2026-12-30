@@ -23,6 +23,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -108,20 +109,14 @@ TEST(SqlExportExpressionAggregatesTest,
 TEST(SqlExportExpressionAggregatesTest,
      AggregateSQLClausesRetainLogicalResultAnnotations) {
   Connection connection;
-  connection
-    .Query(
-      "CREATE TEMP TABLE clause_values(v VARCHAR); INSERT INTO clause_values "
-      "VALUES "
-      "('A'),('a')")
-    ->ThrowIfError();
   sdb::test::BeginStatement(*connection.context);
   LogicalPlanVerificationPath path;
   path.root = LogicalPlanVerificationPathRoot::STANDALONE_EXPRESSION;
-  auto plan = BindExportQuery(connection, "SELECT last(v) FROM clause_values");
-  auto expression = FindExpression(*plan, [](const Expression& candidate) {
-    return candidate.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE;
-  });
-  ASSERT_TRUE(expression);
+  std::vector<std::unique_ptr<Expression>> arguments;
+  arguments.push_back(std::make_unique<BoundColumnRefExpression>(
+    LogicalType::VARCHAR, ColumnBinding(TableIndex(1), ProjectionIndex(0))));
+  auto expression =
+    BindBuiltinAggregate(*connection.context, "last", std::move(arguments));
   for (bool binary : {false, true}) {
     auto copy = binary ? BinaryRoundTrip(*connection.context, *expression)
                        : expression->Copy();
@@ -137,10 +132,6 @@ TEST(SqlExportExpressionAggregatesTest,
                 ExpressionClass::FUNCTION);
     ASSERT_TRUE(call.GetValue()->GetQualifiedName() ==
                 QualifiedName(Identifier("last")));
-    auto direct = connection.Query("SELECT (" + call.GetValue()->ToString() +
-                                   ")='A' FROM clause_values");
-    direct->ThrowIfError();
-    ASSERT_TRUE(direct->Collection().GetValue(0, 0) == Value::BOOLEAN(false));
     aggregate.SetReturnType(LogicalType::VARCHAR_COLLATION("nocase"));
     auto rejected = BoundExpressionSQLExporter::ExportAggregateCallAtPath(
       aggregate, context, path);
@@ -150,11 +141,15 @@ TEST(SqlExportExpressionAggregatesTest,
                   "aggregate_call_result_type"));
     auto ordinary = BoundExpressionSQLExporter::Export(aggregate, context);
     ASSERT_TRUE(ordinary.IsSuccess());
-    auto annotated =
-      connection.Query("SELECT (" + ordinary.GetValue()->ToString() +
-                       ")='A' FROM clause_values");
-    annotated->ThrowIfError();
-    ASSERT_TRUE(annotated->Collection().GetValue(0, 0) == Value::BOOLEAN(true));
+    ASSERT_EQ(ordinary.GetValue()->GetExpressionClass(),
+              ExpressionClass::COLLATE);
+    const auto& collated = downCast<CollateExpression>(*ordinary.GetValue());
+    EXPECT_EQ(collated.Collation(), "nocase");
+    ASSERT_EQ(collated.Child().GetExpressionClass(), ExpressionClass::CAST);
+    const auto& cast = downCast<CastExpression>(collated.Child());
+    EXPECT_TRUE(cast.TargetType().Equals(
+      *TypeExpression::FromLogicalType(LogicalType::VARCHAR)));
+    EXPECT_TRUE(cast.Child().Equals(*call.GetValue()));
   }
   const ColumnBinding binding(TableIndex(1), ProjectionIndex(0));
   for (const auto& type :

@@ -27,6 +27,8 @@
 #include "server/function/aggregate_function.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -234,6 +236,17 @@ static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
 SDB_TEST_FUNCTIONS kSQLExportFunctions{"SQLExportFunctions",
                                        &RegisterSQLExportFunctions};
 
+static void CheckRegisteredCall(Connection& connection,
+                                const ExportResult& exported,
+                                const Value& expected) {
+  ASSERT_TRUE(exported.IsSuccess());
+  auto result = connection.Query("SELECT " + exported.GetValue()->ToString());
+  result->ThrowIfError();
+  ASSERT_EQ(result->GetTypes(), std::vector<LogicalType>{expected.type()});
+  ASSERT_EQ(result->RowCount(), 1);
+  EXPECT_EQ(result->Collection().GetValue(0, 0), expected);
+}
+
 TEST(SqlExportExpressionFunctionsTest,
      IncrementalScalarRegistrationPreservesLiveSQLIdentity) {
   Connection source;
@@ -275,11 +288,7 @@ TEST(SqlExportExpressionFunctionsTest,
       downCast<FunctionExpression>(*exported.GetValue()).GetQualifiedName() ==
       QualifiedName(name));
     plan.reset();
-    auto rebound = target.Query("SELECT " + exported.GetValue()->ToString());
-    rebound->ThrowIfError();
-    ASSERT_TRUE(rebound->GetTypes() == std::vector<LogicalType>{value.type()});
-    ASSERT_TRUE(rebound->RowCount() == 1);
-    ASSERT_TRUE(rebound->Collection().GetValue(0, 0) == value);
+    CheckRegisteredCall(target, exported, value);
   }
   ScalarFunction standalone(name, {LogicalType::INTEGER}, LogicalType::INTEGER,
                             ScalarFunction::NopFunction);
@@ -288,8 +297,9 @@ TEST(SqlExportExpressionFunctionsTest,
   auto bound = standalone.Bind(*source.context, std::move(children));
   ASSERT_TRUE(ExpressionExecutor::EvaluateScalar(*source.context, *bound) ==
               Value::INTEGER(-7));
-  RequireRoundTrip(target, *bound, context, std::string(),
-                   "incremental_sql_identity(-7::INTEGER)");
+  CheckRegisteredCall(target,
+                      BoundExpressionSQLExporter::Export(*bound, context),
+                      Value::INTEGER(-7));
   source.Rollback();
 }
 
@@ -297,45 +307,27 @@ TEST(SqlExportExpressionFunctionsTest, SupportsRepresentedCatalogBindState) {
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
 
-  auto bind_scalar = [&](const std::string& name) {
-    auto plan = BindExportQuery(
-      connection,
-      "SELECT " + name + "(CAST(7 AS INTEGER), CAST(99 AS INTEGER))");
-    auto expression = FindExpression(*plan, [&](const Expression& candidate) {
-      return candidate.GetExpressionClass() ==
-               ExpressionClass::BOUND_FUNCTION &&
-             downCast<BoundFunctionExpression>(candidate)
-                 .Function()
-                 .GetName() == name;
-    });
-    EXPECT_TRUE(expression);
-    return expression ? expression->Copy() : nullptr;
+  auto bound_arguments = [](bool second) {
+    InvocationArguments arguments;
+    arguments.push_back(Constant(Value::INTEGER(7)));
+    if (second) {
+      arguments.push_back(Constant(Value::INTEGER(99)));
+    }
+    return arguments;
   };
-  auto bind_aggregate = [&](
-                          const std::string& name,
-                          const std::string& arguments = "CAST(7 AS INTEGER)") {
-    auto plan =
-      BindExportQuery(connection, "SELECT " + name + "(" + arguments + ")");
-    auto expression = FindExpression(*plan, [&](const Expression& candidate) {
-      return candidate.GetExpressionClass() ==
-               ExpressionClass::BOUND_AGGREGATE &&
-             downCast<BoundAggregateExpression>(candidate)
-                 .Function()
-                 .GetName() == name;
-    });
-    EXPECT_TRUE(expression);
-    return expression ? expression->Copy() : nullptr;
-  };
-
   BoundExpressionSQLExportContext context;
   LogicalPlanVerificationPath root_path;
   root_path.root = LogicalPlanVerificationPathRoot::STANDALONE_EXPRESSION;
 
   std::vector<std::pair<std::string, std::unique_ptr<Expression>>> represented;
-  represented.emplace_back("ordinary_bound_scalar",
-                           bind_scalar("ordinary_bound_scalar"));
-  represented.emplace_back("ordinary_bound_sum",
-                           bind_aggregate("ordinary_bound_sum"));
+  represented.emplace_back(
+    "ordinary_bound_scalar",
+    BindBuiltinScalarFunction(*connection.context, "ordinary_bound_scalar",
+                              bound_arguments(true)));
+  represented.emplace_back(
+    "ordinary_bound_sum",
+    BindBuiltinAggregate(*connection.context, "ordinary_bound_sum",
+                         bound_arguments(false)));
   for (auto& entry : represented) {
     SCOPED_TRACE(entry.first);
     ASSERT_TRUE(entry.second);
@@ -352,21 +344,24 @@ TEST(SqlExportExpressionFunctionsTest, SupportsRepresentedCatalogBindState) {
     ASSERT_TRUE(
       downCast<FunctionExpression>(*result.GetValue()).GetQualifiedName() ==
       QualifiedName(Identifier(entry.first)));
-    const std::string oracle = entry.first + (scalar ? "(7, 99)" : "(7)");
+    const auto expected = scalar ? Value::INTEGER(7) : Value::BIGINT(7);
     auto serialized = BinaryRoundTrip(*connection.context, expression);
-    RequireRoundTrip(connection, *serialized, context, std::string(), oracle);
-    RequireRoundTrip(connection, expression, context, std::string(), oracle);
+    CheckRegisteredCall(
+      connection, BoundExpressionSQLExporter::Export(*serialized, context),
+      expected);
+    CheckRegisteredCall(connection, result, expected);
   }
 
-  auto lost_scalar = bind_scalar("lost_scalar_argument");
+  auto lost_scalar = BindBuiltinScalarFunction(
+    *connection.context, "lost_scalar_argument", bound_arguments(true));
   ASSERT_TRUE(lost_scalar);
   ASSERT_TRUE(
     downCast<BoundFunctionExpression>(*lost_scalar).GetChildren().size() == 1);
   RequireIssue(BoundExpressionSQLExporter::Export(*lost_scalar, context),
                LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION,
                root_path);
-  auto lost_aggregate = bind_aggregate(
-    "lost_sum_argument", "CAST(7 AS INTEGER), CAST(99 AS INTEGER)");
+  auto lost_aggregate = BindBuiltinAggregate(
+    *connection.context, "lost_sum_argument", bound_arguments(true));
   ASSERT_TRUE(lost_aggregate);
   ASSERT_TRUE(
     downCast<BoundAggregateExpression>(*lost_aggregate).GetChildren().size() ==
@@ -418,6 +413,17 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
   sdb::test::BeginStatement(*connection.context);
   BoundExpressionSQLExportContext context;
 
+  auto check_builtin = [&](const Expression& expression,
+                           const Identifier& name) {
+    auto result = BoundExpressionSQLExporter::Export(expression, context);
+    ASSERT_TRUE(result.IsSuccess());
+    ASSERT_EQ(result.GetValue()->GetExpressionClass(),
+              ExpressionClass::FUNCTION);
+    const auto& call = downCast<FunctionExpression>(*result.GetValue());
+    EXPECT_TRUE(call.IsBuiltin());
+    EXPECT_EQ(call.GetQualifiedName(), QualifiedName(name));
+    ASSERT_EQ(call.GetArguments().size(), 1);
+  };
   auto abs_definition = GetBuiltinScalarFunction(
     *connection.context, "abs", std::array{LogicalType{LogicalType::INTEGER}});
   FunctionBinder function_binder(*connection.context);
@@ -432,19 +438,13 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
   copied_children.push_back(Constant(Value::INTEGER(-7)));
   auto copied_scalar =
     abs_definition->Bind(*connection.context, std::move(copied_children));
-  RequireRoundTrip(connection, *copied_scalar, context, std::string(),
-                   "abs(-7::INTEGER)");
+  check_builtin(*copied_scalar, "abs");
   for (const bool clone : {false, true}) {
     auto definition = clone ? std::make_shared<ScalarFunction>(*abs_definition)
                             : abs_definition;
     auto bound = bind_scalar_definition(std::move(definition));
-    auto exported = BoundExpressionSQLExporter::Export(*bound, context);
-    ASSERT_TRUE(exported.IsSuccess());
-    auto& call = downCast<FunctionExpression>(*exported.GetValue());
-    EXPECT_TRUE(call.IsBuiltin());
-    EXPECT_EQ(call.GetQualifiedName(), QualifiedName(Identifier("abs")));
-    RequireRoundTrip(connection, *bound->Copy(), context, std::string(),
-                     "abs(-7::INTEGER)");
+    check_builtin(*bound, "abs");
+    check_builtin(*bound->Copy(), "abs");
   }
   ScalarFunctionSet scalar_set(Identifier("abs"));
   scalar_set.functions.push_back(abs_definition);
@@ -457,8 +457,7 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
                 .GetDefinition() == scalar_set.GetFunctionByOffset(0));
   ASSERT_TRUE(ExpressionExecutor::EvaluateScalar(
                 *connection.context, *applied_scalar) == Value::INTEGER(7));
-  RequireRoundTrip(connection, *applied_scalar, context, std::string(),
-                   "abs(-7::INTEGER)");
+  check_builtin(*applied_scalar, "abs");
 
   auto sum_definition = GetBuiltinAggregateFunction(
     *connection.context, "sum", std::array{LogicalType{LogicalType::INTEGER}});
@@ -474,8 +473,7 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
                         ? std::make_shared<AggregateFunction>(*sum_definition)
                         : sum_definition;
     auto bound = bind_aggregate_definition(std::move(definition));
-    RequireRoundTrip(connection, *bound->Copy(), context, std::string(),
-                     "sum(7::INTEGER)");
+    check_builtin(*bound->Copy(), "sum");
   }
   InvocationArguments copied_aggregate_children;
   copied_aggregate_children.push_back(Constant(Value::INTEGER(7)));
@@ -483,8 +481,7 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
     *connection.context, std::move(copied_aggregate_children));
   ASSERT_TRUE(EvaluateAggregate(*copied_aggregate) ==
               Value::HUGEINT(hugeint_t(7)));
-  RequireRoundTrip(connection, *copied_aggregate, context, std::string(),
-                   "sum(7::INTEGER)");
+  check_builtin(*copied_aggregate, "sum");
 
   AggregateFunctionSet aggregate_set(Identifier("sum"));
   aggregate_set.functions.push_back(sum_definition);
@@ -496,8 +493,7 @@ TEST(SqlExportExpressionFunctionsTest, CanonicalizesNativeFunctionDefinitions) {
               aggregate_set.GetFunctionByOffset(0));
   ASSERT_TRUE(EvaluateAggregate(*applied_aggregate) ==
               Value::HUGEINT(hugeint_t(7)));
-  RequireRoundTrip(connection, *applied_aggregate, context, std::string(),
-                   "sum(7::INTEGER)");
+  check_builtin(*applied_aggregate, "sum");
   connection.Rollback();
 }
 
@@ -632,10 +628,19 @@ TEST(SqlExportExpressionFunctionsTest,
       downCast<BoundColumnRefExpression>(*function.GetChildren()[0]).Binding();
     auto context =
       ResolveBinding(binding, {Identifier("renamed")}, LogicalType::INTEGER);
-    const std::string from = " FROM (VALUES (1), (NULL), (1)) t(renamed)";
-    RequireRoundTrip(connection, function, context, from, "'MiXeD'' name'");
+    auto check_alias = [&](const Value& expected) {
+      auto result = BoundExpressionSQLExporter::Export(function, context);
+      ASSERT_TRUE(result.IsSuccess());
+      ASSERT_EQ(result.GetValue()->GetExpressionClass(), ExpressionClass::CASE);
+      const auto& exported = downCast<CaseExpression>(*result.GetValue());
+      const auto name = ConstantExpression::FromValue(expected);
+      ASSERT_EQ(exported.CaseChecks().size(), 1);
+      EXPECT_TRUE(exported.CaseChecks().front().then_expr->Equals(*name));
+      EXPECT_TRUE(exported.Else().Equals(*name));
+    };
+    check_alias(Value("MiXeD' name"));
     function.SetAlias(Identifier("explicit"));
-    RequireRoundTrip(connection, function, context, from, "'explicit'");
+    check_alias(Value("explicit"));
   }
   connection.Rollback();
 }

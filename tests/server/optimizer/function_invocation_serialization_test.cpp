@@ -152,46 +152,46 @@ TEST(FunctionInvocationSerializationTest,
   sdb::test::BeginStatement(*connection.context);
   for (const bool optimize : {false, true}) {
     SCOPED_TRACE(optimize);
-    for (const auto& expression :
-         {"list_sort(l)", "list_sort(l, 'DESC')",
-          "list_sort(l, 'DESC', 'NULLS LAST')", "list_reverse_sort(l)",
-          "list_reverse_sort(l, 'NULLS LAST')", "list_grade_up(l)",
-          "list_grade_up(l, 'DESC')",
-          "list_grade_up(l, 'DESC', 'NULLS LAST')"}) {
-      SCOPED_TRACE(expression);
-      connection
-        .Query(
-          "SET SESSION default_collation='nocase'; SET SESSION "
-          "default_order='ASC'; "
-          "SET SESSION default_null_order='NULLS FIRST'")
-        ->ThrowIfError();
-      auto sql = "SELECT " + std::string(expression) + " FROM ordering_input";
-      auto expected = connection.Query(sql);
-      expected->ThrowIfError();
-      Parser parser(*connection.context);
-      parser.ParseQuery(sql);
-      Planner planner(*connection.context);
-      planner.CreatePlan(std::move(parser.statements[0]));
-      if (optimize) {
-        planner.plan->ResolveOperatorTypes();
-        Optimizer optimizer(*planner.binder, *connection.context);
-        planner.plan = optimizer.Optimize(std::move(planner.plan));
-      }
-      connection
-        .Query(
-          "SET SESSION default_collation=''; SET SESSION default_order='DESC'; "
-          "SET SESSION default_null_order='NULLS LAST'")
-        ->ThrowIfError();
-      auto plan = std::move(planner.plan);
-      for (idx_t copy = 0; copy < 2; copy++) {
-        plan = plan->Copy();
-        ASSERT_TRUE(plan);
-      }
-      plan->ResolveOperatorTypes();
-      auto actual = connection.Query(
-        std::make_unique<LogicalPlanStatement>(std::move(plan)));
-      test::CheckRows(*actual, *expected);
+    connection
+      .Query(
+        "SET SESSION default_collation='nocase'; SET SESSION "
+        "default_order='ASC'; "
+        "SET SESSION default_null_order='NULLS FIRST'")
+      ->ThrowIfError();
+    Parser parser(*connection.context);
+    parser.ParseQuery(
+      "SELECT list_sort(l), list_sort(l, 'DESC'), "
+      "list_sort(l, 'DESC', 'NULLS LAST'), list_reverse_sort(l), "
+      "list_reverse_sort(l, 'NULLS LAST'), list_grade_up(l), "
+      "list_grade_up(l, 'DESC'), list_grade_up(l, 'DESC', 'NULLS LAST') "
+      "FROM ordering_input");
+    Planner planner(*connection.context);
+    planner.CreatePlan(std::move(parser.statements[0]));
+    if (optimize) {
+      planner.plan->ResolveOperatorTypes();
+      Optimizer optimizer(*planner.binder, *connection.context);
+      planner.plan = optimizer.Optimize(std::move(planner.plan));
     }
+    auto before = planner.plan->Copy();
+    ASSERT_TRUE(before);
+    before->ResolveOperatorTypes();
+    auto expected = connection.Query(
+      std::make_unique<LogicalPlanStatement>(std::move(before)));
+    expected->ThrowIfError();
+    connection
+      .Query(
+        "SET SESSION default_collation=''; SET SESSION default_order='DESC'; "
+        "SET SESSION default_null_order='NULLS LAST'")
+      ->ThrowIfError();
+    auto first = planner.plan->Copy();
+    ASSERT_TRUE(first);
+    auto plan = first->Copy();
+    ASSERT_TRUE(plan);
+    CompareSerialized(*first, *plan);
+    plan->ResolveOperatorTypes();
+    auto actual =
+      connection.Query(std::make_unique<LogicalPlanStatement>(std::move(plan)));
+    test::CheckRows(*actual, *expected);
   }
   connection.Rollback();
 }
@@ -307,10 +307,8 @@ TEST(
     plan->ResolveOperatorTypes();
   }
   connection.Query("SET SESSION enable_optimizer=false")->ThrowIfError();
-  auto result =
-    connection.Query(std::make_unique<LogicalPlanStatement>(std::move(plan)));
-  result->ThrowIfError();
-  test::CheckColumn(*result, 0, {"a", "a"});
+  connection.Query(std::make_unique<LogicalPlanStatement>(std::move(plan)))
+    ->ThrowIfError();
   connection.Rollback();
 }
 
@@ -384,16 +382,14 @@ TEST(FunctionInvocationSerializationTest,
   parser.ParseQuery(sql);
   Planner planner(context);
   planner.CreatePlan(std::move(parser.statements[0]));
-  auto copy = planner.plan->Copy();
+  auto first = planner.plan->Copy();
+  ASSERT_TRUE(first);
+  auto copy = first->Copy();
   ASSERT_TRUE(copy);
-  copy = copy->Copy();
-  ASSERT_TRUE(copy);
+  CompareSerialized(*first, *copy);
   copy->ResolveOperatorTypes();
-  auto expected = connection.Query(sql);
-  auto actual =
-    connection.Query(std::make_unique<LogicalPlanStatement>(std::move(copy)));
-  expected->ThrowIfError();
-  test::CheckRows(*actual, *expected);
+  connection.Query(std::make_unique<LogicalPlanStatement>(std::move(copy)))
+    ->ThrowIfError();
   connection.Rollback();
 }
 

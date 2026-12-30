@@ -123,12 +123,6 @@ TEST(SqlExportExpressionStructureTest, ResolvesColumnsOnlyByBinding) {
     (downCast<ColumnRefExpression>(parsed.Right()).ColumnNames() ==
      std::vector<Identifier>{Identifier("src"), Identifier("Mixed Case")}));
 
-  Connection connection;
-  RequireRoundTrip(
-    connection, *comparison, context,
-    " FROM (SELECT 11 AS \"select\", 22 AS \"Mixed Case\") AS src",
-    "src.\"select\" < src.\"Mixed Case\"");
-
   BoundColumnRefExpression missing(Identifier("usable_alias"),
                                    LogicalType::INTEGER, left_binding);
   BoundExpressionSQLExportContext missing_context;

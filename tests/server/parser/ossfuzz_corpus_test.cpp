@@ -23,8 +23,9 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/parse_iterator.hpp"
 
 namespace duckdb::tests {
 namespace {
@@ -38,12 +39,14 @@ struct Seed {
 
 void CheckEncodingError(std::string_view sql) {
   Connection connection;
-  auto result = connection.Query(sql);
-  ASSERT_TRUE(result->HasError());
-  EXPECT_EQ(result->GetErrorType(), ExceptionType::PARSER)
-    << result->GetError();
-  EXPECT_TRUE(result->GetError().contains("Invalid UTF-8 in query"))
-    << result->GetError();
+  try {
+    ParseIterator iterator{*connection.context, sql};
+    FAIL() << "Invalid UTF-8 reached tokenization";
+  } catch (const ParserException& error) {
+    EXPECT_TRUE(
+      std::string_view{error.what()}.contains("Invalid UTF-8 in query"))
+      << error.what();
+  }
 }
 
 TEST(OssFuzzCorpusTest, invalid_utf8_is_rejected_before_tokenization) {

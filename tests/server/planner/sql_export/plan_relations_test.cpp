@@ -27,7 +27,9 @@
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/window_function.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/window.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/logical_plan.hpp"
@@ -453,11 +455,16 @@ TEST(SqlExportPlanRelationsTest,
   auto exported =
     BoundExpressionSQLExporter::ExportWindowAtPath(window, context, path);
   ASSERT_TRUE(exported.IsSuccess());
-  auto text = exported.GetValue()->ToString();
-  auto result =
-    connection.Query("SELECT " + text + " FROM (VALUES(1),(2))t(x)");
-  result->ThrowIfError();
-  test::CheckColumn(*result, 0, {2, Value()});
+  ASSERT_EQ(exported.GetValue()->GetExpressionClass(), ExpressionClass::CAST);
+  const auto& cast = downCast<CastExpression>(*exported.GetValue());
+  EXPECT_TRUE(cast.TargetType().Equals(
+    *TypeExpression::FromLogicalType(function.GetLogicalReturnType())));
+  ASSERT_EQ(cast.Child().GetExpressionClass(), ExpressionClass::WINDOW);
+  const auto& parsed = downCast<WindowExpression>(cast.Child());
+  EXPECT_EQ(parsed.FunctionName(), "lead");
+  EXPECT_TRUE(parsed.IsBuiltin());
+  ASSERT_EQ(parsed.OrderBy().size(), 1);
+  EXPECT_EQ(parsed.OrderBy().front().expression->ToString(), "x");
   connection.Rollback();
 }
 

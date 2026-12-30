@@ -287,15 +287,6 @@ TEST(PreparedHandleTest, PreparedDropAppliesToATableCreatedLater) {
   EXPECT_TRUE(writer.Query("SELECT * FROM externally_changed")->HasError());
 }
 
-TEST(PreparedHandleTest, InsertReturningWithBoundArguments) {
-  Connection con;
-  con.Query("CREATE TEMP TABLE effects(v VARCHAR)")->ThrowIfError();
-  con.Query("INSERT INTO effects VALUES ($1)", "bound_1")->ThrowIfError();
-  EXPECT_EQ(
-    Single(con.Query("INSERT INTO effects VALUES ($1) RETURNING *", "bound_2")),
-    Value{"bound_2"});
-}
-
 TEST(PreparedHandleTest, RepeatingExplainAnalyzeShowsOnlyTheQuery) {
   Connection con;
   con.Query("SET explain_output_format='CLI'")->ThrowIfError();

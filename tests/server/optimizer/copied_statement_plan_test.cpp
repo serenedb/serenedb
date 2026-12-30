@@ -53,8 +53,6 @@ TEST(StatementPlanTest, ReoptimizingCopiesPreservesDescriptionAndEmptyResults) {
   for (const auto* sql :
        {"DESCRIBE SELECT 42", "SELECT * FROM (SELECT 42) q WHERE 1 > 2"}) {
     SCOPED_TRACE(sql);
-    auto expected = con.Query(sql);
-    expected->ThrowIfError();
     sdb::test::BeginStatement(*con.context);
     Planner planner{*con.context};
     planner.CreatePlan(std::move(con.ExtractStatements(sql).front()));
@@ -64,12 +62,14 @@ TEST(StatementPlanTest, ReoptimizingCopiesPreservesDescriptionAndEmptyResults) {
     ASSERT_TRUE(copy);
     copy->ResolveOperatorTypes();
     EXPECT_EQ(SerializePlan(*planner.plan), SerializePlan(*copy));
+    auto original = std::move(planner.plan);
     planner.plan = std::move(copy);
     planner.Optimize();
     planner.plan->ResolveOperatorTypes();
+    auto expected =
+      con.Query(std::make_unique<LogicalPlanStatement>(std::move(original)));
     auto actual = con.Query(
       std::make_unique<LogicalPlanStatement>(std::move(planner.plan)));
-    actual->ThrowIfError();
     test::CheckRows(*actual, *expected);
     con.Rollback();
   }

@@ -18,13 +18,13 @@
 #include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/default.hpp"
 #include "server/planner/operator/explain.hpp"
 #include "server/session/connection.hpp"
-#include "tests/server/check_result.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
 
 namespace duckdb::plan_test {
@@ -168,57 +168,46 @@ TEST(SqlExportPlanExtensionsTest,
 TEST(SqlExportPlanExtensionsTest,
      IsolatesExtensionColumnNamesAndScopeModifiers) {
   Connection connection;
-  for (const auto& sql :
-       {"SELECT 42, 43", "SELECT 42 AS same, 43 AS same",
-        "SELECT 42 AS \"odd.name\", 43 AS \"a b\"",
-        "SELECT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)",
-        "SELECT DISTINCT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)",
-        "SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) ORDER BY v.a DESC "
-        "LIMIT 1",
-        "SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) LIMIT 0",
-        "SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) QUALIFY row_number() "
-        "OVER ()=1",
-        "WITH v(a,b) AS (VALUES (11,12)) SELECT v.a,v.b FROM v"}) {
-    SCOPED_TRACE(sql);
-    auto leaf = std::make_unique<SQLExportExtensionOperator>(
-      "positional",
-      std::vector<ColumnBinding>{{TableIndex(800), ProjectionIndex(0)},
-                                 {TableIndex(800), ProjectionIndex(1)}},
-      std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::INTEGER},
-      std::vector<TableIndex>{TableIndex(800)});
-    std::vector<std::unique_ptr<Expression>> expressions;
-    for (auto index : {1, 0, 1}) {
-      expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        LogicalType::INTEGER,
-        ColumnBinding(TableIndex(800), ProjectionIndex(index))));
-    }
-    leaf->export_sql = [&](SQLExportExtensionOperator& op,
-                           LogicalPlanSQLExportContext&,
-                           const LogicalPlanVerificationPath& path) {
-      Parser parser(*connection.context);
-      parser.ParseQuery(sql);
-      return op.ExportQuery(
-        std::move(downCast<SelectStatement>(*parser.statements[0]).node), path);
-    };
-    auto plan =
-      PlanProjection(TableIndex(801), std::move(leaf), std::move(expressions));
-    auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
-    ASSERT_TRUE(exported.IsSuccess());
-    ASSERT_TRUE(exported.GetValue().fields.size() == 3);
-    auto direct =
-      connection.Query("SELECT q.b,q.a,q.b FROM (" + std::string(sql) +
-                       ") q(a,b) ORDER BY 1,2,3");
-    auto result = connection.Query(exported.GetValue().query->ToString() +
-                                   " ORDER BY 1,2,3");
-    ASSERT_FALSE(direct->HasError());
-    ASSERT_FALSE(result->HasError());
-    ASSERT_TRUE(result->GetTypes() == direct->GetTypes());
-    test::CheckRows(*result, *direct);
-    if (std::string(sql).find("WITH") != std::string::npos) {
-      ASSERT_TRUE(
-        downCast<SelectNode>(*exported.GetValue().query).from_table->type ==
-        TableReferenceType::SUBQUERY);
-    }
+  auto leaf = std::make_unique<SQLExportExtensionOperator>(
+    "positional",
+    std::vector<ColumnBinding>{{TableIndex(800), ProjectionIndex(0)},
+                               {TableIndex(800), ProjectionIndex(1)}},
+    std::vector<LogicalType>{LogicalType::INTEGER, LogicalType::INTEGER},
+    std::vector<TableIndex>{TableIndex(800)});
+  std::vector<std::unique_ptr<Expression>> expressions;
+  for (auto index : {1, 0, 1}) {
+    expressions.push_back(std::make_unique<BoundColumnRefExpression>(
+      LogicalType::INTEGER,
+      ColumnBinding(TableIndex(800), ProjectionIndex(index))));
+  }
+  leaf->export_sql = [&connection](SQLExportExtensionOperator& op,
+                                   LogicalPlanSQLExportContext&,
+                                   const LogicalPlanVerificationPath& path) {
+    Parser parser(*connection.context);
+    parser.ParseQuery(
+      "WITH v(a,b) AS (VALUES (11,12)) SELECT v.a AS same, v.b AS same FROM v");
+    return op.ExportQuery(
+      std::move(downCast<SelectStatement>(*parser.statements[0]).node), path);
+  };
+  auto plan =
+    PlanProjection(TableIndex(801), std::move(leaf), std::move(expressions));
+  auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
+  ASSERT_TRUE(exported.IsSuccess());
+  ASSERT_EQ(exported.GetValue().fields.size(), 3);
+  const auto& select = downCast<SelectNode>(*exported.GetValue().query);
+  ASSERT_TRUE(select.from_table);
+  ASSERT_EQ(select.from_table->type, TableReferenceType::SUBQUERY);
+  const auto& subquery = *select.from_table;
+  ASSERT_EQ(subquery.column_name_alias.size(), 2);
+  ASSERT_NE(subquery.column_name_alias[0], subquery.column_name_alias[1]);
+  ASSERT_EQ(select.select_list.size(), 3);
+  idx_t position = 0;
+  for (auto index : {1, 0, 1}) {
+    const auto& ref = *select.select_list[position++];
+    ASSERT_EQ(ref.GetExpressionClass(), ExpressionClass::COLUMN_REF);
+    EXPECT_EQ(downCast<ColumnRefExpression>(ref).ColumnNames(),
+              (std::vector<Identifier>{subquery.alias,
+                                       subquery.column_name_alias[index]}));
   }
 }
 

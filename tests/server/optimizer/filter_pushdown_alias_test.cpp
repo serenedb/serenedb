@@ -9,24 +9,23 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
 #include <gtest/gtest.h>
 
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/session/connection.hpp"
+#include "tests/server/optimizer/optimizer_test_utils.hpp"
 #include "tests/server/test_functions.hpp"
 
 namespace duckdb {
-namespace {
 namespace {
 
 struct BindData : public TableFunctionData {
@@ -37,8 +36,6 @@ struct BindData : public TableFunctionData {
     return out;
   }
 };
-
-}  // namespace
 
 void RegisterAliasInspect(BuiltinFunctions& loader) {
   TableFunction tf(
@@ -67,12 +64,6 @@ void RegisterAliasInspect(BuiltinFunctions& loader) {
         });
     }
   };
-  tf.to_string = [](auto& input) {
-    InsertionOrderPreservingMap<std::string> result;
-    result["FilterAlias"] =
-      irs::utils::downCast<BindData>(*input.bind_data).alias;
-    return result;
-  };
 
   loader.AddFunction(std::move(tf));
 }
@@ -82,19 +73,15 @@ TEST(FilterPushdownAliasTest,
      FilterPushdownRewritesBoundColumnRefAliasToTheScanColumnName) {
   Connection con;
 
-  con.Query("SET explain_output='optimized_only'")->ThrowIfError();
-  auto result = con.Query(
-    "EXPLAIN SELECT * FROM (SELECT col AS other FROM alias_inspect()) sub "
+  auto plan = con.context->ExtractPlan(
+    "SELECT * FROM (SELECT col AS other FROM alias_inspect()) sub "
     "WHERE other IS NOT NULL");
-  result->ThrowIfError();
-
-  std::string explain;
-  for (idx_t row = 0; row < result->RowCount(); row++) {
-    for (idx_t col = 0; col < result->ColumnCount(); col++) {
-      explain += result->Collection().GetValue(col, row).ToString();
-    }
-  }
-  ASSERT_TRUE(absl::StrContains(explain, "FilterAlias: col"));
+  ASSERT_TRUE(plan);
+  auto* scan = tests::FindOperator(*plan, LogicalOperatorType::LOGICAL_GET);
+  ASSERT_TRUE(scan);
+  const auto& get = irs::utils::downCast<LogicalGet>(*scan);
+  ASSERT_TRUE(get.bind_data);
+  EXPECT_EQ(irs::utils::downCast<BindData>(*get.bind_data).alias, "col");
 }
 
 }  // namespace

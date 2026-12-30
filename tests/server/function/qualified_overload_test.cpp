@@ -105,11 +105,14 @@ TEST(QualifiedOverloadTest, AShadowingMacroDoesNotChangeTheCopiedScan) {
   con.Query("CREATE MACRO range_shadow.qualified_range(x) AS TABLE SELECT 99")
     ->ThrowIfError();
   con.Query("SET search_path = range_shadow, pg_catalog")->ThrowIfError();
-  auto shadow = con.Query("SELECT * FROM qualified_range(2)");
-  shadow->ThrowIfError();
-  EXPECT_EQ(shadow->Collection().GetValue(0, 0), Value::INTEGER(99));
   sdb::test::BeginStatement(*con.context);
   absl::Cleanup rollback = [&] { con.Rollback(); };
+  auto shadow =
+    tests::PlanQuery(*con.context, "SELECT * FROM qualified_range(2)");
+  ASSERT_TRUE(shadow);
+  EXPECT_TRUE(
+    tests::FindOperator(*shadow, LogicalOperatorType::LOGICAL_DUMMY_SCAN));
+  EXPECT_FALSE(tests::FindOperator(*shadow, LogicalOperatorType::LOGICAL_GET));
   for (const auto* schema : {"pg_catalog", "information_schema"}) {
     for (const int first : {0, 2}) {
       auto sql = absl::StrCat("SELECT * FROM ", schema, ".qualified_range(",

@@ -246,7 +246,6 @@ TEST(ParseIteratorTest, StarReplacementRetainsItsParameter) {
 
 TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
   Connection con;
-  con.Query("CREATE TEMP TABLE effects(id INTEGER)")->ThrowIfError();
   for (const auto* sql :
        {"INSERT INTO effects(id) VALUES (1) RETURNING id AS inserted",
         "UPDATE effects SET id = 1 RETURNING id AS updated",
@@ -257,14 +256,6 @@ TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
     const std::string_view text{sql};
     EXPECT_TRUE(rendered.ends_with(text.substr(text.find("RETURNING"))))
       << rendered;
-    auto prepared = con.Prepare(std::move(statements.front()));
-    ASSERT_FALSE(prepared->HasError()) << prepared->GetError();
-    auto result = prepared->Execute({});
-    result->ThrowIfError();
-    ASSERT_EQ(result->ColumnCount(), 1);
-    EXPECT_EQ(result->ColumnName(0),
-              Identifier{text.substr(text.rfind(' ') + 1)});
-    EXPECT_EQ(result->RowCount(), 1);
   }
 }
 

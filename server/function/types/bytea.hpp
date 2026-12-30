@@ -44,7 +44,7 @@ void RegisterBytea(duckdb::CastFunctionSet& casts);
 namespace magic_enum {
 
 template<>
-[[maybe_unused]] constexpr customize::customize_t
+[[maybe_unused]] consteval customize::customize_t
 customize::enum_name<irs::pg::ByteaOutput>(
   irs::pg::ByteaOutput value) noexcept {
   switch (value) {

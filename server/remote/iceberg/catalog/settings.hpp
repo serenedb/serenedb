@@ -121,7 +121,7 @@ std::string_view WithoutSlashes(std::string_view uri) noexcept;
 }  // namespace sdb::remote
 
 template<>
-constexpr magic_enum::customize::customize_t
+consteval magic_enum::customize::customize_t
 magic_enum::customize::enum_name<sdb::remote::IcebergEndpoint>(
   sdb::remote::IcebergEndpoint endpoint) noexcept {
   return endpoint == sdb::remote::IcebergEndpoint::S3Tables
@@ -130,7 +130,7 @@ magic_enum::customize::enum_name<sdb::remote::IcebergEndpoint>(
 }
 
 template<>
-constexpr magic_enum::customize::customize_t
+consteval magic_enum::customize::customize_t
 magic_enum::customize::enum_name<sdb::remote::IcebergDelegation>(
   sdb::remote::IcebergDelegation delegation) noexcept {
   return delegation == sdb::remote::IcebergDelegation::VendedCredentials

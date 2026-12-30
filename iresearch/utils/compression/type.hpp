@@ -64,7 +64,7 @@ std::string_view CompressionTypeToString(CompressionType type);
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::CompressionType>(
+consteval customize::customize_t customize::enum_name<duckdb::CompressionType>(
   duckdb::CompressionType value) noexcept {
   switch (value) {
     case duckdb::CompressionType::COMPRESSION_AUTO:

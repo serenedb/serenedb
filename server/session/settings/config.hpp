@@ -92,7 +92,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
 namespace magic_enum {
 
 template<>
-[[maybe_unused]] constexpr customize::customize_t
+[[maybe_unused]] consteval customize::customize_t
 customize::enum_name<sdb::PasswordEncryption>(
   sdb::PasswordEncryption value) noexcept {
   switch (value) {

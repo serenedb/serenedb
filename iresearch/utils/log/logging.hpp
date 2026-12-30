@@ -94,7 +94,7 @@ struct LogOrigin {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::LogLevel>(
+consteval customize::customize_t customize::enum_name<duckdb::LogLevel>(
   duckdb::LogLevel value) noexcept {
   switch (value) {
     case duckdb::LogLevel::LOG_TRACE:

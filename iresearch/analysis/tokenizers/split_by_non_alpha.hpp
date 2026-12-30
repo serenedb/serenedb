@@ -83,7 +83,7 @@ extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<irs::analysis::SplitByNonAlphaTokenizer::Options::Chars>(
   irs::analysis::SplitByNonAlphaTokenizer::Options::Chars value) noexcept {
   if (value ==

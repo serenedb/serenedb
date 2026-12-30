@@ -84,7 +84,7 @@ enum class RefreshAction : uint8_t {
 namespace magic_enum {
 
 template<>
-[[maybe_unused]] constexpr customize::customize_t
+[[maybe_unused]] consteval customize::customize_t
 customize::enum_name<sdb::connector::RefreshAction>(
   sdb::connector::RefreshAction action) noexcept {
   switch (action) {

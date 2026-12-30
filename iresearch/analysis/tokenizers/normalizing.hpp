@@ -122,7 +122,7 @@ extern template struct TypedTokenStage<NormalizingTokenizer>;
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<irs::analysis::NormForm>(
+consteval customize::customize_t customize::enum_name<irs::analysis::NormForm>(
   irs::analysis::NormForm value) noexcept {
   using NormForm = irs::analysis::NormForm;
   switch (value) {

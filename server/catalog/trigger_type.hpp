@@ -54,7 +54,7 @@ enum class ReplicationRole : uint8_t {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::TriggerTiming>(
+consteval customize::customize_t customize::enum_name<duckdb::TriggerTiming>(
   duckdb::TriggerTiming value) noexcept {
   if (value == duckdb::TriggerTiming::INSTEAD_OF) {
     return "INSTEAD OF";
@@ -63,7 +63,7 @@ constexpr customize::customize_t customize::enum_name<duckdb::TriggerTiming>(
 }
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::TriggerEventType>(
+consteval customize::customize_t customize::enum_name<duckdb::TriggerEventType>(
   duckdb::TriggerEventType value) noexcept {
   switch (value) {
     case duckdb::TriggerEventType::INSERT_EVENT:

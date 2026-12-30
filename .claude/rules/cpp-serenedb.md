@@ -58,7 +58,7 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 - Algorithms: `absl::c_*` over `std::ranges` and iterator pairs (`check-banned-calls`); a projection becomes a lambda; `std::ranges` only for what absl lacks (`unique`, `min`, `to`, views). Loops over `std::views` pipelines.
 - Strings: `absl::StrCat`/`StrAppend`/`StrJoin`/`StrSplit`, `absl::Substitute` for repeated arguments, `absl::StrFormat`/`FPrintF`/`SNPrintF` for printf-like formatting, `fmt` only where none fits. Never the printf family or `std::format` (`check-banned-calls`; the crash handler's `snprintf` is the exception). No streams.
 - Numbers: `fast_float::from_chars`, checking `ec`; never `std::sto*`, `std::from_chars`, `strto*`, `ato*` or the scanf family (`check-banned-calls`).
-- Enum names are `magic_enum`'s, which sees values from -128 to 255: a name other than the enumerator's, a wider range or flags is a `magic_enum::customize` specialization beside the enum, and another spelling `EnumFromString` accepts goes in the enum's `kEnumAliases`.
+- Enum names are `magic_enum`'s, which sees values from -128 to 255: a name other than the enumerator's, a wider range or flags is a `magic_enum::customize` specialization beside the enum, and another spelling `EnumFromString` accepts goes in the enum's `kEnumAliases`. An `enum_name` specialization is `consteval`: coverage reports a `constexpr` one as never run.
 - `std::span<const T>` over `std::initializer_list<T>` parameters; no RTTI.
 
 ## Strings and containers

@@ -44,7 +44,7 @@ enum class ArrowFormatVersion : uint8_t {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<duckdb::ArrowFormatVersion>(
   duckdb::ArrowFormatVersion value) noexcept {
   switch (value) {

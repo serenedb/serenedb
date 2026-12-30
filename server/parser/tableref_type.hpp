@@ -41,7 +41,7 @@ enum class TableReferenceType : uint8_t {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<duckdb::TableReferenceType>(
   duckdb::TableReferenceType value) noexcept {
   if (value == duckdb::TableReferenceType::EMPTY_FROM) {

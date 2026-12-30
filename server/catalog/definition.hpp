@@ -502,7 +502,7 @@ using StoredDefinition = DefinitionAxis<
 }  // namespace sdb::catalog
 
 template<>
-constexpr magic_enum::customize::customize_t
+consteval magic_enum::customize::customize_t
 magic_enum::customize::enum_name<sdb::catalog::SubscriptionDefinition::Origin>(
   sdb::catalog::SubscriptionDefinition::Origin value) noexcept {
   switch (value) {
@@ -516,7 +516,7 @@ magic_enum::customize::enum_name<sdb::catalog::SubscriptionDefinition::Origin>(
 }
 
 template<>
-constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<
+consteval magic_enum::customize::customize_t magic_enum::customize::enum_name<
   sdb::catalog::SubscriptionDefinition::Streaming>(
   sdb::catalog::SubscriptionDefinition::Streaming value) noexcept {
   switch (value) {
@@ -532,7 +532,7 @@ constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<
 }
 
 template<>
-constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<
+consteval magic_enum::customize::customize_t magic_enum::customize::enum_name<
   sdb::catalog::SubscriptionDefinition::SynchronousCommit>(
   sdb::catalog::SubscriptionDefinition::SynchronousCommit value) noexcept {
   switch (value) {

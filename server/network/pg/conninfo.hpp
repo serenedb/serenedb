@@ -181,7 +181,7 @@ std::span<const Encryption> EncryptionOrder(const ConnInfo& conninfo,
 }  // namespace irs::pg
 
 template<>
-constexpr magic_enum::customize::customize_t
+consteval magic_enum::customize::customize_t
 magic_enum::customize::enum_name<irs::pg::SslMode>(
   irs::pg::SslMode mode) noexcept {
   switch (mode) {

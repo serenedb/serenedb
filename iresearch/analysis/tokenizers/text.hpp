@@ -67,7 +67,7 @@ namespace magic_enum {
 // names are the user surface ("alpha" accepts letters and digits); Alpha is
 // internal and hidden from parsing.
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<irs::analysis::TextTokenizer::Options::Accept>(
   irs::analysis::TextTokenizer::Options::Accept value) noexcept {
   using Accept = irs::analysis::TextTokenizer::Options::Accept;

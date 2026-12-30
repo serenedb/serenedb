@@ -52,7 +52,7 @@ namespace magic_enum {
 // The SQL spellings of the DFI measures: enum_cast reads these when dfi()'s
 // measure argument is parsed, so they are the wire names, not decoration.
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<irs::ScorerOptions::DfiMeasure>(
   irs::ScorerOptions::DfiMeasure value) noexcept {
   using DfiMeasure = irs::ScorerOptions::DfiMeasure;

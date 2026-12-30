@@ -96,7 +96,7 @@
 namespace magic_enum {
 
 template<>
-[[maybe_unused]] constexpr customize::customize_t
+[[maybe_unused]] consteval customize::customize_t
 customize::enum_name<sdb::connector::TSQueryOp>(
   sdb::connector::TSQueryOp value) noexcept {
   using enum sdb::connector::TSQueryOp;

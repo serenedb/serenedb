@@ -20,7 +20,14 @@ class BoundOperatorExpression : public Expression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_OPERATOR;
 
  public:
-  BoundOperatorExpression(ExpressionType type, LogicalType return_type);
+  BoundOperatorExpression(ExpressionType type, LogicalType return_type)
+    : Expression(type, ExpressionClass::BOUND_OPERATOR,
+                 std::move(return_type)) {}
+  BoundOperatorExpression(ExpressionType type,
+                          std::unique_ptr<Expression> child);
+  BoundOperatorExpression(ExpressionType type, LogicalType return_type,
+                          std::unique_ptr<Expression> left,
+                          std::unique_ptr<Expression> right);
 
  public:
   const std::vector<std::unique_ptr<Expression>>& GetChildren() const {

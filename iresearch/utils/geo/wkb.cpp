@@ -36,6 +36,7 @@
 #include <numbers>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"

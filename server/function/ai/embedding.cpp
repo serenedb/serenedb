@@ -190,7 +190,7 @@ class EmbeddingWork : public BatchWork {
     size_t offset = 0;
     for (duckdb::idx_t i = 0; i < _count; i++) {
       const auto* e = Embedding(i);
-      if (e == nullptr) {
+      if (!e) {
         entries[i] = {0, 0};
         validity.SetInvalid(i);
         continue;
@@ -252,7 +252,7 @@ class SimilarityWork final : public EmbeddingWork {
     for (duckdb::idx_t i = 0; i < _pairs; i++) {
       const auto* a = Embedding(2 * i);
       const auto* b = Embedding(2 * i + 1);
-      if (a == nullptr || b == nullptr || a->size() != b->size()) {
+      if (!a || !b || a->size() != b->size()) {
         continue;
       }
       double dot = 0;

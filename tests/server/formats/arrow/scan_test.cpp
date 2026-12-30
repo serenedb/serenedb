@@ -21,12 +21,18 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <utility>
+#include <vector>
 
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/session/connection.hpp"
+#include "server/formats/arrow/type_info.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
 
 namespace sdb {
@@ -68,8 +74,7 @@ TEST(ArrowScanTest, arrow_slice_reads_only_its_bitmap_bytes) {
 }
 
 TEST(ArrowScanTest, arrow_dictionary_with_unknown_null_count) {
-  duckdb::Connection connection;
-  duckdb::ArrowArrayScanState state{*connection.context};
+  duckdb::ArrowArrayScanState state;
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const int32_t values[] = {10, 20, 30};
   const void* dictionary_buffers[] = {nullptr, values};
@@ -98,6 +103,93 @@ TEST(ArrowScanTest, arrow_dictionary_with_unknown_null_count) {
   EXPECT_TRUE(vector.GetValue(1).IsNull());
   EXPECT_EQ(vector.GetValue(2).GetValue<int32_t>(), 30);
   EXPECT_EQ(vector.GetValue(3).GetValue<int32_t>(), 20);
+}
+
+TEST(ArrowScanTest, durations_under_null_are_not_converted) {
+  duckdb::ArrowArrayScanState state;
+  state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
+  const uint8_t validity = 0b10;
+  const int64_t seconds[] = {std::numeric_limits<int64_t>::min(), 5};
+  const void* buffers[] = {&validity, seconds};
+  ArrowArray array{
+    .length = 2,
+    .null_count = 1,
+    .n_buffers = 2,
+    .buffers = buffers,
+  };
+  const duckdb::ArrowType type{
+    duckdb::LogicalType::INTERVAL,
+    std::make_unique<duckdb::ArrowDateTimeInfo>(
+      duckdb::ArrowDateTimeType::SECONDS),
+  };
+  duckdb::Vector vector{duckdb::LogicalType::INTERVAL};
+  duckdb::ArrowToDuckDBConversion::SetValidityMask(vector, array, 0, 2, 0, -1);
+  duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(vector, array, 0, state,
+                                                       2, type);
+  EXPECT_FALSE(duckdb::FlatVector::Validity(vector).RowIsValid(0));
+  EXPECT_EQ((duckdb::interval_t{0, 0, 5'000'000}),
+            duckdb::FlatVector::GetData<duckdb::interval_t>(vector)[1]);
+}
+
+TEST(ArrowScanTest, intervals_of_days_and_milliseconds) {
+  duckdb::ArrowArrayScanState state;
+  state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
+  const int32_t values[] = {1, 0, 0, 1, -3, 1500};
+  const void* buffers[] = {nullptr, values};
+  ArrowArray array{.length = 3, .n_buffers = 2, .buffers = buffers};
+  const duckdb::ArrowType type{
+    duckdb::LogicalType::INTERVAL,
+    std::make_unique<duckdb::ArrowDateTimeInfo>(
+      duckdb::ArrowDateTimeType::DAYS),
+  };
+  duckdb::Vector vector{duckdb::LogicalType::INTERVAL};
+  duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(vector, array, 0, state,
+                                                       3, type);
+  const auto* intervals =
+    duckdb::FlatVector::GetData<duckdb::interval_t>(vector);
+  EXPECT_EQ((duckdb::interval_t{0, 1, 0}), intervals[0]);
+  EXPECT_EQ((duckdb::interval_t{0, 0, 1000}), intervals[1]);
+  EXPECT_EQ((duckdb::interval_t{0, -3, 1'500'000}), intervals[2]);
+}
+
+TEST(ArrowScanTest, fixed_size_values_of_a_null_struct_are_null) {
+  duckdb::ArrowArrayScanState state;
+  state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
+  const uint8_t child_validity = 0b11;
+  const void* child_buffers[] = {&child_validity, "abcdefgh"};
+  ArrowArray child{
+    .length = 2,
+    .null_count = -1,
+    .n_buffers = 2,
+    .buffers = child_buffers,
+  };
+  ArrowArray* children[] = {&child};
+  const uint8_t validity = 0b01;
+  const void* buffers[] = {&validity};
+  ArrowArray array{
+    .length = 2,
+    .null_count = 1,
+    .n_buffers = 1,
+    .n_children = 1,
+    .buffers = buffers,
+    .children = children,
+  };
+  const auto struct_type =
+    duckdb::LogicalType::STRUCT({{"f", duckdb::LogicalType::BLOB}});
+  std::vector<std::shared_ptr<duckdb::ArrowType>> fields;
+  fields.push_back(std::make_shared<duckdb::ArrowType>(
+    duckdb::LogicalType::BLOB, std::make_unique<duckdb::ArrowStringInfo>(4)));
+  const duckdb::ArrowType type{
+    struct_type, std::make_unique<duckdb::ArrowStructInfo>(std::move(fields))};
+  duckdb::Vector vector{struct_type};
+  duckdb::ArrowToDuckDBConversion::SetValidityMask(vector, array, 0, 2, 0, -1);
+  duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(vector, array, 0, state,
+                                                       2, type);
+  const auto& values = duckdb::StructVector::GetEntries(vector)[0];
+  EXPECT_TRUE(duckdb::FlatVector::Validity(values).RowIsValid(0));
+  EXPECT_EQ("abcd",
+            duckdb::FlatVector::GetData<duckdb::string_t>(values)[0].AsView());
+  EXPECT_FALSE(duckdb::FlatVector::Validity(values).RowIsValid(1));
 }
 
 }  // namespace

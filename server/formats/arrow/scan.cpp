@@ -23,7 +23,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "server/formats/arrow/arrow.hpp"
-#include "server/formats/arrow/schema_metadata.hpp"
 #include "server/formats/arrow/table_schema.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "server/formats/arrow/wrapper.hpp"
@@ -35,8 +34,7 @@
 namespace duckdb {
 
 void ArrowTableFunction::PopulateArrowTableSchema(
-  ClientContext& context, ArrowTableSchema& arrow_table,
-  const ArrowSchema& arrow_schema) {
+  ArrowTableSchema& arrow_table, const ArrowSchema& arrow_schema) {
   std::vector<std::string> names;
   names.reserve(static_cast<idx_t>(arrow_schema.n_children));
   // We first gather the column names and deduplicate them
@@ -60,7 +58,7 @@ void ArrowTableFunction::PopulateArrowTableSchema(
     if (!schema.release) {
       throw InvalidInputException("arrow_scan: released schema passed");
     }
-    auto arrow_type = ArrowType::GetArrowLogicalType(context, schema);
+    auto arrow_type = ArrowType::GetArrowLogicalType(schema);
     arrow_table.AddColumn(col_idx, std::move(arrow_type), names[col_idx]);
   }
 }
@@ -83,8 +81,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
   auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
   res->factory->GetSchema(res->schema_root.arrow_schema);
-  PopulateArrowTableSchema(context, res->arrow_table,
-                           res->schema_root.arrow_schema);
+  PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
   names = StringsToIdentifiers(res->arrow_table.GetNames());
   return_types = res->arrow_table.GetTypes();
   res->all_types = return_types;
@@ -115,11 +112,6 @@ std::unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(
   }
   parameters.filters = function.evaluate_filters ? nullptr : filters;
   return function.factory->ProduceStream(parameters);
-}
-
-idx_t ArrowTableFunction::ArrowScanMaxThreads(ClientContext& context,
-                                              const FunctionData* bind_data_p) {
-  return TaskScheduler::QueryThreads(context);
 }
 
 bool ArrowTableFunction::ArrowScanParallelStateNext(
@@ -196,25 +188,22 @@ static void InitializeScanFilters(ClientContext& context,
   }
   auto& arrow_types = bind_data.arrow_table.GetColumns();
   for (auto& entry : *file_input.expression_map) {
-    auto expression = std::make_unique<ArrowScanExpression>();
-    expression->executor =
+    auto& expression = state.column_expressions[entry.first.GetIndex()];
+    expression.executor =
       std::make_unique<ExpressionExecutor>(context, *entry.second.expression);
     std::vector<LogicalType> input_types;
     for (auto& column_index : entry.second.column_indexes) {
       input_types.push_back(
         arrow_types.at(column_index.GetPrimaryIndex())->GetDuckType(true));
     }
-    expression->input.Initialize(context, input_types);
-    state.column_expressions.emplace(entry.first.GetIndex(),
-                                     std::move(expression));
+    expression.input.Initialize(context, input_types);
   }
 }
 
 std::unique_ptr<ArrowScanLocalState>
 ArrowTableFunction::ArrowScanCreateLocalState(ClientContext& context,
                                               TableFunctionInitInput& input) {
-  auto result = std::make_unique<ArrowScanLocalState>(
-    std::make_unique<ArrowArrayWrapper>(), context);
+  auto result = std::make_unique<ArrowScanLocalState>();
   result->column_ids = input.column_ids;
   result->filters = input.filters.get();
   auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);
@@ -241,12 +230,6 @@ ArrowTableFunction::ArrowScanInitLocalInternal(
     return nullptr;
   }
   return std::move(result);
-}
-
-std::unique_ptr<LocalTableFunctionState> ArrowTableFunction::ArrowScanInitLocal(
-  ExecutionContext& context, TableFunctionInitInput& input,
-  GlobalTableFunctionState* global_state_p) {
-  return ArrowScanInitLocalInternal(context.client, input, global_state_p);
 }
 
 void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
@@ -297,11 +280,6 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
   output.Verify();
 }
 
-std::unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(
-  ClientContext& context, const FunctionData* data) {
-  return std::make_unique<NodeStatistics>();
-}
-
 OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
   if (input.partition_info.RequiresPartitionColumns()) {
@@ -341,18 +319,8 @@ static bool CanPushdown(const ArrowType& type) {
       // PyArrow doesn't support binary and string view filters yet
       return type.GetTypeInfo<ArrowStringInfo>().GetSizeType() !=
              ArrowVariableSizeType::VIEW;
-    case LogicalTypeId::DECIMAL: {
-      switch (duck_type.InternalType()) {
-        case PhysicalType::INT16:
-        case PhysicalType::INT32:
-        case PhysicalType::INT64:
-          return false;
-        case PhysicalType::INT128:
-          return true;
-        default:
-          return false;
-      }
-    }
+    case LogicalTypeId::DECIMAL:
+      return duck_type.InternalType() == PhysicalType::INT128;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
       const auto& struct_info = type.GetTypeInfo<ArrowStructInfo>();

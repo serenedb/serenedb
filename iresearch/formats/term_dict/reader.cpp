@@ -31,6 +31,7 @@
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/term_dict/cursor.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"

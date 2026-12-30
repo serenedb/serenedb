@@ -30,10 +30,12 @@
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
+#include "iresearch/utils/sync/blocking_once.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -97,10 +99,8 @@ PhysicalHashJoin::PhysicalHashJoin(
   } else {
     // lhs_probe_columns = lhs_output_columns
     lhs_probe_columns = lhs_output_columns;
-    lhs_output_in_probe.reserve(lhs_output_columns.col_idxs.size());
-    for (idx_t i = 0; i < lhs_output_columns.col_idxs.size(); i++) {
-      lhs_output_in_probe.push_back(i);
-    }
+    lhs_output_in_probe =
+      irs::Indexes<idx_t>(lhs_output_columns.col_idxs.size());
   }
 
   // store probe types
@@ -112,15 +112,6 @@ PhysicalHashJoin::PhysicalHashJoin(
   InitializeBuildSide(lhs_input_types, rhs_input_types, right_projection_map,
                       build_cols);
 }
-
-PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan& physical_plan,
-                                   LogicalOperator& op, PhysicalOperator& left,
-                                   PhysicalOperator& right,
-                                   std::vector<JoinCondition> cond,
-                                   JoinType join_type,
-                                   idx_t estimated_cardinality)
-  : PhysicalHashJoin(physical_plan, op, left, right, std::move(cond), join_type,
-                     {}, {}, {}, estimated_cardinality, nullptr) {}
 
 void PhysicalHashJoin::ExtractResidualPredicateColumns(
   std::unique_ptr<Expression>& predicate, idx_t probe_column_count,
@@ -385,7 +376,7 @@ bool EveryChunkHasSameDictionary(const PhysicalOperator& op, idx_t column_idx) {
 struct LayoutGate {
   //! Recreated by Reset(): the flag must be re-armed for the next recursive CTE
   //! iteration
-  std::optional<std::once_flag> publish_once{std::in_place};
+  std::optional<irs::BlockingOnce> publish_once{std::in_place};
   std::shared_ptr<TupleDataLayout> layout_ptr;
   //! Per narrowed build column: slot width, owned dictionary (+ NULL slot) and
   //! upstream dictionary id; shared by all threads, nullptr when no column is
@@ -452,17 +443,12 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
 
   HashJoinGlobalSinkState(const PhysicalHashJoin& op_p,
                           ClientContext& context_p)
-    : finalized(false),
-      context(context_p),
+    : context(context_p),
       op(op_p),
       num_threads(TaskScheduler::QueryThreads(context)),
       temporary_memory_state(
         TemporaryMemoryManager::Get(context).Register(context)),
       active_local_states(0),
-      total_size(0),
-      max_partition_size(0),
-      max_partition_count(0),
-      probe_side_requirement(0),
       scanned_data(false) {
     hash_table = op.InitializeHashTable(context, INITIAL_RADIX_BITS);
     // Reserve the initial partition buffers before upstream hash tables are
@@ -556,7 +542,7 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
 
  public:
   //! Whether or not the hash table has been finalized
-  bool finalized;
+  bool finalized{false};
   //! Whether we are doing an external + some sizes
   bool external;
   bool keep_local_hash_tables = false;
@@ -602,10 +588,10 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
                     BufferManager::GetBufferManager(context).GetMaxMemory());
   }
 
-  idx_t total_size;
-  idx_t max_partition_size;
-  idx_t max_partition_count;
-  idx_t probe_side_requirement;
+  idx_t total_size{0};
+  idx_t max_partition_size{0};
+  idx_t max_partition_count{0};
+  idx_t probe_side_requirement{0};
 
   //! Hash tables built by each thread (owned by the corresponding local sink
   //! states)
@@ -732,7 +718,7 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin& op,
 
 void HashJoinGlobalSinkState::PublishLayoutIfFirst(
   HashJoinLocalSinkState& lstate, DataChunk& payload_chunk) {
-  std::call_once(*layout_gate.publish_once, [&] {
+  layout_gate.publish_once->Call([&] {
     const auto& cond_types = lstate.hash_table->condition_types;
     const auto& build_types = lstate.hash_table->build_types;
 
@@ -912,10 +898,10 @@ SinkCombineResultType PhysicalHashJoin::Combine(
       // nothing to merge -- drop the empty thread-local hash table
       gstate.active_local_states--;
     } else if (lstate.keep_hash_table) {
-      gstate.local_hash_tables.push_back(*lstate.hash_table);
+      gstate.local_hash_tables.emplace_back(*lstate.hash_table);
     } else {
       gstate.owned_local_hash_tables.push_back(std::move(lstate.hash_table));
-      gstate.local_hash_tables.push_back(
+      gstate.local_hash_tables.emplace_back(
         *gstate.owned_local_hash_tables.back());
     }
     if (gstate.local_hash_tables.size() == gstate.active_local_states) {
@@ -994,7 +980,7 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
   // If no Sink chunk ever arrived, the layout was never published. Fall back to
   // a default layout (all columns at their native width) so finalize-time scans
   // can dereference data_collection.
-  std::call_once(*gstate.layout_gate.publish_once, [&] {
+  gstate.layout_gate.publish_once->Call([&] {
     const auto& cond_types = gstate.hash_table->condition_types;
     const auto& build_types = gstate.hash_table->build_types;
     // no dict_info => BuildJoinLayout keeps every build column at its native
@@ -1032,8 +1018,8 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
 struct PrefixRangeBuildLane {
   JoinHashTable::PrefixRangeBuildStates& GetStates(JoinHashTable& ht) {
     // Allow build workers to initialize different lanes concurrently.
-    std::call_once(initialize_once,
-                   [&] { states = ht.InitializePrefixRangeBuildState(); });
+    initialize_once.Call(
+      [&] { states = ht.InitializePrefixRangeBuildState(); });
     return states;
   }
 
@@ -1041,7 +1027,7 @@ struct PrefixRangeBuildLane {
   idx_t task_count = 0;
 
  private:
-  std::once_flag initialize_once;
+  irs::BlockingOnce initialize_once;
 };
 
 struct JoinBuildRange {
@@ -2484,20 +2470,17 @@ ProgressData PhysicalHashJoin::GetProgress(ClientContext& context,
   auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
   auto& gstate = downCast<HashJoinGlobalSourceState>(gstate_p);
 
-  ProgressData res;
-
   if (!sink.external) {
-    if (PropagatesBuildSide(join_type)) {
-      res.done = static_cast<double>(
-        gstate.full_outer_chunk_progress.load(std::memory_order_relaxed));
-      res.total = static_cast<double>(gstate.full_outer_chunk_count);
-      return res;
-    }
-    res.done = gstate.global_stage == HashJoinSourceStage::DONE ? 1.0 : 0.0;
-    res.total = 1.0;
-    return res;
+    const bool finished = gstate.global_stage == HashJoinSourceStage::DONE;
+    return PropagatesBuildSide(join_type)
+             ? ProgressData::OfRows(finished,
+                                    gstate.full_outer_chunk_progress.load(
+                                      std::memory_order_relaxed),
+                                    gstate.full_outer_chunk_count)
+             : ProgressData::Of(finished, 1);
   }
 
+  ProgressData res;
   const auto& ht = *sink.hash_table;
   res.total = static_cast<double>(
     RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()));

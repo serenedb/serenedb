@@ -11,7 +11,9 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -44,67 +46,14 @@ static bool TryPrimitiveSelectOperation(const Vector& left, const Vector& right,
       }
     }
   }
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      result = BinaryExecutor::Select<int8_t, int8_t, OP>(
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      result = BinaryExecutor::Select<T, T, OP>(
         left, right, sel.get(), count, true_sel.get(), false_sel.get());
       return true;
-    case PhysicalType::INT16:
-      result = BinaryExecutor::Select<int16_t, int16_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::INT32:
-      result = BinaryExecutor::Select<int32_t, int32_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::INT64:
-      result = BinaryExecutor::Select<int64_t, int64_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::UINT8:
-      result = BinaryExecutor::Select<uint8_t, uint8_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::UINT16:
-      result = BinaryExecutor::Select<uint16_t, uint16_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::UINT32:
-      result = BinaryExecutor::Select<uint32_t, uint32_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::UINT64:
-      result = BinaryExecutor::Select<uint64_t, uint64_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::INT128:
-      result = BinaryExecutor::Select<hugeint_t, hugeint_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::UINT128:
-      result = BinaryExecutor::Select<uhugeint_t, uhugeint_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::FLOAT:
-      result = BinaryExecutor::Select<float, float, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::DOUBLE:
-      result = BinaryExecutor::Select<double, double, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::INTERVAL:
-      result = BinaryExecutor::Select<interval_t, interval_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    case PhysicalType::VARCHAR:
-      result = BinaryExecutor::Select<string_t, string_t, OP>(
-        left, right, sel.get(), count, true_sel.get(), false_sel.get());
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 template<typename PREDICATE>

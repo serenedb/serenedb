@@ -19,10 +19,6 @@
 
 namespace duckdb {
 
-ConstantBinder::ConstantBinder(Binder& binder, ClientContext& context,
-                               std::string clause)
-  : ExpressionBinder(binder, context), clause(std::move(clause)) {}
-
 BindResult ConstantBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -52,10 +48,6 @@ BindResult ConstantBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string ConstantBinder::UnsupportedAggregateMessage() {
-  return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 }  // namespace duckdb

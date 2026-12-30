@@ -183,9 +183,9 @@ void NativeIndexSource::ListFiles(duckdb::ClientContext& context,
 }
 
 duckdb::MultiFileOptions NativeIndexSource::FindFileOptions(
-  duckdb::ClientContext& context, std::span<const AskedColumn> columns) const {
+  duckdb::ClientContext& context, std::span<const AskedColumn> columns,
+  const absl::btree_map<std::string, std::string>& partitions) const {
   auto options = FileOptionsOf(context, _fast_path);
-  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
   if (!_table && absl::c_any_of(columns, [&](const AskedColumn& column) {
         return FindPartition(partitions, column.name);
       })) {
@@ -217,8 +217,8 @@ void NativeIndexSource::ListColumns(duckdb::ClientContext& context,
     }
     return field && field->type.IsNested() ? field->type : seen[column]->type;
   });
-  const auto options = FindFileOptions(context, asked);
   const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
+  const auto options = FindFileOptions(context, asked, partitions);
   for (duckdb::idx_t column = 0; column != asked.size(); ++column) {
     const duckdb::Identifier name{asked[column].name};
     const auto* field = asked[column].field;

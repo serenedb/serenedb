@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -28,8 +30,12 @@ enum class MapInvalidReason : uint8_t {
 };
 
 struct MapVector {
-  static const Vector& GetKeys(const Vector& vector);
-  static const Vector& GetValues(const Vector& vector);
+  static const Vector& GetKeys(const Vector& vector) {
+    return GetKeys((Vector&)vector);
+  }
+  static const Vector& GetValues(const Vector& vector) {
+    return GetValues((Vector&)vector);
+  }
   static Vector& GetKeys(Vector& vector);
   static Vector& GetValues(Vector& vector);
   static MapInvalidReason CheckMapValidity(
@@ -46,11 +52,15 @@ class MapValidityChecker {
   MapInvalidReason CheckRow(idx_t row);
 
  private:
+  static constexpr idx_t SMALL_MAP = 8;
+
+  const VectorIterator<string_t>& KeyTexts();
+
   VectorIterator<list_entry_t> entries;
   const Vector& keys;
   VectorValidityIterator key_validity;
-  std::unique_ptr<Vector> sort_key_data;
-  std::unique_ptr<VectorIterator<string_t>> sort_keys;
+  std::optional<Vector> sort_keys;
+  std::optional<VectorIterator<string_t>> key_texts;
   irs::containers::FlatHashSet<string_t, StringHash> seen;
 };
 

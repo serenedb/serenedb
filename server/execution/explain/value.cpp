@@ -27,8 +27,6 @@
 
 namespace duckdb {
 
-ExplainNode::ExplainNode(std::string label_p) : label(std::move(label_p)) {}
-
 ExplainValue::ExplainValue(ExplainNode node)
   : structured(std::make_shared<ExplainNode>(std::move(node))) {}
 

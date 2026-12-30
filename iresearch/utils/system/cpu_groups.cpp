@@ -39,7 +39,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/system/cache_sizes.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace irs {
 namespace {

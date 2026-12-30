@@ -46,7 +46,7 @@ class ErrorData {
   const std::string& RawMessage() const { return raw_message; }
 
   //! Returns true, if this error data contains an exception, else false.
-  inline bool HasError() const { return initialized; }
+  bool HasError() const { return initialized; }
   const irs::containers::FlatHashMap<std::string, std::string>& ExtraInfo()
     const {
     return extra_info;
@@ -76,7 +76,7 @@ class ErrorData {
   std::exception_ptr exception_ptr;
 
  private:
-  static std::string SanitizeErrorMessage(std::string error);
+  static std::string SanitizeErrorMessage(std::string_view error);
   std::string ConstructFinalMessage() const;
 };
 

@@ -48,7 +48,9 @@ class HandleFileWriter final : public FileWriter {
   FileHandle& Handle() { return *handle; }
 
   FileWriteWindow Window() override;
-  void Commit(idx_t nr_bytes, uint32_t crc32c) override;
+  void Commit(idx_t nr_bytes, uint32_t crc32c) override {
+    Write(buffer.get(), nr_bytes);
+  }
   bool Append(const_data_ptr_t data, idx_t nr_bytes) override;
   std::string Close() override;
   void Abort() noexcept override;

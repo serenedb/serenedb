@@ -39,15 +39,6 @@ struct RegrSXYOperation : public PairAggregate<RegrSXYOperation> {
     CovarOperation::SetMoments(state.cov_pop, moments);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    CovarOperation::Combine<CovarState, OP>(source.cov_pop, target.cov_pop,
-                                            aggr_input_data);
-    RegrCountFunction::Combine<uint64_t, OP>(source.count, target.count,
-                                             aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

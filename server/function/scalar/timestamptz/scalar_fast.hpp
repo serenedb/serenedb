@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/add.hpp"
@@ -159,6 +161,32 @@ struct ICUScalarFast {
     }
     out = t + micros;
     return true;
+  }
+
+  struct Moment {
+    static std::optional<Moment> Of(const ZoneLUT& lut, int64_t micros) {
+      Moment moment{.micros = micros};
+      return ICUTimeBucketFast::TryWall(lut, micros, moment.offset, moment.wall)
+               ? std::optional{moment}
+               : std::nullopt;
+    }
+
+    int64_t micros = 0;
+    int64_t offset = 0;
+    int64_t wall = 0;
+  };
+
+  static inline bool TryAddInterval(const ZoneLUT& lut, const Moment& base,
+                                    interval_t interval, int64_t& result) {
+    const bool days_first = interval.days == 0 || interval.micros == 0 ||
+                            (interval.days > 0 && interval.micros > 0);
+    if (interval.months != 0 || !days_first || interval.days < -MAX_DAYS ||
+        interval.days > MAX_DAYS) {
+      return TryAddInterval(lut, timestamp_tz_t{base.micros}, interval, result);
+    }
+    return ICUTimeBucketFast::TryCalendarAddDays(
+             lut, base.micros, base.offset, base.wall, interval.days, result) &&
+           TryAddOperator::Operation(result, interval.micros, result);
   }
 
   enum class Operation : uint8_t {

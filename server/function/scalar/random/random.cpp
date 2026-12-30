@@ -172,6 +172,7 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
   std::optional<interval_exact_t> added;
+  std::optional<ICUScalarFast::Moment> moment;
   int64_t second = 0;
   int64_t offset = 0;
   for (idx_t row = 0; row < args.size(); row++) {
@@ -182,18 +183,22 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
     }
     const interval_exact_t shift{entry.GetValue()};
     const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
-    const auto in_second = static_cast<uint64_t>(now.value - second);
-    if (in_second >= Interval::MICROS_PER_SEC || !added || *added != shift) {
+    if (static_cast<uint64_t>(now.value - second) >= Interval::MICROS_PER_SEC) {
+      second = now.value - now.value % Interval::MICROS_PER_SEC;
+      moment =
+        info.lut ? ICUScalarFast::Moment::Of(*info.lut, second) : std::nullopt;
+      added.reset();
+    }
+    if (!added || *added != shift) {
       timestamp_tz_t at;
-      if (!info.lut ||
-          !ICUScalarFast::TryAddInterval(*info.lut, now, shift, at.value)) {
+      if (!moment ||
+          !ICUScalarFast::TryAddInterval(*info.lut, *moment, shift, at.value)) {
         if (!calendar) {
           calendar.emplace(*info.calendar, info.cal_setting);
         }
-        at = ICUDateFunc::Add(*calendar, now, shift);
+        at = ICUDateFunc::Add(*calendar, timestamp_tz_t{second}, shift);
       }
-      offset = at.value - now.value;
-      second = now.value - now.value % Interval::MICROS_PER_SEC;
+      offset = at.value - second;
       added = shift;
     }
     const auto millis = static_cast<uint64_t>(now.value + offset) /

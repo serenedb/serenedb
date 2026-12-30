@@ -28,6 +28,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::analysis {
 

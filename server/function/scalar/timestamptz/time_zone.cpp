@@ -18,7 +18,6 @@
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/transaction.hpp"

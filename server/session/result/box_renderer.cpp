@@ -205,7 +205,6 @@ struct BoxRendererImplementation : public BoxRendererState {
     ValueRenderAlignment alignment = ValueRenderAlignment::MIDDLE,
     optional_idx render_width = optional_idx(), const char* vertical = nullptr);
   std::string RenderType(const LogicalType& type);
-  ValueRenderAlignment TypeAlignment(const LogicalType& type);
   void ConvertRenderVector(Vector& vector, Vector& render_lengths, idx_t count,
                            const LogicalType& original_type,
                            idx_t null_render_length);
@@ -568,28 +567,6 @@ std::string BoxRendererImplementation::RenderType(const LogicalType& type) {
       return absl::StrCat(RenderType(ListType::GetChildType(type)), "[]");
     default:
       return LowerTypeStringPreservingQuotes(type.ToString());
-  }
-}
-
-ValueRenderAlignment BoxRendererImplementation::TypeAlignment(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-      return ValueRenderAlignment::RIGHT;
-    default:
-      return ValueRenderAlignment::LEFT;
   }
 }
 
@@ -1054,24 +1031,7 @@ std::string BoxRendererImplementation::FormatNumber(std::string_view input) {
 
 std::string BoxRendererImplementation::ConvertRenderValue(
   std::string_view input, const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-      return FormatNumber(input);
-    default:
-      return ConvertRenderValue(input);
-  }
+  return type.IsNumeric() ? FormatNumber(input) : ConvertRenderValue(input);
 }
 
 struct JSONParser {
@@ -2269,7 +2229,9 @@ void BoxRendererImplementation::RenderValues(
             // in rows mode we select alignment for each column based on the
             // type
             column_idx = columns_to_scan[c];
-            alignment = TypeAlignment(result_types[column_idx.GetIndex()]);
+            alignment = result_types[column_idx.GetIndex()].IsNumeric()
+                          ? ValueRenderAlignment::RIGHT
+                          : ValueRenderAlignment::LEFT;
           } else {
             // in columns mode we left-align the header rows, and right-align
             // the values

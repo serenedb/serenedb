@@ -28,7 +28,6 @@
 #include "iresearch/search/queries/ngram_similarity.hpp"
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/collectors.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {

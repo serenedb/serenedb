@@ -47,6 +47,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"

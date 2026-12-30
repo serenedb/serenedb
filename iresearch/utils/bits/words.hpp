@@ -240,16 +240,8 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
                                         uint32_t mask) noexcept {
   static_assert(sizeof(T) == sizeof(uint64_t));
   SDB_ASSERT(mask < 16);
-#if defined(__AVX2__) || defined(__ARM_NEON)
   CompressStore(reinterpret_cast<uint32_t*>(out),
                 std::bit_cast<simd::U32x8>(lanes), kLanePairMasks[mask]);
-#else
-  uint32_t kept = 0;
-  for (uint32_t lane = 0; lane != 4; ++lane) {
-    out[kept] = lanes[lane];
-    kept += (mask >> lane) & 1;
-  }
-#endif
   return static_cast<uint32_t>(std::popcount(mask));
 }
 
@@ -330,7 +322,7 @@ IRS_FORCE_INLINE T* MaterializeBits(std::type_identity_t<T> base, uint64_t word,
   return out + std::popcount(word);
 }
 
-#if defined(__POPCNT__)
+#if defined(__x86_64__)
 template<typename T>
 IRS_FORCE_INLINE T* MaterializeBytes(std::type_identity_t<T> base,
                                      uint64_t word,
@@ -491,7 +483,7 @@ IRS_FORCE_INLINE T* MaterializeRange(std::type_identity_t<T> offset,
         words[w] = 0;
       }
       const T base = offset + w * kBits;
-#if defined(__POPCNT__)
+#if defined(__x86_64__)
       out = MaterializeBytes(Opaque(base), word, out);
 #else
       out = MaterializeBits(Opaque(base), word, out);

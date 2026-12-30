@@ -598,7 +598,6 @@ struct ShellState {
   static bool SQLIsComplete(const char* zSql);
   static bool SQLEndsInsideLiteral(const char* zSql);
   static bool EndsWithBackslashCommand(const char* zSql);
-  static bool IsSpace(char c) { return absl::ascii_isspace(c); }
   static int64_t StringToInt(const std::string& arg);
   bool StringToBool(const std::string& zArg);
   void PrintUsage();

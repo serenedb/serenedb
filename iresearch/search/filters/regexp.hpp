@@ -24,7 +24,6 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/string/string.hpp"
 

@@ -35,6 +35,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/assert.hpp"

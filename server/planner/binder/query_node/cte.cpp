@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"

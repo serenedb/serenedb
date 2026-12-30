@@ -15,6 +15,7 @@
 
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"

@@ -22,6 +22,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"

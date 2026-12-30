@@ -20,6 +20,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"

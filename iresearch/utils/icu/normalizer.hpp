@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 

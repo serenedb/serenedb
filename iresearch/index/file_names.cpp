@@ -35,7 +35,6 @@
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
 
 namespace irs {

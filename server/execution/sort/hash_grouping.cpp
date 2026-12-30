@@ -30,6 +30,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"

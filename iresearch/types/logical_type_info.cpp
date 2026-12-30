@@ -15,6 +15,7 @@
 
 #include "iresearch/types/enum_type_info.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/iterative_delete.hpp"

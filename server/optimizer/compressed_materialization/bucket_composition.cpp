@@ -353,7 +353,7 @@ class NumericBucketRewrite : public BucketRewrite {
 
 bool DateTyped(const Expression& expr) {
   const auto& type = expr.GetReturnType();
-  return type.id() == LogicalTypeId::DATE || LogicalType::TypeIsTimestamp(type);
+  return type.id() == LogicalTypeId::DATE || type.IsTimestamp();
 }
 
 bool ZonedTyped(const LogicalType& type) {

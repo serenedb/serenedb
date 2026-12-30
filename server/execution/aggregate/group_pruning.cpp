@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/select.hpp"

@@ -29,7 +29,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::containers {

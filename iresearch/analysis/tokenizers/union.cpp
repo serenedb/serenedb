@@ -21,6 +21,7 @@
 #include "iresearch/analysis/tokenizers/union.hpp"
 
 #include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 

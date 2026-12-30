@@ -22,8 +22,6 @@
 
 #pragma once
 
-#include "iresearch/utils/compiler.hpp"
-
 namespace irs::util {
 
 struct Noncopyable {

@@ -24,7 +24,6 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"

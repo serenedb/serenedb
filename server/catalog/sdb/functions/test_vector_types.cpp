@@ -185,19 +185,9 @@ struct TestVectorSequence {
   static void GenerateVector(TestVectorInfo& info, const LogicalType& type,
                              Vector& result) {
     D_ASSERT(type == result.GetType());
-    switch (type.id()) {
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-        result.Sequence(3, 2, 3);
-        return;
-      default:
-        break;
+    if (type.IsIntegral() && !LogicalType::Is128Bit(type.id())) {
+      result.Sequence(3, 2, 3);
+      return;
     }
     switch (type.InternalType()) {
       case PhysicalType::STRUCT: {

@@ -28,6 +28,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -95,11 +96,6 @@ void CopyArrowValidity(ValidityMask& mask, const ArrowArray& array,
     }
     if (last < bytes) {
       out[last] = source[last] >> shift;
-    }
-  }
-  if constexpr (std::endian::native == std::endian::big) {
-    for (idx_t i = 0; i < ValidityMask::EntryCount(count); ++i) {
-      target[i] = std::byteswap(target[i]);
     }
   }
 }

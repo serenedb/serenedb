@@ -33,6 +33,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs::hits {

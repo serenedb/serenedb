@@ -13,6 +13,7 @@
 
 #include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
+#include <absl/strings/ascii.h>
 
 #include <cstring>
 #include <set>
@@ -38,22 +39,7 @@ class StringUtil {
  public:
   static bool CharacterIsNewline(char c) { return c == '\n' || c == '\r'; }
   static bool CharacterIsOperator(char c) {
-    if (c == '_') {
-      return false;
-    }
-    if (c >= '!' && c <= '/') {
-      return true;
-    }
-    if (c >= ':' && c <= '@') {
-      return true;
-    }
-    if (c >= '[' && c <= '`') {
-      return true;
-    }
-    if (c >= '{' && c <= '~') {
-      return true;
-    }
-    return false;
+    return absl::ascii_ispunct(c) && c != '_';
   }
 
   //! Replaces a prefix with its exclusive upper bound in byte order
@@ -61,9 +47,6 @@ class StringUtil {
 
   //! Repeat a string multiple times
   static std::string Repeat(std::string_view str, const idx_t n);
-
-  //! Split the input string based on newline char
-  static std::vector<std::string> Split(std::string_view str, char delimiter);
 
   //! Split the input string, ignore delimiters within parentheses. Note:
   //! leading/trailing spaces are NOT stripped
@@ -84,11 +67,9 @@ class StringUtil {
                                bool plus_to_space = false);
   static void CheckURLDecoded(std::string_view decoded, std::string_view input);
 
-  //! BOM skipping (https://en.wikipedia.org/wiki/Byte_order_mark)
-  static void SkipBOM(const char* buffer_ptr, const idx_t& buffer_size,
-                      idx_t& buffer_pos);
-  static bool StartsWithBOM(std::string_view text) {
-    return text.starts_with("\xEF\xBB\xBF");
+  //! The bytes of the byte order mark a text starts with, 0 without one
+  static idx_t ByteOrderMarkSize(std::string_view text) {
+    return text.starts_with("\xEF\xBB\xBF") ? 3 : 0;
   }
 
   static idx_t ToUnsigned(std::string_view str);
@@ -129,14 +110,6 @@ class StringUtil {
     return Exception::ConstructMessage(fmt_str, params...);
   }
 
-  //! Split the input string into a vector of strings based on the split string
-  static std::vector<std::string> Split(std::string_view input,
-                                        std::string_view split);
-
-  //! Remove the all chars from chars_to_trim char in the right end of the
-  //! string
-  static void RTrim(std::string& str, std::string_view chars_to_trim);
-
   static constexpr double kSimilarityThreshold = 0.5;
 
   //! Get the top-n strings (sorted by the given score distance) from a set of
@@ -146,16 +119,6 @@ class StringUtil {
   static std::vector<std::string> TopNStrings(
     std::vector<std::pair<std::string, double>> scores, idx_t n = 5,
     double threshold = kSimilarityThreshold);
-  //! DEPRECATED: old TopNStrings method that uses the levenshtein distance
-  //! metric instead of the normalized 0.0 - 1.0 rating
-  static std::vector<std::string> TopNStrings(
-    std::span<const std::pair<std::string, idx_t>> scores, idx_t n = 5,
-    idx_t threshold = 5);
-  //! Computes the levenshtein distance of each string in strings, and compares
-  //! it to target, then returns TopNStrings with the given params.
-  static std::vector<std::string> TopNLevenshtein(
-    std::span<const std::string> strings, std::string_view target, idx_t n = 5,
-    idx_t threshold = 5);
   //! Computes the jaro winkler distance of each string in strings, and compares
   //! it to target, then returns TopNStrings with the given params.
   static std::vector<std::string> TopNJaroWinkler(
@@ -165,9 +128,7 @@ class StringUtil {
     std::span<const std::string> candidates,
     std::string_view candidate = "Candidate bindings");
 
-  //! Generate an error message in the form of "{message_prefix}:
-  //! nearest_string, nearest_string2, ... Equivalent to calling TopNLevenshtein
-  //! followed by CandidatesMessage
+  //! CandidatesMessage with the n strings closest to target by edit distance
   static std::string CandidatesErrorMessage(
     std::span<const std::string> strings, std::string_view target,
     std::string_view message_prefix, idx_t n = 5);
@@ -185,10 +146,6 @@ class StringUtil {
   //! NOTE: this method is not efficient
   static std::string ExceptionToJSONMap(
     ExceptionType type, std::string_view message,
-    const irs::containers::FlatHashMap<std::string, std::string>& map);
-
-  //! Transforms an unordered map to a JSON string
-  static std::string ToJSONMap(
     const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   static std::string ValidateJSON(const char* data, const idx_t& len);

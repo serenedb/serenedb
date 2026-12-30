@@ -2045,19 +2045,7 @@ duckdb::Value ShapeValue(const duckdb::LogicalType& type) {
 }
 
 bool IsPlainInteger(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-      return true;
-    default:
-      return false;
-  }
+  return type.IsIntegral() && !duckdb::LogicalType::Is128Bit(type.id());
 }
 
 const duckdb::BoundColumnRefExpression* CastOfIntegerColumn(

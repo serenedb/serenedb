@@ -44,6 +44,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"

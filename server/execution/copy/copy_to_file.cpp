@@ -39,6 +39,7 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -4271,9 +4272,8 @@ InsertionOrderPreservingMap<std::string> PhysicalCopyToFile::ParamsToString()
 std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext& context,
                                                const std::string& file_path) {
   auto& fs = FileSystem::GetFileSystem(context);
-  std::string trimmed_path = file_path;
-  StringUtil::RTrim(trimmed_path, fs.PathSeparator(trimmed_path));
-  return trimmed_path;
+  return file_path.substr(
+    0, file_path.find_last_not_of(fs.PathSeparator(file_path)) + 1);
 }
 
 void PhysicalCopyToFile::MoveTmpFile(ClientContext& context,

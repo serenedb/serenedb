@@ -28,6 +28,7 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/dictionary.hpp"

@@ -35,7 +35,6 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/csv/encoder.hpp"
 

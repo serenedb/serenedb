@@ -25,6 +25,7 @@
 #include <new>
 
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"

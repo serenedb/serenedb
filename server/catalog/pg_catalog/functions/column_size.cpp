@@ -28,6 +28,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/catalog/system/function_registry.hpp"

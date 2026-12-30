@@ -24,6 +24,7 @@
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {

@@ -17,6 +17,7 @@
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/unified_format.hpp"
 
 namespace duckdb {

@@ -150,8 +150,7 @@ void CopyEncoder::EncodeComplete(std::string_view data,
           const auto units = reinterpret_cast<char32_t*>(buffer + old);
           written =
             simdutf::convert_utf8_to_utf32(data.data(), data.size(), units);
-          if ((encoding == TextEncoding::UTF32_BE) !=
-              (std::endian::native == std::endian::big)) {
+          if (encoding == TextEncoding::UTF32_BE) {
             for (idx_t i = 0; i < written; i++) {
               units[i] = std::byteswap(units[i]);
             }

@@ -35,6 +35,7 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/reader.hpp"
 #include "iresearch/formats/column/codecs/numeric/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

@@ -31,6 +31,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 

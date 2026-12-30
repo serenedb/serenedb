@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "server/catalog/tokenizer/bind_context.hpp"
 #include "server/catalog/tokenizer/sql.hpp"

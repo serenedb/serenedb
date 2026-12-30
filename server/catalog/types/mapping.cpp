@@ -24,6 +24,7 @@
 
 #include <span>
 
+#include "iresearch/utils/compiler.hpp"
 #include "server/catalog/types/typmod.hpp"
 #include "server/function/builtin/types.hpp"
 #include "server/function/types/geometric.hpp"

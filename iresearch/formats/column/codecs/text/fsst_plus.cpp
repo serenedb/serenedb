@@ -46,6 +46,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"

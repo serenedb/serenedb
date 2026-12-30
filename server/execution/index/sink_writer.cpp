@@ -28,6 +28,7 @@
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"

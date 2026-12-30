@@ -33,7 +33,6 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"

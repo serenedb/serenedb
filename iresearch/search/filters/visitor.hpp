@@ -25,7 +25,6 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

@@ -20,8 +20,6 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 
-#include "iresearch/utils/compiler.hpp"
-
 namespace irs {
 namespace {
 

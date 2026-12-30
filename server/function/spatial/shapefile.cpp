@@ -77,19 +77,8 @@ std::optional<AttributeEncoding> ParseEncoding(std::string_view name) {
   return std::nullopt;
 }
 
-const void* Vertices(const shp::Shape& shape, uint32_t first, uint32_t count,
-                     ArenaAllocator& arena) {
-  if constexpr (std::endian::native == std::endian::little) {
-    return shape.points + first * 2 * sizeof(double);
-  } else {
-    auto vertices = reinterpret_cast<double*>(
-      arena.AllocateAligned(count * 2 * sizeof(double)));
-    for (uint32_t i = 0; i < count; i++) {
-      vertices[i * 2] = shp::PointX(shape, first + i);
-      vertices[i * 2 + 1] = shp::PointY(shape, first + i);
-    }
-    return vertices;
-  }
+const void* Vertices(const shp::Shape& shape, uint32_t first) {
+  return shape.points + first * 2 * sizeof(double);
 }
 
 sgl::geometry* NewPart(ArenaAllocator& arena, sgl::geometry_type type) {
@@ -279,7 +268,7 @@ struct ST_ReadSHP {
     static void Convert(sgl::geometry& point, const shp::Shape& shape,
                         ArenaAllocator& arena) {
       point.set_type(sgl::geometry_type::POINT);
-      point.set_vertex_array(Vertices(shape, 0, 1, arena), 1);
+      point.set_vertex_array(Vertices(shape, 0), 1);
     }
   };
 
@@ -288,8 +277,7 @@ struct ST_ReadSHP {
                         ArenaAllocator& arena) {
       if (shape.part_count == 1) {
         line.set_type(sgl::geometry_type::LINESTRING);
-        line.set_vertex_array(Vertices(shape, 0, shape.point_count, arena),
-                              shape.point_count);
+        line.set_vertex_array(Vertices(shape, 0), shape.point_count);
         return;
       }
       line.set_type(sgl::geometry_type::MULTI_LINESTRING);
@@ -297,7 +285,7 @@ struct ST_ReadSHP {
         const auto start = shp::PartStart(shape, part);
         const auto size = PartEnd(shape, part) - start;
         auto part_ptr = NewPart(arena, sgl::geometry_type::LINESTRING);
-        part_ptr->set_vertex_array(Vertices(shape, start, size, arena), size);
+        part_ptr->set_vertex_array(Vertices(shape, start), size);
         line.append_part(part_ptr);
       }
     }
@@ -319,7 +307,7 @@ struct ST_ReadSHP {
       const auto start = shp::PartStart(shape, part);
       const auto size = PartEnd(shape, part) - start;
       auto ring = NewPart(arena, sgl::geometry_type::LINESTRING);
-      ring->set_vertex_array(Vertices(shape, start, size, arena), size);
+      ring->set_vertex_array(Vertices(shape, start), size);
       return ring;
     }
 
@@ -360,7 +348,7 @@ struct ST_ReadSHP {
       mpoint.set_type(sgl::geometry_type::MULTI_POINT);
       for (uint32_t point = 0; point < shape.point_count; point++) {
         auto point_ptr = NewPart(arena, sgl::geometry_type::POINT);
-        point_ptr->set_vertex_array(Vertices(shape, point, 1, arena), 1);
+        point_ptr->set_vertex_array(Vertices(shape, point), 1);
         mpoint.append_part(point_ptr);
       }
     }

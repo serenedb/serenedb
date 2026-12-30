@@ -61,11 +61,7 @@ struct SwarWord {
 
   //! The index (in memory order) of the first flagged byte in a mask
   static inline idx_t FirstFlagged(uint64_t mask) {
-    if constexpr (std::endian::native == std::endian::big) {
-      return std::countl_zero(mask) / 8;
-    } else {
-      return std::countr_zero(mask) / 8;
-    }
+    return std::countr_zero(mask) / 8;
   }
 
   //! Packs the flags of a mask into the low eight bits, byte i (in memory

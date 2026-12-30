@@ -22,6 +22,7 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -309,20 +310,11 @@ bool NumericStats::HasMinMax(const BaseStatistics& stats) {
 }
 
 bool NumericStats::HoldsValuesBelowInfinity(const BaseStatistics& stats) {
-  switch (stats.GetType().id()) {
-    case LogicalTypeId::DATE:
-      return HasMin(stats) && GetMin<int32_t>(stats) < date_t::ninfinity().days;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return HasMin(stats) &&
-             GetMin<int64_t>(stats) < timestamp_t::ninfinity().value;
-    default:
-      return false;
+  if (stats.GetType().id() == LogicalTypeId::DATE) {
+    return HasMin(stats) && GetMin<int32_t>(stats) < date_t::ninfinity().days;
   }
+  return stats.GetType().IsTimestamp() && HasMin(stats) &&
+         GetMin<int64_t>(stats) < timestamp_t::ninfinity().value;
 }
 
 bool NumericStats::TryCastRange(const BaseStatistics& stats, double& min,

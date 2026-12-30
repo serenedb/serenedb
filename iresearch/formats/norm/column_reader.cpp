@@ -26,6 +26,7 @@
 #include <bit>
 #include <span>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"

@@ -40,7 +40,6 @@
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {

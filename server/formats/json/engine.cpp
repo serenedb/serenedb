@@ -979,7 +979,8 @@ void JsonScan::Begin() {
   if (first) {
     after_comma = false;
     Fill(3);
-    StringUtil::SkipBOM(data, size, cursor);
+    cursor += StringUtil::ByteOrderMarkSize(
+      std::string_view(data, size).substr(cursor));
     if (global.format == JSONFormat::ARRAY) {
       SkipArrayStart();
     }

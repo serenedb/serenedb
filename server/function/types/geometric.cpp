@@ -45,6 +45,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -1549,7 +1550,7 @@ class Input {
 
   bool AtEnd() const { return Peek() == '\0'; }
 
-  void SkipSpaces() { _pos = AfterSpaces(_pos); }
+  void SkipSpaces() { _pos = irs::SkipSpaces(_text, _pos); }
 
   bool Consume(char c) {
     if (Peek() != c) {
@@ -1630,7 +1631,7 @@ class Input {
       }
       ++_pos;
     } else if (Peek() == '(') {
-      const auto next = AfterSpaces(_pos + 1);
+      const auto next = irs::SkipSpaces(_text, _pos + 1);
       delimited = At(next) == '(' || _text.rfind('(') == _pos;
       if (delimited) {
         _pos = next;
@@ -1660,7 +1661,7 @@ class Input {
   }
 
   bool DoubleParenthesis() {
-    const auto next = AfterSpaces(_pos + 1);
+    const auto next = irs::SkipSpaces(_text, _pos + 1);
     if (Peek() != '(' || At(next) != '(') {
       return false;
     }
@@ -1675,13 +1676,6 @@ class Input {
 
  private:
   char At(size_t pos) const { return pos < _text.size() ? _text[pos] : '\0'; }
-
-  size_t AfterSpaces(size_t pos) const {
-    while (absl::ascii_isspace(static_cast<unsigned char>(At(pos)))) {
-      ++pos;
-    }
-    return pos;
-  }
 
   std::string_view _text;
   std::string_view _type;

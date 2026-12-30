@@ -31,6 +31,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

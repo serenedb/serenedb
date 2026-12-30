@@ -26,6 +26,7 @@
 #include "iresearch/analysis/dict/stem_cache.hpp"
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/locale_serde.hpp"
 
 namespace irs::analysis {

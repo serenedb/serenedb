@@ -34,6 +34,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"

@@ -33,6 +33,7 @@
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

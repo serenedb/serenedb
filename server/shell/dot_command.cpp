@@ -11,6 +11,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -1200,7 +1201,7 @@ std::vector<std::string> ShellState::GetMetadataCompletions(const char* zLine,
     bool found_match = true;
     idx_t line_pos;
     zBuf[0] = '.';
-    for (line_pos = 0; !IsSpace(line[line_pos]) && line[line_pos] &&
+    for (line_pos = 0; !absl::ascii_isspace(line[line_pos]) && line[line_pos] &&
                        line_pos + 2 < sizeof(zBuf);
          line_pos++) {
       zBuf[line_pos + 1] = line[line_pos];

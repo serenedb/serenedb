@@ -23,6 +23,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {

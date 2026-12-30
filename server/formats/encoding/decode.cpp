@@ -260,12 +260,6 @@ void DecodeUTF8(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
 }
 
 std::span<EncodingFunction> EncodingFunctions() {
-  constexpr auto NATIVE_UTF16 = std::endian::native == std::endian::big
-                                  ? TextEncoding::UTF16_BE
-                                  : TextEncoding::UTF16_LE;
-  constexpr auto NATIVE_UTF32 = std::endian::native == std::endian::big
-                                  ? TextEncoding::UTF32_BE
-                                  : TextEncoding::UTF32_LE;
   static EncodingFunction functions[] = {
     {"utf-8", DecodeUTF8, 1, 1},
     {"latin-1", DecodeEncodedBuffer<TextEncoding::LATIN1>, 2, 1},
@@ -274,10 +268,10 @@ std::span<EncodingFunction> EncodingFunctions() {
     // indivisible input sequence (a utf-16 surrogate pair / one utf-32 unit),
     // so CSVEncoder::Encode carries a split one into the next buffer instead of
     // erroring.
-    {"utf-16", DecodeEncodedBuffer<NATIVE_UTF16>, 3, 4},
+    {"utf-16", DecodeEncodedBuffer<TextEncoding::UTF16_LE>, 3, 4},
     {"utf-16le", DecodeEncodedBuffer<TextEncoding::UTF16_LE>, 3, 4},
     {"utf-16be", DecodeEncodedBuffer<TextEncoding::UTF16_BE>, 3, 4},
-    {"utf-32", DecodeEncodedBuffer<NATIVE_UTF32>, 3, 4},
+    {"utf-32", DecodeEncodedBuffer<TextEncoding::UTF32_LE>, 3, 4},
     {"utf-32le", DecodeEncodedBuffer<TextEncoding::UTF32_LE>, 3, 4},
     {"utf-32be", DecodeEncodedBuffer<TextEncoding::UTF32_BE>, 3, 4},
   };

@@ -22,6 +22,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/compiler.hpp"
+
 namespace duckdb {
 
 RowOrderCheck::Key::Key(std::span<const LogicalType> type,

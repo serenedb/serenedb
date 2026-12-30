@@ -25,6 +25,7 @@
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::hits {
 namespace {

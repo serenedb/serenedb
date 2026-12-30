@@ -26,6 +26,7 @@
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"

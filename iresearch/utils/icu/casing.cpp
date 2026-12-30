@@ -27,6 +27,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"

@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
 #include "iresearch/utils/distance/string/pattern_index.hpp"

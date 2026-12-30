@@ -26,7 +26,6 @@
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {

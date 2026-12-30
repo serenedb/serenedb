@@ -39,6 +39,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/top/score_filter.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::ann {

@@ -30,6 +30,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/key_plan.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"

@@ -21,7 +21,6 @@
 #include <absl/strings/strip.h>
 #include <absl/strings/substitute.h>
 #include <assert.h>
-#include <ctype.h>
 #include <fast_float/fast_float.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +39,7 @@
 #include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
 #include "linenoise/highlighting.hpp"
@@ -629,7 +629,7 @@ std::string ShellState::EscapeCString(std::string_view str) {
       result += "\\n";
     } else if (c == '\r') {
       result += "\\r";
-    } else if (!isprint(c & 0xff)) {
+    } else if (!absl::ascii_isprint(c)) {
       const auto value = static_cast<unsigned>(c & 0xFF);
       const char octal[] = {'\\', static_cast<char>('0' + (value >> 6)),
                             static_cast<char>('0' + ((value >> 3) & 7)),
@@ -1018,7 +1018,7 @@ SuccessState ShellState::ExecuteSQL(const std::string& zSql) {
         statement->query.empty() ? zSql : statement->query;
       idx_t start_pos = statement->stmt_location.offset;
       idx_t len = statement->stmt_location.length;
-      while (len > 0 && IsSpace(statement_query[start_pos])) {
+      while (len > 0 && absl::ascii_isspace(statement_query[start_pos])) {
         start_pos++;
         len--;
       }
@@ -2341,12 +2341,6 @@ void ShellState::SetTimer(bool enable) { enableTimer = enable; }
 
 namespace {
 
-void SkipSpaces(const std::string& zLine, idx_t& pos) {
-  while (pos < zLine.size() && ShellState::IsSpace(zLine[pos])) {
-    pos++;
-  }
-}
-
 std::string ParseMetaCommandArgument(const std::string& zLine, idx_t& pos) {
   std::string arg;
   if (zLine[pos] == '\'' || zLine[pos] == '"') {
@@ -2371,7 +2365,7 @@ std::string ParseMetaCommandArgument(const std::string& zLine, idx_t& pos) {
     }
   } else {
     // unquoted argument - scan until the next space
-    while (pos < zLine.size() && !ShellState::IsSpace(zLine[pos])) {
+    while (pos < zLine.size() && !absl::ascii_isspace(zLine[pos])) {
       arg += zLine[pos];
       pos++;
     }
@@ -2393,12 +2387,12 @@ int ShellState::DoMetaCommand(const std::string& zLine) {
   std::vector<std::string> args;
   // skip initial dot
   idx_t pos = 1;
-  SkipSpaces(zLine, pos);
+  pos = irs::SkipSpaces(zLine, pos);
   if (pos >= zLine.size()) {
     return 0; /* no tokens, no error */
   }
   args.push_back(ParseMetaCommandArgument(zLine, pos));
-  SkipSpaces(zLine, pos);
+  pos = irs::SkipSpaces(zLine, pos);
   ClearTempFile();
 
   std::string error_msg;
@@ -2415,7 +2409,7 @@ int ShellState::DoMetaCommand(const std::string& zLine) {
     }
     while (pos < zLine.size()) {
       args.push_back(ParseMetaCommandArgument(zLine, pos));
-      SkipSpaces(zLine, pos);
+      pos = irs::SkipSpaces(zLine, pos);
     }
     MetadataResult result = MetadataResult::PRINT_USAGE;
     try {
@@ -2464,7 +2458,7 @@ static bool line_contains_semicolon(const char* z, idx_t N) {
 */
 static bool _all_whitespace(const char* z) {
   for (; *z; z++) {
-    if (ShellState::IsSpace(z[0])) {
+    if (absl::ascii_isspace(z[0])) {
       continue;
     }
     if (*z == '/' && z[1] == '*') {
@@ -2519,7 +2513,7 @@ bool ShellState::SQLEndsInsideLiteral(const char* zSql) {
 }
 
 static const char* BackslashCommandStart(const char* line) {
-  while (ShellState::IsSpace(*line)) {
+  while (absl::ascii_isspace(*line)) {
     line++;
   }
   return *line == '\\' ? line : nullptr;

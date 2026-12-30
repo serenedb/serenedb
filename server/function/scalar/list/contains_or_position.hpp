@@ -13,6 +13,7 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"

@@ -11,6 +11,8 @@
 
 #include "server/optimizer/rule/regex_optimizations.hpp"
 
+#include <absl/strings/ascii.h>
+
 #include <memory>
 #include <span>
 
@@ -37,7 +39,7 @@ struct LikeString {
 static void AddCharacter(char chr, LikeString& ret, bool contains) {
   // if the character is a control character, then don't return a possible LIKE
   // match
-  if (iscntrl(static_cast<unsigned char>(chr))) {
+  if (absl::ascii_iscntrl(chr)) {
     ret.exists = false;
     return;
   }

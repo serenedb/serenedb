@@ -812,7 +812,7 @@ static JSONTexts EncodeTimestampsTZ(JSONEncodeContext& ctx, Vector& value_v,
 
 static bool EncodesAsValueText(const JSONEncodeContext& ctx,
                                const LogicalType& type) {
-  if (IsCopyTimestampType(type.id())) {
+  if (type.IsTimestamp()) {
     return !ctx.options.timestamp_format;
   }
   switch (type.id()) {

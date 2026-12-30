@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <optional>
 #include <span>
@@ -31,6 +32,7 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -55,9 +57,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
   size_t i = 0;
   const size_t n = text.size();
   while (i < n) {
-    while (i < n && std::isspace(static_cast<unsigned char>(text[i]))) {
-      ++i;
-    }
+    i = irs::SkipSpaces(text, i);
     if (i >= n) {
       break;
     }
@@ -66,7 +66,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     if (text[i] == '-') {
       neg = true;
       ++i;
-      if (i >= n || std::isspace(static_cast<unsigned char>(text[i]))) {
+      if (i >= n || absl::ascii_isspace(text[i])) {
         // lone '-' -- ignore
         continue;
       }
@@ -95,8 +95,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     }
 
     size_t start = i;
-    while (i < n && !std::isspace(static_cast<unsigned char>(text[i])) &&
-           text[i] != '"') {
+    while (i < n && !absl::ascii_isspace(text[i]) && text[i] != '"') {
       ++i;
     }
     if (i == start) {

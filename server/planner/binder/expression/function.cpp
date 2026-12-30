@@ -22,6 +22,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"

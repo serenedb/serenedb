@@ -250,17 +250,7 @@ static int64_t ImplicitCastUhugeint(const LogicalType& to) {
 }
 
 static int64_t ImplicitCastDate(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
+  return to.IsTimestamp() ? TargetTypeCost(to) : -1;
 }
 
 static int64_t ImplicitCastTime(const LogicalType& to) {
@@ -507,24 +497,7 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     // matching PostgreSQL's type category preference (numeric is "preferred").
     // This makes 'SELECT '1' + 2' resolve to +(INTEGER, INTEGER) not +(DATE,
     // INTEGER).
-    switch (to.id()) {
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-      case LogicalTypeId::HUGEINT:
-      case LogicalTypeId::UHUGEINT:
-      case LogicalTypeId::FLOAT:
-      case LogicalTypeId::DOUBLE:
-      case LogicalTypeId::DECIMAL:
-        return 19;
-      default:
-        return 20;
-    }
+    return to.IsNumeric() ? 19 : 20;
   }
   if (from.id() == LogicalTypeId::INTEGER_LITERAL) {
     return ImplicitCastOfInteger(IntegerLiteral::GetValue(from), to);

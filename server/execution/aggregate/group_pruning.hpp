@@ -28,6 +28,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"

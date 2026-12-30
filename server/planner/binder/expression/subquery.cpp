@@ -13,6 +13,7 @@
 
 #include <ranges>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/function.hpp"

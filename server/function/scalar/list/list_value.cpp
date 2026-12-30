@@ -16,6 +16,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/list.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"

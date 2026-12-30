@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"

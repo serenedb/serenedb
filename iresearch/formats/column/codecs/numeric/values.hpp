@@ -39,6 +39,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_range.hpp"

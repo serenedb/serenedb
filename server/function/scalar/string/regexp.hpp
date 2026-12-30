@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"

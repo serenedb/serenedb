@@ -26,6 +26,7 @@
 #include "iresearch/index/features.hpp"
 #include "iresearch/index/inverter/packed_column.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {

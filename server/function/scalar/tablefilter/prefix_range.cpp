@@ -24,6 +24,7 @@
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"

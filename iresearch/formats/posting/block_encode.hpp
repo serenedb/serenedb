@@ -29,6 +29,7 @@
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::block_codec {
 

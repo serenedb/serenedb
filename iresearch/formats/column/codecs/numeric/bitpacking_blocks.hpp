@@ -33,6 +33,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric/layout.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"

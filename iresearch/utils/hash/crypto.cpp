@@ -107,10 +107,8 @@ void multi_buffer::Md5Baseline(std::span<const std::string_view> messages,
                                std::span<Digest<Md5::kDigestSize>> digests) {
 #if defined(__AVX2__)
   Lanes<Md5Kernel<8>>::Hash(messages, digests);
-#elif defined(__aarch64__) && defined(__ARM_NEON)
-  Lanes<Md5Kernel<4>>::Hash(messages, digests);
 #else
-  Md5::HashEachRow(messages, digests);
+  Lanes<Md5Kernel<4>>::Hash(messages, digests);
 #endif
 }
 

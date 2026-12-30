@@ -12,6 +12,7 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {

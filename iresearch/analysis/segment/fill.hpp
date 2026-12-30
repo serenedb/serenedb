@@ -29,6 +29,7 @@
 #include "iresearch/analysis/segment/options.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/ascii.hpp"
 #include "iresearch/utils/icu/segment/sentences.hpp"
 #include "iresearch/utils/icu/segment/split_by_non_alpha.hpp"

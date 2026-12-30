@@ -639,10 +639,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
 void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
   if (skip_rows == 0) {
     char head[3];
-    start = 0;
-    if (skip_bom) {
-      StringUtil::SkipBOM(head, rows.ReadFully(head, sizeof(head), 0), start);
-    }
+    start = skip_bom ? StringUtil::ByteOrderMarkSize(
+                         {head, rows.ReadFully(head, sizeof(head), 0)})
+                     : 0;
     start_lines = 0;
     return;
   }

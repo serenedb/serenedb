@@ -18,6 +18,7 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"

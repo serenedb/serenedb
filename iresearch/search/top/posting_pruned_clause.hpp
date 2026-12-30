@@ -23,6 +23,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/leaf/masked.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::top {
 

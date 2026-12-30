@@ -17,6 +17,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -360,11 +361,21 @@ TreeRenderType GetOperatorType(const ExplainTreeNode& node) {
   return TreeRenderType::NODE_NAME;
 }
 
+//! The lines of a text without the empty ones, one empty line for none
+std::vector<std::string> LinesOf(std::string_view text) {
+  std::vector<std::string> lines =
+    absl::StrSplit(text, '\n', absl::SkipEmpty());
+  if (lines.empty()) {
+    lines.emplace_back(text);
+  }
+  return lines;
+}
+
 ExplainDetail ConvertAttribute(const std::string& key,
                                const ExplainValue& value) {
   ExplainDetail detail;
   detail.key = key;
-  detail.values = StringUtil::Split(value.ToString(), "\n");
+  detail.values = LinesOf(value.ToString());
   detail.timing = value.IsTiming();
   return detail;
 }
@@ -460,10 +471,7 @@ std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree, idx_t x,
       node->details.push_back(std::move(detail));
       continue;
     }
-    auto values = StringUtil::Split(value.Scalar(), "\n");
-    if (values.empty()) {
-      continue;
-    }
+    auto values = LinesOf(value.Scalar());
     for (auto& v : values) {
       v = StringUtil::StripOuterParens(std::move(v));
     }

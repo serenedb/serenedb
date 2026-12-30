@@ -23,6 +23,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

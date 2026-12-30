@@ -27,6 +27,7 @@
 
 #include "iresearch/formats/term_dict/index.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
 

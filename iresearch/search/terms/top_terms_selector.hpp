@@ -31,7 +31,6 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 

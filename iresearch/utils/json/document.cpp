@@ -1180,10 +1180,6 @@ bool CopyWithoutJSONTrailingCommas(const char* data, idx_t len, char* out,
   return !commas.empty();
 }
 
-static bool HasJSONByteOrderMark(const char* data, idx_t len) {
-  return StringUtil::StartsWithBOM(std::string_view(data, len));
-}
-
 static bool PadWithoutJSONTrailingCommas(std::string_view input,
                                          std::string& buffer,
                                          std::vector<idx_t>& commas) {
@@ -1282,7 +1278,7 @@ static optional_idx ParseInto(JSONTreeParserState& st, JSONReadFlags flags,
                               const char* data, idx_t len, idx_t readable,
                               bool append, bool borrowed, JSONParseError& error,
                               optional_ptr<idx_t> consumed) {
-  if (HasJSONByteOrderMark(data, len)) {
+  if (StringUtil::ByteOrderMarkSize({data, len})) {
     return JSONParseFailure(error, "byte order mark (BOM) is not supported", 0);
   }
   if (HasFlag(flags, JSONReadFlags::ALLOW_INVALID_UNICODE) &&
@@ -1463,7 +1459,7 @@ static bool JSONVisitable(JSONReadFlags flags, const char* data, idx_t len) {
   constexpr auto rewritten = static_cast<uint32_t>(
     JSONReadFlags::ALLOW_INVALID_UNICODE | JSONReadFlags::NUMBER_AS_RAW);
   return (static_cast<uint32_t>(flags) & rewritten) == 0 &&
-         !HasJSONByteOrderMark(data, len);
+         StringUtil::ByteOrderMarkSize({data, len}) == 0;
 }
 
 [[gnu::always_inline]] static const char* ReadableJSONInput(
@@ -3219,7 +3215,7 @@ simdjson::error_code JSONReader::Open(JSONTreeParser& parser, const char* data,
                                       JSONSource& source) {
   auto& st = *parser.state;
   const auto flags = parser.flags;
-  if (HasJSONByteOrderMark(data, len)) {
+  if (StringUtil::ByteOrderMarkSize({data, len})) {
     return simdjson::UTF8_ERROR;
   }
   const char* text = data;
@@ -3300,7 +3296,7 @@ bool JSONTreeParser::Validate(const char* data, idx_t len, idx_t readable,
     static_cast<uint32_t>(JSONReadFlags::ALLOW_INVALID_UNICODE);
   const bool plain = (static_cast<uint32_t>(flags) & rewritten) == 0 &&
                      readable >= len + PADDING &&
-                     !HasJSONByteOrderMark(data, len);
+                     StringUtil::ByteOrderMarkSize({data, len}) == 0;
   if (plain && !ValidateJSON(*state, data, len)) {
     return true;
   }

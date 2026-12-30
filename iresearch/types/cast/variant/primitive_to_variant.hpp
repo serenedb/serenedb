@@ -15,6 +15,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb::variant {
 

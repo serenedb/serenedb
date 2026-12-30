@@ -1402,27 +1402,13 @@ std::string CopyEncodingTitle(const std::string& name) {
   return title;
 }
 
-bool IsCopyTimestampType(LogicalTypeId id) {
-  switch (id) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return true;
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<Expression> BindCopyTimeFormat(
   ClientContext& context, std::unique_ptr<Expression>& expr,
   std::string_view date_format, std::string_view timestamp_format) {
   const auto id = expr->GetReturnType().id();
-  const auto format = id == LogicalTypeId::DATE ? date_format
-                      : IsCopyTimestampType(id) ? timestamp_format
-                                                : std::string_view();
+  const auto format = id == LogicalTypeId::DATE      ? date_format
+                      : LogicalType::IsTimestamp(id) ? timestamp_format
+                                                     : std::string_view();
   if (format.empty()) {
     return nullptr;
   }

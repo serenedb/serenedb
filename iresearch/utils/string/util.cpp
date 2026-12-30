@@ -61,14 +61,6 @@ idx_t StringUtil::ToUnsigned(std::string_view str) {
   return result;
 }
 
-void StringUtil::RTrim(std::string& str, std::string_view chars_to_trim) {
-  str.erase(
-    find_if(str.rbegin(), str.rend(),
-            [&chars_to_trim](char ch) { return !chars_to_trim.contains(ch); })
-      .base(),
-    str.end());
-}
-
 bool StringUtil::FindNextPrefix(std::string& prefix) {
   for (idx_t idx = prefix.size(); idx > 0; idx--) {
     auto byte = static_cast<uint8_t>(prefix[idx - 1]);
@@ -355,27 +347,6 @@ bool StringUtil::CILessThan(std::string_view s1, std::string_view s2) {
   return r != 0 ? r < 0 : s1.size() < s2.size();
 }
 
-std::vector<std::string> StringUtil::Split(std::string_view str,
-                                           char delimiter) {
-  std::vector<std::string> result = absl::StrSplit(str, delimiter);
-  // getline semantics: interior empty fields are kept, but an empty input
-  // yields no field at all and a trailing delimiter does not add one
-  if (!result.empty() && result.back().empty()) {
-    result.pop_back();
-  }
-  return result;
-}
-
-std::vector<std::string> StringUtil::Split(std::string_view input,
-                                           std::string_view split) {
-  std::vector<std::string> result =
-    absl::StrSplit(input, split, absl::SkipEmpty());
-  if (result.empty()) {
-    result.emplace_back(input);
-  }
-  return result;
-}
-
 std::vector<std::string> StringUtil::TopNStrings(
   std::vector<std::pair<std::string, double>> scores, idx_t n,
   double threshold) {
@@ -399,48 +370,6 @@ std::vector<std::string> StringUtil::TopNStrings(
     result.push_back(scores[i].first);
   }
   return result;
-}
-
-static double NormalizeScore(idx_t score, idx_t max_score) {
-  return 1.0 - static_cast<double>(score) / static_cast<double>(max_score);
-}
-
-std::vector<std::string> StringUtil::TopNStrings(
-  std::span<const std::pair<std::string, idx_t>> scores, idx_t n,
-  idx_t threshold) {
-  // obtain the max score to normalize
-  idx_t max_score = threshold;
-  for (auto& score : scores) {
-    max_score = std::max(max_score, score.second);
-  }
-
-  // normalize
-  std::vector<std::pair<std::string, double>> normalized_scores;
-  for (auto& score : scores) {
-    normalized_scores.emplace_back(score.first,
-                                   NormalizeScore(score.second, max_score));
-  }
-  return TopNStrings(std::move(normalized_scores), n,
-                     NormalizeScore(threshold, max_score));
-}
-
-std::vector<std::string> StringUtil::TopNLevenshtein(
-  std::span<const std::string> strings, std::string_view target, idx_t n,
-  idx_t threshold) {
-  std::vector<std::pair<std::string, idx_t>> scores;
-  scores.reserve(strings.size());
-  idx_t best = std::numeric_limits<idx_t>::max();
-  for (const std::string_view str : strings) {
-    const idx_t limit = std::max(best, threshold);
-    const idx_t score =
-      irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower,
-                        str.substr(0, target.size()), target, limit);
-    if (score <= limit) {
-      scores.emplace_back(str, score);
-      best = std::min(best, score);
-    }
-  }
-  return TopNStrings(scores, n, threshold);
 }
 
 std::vector<std::string> StringUtil::TopNJaroWinkler(
@@ -479,8 +408,32 @@ std::string StringUtil::CandidatesMessage(
 std::string StringUtil::CandidatesErrorMessage(
   std::span<const std::string> strings, std::string_view target,
   std::string_view message_prefix, idx_t n) {
-  auto closest_strings = StringUtil::TopNLevenshtein(strings, target, n);
-  return StringUtil::CandidatesMessage(closest_strings, message_prefix);
+  static constexpr idx_t kThreshold = 5;
+  std::vector<std::pair<std::string_view, idx_t>> distances;
+  distances.reserve(strings.size());
+  idx_t best = std::numeric_limits<idx_t>::max();
+  idx_t worst = kThreshold;
+  for (const std::string_view str : strings) {
+    const idx_t limit = std::max(best, kThreshold);
+    const idx_t distance =
+      irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower,
+                        str.substr(0, target.size()), target, limit);
+    if (distance <= limit) {
+      distances.emplace_back(str, distance);
+      best = std::min(best, distance);
+      worst = std::max(worst, distance);
+    }
+  }
+  const auto score_of = [&](idx_t distance) {
+    return 1.0 - static_cast<double>(distance) / static_cast<double>(worst);
+  };
+  std::vector<std::pair<std::string, double>> scores;
+  scores.reserve(distances.size());
+  for (const auto& [str, distance] : distances) {
+    scores.emplace_back(str, score_of(distance));
+  }
+  return CandidatesMessage(
+    TopNStrings(std::move(scores), n, score_of(kThreshold)), message_prefix);
 }
 
 //! Converts a single JSON value to its string representation: scalars become
@@ -535,18 +488,6 @@ irs::containers::FlatHashMap<std::string, std::string> StringUtil::ParseJSONMap(
     result[key] = JSONValueToString(json, value);
   });
   return result;
-}
-
-std::string StringUtil::ToJSONMap(
-  const irs::containers::FlatHashMap<std::string, std::string>& map) {
-  JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-  writer.StartObject();
-  for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
-  }
-  writer.EndObject();
-  return writer.ToString();
 }
 
 std::string StringUtil::ValidateJSON(const char* data, const idx_t& len) {
@@ -643,14 +584,6 @@ void StringUtil::CheckURLDecoded(std::string_view decoded,
       "Failed to decode string \"%s\" using URL decoding - decoded value is "
       "invalid UTF8",
       input);
-  }
-}
-
-void StringUtil::SkipBOM(const char* buffer_ptr, const idx_t& buffer_size,
-                         idx_t& buffer_pos) {
-  if (buffer_pos == 0 &&
-      StartsWithBOM(std::string_view(buffer_ptr, buffer_size))) {
-    buffer_pos = 3;
   }
 }
 

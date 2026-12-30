@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::term_dict {

@@ -38,6 +38,7 @@
 #include "iresearch/search/match/phrase_scaled_matcher.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs {

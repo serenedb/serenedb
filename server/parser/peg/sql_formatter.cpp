@@ -161,7 +161,7 @@ class SQLFormatter {
 
   // Phase 6: expand long CASE expressions to one WHEN/ELSE per line
   static bool MatchKeywordAt(const std::string& s, idx_t pos,
-                             const char* keyword);
+                             std::string_view keyword);
   static idx_t FindKeywordAny(const std::string& s, idx_t from_pos,
                               const char* keyword);
   static idx_t FindCaseEnd(const std::string& s, idx_t case_pos);
@@ -1332,17 +1332,11 @@ void SQLFormatter::ExpandTableDefinition(Lines& lines) const {
 
 //! Returns true if s[pos..pos+klen) matches keyword (case-insensitive) and
 //! both preceding and following characters are non-identifier characters.
-//! keyword must be an uppercase ASCII string.
 bool SQLFormatter::MatchKeywordAt(const std::string& s, idx_t pos,
-                                  const char* keyword) {
-  const idx_t klen = strlen(keyword);
-  if (pos + klen > s.size()) {
+                                  std::string_view keyword) {
+  const idx_t klen = keyword.size();
+  if (!absl::EqualsIgnoreCase(std::string_view(s).substr(pos, klen), keyword)) {
     return false;
-  }
-  for (idx_t k = 0; k < klen; k++) {
-    if (toupper((unsigned char)s[pos + k]) != (unsigned char)keyword[k]) {
-      return false;
-    }
   }
   if (pos + klen < s.size() &&
       Tokenizer::CharacterIsIdentifierPart(s[pos + klen])) {

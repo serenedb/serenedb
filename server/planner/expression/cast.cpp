@@ -364,11 +364,7 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   // Casting to a TIMESTAMP overflows for values outside of the timestamp range,
   // even when widening the type, e.g. a DATE far in the future does not fit in
   // a TIMESTAMP
-  if (LogicalType::TypeIsTimestamp(target_type) ||
-      target_type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
-    return true;
-  }
-  if (target_type.id() == LogicalTypeId::TIME_TZ) {
+  if (target_type.IsTimestamp() || target_type.id() == LogicalTypeId::TIME_TZ) {
     return true;
   }
   // A cast only succeeds for every input if the target type can represent every

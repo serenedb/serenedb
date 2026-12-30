@@ -1487,20 +1487,12 @@ static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
 
 static fill_value_t GetFillValueFunction(const LogicalType& type) {
   // Special cases temporal values because they can have infinities
-  switch (type.id()) {
-    case LogicalTypeId::DATE:
-      return FillValueFunction<date_t>;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return FillValueFunction<timestamp_t>;
-    default:
-      break;
+  if (type.id() == LogicalTypeId::DATE) {
+    return FillValueFunction<date_t>;
   }
-
+  if (type.IsTimestamp()) {
+    return FillValueFunction<timestamp_t>;
+  }
   return irs::Resolve<NumericTypes>(
     type.InternalType(), [&]<typename T> { return FillValueFunction<T>; });
 }

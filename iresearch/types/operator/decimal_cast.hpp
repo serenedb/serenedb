@@ -23,6 +23,7 @@
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb {
 

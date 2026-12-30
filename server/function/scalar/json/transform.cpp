@@ -412,7 +412,7 @@ bool TransformDecoded(const UnifiedVectorFormat& input_data,
     const auto size = inputs[idx].GetSize();
     decoder.current_row = i;
     auto status = JsonDecodeStatus::SYNTAX;
-    if (!StringUtil::StartsWithBOM(std::string_view(input, size))) {
+    if (!StringUtil::ByteOrderMarkSize({input, size})) {
       if (const char* readable = InPlace(inputs[idx])) {
         status =
           decoder.DecodeContainer(root, lstate.document_parser, &lstate.memory,

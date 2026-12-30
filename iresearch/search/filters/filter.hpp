@@ -51,6 +51,7 @@
 #include "iresearch/search/terms/iterator.hpp"
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 

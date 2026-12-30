@@ -14,6 +14,7 @@
 #include <cmath>
 #include <complex>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/function/aggregate_function.hpp"
 

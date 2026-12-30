@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/term_dict/cursor.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"

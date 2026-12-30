@@ -31,7 +31,6 @@
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/terms/iterator.hpp"
 #include "iresearch/search/terms/multiterm_collector.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {

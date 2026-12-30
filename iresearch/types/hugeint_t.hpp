@@ -19,6 +19,7 @@
 #include <string>
 
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {

@@ -29,6 +29,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
@@ -44,7 +45,7 @@ class BackslashLine {
       return false;
     }
     auto start = ++position;
-    while (position < line.size() && !ShellState::IsSpace(line[position]) &&
+    while (position < line.size() && !absl::ascii_isspace(line[position]) &&
            line[position] != '\\') {
       position++;
     }
@@ -59,7 +60,7 @@ class BackslashLine {
     }
     argument.clear();
     quoted = false;
-    while (position < line.size() && !ShellState::IsSpace(line[position]) &&
+    while (position < line.size() && !absl::ascii_isspace(line[position]) &&
            line[position] != '\\') {
       auto c = line[position];
       if (c == '\'') {
@@ -86,7 +87,7 @@ class BackslashLine {
   std::string RestOfLine() {
     SkipSpaces();
     auto end = line.size();
-    while (end > position && ShellState::IsSpace(line[end - 1])) {
+    while (end > position && absl::ascii_isspace(line[end - 1])) {
       end--;
     }
     std::string rest(line.substr(position, end - position));
@@ -97,11 +98,7 @@ class BackslashLine {
   bool LastArgumentQuoted() const { return quoted; }
 
  private:
-  void SkipSpaces() {
-    while (position < line.size() && ShellState::IsSpace(line[position])) {
-      position++;
-    }
-  }
+  void SkipSpaces() { position = irs::SkipSpaces(line, position); }
 
   static bool IsOctalDigit(char c) { return c >= '0' && c <= '7'; }
 
@@ -274,21 +271,9 @@ void SkipQuoted(const std::string& text, idx_t& position) {
   }
 }
 
-std::string Trim(const std::string& text) {
-  idx_t start = 0;
-  auto end = text.size();
-  while (start < end && ShellState::IsSpace(text[start])) {
-    start++;
-  }
-  while (end > start && ShellState::IsSpace(text[end - 1])) {
-    end--;
-  }
-  return text.substr(start, end - start);
-}
-
 bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
                      std::string& error) {
-  if (Trim(arguments).empty()) {
+  if (irs::SkipSpaces(arguments, 0) == arguments.size()) {
     error = "arguments required";
     return false;
   }
@@ -299,7 +284,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
   idx_t direction_start = std::string::npos;
   while (position < size) {
     auto c = arguments[position];
-    if (ShellState::IsSpace(c)) {
+    if (absl::ascii_isspace(c)) {
       position++;
       continue;
     }
@@ -320,7 +305,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
       continue;
     }
     auto start = position;
-    while (position < size && !ShellState::IsSpace(arguments[position]) &&
+    while (position < size && !absl::ascii_isspace(arguments[position]) &&
            arguments[position] != '(' && arguments[position] != ')' &&
            arguments[position] != '\'' && arguments[position] != '"') {
       position++;
@@ -339,10 +324,9 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
     error = "parse error at end of line";
     return false;
   }
-  copy.before = Trim(arguments.substr(0, direction_start));
-  while (position < size && ShellState::IsSpace(arguments[position])) {
-    position++;
-  }
+  copy.before = absl::StripAsciiWhitespace(
+    std::string_view(arguments).substr(0, direction_start));
+  position = irs::SkipSpaces(arguments, position);
   if (position >= size) {
     error = "parse error at end of line";
     return false;
@@ -370,7 +354,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
     copy.target = ClientCopyTarget::FILE;
   } else {
     auto start = position;
-    while (position < size && !ShellState::IsSpace(arguments[position]) &&
+    while (position < size && !absl::ascii_isspace(arguments[position]) &&
            arguments[position] != ';') {
       position++;
     }
@@ -389,7 +373,8 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
       copy.file = word;
     }
   }
-  copy.after = Trim(arguments.substr(position));
+  copy.after =
+    absl::StripAsciiWhitespace(std::string_view(arguments).substr(position));
   return true;
 }
 

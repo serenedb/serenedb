@@ -40,6 +40,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/directory.hpp"
@@ -239,13 +240,6 @@ size_t SkipDigits(std::string_view text, size_t pos) {
   return pos;
 }
 
-size_t SkipSpaces(std::string_view text, size_t pos) {
-  while (pos < text.size() && absl::ascii_isspace(text[pos])) {
-    ++pos;
-  }
-  return pos;
-}
-
 bool IsSign(std::string_view text, size_t pos) {
   return pos < text.size() && (text[pos] == '+' || text[pos] == '-');
 }
@@ -306,7 +300,7 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
 }
 
 int64_t SizeBytes(std::string_view text) {
-  auto pos = SkipSpaces(text, 0);
+  auto pos = irs::SkipSpaces(text, 0);
   const auto start = pos;
   const bool negative = IsSign(text, pos) && text[pos] == '-';
   if (IsSign(text, pos)) {
@@ -325,7 +319,7 @@ int64_t SizeBytes(std::string_view text) {
     ThrowInvalidSize(text);
   }
   if (pos < text.size() && absl::ascii_tolower(text[pos]) == 'e') {
-    auto cursor = SkipSpaces(text, pos + 1);
+    auto cursor = irs::SkipSpaces(text, pos + 1);
     const bool spaced = cursor != pos + 1;
     const bool negative_exponent = IsSign(text, cursor) && text[cursor] == '-';
     if (IsSign(text, cursor)) {

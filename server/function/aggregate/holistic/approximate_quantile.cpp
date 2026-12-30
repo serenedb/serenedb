@@ -450,8 +450,7 @@ AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
   if (type == LogicalType::TIME_TZ) {
     return make.template operator()<dtime_tz_t>();
   }
-  if (LogicalType::TypeIsTimestamp(type) ||
-      type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+  if (type.IsTimestamp()) {
     return make.template operator()<timestamp_t>();
   }
   return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(

@@ -27,6 +27,7 @@
 #include "iresearch/formats/term_dict/cursor.hpp"
 #include "iresearch/formats/term_dict/index_walk.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {

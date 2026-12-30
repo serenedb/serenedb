@@ -429,22 +429,52 @@ struct LogicalType {
   void Serialize(Serializer& serializer) const;
   static LogicalType Deserialize(Deserializer& deserializer);
 
-  static bool TypeIsTimestamp(LogicalTypeId id) {
-    return (
-      id == LogicalTypeId::TIMESTAMP || id == LogicalTypeId::TIMESTAMP_MS ||
-      id == LogicalTypeId::TIMESTAMP_NS || id == LogicalTypeId::TIMESTAMP_SEC ||
-      id == LogicalTypeId::TIMESTAMP_TZ);
-  }
-  static bool TypeIsTimestamp(const LogicalType& type) {
-    return TypeIsTimestamp(type.id());
-  }
   std::string ToString() const;
   static LogicalType FromText(std::string_view text);
-  bool IsIntegral() const;
-  bool IsFloating() const;
+
+  static constexpr bool IsSigned(LogicalTypeId id) {
+    return id == LogicalTypeId::TINYINT || id == LogicalTypeId::SMALLINT ||
+           id == LogicalTypeId::INTEGER || id == LogicalTypeId::BIGINT ||
+           id == LogicalTypeId::HUGEINT;
+  }
+  static constexpr bool IsUnsigned(LogicalTypeId id) {
+    return id == LogicalTypeId::UTINYINT || id == LogicalTypeId::USMALLINT ||
+           id == LogicalTypeId::UINTEGER || id == LogicalTypeId::UBIGINT ||
+           id == LogicalTypeId::UHUGEINT;
+  }
+  static constexpr bool Is128Bit(LogicalTypeId id) {
+    return id == LogicalTypeId::HUGEINT || id == LogicalTypeId::UHUGEINT;
+  }
+  static constexpr bool IsIntegral(LogicalTypeId id) {
+    return IsSigned(id) || IsUnsigned(id);
+  }
+  static constexpr bool IsFloating(LogicalTypeId id) {
+    return id == LogicalTypeId::FLOAT || id == LogicalTypeId::DOUBLE;
+  }
+  static constexpr bool IsNumeric(LogicalTypeId id) {
+    return IsIntegral(id) || IsFloating(id) || id == LogicalTypeId::DECIMAL;
+  }
+  static constexpr bool IsTimestamp(LogicalTypeId id) {
+    return id == LogicalTypeId::TIMESTAMP ||
+           id == LogicalTypeId::TIMESTAMP_SEC ||
+           id == LogicalTypeId::TIMESTAMP_MS ||
+           id == LogicalTypeId::TIMESTAMP_NS ||
+           id == LogicalTypeId::TIMESTAMP_TZ ||
+           id == LogicalTypeId::TIMESTAMP_TZ_NS;
+  }
+  static constexpr bool IsTemporal(LogicalTypeId id) {
+    return IsTimestamp(id) || id == LogicalTypeId::DATE ||
+           id == LogicalTypeId::TIME || id == LogicalTypeId::TIME_NS ||
+           id == LogicalTypeId::TIME_TZ;
+  }
+  bool IsSigned() const { return IsSigned(id()); }
+  bool IsUnsigned() const { return IsUnsigned(id()); }
+  bool IsIntegral() const { return IsIntegral(id()); }
+  bool IsFloating() const { return IsFloating(id()); }
   bool IsNumeric() const { return IsNumeric(id()); }
-  static bool IsNumeric(LogicalTypeId type);
-  bool IsTemporal() const;
+  bool IsTimestamp() const { return IsTimestamp(id()); }
+  bool IsTemporal() const { return IsTemporal(id()); }
+
   hash_t Hash() const;
 
   bool IsNamed() const {
@@ -525,9 +555,6 @@ struct LogicalType {
   bool GetDecimalProperties(uint8_t& width, uint8_t& scale) const;
 
   void Verify() const;
-
-  bool IsSigned() const;
-  bool IsUnsigned() const;
 
   bool IsValid() const {
     return id() != LogicalTypeId::INVALID && id() != LogicalTypeId::UNKNOWN;

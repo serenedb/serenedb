@@ -42,6 +42,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"

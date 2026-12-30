@@ -14,6 +14,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
 #include <cassert>
 
@@ -191,13 +192,11 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
 
 static std::unique_ptr<FunctionData> BindLanguageCollation(
   std::string_view collation) {
-  auto splits = StringUtil::Split(collation, "_");
-  if (splits.size() == 1) {
-    return std::make_unique<IcuBindData>(std::move(splits[0]), "");
-  }
-  if (splits.size() == 2) {
-    return std::make_unique<IcuBindData>(std::move(splits[0]),
-                                         std::move(splits[1]));
+  const std::vector<std::string> splits =
+    absl::StrSplit(collation, '_', absl::SkipEmpty());
+  if (splits.size() == 1 || splits.size() == 2) {
+    return std::make_unique<IcuBindData>(splits[0],
+                                         splits.size() == 2 ? splits[1] : "");
   }
   throw InvalidInputException("Expected one or two splits");
 }

@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"

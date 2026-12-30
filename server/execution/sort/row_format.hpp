@@ -33,6 +33,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"

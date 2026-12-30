@@ -27,7 +27,7 @@ WHERE
 GROUP BY ALL
 ORDER BY ALL;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q01.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q01.csv
 
 query
 SELECT
@@ -54,7 +54,7 @@ ORDER BY
     o_orderdate
 LIMIT 10;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q03.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q03.csv
 
 query
 SELECT
@@ -90,7 +90,7 @@ ORDER BY
     revenue DESC
 LIMIT 20;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q10.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q10.csv
 
 query
 SELECT
@@ -113,4 +113,4 @@ ORDER BY
     custdist DESC,
     c_count DESC;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q13.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q13.csv

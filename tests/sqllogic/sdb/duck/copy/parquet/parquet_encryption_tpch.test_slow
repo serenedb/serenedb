@@ -25,12 +25,12 @@ PRAGMA add_parquet_key('key128', '0123456789112345')
 statement ok
 IMPORT DATABASE '${__TEST_DIR__}/tpch_encrypted'
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q0${i}.csv
 
 endloop
 
@@ -39,7 +39,7 @@ loop i 10 23
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop
 
@@ -84,12 +84,12 @@ CREATE VIEW nation AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted
 statement ok
 CREATE VIEW region AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_region.parquet', encryption_config={footer_key: 'key128'});
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q0${i}.csv
 
 endloop
 
@@ -98,6 +98,6 @@ loop i 10 23
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop

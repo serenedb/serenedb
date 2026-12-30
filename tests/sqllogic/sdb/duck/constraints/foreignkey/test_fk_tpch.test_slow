@@ -119,12 +119,12 @@ INSERT INTO orders SELECT * FROM orders_original
 statement ok
 INSERT INTO lineitem SELECT * FROM lineitem_original
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i}, sf=0.1)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.1/q0${i}.csv
 
 endloop
 
@@ -133,6 +133,6 @@ loop i 10 23
 query
 PRAGMA tpch(${i}, sf=0.1)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.1/q${i}.csv
 
 endloop

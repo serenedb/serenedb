@@ -33,4 +33,4 @@ FROM
 query
 PRAGMA tpch(1)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q01.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q01.csv

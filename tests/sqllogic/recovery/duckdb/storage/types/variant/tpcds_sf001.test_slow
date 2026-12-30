@@ -599,12 +599,12 @@ FROM
 
 # --- Run queries ---
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpcds(${i}, sf=0.01)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dsdgen/answers/sf0.01/0${i}.csv
 
 endloop
 
@@ -613,6 +613,6 @@ loop i 10 100
 query
 PRAGMA tpcds(${i}, sf=0.01)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf0.01/${i}.csv
+<FILE>:${WORKSPACE}/third_party/dsdgen/answers/sf0.01/${i}.csv
 
 endloop

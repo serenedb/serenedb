@@ -24,10 +24,10 @@ CALL dbgen(sf=0.01)
 query
 PRAGMA tpch(7)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q07.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q07.csv
 
 # results should still be the same
 query
 PRAGMA tpch(19)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q19.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q19.csv

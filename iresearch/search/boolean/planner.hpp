@@ -403,8 +403,8 @@ Family::Result BooleanMaker<Family, Ctx>::Make(const BooleanQuery& query,
       return probe::MakeBoolean(
         query, Family::Interrogations(ctx),
         TermScoring{
-          .recipe = {.segment = &segment, .fetcher = ctx.scored.fetcher},
           .merge = query.MergeType(),
+          .recipe = {.segment = &segment, .fetcher = ctx.scored.fetcher},
         },
         ctx.scored);
     } else {

@@ -91,8 +91,8 @@ class ConstantWalk : public Root {
   explicit ConstantWalk(Table table, bool prune, score_t score, Args&&... args)
     : _node{std::forward<Args>(args)...},
       _score{score},
-      _admit{table},
-      _prune{prune} {}
+      _prune{prune},
+      _admit{table} {}
 
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     if (_prune && !collector.Admits(_score)) {

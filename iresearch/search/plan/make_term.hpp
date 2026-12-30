@@ -159,9 +159,9 @@ Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
     const TermScoring scoring{
       .scorer = scorer,
       .boost = boost,
+      .merge = merge,
       .uniformity = UniformityOf(*field, scorer),
       .recipe = builder::RecipeOf<Family>(segment, ctx),
-      .merge = merge,
     };
     if constexpr (kProbePlan<Family>) {
       return probe::MakeDisjunction(terms, {}, field, segment,

@@ -166,9 +166,9 @@ inline constexpr BuiltinType kPgTypes[] = {
 
 consteval BuiltinType SdbType(int32_t oid, std::string_view name, int32_t array,
                               char delim = ',') {
-  return {.oid = oid,
-          .name = name,
+  return {.name = name,
           .nsp = kPgCatalogSchema,
+          .oid = oid,
           .len = -1,
           .byval = false,
           .type = 'b',

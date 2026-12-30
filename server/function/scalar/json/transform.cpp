@@ -164,8 +164,7 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
 
 static std::unique_ptr<FunctionData> JSONTransformDeserialize(
   Deserializer& deserializer, BoundScalarFunction& bound_function) {
-  auto data =
-    VariableReturnBindData::Deserialize(deserializer, bound_function);
+  auto data = VariableReturnBindData::Deserialize(deserializer, bound_function);
   bound_function.SetParallelUnsafe(BoundCastExpression::IsParallelUnsafe(
     deserializer.Get<ClientContext&>(), nullptr,
     downCast<VariableReturnBindData>(*data).stype));

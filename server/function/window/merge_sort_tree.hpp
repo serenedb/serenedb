@@ -225,14 +225,16 @@ struct MergeSortTree {
   idx_t share = 0;
   std::unique_ptr<SharedSteps> steps;
 
-  static idx_t LowestCascadingLevel() {
-    idx_t level = 0;
-    idx_t level_width = 1;
-    while (level_width <= CASCADING) {
-      ++level;
-      level_width *= FANOUT;
+  static constexpr idx_t LevelsWithin(const idx_t rows) {
+    idx_t levels = 0;
+    for (idx_t level_width = 1; level_width <= rows; level_width *= FANOUT) {
+      ++levels;
     }
-    return level;
+    return levels;
+  }
+
+  static constexpr idx_t LowestCascadingLevel() {
+    return LevelsWithin(CASCADING);
   }
 
  public:

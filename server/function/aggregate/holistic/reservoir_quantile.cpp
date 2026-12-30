@@ -51,10 +51,8 @@ struct ReservoirQuantileState {
     if (begin == 0 && added != 0) {
       random = Random{Hash(value(0))};
     }
+    Reserve(added, sample_size, allocator);
     for (; count < sample_size && rows < end; ++rows) {
-      if (count == capacity) {
-        Grow(sample_size, allocator);
-      }
       sample[count++] = value(rows - begin);
     }
     for (const auto drawn = std::min(end, sample_size * DRAWN_ROWS);
@@ -100,6 +98,8 @@ struct ReservoirQuantileState {
   using Random = absl::random_internal::pcg32_oneseq_engine;
 
   static constexpr idx_t DRAWN_ROWS = 16;
+  static constexpr idx_t FEW_ROWS = 8;
+  static constexpr idx_t MANY_ROWS = 64;
 
   static T* Allocate(idx_t size, ArenaAllocator& allocator) {
     return reinterpret_cast<T*>(allocator.AllocateAligned(size * sizeof(T)));
@@ -123,13 +123,18 @@ struct ReservoirQuantileState {
         [&](idx_t row) { return other.sample[row]; });
   }
 
-  void Grow(idx_t sample_size, ArenaAllocator& allocator) {
-    constexpr idx_t kFirstCapacity = 64;
-    const auto old_capacity = std::exchange(
-      capacity, std::min(std::max(kFirstCapacity, 2 * capacity), sample_size));
-    auto* const old_sample =
-      std::exchange(sample, Allocate(capacity, allocator));
-    std::copy_n(old_sample, old_capacity, sample);
+  void Reserve(idx_t added, idx_t sample_size, ArenaAllocator& allocator) {
+    const auto needed = std::min(count + added, sample_size);
+    if (needed <= capacity) {
+      return;
+    }
+    const auto least = capacity == 0 ? FEW_ROWS : MANY_ROWS;
+    const auto grown =
+      std::min(std::max({needed, 2 * capacity, least}), sample_size);
+    sample = reinterpret_cast<T*>(allocator.ReallocateAligned(
+      data_ptr_cast(sample), AlignValue<idx_t>(capacity * sizeof(T)),
+      grown * sizeof(T)));
+    capacity = grown;
   }
 
   void StartSkipping() {

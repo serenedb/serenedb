@@ -18,12 +18,13 @@ WindowAggregateStates::WindowAggregateStates(ClientContext& client,
   : client(client),
     aggr(aggr),
     state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
-    allocator(Allocator::Get(client)) {}
+    allocator(BufferAllocator::Get(client)) {}
 
 void WindowAggregateStates::Initialize(idx_t count) {
   // Don't leak - every Initialize must be matched with a Destroy
   D_ASSERT(states.empty());
 
+  allocator.Reset();
   states.resize(count * state_size);
   statef = std::make_unique<Vector>(LogicalType::POINTER, count);
   SetStateAddresses(*statef, states.data(), state_size, count);

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <span>
 
 #include "server/execution/aggregate/object.hpp"
@@ -25,6 +26,10 @@ struct WindowSharedExpressions;
 class WindowAggregator {
  public:
   using CollectionPtr = optional_ptr<WindowCollection>;
+
+  static idx_t WidestFrame(const FrameStats& stats, const idx_t rows) {
+    return std::clamp<int64_t>(stats[1].end - stats[0].begin + 1, 0, rows);
+  }
 
   template<typename OP>
   static void EvaluateSubFrames(const DataChunk& bounds,

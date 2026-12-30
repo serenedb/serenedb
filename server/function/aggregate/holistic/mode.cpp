@@ -9,14 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <bit>
-
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
 #include "server/function/aggregate/sort_key_helpers.hpp"
@@ -121,15 +120,6 @@ struct ModeStandard {
   static bool IsEqual(const T& left, const T& right) {
     return Equals::Operation(left, right);
   }
-
-  static T* Update(T* mode, idx_t&, const T& key, AggregateInputData&) {
-    if (!mode) {
-      mode = new T(key);
-    }
-    *mode = key;
-
-    return mode;
-  }
 };
 
 struct ModeString {
@@ -151,38 +141,6 @@ struct ModeString {
   static bool IsEqual(const string_t& left, const string_t& right) {
     return Equals::Operation(left, right);
   }
-
-  static string_t* Update(string_t* mode, idx_t& alloc_size,
-                          const string_t& key,
-                          AggregateInputData& aggr_input_data) {
-    if (key.IsInlined()) {
-      if (!mode) {
-        mode = new string_t(nullptr, 0);
-      }
-      *mode = key;
-      alloc_size = 0;
-      return mode;
-    }
-
-    // non-inlined string, need to allocate space for it somehow
-    const auto len = key.GetSize();
-    char* ptr;
-    if (mode && alloc_size >= len) {
-      // this fits into the current arena allocation - reuse it
-      ptr = mode->GetDataWriteable();
-    } else {
-      // round up so repeatedly growing keys don't churn through a new arena
-      // allocation every time
-      alloc_size = std::bit_ceil(len);
-      ptr = char_ptr_cast(aggr_input_data.allocator.Allocate(alloc_size));
-      if (!mode) {
-        mode = new string_t(nullptr, 0);
-      }
-    }
-    memcpy(ptr, key.GetData(), len);
-    *mode = string_t(ptr, len);
-    return mode;
-  }
 };
 
 template<typename KEY_TYPE, typename TYPE_OP>
@@ -193,10 +151,7 @@ struct ModeState {
 
   SubFrames prevs;
   Counts* frequency_map = nullptr;
-  KEY_TYPE* mode = nullptr;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t mode_alloc_size = 0;
+  ArenaValue<KEY_TYPE> mode{};
   size_t nonzero = 0;
   bool valid = false;
   size_t count = 0;
@@ -216,7 +171,6 @@ struct ModeState {
     if (frequency_map) {
       delete frequency_map;
     }
-    delete mode;
     if (scan) {
       delete scan;
     }
@@ -296,13 +250,13 @@ struct ModeState {
     nonzero -= size_t(old_count == 1);
 
     attr.count -= 1;
-    if (count == old_count && TYPE_OP::IsEqual(key, *mode)) {
+    if (count == old_count && TYPE_OP::IsEqual(key, mode.value)) {
       valid = false;
     }
   }
 
   void Update(const KEY_TYPE& key, AggregateInputData& aggr_input_data) {
-    mode = TYPE_OP::Update(mode, mode_alloc_size, key, aggr_input_data);
+    mode.Assign(aggr_input_data.allocator, key);
   }
 
   //! Rescan the frequency map, breaking ties by the first tied value in the
@@ -543,7 +497,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
 
       if (state.valid) {
         rdata[rid] = TYPE_OP::template Assign<INPUT_TYPE, RESULT_TYPE>(
-          result, *state.mode);
+          result, state.mode.value);
       } else {
         rmask.Set(rid, false);
       }

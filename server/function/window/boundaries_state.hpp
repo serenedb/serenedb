@@ -89,6 +89,12 @@ class WindowBoundariesState {
   static bool RequiresPeers(const BoundWindowExpression& wexpr);
   static idx_t FindNextStart(const ValidityMask& mask, idx_t l, const idx_t r,
                              idx_t& n);
+  static bool HasStart(const ValidityMask& mask, const idx_t begin,
+                       const idx_t end) {
+    idx_t missing = 1;
+    FindNextStart(mask, begin, end, missing);
+    return missing == 0;
+  }
   static idx_t FindPrevStart(const ValidityMask& mask, const idx_t l, idx_t r,
                              idx_t& n);
   static void ClampFrame(const idx_t count, idx_t* values, const idx_t* begin,

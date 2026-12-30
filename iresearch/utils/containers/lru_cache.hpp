@@ -51,6 +51,16 @@ class SharedLruCache final {
     return entry.value;
   }
 
+  bool Grow(const KeyView& key, const Val& value, idx_t weight) {
+    const auto it = entries.find(key);
+    if (it == entries.end() || it->second->value.get() != &value) {
+      return false;
+    }
+    std::atomic_ref(it->second->weight)
+      .fetch_add(weight, std::memory_order_relaxed);
+    return true;
+  }
+
   static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight) {
     Entries pending;
     pending.emplace_front(std::move(key), std::move(value), weight);

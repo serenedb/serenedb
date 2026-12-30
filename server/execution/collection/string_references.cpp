@@ -89,7 +89,7 @@ static optional_ptr<const DictionaryEntry> DictionaryOf(const Vector& vector) {
   return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry();
 }
 
-static std::shared_ptr<const CachedTexts> TextsOf(const Vector& vector) {
+static std::shared_ptr<CachedTexts> TextsOf(const Vector& vector) {
   const auto dictionary = DictionaryOf(vector);
   return dictionary ? dictionary->cached_texts.lock() : nullptr;
 }
@@ -133,7 +133,7 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
       })) {
     return true;
   }
-  std::shared_ptr<const CachedTexts> first;
+  std::shared_ptr<CachedTexts> first;
   TextsSample block;
   for (const auto& vector : chunk.data) {
     if (const auto texts = TextsOf(vector)) {
@@ -168,7 +168,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
   if (copied_size == 0) {
     return false;
   }
-  std::vector<std::shared_ptr<const CachedTexts>> added;
+  std::vector<std::shared_ptr<CachedTexts>> added;
   bool any_cached = false;
   bool all_cached = true;
   for (const auto column : chunk_state.column_ids) {
@@ -232,14 +232,16 @@ void StringReferences::Clear() {
   referred_size = 0;
 }
 
-void StringReferences::Hold(const CachedTexts& texts) {
-  held_size += texts.cached_size;
-  GlobalObjectCache::Get().Hold(texts.holders, texts.cached_size, *session);
+void StringReferences::Hold(CachedTexts& texts) {
+  held_size += texts.size_with_hashes;
+  GlobalObjectCache::Get().Hold(texts.holders, texts.size_with_hashes,
+                                *session);
 }
 
-void StringReferences::Release(const CachedTexts& texts) {
-  held_size -= texts.cached_size;
-  GlobalObjectCache::Get().Release(texts.holders, texts.cached_size, *session);
+void StringReferences::Release(CachedTexts& texts) {
+  held_size -= texts.size_with_hashes;
+  GlobalObjectCache::Get().Release(texts.holders, texts.size_with_hashes,
+                                   *session);
 }
 
 }  // namespace duckdb

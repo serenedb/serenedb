@@ -190,13 +190,25 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
+void CachedTexts::KeepHashes(std::shared_ptr<TextHashes> made) {
+  if (keeps_hashes.exchange(true, std::memory_order_relaxed)) {
+    return;
+  }
+  if (!GlobalObjectCache::Get().Grow(
+        cache, key, *this, size_with_hashes - GetEstimatedCacheMemory())) {
+    keeps_hashes.store(false, std::memory_order_relaxed);
+    return;
+  }
+  hashes = std::move(made);
+  has_hashes.store(true, std::memory_order_release);
+}
+
 static const std::shared_ptr<TextHashes>& FindHashes(
   const DictionaryEntry& entry)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
   if (!entry.cached_hashes) {
     if (const auto texts = entry.cached_texts.lock()) {
-      entry.cached_hashes =
-        GlobalObjectCache::Get().Get<TextHashes>(texts->cache, texts->key);
+      entry.cached_hashes = texts->GetHashes();
     }
   }
   return entry.cached_hashes;
@@ -249,10 +261,10 @@ void DictionaryVector::KeepHashes(const Vector& input) {
   if (!texts || FindHashes(entry)) {
     return;
   }
-  auto& cache = GlobalObjectCache::Get();
-  if (cache.CanAdmit(texts->cache, entry.data.size() * sizeof(hash_t))) {
+  if (GlobalObjectCache::Get().CanAdmit(texts->cache,
+                                        entry.data.size() * sizeof(hash_t))) {
     entry.cached_hashes = MakeHashes(entry, input.size());
-    cache.Put(texts->cache, texts->key, entry.cached_hashes);
+    texts->KeepHashes(entry.cached_hashes);
   }
 }
 

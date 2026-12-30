@@ -34,7 +34,7 @@ class DataChunk;
 class Pipeline;
 class TemporaryMemoryState;
 class TupleDataLayout;
-struct CachedTexts;
+class CachedTexts;
 struct SelectionVector;
 struct SessionMemory;
 struct TupleDataChunkState;
@@ -85,10 +85,10 @@ class StringReferences {
 
  private:
   bool EnterBlock(const DataChunk& chunk);
-  void Hold(const CachedTexts& texts);
-  void Release(const CachedTexts& texts);
+  void Hold(CachedTexts& texts);
+  void Release(CachedTexts& texts);
 
-  irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
+  irs::containers::FlatHashSet<std::shared_ptr<CachedTexts>> dictionaries;
   std::shared_ptr<SessionMemory> session;
   idx_t held_size = 0;
   idx_t referred_size = 0;
@@ -97,7 +97,7 @@ class StringReferences {
   optional_ptr<Pipeline> pipeline;
   idx_t row_width = 0;
   TextsSample seen;
-  std::weak_ptr<const CachedTexts> current_block;
+  std::weak_ptr<CachedTexts> current_block;
   bool may_refer = false;
 };
 

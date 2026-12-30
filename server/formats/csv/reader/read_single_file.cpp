@@ -135,6 +135,19 @@ static void SniffCSVFile(ClientContext& context, ReadSingleCSVFileData& result,
   return_types = std::move(sniff_result.return_types);
 }
 
+static void PinDialect(CSVReaderOptions& options) {
+  auto& dialect = options.dialect_options;
+  auto& state = dialect.state_machine_options;
+  if (!state.escape.IsSetByUser()) {
+    state.escape.Set(state.quote.GetValue());
+  }
+  state.delimiter.ChangeSetByUserTrue();
+  state.quote.ChangeSetByUserTrue();
+  state.comment.ChangeSetByUserTrue();
+  dialect.skip_rows.ChangeSetByUserTrue();
+  dialect.header.ChangeSetByUserTrue();
+}
+
 static void ApplyCopyRules(CSVReaderOptions& options,
                            std::shared_ptr<const CopyFromRules> rules) {
   auto& copy = rules->options;
@@ -173,11 +186,19 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
     options = schema_source->options;
     options.force_not_null.clear();
   } else {
+    const auto& rules = file_input.copy_rules;
+    const bool is_duckdb =
+      rules && rules->dialect == CopyDialectKind::DUCKDB_CSV;
+    if (is_duckdb) {
+      options.allow_quoted_nulls = false;
+    }
     for (auto& kv : input.named_parameters) {
       options.ParseOption(context, kv.first, kv.second);
     }
-    if (file_input.copy_rules) {
-      ApplyCopyRules(options, file_input.copy_rules);
+    if (rules && !is_duckdb) {
+      ApplyCopyRules(options, rules);
+    } else if (rules && !rules->detects_dialect) {
+      PinDialect(options);
     }
   }
   result->file = TableFunctionFileBindInput::GetFile(context, input);

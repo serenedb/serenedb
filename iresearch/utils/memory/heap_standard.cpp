@@ -62,4 +62,6 @@ optional_idx Heap::UnpurgedBytes() { return optional_idx(); }
 
 void Heap::SetBackgroundThreads(bool) {}
 
+void Heap::ReserveAddressSpace() {}
+
 }  // namespace duckdb

@@ -25,6 +25,7 @@ struct Heap {
   static void FlushAll();
   static optional_idx UnpurgedBytes();
   static void SetBackgroundThreads(bool enable);
+  static void ReserveAddressSpace();
 };
 
 }  // namespace duckdb

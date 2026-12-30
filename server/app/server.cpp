@@ -32,6 +32,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/memory/heap.hpp"
 #include "iresearch/utils/system/crash_handler.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/remap_executable.hpp"
@@ -83,6 +84,7 @@ int Serve() {
     Server network{runtime.IoPool(), std::move(server_config), cancel};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
     irs::CrashHandler::SetState("running");
+    duckdb::Heap::ReserveAddressSpace();
     WaitForShutdown();
     irs::CrashHandler::SetState("stopping");
   }

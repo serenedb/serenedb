@@ -11,8 +11,11 @@
 
 #include <absl/strings/str_cat.h>
 #include <jemalloc/jemalloc.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
 #include "iresearch/utils/error/exception.hpp"
@@ -101,6 +104,41 @@ optional_idx Heap::UnpurgedBytes() {
 
 void Heap::SetBackgroundThreads(bool enable) {
   SetJemallocCTL("background_thread", enable);
+}
+
+static void KeepFromMergingWithNextArena(void* reserved, size_t bytes) {
+  const auto page = GetJemallocCTL<size_t>("arenas.page");
+  const auto below = reinterpret_cast<uintptr_t>(reserved) - bytes / 2;
+  mmap(reinterpret_cast<void*>(below / page * page), page, PROT_NONE,
+       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1,
+       0);
+}
+
+void Heap::ReserveAddressSpace() {
+  const char* const name = std::getenv("PROBE_SIDE");
+  const char* const server = std::getenv("PROBE_SERVER");
+  const std::string side = name     ? absl::StrCat("/sides/", name, "/")
+                           : server ? std::string{server}
+                                    : std::string{"/sides/both/"};
+  if (!side.contains("/sides/reserve/") && !side.contains("/sides/both/") &&
+      !side.contains("/sides/all/")) {
+    return;
+  }
+  rlimit limit;
+  if (getrlimit(RLIMIT_AS, &limit) != 0 || limit.rlim_cur != RLIM_INFINITY) {
+    return;
+  }
+  const auto bytes = GetJemallocCTL<size_t>("opt.oversize_threshold");
+  const auto arenas = GetJemallocCTL<unsigned>("opt.narenas");
+  for (unsigned arena = 0; bytes != 0 && arena < arenas; ++arena) {
+    auto* reserved = mallocx(bytes, MALLOCX_ARENA(arena) | MALLOCX_TCACHE_NONE);
+    if (!reserved) {
+      return;
+    }
+    KeepFromMergingWithNextArena(reserved, bytes);
+    dallocx(reserved, MALLOCX_TCACHE_NONE);
+    SetJemallocCTL(PurgeArenaString(arena).c_str());
+  }
 }
 
 }  // namespace duckdb

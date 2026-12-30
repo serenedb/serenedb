@@ -433,9 +433,8 @@ class AcceptorIterator : public SeekTermIterator {
   }
 
   IRS_NO_INLINE bool StopsAt(uint32_t block) {
-    SDB_ASSERT(block >= _blocks.begin);
     _loads = std::numeric_limits<uint32_t>::max();
-    if (_budget && block < _blocks.end) {
+    if (_budget && block >= _blocks.begin && block < _blocks.end) {
       _loads = (*_budget)(block - _blocks.begin + 1,
                           {.begin = block, .end = _blocks.end});
     }

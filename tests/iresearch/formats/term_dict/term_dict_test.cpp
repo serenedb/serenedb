@@ -3131,6 +3131,34 @@ TEST_P(TermDictTest, four_byte_ordinals_follow_the_bound) {
   }
 }
 
+TEST_P(TermDictTest, a_seek_before_the_first_match_does_not_split_the_walk) {
+  const Field fields[]{
+    {.id = 1, .entries = Ladder("az0000")},
+    {.id = 2, .entries = MakeEntries({Bytes("xb1"), Bytes("xb2")})},
+  };
+  Write(fields);
+  const auto* reader = Get(1);
+  ASSERT_NE(nullptr, reader);
+  ASSERT_LT(BlockOf(Blocks(*reader), Bytes("ay0")),
+            BlockOf(Blocks(*reader), Bytes("ay29")));
+  const irs::RegexpAcceptor acceptor{
+    irs::ViewCast<irs::byte_type>(std::string_view{"ay29.*"})};
+  size_t questions = 0;
+  const auto budget = [&](uint32_t, irs::TermBlocks) {
+    ++questions;
+    return uint32_t{0};
+  };
+  auto it = reader->iterator(acceptor, {.budget = budget});
+  ASSERT_EQ(irs::SeekResult::NotFound, it->seek_ge(Bytes("ay0")));
+  ASSERT_EQ(irs::bytes_view{Bytes("ay2900")}, it->value());
+  size_t found = 1;
+  while (it->next()) {
+    ++found;
+  }
+  ASSERT_EQ(100, found);
+  ASSERT_EQ(0, questions);
+}
+
 TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   std::vector<irs::bstring> keys;
   for (size_t i = 700; i != 1000; ++i) {

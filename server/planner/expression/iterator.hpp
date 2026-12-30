@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <absl/container/inlined_vector.h>
 #include <absl/hash/hash.h>
 
 #include <type_traits>
@@ -269,29 +268,22 @@ class ExpressionIterator {
   }
 };
 
-struct HashedNode {
-  const Expression& expr;
-  absl::InlinedVector<hash_t, 4> children;
-
-  template<typename H>
-  friend H AbslHashValue(H state, const HashedNode& node) {
-    node.expr.HashNode(absl::HashState::Create(&state));
-    if (node.expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-      state = H::combine_unordered(std::move(state), node.children.begin(),
-                                   node.children.end());
-      return H::combine(std::move(state), node.children.size());
-    }
-    return H::combine(std::move(state), node.children);
-  }
-};
-
 template<typename F>
 hash_t Expression::Hash(F&& child_hash) const {
-  HashedNode node{*this, {}};
-  ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
-    node.children.push_back(child_hash(child));
-  });
-  return absl::HashOf(node);
+  absl::Hasher hasher;
+  HashNode(hasher);
+  if (GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+    hash_t in_any_order = 0;
+    ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
+      in_any_order += child_hash(child);
+    });
+    hasher.Add(in_any_order);
+  } else {
+    ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
+      hasher.Add(child_hash(child));
+    });
+  }
+  return hasher.Hash();
 }
 
 }  // namespace duckdb

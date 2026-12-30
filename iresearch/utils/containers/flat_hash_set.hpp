@@ -23,6 +23,8 @@
 
 #include <absl/container/flat_hash_set.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
+
 namespace irs::containers {
 namespace detail {
 
@@ -48,8 +50,9 @@ constexpr bool SetSizeofChecker() noexcept {
 template<typename T,
          typename Hash =
            typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
-         typename Eq =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq,
+         typename Eq = EqualFor<
+           Hash,
+           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>,
          typename Allocator =
            typename absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \

@@ -14,7 +14,6 @@
 #include <absl/numeric/int128.h>
 #include <stdint.h>
 
-#include <array>
 #include <bit>
 #include <compare>
 #include <string>
@@ -209,9 +208,7 @@ struct hugeint_t {  // NOLINT: use numeric casing
 
 template<typename H>
 H AbslHashValue(H state, const hugeint_t& value) {
-  return H::combine(
-    std::move(state),
-    std::array{value.lower, static_cast<uint64_t>(value.upper)});
+  return H::combine(std::move(state), value.ToInt128());
 }
 
 }  // namespace duckdb

@@ -11,9 +11,8 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/container/hash_container_defaults.h>
 
-#include <functional>
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -23,7 +22,8 @@ namespace duckdb {
 
 template<typename KEY, typename VALUE>
 using arena_unordered_map = irs::containers::FlatHashMap<
-  KEY, VALUE, absl::Hash<KEY>, std::equal_to<KEY>,
+  KEY, VALUE, absl::DefaultHashContainerHash<KEY>,
+  absl::DefaultHashContainerEq<KEY>,
   arena_stl_allocator<std::pair<const KEY, VALUE>>>;
 
 }  // namespace duckdb

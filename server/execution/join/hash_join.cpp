@@ -12,6 +12,7 @@
 #include "server/execution/join/hash_join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -1105,7 +1106,7 @@ class JoinBuildQueue {
     return groups;
   }
 
-  struct alignas(64) Shard {
+  struct ABSL_CACHELINE_ALIGNED Shard {
     std::vector<JoinBuildRange> ranges;
     std::atomic<idx_t> next{0};
   };

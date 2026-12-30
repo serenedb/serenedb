@@ -1256,9 +1256,10 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
           break;
         }
       }
-      const auto entry = detected_types.try_emplace(name, detected_type).first;
+      const auto [entry, is_new] =
+        detected_types.try_emplace(name, std::move(detected_type));
       // another type was detected before - promote to VARCHAR
-      if (entry->second != detected_type) {
+      if (!is_new && entry->second != detected_type) {
         entry->second = LogicalType::VARCHAR;
       }
     }
@@ -1306,8 +1307,7 @@ void MultiFileOptions::FindHiveTypes(
       throw InvalidInputException(
         "Unknown hive_type: %s does not appear to be a partition", written);
     }
-    if (!found.try_emplace(Identifier{partition.name}, std::move(type))
-           .second) {
+    if (!found.try_emplace(partition.name, std::move(type)).second) {
       ThrowListedTwice(partition.name, "HIVE_TYPES");
     }
   }

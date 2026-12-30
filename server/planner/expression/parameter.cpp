@@ -43,10 +43,9 @@ bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   return identifier == other.identifier;
 }
 
-absl::HashState BoundParameterExpression::HashNode(
-  absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  identifier);
+void BoundParameterExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(identifier);
 }
 
 std::unique_ptr<Expression> BoundParameterExpression::Copy() const {

@@ -329,7 +329,10 @@ BoundStatement Binder::Bind(ExportStatement& statement) {
   }
   auto& info = *statement.copy;
   if (info.format == "csv" && !info.parsed_options.contains("header")) {
-    info.options.try_emplace("header", std::vector{Value::BOOLEAN(true)});
+    const auto [header, is_new] = info.options.try_emplace("header");
+    if (is_new) {
+      header->second.push_back(Value::BOOLEAN(true));
+    }
   }
   BindCopyOptions(info);
   info.is_format_auto_detected = false;

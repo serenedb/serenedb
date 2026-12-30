@@ -65,9 +65,9 @@ class CountedReference final : public duckdb::BoundReferenceExpression {
     return BoundReferenceExpression::Equals(other);
   }
 
-  absl::HashState HashNode(absl::HashState state) const final {
+  void HashNode(absl::Hasher& hasher) const final {
     ++_counts.hashed;
-    return BoundReferenceExpression::HashNode(std::move(state));
+    BoundReferenceExpression::HashNode(hasher);
   }
 
  private:
@@ -233,9 +233,21 @@ TEST_F(ExpressionMap, KeysHashOnceAndOnlyWhenNeeded) {
   EXPECT_FALSE(key == duckdb::ExpressionKey{*other});
   EXPECT_EQ(counts.hashed, 0);
   const auto hash = key.Hash();
-  EXPECT_EQ(key.ForCopy(*copy).Hash(), hash);
+  key.PointTo(*copy);
+  EXPECT_EQ(&key.Get(), copy.get());
   EXPECT_EQ(key.Hash(), hash);
   EXPECT_EQ(counts.hashed, 1);
+}
+
+TEST_F(ExpressionMap, AKeyMovesOnToItsCopy) {
+  duckdb::expression_map_t<int> map;
+  auto expr = Conjunction(kAnd, Reference(1), Reference(2));
+  const auto copy = Conjunction(kAnd, Reference(1), Reference(2));
+  map.try_emplace(duckdb::ExpressionKey{*expr}, 7)
+    .first->first.PointTo(*copy);
+  expr.reset();
+  EXPECT_EQ(map.find(duckdb::ExpressionKey{*copy})->second, 7);
+  EXPECT_FALSE(map.try_emplace(duckdb::ExpressionKey{*copy}, 8).second);
 }
 
 TEST_F(ExpressionMap, ConjunctionsAreMultisetsOfTheirTerms) {

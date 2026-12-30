@@ -42,8 +42,10 @@ class ExpressionKey {
     }
     return *hash;
   }
-  ExpressionKey ForCopy(const T& copy) const {
-    return ExpressionKey(copy, hash);
+  //! Makes the key of a map refer to a copy that lives as long as the map
+  void PointTo(const T& copy) const {
+    D_ASSERT(copy.Equals(Get()));
+    expr = copy;
   }
 
   friend bool operator==(const ExpressionKey& lhs, const ExpressionKey& rhs) {
@@ -59,7 +61,7 @@ class ExpressionKey {
   }
 
  private:
-  std::reference_wrapper<const T> expr;
+  mutable std::reference_wrapper<const T> expr;
   mutable std::optional<hash_t> hash;
 };
 

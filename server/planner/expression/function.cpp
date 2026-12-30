@@ -140,9 +140,9 @@ bool BoundFunctionExpression::PropagatesNullValues() const {
            : Expression::PropagatesNullValues();
 }
 
-absl::HashState BoundFunctionExpression::HashNode(absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  function);
+void BoundFunctionExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(function);
 }
 
 bool BoundFunctionExpression::Equals(const BaseExpression& other_p) const {

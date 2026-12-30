@@ -30,7 +30,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -269,8 +268,7 @@ H AbslHashValue(H state, const RemoteNameView& name) {
 
 template<typename T>
 using RemoteNames = irs::containers::NodeHashMap<
-  RemoteName, T, absl::TransparentHash<RemoteName, RemoteNameView>,
-  std::equal_to<>>;
+  RemoteName, T, absl::TransparentHash<RemoteName, RemoteNameView>>;
 
 using RemoteList = std::vector<std::shared_ptr<const RemoteObject>>;
 

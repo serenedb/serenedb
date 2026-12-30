@@ -20,6 +20,7 @@
 
 #include "server/function/scalar/comparison/row_comparison.hpp"
 
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -209,10 +210,10 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
   auto& lstate = downCast<RowComparisonState>(
     *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
-  alignas(64) uint64_t tied[ROW_MASK_WORDS];
-  alignas(64) uint64_t ordered[ROW_MASK_WORDS];
-  alignas(64) uint64_t equal[ROW_MASK_WORDS];
-  alignas(64) uint64_t valid[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t ordered[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t equal[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t valid[ROW_MASK_WORDS];
   std::fill_n(tied, words, ~uint64_t(0));
   if (count % 64 != 0) {
     tied[words - 1] = (uint64_t(1) << (count % 64)) - 1;
@@ -333,7 +334,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
     validity.SetInvalid(row);
     tied[row] = 0;
   };
-  alignas(64) uint64_t tied_mask[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied_mask[ROW_MASK_WORDS];
   while (any_tied) {
     pair++;
     const auto last = pair + 1 == width;
@@ -396,8 +397,8 @@ idx_t RowComparisonSelect(DataChunk& args, ExpressionState& state,
                           optional_ptr<SelectionVector> true_sel,
                           optional_ptr<SelectionVector> false_sel) {
   D_ASSERT(true_sel);
-  alignas(64) uint64_t holds[ROW_MASK_WORDS]{};
-  alignas(64) uint64_t nulls[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t holds[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t nulls[ROW_MASK_WORDS]{};
   CompareRows(args, state, holds, nulls);
   return SplitSelection(holds, args.size(), sel, *true_sel, false_sel);
 }

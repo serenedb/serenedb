@@ -43,10 +43,6 @@ constexpr uint32_t kAnchorReach = kAnchorStride * kAnchorLevels;
 constexpr uint32_t kAnchorMinSeparators = 2;
 constexpr uint32_t kRootAnchor = kNoNode - 1;
 
-IRS_FORCE_INLINE uint64_t AnchorHash(uint64_t hash, uint64_t chunk) noexcept {
-  return absl::HashOf(hash ^ chunk);
-}
-
 IRS_FORCE_INLINE uint64_t AnchorChunk(const byte_type* key,
                                       uint32_t level) noexcept {
   return absl::little_endian::Load64(key + size_t{level} * kAnchorStride);
@@ -500,12 +496,14 @@ void PrefixTrie::BuildAnchors() {
   }
   std::array<byte_type, kAnchorReach> path{};
   absl::c_copy(_chain, path.begin());
-  std::array<uint64_t, kAnchorLevels> hashes{};
+  std::array<absl::Hasher, kAnchorLevels + 1> prefixes;
   std::array<uint32_t, kAnchorLevels> parents{};
-  uint64_t hash = 0;
+  const auto hash_chunk = [&](uint32_t level, uint64_t chunk) {
+    prefixes[level + 1] = prefixes[level];
+    prefixes[level + 1].Add(chunk);
+  };
   for (uint32_t level = 0; level != _anchor_first; ++level) {
-    hash = AnchorHash(hash, AnchorChunk(path.data(), level));
-    hashes[level] = hash;
+    hash_chunk(level, AnchorChunk(path.data(), level));
   }
   std::vector<Anchor> found;
   std::vector<uint64_t> found_hashes;
@@ -525,7 +523,7 @@ void PrefixTrie::BuildAnchors() {
         break;
       }
       const uint64_t chunk = AnchorChunk(path.data(), level);
-      hashes[level] = AnchorHash(level == 0 ? 0 : hashes[level - 1], chunk);
+      hash_chunk(level, chunk);
       SDB_ASSERT(at - start < (size_t{1} << kIntoBits));
       parents[level] = static_cast<uint32_t>(found.size());
       found.push_back({
@@ -535,7 +533,7 @@ void PrefixTrie::BuildAnchors() {
         .seps = seps,
         .end = end,
       });
-      found_hashes.push_back(hashes[level]);
+      found_hashes.push_back(prefixes[level + 1].Hash());
       _anchor_levels = std::max(_anchor_levels, level + 1);
     }
     if (depth >= kAnchorReach) {
@@ -589,10 +587,10 @@ const PrefixTrie::Anchor* PrefixTrie::FindAnchor(bytes_view key,
   const Anchor* anchors = _anchors.data();
   const size_t slots = _anchors.size();
   std::array<uint32_t, kAnchorLevels> at;
-  uint64_t hash = 0;
+  absl::Hasher prefix;
   for (uint32_t level = 0; level != levels; ++level) {
-    hash = AnchorHash(hash, AnchorChunk(key.data(), level));
-    at[level] = AnchorSlot(hash, slots);
+    prefix.Add(AnchorChunk(key.data(), level));
+    at[level] = AnchorSlot(prefix.Hash(), slots);
     __builtin_prefetch(anchors + at[level]);
   }
   const Anchor* hit = nullptr;

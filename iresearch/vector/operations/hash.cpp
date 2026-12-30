@@ -12,6 +12,7 @@
 // This file contains the vectorized hash implementations
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/hash/stable_hash.h>
 
@@ -42,7 +43,7 @@ namespace stable = absl::stable_hash;
 
 constexpr idx_t kChunk = 128;
 
-alignas(64) constexpr hash_t kZeros[kChunk] = {};
+ABSL_CACHELINE_ALIGNED constexpr hash_t kZeros[kChunk] = {};
 
 struct Kernels {
   void (*hash_words)(const hash_t* IRS_RESTRICT words, idx_t count,
@@ -283,7 +284,7 @@ const hash_t* LoadWords(const Column& column, const sel_t* rows, idx_t begin,
 template<typename T>
 const hash_t* HashWordsOf(const Column& column, const sel_t* rows, idx_t begin,
                           idx_t count, hash_t* out) {
-  alignas(64) hash_t words[kChunk];
+  ABSL_CACHELINE_ALIGNED hash_t words[kChunk];
   kKernels.hash_words(LoadWords<T>(column, rows, begin, count, words), count,
                       out);
   PatchNulls(column, rows, begin, count, out);
@@ -327,7 +328,7 @@ void HashChunk(std::span<const Column> columns, const sel_t* rows, idx_t begin,
     LoadInto(columns[0].hashes, columns[0], rows, begin, count, out);
     return;
   }
-  alignas(64) hash_t buffers[stable::kGroupWords][kChunk];
+  ABSL_CACHELINE_ALIGNED hash_t buffers[stable::kGroupWords][kChunk];
   const hash_t* words[stable::kGroupWords + 1];
   idx_t used = 0;
   for (const auto& column : columns) {
@@ -535,7 +536,7 @@ void HashColumns(std::span<const Vector> vectors, Vector& hashes,
       HashChunk(columns, nullptr, begin, chunk, out + begin);
       continue;
     }
-    alignas(64) hash_t selected[kChunk];
+    ABSL_CACHELINE_ALIGNED hash_t selected[kChunk];
     HashChunk(columns, rows, begin, chunk, selected);
     for (idx_t i = 0; i < chunk; ++i) {
       out[rows[begin + i]] = selected[i];

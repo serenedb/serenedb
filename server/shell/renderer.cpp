@@ -11,11 +11,13 @@
 
 #include "server/shell/renderer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
 #include <cstring>
+#include <span>
 #include <stdexcept>
 
 #include "iresearch/runtime/log/storage.hpp"
@@ -799,10 +801,9 @@ class ModeMarkdownRenderer : public ColumnRenderer {
     }
     duckdb::Vector hashes(duckdb::LogicalType::HASH, chunk.size());
     chunk.Hash(hashes);
-    auto values = hashes.Values<duckdb::hash_t>();
-    for (idx_t r = 0; r < chunk.size(); r++) {
-      result_hash += values[r].GetValue();
-    }
+    const std::span rows{duckdb::FlatVector::GetData<duckdb::hash_t>(hashes),
+                         chunk.size()};
+    result_hash = absl::c_accumulate(rows, result_hash);
   }
 
   std::string FormatRow(RowData& row) {

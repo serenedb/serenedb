@@ -134,8 +134,8 @@ class OrderModifier : public ResultModifier {
   template<typename H>
   friend H AbslHashValue(H state,
                          const std::unique_ptr<OrderModifier>& modifier) {
-    return modifier ? H::combine(std::move(state), true, modifier->orders)
-                    : H::combine(std::move(state), false);
+    return modifier ? H::combine(std::move(state), modifier->orders)
+                    : H::combine(std::move(state), nullptr);
   }
   std::unique_ptr<ResultModifier> Copy() const override;
 

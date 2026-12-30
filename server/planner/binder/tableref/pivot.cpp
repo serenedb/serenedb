@@ -578,7 +578,7 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
 
     identifier_map_t<idx_t> name_to_position;
     for (idx_t i = 0; i < unique_names.size(); i++) {
-      name_to_position[Identifier(unique_names[i])] = i;
+      name_to_position[unique_names[i]] = i;
     }
 
     std::vector<std::unique_ptr<Expression>> expanded_aggs;

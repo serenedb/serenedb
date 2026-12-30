@@ -28,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/bits/swar.hpp"
@@ -53,8 +54,10 @@ class LiteralKey {
       size(static_cast<uint32_t>(text.size())) {}
 
   bool operator==(const LiteralKey& other) const = default;
-
-  size_t Hash() const { return absl::HashOf(ends[0], ends[1]); }
+  template<typename H>
+  friend H AbslHashValue(H state, const LiteralKey& key) {
+    return H::combine(std::move(state), key.ends[0], key.ends[1]);
+  }
 
  private:
   std::array<uint64_t, 2> ends;
@@ -99,7 +102,7 @@ class GrammarLiteralTable {
   idx_t FindSlot(std::string_view text) const {
     const LiteralKey key(text);
     const auto mask = literal_ids.size() - 1;
-    auto slot = key.Hash() & mask;
+    auto slot = absl::HashOf(key) & mask;
     while (literal_ids[slot]) {
       auto& literal = literals[literal_ids[slot] - 1];
       if (literal.key == key && (text.size() <= SwarEnds::MAX_TEXT_SIZE ||

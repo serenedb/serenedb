@@ -23,6 +23,8 @@
 
 #include <absl/container/flat_hash_map.h>
 
+#include "iresearch/utils/containers/equal_for.hpp"
+
 namespace irs::containers {
 namespace detail {
 
@@ -50,8 +52,8 @@ template<
   typename K, typename V,
   typename Hash =
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
-  typename Eq =
-    typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq,
+  typename Eq = EqualFor<
+    Hash, typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq>,
   typename Allocator =
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \

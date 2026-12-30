@@ -45,7 +45,7 @@ class BoundColumnRefExpression : public Expression {
   Identifier GetName() const override;
 
   bool Equals(const BaseExpression& other) const override;
-  absl::HashState HashNode(absl::HashState state) const override;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

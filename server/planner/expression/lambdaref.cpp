@@ -42,10 +42,9 @@ std::unique_ptr<Expression> BoundLambdaRefExpression::Copy() const {
                                                     lambda_idx, depth);
 }
 
-absl::HashState BoundLambdaRefExpression::HashNode(
-  absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  binding, lambda_idx, depth);
+void BoundLambdaRefExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(binding, lambda_idx, depth);
 }
 
 bool BoundLambdaRefExpression::Equals(const BaseExpression& other_p) const {

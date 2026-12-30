@@ -24,7 +24,6 @@
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
-#include <functional>
 #include <mutex>
 
 #include "iresearch/io/buffer/pool.hpp"
@@ -87,8 +86,9 @@ class PersistentObjects {
       }
     }
     if (!entry) {
+      auto created = std::make_shared<Entry>();
       const absl::MutexLock guard(mutex);
-      entry = entries.try_emplace(key, std::make_shared<Entry>()).first->second;
+      entry = entries.try_emplace(key, std::move(created)).first->second;
     }
     std::call_once(entry->once, [&] {
       auto value = create();
@@ -107,7 +107,7 @@ class PersistentObjects {
  private:
   absl::Mutex mutex;
   irs::containers::FlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
-                               object_cache::KeyHash, std::equal_to<>>
+                               object_cache::KeyHash>
     entries ABSL_GUARDED_BY(mutex);
 };
 

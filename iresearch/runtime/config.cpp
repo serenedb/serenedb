@@ -21,6 +21,7 @@
 #include "iresearch/runtime/config.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -159,7 +160,14 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option,
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
     if (!option.reset_global) {
-      _start_values.try_emplace(option.index, CustomStart(option));
+      const auto [start, is_new] = _start_values.try_emplace(option.index);
+      if (is_new) {
+        absl::Cleanup erase = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+          _start_values.erase(start);
+        };
+        start->second = CustomStart(option);
+        std::move(erase).Cancel();
+      }
     }
     option.set_global(*this, input);
     return;

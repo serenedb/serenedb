@@ -259,7 +259,7 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
     }
     auto table = std::make_unique<CommonTableExpressionInfo>();
     table->query_node = std::move(rows);
-    tables.map.try_emplace(Identifier{name}, std::move(table));
+    tables.map.try_emplace(name, std::move(table));
   };
   add(trigger.new_table, false);
   add(trigger.old_table, is_update);
@@ -597,7 +597,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
     auto transition = std::make_unique<CommonTableExpressionInfo>();
     transition->query_node = std::move(select);
     transition->rows_of = node;
-    tables.map.try_emplace(Identifier{*name}, std::move(transition));
+    tables.map.try_emplace(*name, std::move(transition));
   }
   body.cte_map.PutFirst(std::move(tables));
   EnterTrigger(trigger);

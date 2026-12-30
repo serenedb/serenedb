@@ -14,7 +14,6 @@
 #include <absl/numeric/int128.h>
 #include <stdint.h>
 
-#include <array>
 #include <bit>
 #include <compare>
 #include <string>
@@ -277,7 +276,7 @@ struct uhugeint_t {  // NOLINT
 
 template<typename H>
 H AbslHashValue(H state, const uhugeint_t& value) {
-  return H::combine(std::move(state), std::array{value.lower, value.upper});
+  return H::combine(std::move(state), value.ToUint128());
 }
 
 }  // namespace duckdb

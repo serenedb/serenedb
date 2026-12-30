@@ -1257,8 +1257,7 @@ CopyFormatOptions ParseCopyFormatOptions(
     escape_set |= entry.first == "escape";
   };
   for (const auto option : COPY_FORMAT_OPTIONS) {
-    if (const auto entry = options.find(Identifier{option});
-        entry != options.end()) {
+    if (const auto entry = options.find(option); entry != options.end()) {
       apply(*entry);
     }
   }

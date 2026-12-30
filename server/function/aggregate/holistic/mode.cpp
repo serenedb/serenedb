@@ -34,8 +34,6 @@
 // NULL values are ignored. If all the values are NULL, or there are 0 rows,
 // then the function returns NULL.
 
-namespace std {}  // namespace std
-
 namespace duckdb {
 namespace {
 

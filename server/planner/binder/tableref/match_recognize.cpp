@@ -410,15 +410,13 @@ static void RejectMatcherFields(const Expression& expr,
 static idx_t AddMatcherInput(const std::unique_ptr<Expression>& column,
                              std::vector<std::unique_ptr<Expression>>& children,
                              expression_map_t<idx_t>& child_index) {
-  const ExpressionKey key(*column);
-  auto entry = child_index.find(key);
-  if (entry != child_index.end()) {
-    return entry->second;
+  const auto [entry, is_new] =
+    child_index.try_emplace(ExpressionKey(*column), children.size());
+  if (is_new) {
+    children.push_back(column->Copy());
+    entry->first.PointTo(*children.back());
   }
-  const auto index = children.size();
-  children.push_back(column->Copy());
-  child_index.emplace(key.ForCopy(*children.back()), index);
-  return index;
+  return entry->second;
 }
 
 //! Point a condition's column references at the columns the matcher is handed

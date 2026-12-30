@@ -42,16 +42,16 @@ namespace {
 //! What a copy starts with; the buffer's allocation follows, and the checksum
 //! covers it
 struct CopyHeader {
-  static constexpr uint64_t MAGIC = 0x3259504F434B4C42ULL;
+  static constexpr uint64_t MAGIC = 0x3159504F434B4C42ULL;
   uint64_t magic;
   uint64_t alloc_size;
-  uint64_t header_size;
-  uint64_t checksum;
+  uint32_t header_size;
+  absl::crc32c_t checksum;
 };
 
-uint32_t Checksum(FileBuffer& buffer) {
-  return static_cast<uint32_t>(absl::ComputeCrc32c(
-    {const_char_ptr_cast(buffer.InternalBuffer()), buffer.AllocSize()}));
+absl::crc32c_t Checksum(FileBuffer& buffer) {
+  return absl::ComputeCrc32c(
+    {const_char_ptr_cast(buffer.InternalBuffer()), buffer.AllocSize()});
 }
 
 void RemoveCopy(const std::string& path) noexcept {
@@ -297,8 +297,12 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
   };
   ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(),
                                       buffer.AllocSize());
-  const CopyHeader header{CopyHeader::MAGIC, buffer.AllocSize(),
-                          buffer.GetHeaderSize(), Checksum(buffer)};
+  const CopyHeader header{
+    .magic = CopyHeader::MAGIC,
+    .alloc_size = buffer.AllocSize(),
+    .header_size = UnsafeNumericCast<uint32_t>(buffer.GetHeaderSize()),
+    .checksum = Checksum(buffer),
+  };
   auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE |
                                        FileFlags::FILE_FLAGS_FILE_CREATE |
                                        FileFlags::FILE_FLAGS_DISABLE_LOGGING);

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <span>
+#include <utility>
 
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -124,13 +125,12 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
       throw BinderException("NULL group name in %s", function_name);
     }
     auto name = child.ToString();
-    if (!name_set.insert(Identifier(name)).second) {
+    if (!name_set.emplace(name).second) {
       throw BinderException("Duplicate group name '%s' in %s", name,
                             function_name);
     }
-    out_names.push_back(name);
-    out_struct_children.emplace_back(
-      std::make_pair(name, LogicalType::VARCHAR));
+    out_struct_children.emplace_back(name, LogicalType::VARCHAR);
+    out_names.push_back(std::move(name));
   }
   if (require_constant_pattern) {
     re2::StringPiece const_piece(pattern_string.c_str(), pattern_string.size());

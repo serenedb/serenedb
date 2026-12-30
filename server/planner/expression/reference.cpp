@@ -50,10 +50,9 @@ bool BoundReferenceExpression::Equals(const BaseExpression& other_p) const {
   return other.index == index;
 }
 
-absl::HashState BoundReferenceExpression::HashNode(
-  absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  index);
+void BoundReferenceExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(index);
 }
 
 std::unique_ptr<Expression> BoundReferenceExpression::Copy() const {

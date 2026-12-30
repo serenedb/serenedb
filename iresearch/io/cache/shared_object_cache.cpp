@@ -22,8 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <functional>
-
 #include "iresearch/io/buffer/pool_reservation.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -44,8 +42,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                               std::equal_to<>>
+  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash>
     slots;
 };
 

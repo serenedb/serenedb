@@ -90,7 +90,7 @@ class Expression : public BaseExpression {
   hash_t Hash() const;
   template<typename F>
   hash_t Hash(F&& child_hash) const;
-  virtual absl::HashState HashNode(absl::HashState state) const;
+  virtual void HashNode(absl::Hasher& hasher) const;
   idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
   bool Equals(const BaseExpression& other) const override {

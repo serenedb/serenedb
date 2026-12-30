@@ -47,9 +47,9 @@ bool BoundLambdaExpression::Equals(const BaseExpression& other_p) const {
          Expression::ListEquals(captures, other.captures);
 }
 
-absl::HashState BoundLambdaExpression::HashNode(absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  parameter_count, *lambda_expr, captures);
+void BoundLambdaExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(parameter_count, *lambda_expr, captures);
 }
 
 std::unique_ptr<Expression> BoundLambdaExpression::Copy() const {

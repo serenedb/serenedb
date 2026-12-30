@@ -12,8 +12,8 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/numeric/int128.h>
 
-#include <array>
 #include <limits>
 #include <utility>
 
@@ -43,40 +43,16 @@ struct interval_t {  // NOLINT
   inline bool IsNormalized() const;
   inline interval_t Normalize() const;
 
-  inline bool operator==(const interval_t& right) const {
-    // Quick equality check
-    const auto& left = *this;
-    if (left.months == right.months && left.days == right.days &&
-        left.micros == right.micros) {
-      return true;
-    }
+  //! What intervals are compared by: a month counts as 30 days and a day as 24
+  //! hours
+  inline absl::int128 TotalMicros() const;
 
-    int64_t lmonths, ldays, lmicros;
-    int64_t rmonths, rdays, rmicros;
-    left.Normalize(lmonths, ldays, lmicros);
-    right.Normalize(rmonths, rdays, rmicros);
-
-    return lmonths == rmonths && ldays == rdays && lmicros == rmicros;
+  bool operator==(const interval_t& right) const {
+    return TotalMicros() == right.TotalMicros();
   }
 
-  inline bool operator>(const interval_t& right) const {
-    const auto& left = *this;
-    int64_t lmonths, ldays, lmicros;
-    int64_t rmonths, rdays, rmicros;
-    left.Normalize(lmonths, ldays, lmicros);
-    right.Normalize(rmonths, rdays, rmicros);
-
-    if (lmonths > rmonths) {
-      return true;
-    } else if (lmonths < rmonths) {
-      return false;
-    }
-    if (ldays > rdays) {
-      return true;
-    } else if (ldays < rdays) {
-      return false;
-    }
-    return lmicros > rmicros;
+  bool operator>(const interval_t& right) const {
+    return TotalMicros() > right.TotalMicros();
   }
 
   inline bool operator<(const interval_t& right) const { return right > *this; }
@@ -347,15 +323,14 @@ interval_t interval_t::Normalize() const {
   return result;
 }
 
+absl::int128 interval_t::TotalMicros() const {
+  const auto total_days = months * Interval::DAYS_PER_MONTH + days;
+  return absl::int128{total_days} * Interval::MICROS_PER_DAY + micros;
+}
+
 template<typename H>
 H AbslHashValue(H state, const interval_t& value) {
-  int64_t months;
-  int64_t days;
-  int64_t micros;
-  value.Normalize(months, days, micros);
-  return H::combine(
-    std::move(state),
-    std::array{months, days * Interval::MICROS_PER_DAY + micros});
+  return H::combine(std::move(state), value.TotalMicros());
 }
 
 }  // namespace duckdb

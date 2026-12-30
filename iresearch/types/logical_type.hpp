@@ -23,7 +23,6 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -290,8 +289,8 @@ struct LogicalTypeInfo {
   explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
   virtual ~LogicalTypeInfo();
 
-  // the 1-byte fields and the ref count are declared first so they pack into
-  // one word after the vtable pointer
+  // the 1-byte fields and the flags fill a word with the ref count, and the
+  // hash one with the three oids, so nothing is padded
   const LogicalTypeInfoType type;
 
  private:
@@ -302,18 +301,21 @@ struct LogicalTypeInfo {
   PhysicalType physical_type = PhysicalType::INVALID;
   //! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared
   //! without ref-counting and never freed.
-  bool immortal = false;
-  //! Atomic intrusive ref-count. This comes after the other members to avoid
-  //! extra padding.
+  bool immortal : 1 = false;
+
+ public:
+  bool is_domain : 1 = false;
+  bool numbers_objects : 1 = false;
+
+ private:
+  //! Atomic intrusive ref-count
   mutable std::atomic<uint32_t> ref_count{0};
-  hash_t hash = 0;
+  uint32_t hash = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Oid array_oid = 0;
   sdb::catalog::Oid server = 0;
-  bool is_domain = false;
-  bool numbers_objects = false;
   std::string name;
   std::unique_ptr<const LogicalType> base;
   std::unique_ptr<ExtensionTypeInfo> extension_info;
@@ -347,13 +349,6 @@ struct LogicalTypeInfo {
     }
   }
 
-  //! Whether the info carries parameters that affect equality - collations do
-  //! not affect equality
-  bool HasEqualityParameters() const {
-    return type != LogicalTypeInfoType::INVALID_TYPE_INFO &&
-           type != LogicalTypeInfoType::STRING_TYPE_INFO &&
-           type != LogicalTypeInfoType::GENERIC_TYPE_INFO;
-  }
   bool Equals(const LogicalTypeInfo& other) const;
 
   virtual void Serialize(Serializer& serializer) const;
@@ -369,8 +364,6 @@ struct LogicalTypeInfo {
 };
 
 struct LogicalType {
-  using absl_container_hash = irs::containers::KeptHash;
-
   LogicalType();
   LogicalType(LogicalTypeId
                 id);  // NOLINT: Allow implicit conversion from `LogicalTypeId`
@@ -456,10 +449,9 @@ struct LogicalType {
   bool IsNumeric() const { return IsNumeric(id()); }
   static bool IsNumeric(LogicalTypeId type);
   bool IsTemporal() const;
-  hash_t Hash() const { return type_info_.get().hash; }
   template<typename H>
   friend H AbslHashValue(H state, const LogicalType& type) {
-    return H::combine(std::move(state), type.Hash());
+    return H::combine(std::move(state), type.type_info_.get().hash);
   }
 
   bool IsNamed() const {

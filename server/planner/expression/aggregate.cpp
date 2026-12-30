@@ -71,14 +71,12 @@ void AggregateNameFormatter::operator()(
   }
 }
 
-absl::HashState BoundAggregateExpression::HashNode(
-  absl::HashState state) const {
-  state =
-    absl::HashState::combine(Expression::HashNode(std::move(state)), function,
-                             aggr_type, state_export_mode, filter != nullptr);
-  return order_bys ? BoundOrderByNode::HashModifiers(std::move(state),
-                                                     order_bys->orders)
-                   : std::move(state);
+void BoundAggregateExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(function, aggr_type, state_export_mode, filter != nullptr);
+  if (order_bys) {
+    BoundOrderByNode::HashModifiers(hasher, order_bys->orders);
+  }
 }
 
 bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {

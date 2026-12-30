@@ -64,17 +64,14 @@ FilterCombiner::FilterCombiner(Optimizer& optimizer)
 
 FilterCombiner::StoredExpression& FilterCombiner::GetNode(
   const Expression& expr) {
-  const ExpressionKey key(expr);
-  auto entry = stored_expressions.find(key);
-  if (entry != stored_expressions.end()) {
-    // expression already exists: return a reference to the stored expression
-    return entry->second;
+  const auto [entry, is_new] =
+    stored_expressions.try_emplace(ExpressionKey(expr));
+  auto& node = entry->second;
+  if (is_new) {
+    // expression does not exist yet: create a copy and store it
+    node.expr = expr.Copy();
+    entry->first.PointTo(*node.expr);
   }
-  // expression does not exist yet: create a copy and store it
-  auto copy = expr.Copy();
-  D_ASSERT(copy->Hash() == key.Hash());
-  auto& node = stored_expressions[key.ForCopy(*copy)];
-  node.expr = std::move(copy);
   return node;
 }
 

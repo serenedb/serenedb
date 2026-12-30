@@ -12,6 +12,7 @@
 #include "iresearch/types/logical_type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -219,45 +220,49 @@ struct BuiltinTypeInfos {
                                        [sizeof(LogicalTypeInfo)];
 };
 
-hash_t HashOfType(LogicalTypeId id, const LogicalTypeInfo& info) {
+uint32_t HashOfType(LogicalTypeId id, const LogicalTypeInfo& info) {
+  absl::Hasher hasher;
+  hasher.Add(id, info.oid);
   if (sdb::catalog::IsBuiltin(info.oid)) {
     switch (info.type) {
       case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
         const auto& decimal = downCast<DecimalTypeInfo>(info);
-        return absl::HashOf(id, info.oid, decimal.width, decimal.scale);
+        hasher.Add(decimal.width, decimal.scale);
+        break;
       }
       case LogicalTypeInfoType::LIST_TYPE_INFO:
-        return absl::HashOf(id, info.oid,
-                            downCast<ListTypeInfo>(info).child_type);
+        hasher.Add(downCast<ListTypeInfo>(info).child_type);
+        break;
       case LogicalTypeInfoType::STRUCT_TYPE_INFO:
-        return absl::HashOf(id, info.oid,
-                            downCast<StructTypeInfo>(info).child_types);
+        hasher.Add(downCast<StructTypeInfo>(info).child_types);
+        break;
       case LogicalTypeInfoType::ARRAY_TYPE_INFO: {
         const auto& array = downCast<ArrayTypeInfo>(info);
-        return absl::HashOf(id, info.oid, array.child_type, array.size);
+        hasher.Add(array.child_type, array.size);
+        break;
       }
       case LogicalTypeInfoType::ENUM_TYPE_INFO: {
         const auto& enumeration = downCast<EnumTypeInfo>(info);
-        const auto size = enumeration.GetDictSize();
-        if (size != 0) {
+        if (const auto size = enumeration.GetDictSize(); size != 0) {
           const auto* values =
             FlatVector::GetData<string_t>(enumeration.GetValuesInsertOrder());
-          return absl::HashOf(id, info.oid, size, values[0], values[size - 1]);
+          hasher.Add(size, values[0], values[size - 1]);
         }
         break;
       }
       case LogicalTypeInfoType::ANY_TYPE_INFO: {
         const auto& any = downCast<AnyTypeInfo>(info);
-        return absl::HashOf(id, info.oid, any.target_type, any.cast_score);
+        hasher.Add(any.target_type, any.cast_score);
+        break;
       }
       case LogicalTypeInfoType::TEMPLATE_TYPE_INFO:
-        return absl::HashOf(id, info.oid,
-                            downCast<TemplateTypeInfo>(info).template_name);
+        hasher.Add(downCast<TemplateTypeInfo>(info).template_name);
+        break;
       default:
         break;
     }
   }
-  return absl::HashOf(id, info.oid);
+  return static_cast<uint32_t>(hasher.Hash());
 }
 
 }  // namespace
@@ -2259,10 +2264,11 @@ bool LogicalType::operator==(const LogicalType& rhs) const {
   if (RefersToSameObject(type_info_, rhs.type_info_)) {
     return true;
   }
-  if (id() != rhs.id()) {
+  if (type_info_.get().hash != rhs.type_info_.get().hash) {
+    D_ASSERT(id() != rhs.id() || !EqualTypeInfo(rhs));
     return false;
   }
-  return EqualTypeInfo(rhs);
+  return id() == rhs.id() && EqualTypeInfo(rhs);
 }
 
 }  // namespace duckdb

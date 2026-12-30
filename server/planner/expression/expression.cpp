@@ -141,8 +141,8 @@ hash_t Expression::Hash() const {
   return Hash([](const Expression& child) { return child.Hash(); });
 }
 
-absl::HashState Expression::HashNode(absl::HashState state) const {
-  return absl::HashState::combine(std::move(state), type, return_type);
+void Expression::HashNode(absl::Hasher& hasher) const {
+  hasher.Add(type, return_type);
 }
 
 idx_t Expression::CountNodes(const idx_t limit) const {

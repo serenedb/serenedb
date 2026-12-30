@@ -41,10 +41,9 @@ std::unique_ptr<Expression> BoundColumnRefExpression::Copy() const {
   return std::move(copy);
 }
 
-absl::HashState BoundColumnRefExpression::HashNode(
-  absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  binding, depth);
+void BoundColumnRefExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(binding, depth);
 }
 
 bool BoundColumnRefExpression::Equals(const BaseExpression& other_p) const {

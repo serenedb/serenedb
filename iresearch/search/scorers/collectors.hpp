@@ -27,7 +27,6 @@
 #include <absl/hash/hash.h>
 
 #include <algorithm>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -59,8 +58,9 @@ struct FieldCollector {
 };
 
 template<typename T>
-using TermMap = irs::containers::FlatHashMap<
-  bstring, T, absl::TransparentHash<bstring, bytes_view>, std::equal_to<>>;
+using TermMap =
+  containers::FlatHashMap<bstring, T,
+                          absl::TransparentHash<bstring, bytes_view>>;
 
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {
@@ -84,7 +84,7 @@ inline void Accumulate(TermCollector& into,
   into.total_term_freq += from.total_term_freq;
 }
 
-struct alignas(ABSL_CACHELINE_SIZE) CounterBlock {
+struct ABSL_CACHELINE_ALIGNED CounterBlock {
   static constexpr size_t kTerms =
     (ABSL_CACHELINE_SIZE - sizeof(FieldCollector)) / sizeof(TermCollector);
 

@@ -47,13 +47,12 @@ bool BoundOrderByNode::operator==(const BoundOrderByNode& other) const {
          expression->Equals(*other.expression);
 }
 
-absl::HashState BoundOrderByNode::HashModifiers(
-  absl::HashState state, const std::vector<BoundOrderByNode>& orders) {
-  for (auto& order : orders) {
-    state =
-      absl::HashState::combine(std::move(state), order.type, order.null_order);
+void BoundOrderByNode::HashModifiers(
+  absl::Hasher& hasher, const std::vector<BoundOrderByNode>& orders) {
+  for (const auto& order : orders) {
+    hasher.Add(order.type, order.null_order);
   }
-  return absl::HashState::combine(std::move(state), orders.size());
+  hasher.Add(orders.size());
 }
 
 std::string BoundOrderByNode::GetOrderModifier() const {

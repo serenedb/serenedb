@@ -28,7 +28,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -250,8 +249,7 @@ class PgReplicationClient final : public SyncSession {
     }
   };
 
-  query::PreparedCache<StmtKey, absl::TransparentHash<StmtKey, StmtKeyView>,
-                       std::equal_to<>>
+  query::PreparedCache<StmtKey, absl::TransparentHash<StmtKey, StmtKeyView>>
     _stmts;
 };
 

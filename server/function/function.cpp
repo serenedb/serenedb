@@ -274,7 +274,7 @@ void FunctionSignature::FillNamedDefaults(
     return;
   }
   for (auto& [name, value] : named_parameters) {
-    result.insert(name, std::move(value));
+    result.try_emplace(name, std::move(value));
   }
   named_parameters = std::move(result);
 }

@@ -130,8 +130,8 @@ class BaseExpression {
 
   template<typename H, std::derived_from<BaseExpression> T>
   friend H AbslHashValue(H state, const std::unique_ptr<T>& expr) {
-    return expr ? H::combine(std::move(state), true, *expr)
-                : H::combine(std::move(state), false);
+    return expr ? H::combine(std::move(state), *expr)
+                : H::combine(std::move(state), nullptr);
   }
 
   virtual void Verify() const;

@@ -1053,7 +1053,10 @@ void Binder::BindCopyOptions(CopyInfo& info) {
   // a path that only resolves during binding (a parameter or getvariable())
   // included -- so all of them agree.
   if (!info.is_from && info.format == "csv") {
-    info.options.try_emplace("header", std::vector{Value::BOOLEAN(false)});
+    const auto [header, is_new] = info.options.try_emplace("header");
+    if (is_new) {
+      header->second.push_back(Value::BOOLEAN(false));
+    }
   }
   info.parsed_options.clear();
   if (partition_path) {

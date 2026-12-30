@@ -85,14 +85,14 @@ bool BoundWindowExpression::Equals(const BaseExpression& other_p) const {
          orders == other.orders && arg_orders == other.arg_orders;
 }
 
-absl::HashState BoundWindowExpression::HashNode(absl::HashState state) const {
+void BoundWindowExpression::HashNode(absl::Hasher& hasher) const {
   const auto& function =
     aggregate ? static_cast<const BoundSimpleFunction&>(*aggregate) : *window;
-  state = absl::HashState::combine(
-    Expression::HashNode(std::move(state)), function, ignore_nulls, distinct,
-    start, end, exclude_clause, partitions.size(), filter_expr != nullptr);
-  state = BoundOrderByNode::HashModifiers(std::move(state), orders);
-  return BoundOrderByNode::HashModifiers(std::move(state), arg_orders);
+  Expression::HashNode(hasher);
+  hasher.Add(function, ignore_nulls, distinct, start, end, exclude_clause,
+             partitions.size(), filter_expr != nullptr);
+  BoundOrderByNode::HashModifiers(hasher, orders);
+  BoundOrderByNode::HashModifiers(hasher, arg_orders);
 }
 
 bool BoundWindowExpression::PartitionsAreEquivalent(

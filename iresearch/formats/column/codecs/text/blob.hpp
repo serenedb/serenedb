@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <atomic>
@@ -51,6 +50,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -150,10 +150,7 @@ class FrameSpans {
     }
     size_t last = 0;
     for (size_t j = 0; j < count; ++j) {
-      const auto i =
-        1 + static_cast<size_t>((static_cast<double>(j) + offset(j)) *
-                                static_cast<double>(rest) /
-                                static_cast<double>(count));
+      const auto i = 1 + (j * rest + offset(j, rest)) / count;
       if (i != last) {
         last = i;
         visit(i);
@@ -450,7 +447,7 @@ class CompressionState {
     uint64_t sampled_trained = 0;
     uint64_t sampled_first = 0;
     _spans.Sample(
-      1, [](size_t) { return 0.5; },
+      1, [](size_t, size_t rest) { return rest / 2; },
       [&](size_t i) {
         const auto raw = Slice(i);
         sampled_raw += raw.size();
@@ -542,7 +539,8 @@ class SizeEstimator {
       uint64_t sampled_raw = 0;
       uint64_t sampled = 0;
       spans.Sample(
-        kSampleFrames, [](size_t j) { return Jitter(j); },
+        kSampleFrames,
+        [](size_t j, size_t rest) { return ScatteredPlace(j + 1, rest); },
         [&](size_t i) {
           const auto raw = frame(i);
           sampled_raw += raw.size();
@@ -563,10 +561,6 @@ class SizeEstimator {
   }
 
  private:
-  static double Jitter(uint64_t stratum) noexcept {
-    return static_cast<double>(absl::StableHash(stratum + 1) >> 11) * 0x1.0p-53;
-  }
-
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {
     _frame.clear();
     ConcatEntries(p, first, end, _frame);

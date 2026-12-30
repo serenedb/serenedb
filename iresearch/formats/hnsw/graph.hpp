@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
@@ -949,7 +950,7 @@ class HnswStripeSync {
   }
 
  private:
-  struct alignas(64) Stripe {
+  struct ABSL_CACHELINE_ALIGNED Stripe {
     absl::Mutex lock;
   };
 

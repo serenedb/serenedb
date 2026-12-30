@@ -100,9 +100,9 @@ class TermDictionary : util::Noncopyable {
   struct RefHashEq {
     using is_transparent = void;
 
-    size_t operator()(Ref ref) const noexcept { return Widened(ref.hash); }
+    size_t operator()(Ref ref) const noexcept { return TableHash(ref.hash); }
     size_t operator()(const HashedTerm& key) const noexcept {
-      return Widened(key.hash);
+      return TableHash(key.hash);
     }
 
     bool operator()(Ref lhs, Ref rhs) const noexcept {
@@ -118,7 +118,7 @@ class TermDictionary : util::Noncopyable {
     const std::vector<duckdb::string_t>* entries;
   };
 
-  static size_t Widened(uint32_t hash) noexcept {
+  static size_t TableHash(uint32_t hash) noexcept {
     return static_cast<size_t>(hash) << 32 | hash;
   }
 

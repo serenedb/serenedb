@@ -57,9 +57,9 @@ bool BoundConstantExpression::Equals(const BaseExpression& other_p) const {
   return value.type() == other.value.type() && value.HasSameData(other.value);
 }
 
-absl::HashState BoundConstantExpression::HashNode(absl::HashState state) const {
-  return absl::HashState::combine(Expression::HashNode(std::move(state)),
-                                  value);
+void BoundConstantExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(value);
 }
 
 std::unique_ptr<Expression> BoundConstantExpression::Copy() const {

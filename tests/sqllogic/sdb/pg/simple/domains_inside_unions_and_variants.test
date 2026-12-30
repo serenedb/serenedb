@@ -1,0 +1,181 @@
+# A domain that is a member of a union, or a part of a value read from a VARIANT, checks its values
+
+statement ok
+CREATE DOMAIN dui_pos AS INT CHECK (VALUE > 0);
+
+
+statement ok
+CREATE DOMAIN dui_word AS TEXT CHECK (VALUE <> 'bad');
+
+
+statement ok
+CREATE DOMAIN dui_filled AS INT NOT NULL;
+
+
+statement ok
+CREATE TYPE dui_pair AS (a dui_pos, b TEXT);
+
+
+query
+SELECT 5::UNION(a dui_pos, b TEXT) AS number, 'x'::UNION(a INT, b dui_word) AS text, union_tag(5::UNION(a dui_pos, b TEXT)) AS tag, TRY_CAST(-5 AS UNION(a dui_pos, b TEXT)) IS NULL AS refused;
+----
+number	text	tag	refused
+5	x	a	t
+
+
+statement error
+SELECT (-5)::UNION(a dui_pos, b TEXT);
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT 'bad'::UNION(a INT, b dui_word);
+----
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
+
+
+statement error
+SELECT NULL::INT::UNION(a dui_filled, b TEXT);
+----
+db error: ERROR: domain dui_filled does not allow null values
+
+
+query
+SELECT count(*) AS rows, count(u) AS valid, count(union_tag(u)) AS tags, sum(u.a::INT) AS total FROM (SELECT TRY_CAST(i::INT - 2500 AS UNION(a dui_pos, b TEXT)) AS u FROM range(5000) t(i));
+----
+rows	valid	tags	total
+5000	2499	2499	3123750
+
+
+statement ok
+CREATE TABLE dui_u (id INT, u UNION(a dui_pos, b dui_word));
+
+
+statement count 3
+INSERT INTO dui_u VALUES (1, 5), (2, 7), (3, NULL);
+
+
+statement count 1
+INSERT INTO dui_u VALUES (4, 'good');
+
+
+statement count 5000
+INSERT INTO dui_u SELECT i, i::INT FROM range(5, 5005) t(i);
+
+
+statement error
+INSERT INTO dui_u VALUES (0, -1);
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+INSERT INTO dui_u VALUES (0, 'bad');
+----
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
+
+
+statement error
+INSERT INTO dui_u SELECT i, i::INT - 4000 FROM range(5000, 0, -1) t(i);
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+query
+SELECT count(*) AS rows, count(u.a) AS numbers, sum(u.a::INT) AS total, max(u.b) AS word FROM dui_u;
+----
+rows	numbers	total	word
+5004	5002	12522512	good
+
+
+query
+SELECT ({'a': 5}::VARIANT)::STRUCT(a dui_pos) AS struct_value, ([1, 2]::VARIANT)::dui_pos[] AS list, (map(['x'], [5])::VARIANT)::MAP(TEXT, dui_pos) AS map_value, ({'a': 5, 'b': 'y'}::VARIANT)::dui_pair AS pair, ({'l': [{'a': 5}]}::VARIANT)::STRUCT(l STRUCT(a dui_pos)[]) AS nested;
+----
+struct_value	list	map_value	pair	nested
+(5)	{1,2}	{"(x,5)"}	(5,y)	("{(5)}")
+
+
+statement error
+SELECT ({'a': -5}::VARIANT)::STRUCT(a dui_pos);
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT ([5, -5]::VARIANT)::dui_pos[];
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT ([[5], [-5]]::VARIANT)::dui_pos[][];
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT (map(['x'], [-5])::VARIANT)::MAP(TEXT, dui_pos);
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT ({'a': -5, 'b': 'y'}::VARIANT)::dui_pair;
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+query
+SELECT ([{'a': 5, 'b': 'y'}, {'a': 6, 'b': NULL}]::VARIANT)::dui_pair[] AS pairs;
+----
+pairs
+{"(5,y)","(6,)"}
+
+
+statement error
+SELECT ([{'a': 5, 'b': 'y'}, {'a': -6, 'b': NULL}]::VARIANT)::dui_pair[];
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement error
+SELECT ({'l': [{'a': 'bad'}]}::VARIANT)::STRUCT(l STRUCT(a dui_word)[]);
+----
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
+
+
+query
+SELECT TRY_CAST([5, -5]::VARIANT AS dui_pos[]) AS list, TRY_CAST({'a': -5}::VARIANT AS STRUCT(a dui_pos)) AS struct_value, TRY_CAST({'a': 'x'}::VARIANT AS STRUCT(a dui_pos)) IS NULL AS not_a_number;
+----
+list	struct_value	not_a_number
+{5,NULL}	()	t
+
+
+statement ok
+CREATE TABLE dui_v AS SELECT i AS id, {'a': i - 10, 'b': 'w' || i}::VARIANT AS v FROM range(1, 3000) t(i);
+
+
+query
+SELECT count((v::STRUCT(a dui_pos, b dui_word)).a) AS rows FROM dui_v WHERE id > 10;
+----
+rows
+2989
+
+
+statement error
+SELECT count((v::STRUCT(a dui_pos, b dui_word)).a) AS rows FROM dui_v;
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+statement ok
+DROP TABLE dui_u, dui_v;
+
+
+statement ok
+DROP TYPE dui_pair;
+
+
+statement ok
+DROP DOMAIN dui_pos, dui_word, dui_filled;

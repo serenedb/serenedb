@@ -135,8 +135,7 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
   if (new_candidates.empty()) {
     new_candidates.emplace_back(new_entry->second);
   }
-  current_candidates.insert(current_candidates.end(), new_candidates.begin(),
-                            new_candidates.end());
+  current_candidates.append_range(new_candidates);
 
   // run the similarity ranking on both sets of candidates
   irs::containers::FlatHashSet<std::string_view> candidates;
@@ -276,7 +275,7 @@ static void CollectResolvableColumns(
       if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
         return;
       }
-      result.push_back(col_ref);
+      result.emplace_back(col_ref);
       return;
     }
     case ExpressionClass::LAMBDA: {
@@ -319,6 +318,16 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(
   const auto scopes = SearchOrder(start);
   auto owner = start;
   bool found = false;
+  if (const auto* counted = Binder::CountedRelation(aggregate)) {
+    const QualifiedName relation{*counted};
+    const auto level = absl::c_find_if(scopes, [&](idx_t depth) {
+      return ScopeAt(depth).binder.bind_context.GetBinding(relation);
+    });
+    if (level != scopes.end()) {
+      owner = *level;
+      found = true;
+    }
+  }
   for (auto& colref : columns) {
     auto resolution = ResolveColumn(colref.get(), scopes, false);
     if (!resolution.found) {

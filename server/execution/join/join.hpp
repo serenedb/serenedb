@@ -27,7 +27,10 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
                PhysicalOperatorType type, JoinType join_type,
-               idx_t estimated_cardinality);
+               idx_t estimated_cardinality)
+    : CachingPhysicalOperator(physical_plan, type, op.types,
+                              estimated_cardinality),
+      join_type(join_type) {}
 
   JoinType join_type;
 
@@ -51,7 +54,9 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   static void BuildJoinPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
                                  PhysicalOperator& op, bool build_rhs = true);
-  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
+  void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
+    PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
+  }
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources()
     const override;
 

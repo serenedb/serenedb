@@ -11,6 +11,7 @@
 
 #include "iresearch/types/variant/comparison.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 
@@ -59,6 +60,7 @@ static bool IsArrayEqual(const VariantNode& haystack,
 }
 
 static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
+  StackDepth::Check();
   const auto haystack_type = haystack.GetTypeId();
   const auto needle_type = needle.GetTypeId();
   const auto haystack_category = GetVariantComparisonType(haystack_type);
@@ -104,6 +106,7 @@ static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
 
 static bool RecursiveHaystackWalk(const VariantNode& haystack,
                                   const VariantNode& needle) {
+  StackDepth::Check();
   if (IsEqual(haystack, needle)) {
     return true;
   }
@@ -133,7 +136,6 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
 static void VariantContainsFunction(DataChunk& input, ExpressionState& state,
                                     Vector& result) {
   D_ASSERT(input.ColumnCount() == 2);
-  (void)state;
 
   const auto count = input.size();
   const VectorIterator<VectorVariantType> haystacks(input.data[0]);

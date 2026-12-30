@@ -20,28 +20,18 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
 
 namespace duckdb {
-namespace {
-
-bool ParseLocationNumber(std::string_view text, idx_t& result) {
-  idx_t parsed = 0;
-  if (fast_float::from_chars(text.data(), text.data() + text.size(), parsed)
-        .ec != std::errc{}) {
-    return false;
-  }
-  result = parsed;
-  return true;
-}
-
-}  // namespace
-
-ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {}
 
 ErrorData::ErrorData(const std::exception& ex, const std::exception_ptr& ptr)
   : ErrorData(ex.what()) {
+  if (const auto* outer = dynamic_cast<const ExceptionWithContext*>(&ex)) {
+    auto& context = extra_info["context"];
+    absl::StrAppend(&context, context.empty() ? "" : "\n", outer->Context());
+  }
   this->exception_ptr = ptr;
 }
 
@@ -87,7 +77,7 @@ ErrorData::ErrorData(std::string_view message)
   final_message = ConstructFinalMessage();
 }
 
-std::string ErrorData::SanitizeErrorMessage(std::string error) {
+std::string ErrorData::SanitizeErrorMessage(std::string_view error) {
   return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
 }
 
@@ -127,11 +117,6 @@ void ErrorData::Throw(std::string_view prepended_message) const {
                   absl::StrCat(prepended_message, raw_message));
 }
 
-const ExceptionType& ErrorData::Type() const {
-  D_ASSERT(initialized);
-  return this->type;
-}
-
 void ErrorData::ConvertErrorToJSON() {
   if (!raw_message.empty() && raw_message[0] == '{') {
     // empty or already JSON
@@ -167,13 +152,12 @@ void ErrorData::AddErrorLocation(std::string_view query) {
           if (!length_str.empty() && length_str.back() == ']') {
             length_str.remove_suffix(1);
           }
-          ParseLocationNumber(length_str, error_length);
+          error_length = irs::ParseNumber<idx_t>(length_str).value_or(0);
         }
         extra_info.erase(location_entry);
       }
-      idx_t position = 0;
-      if (ParseLocationNumber(entry->second, position)) {
-        raw_message = MessageAt(query, raw_message, position, error_length);
+      if (const auto position = irs::ParseNumber<idx_t>(entry->second)) {
+        raw_message = MessageAt(query, raw_message, *position, error_length);
       }
       extra_info.erase(entry);
     }

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <array>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -34,21 +35,19 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
   if (l.full_scanners.size() < reader.size()) {
     l.full_scanners.resize(reader.size());
   }
+  const auto read_share = l.scanner ? l.scanner->ReadShare() : 0;
   if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
     l.full_scanners[l.scanner_seg].reset();
   }
   l.scanner_seg = l.unit.seg;
   auto& slot = l.full_scanners[l.unit.seg];
-  if (slot && l.doc_cursor < slot->ScannedEnd()) {
-    slot.reset();
-  }
-  if (!slot) {
+  if (!slot || l.doc_cursor < slot->ScannedEnd()) {
     const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads);
+      l.filter_states, g.Bind().share_payloads, read_share);
   }
   l.scanner = slot.get();
 }
@@ -63,17 +62,16 @@ uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {
 
 duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
                          duckdb::idx_t take, duckdb::idx_t live) {
-  const bool every_row = live == take;
-  if (every_row) {
-    l.live_sel.Initialize(l.live_sel_data);
-  }
-  duckdb::idx_t kept = 0;
   const auto first = RowsBeforeCursor(g, l);
-  for (duckdb::idx_t i = 0; i != live; ++i) {
-    const auto row = every_row ? i : l.live_sel.get_index(i);
-    if (g.sampling.KeepsRow(first + i)) {
-      l.live_sel.set_index(kept++, row);
-    }
+  if (live == take) {
+    l.live_sel.Initialize(l.live_sel_data);
+    return g.sampling.SelectRows(first, live, l.live_sel);
+  }
+  std::array<duckdb::sel_t, STANDARD_VECTOR_SIZE> picks;
+  duckdb::SelectionVector picked{picks.data(), picks.size()};
+  const auto kept = g.sampling.SelectRows(first, live, picked);
+  for (duckdb::idx_t i = 0; i != kept; ++i) {
+    l.live_sel.set_index(i, l.live_sel.get_index(picks[i]));
   }
   return kept;
 }

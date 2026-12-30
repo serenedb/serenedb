@@ -45,7 +45,6 @@
 #include "server/network/http/handler.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/parse_iterator.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http::test {
@@ -134,7 +133,7 @@ class ScalarQueryHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     auto result = co_await context.RunQuery(_query, false);
     if (result->HasError()) {
-      writer.Error(HttpStatus::InternalError, "query_failed");
+      writer.Error(HttpStatus::InternalServerError, "query_failed");
     } else {
       writer.Text(HttpStatus::Ok,
                   result->Collection().GetValue(0, 0).ToString());
@@ -159,11 +158,8 @@ class CopyHandler final : public HttpHandler {
     };
     std::unique_ptr<duckdb::QueryResult> result;
     try {
-      const auto text = FlattenBody(request.body);
-      duckdb::ParseIterator statements{*sql.context, text};
-      statements.ParseAhead();
-      while (statements.Peek()) {
-        result = co_await context.RunStatement(statements.GetStatement());
+      for (auto& statement : sql.ExtractStatements(FlattenBody(request.body))) {
+        result = co_await context.RunStatement(std::move(statement));
         if (result->HasError()) {
           break;
         }

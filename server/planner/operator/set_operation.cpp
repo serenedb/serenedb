@@ -17,17 +17,6 @@
 
 namespace duckdb {
 
-LogicalSetOperation::LogicalSetOperation(TableIndex table_index,
-                                         idx_t column_count,
-                                         LogicalOperatorType type,
-                                         bool setop_all,
-                                         bool allow_out_of_order)
-  : LogicalOperator(type),
-    setop_all(setop_all),
-    allow_out_of_order(allow_out_of_order),
-    table_index(table_index),
-    column_count(column_count) {}
-
 LogicalSetOperation::LogicalSetOperation(
   TableIndex table_index, idx_t column_count,
   std::vector<std::unique_ptr<LogicalOperator>> children_p,

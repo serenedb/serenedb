@@ -1,0 +1,72 @@
+# a text beside a list, a record or a map whose elements have no type yet keeps its values: they are texts then
+query
+SELECT l, pg_typeof(l) AS type FROM (SELECT [] AS l UNION ALL SELECT '[1,2]') s;
+----
+l	type
+{}	text[]
+{1,2}	text[]
+
+
+query
+SELECT l, pg_typeof(l) AS type FROM (SELECT '[a, NULL]' AS l UNION ALL SELECT [NULL]) s;
+----
+l	type
+{a,NULL}	text[]
+{NULL}	text[]
+
+
+query
+SELECT CASE WHEN true THEN '[1,2]' ELSE [] END AS in_case, greatest('[1,2]', []) AS largest, [] = '[1,2]' AS equal, [] = '[]' AS empty;
+----
+in_case	largest	equal	empty
+{1,2}	{1,2}	f	t
+
+
+query
+SELECT l FROM (VALUES ([]), ('[1,2]')) t(l);
+----
+l
+{}
+{1,2}
+
+
+query
+SELECT l FROM (SELECT [[]] AS l UNION ALL SELECT '[[1, 4], [2, 3]]') s;
+----
+l
+{{}}
+{{1,4},{2,3}}
+
+
+query
+SELECT (l).a AS a, (l).b AS b FROM (SELECT {'a': NULL, 'b': 1} AS l UNION ALL SELECT '{"a": 1, "b": 2}') s;
+----
+a	b
+NULL	1
+1	2
+
+
+query
+SELECT m FROM (SELECT MAP {} AS m UNION ALL SELECT '{a=1}') s;
+----
+m
+{}
+{"(a,1)"}
+
+
+# a list with a type still gives it to the text
+query
+SELECT l, pg_typeof(l) AS type FROM (SELECT [1] AS l UNION ALL SELECT '[1,2]') s;
+----
+l	type
+{1}	integer[]
+{1,2}	integer[]
+
+
+query
+SELECT l, pg_typeof(l) AS type FROM (SELECT [] AS l UNION ALL SELECT [1] UNION ALL SELECT '[1,2]') s;
+----
+l	type
+{}	integer[]
+{1}	integer[]
+{1,2}	integer[]

@@ -185,6 +185,7 @@
 #include <vector>
 
 #include "iresearch/analysis/dict/string_table.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/string/term_view.hpp"

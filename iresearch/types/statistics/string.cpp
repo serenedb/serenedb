@@ -136,6 +136,51 @@ optional_idx StringStats::MinStringLength(const BaseStatistics& stats) {
   return data.min_string_length;
 }
 
+std::optional<StringStats::LengthRange> StringStats::TryGetLengthRange(
+  const BaseStatistics& stats) {
+  if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
+    return std::nullopt;
+  }
+  bool known = false;
+  LengthRange range{0, std::numeric_limits<uint32_t>::max()};
+  if (HasMaxStringLength(stats)) {
+    range.max = MaxStringLength(stats);
+    known = true;
+  }
+  if (const auto min_string_length = MinStringLength(stats);
+      min_string_length.IsValid()) {
+    range.min = min_string_length.GetIndex();
+    known = true;
+  }
+  if (const auto total = stats.Sum()) {
+    range.max = std::min(range.max, static_cast<idx_t>(*total));
+    known = true;
+  }
+  if (HasMinMax(stats)) {
+    if (!GetMinUnsafe(stats).empty()) {
+      range.min = std::max<idx_t>(range.min, 1);
+    }
+    if (GetMaxType(stats) == StringStatsType::EXACT_STATS &&
+        GetMaxUnsafe(stats).empty()) {
+      range.max = 0;
+    }
+    known = true;
+  }
+  if (!known) {
+    return std::nullopt;
+  }
+  return range;
+}
+
+std::optional<StringStats::LengthRange> StringStats::TryGetCodePointRange(
+  const BaseStatistics& stats) {
+  auto range = TryGetLengthRange(stats);
+  if (range && CanContainUnicode(stats)) {
+    range->min = (range->min + 3) / 4;
+  }
+  return range;
+}
+
 bool StringStats::CanContainUnicode(const BaseStatistics& stats) {
   if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
     return true;
@@ -180,7 +225,7 @@ std::string_view StringStats::GetMaxUnsafe(const BaseStatistics& stats) {
 Value StringStats::TryGetValidMin(const BaseStatistics& stats) {
   auto min = Min(stats);
   if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(std::move(min));
+    return Value(min);
   }
   std::string result;
   if (!irs::utf8_utils::ValidLowerBound(min, result)) {
@@ -192,7 +237,7 @@ Value StringStats::TryGetValidMin(const BaseStatistics& stats) {
 Value StringStats::TryGetValidMax(const BaseStatistics& stats) {
   auto max = Max(stats);
   if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
-    return Value(std::move(max));
+    return Value(max);
   }
   std::string result;
   if (!irs::utf8_utils::ValidUpperBound(max, result)) {
@@ -750,8 +795,13 @@ child_list_t<Value> StringStats::ToStruct(const BaseStatistics& stats) {
   child_list_t<Value> result;
   auto& string_data = GetDataUnsafe(stats);
   if (HasMinMax(stats)) {
-    result.emplace_back("min", Blob::ToString(string_data.min));
-    result.emplace_back("max", Blob::ToString(string_data.max));
+    const auto value_of = [&](const string_t& bound) {
+      return stats.GetType().id() == LogicalTypeId::BLOB
+               ? Value::BLOB_RAW(bound.AsView())
+               : Value(Blob::ToString(bound));
+    };
+    result.emplace_back("min", value_of(string_data.min));
+    result.emplace_back("max", value_of(string_data.max));
   }
   result.emplace_back("has_unicode", Value::BOOLEAN(string_data.has_unicode));
   if (string_data.HasMinStringLength()) {

@@ -27,7 +27,9 @@ class VariantColumnReader : public ColumnReader {
   VariantColumnReader(
     ClientContext& context, const ParquetReader& reader,
     const ParquetColumnSchema& schema,
-    std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
+    std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
+    : VariantColumnReader(context, reader, schema, std::move(child_readers_p),
+                          {}) {}
   VariantColumnReader(
     ClientContext& context, const ParquetReader& reader,
     const ParquetColumnSchema& schema,
@@ -49,14 +51,15 @@ class VariantColumnReader : public ColumnReader {
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
   std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) override;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) override;
 
   void Skip(idx_t num_values) override;
   idx_t GroupRowsAvailable() override;
   void Convert(Vector& metadata, Vector& group, Vector& result, idx_t count);
   void PrepareChunk(DataChunk& chunk, idx_t& capacity,
                     std::span<const LogicalType> types, idx_t count);
-  uint64_t TotalCompressedSize() override;
+  void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const override;
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override;
   static bool TypedValueLayoutToType(const LogicalType& typed_value,

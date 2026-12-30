@@ -37,26 +37,16 @@ PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(
   D_ASSERT(join_type != JoinType::MARK ||
            (conditions.size() == 1 && !predicate));
   track_unknown =
-    join_type == JoinType::MARK &&
-    (conditions[0].GetLHS().GetReturnType().id() == LogicalTypeId::TUPLE ||
-     conditions[0].GetComparisonType() ==
-       ExpressionType::COMPARE_DISTINCT_FROM);
+    join_type == JoinType::MARK && (MarkJoinRowComparison::CanBeUnknown(
+                                      conditions[0].GetLHS().GetReturnType()) ||
+                                    conditions[0].GetComparisonType() ==
+                                      ExpressionType::COMPARE_DISTINCT_FROM);
   children.push_back(left);
   children.push_back(right);
   if (join_type == JoinType::MARK) {
     mark_projection_map = FillProjectionMap(left, op.left_projection_map);
   }
 }
-
-PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(PhysicalPlan& physical_plan,
-                                               LogicalComparisonJoin& op,
-                                               PhysicalOperator& left,
-                                               PhysicalOperator& right,
-                                               std::vector<JoinCondition> cond,
-                                               JoinType join_type,
-                                               idx_t estimated_cardinality)
-  : PhysicalNestedLoopJoin(physical_plan, op, left, right, std::move(cond),
-                           join_type, estimated_cardinality, nullptr) {}
 
 bool PhysicalJoin::HasNullValues(DataChunk& chunk) {
   for (idx_t col_idx = 0; col_idx < chunk.ColumnCount(); col_idx++) {
@@ -390,9 +380,7 @@ class PhysicalNestedLoopJoinState : public CachingOperatorState {
       pred_executor.AddExpression(*op.predicate);
       pred_matches.Initialize();
       auto predicate_types = op.children[0].get().GetTypes();
-      for (auto& type : op.children[1].get().GetTypes()) {
-        predicate_types.push_back(type);
-      }
+      predicate_types.append_range(op.children[1].get().GetTypes());
       pred_input.Initialize(allocator, predicate_types);
     }
     ResetState();

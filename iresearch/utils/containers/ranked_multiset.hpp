@@ -162,7 +162,7 @@ class RankedMultiset {
     size_t b = 0;
     for (auto step = _top; step != 0; step /= 2) {
       const auto count = _tree[b + step];
-      const bool right = IRS_UNPREDICTABLE(count <= rank);
+      const bool right = __builtin_unpredictable(count <= rank);
       b = right ? b + step : b;
       rank -= right ? count : 0;
     }

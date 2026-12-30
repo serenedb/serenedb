@@ -78,18 +78,27 @@ const StoredSetting& Settings::Find(const ClientContext& context,
   return own ? *own : Find(irs::Runtime::Get().Config(), index);
 }
 
-void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
-                             std::span<const std::string_view> values) {
+void Settings::ThrowInvalidValue(std::string_view name, std::string_view text,
+                                 std::string_view hint) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-    ERR_HINT("Available values: ",
-             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+    ERR_HINT(hint));
 }
 
-void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo&,
+void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
+                             std::span<const std::string_view> values) {
+  ThrowInvalidValue(
+    name, text,
+    absl::StrCat("Available values: ",
+                 absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+}
+
+void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo& info,
                                               Value& input) {
-  Heap::SetBackgroundThreads(BooleanValue::Get(input));
+  if (!info.only_checks) {
+    Heap::SetBackgroundThreads(BooleanValue::Get(input));
+  }
 }
 
 uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,

@@ -29,6 +29,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {

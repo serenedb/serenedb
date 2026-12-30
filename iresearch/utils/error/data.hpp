@@ -22,7 +22,7 @@ namespace duckdb {
 class ErrorData {
  public:
   //! Not initialized, default constructor
-  ErrorData();
+  ErrorData() : initialized(false), type(ExceptionType::INVALID) {}
   //! From std::exception
   ErrorData(const std::exception&
               ex,  // NOLINT: allow implicit construction from exception
@@ -36,14 +36,17 @@ class ErrorData {
   //! Throw the error
   [[noreturn]] void Throw(std::string_view prepended_message = "") const;
   //! Get the internal exception type of the error.
-  const ExceptionType& Type() const;
+  const ExceptionType& Type() const {
+    D_ASSERT(initialized);
+    return type;
+  }
   //! Used in clients like C-API, creates the final message and returns a
   //! reference to it
   const std::string& Message() const { return final_message; }
   const std::string& RawMessage() const { return raw_message; }
 
   //! Returns true, if this error data contains an exception, else false.
-  inline bool HasError() const { return initialized; }
+  bool HasError() const { return initialized; }
   const irs::containers::FlatHashMap<std::string, std::string>& ExtraInfo()
     const {
     return extra_info;
@@ -73,7 +76,7 @@ class ErrorData {
   std::exception_ptr exception_ptr;
 
  private:
-  static std::string SanitizeErrorMessage(std::string error);
+  static std::string SanitizeErrorMessage(std::string_view error);
   std::string ConstructFinalMessage() const;
 };
 

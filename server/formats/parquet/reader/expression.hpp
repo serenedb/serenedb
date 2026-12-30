@@ -68,20 +68,21 @@ class ExpressionColumnReader : public ColumnReader {
 
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
   std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) override;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) override;
 
   void Select(ColumnReaderInput& input, Vector& result,
               const SelectionVector& sel, idx_t approved_tuple_count) override;
 
   void Skip(idx_t num_values) override;
-  idx_t GroupRowsAvailable() override;
+  idx_t GroupRowsAvailable() override {
+    return child_readers[0]->GroupRowsAvailable();
+  }
 
-  uint64_t TotalCompressedSize() override {
-    idx_t total_compressed_size = 0;
-    for (auto& child_reader : child_readers) {
-      total_compressed_size += child_reader->TotalCompressedSize();
+  void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const override {
+    for (const auto& child_reader : child_readers) {
+      child_reader->GatherColumnChunks(column_chunks);
     }
-    return total_compressed_size;
   }
 
   idx_t FileOffset() const override { return child_readers[0]->FileOffset(); }

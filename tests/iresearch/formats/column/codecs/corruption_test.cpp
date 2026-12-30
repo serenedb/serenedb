@@ -41,6 +41,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -127,10 +128,10 @@ class ColCodecCorruptionTest : public TestBase {
         cw.Append(v, take);
         pos += take;
       }
-      ASSERT_TRUE(w.Commit(0));
+      w.Commit(0);
       dir.Seal(kSeg, *w.TakeReader());
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     const irs::ColumnReader* target = col;
@@ -161,7 +162,7 @@ class ColCodecCorruptionTest : public TestBase {
   void Read(const std::filesystem::path& path, const Case& c,
             const Value& probe, std::set<std::string>& messages) {
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     Guarded(messages, [&] {
@@ -273,6 +274,71 @@ class ColCodecCorruptionTest : public TestBase {
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
         col->GatherDense(state, anchor, sel, hits, span, out);
       }
+    });
+    ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::ByteLength},
+               messages);
+    ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::NonZeroLength},
+               messages);
+    if (c.type.id() == duckdb::LogicalTypeId::VARCHAR) {
+      ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::CharLength},
+                 messages);
+      ReadOutput(r, *col, c,
+                 irs::ScanColumn{irs::ColumnOutput::Substring, 1, 6}, messages);
+    }
+  }
+
+  void ReadOutput(irs::SegmentReader& r, const irs::ColumnReader& col,
+                  const Case& c, const irs::ScanColumn& column,
+                  std::set<std::string>& messages) {
+    const auto type = column.Type(c.type);
+    const auto scan = [&](auto&& read) {
+      Guarded(messages, [&] {
+        auto state = col.InitScan(r.Ctx());
+        state.column = column;
+        for (uint64_t anchor = 0; anchor < c.rows;
+             anchor += STANDARD_VECTOR_SIZE) {
+          const auto span =
+            std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
+          duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+          read(state, anchor, span, out);
+        }
+      });
+    };
+    scan([&](auto& state, uint64_t, uint64_t span, duckdb::Vector& out) {
+      col.Scan(state, out, span);
+    });
+    scan([&](auto& state, uint64_t anchor, uint64_t span, duckdb::Vector& out) {
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::idx_t hits = 0;
+      for (duckdb::idx_t i = 1; i < span; i += 3) {
+        sel.set_index(hits++, i);
+      }
+      col.GatherDense(state, anchor, sel, hits, span, out);
+    });
+    if (!column.KeepsType()) {
+      const auto filter = tests::Compared(
+        duckdb::ExpressionType::COMPARE_GREATERTHAN, Value::BIGINT(0));
+      const auto filter_state = filter.State();
+      scan(
+        [&](auto& state, uint64_t anchor, uint64_t span, duckdb::Vector& out) {
+          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+          for (duckdb::idx_t i = 0; i < span; ++i) {
+            sel.set_index(i, i);
+          }
+          col.GatherFilter(state, anchor, span, sel, span, *filter_state,
+                           irs::NullCheckKind::None, out);
+        });
+    }
+    Guarded(messages, [&] {
+      irs::ColumnReader::PointReader reader{r, col, false, column};
+      std::vector<irs::doc_id_t> batch;
+      for (uint64_t g = 2; g < c.rows; g += 97) {
+        batch.push_back(g);
+      }
+      duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+      reader.FetchRows(batch, out, 0);
+      duckdb::Vector one{type, 1};
+      reader.FetchRow(c.rows - 1, one, 0);
     });
   }
 
@@ -958,7 +1024,7 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
         RewritePacked(path / irs::FileName(kSeg, irs::kColFile), offset, size,
                       lengths, change));
       tests::IndexDir dir{path.string()};
-      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
       ASSERT_NE(col, nullptr);
       std::set<std::string> messages;
@@ -1056,7 +1122,7 @@ TEST_F(ColCodecCorruptionTest,
   std::set<std::string> messages;
   ASSERT_NO_FATAL_FAILURE(Read(path, c, c.value(3), messages));
   tests::IndexDir dir{path.string()};
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   Guarded(messages, [&] {
@@ -1205,7 +1271,7 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&h), sizeof(h));
     }
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     std::set<std::string> messages;
@@ -1257,7 +1323,7 @@ TEST_F(ColCodecCorruptionTest,
       io.write(reinterpret_cast<const char*>(&value), sizeof(value));
     }
     tests::IndexDir dir{path.string()};
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     std::set<std::string> messages;
@@ -1304,7 +1370,7 @@ TEST_F(ColCodecCorruptionTest, OnpairFramesShorterThanTheirPaddingAreRefused) {
     io.write(reinterpret_cast<const char*>(&frame), sizeof(frame));
   }
   tests::IndexDir dir{path.string()};
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   std::set<std::string> messages;

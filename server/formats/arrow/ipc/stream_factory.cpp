@@ -14,16 +14,13 @@
 #include <map>
 #include <utility>
 
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/rows/stream.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
-
-ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator& allocator_p)
-  : allocator(allocator_p) {}
+namespace duckdb::ext_arrow {
 
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   ArrowStreamParameters& parameters) {
@@ -92,7 +89,7 @@ FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
                                            OpenFileInfo file)
   : ArrowIPCStreamFactory(BufferAllocator::Get(context)),
     fs(FileSystem::GetFileSystem(context)),
-    scheduler(TaskScheduler::GetScheduler(context)),
+    scheduler(irs::Runtime::Get().Scheduler()),
     context(context),
     file(std::move(file)) {
   auto stream = FindRowStream(context, this->file.path);
@@ -117,5 +114,4 @@ std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
                                                &scheduler, rows, host, context);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

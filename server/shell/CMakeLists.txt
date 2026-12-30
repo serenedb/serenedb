@@ -8,7 +8,6 @@ target_sources(
         docs.cpp
         dot_command.cpp
         functions.cpp
-        helpers.cpp
         highlight.cpp
         manual.cpp
         profiler_renderer.cpp

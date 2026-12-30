@@ -31,22 +31,22 @@ class GeometryTypeSet {
 
   static GeometryTypeSet Unknown() {
     GeometryTypeSet result;
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      result.sets[i] = 0xFF;
+    for (auto& set : result.sets) {
+      set = 0xFF;
     }
     return result;
   }
   static GeometryTypeSet Empty() {
     GeometryTypeSet result;
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      result.sets[i] = 0;
+    for (auto& set : result.sets) {
+      set = 0;
     }
     return result;
   }
 
   bool IsEmpty() const {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] != 0) {
+    for (const auto set : sets) {
+      if (set != 0) {
         return false;
       }
     }
@@ -54,8 +54,8 @@ class GeometryTypeSet {
   }
 
   bool IsUnknown() const {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] != 0xFF) {
+    for (const auto set : sets) {
+      if (set != 0xFF) {
         return false;
       }
     }
@@ -77,16 +77,16 @@ class GeometryTypeSet {
   }
 
   void Clear() {
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      sets[i] = 0;
+    for (auto& set : sets) {
+      set = 0;
     }
   }
 
   bool Has(GeometryType geom_type) const {
     const auto geom_idx = static_cast<uint8_t>(geom_type);
     D_ASSERT(geom_idx < PART_TYPES);
-    for (idx_t i = 0; i < VERT_TYPES; i++) {
-      if (sets[i] & (1 << geom_idx)) {
+    for (const auto set : sets) {
+      if (set & (1 << geom_idx)) {
         return true;
       }
     }
@@ -128,9 +128,9 @@ class GeometryTypeSet {
     const auto geom_idx = static_cast<uint8_t>(geom_type);
     D_ASSERT(geom_idx < PART_TYPES);
     bool found = false;
-    for (uint8_t v_idx = 0; v_idx < VERT_TYPES; v_idx++) {
+    for (const auto set : sets) {
       for (uint8_t g_idx = 1; g_idx < PART_TYPES; g_idx++) {
-        if (!(sets[v_idx] & (1 << g_idx))) {
+        if (!(set & (1 << g_idx))) {
           continue;
         }
         if (g_idx != geom_idx) {
@@ -162,52 +162,15 @@ class GeometryTypeSet {
     return found;
   }
 
-  bool HasSingleType() const {
-    idx_t type_count = 0;
-    for (uint8_t v_idx = 0; v_idx < VERT_TYPES; v_idx++) {
-      for (uint8_t g_idx = 1; g_idx < PART_TYPES; g_idx++) {
-        if (sets[v_idx] & (1 << g_idx)) {
-          type_count++;
-          if (type_count > 1) {
-            return false;
-          }
-        }
-      }
+  bool TryAddWKBType(int32_t wkb_type) {
+    const auto vert_idx = wkb_type / 1000;
+    const auto geom_idx = wkb_type % 1000;
+    if (vert_idx < 0 || vert_idx >= VERT_TYPES || geom_idx < 1 ||
+        geom_idx >= PART_TYPES) {
+      return false;
     }
-    return type_count == 1;
-  }
-
-  bool TryGetSingleType(GeometryType& geom_type, VertexType& vert_type) const {
-    auto result_geom = GeometryType::INVALID;
-    auto result_vert = VertexType::XY;
-    auto result_found = false;
-
-    for (uint8_t v_idx = 0; v_idx < VERT_TYPES; v_idx++) {
-      for (uint8_t g_idx = 1; g_idx < PART_TYPES; g_idx++) {
-        if (sets[v_idx] & (1 << g_idx)) {
-          if (result_found) {
-            // Multiple types found
-            return false;
-          }
-          result_found = true;
-          result_geom = static_cast<GeometryType>(g_idx);
-          result_vert = static_cast<VertexType>(v_idx);
-        }
-      }
-    }
-    if (result_found) {
-      geom_type = result_geom;
-      vert_type = result_vert;
-    }
-    return result_found;
-  }
-
-  void AddWKBType(int32_t wkb_type) {
-    const auto vert_idx = static_cast<uint8_t>((wkb_type / 1000) % 10);
-    const auto geom_idx = static_cast<uint8_t>(wkb_type % 1000);
-    D_ASSERT(vert_idx < VERT_TYPES);
-    D_ASSERT(geom_idx < PART_TYPES);
     sets[vert_idx] |= (1 << geom_idx);
+    return true;
   }
 
   std::vector<int32_t> ToWKBList() const {
@@ -327,14 +290,22 @@ struct GeometryStats {
 
   static void Update(BaseStatistics& stats, const string_t& value);
   static void Merge(BaseStatistics& stats, const BaseStatistics& other);
-  static void Verify(const BaseStatistics& stats, const Vector& vector,
-                     const SelectionVector& sel, idx_t count);
 
-  static GeometryExtent& GetExtent(BaseStatistics& stats);
-  static const GeometryExtent& GetExtent(const BaseStatistics& stats);
-  static GeometryTypeSet& GetTypes(BaseStatistics& stats);
-  static const GeometryTypeSet& GetTypes(const BaseStatistics& stats);
-  static const GeometryStatsFlags& GetFlags(const BaseStatistics& stats);
+  static GeometryExtent& GetExtent(BaseStatistics& stats) {
+    return GetDataUnsafe(stats).extent;
+  }
+  static const GeometryExtent& GetExtent(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).extent;
+  }
+  static GeometryTypeSet& GetTypes(BaseStatistics& stats) {
+    return GetDataUnsafe(stats).types;
+  }
+  static const GeometryTypeSet& GetTypes(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).types;
+  }
+  static const GeometryStatsFlags& GetFlags(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).flags;
+  }
 
   static GeometryStatsData& GetDataUnsafe(BaseStatistics& stats);
   static const GeometryStatsData& GetDataUnsafe(const BaseStatistics& stats);

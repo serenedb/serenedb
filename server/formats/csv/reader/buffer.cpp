@@ -16,6 +16,7 @@
 #include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/rows/remote.hpp"
 
@@ -45,19 +46,8 @@ CSVBuffer::CSVBuffer(CSVFileHandle& file_handle, ClientContext& context,
   Load(file_handle, std::move(recycled));
 }
 
-CSVBuffer::CSVBuffer(ClientContext& context, idx_t requested_size_p,
-                     idx_t actual_size, idx_t global_csv_start_p,
-                     idx_t buffer_idx_p, bool last_buffer_p)
-  : last_buffer(last_buffer_p),
-    random_access(true),
-    context(context),
-    actual_buffer_size(actual_size),
-    requested_size(requested_size_p),
-    global_csv_start(global_csv_start_p),
-    buffer_idx(buffer_idx_p) {}
-
 void CSVBuffer::Load(CSVFileHandle& file_handle,
-                     std::shared_ptr<CSVBuffer> recycled) {
+                     const std::shared_ptr<CSVBuffer>& recycled) {
   if (recycled && recycled->requested_size >= requested_size &&
       recycled->Reusable()) {
     handle = std::move(recycled->handle);
@@ -102,8 +92,6 @@ void CSVBuffer::Adopt(BufferHandle loaded) {
   block = handle.GetBlockHandle();
 }
 
-idx_t CSVBuffer::GetBufferSize() const { return actual_buffer_size; }
-
 void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
   D_ASSERT(random_access);
   auto loaded = AllocateBuffer(actual_buffer_size);
@@ -125,7 +113,7 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
                                std::min(piece, actual_buffer_size - begin),
                                global_csv_start + begin});
     }
-    ReadConcurrently(TaskScheduler::GetScheduler(context), file_handle.Handle(),
+    ReadConcurrently(irs::Runtime::Get().Scheduler(), file_handle.Handle(),
                      reads, context);
   }
   loaded.GetMemory().SetUsedSize(actual_buffer_size);
@@ -168,7 +156,5 @@ void CSVBuffer::Unpin() {
     handle.Destroy();
   }
 }
-
-bool CSVBuffer::IsCSVFileLastBuffer() const { return last_buffer; }
 
 }  // namespace duckdb

@@ -85,7 +85,7 @@ class TaskExecutor {
   ~TaskExecutor();
 
   //! Push an error into the TaskExecutor
-  void PushError(ErrorData error);
+  void PushError(ErrorData error) { error_manager.PushError(std::move(error)); }
   //! Whether or not any task has encountered an error
   bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
@@ -93,7 +93,7 @@ class TaskExecutor {
   void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
-  ErrorData GetError();
+  ErrorData GetError() { return error_manager.GetError(); }
   //! Whether the executor has been cancelled
   bool IsCancelled() const { return cancelled; }
 
@@ -123,19 +123,29 @@ class TaskExecutor {
 
   //! Work on tasks until all tasks are finished. Throws an exception if any
   //! error occurred while executing the tasks.
-  void WorkOnTasks();
+  void WorkOnTasks() {
+    DrainTasks();
+    if (HasError()) {
+      ThrowError();
+    }
+  }
   //! As WorkOnTasks, unless [interrupts] fire first: false then, and the tasks
   //! left go on
   bool WorkOnTasks(InterruptListeners* interrupts);
   //! Work on tasks until all tasks are finished. Cancels nothing and does not
   //! throw: an error stays recorded.
-  void Join();
+  void Join() { DrainTasks(); }
   //! Cancel tasks that have not started yet and work on tasks until all tasks
   //! are finished. Does not throw.
-  void CancelAndDrain();
+  void CancelAndDrain() {
+    cancelled = true;
+    DrainTasks();
+  }
 
   //! Get a task - returns true if a task was found
-  bool GetTask(std::shared_ptr<Task>& task);
+  bool GetTask(std::shared_ptr<Task>& task) {
+    return scheduler.GetTaskFromProducer(*token, task);
+  }
   void WaitForProgress();
 
  public:
@@ -146,7 +156,7 @@ class TaskExecutor {
   //! error is still there.
   class JoinGuard {
    public:
-    explicit JoinGuard(TaskExecutor& executor);
+    explicit JoinGuard(TaskExecutor& executor) : executor(executor) {}
     ~JoinGuard();
 
    private:

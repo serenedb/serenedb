@@ -53,6 +53,7 @@
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -640,7 +641,7 @@ class DictionaryReader final : public FrameReader<T> {
     }
     Resolve<StoredAxis<kDictionaryCodeBytes<T>>>(
       this->_f.stored,
-      [&]<typename C>() IRS_FORCE_INLINE { Gather<C>(src, rows, out); });
+      [&]<typename C> IRS_FORCE_INLINE { Gather<C>(src, rows, out); });
   }
 
   IRS_NO_INLINE T FetchApart(uint64_t row, uint64_t next) {
@@ -805,7 +806,7 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
-  [[no_unique_address]] typename R::Matches matches;
+  [[no_unique_address]] R::Matches matches;
 };
 
 template<typename R>
@@ -924,7 +925,7 @@ duckdb::FilterPropagateResult VerdictOf(ScanState<R>& scan,
                                         typename R::Value min,
                                         typename R::Value max,
                                         const duckdb::ZonemapChecker& checker) {
-  using T = typename R::Value;
+  using T = R::Value;
   if (kept.checker != &checker || kept.min != min || kept.max != max) {
     if (!scan.filter_stats) {
       scan.filter_stats = duckdb::NumericStats::CreateEmpty(type).ToUnique();
@@ -968,7 +969,7 @@ template<typename R>
 bool FilterRuns(ScanState<R>& scan, uint64_t start, idx_t count,
                 duckdb::Vector& result, duckdb::SelectionVector& sel,
                 idx_t& sel_count, duckdb::TableFilterState& filter_state) {
-  using T = typename R::Value;
+  using T = R::Value;
   auto& frames = scan.frames;
   frames.Seek(start);
   if (start + count > frames.FrameEnd()) {
@@ -1110,7 +1111,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     if (checker.IsFullyCompiled()) {
       verdict = FramesVerdict(scan, segment.stats.GetType(), start,
                               start + vector_count, checker);
-      if constexpr (requires(typename R::Value value) {
+      if constexpr (requires(R::Value value) {
                       scan.frames.NarrowBounds(start, start, true, value,
                                                value);
                     }) {
@@ -1136,9 +1137,12 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     sel_count = 0;
     return;
   }
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   const bool every_row =
     verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  if (every_row && state.filter_only) {
+    return;
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   if constexpr (R::kFiltersRuns) {
     if (!every_row && FilterRuns(scan, start, vector_count, result, sel,
                                  sel_count, filter_state)) {
@@ -1923,7 +1927,7 @@ consteval auto ReaderType() {
 
 template<typename T, Shape kShape>
 consteval const DecompressionFunction& DecompressionOf() noexcept {
-  using Reader = typename decltype(ReaderType<T, kShape>())::type;
+  using Reader = decltype(ReaderType<T, kShape>())::type;
   if constexpr (kIsWide<T> && kShape == Shape::Dictionary) {
     return kWideDecompression<WideDictionaryReader<T>>;
   } else if constexpr (kIsWide<T>) {
@@ -1954,7 +1958,7 @@ template<typename T>
 const Codec* FormCodec(Shape shape, ByteCodec leaf) {
   const auto index = std::to_underlying(leaf);
   SDB_ASSERT(index < kNumericLeafCount);
-  return Resolve<EnumAxis<Shape>>(shape, [&]<Shape S>() -> const Codec* {
+  return Resolve<EnumAxis<Shape>>(shape, [&]<Shape S> -> const Codec* {
     if constexpr (S == Shape::Dictionary && sizeof(T) == 1) {
       return nullptr;
     } else {
@@ -1978,11 +1982,11 @@ Features FeaturesOf(ColumnDataCheckpointData& data) {
 const Codec* NumericCodecOf(Shape shape, ByteCodec leaf,
                             duckdb::PhysicalType physical) {
   return Resolve<NumericAxis>(
-    physical, [&]<typename T>() { return numeric::FormCodec<T>(shape, leaf); });
+    physical, [&]<typename T> { return numeric::FormCodec<T>(shape, leaf); });
 }
 
 Features NumericFeatures(ColumnDataCheckpointData& data) {
-  return Resolve<NumericAxis>(data.type.InternalType(), [&]<typename T>() {
+  return Resolve<NumericAxis>(data.type.InternalType(), [&]<typename T> {
     return numeric::FeaturesOf<T>(data);
   });
 }

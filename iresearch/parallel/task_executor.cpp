@@ -18,6 +18,7 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -118,7 +119,7 @@ TaskExecutor::TaskExecutor(TaskScheduler& scheduler,
     type(type_p) {}
 
 TaskExecutor::TaskExecutor(ClientContext& context_p, TaskSchedulerType type_p)
-  : scheduler(TaskScheduler::GetScheduler(context_p)),
+  : scheduler(irs::Runtime::Get().Scheduler()),
     token(scheduler.CreateProducer(context_p.GetSchedulerAccount())),
     type(type_p == TaskSchedulerType::ASYNC
            ? TaskScheduler::QueryAsyncPool(context_p)
@@ -138,12 +139,6 @@ TaskExecutor::~TaskExecutor() {
   } catch (...) {  // NOLINT
   }
 }
-
-void TaskExecutor::PushError(ErrorData error) {
-  error_manager.PushError(std::move(error));
-}
-
-ErrorData TaskExecutor::GetError() { return error_manager.GetError(); }
 
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the
@@ -262,16 +257,6 @@ void TaskExecutor::DrainTasks(idx_t limit) {
   }
 }
 
-void TaskExecutor::WorkOnTasks() {
-  DrainTasks();
-
-  // check if we ran into any errors while executing the tasks
-  if (HasError()) {
-    // throw the error
-    ThrowError();
-  }
-}
-
 bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   InterruptFlag interrupted(interrupts, token->producer_lock);
   std::shared_ptr<Task> task;
@@ -287,12 +272,11 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
       if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
         const auto epoch = token->epoch;
         const auto progressed =
-          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+          [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
             return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };
-        TaskScheduler::BlockingScope blocking;
-        token->producer_lock.Await(absl::Condition(&progressed));
+        TaskScheduler::Await(token->producer_lock, progressed);
         continue;
       }
     }
@@ -304,22 +288,6 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   }
   return true;
 }
-
-void TaskExecutor::Join() { DrainTasks(); }
-
-void TaskExecutor::CancelAndDrain() {
-  // make tasks that have not started yet bail out instead of executing their
-  // work
-  cancelled = true;
-  DrainTasks();
-}
-
-bool TaskExecutor::GetTask(std::shared_ptr<Task>& task) {
-  return scheduler.GetTaskFromProducer(*token, task);
-}
-
-TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
-  : executor(executor) {}
 
 TaskExecutor::JoinGuard::~JoinGuard() {
   try {

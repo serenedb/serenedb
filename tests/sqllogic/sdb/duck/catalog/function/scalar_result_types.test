@@ -1,0 +1,39 @@
+statement ok
+CREATE FUNCTION decimal_ret(i INTEGER) STRICT AS coalesce(i, 7)::DECIMAL(18,3);
+
+query
+SELECT decimal_ret(NULL) AS folded, typeof(decimal_ret(NULL)) AS result_type;
+----
+folded	result_type
+NULL	DECIMAL(18,3)
+
+query
+SELECT NULL::pg_lsn - '0/1'::pg_lsn AS folded, typeof(NULL::pg_lsn - '0/1'::pg_lsn) AS result_type;
+----
+folded	result_type
+NULL	DECIMAL(21,0)
+
+query
+SELECT * FROM json_populate_record(NULL::STRUCT(a INTEGER, b VARCHAR), '{"a":1,"b":"x"}');
+----
+a	b
+1	x
+
+query
+SELECT pair, typeof(pair) AS result_type
+FROM (SELECT json_populate_record(NULL::STRUCT(a INTEGER, b VARCHAR), '{"a":1,"b":"x"}') AS pair) t;
+----
+pair	result_type
+(1,x)	STRUCT(a INTEGER, b VARCHAR)
+
+query
+SELECT pair, typeof(pair) AS result_type FROM struct_pack(a := 1, b := 'x') AS t(pair);
+----
+pair	result_type
+(1,x)	STRUCT(a INTEGER, b VARCHAR)
+
+query
+SELECT length('1'::JSON) AS text_length;
+----
+text_length
+1

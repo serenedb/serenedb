@@ -24,11 +24,7 @@ class PhysicalReservoirSample : public PhysicalOperator {
   PhysicalReservoirSample(PhysicalPlan& physical_plan,
                           std::vector<LogicalType> types,
                           std::unique_ptr<SampleOptions> options,
-                          idx_t estimated_cardinality, bool fills_vectors)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::RESERVOIR_SAMPLE,
-                       std::move(types), estimated_cardinality),
-      options(std::move(options)),
-      fills_vectors(fills_vectors) {}
+                          idx_t estimated_cardinality, bool fills_vectors);
 
   std::unique_ptr<SampleOptions> options;
   const bool fills_vectors;
@@ -52,8 +48,10 @@ class PhysicalReservoirSample : public PhysicalOperator {
                       OperatorSinkInput& input) const override;
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
     ClientContext& context) const override;
-  SinkCombineResultType Combine(ExecutionContext& context,
-                                OperatorSinkCombineInput& input) const override;
+  SinkCombineResultType Combine(
+    ExecutionContext& context, OperatorSinkCombineInput& input) const override {
+    return SinkCombineResultType::FINISHED;
+  }
   SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                             ClientContext& context,
                             OperatorSinkFinalizeInput& input) const override;

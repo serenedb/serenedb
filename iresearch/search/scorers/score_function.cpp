@@ -25,13 +25,14 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {
 
 template<ScoreMergeType MergeType>
-IRS_FORCE_INLINE void ConstantScoreImpl(score_t* res, scores_size_t n,
-                                        score_t value) {
+IRS_FORCE_INLINE void FixedScoreImpl(score_t* res, scores_size_t n,
+                                     score_t value) {
   if constexpr (MergeType == ScoreMergeType::Noop) {
     std::fill_n(res, n, value);
   } else {
@@ -41,16 +42,16 @@ IRS_FORCE_INLINE void ConstantScoreImpl(score_t* res, scores_size_t n,
   }
 }
 
-class ConstantScore : public ScoreOperatorOf<ConstantScore> {
+class FixedScore : public ScoreOperatorOf<FixedScore> {
  public:
-  explicit ConstantScore(score_t value) noexcept : _value{value} {}
+  explicit FixedScore(score_t value) noexcept : _value{value} {}
 
   score_t ScoreOne() const noexcept { return _value; }
 
   template<ScoreMergeType MergeType = ScoreMergeType::Noop>
   IRS_FORCE_INLINE void ScoreImpl(score_t* res,
                                   scores_size_t n) const noexcept {
-    ConstantScoreImpl<MergeType>(res, n, _value);
+    FixedScoreImpl<MergeType>(res, n, _value);
   }
 
  private:
@@ -67,8 +68,6 @@ IRS_FORCE_INLINE void DefaultScoreImpl(score_t* res, scores_size_t n) {
 }
 
 }  // namespace
-
-score_t DefaultScore::Score() const noexcept { return 0; }
 
 void DefaultScore::Score(score_t* res, scores_size_t n) const noexcept {
   DefaultScoreImpl(res, n);
@@ -95,7 +94,7 @@ void DefaultScore::ScorePostingBlock(score_t* res) const noexcept {
 }
 
 ScoreFunction ScoreFunction::Constant(score_t value) noexcept {
-  return ScoreFunction::Make<ConstantScore>(value);
+  return ScoreFunction::Make<FixedScore>(value);
 }
 
 }  // namespace irs

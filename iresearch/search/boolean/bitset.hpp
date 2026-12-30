@@ -26,6 +26,7 @@
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/boolean/groups.hpp"
 #include "iresearch/search/plan/plan.hpp"
@@ -50,16 +51,15 @@ Result MakeConjunctionBitset(std::span<const PostingClause> terms,
   if (!buckets) {
     return {};
   }
-  return BitsetNode<Result>::Make(std::move(*buckets), SegmentDoc(segment),
-                                  static_cast<doc_id_t>(segment.Docs()), table);
+  return MakeBitsetNode<Result>(std::move(*buckets), SegmentDoc(segment),
+                                static_cast<doc_id_t>(segment.Docs()), table);
 }
 
 template<typename Result>
 Result MakeBooleanBitset(const BooleanGroups& groups,
-                         const SegmentView& segment, TableFilter* table,
-                         doc_id_t span) {
+                         const SegmentView& segment, TableFilter* table) {
   const auto docs_count = static_cast<doc_id_t>(segment.Docs());
-  if (span < docs_count) {
+  if (!FoldReachesSegment(docs_count)) {
     return {};
   }
   auto buckets =
@@ -67,8 +67,8 @@ Result MakeBooleanBitset(const BooleanGroups& groups,
   if (!buckets) {
     return {};
   }
-  return BitsetNode<Result>::Make(std::move(*buckets), SegmentDoc(segment),
-                                  docs_count, table);
+  return MakeBitsetNode<Result>(std::move(*buckets), SegmentDoc(segment),
+                                docs_count, table);
 }
 
 }  // namespace irs::detail

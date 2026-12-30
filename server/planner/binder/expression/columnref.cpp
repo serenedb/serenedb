@@ -75,12 +75,6 @@ std::unique_ptr<ColumnQualifier> ExpressionBinder::CreateColumnQualifier() {
   return std::make_unique<ColumnQualifier>(binder, lambda_bindings);
 }
 
-bool ExpressionBinder::MatchesGroup(ParsedExpression& expr) { return false; }
-
-bool ExpressionBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return false;
-}
-
 BindResult ExpressionBinder::BindExpression(LambdaRefExpression& lambda_ref,
                                             idx_t depth) {
   SDB_ASSERT(lambda_bindings &&

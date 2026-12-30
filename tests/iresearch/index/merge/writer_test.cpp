@@ -185,7 +185,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
       tests::InsertField(doc, foo);
       tests::StringField seq{"seq", std::to_string(seed)};
       seq.id = kSeqId;
-      irs::tests::StoreFieldAt(*doc.Columns(), kSeqId, doc.DocId(), seq);
+      tests::StoreFieldAt(*doc.Columns(), kSeqId, doc.DocId(), seq);
     }
   };
 
@@ -230,7 +230,7 @@ void MergeWriterTestCase::EnsureDocBlocksNotMixed() {
   const irs::doc_id_t docs_count = segment.Docs();
   const auto* col = segment.Column(kSeqId);
   ASSERT_NE(nullptr, col);
-  irs::tests::BlobPointReader values{segment, *col};
+  tests::BlobPointReader values{segment, *col};
 
   ptrdiff_t prev = -1;
   for (irs::doc_id_t i = 0; i < docs_count; ++i) {
@@ -1443,15 +1443,15 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
+        tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
+        tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
         tests::StringField t{"doc_text", kTexts[i]};
         t.id = kTextId;
         tests::InsertField(doc, t);
-        irs::tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
+        tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
       }
     }
     dir.Commit(writer);
@@ -1462,15 +1462,15 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
+        tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
+        tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
         tests::StringField t{"doc_text", kTexts[i]};
         t.id = kTextId;
         tests::InsertField(doc, t);
-        irs::tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
+        tests::StoreFieldAt(*doc.Columns(), kTextId, doc.DocId(), t);
       }
     }
     dir.Commit(writer);
@@ -1504,9 +1504,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
       ASSERT_EQ(nullptr, segment.Column(kUnusedId));
 
       // Walk every doc in this segment with all three columns at once.
-      irs::tests::BlobPointReader str_reader{segment, *str_col};
-      irs::tests::BlobPointReader int_reader{segment, *int_col};
-      irs::tests::BlobPointReader text_reader{segment, *text_col};
+      tests::BlobPointReader str_reader{segment, *str_col};
+      tests::BlobPointReader int_reader{segment, *int_col};
+      tests::BlobPointReader text_reader{segment, *text_col};
 
       for (size_t local = 0; local < 2; ++local) {
         const irs::doc_id_t doc = local;
@@ -1582,7 +1582,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   // and the ordering is well-defined.
   {
     std::unordered_map<std::string, irs::doc_id_t> seen_strings;
-    const bool ok = irs::tests::VisitBlobColumn(
+    const bool ok = tests::VisitBlobColumn(
       merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
@@ -1598,7 +1598,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
     }
 
     std::unordered_map<int32_t, irs::doc_id_t> seen_ints;
-    const bool ok_int = irs::tests::VisitBlobColumn(
+    const bool ok_int = tests::VisitBlobColumn(
       merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
@@ -1612,7 +1612,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
     }
 
     std::unordered_map<std::string, irs::doc_id_t> seen_texts;
-    const bool ok_text = irs::tests::VisitBlobColumn(
+    const bool ok_text = tests::VisitBlobColumn(
       merged.Base().Reader(), *text_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
@@ -1650,9 +1650,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   // random-access ("not cached") read path; the column must return the
   // same payload for the same doc id as we just saw in Pass 1.
   {
-    irs::tests::BlobPointReader str_reader{merged, *str_col};
-    irs::tests::BlobPointReader int_reader{merged, *int_col};
-    irs::tests::BlobPointReader text_reader{merged, *text_col};
+    tests::BlobPointReader str_reader{merged, *str_col};
+    tests::BlobPointReader int_reader{merged, *int_col};
+    tests::BlobPointReader text_reader{merged, *text_col};
 
     std::set<std::string> walked_strings;
     std::set<int32_t> walked_ints;
@@ -1741,11 +1741,11 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
         tests::StringField s{"doc_string", std::string{kStrings[i]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
+        tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[i]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
+        tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
       }
     }
     dir.Commit(writer);
@@ -1757,22 +1757,22 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
         tests::StringField s{"doc_string", std::string{kStrings[1]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
+        tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::IntField n{"doc_int", kInts[1]};
         n.id = kIntId;
         tests::InsertField(doc, n);
-        irs::tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
+        tests::StoreFieldAt(*doc.Columns(), kIntId, doc.DocId(), n);
       }
       {
         auto doc = seg.Insert();
         tests::StringField s{"doc_string", std::string{kStrings[3]}};
         s.id = kStringId;
         tests::InsertField(doc, s);
-        irs::tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
+        tests::StoreFieldAt(*doc.Columns(), kStringId, doc.DocId(), s);
         tests::StringField a{"another_column", "another_value"};
         a.id = kAnotherId;
         tests::InsertField(doc, a);
-        irs::tests::StoreFieldAt(*doc.Columns(), kAnotherId, doc.DocId(), a);
+        tests::StoreFieldAt(*doc.Columns(), kAnotherId, doc.DocId(), a);
       }
     }
     dir.Commit(writer);
@@ -1808,8 +1808,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
         {std::string{kStrings[2]}, kInts[2]},
       };
 
-      irs::tests::BlobPointReader sr{segment, *str_col};
-      irs::tests::BlobPointReader ir{segment, *int_col};
+      tests::BlobPointReader sr{segment, *str_col};
+      tests::BlobPointReader ir{segment, *int_col};
       std::unordered_map<std::string, int32_t> seen;
       for (size_t i = 0; i < 2; ++i) {
         const irs::doc_id_t doc = i;
@@ -1854,8 +1854,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
       ASSERT_EQ(1u, live.size());
       const auto live_doc = live.front();
 
-      irs::tests::BlobPointReader sr{segment, *str_col};
-      irs::tests::BlobPointReader ir{segment, *int_col};
+      tests::BlobPointReader sr{segment, *str_col};
+      tests::BlobPointReader ir{segment, *int_col};
       const auto sb = sr.Get(live_doc);
       const auto* p = sb.data();
       const auto len = irs::vread<uint32_t>(p);
@@ -1899,8 +1899,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   ASSERT_NE(nullptr, int_col);
 
   {
-    irs::tests::BlobPointReader sr{merged, *str_col};
-    irs::tests::BlobPointReader ir{merged, *int_col};
+    tests::BlobPointReader sr{merged, *str_col};
+    tests::BlobPointReader ir{merged, *int_col};
     std::unordered_map<std::string, int32_t> seen;
     for (size_t i = 0; i < 3; ++i) {
       const irs::doc_id_t doc = i;
@@ -1927,7 +1927,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   // walk). The visitor must see exactly three rows.
   {
     std::unordered_map<std::string, irs::doc_id_t> visited_strings;
-    const bool ok = irs::tests::VisitBlobColumn(
+    const bool ok = tests::VisitBlobColumn(
       merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
@@ -1943,7 +1943,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     EXPECT_FALSE(visited_strings.contains(std::string{kStrings[3]}));
 
     std::unordered_map<int32_t, irs::doc_id_t> visited_ints;
-    const bool ok_int = irs::tests::VisitBlobColumn(
+    const bool ok_int = tests::VisitBlobColumn(
       merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
@@ -1961,17 +1961,17 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   // removed) -- but every surviving doc must read null for it, and a
   // VisitBlobColumn walk must never invoke the visitor.
   if (const auto* another = merged.Column(kAnotherId); another != nullptr) {
-    irs::tests::BlobPointReader vals{merged, *another};
+    tests::BlobPointReader vals{merged, *another};
     for (size_t i = 0; i < 3; ++i) {
       const irs::doc_id_t doc = i;
       EXPECT_TRUE(vals.IsNull(doc)) << "doc=" << doc;
     }
     size_t calls = 0;
-    const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Reader(), *another, [&](irs::doc_id_t, irs::bytes_view) {
-        ++calls;
-        return true;
-      });
+    const bool ok = tests::VisitBlobColumn(merged.Base().Reader(), *another,
+                                           [&](irs::doc_id_t, irs::bytes_view) {
+                                             ++calls;
+                                             return true;
+                                           });
     EXPECT_TRUE(ok);
     EXPECT_EQ(0u, calls);
   }
@@ -2001,16 +2001,16 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
           tests::StringField s{"doc_string", std::string{kStrings[i]}};
           s.id = kStringId;
           tests::InsertField(d, s);
-          irs::tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
+          tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
           tests::IntField n{"doc_int", kInts[i]};
           n.id = kIntId;
           tests::InsertField(d, n);
-          irs::tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
+          tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
           tests::StringField a{"another_column",
                                "shared_value_" + std::to_string(i)};
           a.id = kAnotherId;
           tests::InsertField(d, a);
-          irs::tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
+          tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
         }
       }
       dir2.Commit(writer);
@@ -2022,16 +2022,16 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
           tests::StringField s{"doc_string", std::string{kStrings[i]}};
           s.id = kStringId;
           tests::InsertField(d, s);
-          irs::tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
+          tests::StoreFieldAt(*d.Columns(), kStringId, d.DocId(), s);
           tests::IntField n{"doc_int", i == 3 ? 4 * 42 : kInts[i]};
           n.id = kIntId;
           tests::InsertField(d, n);
-          irs::tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
+          tests::StoreFieldAt(*d.Columns(), kIntId, d.DocId(), n);
           tests::StringField a{"another_column",
                                "shared_value_" + std::to_string(i)};
           a.id = kAnotherId;
           tests::InsertField(d, a);
-          irs::tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
+          tests::StoreFieldAt(*d.Columns(), kAnotherId, d.DocId(), a);
         }
       }
       dir2.Commit(writer);
@@ -2064,9 +2064,9 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     // doc2 dropped -- but doc1, doc3, doc4 must all be readable on
     // every column. Track per-string the (int, another) so we can
     // confirm both surviving columns still align row-for-row.
-    irs::tests::BlobPointReader sr{merged2, *sc};
-    irs::tests::BlobPointReader ir{merged2, *ic};
-    irs::tests::BlobPointReader ar{merged2, *ac};
+    tests::BlobPointReader sr{merged2, *sc};
+    tests::BlobPointReader ir{merged2, *ic};
+    tests::BlobPointReader ar{merged2, *ac};
     std::set<std::string> strings;
     std::set<int32_t> ints;
     std::set<std::string> anothers;
@@ -2148,8 +2148,8 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
           .compression = duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
           .compression_level = column_level};
       },
-      irs::tests::MakeNormColumnIdProvider(),
-      DEFAULT_ROW_GROUP_SIZE,
+      tests::MakeNormColumnIdProvider(),
+      duckdb::DEFAULT_ROW_GROUP_SIZE,
       {}};
     field_options.codec_params = irs::ColCodecParams{.compression_level = 2};
     const auto merged_dir = MemoryDir();
@@ -2225,8 +2225,8 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
       return irs::ColumnOptions{.compression =
                                   duckdb::CompressionType::COMPRESSION_LZ4};
     },
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
+    tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const auto merged_dir = MemoryDir();
   const auto merged =
@@ -2304,8 +2304,8 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
 
   irs::FunctionFieldOptions field_options{
     [](irs::field_id) { return irs::ColumnOptions{}; },
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
+    tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> sort{
     {{.column = kDocStringId,
@@ -2538,7 +2538,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     auto it = terms->iterator();
     while (it->next()) {
       auto postings =
-        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
+        tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);
@@ -2646,7 +2646,7 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     auto it = terms->iterator();
     while (it->next()) {
       auto postings =
-        ::tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
+        tests::Docs(*terms, it->cookie(), irs::IndexFeatures::None);
       for (auto doc = postings->Next(); !irs::doc_limits::eof(doc);
            doc = postings->Next()) {
         docs.push_back(doc);

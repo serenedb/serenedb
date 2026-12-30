@@ -196,15 +196,6 @@ sdb_unity_sources(
 
 sdb_unity_sources(
     sereneserver
-    planner_filter
-    filter/compile_zonemap.cpp
-    filter/expression_filter.cpp
-    filter/set.cpp
-    filter/state.cpp
-)
-
-sdb_unity_sources(
-    sereneserver
     planner_operator
     operator/aggregate.cpp
     operator/any_join.cpp
@@ -233,17 +224,13 @@ sdb_unity_sources(
     operator/order.cpp
     operator/pivot.cpp
     operator/positional_join.cpp
-    operator/pragma.cpp
-    operator/prepare.cpp
     operator/projection.cpp
     operator/recursive_cte.cpp
     operator/repeatability.cpp
-    operator/reset.cpp
     operator/sample.cpp
     operator/secure_view.cpp
     operator/set_operation.cpp
     operator/top_n.cpp
-    operator/trigger.cpp
     operator/type.cpp
     operator/unconditional_join.cpp
     operator/unnest.cpp

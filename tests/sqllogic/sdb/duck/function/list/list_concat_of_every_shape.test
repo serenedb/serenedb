@@ -1,0 +1,61 @@
+control substitution on
+
+# Joined lists and added elements of every kind of type are compared with the same list built value by value: over all rows, over a few rows picked out of large chunks, through a join, and beside constants.
+
+statement ok
+CREATE FUNCTION number_or_null(i BIGINT, k BIGINT) RETURNS BIGINT LANGUAGE sql AS $$ SELECT CASE WHEN (i + k) % 5 = 2 THEN NULL ELSE i * 10 + k END $$;
+
+statement ok
+CREATE TABLE numbers AS SELECT i, CASE WHEN i % 11 = 4 THEN NULL ELSE list_transform(range(i * 7 % 23), lambda k: number_or_null(i, k)) END AS a, CASE WHEN i % 13 = 5 THEN NULL ELSE list_transform(range(i % 4), lambda k: number_or_null(i, k + 100)) END AS b, number_or_null(i, 50) AS e FROM range(5000) t(i);
+
+statement ok
+CREATE TABLE shapes AS SELECT i,
+  list_transform(a, lambda x: (x % 30000)::SMALLINT) AS small_a, list_transform(b, lambda x: (x % 30000)::SMALLINT) AS small_b, (e % 30000)::SMALLINT AS small_e,
+  list_transform(a, lambda x: x % 3 = 0) AS flag_a, list_transform(b, lambda x: x % 3 = 0) AS flag_b, e % 3 = 0 AS flag_e,
+  a::INTEGER[] AS int_a, b::INTEGER[] AS int_b, e::INTEGER AS int_e,
+  a AS big_a, b AS big_b, e AS big_e,
+  a::HUGEINT[] AS huge_a, b::HUGEINT[] AS huge_b, e::HUGEINT AS huge_e,
+  list_transform(a, lambda x: 'the text of ' || x) AS text_a, list_transform(b, lambda x: 't' || x) AS text_b, 'the text of ' || e AS text_e,
+  list_transform(a, lambda x: {'n': x, 't': 'the field of ' || x, 'l': [x, NULL], 's': {'d': x / 2.0}}) AS record_a, list_transform(b, lambda x: {'n': x, 't': 'the field of ' || x, 'l': [x, NULL], 's': {'d': x / 2.0}}) AS record_b, {'n': e, 't': 'the field of ' || e, 'l': [e, NULL], 's': {'d': e / 2.0}} AS record_e,
+  list_transform(a, lambda x: CASE WHEN x % 7 = 1 THEN NULL ELSE [x, NULL, x + 1, x + 2, x + 3, x + 4] END) AS list_a, list_transform(b, lambda x: [x]) AS list_b, [e, 1] AS list_e,
+  list_transform(a, lambda x: array_value(x::FLOAT, NULL, 2)) AS array_a, list_transform(b, lambda x: array_value(x::FLOAT, 1, 2)) AS array_b, array_value(e::FLOAT, NULL, 5) AS array_e,
+  list_transform(a, lambda x: MAP(['k', 'l'], ['the value of ' || x, NULL])) AS map_a, list_transform(b, lambda x: MAP(['m'], [x::TEXT])) AS map_b, MAP(['n'], [e::TEXT]) AS map_e,
+  list_transform(a, lambda x: x::VARIANT) AS variant_a, list_transform(b, lambda x: ('v' || x)::VARIANT) AS variant_b, {'e': e}::VARIANT AS variant_e
+FROM numbers;
+
+statement ok
+CREATE MACRO by_value(x, y) AS list_transform(range(1, coalesce(len(x), 0) + coalesce(len(y), 0) + 1), lambda k: CASE WHEN k <= coalesce(len(x), 0) THEN x[k] ELSE y[k - coalesce(len(x), 0)] END);
+
+foreach shape small flag int big huge text record list array map variant
+
+query
+SELECT count(*), count(*) FILTER (WHERE list_concat(${shape}_a, ${shape}_b) IS DISTINCT FROM by_value(${shape}_a, ${shape}_b)) AS joined, count(*) FILTER (WHERE list_append(${shape}_b, ${shape}_e) IS DISTINCT FROM by_value(${shape}_b, [${shape}_e])) AS appended, count(*) FILTER (WHERE list_concat(${shape}_b, ${shape}_a, ${shape}_b, ${shape}_a) IS DISTINCT FROM by_value(by_value(${shape}_b, ${shape}_a), by_value(${shape}_b, ${shape}_a))) AS joined_four, count(*) FILTER (WHERE list_concat(${shape}_a, ${shape}_b, [${shape}_e]) IS DISTINCT FROM by_value(by_value(${shape}_a, ${shape}_b), [${shape}_e])) AS joined_three FROM shapes;
+----
+count	joined	appended	joined_four	joined_three
+5000	0	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE list_concat(${shape}_a, ${shape}_b) IS DISTINCT FROM by_value(${shape}_a, ${shape}_b)) AS joined, count(*) FILTER (WHERE list_append(${shape}_b, ${shape}_e) IS DISTINCT FROM by_value(${shape}_b, [${shape}_e])) AS appended, count(*) FILTER (WHERE list_concat(${shape}_b, [${shape}_e], ${shape}_a) IS DISTINCT FROM by_value(by_value(${shape}_b, [${shape}_e]), ${shape}_a)) AS joined_three FROM shapes WHERE i % 700 = 8;
+----
+count	joined	appended	joined_three
+8	0	0	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE list_concat(x.${shape}_a, y.${shape}_b) IS DISTINCT FROM by_value(x.${shape}_a, y.${shape}_b)) AS joined, count(*) FILTER (WHERE list_concat([y.${shape}_e], x.${shape}_a) IS DISTINCT FROM by_value([y.${shape}_e], x.${shape}_a)) AS prepended FROM shapes x JOIN shapes y ON x.i = y.i * 3 WHERE y.i % 2 = 1;
+----
+count	joined	prepended
+833	0	0
+
+query
+SELECT count(*) FILTER (WHERE list_concat(${shape}_a, (SELECT ${shape}_a FROM shapes WHERE i = 3)) IS DISTINCT FROM by_value(${shape}_a, (SELECT ${shape}_a FROM shapes WHERE i = 3))) AS long_constant, count(*) FILTER (WHERE list_concat((SELECT ${shape}_b FROM shapes WHERE i = 7), ${shape}_a) IS DISTINCT FROM by_value((SELECT ${shape}_b FROM shapes WHERE i = 7), ${shape}_a)) AS short_constant FROM shapes;
+----
+long_constant	short_constant
+0	0
+
+endloop
+
+query
+SELECT list_concat([1, 2], [3], NULL, [4, NULL]) AS constants, list_concat([], [1]) AS empty_first, list_concat([[1, 2, 3], NULL], [[4]])::TEXT AS lists, len(list_concat(range(300), range(300, 1000))) AS long_lists, list_concat(range(300), range(300, 1000)) = range(1000) AS long_values;
+----
+constants	empty_first	lists	long_lists	long_values
+{1,2,3,4,NULL}	{1}	[[1, 2, 3], NULL, [4]]	1000	t

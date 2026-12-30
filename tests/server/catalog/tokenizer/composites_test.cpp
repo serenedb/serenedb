@@ -41,9 +41,9 @@
 namespace irs::analysis {
 namespace {
 
-using ::tests::Analyze;
-using ::tests::MakeBound;
-using Tokens = std::vector<::tests::AnalyzerToken>;
+using tests::Analyze;
+using tests::MakeBound;
+using Tokens = std::vector<tests::AnalyzerToken>;
 
 template<typename Composite>
 Tokenizer::ptr MakeOf(std::vector<TokenizerOptions> children) {
@@ -86,7 +86,7 @@ TEST(TokenizerPipelineConfigTest, ItsOnlyStageStandsForThePipeline) {
   EXPECT_EQ((Tokens{{"quick", 1, 0, 5}}), Analyze(*cased, "QuIck"));
 
   std::vector<TokenizerOptions> chain;
-  chain.push_back(::tests::TextChainConfig({.convert = Case::Lower}));
+  chain.push_back(tests::TextChainConfig({.convert = Case::Lower}));
   const auto text = MakeOf<PipelineConfig>(std::move(chain));
   ASSERT_NE(nullptr, text);
   EXPECT_EQ((Tokens{{"quick", 1, 0, 5},
@@ -99,7 +99,7 @@ TEST(TokenizerPipelineConfigTest, ItsOnlyStageStandsForThePipeline) {
 TEST(TokenizerPipelineConfigTest, StagesRunInOrder) {
   std::vector<TokenizerOptions> stages;
   stages.push_back({DelimitedTokenizer::Options{.delimiter = "A"}});
-  stages.push_back(::tests::TextChainConfig(
+  stages.push_back(tests::TextChainConfig(
     {.convert = Case::Lower, .accent = false, .stopwords = {"fox"}}));
   stages.push_back({Cased("en_US.UTF-8", Case::Upper)});
   const auto tokenizer = MakeOf<PipelineConfig>(std::move(stages));
@@ -126,7 +126,7 @@ TEST(TokenizerPipelineConfigTest, AStageThatCannotBeMadeIsAnError) {
 TEST(TokenizerUnionConfigTest, MergesItsMembers) {
   std::vector<TokenizerOptions> members;
   members.push_back(
-    ::tests::TextChainConfig({.convert = Case::Lower, .stemming = false}));
+    tests::TextChainConfig({.convert = Case::Lower, .stemming = false}));
   members.push_back({NGramTokenizer::Options{
     .min_gram = 3, .max_gram = 3, .preserve_original = false}});
   const auto tokenizer = MakeOf<UnionConfig>(std::move(members));

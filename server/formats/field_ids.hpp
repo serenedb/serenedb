@@ -44,8 +44,9 @@ struct FieldID {
   static constexpr const auto DUCKDB_FIELD_ID = "__duckdb_field_id";
   static constexpr const auto DUCKDB_NULLABLE = "__duckdb_nullable";
 
-  FieldID();
-  explicit FieldID(int32_t field_id, bool nullable = true);
+  FieldID() : set(false) {}
+  explicit FieldID(int32_t field_id_p, bool nullable_p = true)
+    : set(true), nullable(nullable_p), field_id(field_id_p) {}
   FieldID Copy() const;
   bool set;
   bool nullable = true;

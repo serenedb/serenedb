@@ -15,21 +15,32 @@
 
 namespace duckdb {
 
-/**
- * Collect fn(col) expressions i.e. expressions where a single function (not
- * a function chain) wraps a single bound column. If "col" is used without
- * function application in "plan", record in "analyses.conflicts"
- */
 struct ScalarFnCollect final : LogicalOperatorVisitor {
+  static constexpr bool CASTS = false;
+
   Analyses& analyses;
   const Projections& projections;
+  optional_ptr<const LogicalOperator> reader;
+  bool some_rows = false;
 
-  ScalarFnCollect(Analyses& analyses, const Projections& projections);
+  ScalarFnCollect(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundCaseExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
+    BoundConjunctionExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
+  std::unique_ptr<Expression> VisitReplace(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundOperatorExpression& expr, std::unique_ptr<Expression>* ptr) final;
+  std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression>* ptr);
 };
 
 /*
@@ -41,7 +52,9 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
 
-  ScalarFnReplace(Analyses& analyses, const Projections& aliases);
+  ScalarFnReplace(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
+  void VisitOperator(LogicalOperator& op) final;
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
@@ -50,7 +63,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 
 class ScalarFnPushdown {
  public:
-  explicit inline ScalarFnPushdown(ClientContext& context) : context(context) {}
+  explicit ScalarFnPushdown(ClientContext& context) : context(context) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
     return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context,

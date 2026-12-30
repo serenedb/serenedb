@@ -175,7 +175,7 @@ void WriteRanges(const tests::IndexDir& dir, std::string_view name,
   for (const auto& range : ranges) {
     for (irs::doc_id_t doc = range.first; doc < range.second; ++doc) {
       const auto s = PayloadFor(doc);
-      irs::tests::AppendBlob(
+      tests::AppendBlob(
         cw, doc,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(s.data()),
                         s.size()});
@@ -214,7 +214,7 @@ void TestRwNext(const RangeType (&ranges)[N]) {
   constexpr std::string_view kName = "tmp_next";
   WriteRanges(dir, kName, ranges);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   // An id that was never written must report HasColumn=false and
   // Column()=nullptr. Legacy `read_write_empty` covered the empty-
@@ -312,7 +312,7 @@ void TestRwSeek(const RangeType (&ranges)[N]) {
   constexpr std::string_view kName = "tmp_seek";
   WriteRanges(dir, kName, ranges);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->RowCount(), LastRowExclusive(ranges));
@@ -373,7 +373,7 @@ void TestRwSeekNext(const RangeType (&ranges)[N]) {
   constexpr std::string_view kName = "tmp_seek_next";
   WriteRanges(dir, kName, ranges);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
 
@@ -517,7 +517,7 @@ void TestRwSeekRandom(const RangeType (&ranges)[N],
   constexpr std::string_view kName = "tmp_seek_rand";
   WriteRanges(dir, kName, ranges);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   // HasColumn / Column on an *unused* id must report false / nullptr.
   // Legacy `read_write_empty` covered that for an empty column; the
   // stronger invariant is "any id we did not write returns false".
@@ -623,7 +623,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
     // still commits with a valid .col file.
     w.Commit(/*target_row=*/0);
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   EXPECT_FALSE(r.HasColumn(1));
   EXPECT_EQ(r.Column(1), nullptr);
   // HasColumn(unused_id) == false on a column-less segment is the
@@ -637,11 +637,11 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   constexpr std::string_view kName2 = "empty_col";
   {
     irs::ColWriter w{dir.Tracker(kName2)};
-    irs::tests::OpenBlobColumn(w, /*id=*/1);
+    tests::OpenBlobColumn(w, /*id=*/1);
     w.Commit(/*target_row=*/0);
     dir.Seal(kName2, *w.TakeReader());
   }
-  irs::SegmentReader r2 = irs::tests::OpenColReader(dir, kName2);
+  irs::SegmentReader r2 = tests::OpenColReader(dir, kName2);
   ASSERT_TRUE(r2.HasColumn(1));
   // Other ids on a segment that has id=1 must still report false.
   EXPECT_FALSE(r2.HasColumn(2));
@@ -773,7 +773,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
                             {.row_group_size = kRowGroupSize});
     for (auto doc : valid_docs) {
       const auto s = PayloadFor(doc);
-      irs::tests::AppendBlob(
+      tests::AppendBlob(
         cw, doc,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(s.data()),
                         s.size()});
@@ -782,7 +782,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
     w.Commit(target_row);
     dir.Seal(kName, *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   // Stored rows are all-valid (nulls are implicit in the sparse doc-id
@@ -1044,7 +1044,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
     // Skip kErasedDoc -- ColumnWriter auto-pads the gap with nulls.
     for (auto doc : {kSurvivorEarlyA, kSurvivorEarlyB, kSurvivingDoc}) {
       const auto payload = PayloadFor(doc);
-      irs::tests::AppendBlob(
+      tests::AppendBlob(
         cw, doc,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
@@ -1053,7 +1053,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
     dir.Seal(kName, *w.TakeReader());
   }
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
+  irs::SegmentReader r = tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   EXPECT_FALSE(r.HasColumn(2));  // unused id -> false.
   EXPECT_EQ(r.Column(2), nullptr);

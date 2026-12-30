@@ -3,13 +3,11 @@ control comparemode duckdb
 
 # description: Test unhappy paths of varchar bignum
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 select '-0'::BIGNUM::TEXT
 ----
 0
 
-# as above
 query
 select '+0'::BIGNUM::TEXT
 ----

@@ -144,15 +144,6 @@ void CheckServersOf(const Change& change, Oid role) {
     });
 }
 
-std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
-  std::vector<Oid> oids;
-  oids.reserve(roles.size());
-  for (const auto& role : roles) {
-    oids.push_back(FindRole(binder, role)->header.oid);
-  }
-  return oids;
-}
-
 std::string CheckedName(ClientContext& context, const RoleAccess& role,
                         std::string_view name) {
   const auto* option = RuntimeConfig::GetOptionByName(name);
@@ -162,14 +153,6 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
   sdb::SessionSettings::CheckChange(
     role, name, option ? option->access : SettingAccess{}, SetScope::SESSION);
   return std::string{option ? option->name : name};
-}
-
-void CheckValue(ClientContext& context, std::string_view name,
-                std::string_view value) {
-  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(sdb::SessionSettings::ValueOf(
-      context, option->name, option->type, Value{std::string{value}}));
-  }
 }
 
 void ResetAll(const Change& change, SettingsChange& settings) {
@@ -315,7 +298,7 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
         context, binder.GetRunScope().get(), name);
       settings.set.emplace_back(std::move(name), std::move(value));
     } else if (change.value) {
-      CheckValue(context, name, *change.value);
+      sdb::SessionSettings::Check(context, name, Value{*change.value});
       settings.set.emplace_back(std::move(name), *change.value);
     } else {
       settings.reset.push_back(std::move(name));
@@ -339,16 +322,12 @@ BoundStatement BindMembership(Binder& binder, MembershipInfo& info) {
   const auto use = info.group    ? RoleUse::Members
                    : info.revoke ? RoleUse::Revoke
                                  : RoleUse::Grant;
-  std::vector<Oid> roles;
-  roles.reserve(info.roles.size());
-  for (const auto& spec : info.roles) {
-    const auto& role = *FindRole(binder, spec);
+  auto roles = OidsOf(binder, info.roles, [&](const Object& role) {
     if (info.group) {
       CheckNotReserved(role, "Cannot alter reserved roles.");
     }
     CheckAdminOf(checked, role, use);
-    roles.push_back(role.header.oid);
-  }
+  });
   const auto granted_by = info.granted_by.empty()
                             ? Oid{0}
                             : FindRole(binder, info.granted_by)->header.oid;
@@ -386,10 +365,7 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
   const auto database = CurrentPlace(binder).header.oid;
   const auto& caller = view.Roles().In(binder.CheckAs(), database);
   const std::string_view action = info.new_owner ? "reassign" : "drop";
-  std::vector<Oid> roles;
-  roles.reserve(info.roles.size());
-  for (const auto& spec : info.roles) {
-    const auto& role = *FindRole(binder, spec);
+  auto roles = OidsOf(binder, info.roles, [&](const Object& role) {
     if (!Check(view, caller, role, AclMode::Usage)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -397,8 +373,7 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
         ERR_DETAIL("Only roles with privileges of role \"", role.header.name,
                    "\" may ", action, " objects owned by it."));
     }
-    roles.push_back(role.header.oid);
-  }
+  });
   Writes(binder, sdb::catalog::kBootstrapRole);
   if (!info.new_owner) {
     return BindChange(

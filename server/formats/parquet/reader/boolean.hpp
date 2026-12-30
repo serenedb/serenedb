@@ -29,10 +29,9 @@ class BooleanColumnReader
   BooleanColumnReader(const ParquetReader& reader,
                       const ParquetColumnSchema& schema)
     : TemplatedColumnReader<bool, BooleanParquetValueConversion>(reader,
-                                                                 schema),
-      byte_pos(0) {}
+                                                                 schema) {}
 
-  uint8_t byte_pos;
+  uint8_t byte_pos{0};
 
   void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
                       const ArenaSpan<ColumnChunk>& columns,

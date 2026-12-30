@@ -28,8 +28,6 @@ namespace duckdb {
 
 enum class PhysicalType : uint8_t;
 struct LogicalType;
-struct hugeint_t;
-class optional_idx;  // NOLINT: matching std style
 struct QueryLocation;
 
 template<typename T>
@@ -155,12 +153,27 @@ class Exception : public std::runtime_error {
     irs::containers::FlatHashMap<std::string, std::string>& extra_info);
 };
 
+class ExceptionWithContext final : public Exception {
+ public:
+  explicit ExceptionWithContext(const Exception& exception)
+    : Exception{exception} {}
+
+  template<typename Self>
+  auto& Context(this Self& self) noexcept {
+    return self._context;
+  }
+
+ private:
+  std::string _context;
+};
+
 //===--------------------------------------------------------------------===//
 // Exception derived classes
 //===--------------------------------------------------------------------===//
 class ConnectionException : public Exception {
  public:
-  explicit ConnectionException(std::string_view msg);
+  explicit ConnectionException(std::string_view msg)
+    : Exception(ExceptionType::CONNECTION, msg) {}
 
   template<typename... ARGS>
   explicit ConnectionException(std::string_view msg, ARGS&&... params)
@@ -170,40 +183,19 @@ class ConnectionException : public Exception {
 
 class PermissionException : public Exception {
  public:
-  explicit PermissionException(std::string_view msg);
+  explicit PermissionException(std::string_view msg)
+    : Exception(ExceptionType::PERMISSION, msg) {}
 
   template<typename... ARGS>
   explicit PermissionException(std::string_view msg, ARGS&&... params)
     : PermissionException(
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-
-  template<typename... ARGS>
-  static PermissionException WithDetail(std::string_view detail,
-                                        std::string_view msg,
-                                        ARGS&&... params) {
-    return PermissionException(
-      irs::containers::FlatHashMap<std::string, std::string>{
-        {"detail", std::string(detail)}},
-      ConstructMessage(msg, std::forward<ARGS>(params)...));
-  }
-  template<typename... ARGS>
-  static PermissionException WithHint(std::string_view hint,
-                                      std::string_view msg, ARGS&&... params) {
-    return PermissionException(
-      irs::containers::FlatHashMap<std::string, std::string>{
-        {"hint", std::string(hint)}},
-      ConstructMessage(msg, std::forward<ARGS>(params)...));
-  }
-
- private:
-  PermissionException(
-    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
 };
 
 class OutOfRangeException : public Exception {
  public:
-  explicit OutOfRangeException(std::string_view msg);
+  explicit OutOfRangeException(std::string_view msg)
+    : Exception(ExceptionType::OUT_OF_RANGE, msg) {}
 
   template<typename... ARGS>
   explicit OutOfRangeException(std::string_view msg, ARGS&&... params)
@@ -218,7 +210,8 @@ class OutOfRangeException : public Exception {
 
 class ObjectSizeException : public Exception {
  public:
-  explicit ObjectSizeException(std::string_view msg);
+  explicit ObjectSizeException(std::string_view msg)
+    : Exception(ExceptionType::OBJECT_SIZE, msg) {}
 
   template<typename... ARGS>
   explicit ObjectSizeException(std::string_view msg, ARGS&&... params)
@@ -241,10 +234,12 @@ class OutOfMemoryException : public Exception {
 
 class SyntaxException : public Exception {
  public:
-  explicit SyntaxException(std::string_view msg);
+  explicit SyntaxException(std::string_view msg)
+    : Exception(ExceptionType::SYNTAX, msg) {}
   explicit SyntaxException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::SYNTAX, msg) {}
 
   template<typename... ARGS>
   explicit SyntaxException(std::string_view msg, ARGS&&... params)
@@ -253,7 +248,8 @@ class SyntaxException : public Exception {
 
 class ConstraintException : public Exception {
  public:
-  explicit ConstraintException(std::string_view msg);
+  explicit ConstraintException(std::string_view msg)
+    : Exception(ExceptionType::CONSTRAINT, msg) {}
 
   template<typename... ARGS>
   explicit ConstraintException(std::string_view msg, ARGS&&... params)
@@ -263,11 +259,13 @@ class ConstraintException : public Exception {
 
 class IOException : public Exception {
  public:
-  explicit IOException(std::string_view msg);
+  explicit IOException(std::string_view msg)
+    : Exception(ExceptionType::IO, msg) {}
 
   explicit IOException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::IO, msg) {}
   explicit IOException(ExceptionType exception_type, std::string_view msg)
     : Exception(exception_type, msg) {}
 
@@ -285,7 +283,8 @@ class IOException : public Exception {
 
 class DataCorruptionException : public Exception {
  public:
-  explicit DataCorruptionException(std::string_view msg);
+  explicit DataCorruptionException(std::string_view msg)
+    : Exception(ExceptionType::DATA_CORRUPTION, msg) {}
 
   template<typename... ARGS>
   explicit DataCorruptionException(std::string_view msg, ARGS&&... params)
@@ -295,10 +294,12 @@ class DataCorruptionException : public Exception {
 
 class NotImplementedException : public Exception {
  public:
-  explicit NotImplementedException(std::string_view msg);
+  explicit NotImplementedException(std::string_view msg)
+    : Exception(ExceptionType::NOT_IMPLEMENTED, msg) {}
   explicit NotImplementedException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {}
 
   template<typename... ARGS>
   explicit NotImplementedException(std::string_view msg, ARGS&&... params)
@@ -314,7 +315,8 @@ class NotImplementedException : public Exception {
 
 class SerializationException : public Exception {
  public:
-  explicit SerializationException(std::string_view msg);
+  explicit SerializationException(std::string_view msg)
+    : Exception(ExceptionType::SERIALIZATION, msg) {}
 
   template<typename... ARGS>
   explicit SerializationException(std::string_view msg, ARGS&&... params)
@@ -327,8 +329,10 @@ class InterruptException : public Exception {
   static constexpr const char* INTERRUPT_MESSAGE = "Interrupted!";
   static constexpr const char* TIMEOUT_MESSAGE =
     "Query exceeded maximum execution time";
-  InterruptException();
-  explicit InterruptException(const std::string& message);
+  InterruptException()
+    : Exception(ExceptionType::INTERRUPT, INTERRUPT_MESSAGE) {}
+  explicit InterruptException(const std::string& message)
+    : Exception(ExceptionType::INTERRUPT, message) {}
 };
 
 class FatalException : public Exception {
@@ -340,7 +344,8 @@ class FatalException : public Exception {
     : FatalException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
  protected:
-  explicit FatalException(ExceptionType type, std::string_view msg);
+  explicit FatalException(ExceptionType type, std::string_view msg)
+    : Exception(type, msg) {}
   template<typename... ARGS>
   explicit FatalException(ExceptionType type, std::string_view msg,
                           ARGS&&... params)
@@ -350,10 +355,12 @@ class FatalException : public Exception {
 
 class InternalException : public Exception {
  public:
-  explicit InternalException(std::string_view msg);
+  explicit InternalException(std::string_view msg)
+    : Exception(ExceptionType::INTERNAL, msg) {}
   InternalException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::INTERNAL, msg) {}
 
   template<typename... ARGS>
   explicit InternalException(std::string_view msg, ARGS&&... params)
@@ -369,10 +376,12 @@ class InternalException : public Exception {
 
 class InvalidInputException : public Exception {
  public:
-  explicit InvalidInputException(std::string_view msg);
+  explicit InvalidInputException(std::string_view msg)
+    : Exception(ExceptionType::INVALID_INPUT, msg) {}
   explicit InvalidInputException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {}
 
   template<typename... ARGS>
   explicit InvalidInputException(std::string_view msg, ARGS&&... params)
@@ -389,11 +398,13 @@ class InvalidInputException : public Exception {
 
 class InvalidConfigurationException : public Exception {
  public:
-  explicit InvalidConfigurationException(std::string_view msg);
+  explicit InvalidConfigurationException(std::string_view msg)
+    : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {}
 
   explicit InvalidConfigurationException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
+    std::string_view msg)
+    : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {}
 
   template<typename... ARGS>
   explicit InvalidConfigurationException(std::string_view msg, ARGS&&... params)
@@ -404,7 +415,8 @@ class InvalidConfigurationException : public Exception {
 class InvalidTypeException : public Exception {
  public:
   InvalidTypeException(const LogicalType& type, std::string_view msg);
-  explicit InvalidTypeException(std::string_view msg);
+  explicit InvalidTypeException(std::string_view msg)
+    : Exception(ExceptionType::INVALID_TYPE, msg) {}
 };
 
 class TypeMismatchException : public Exception {
@@ -417,7 +429,8 @@ class TypeMismatchException : public Exception {
 
 class ParameterNotAllowedException : public Exception {
  public:
-  explicit ParameterNotAllowedException(std::string_view msg);
+  explicit ParameterNotAllowedException(std::string_view msg)
+    : Exception(ExceptionType::PARAMETER_NOT_ALLOWED, msg) {}
 
   template<typename... ARGS>
   explicit ParameterNotAllowedException(std::string_view msg, ARGS&&... params)
@@ -431,7 +444,9 @@ class ParameterNotAllowedException : public Exception {
 //! outside of the binder (i.e. it should never be thrown outside of the binder)
 class ParameterNotResolvedException : public Exception {
  public:
-  explicit ParameterNotResolvedException();
+  explicit ParameterNotResolvedException()
+    : Exception(ExceptionType::PARAMETER_NOT_RESOLVED,
+                "Parameter types could not be resolved") {}
 };
 
 }  // namespace duckdb

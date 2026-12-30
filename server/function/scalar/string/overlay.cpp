@@ -1,131 +1,106 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <optional>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/string/functions.hpp"
-#include "server/function/scalar/string/string_common.hpp"
+#include "server/function/scalar/string/slice.hpp"
 
 namespace duckdb {
 namespace {
 
-// Returns the byte offset of the start of the `char_pos`th character (1-based).
-// Returns input_size if char_pos is past the end of the string.
-// Clamps to 0 if char_pos <= 1.
-static idx_t CharPosToByte(const char* data, idx_t input_size,
-                           int64_t char_pos) {
-  if (char_pos <= 1) {
-    return 0;
-  }
-  int64_t current = 1;
-  for (idx_t i = 0; i < input_size; i++) {
-    if (!irs::utf8_utils::IsContinuation(data[i])) {
-      if (current == char_pos) {
-        return i;
-      }
-      current++;
-    }
-  }
-  return input_size;
-}
-
-static int64_t CharLength(const char* data, idx_t size) {
-  int64_t length = 0;
-  for (idx_t i = 0; i < size; i++) {
-    length += !irs::utf8_utils::IsContinuation(data[i]);
-  }
-  return length;
-}
-
-void OverlayFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto count = args.size();
-
-  auto input_values = args.data[0].Values<string_t>();
-  auto repl_values = args.data[1].Values<string_t>();
-  auto start_values = args.data[2].Values<int64_t>();
-  std::optional<VectorIterator<int64_t>> count_values;
+template<typename Units>
+void OverlayFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  const auto datas = args.data[0].Values<string_t>();
+  const auto placings = args.data[1].Values<string_t>();
+  const auto starts = args.data[2].Values<int64_t>();
+  std::optional<VectorIterator<int64_t>> lengths;
   if (args.ColumnCount() == 4) {
-    count_values = args.data[3].Values<int64_t>();
+    lengths = args.data[3].Values<int64_t>();
   }
-
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t i = 0; i < count; i++) {
-    auto input_entry = input_values[i];
-    auto repl_entry = repl_values[i];
-    auto start_entry = start_values[i];
-
-    if (!input_entry.IsValid() || !repl_entry.IsValid() ||
-        !start_entry.IsValid()) {
-      result_data.WriteNull();
+  auto writer = FlatVector::Writer<string_t>(result, args.size());
+  for (idx_t row = 0; row < args.size(); ++row) {
+    const auto data = datas[row];
+    const auto placing = placings[row];
+    const auto start = starts[row];
+    if (!data.IsValid() || !placing.IsValid() || !start.IsValid()) {
+      writer.WriteNull();
       continue;
     }
-    auto input = input_entry.GetValue();
-    auto repl = repl_entry.GetValue();
-    int64_t char_count = CharLength(repl.GetData(), repl.GetSize());
-    if (count_values.has_value()) {
-      auto count_entry = count_values.value()[i];
-      if (!count_entry.IsValid()) {
-        result_data.WriteNull();
+    const auto& replacement = placing.GetValue();
+    int64_t length = 0;
+    if (lengths) {
+      const auto entry = (*lengths)[row];
+      if (!entry.IsValid()) {
+        writer.WriteNull();
         continue;
       }
-      if (count_entry.GetValue() >= 0) {
-        char_count = count_entry.GetValue();
-      }
+      length = entry.GetValue();
+    } else {
+      length = static_cast<int64_t>(Units::Size(replacement));
     }
-
-    auto input_ptr = input.GetData();
-    auto input_size = input.GetSize();
-    auto repl_ptr = repl.GetData();
-    auto repl_size = repl.GetSize();
-    auto start = start_entry.GetValue();
-
-    idx_t byte_start = CharPosToByte(input_ptr, input_size, start);
-    int64_t end_pos = (char_count > 0 &&
-                       start > std::numeric_limits<int64_t>::max() - char_count)
-                        ? std::numeric_limits<int64_t>::max()
-                        : start + char_count;
-    idx_t byte_end = CharPosToByte(input_ptr, input_size, end_pos);
-    idx_t after_size = input_size - byte_end;
-    idx_t blob_size = byte_start + repl_size + after_size;
-
-    auto& blob = result_data.WriteEmptyString(blob_size);
-    auto blob_ptr = blob.GetDataWriteable();
-
-    memcpy(blob_ptr, input_ptr, byte_start);
-    memcpy(blob_ptr + byte_start, repl_ptr, repl_size);
-    memcpy(blob_ptr + byte_start + repl_size, input_ptr + byte_end, after_size);
-
-    blob.Finalize();
+    if (start.GetValue() <= 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                      ERR_MSG("negative substring length not allowed"));
+    }
+    int64_t after = 0;
+    if (__builtin_add_overflow(start.GetValue(), length, &after)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("integer out of range"));
+    }
+    const auto& text = data.GetValue();
+    const auto from = Units::Advance(text, 0, start.GetValue() - 1);
+    const auto to = length < 0
+                      ? Units::Advance(text, 0, std::max<int64_t>(after, 1) - 1)
+                      : Units::Advance(text, from, length);
+    Units::Replace(writer, text, from, to, replacement);
   }
 }
 
 }  // namespace
 
 ScalarFunctionSet OverlayFun::GetFunctions() {
-  ScalarFunctionSet overlay_set("overlay");
-
-  ScalarFunction three_arg({}, LogicalType::VARCHAR, OverlayFunction);
-  three_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("replacement", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT);
-  overlay_set.AddFunction(three_arg);
-
-  ScalarFunction four_arg({}, LogicalType::VARCHAR, OverlayFunction);
-  four_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("replacement", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT)
-    .AddParameter("count", LogicalType::BIGINT);
-  overlay_set.AddFunction(four_arg);
-
-  return overlay_set;
+  ScalarFunctionSet set("overlay");
+  for (const auto& [type, function] : {
+         std::pair{LogicalTypeId::VARCHAR, OverlayFunction<SliceCharacters>},
+         std::pair{LogicalTypeId::BLOB, OverlayFunction<SliceBytes>},
+         std::pair{LogicalTypeId::BIT, OverlayFunction<SliceBits>},
+       }) {
+    for (const bool has_count : {false, true}) {
+      ScalarFunction overlay({}, type, function);
+      overlay.GetSignature()
+        .AddParameter("string", type)
+        .AddParameter("replacement", type)
+        .AddParameter("start", LogicalType::BIGINT);
+      if (has_count) {
+        overlay.GetSignature().AddParameter("count", LogicalType::BIGINT);
+      }
+      overlay.SetFallible();
+      set.AddFunction(std::move(overlay));
+    }
+  }
+  return set;
 }
 
 }  // namespace duckdb

@@ -32,6 +32,7 @@
 
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 #include "server/catalog/static_strings.hpp"
 #include "server/catalog/transactions.hpp"
@@ -97,17 +98,17 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
         options->apis.push_back(api);
       }
     } else if (key == "db") {
-      options->database = PercentDecode(value);
+      options->database = irs::url::Decoded(value);
       if (options->database.empty()) {
         SDB_FATAL(GENERAL, "empty 'db' in endpoint '", url, "'");
       }
     } else if (key == "schema") {
-      options->schema = PercentDecode(value);
+      options->schema = irs::url::Decoded(value);
       if (options->schema.empty()) {
         SDB_FATAL(GENERAL, "empty 'schema' in endpoint '", url, "'");
       }
     } else if (key == "anonymous_role") {
-      options->anonymous_role = PercentDecode(value);
+      options->anonymous_role = irs::url::Decoded(value);
       if (options->anonymous_role.empty()) {
         SDB_FATAL(GENERAL, "empty 'anonymous_role' in endpoint '", url, "'");
       }

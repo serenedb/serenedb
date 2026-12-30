@@ -81,8 +81,8 @@ PostingClause ClauseOf(const Term& term, const TermReader* field,
     return term;
   } else {
     PostingClause out{TermState{field, term.cookie}};
-    if (scorer != nullptr) {
-      if (term.stats != nullptr) {
+    if (scorer) {
+      if (term.stats) {
         out.stats = {term.stats, scorer};
       }
       out.boost = term.boost * boost;
@@ -129,6 +129,25 @@ bool VisitOrderedOf(std::span<const Term> terms,
   return true;
 }
 
+template<typename Node, typename TermNode, typename QueryNode>
+bool CollectNodes(std::span<const PostingClause> terms,
+                  std::span<const QueryBuilder::ptr> filters, bool ascending,
+                  std::vector<Node>& nodes, TermNode&& term_node,
+                  QueryNode&& query_node) {
+  nodes.reserve(terms.size() + filters.size());
+  const auto take = [&](auto node) {
+    if (!node) {
+      return false;
+    }
+    nodes.emplace_back(std::move(node));
+    return true;
+  };
+  return VisitOrderedOf(
+    terms, filters, ascending, 0, std::numeric_limits<size_t>::max(),
+    [&](const PostingClause& term) { return take(term_node(term)); },
+    [&](const QueryBuilder& child) { return take(query_node(child)); });
+}
+
 template<typename Term>
 bool HeadIsTerm(std::span<const Term> terms,
                 std::span<const QueryBuilder::ptr> filters) noexcept {
@@ -168,6 +187,20 @@ uint64_t HeadCandidates(std::span<const Term> terms,
                                     : ChildCandidates(*filters.front());
 }
 
+struct RowEstimate {
+  RowEstimate(uint64_t rows) noexcept : most{rows}, kept{rows} {}
+  RowEstimate(uint64_t most, uint64_t kept) noexcept : most{most}, kept{kept} {}
+
+  uint64_t most;
+  uint64_t kept;
+};
+
+inline uint64_t RowsLeft(uint64_t rows, uint64_t docs,
+                         uint64_t segment_docs) noexcept {
+  return std::max<uint64_t>(1, rows * std::min(docs, segment_docs) /
+                                 std::max<uint64_t>(segment_docs, 1));
+}
+
 inline Terms UniformityOf(const TermReader& field,
                           const Scorer* scorer) noexcept {
   if (!FreqOf(field) || !ScoresPerDoc(scorer)) {
@@ -201,9 +234,9 @@ auto PlanApprox(const QueryBuilder& approx, uint64_t interrogations) {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
-                                     const Ctx& ctx) {
-  using Result = typename Family::Result;
+Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
+                            const Ctx& ctx) {
+  using Result = Family::Result;
   auto node = PlanApprox<Result>(matches, Family::Interrogations(ctx));
   if (!node) {
     return {};

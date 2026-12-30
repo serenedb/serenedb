@@ -22,15 +22,6 @@
 
 namespace duckdb {
 
-ColumnBindingResolver::ColumnBindingResolver(bool verify_only)
-  : verify_only(verify_only) {}
-
-ColumnBindingResolver::ColumnBindingResolver(
-  std::vector<ColumnBinding> bindings_p, std::vector<LogicalType> types_p)
-  : bindings(std::move(bindings_p)),
-    types(std::move(types_p)),
-    verify_only(false) {}
-
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
 //! type verification was skipped for that side (e.g., legacy extension
@@ -45,7 +36,7 @@ static std::vector<LogicalType> CombineJoinTypes(
     return std::vector<LogicalType>();
   }
   auto result = left_types;
-  result.insert(result.end(), right_types.begin(), right_types.end());
+  result.append_range(right_types);
   return result;
 }
 
@@ -75,8 +66,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
 
       // combine bindings to resolve predicate
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), right_bindings.begin(),
-                               right_bindings.end());
+      combined_bindings.append_range(right_bindings);
       auto combined_types = CombineJoinTypes(left_bindings, left_types,
                                              right_bindings, right_types);
 
@@ -114,8 +104,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       auto left_types = types;
       VisitOperator(*op.children[1]);
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), bindings.begin(),
-                               bindings.end());
+      combined_bindings.append_range(bindings);
       auto combined_types =
         CombineJoinTypes(left_bindings, left_types, bindings, types);
       SetBindings(std::move(combined_bindings), std::move(combined_types));
@@ -126,6 +115,14 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_GET: {
+      //! The expressions of an in-out function are its arguments, evaluated
+      //! over its input
+      if (!op.children.empty()) {
+        SetBindings(op.children[0]->GetColumnBindings(), op.children[0]->types);
+        VisitOperatorExpressions(op);
+        SetBindings(op.GetColumnBindings(), op.types);
+        return;
+      }
       //! We first need to update the current set of bindings and then visit
       //! operator expressions
       SetBindings(op.GetColumnBindings(), op.types);
@@ -134,13 +131,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
     }
     case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
       auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      if (ext_op.GetTypeBindingVerificationIdentifier()) {
-        SetBindings({}, {});
-        VisitOperatorChildren(op);
-        VisitOperatorExpressions(op);
-        SetBindings(op.GetColumnBindings(), op.types);
-        return;
-      }
       // Just to be very sure, we clear before and after resolving extension
       // operator column bindings This skips checks, but makes sure we don't
       // break any extension operators with type verification

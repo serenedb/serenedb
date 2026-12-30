@@ -27,7 +27,7 @@ class CSVSequentialBufferManager : public CSVBufferManager {
 
   std::shared_ptr<CSVBufferHandle> GetBuffer(const idx_t buffer_idx) override;
   void ResetBuffer(const idx_t buffer_idx) override;
-  bool Done() const override;
+  bool Done() const override { return done; }
   optional_idx KnownEnd() override;
   idx_t ReadInOrder(char* data, idx_t count, idx_t offset) override;
   std::shared_ptr<CSVBufferHandle> CachedBuffer(

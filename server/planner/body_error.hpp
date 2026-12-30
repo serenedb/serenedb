@@ -39,7 +39,8 @@ struct BodyName {
   std::string_view name;
 };
 
-[[noreturn]] void ThrowInBody(const irs::SqlException& error, BodyName body);
+[[noreturn]] void ThrowInBody(irs::SqlException& error, BodyName body);
+[[noreturn]] void ThrowInBody(ExceptionWithContext& error, BodyName body);
 [[noreturn]] void ThrowInBody(const Exception& error, BodyName body);
 [[noreturn]] void ThrowAt(const irs::SqlException& error,
                           QueryLocation location);
@@ -49,7 +50,9 @@ template<typename Bind>
 decltype(auto) InBody(BodyName body, Bind&& bind) {
   try {
     return std::forward<Bind>(bind)();
-  } catch (const irs::SqlException& error) {
+  } catch (irs::SqlException& error) {
+    ThrowInBody(error, body);
+  } catch (ExceptionWithContext& error) {
     ThrowInBody(error, body);
   } catch (const Exception& error) {
     ThrowInBody(error, body);

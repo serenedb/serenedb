@@ -31,7 +31,7 @@ namespace {
 
 // Pack the key and value of a row together so they are considered one entry in
 // the list aggregate state.
-static LogicalType GetInternalBufferType() {
+LogicalType GetInternalBufferType() {
   return LogicalType::STRUCT(
     {{"key", LogicalType::VARCHAR}, {"value", LogicalType::VARIANT()}});
 }
@@ -100,6 +100,13 @@ class VariantObjSource {
     auto& entries = StructVector::GetEntries(packed);
     const auto& keys = entries[0];
     const auto& values = entries[1];
+
+    const auto key_validity = keys.Validity();
+    for (idx_t i = 0; key_validity.CanHaveNull() && i < logical_count; i++) {
+      if (!key_validity.IsValid(i)) {
+        throw InvalidInputException("variant_group_object key cannot be NULL");
+      }
+    }
 
     // The VARIANT type does not support duplicate keys
     if (const auto duplicate = HasDuplicateKeys(keys)) {

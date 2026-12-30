@@ -22,7 +22,9 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -97,7 +99,7 @@ class ColumnReader {
  public:
   ColumnReader(const ParquetReader& reader,
                const ParquetColumnSchema& schema_p);
-  virtual ~ColumnReader();
+  virtual ~ColumnReader() = default;
 
  public:
   static std::unique_ptr<ColumnReader> CreateReader(
@@ -115,16 +117,17 @@ class ColumnReader {
   static void ApplyFilter(Vector& v, const TableFilter& filter,
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
-  virtual void Skip(idx_t num_values);
+  virtual void Skip(idx_t num_values) { pending_skips += num_values; }
 
-  const ParquetReader& Reader();
+  const ParquetReader& Reader() { return reader; }
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
+  virtual bool ReadsByteLengths() const { return false; }
 
-  inline idx_t ColumnIndex() const { return column_schema.column_index; }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t ColumnIndex() const { return column_schema.column_index; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
-  inline bool IsSkipped() const { return !chunk; }
+  bool IsSkipped() const { return !chunk; }
   //! Set the parent reader (the composite reader this reader is a child of).
   //! Top-level readers have no parent.
   void SetParent(ColumnReader& parent_p) { parent = parent_p; }
@@ -134,24 +137,19 @@ class ColumnReader {
   //! (according to its statistics)
   bool AllValuesAreNull() const;
 
-  void InitializeCryptoMetadata(
-    const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm,
-    idx_t row_group_ordinal_p) {
-    aad_crypto_metadata.Initialize(
-      ParquetCrypto::UniqueFileIdentifier(encryption_algorithm),
-      row_group_ordinal_p, ColumnIndex());
-  }
-
   virtual idx_t FileOffset() const;
-  virtual uint64_t TotalCompressedSize();
-  virtual idx_t GroupRowsAvailable();
+  virtual void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const;
+  virtual idx_t GroupRowsAvailable() { return group_rows_available; }
 
   // register the range this reader will touch for prefetching
   virtual void RegisterPrefetch(ThriftFileTransport& transport,
                                 bool allow_merge);
 
   virtual std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns);
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx);
+  virtual std::unique_ptr<BaseStatistics> PageStats(
+    const duckdb_parquet::Statistics& page_stats) const;
   void ValidateColumnMetadata(idx_t row_group_num_rows,
                               const ColumnChunk& column);
 
@@ -279,7 +277,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainTemplatedInternal(ByteBuffer& plain_data,
-                              const uint8_t* __restrict defines,
+                              const uint8_t* IRS_RESTRICT defines,
                               const uint64_t num_values,
                               const idx_t result_offset, Vector& result) {
     auto result_ptr = FlatVector::GetDataMutable<VALUE_TYPE>(result);
@@ -305,11 +303,11 @@ class ColumnReader {
 
   template<typename CONVERSION, bool HAS_DEFINES, bool CHECKED>
   void PlainSkipTemplatedInternal(ByteBuffer& plain_data,
-                                  const uint8_t* __restrict defines,
+                                  const uint8_t* IRS_RESTRICT defines,
                                   const uint64_t num_values,
                                   idx_t row_offset = 0) {
     if (!HAS_DEFINES && CONVERSION::PlainConstantSize() > 0) {
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         plain_data.inc(num_values * CONVERSION::PlainConstantSize());
       } else {
         plain_data.unsafe_inc(num_values * CONVERSION::PlainConstantSize());
@@ -338,7 +336,7 @@ class ColumnReader {
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainSelectTemplatedInternal(ByteBuffer& plain_data,
-                                    const uint8_t* __restrict defines,
+                                    const uint8_t* IRS_RESTRICT defines,
                                     const uint64_t num_values, Vector& result,
                                     const SelectionVector& sel,
                                     idx_t approved_tuple_count,
@@ -382,7 +380,9 @@ class ColumnReader {
                      idx_t result_offset, Vector& result);
   virtual void Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
                      uint8_t* defines, idx_t num_values, idx_t result_offset,
-                     Vector& result);
+                     Vector& result) {
+    Plain(*plain_data, defines, num_values, result_offset, result);
+  }
   virtual void PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,
                            const SelectionVector& sel, idx_t count,
@@ -391,9 +391,9 @@ class ColumnReader {
   // applies any skips that were registered using Skip()
   virtual void ApplyPendingSkips(data_ptr_t define_out, data_ptr_t repeat_out);
 
-  inline bool HasDefines() const { return MaxDefine() > 0; }
+  bool HasDefines() const { return MaxDefine() > 0; }
 
-  inline bool HasRepeats() const { return MaxRepeat() > 0; }
+  bool HasRepeats() const { return MaxRepeat() > 0; }
 
  protected:
   const ParquetColumnSchema& column_schema;
@@ -402,7 +402,7 @@ class ColumnReader {
   idx_t pending_skips = 0;
   bool page_is_filtered_out = false;
 
-  virtual void ResetPage();
+  virtual void ResetPage() {}
   virtual void PlainPage(const ByteBuffer& values) {}
 
  private:
@@ -413,6 +413,8 @@ class ColumnReader {
   void PreparePage(PageHeader& page_hdr);
   void PrepareDataPage(PageHeader& page_hdr);
   void PreparePageV2(PageHeader& page_hdr);
+  uint32_t PageBodySize(const PageHeader& page_hdr) const;
+  uint32_t StoredPageSize(const PageHeader& page_hdr) const;
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
@@ -423,9 +425,10 @@ class ColumnReader {
   optional_ptr<ColumnReader> parent;
 
   ThriftFileTransport* transport;
-  idx_t page_rows_available;
+  idx_t page_rows_available{0};
   idx_t group_rows_available;
   idx_t chunk_read_offset;
+  uint16_t page_ordinal = 0;
 
   std::shared_ptr<ResizeableBuffer> block;
   std::unique_ptr<RleBpDecoder> defined_decoder;
@@ -436,6 +439,7 @@ class ColumnReader {
   DeltaLengthByteArrayDecoder delta_length_byte_array_decoder;
   DeltaByteArrayDecoder delta_byte_array_decoder;
   ByteStreamSplitDecoder byte_stream_split_decoder;
+  bool is_encrypted = false;
   CryptoMetaData aad_crypto_metadata;
 
   //! The page header views point into the prefetched bytes, or into these where

@@ -11,8 +11,10 @@
 
 #include "server/formats/parquet/column_writer.hpp"
 
-#include <cmath>
+#include <algorithm>
+#include <bit>
 #include <limits>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -24,12 +26,12 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/validity_range.hpp"
 #include "parquet_types.h"
 #include "server/formats/field_ids.hpp"
 #include "server/formats/parquet/codecs.hpp"
@@ -55,20 +57,12 @@ struct GeometryStatsData;
 using namespace duckdb_parquet;  // NOLINT
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::Encoding;
 using duckdb_parquet::FieldRepetitionType;
-using duckdb_parquet::FileMetaData;
-using duckdb_parquet::PageType;
-using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-ColumnWriterStatistics::~ColumnWriterStatistics() = default;
-
-bool ColumnWriterStatistics::HasStats() { return false; }
 
 std::string ColumnWriterStatistics::GetMin() { return {}; }
 
@@ -77,22 +71,6 @@ std::string ColumnWriterStatistics::GetMax() { return {}; }
 std::string ColumnWriterStatistics::GetMinValue() { return {}; }
 
 std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
-
-bool ColumnWriterStatistics::CanHaveNaN() { return false; }
-
-bool ColumnWriterStatistics::HasNaN() { return false; }
-
-idx_t ColumnWriterStatistics::GetNaNCount() { return 0; }
-
-bool ColumnWriterStatistics::MinIsExact() { return true; }
-
-bool ColumnWriterStatistics::MaxIsExact() { return true; }
-
-bool ColumnWriterStatistics::HasGeoStats() { return false; }
-
-optional_ptr<GeometryStatsData> ColumnWriterStatistics::GetGeoStats() {
-  return nullptr;
-}
 
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
@@ -140,7 +118,6 @@ ColumnWriter::ColumnWriter(ParquetWriter& writer,
   can_have_nulls = column_schema.repetition_type ==
                    duckdb_parquet::FieldRepetitionType::OPTIONAL;
 }
-ColumnWriter::~ColumnWriter() = default;
 
 void ColumnWriter::MarkRepetitionRequired() {
   if (column_schema.repetition_type ==
@@ -181,8 +158,6 @@ bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   result = std::move(writer_shredding_type);
   return true;
 }
-
-ColumnWriterState::~ColumnWriterState() = default;
 
 void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                                 size_t& compressed_size,
@@ -238,17 +213,23 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
                                       const uint16_t null_value) const {
   if (parent) {
     // parent node: inherit definition level from the parent
+    const auto offset = NumericCast<ptrdiff_t>(state.definition_levels.size());
+    state.definition_levels.insert(state.definition_levels.end(),
+                                   parent->definition_levels.begin() + offset,
+                                   parent->definition_levels.end());
+    const auto levels = std::span(state.definition_levels).subspan(offset);
+    const std::span<const uint8_t> is_empty = parent->is_empty;
+    D_ASSERT(is_empty.empty() ||
+             is_empty.size() == state.definition_levels.size());
     idx_t vector_index = 0;
-    while (state.definition_levels.size() < parent->definition_levels.size()) {
-      idx_t current_index = state.definition_levels.size();
-      if (parent->definition_levels[current_index] != PARQUET_DEFINE_VALID) {
-        //! Inherit nulls from parent
-        state.definition_levels.push_back(
-          parent->definition_levels[current_index]);
-        state.parent_null_count++;
+    idx_t parent_null_count = 0;
+    idx_t null_count = 0;
+    for (idx_t i = 0; i < levels.size(); i++) {
+      if (levels[i] != PARQUET_DEFINE_VALID) {
+        parent_null_count++;
       } else if (validity.RowIsValid(vector_index)) {
         //! Produce a non-null define
-        state.definition_levels.push_back(define_value);
+        levels[i] = define_value;
       } else {
         //! Produce a null define
         if (!can_have_nulls) {
@@ -257,29 +238,31 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
             "FIELD_IDS marks as not "
             "nullable) is not allowed to contain NULL values");
         }
-        state.null_count++;
-        state.definition_levels.push_back(null_value);
+        null_count++;
+        levels[i] = null_value;
       }
-      D_ASSERT(parent->is_empty.empty() ||
-               current_index < parent->is_empty.size());
-      if (parent->is_empty.empty() || !parent->is_empty[current_index]) {
-        vector_index++;
-      }
+      vector_index += is_empty.empty() || !is_empty[offset + i];
     }
+    state.parent_null_count += parent_null_count;
+    state.null_count += null_count;
     return;
   }
 
   // no parent: set definition levels only from this validity mask
+  const auto offset = state.definition_levels.size();
+  state.definition_levels.resize(offset + count);
+  auto* const levels = state.definition_levels.data() + offset;
   if (validity.CannotHaveNull()) {
-    state.definition_levels.insert(state.definition_levels.end(), count,
-                                   define_value);
+    std::fill_n(levels, count, define_value);
   } else {
-    irs::containers::ReserveMore(state.definition_levels, count);
-    for (idx_t i = 0; i < count; i++) {
-      const auto is_null = !validity.RowIsValid(i);
-      state.definition_levels.emplace_back(is_null ? null_value : define_value);
-      state.null_count += is_null;
+    idx_t null_count = 0;
+    for (const auto [row, rows, valid] : ValidityWords{validity, 0, count}) {
+      for (idx_t i = 0; i < rows; i++) {
+        levels[row + i] = (valid >> i) & 1 ? define_value : null_value;
+      }
+      null_count += rows - std::popcount(valid);
     }
+    state.null_count += null_count;
   }
   if (!can_have_nulls && state.null_count != 0) {
     throw IOException(
@@ -346,9 +329,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     child_writers.reserve(child_types.size());
 
     //! Then construct the child writers for the Parquet VARIANT
-    for (auto& entry : child_types) {
-      auto& child_name = entry.first;
-      auto& child_type = entry.second;
+    for (auto& [child_name, child_type] : child_types) {
       optional_ptr<const ShreddingType> child_shredding;
       bool is_optional;
       if (child_name == "metadata") {
@@ -396,9 +377,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     auto child_types = TupleType::NamedChildren(type);
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(child_types.size());
-    for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-      auto& child_name = child_types[child_idx].first;
-      auto& child_type = child_types[child_idx].second;
+    for (const auto& [child_name, child_type] : child_types) {
       child_writers.push_back(CreateWriterRecursive(
         context, writer, path_in_schema, child_type, child_name, allow_geometry,
         child_field_ids, shredding_type, max_repeat, max_define + 1, true));
@@ -411,7 +390,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
     auto& child_type = ListOrArrayChildType(type);
 
-    path_in_schema.push_back("list");
+    path_in_schema.emplace_back("list");
     auto child_writer = CreateWriterRecursive(
       context, writer, path_in_schema, child_type, "element", allow_geometry,
       child_field_ids, shredding_type, max_repeat + 1, max_define + 2, true);
@@ -434,7 +413,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   }
 
   if (type.id() == LogicalTypeId::MAP) {
-    path_in_schema.push_back("key_value");
+    path_in_schema.emplace_back("key_value");
 
     // construct the child types recursively
     auto key_value = LogicalType::GetNamedChildTypes(type);
@@ -532,8 +511,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
           int64_t, Int96, ParquetTimestampNSInt96Operator>>(
           writer, std::move(schema), path_in_schema);
       }
-      return std::make_unique<
-        StandardColumnWriter<int64_t, int64_t, ParquetTimestampNSOperator>>(
+      return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_SEC:
       if (parquet_write_timestamp_as_int96) {
@@ -597,7 +575,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::INTERVAL:
       return std::make_unique<StandardColumnWriter<
-        interval_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
+        interval_exact_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::ENUM:
       return std::make_unique<EnumColumnWriter>(writer, std::move(schema),
@@ -617,17 +595,26 @@ template<>
 struct NumericLimits<float_na_equal> {
   static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
   static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed<float>::value; }
-  static constexpr bool IsIntegral() { return std::is_integral<float>::value; }
+  static constexpr bool IsSigned() { return std::is_signed_v<float>; }
+  static constexpr bool IsIntegral() { return std::is_integral_v<float>; }
 };
 
 template<>
 struct NumericLimits<double_na_equal> {
   static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
   static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed<double>::value; }
-  static constexpr bool IsIntegral() { return std::is_integral<double>::value; }
+  static constexpr bool IsSigned() { return std::is_signed_v<double>; }
+  static constexpr bool IsIntegral() { return std::is_integral_v<double>; }
 };
+
+template<>
+hash_t Hash(interval_exact_t val) {
+  const auto months_and_days =
+    static_cast<uint64_t>(static_cast<uint32_t>(val.months)) << 32 |
+    static_cast<uint32_t>(val.days);
+  return CombineHash(Hash<uint64_t>(months_and_days),
+                     Hash<int64_t>(val.micros));
+}
 
 template<>
 hash_t Hash(ParquetIntervalTargetType val) {
@@ -643,18 +630,12 @@ hash_t Hash(ParquetUUIDTargetType val) {
 
 template<>
 hash_t Hash(float_na_equal val) {
-  if (std::isnan(val.val)) {
-    return Hash<float>(std::numeric_limits<float>::quiet_NaN());
-  }
-  return Hash<float>(val.val);
+  return Hash(std::bit_cast<uint32_t>(val.val));
 }
 
 template<>
 hash_t Hash(double_na_equal val) {
-  if (std::isnan(val.val)) {
-    return Hash<double>(std::numeric_limits<double>::quiet_NaN());
-  }
-  return Hash<double>(val.val);
+  return Hash(std::bit_cast<uint64_t>(val.val));
 }
 
 }  // namespace duckdb

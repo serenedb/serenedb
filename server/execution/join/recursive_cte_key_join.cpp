@@ -395,15 +395,11 @@ RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbePartialKey(
   }
   if (!hash_table_state->partial_matcher_initialized) {
     const auto& predicates = layout.KeyComparisons();
-    std::vector<column_t> columns;
-    for (auto key_idx : state_key_indices) {
-      columns.push_back(key_idx);
-    }
-    TupleDataCollection::InitializeChunkState(match_chunk_state,
-                                              layout.KeyTypes(), columns);
+    TupleDataCollection::InitializeChunkState(
+      match_chunk_state, layout.KeyTypes(), state_key_indices);
     partial_matcher.Initialize(false,
                                recursive_state.GetHashTable().GetLayout(),
-                               predicates, std::move(columns));
+                               predicates, state_key_indices);
     hash_table_state->partial_matcher_initialized = true;
   }
 

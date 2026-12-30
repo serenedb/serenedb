@@ -21,6 +21,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -34,7 +36,7 @@ PhysicalTableScan::PhysicalTableScan(
   std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
   std::vector<std::string> names_p,
   std::unique_ptr<TableFilterSet> table_filters_p, idx_t estimated_cardinality,
-  ExtraOperatorInfo extra_info, std::vector<Value> parameters_p,
+  ExtraOperatorInfo extra_info_p, std::vector<Value> parameters_p,
   virtual_column_map_t virtual_columns_p)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::TABLE_SCAN,
                      std::move(types), estimated_cardinality),
@@ -46,9 +48,13 @@ PhysicalTableScan::PhysicalTableScan(
     projection_ids(std::move(projection_ids_p)),
     names(std::move(names_p)),
     table_filters(std::move(table_filters_p)),
-    extra_info(std::move(extra_info)),
+    extra_info(std::move(extra_info_p)),
     parameters(std::move(parameters_p)),
-    virtual_columns(std::move(virtual_columns_p)) {}
+    virtual_columns(std::move(virtual_columns_p)) {
+  if (extra_info.sample_options) {
+    physical_plan.AddSample(*extra_info.sample_options);
+  }
+}
 
 class TableScanGlobalSourceState : public GlobalSourceState {
  public:
@@ -327,23 +333,18 @@ SourceResultType PhysicalTableScan::GetDataInternal(
 ProgressData PhysicalTableScan::GetProgress(ClientContext& context,
                                             GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<TableScanGlobalSourceState>(gstate_p);
-  ProgressData res;
-  if (function.table_scan_progress) {
-    double table_progress = function.table_scan_progress(
-      context, bind_data.get(), gstate.global_state.get());
-    if (table_progress < 0.0) {
-      res.SetInvalid();
-    } else {
-      res.done = table_progress;
-      res.total = 100.0;
-      // Assume cardinality is always 1e3
-      res.Normalize(1e3);
-    }
-  } else {
-    // if table_scan_progress is not implemented we don't support this function
-    // yet in the progress bar
-    res.SetInvalid();
+  // a function without progress isn't supported in the progress bar yet
+  const double percent =
+    function.table_scan_progress
+      ? function.table_scan_progress(context, bind_data.get(),
+                                     gstate.global_state.get())
+      : -1;
+  if (percent < 0) {
+    return ProgressData::Unknown();
   }
+  // Assume cardinality is always 1e3
+  ProgressData res{.done = percent, .total = 100.0};
+  res.Normalize(1e3);
   return res;
 }
 
@@ -368,10 +369,6 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(
                                        gstate.global_state.get(),
                                        partition_info);
   return function.get_partition_data(context.client, input);
-}
-
-std::string PhysicalTableScan::GetName() const {
-  return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 
 void AddProjectionNames(const ColumnIndex& index, const std::string& name,
@@ -496,21 +493,7 @@ void PhysicalTableScan::AddScanParams(MAP& result) const {
     }
   }
 
-  if (extra_info.sample_options) {
-    result["Sample Method"] = absl::StrCat(
-      "System: ", extra_info.sample_options->sample_size.ToString(),
-      extra_info.sample_options->is_percentage ? "%" : " rows");
-  }
-  if (!extra_info.file_filters.empty()) {
-    result["File Filters"] = extra_info.file_filters;
-    if (extra_info.filtered_files.IsValid() &&
-        extra_info.total_files.IsValid()) {
-      result["Scanning Files"] =
-        absl::StrCat(extra_info.filtered_files.GetIndex(), "/",
-                     extra_info.total_files.GetIndex());
-    }
-  }
-
+  extra_info.AddParams(result);
   SetEstimatedCardinality(result, estimated_cardinality);
 }
 
@@ -568,14 +551,6 @@ bool PhysicalTableScan::Equals(const PhysicalOperator& other_p) const {
     return false;
   }
   return true;
-}
-
-bool PhysicalTableScan::ParallelSource() const {
-  return function.function || function.get_partition_data;
-}
-
-TableFunctionParallelism PhysicalTableScan::SourceParallelism() const {
-  return function.parallelism;
 }
 
 void PhysicalTableScan::GetMetrics(ClientContext& context,

@@ -115,6 +115,35 @@ std::vector<std::unique_ptr<ParsedExpression>> AsWritten(
   return written;
 }
 
+bool Contains(const LogicalOperator& plan, const LogicalOperator& searched) {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) { return &op == &searched; });
+}
+
+struct MergeJoin {
+  LogicalOperator* join = nullptr;
+  size_t source_side = 0;
+};
+
+MergeJoin JoinBetween(LogicalOperator& plan, const LogicalOperator& source,
+                      const LogicalOperator& target) {
+  if (plan.children.size() == 2) {
+    for (const size_t side : {0, 1}) {
+      if (Contains(*plan.children[side], source) &&
+          Contains(*plan.children[1 - side], target)) {
+        return {.join = &plan, .source_side = side};
+      }
+    }
+  }
+  for (const auto& child : plan.children) {
+    const auto found = JoinBetween(*child, source, target);
+    if (found.join) {
+      return found;
+    }
+  }
+  return {};
+}
+
 JoinType JoinOf(bool keeps_source, bool keeps_target) {
   if (keeps_source) {
     return keeps_target ? JoinType::OUTER : JoinType::LEFT;
@@ -422,6 +451,7 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   const bool keeps_source = bind_actions(
     *source_binder, MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET);
 
+  const auto& source_plan = *source.plan;
   JoinRef join{JoinRefType::REGULAR};
   join.type = JoinOf(keeps_source, keeps_target);
   join.left = std::make_unique<BoundRefWrapper>(std::move(source),
@@ -433,12 +463,8 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     join.using_columns = std::move(node.using_columns);
   }
   auto root = Bind(join).plan;
-  auto* joined = root.get();
-  while (joined->children.size() == 1) {
-    joined = joined->children[0].get();
-  }
-  SDB_ASSERT(joined->children.size() == 2);
-  const size_t source_side = join.type == JoinType::RIGHT ? 1 : 0;
+  const auto [joined, source_side] = JoinBetween(*root, source_plan, get);
+  SDB_ENSURE(joined, "the join of MERGE has no source or no target");
 
   bind_actions(*this, MergeActionCondition::WHEN_MATCHED);
   for (auto& value : projected) {

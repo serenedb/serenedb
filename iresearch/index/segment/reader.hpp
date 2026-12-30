@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -46,6 +47,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 
@@ -53,8 +56,6 @@ inline constexpr std::string_view kFormatExt = "col";
 
 class CentroidsTree;
 class HnswIndex;
-
-uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
 class SegmentReader final {
  public:
@@ -90,6 +91,9 @@ class SegmentReader final {
   std::span<const TermReader* const> Fields(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
+#ifndef IRESEARCH_NO_VECTOR
+  const AnnEntries* Entries(field_id column) const;
+#endif
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
   template<typename Self>
@@ -97,7 +101,9 @@ class SegmentReader final {
     return std::forward<Self>(self)._store;
   }
 
-  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
+  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width) {
+    return _pieces.emplace_back(*this, meta, width);
+  }
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
   size_t PieceBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
@@ -133,8 +139,10 @@ class SegmentReader final {
   containers::FlatHashMap<field_id, FieldDicts> _by_field;
   std::vector<field_id> _ids;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::NodeHashMap<field_id, HnswIndex> _hnsw;
+  containers::NodeHashMap<field_id, CentroidsTree> _centroids;
+  containers::NodeHashMap<field_id, Lazy<std::unique_ptr<const AnnEntries>>>
+    _entries;
 #endif
 };
 

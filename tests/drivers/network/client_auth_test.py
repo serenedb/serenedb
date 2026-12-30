@@ -547,10 +547,7 @@ def run(binary):
                 else result.stderr.strip().splitlines()[-1])
 
     try:
-        try:
-            os_user = pwd.getpwuid(os.getuid()).pw_name
-        except KeyError:
-            os_user = f"uid{os.getuid()}"
+        os_user = pwd.getpwuid(os.getuid()).pw_name
         su("CREATE ROLE alice LOGIN PASSWORD 'alice_db_pw'")
         su("CREATE ROLE carol LOGIN")
         maps = (f"local {os_user} alice\n"

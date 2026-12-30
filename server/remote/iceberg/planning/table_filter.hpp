@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/optimizer/column_index_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
@@ -31,11 +32,7 @@ struct IcebergTableFilters {
   }
   optional_ptr<const ExpressionFilter> TryGetFilterByColumnIndex(
     const ColumnIndex& column_idx) const {
-    auto entry = table_filters.find(column_idx);
-    if (entry == table_filters.end()) {
-      return nullptr;
-    }
-    return entry->second.get();
+    return irs::FindIn(table_filters, column_idx);
   }
   std::unique_ptr<ExpressionFilter> GetFilterForColumnIndex(
     const ColumnIndex& column_index) const;

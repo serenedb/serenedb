@@ -11,32 +11,123 @@
 
 #include "server/optimizer/scalar_fn_pushdown.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
+namespace {
+
+bool PassesEveryRow(const LogicalOperator& op, const LogicalGet& get) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_GET:
+      return &op == &get;
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+      return PassesEveryRow(*op.children[0], get);
+    case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
+      return PassesEveryRow(*op.children[0], get) ||
+             PassesEveryRow(*op.children[1], get);
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+      const auto type = downCast<LogicalComparisonJoin>(op).join_type;
+      const bool left = IsLeftOuterJoin(type) || type == JoinType::MARK ||
+                        type == JoinType::SINGLE;
+      return (left && PassesEveryRow(*op.children[0], get)) ||
+             (IsRightOuterJoin(type) && PassesEveryRow(*op.children[1], get));
+    }
+    default:
+      return false;
+  }
+}
+
+bool ReadsByPosition(const LogicalOperator& op, idx_t child) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+    case LogicalOperatorType::LOGICAL_UNNEST:
+    case LogicalOperatorType::LOGICAL_LIMIT:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_SAMPLE:
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+    case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
+      return false;
+    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+      return child == 0;
+    default:
+      return true;
+  }
+}
+
+bool ReadsSomeRows(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+      return op.expressions.size() > 1;
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
+                             [](const JoinCondition& condition) {
+                               return condition.IsComparison();
+                             });
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 void ScalarFnCollect::VisitOperator(LogicalOperator& op) {
-  /*
-   * Logical projection expressions are columns which reference underlying
-   * GETs. Don't process them, as they would add conflicts for every column
-   * used in projection. Example: PROJECTION(col) -> GET(col). We don't want
-   * to visit BoundColumnRefExpression in PROJECTION to avoid registering a
-   * non-existent conflict.
-   *
-   * However, ScalarFnReplace will visit them because we need to update their
-   * types if pushdown succeeded.
-   */
-  if (op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
-      projections.count(downCast<LogicalProjection>(op).table_index)) {
-    VisitOperatorChildren(op);
+  VisitOperatorChildren(op);
+  for (idx_t child = 0; child < op.children.size(); child++) {
+    if (ReadsByPosition(op, child)) {
+      KeepColumns(*op.children[child], analyses, projections);
+    }
+  }
+  reader = op;
+  some_rows = ReadsSomeRows(op);
+  if (op.type != LogicalOperatorType::LOGICAL_PROJECTION ||
+      !projections.count(downCast<LogicalProjection>(op).table_index)) {
+    VisitOperatorExpressions(op);
     return;
   }
-  LogicalOperatorVisitor::VisitOperator(op);
+  for (auto& expr : op.expressions) {
+    if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      VisitExpression(&expr);
+    }
+  }
+}
+
+std::unique_ptr<Expression> ScalarFnCollect::VisitBranches(
+  std::unique_ptr<Expression>* ptr) {
+  const bool outer = some_rows;
+  ExpressionIterator::EnumerateChildren(
+    **ptr, [&](std::unique_ptr<Expression>& child) {
+      VisitExpression(&child);
+      some_rows = true;
+    });
+  some_rows = outer;
+  return std::move(*ptr);
 }
 
 std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
@@ -58,32 +149,56 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     // pre-function behavior.
     return nullptr;
   }
-  if (expr.GetChildren().size() != 1 ||
-      expr.GetChildren()[0]->GetExpressionType() !=
-        ExpressionType::BOUND_COLUMN_REF) {
+  const auto function = ExpressionFilter::GetColumnFunction(expr);
+  if (!function || function->input->GetExpressionType() !=
+                     ExpressionType::BOUND_COLUMN_REF) {
     // Descend into children so e.g. fn(col, other) still sees "col" and
     // registers a conflict
     return nullptr;
   }
-  const auto& bound_col =
-    downCast<BoundColumnRefExpression>(*expr.GetChildren()[0]);
+  const auto& bound_col = downCast<BoundColumnRefExpression>(*function->input);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;
   }
-  auto& col_to_expr = binding->analysis.col_to_expr;
+  auto& [get, col_to_expr, worth_pushing, _] = binding->analysis;
+  if (function->output == irs::ColumnOutput::ByteLength ||
+      (!some_rows && absl::c_any_of(reader->children, [&](const auto& child) {
+        return PassesEveryRow(*child, get);
+      }))) {
+    worth_pushing.insert(binding->column_index);
+  }
 
   if (auto it = col_to_expr.find(binding->column_index);
       it == col_to_expr.end()) {
     // This is the first time we see the column used by a single function.
     col_to_expr.emplace(binding->column_index, &expr);
-  } else if (it->second == nullptr || !it->second->Equals(expr)) {
-    // Either column is used with different function in "expr" or
-    // there already is a conflict.
+  } else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)
+                              ->Computes(*function)) {
     it->second = nullptr;
   }
 
   return std::move(*ptr);
+}
+
+std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
+  BoundOperatorExpression& expr, std::unique_ptr<Expression>* ptr) {
+  if (expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
+    return VisitBranches(ptr);
+  }
+  if ((expr.GetExpressionType() != ExpressionType::OPERATOR_IS_NULL &&
+       expr.GetExpressionType() != ExpressionType::OPERATOR_IS_NOT_NULL) ||
+      expr.GetChildren().size() != 1 ||
+      expr.GetChildren()[0]->GetExpressionType() !=
+        ExpressionType::BOUND_COLUMN_REF) {
+    return nullptr;
+  }
+  return std::move(*ptr);
+}
+
+void ScalarFnReplace::VisitOperator(LogicalOperator& op) {
+  VisitOperatorExpressions(op);
+  VisitOperatorChildren(op);
 }
 
 std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
@@ -99,7 +214,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     const LogicalType return_type =
       analysis.get.returned_types[analysis.StorageIndex(column_index)];
     expr.SetReturnType(return_type);
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -114,7 +229,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     // (CastCollect/CastReplace).
     return nullptr;
   }
-  if (expr.GetChildren().size() != 1 ||
+  if (!ExpressionFilter::GetColumnFunction(expr) ||
       expr.GetChildren()[0]->GetExpressionType() !=
         ExpressionType::BOUND_COLUMN_REF) {
     return nullptr;  // Same as in ScalarFnCollect::VisitReplace
@@ -134,19 +249,12 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
 
   const LogicalType return_type =
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
+  bound_col_base->SetAlias(expr.GetName());
   bound_col_base->SetReturnType(return_type);
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);
 }
-
-ScalarFnCollect::ScalarFnCollect(Analyses& analyses,
-                                 const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-ScalarFnReplace::ScalarFnReplace(Analyses& analyses,
-                                 const Projections& projections)
-  : analyses(analyses), projections(projections) {}
 
 }  // namespace duckdb

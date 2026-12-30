@@ -20,6 +20,7 @@
 
 #include "server/session/parse_iterator.hpp"
 
+#include "iresearch/utils/system/profiler.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/parser.hpp"
 #include "server/session/connection_context.hpp"
@@ -45,47 +46,25 @@ ParseIterator::ParseIterator(sdb::ConnectionContext& context,
     _parser{context},
     _next{Tokenize(_sql, _tokens)} {}
 
-ParseIterator::Parsed ParseIterator::Parse() {
-  Parsed parsed{.position = _next.Position(), .offset = _next_offset};
-  if (!_parser) {
-    return parsed;
-  }
-  _options = _context.GetParserOptions();
-  _parser->SetOptions(_options);
-  parsed.timer.Start();
-  parsed.statement = _parser->ParseNextStatement(_next, _sql, _next_offset);
-  parsed.timer.End();
-  if (_next.AtEnd()) {
-    _parser.reset();
-  }
-  return parsed;
-}
-
-size_t ParseIterator::ParseAhead() {
-  for (auto parsed = Parse(); parsed.statement; parsed = Parse()) {
-    _ahead.push_back(std::move(parsed));
-  }
-  return _ahead.size();
-}
-
 bool ParseIterator::Peek() {
   if (_statement) {
     return true;
   }
-  if (_taken < _ahead.size() && _context.GetParserOptions() != _options) {
-    const auto& next = _ahead[_taken];
-    _next.SetPosition(next.position);
-    _next_offset = next.offset;
-    _parser.emplace(_context);
-    _ahead.clear();
-    _taken = 0;
-  }
-  auto parsed = _taken < _ahead.size() ? std::move(_ahead[_taken++]) : Parse();
-  if (!parsed.statement) {
+  if (!_parser) {
     return false;
   }
-  _statement = std::move(parsed.statement);
-  _context.parser_timer = parsed.timer;
+  _parser->SetOptions(_context.GetParserOptions());
+  Profiler timer;
+  timer.Start();
+  _statement = _parser->ParseNextStatement(_next, _sql, _next_offset);
+  if (_next.AtEnd()) {
+    _parser.reset();
+  }
+  if (!_statement) {
+    return false;
+  }
+  timer.End();
+  _context.parser_timer = timer;
   return true;
 }
 

@@ -32,15 +32,18 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/names.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/statement/alter.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -261,8 +264,7 @@ class IndexBuilder final {
 
   void Finish() {
     auto& used = _definition.used;
-    absl::c_sort(used);
-    used.erase(std::ranges::unique(used).begin(), used.end());
+    irs::containers::SortUnique(used);
     if (_session_object && !sdb::catalog::IsSession(_index.header.oid)) {
       ThrowUsesTemporary(_binder, *_session_object,
                          absl::StrCat("index \"", _index.header.name, "\""));
@@ -749,13 +751,27 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
 }
 
 BoundStatement Binder::Bind(ReindexStatement& statement) {
-  const ObjectName name{statement.name};
-  const auto found = FindTarget(
-    *this, {
-             .type = statement.of_table ? ObjectType::Table : ObjectType::Index,
-             .name = name,
-             .use = AclMode::Maintain,
-           });
+  const auto found = [&] -> FoundTarget {
+    const auto& name = statement.name;
+    if (statement.reference) {
+      const auto index =
+        GetRelation(name, statement.reference,
+                    {
+                      .place = name.place.GetIdentifierName(),
+                      .schema = name.schema.GetIdentifierName(),
+                      .name = name.name.GetIdentifierName(),
+                    },
+                    {});
+      return {.object = std::get<sdb::catalog::LocalRelation>(index).object};
+    }
+    const ObjectName written{name};
+    return FindTarget(*this, {
+                               .type = statement.of_table ? ObjectType::Table
+                                                          : ObjectType::Index,
+                               .name = written,
+                               .use = AclMode::Maintain,
+                             });
+  }();
   if (found.server) {
     sdb::catalog::ThrowRemoteCannot(*found.server, "rebuild an index");
   }

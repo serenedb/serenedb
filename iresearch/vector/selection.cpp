@@ -37,8 +37,6 @@ SelectionData::SelectionData(idx_t count) {
 #endif
 }
 
-SelectionData::~SelectionData() = default;
-
 namespace {
 
 constexpr idx_t WORD_ROWS = 64;
@@ -126,12 +124,11 @@ void SelectionVector::Sort(idx_t count) {
 // LCOV_EXCL_STOP
 
 std::shared_ptr<SelectionData> SelectionVector::Slice(
-  const SelectionVector& sel, idx_t count) const {
+  const SelectionVector& sel, idx_t count, idx_t offset) const {
   auto data = std::make_shared<SelectionData>(count);
   auto result_ptr = reinterpret_cast<sel_t*>(data->owned_data.get());
-  // for every element, we perform result[i] = target[new[i]]
   for (idx_t i = 0; i < count; i++) {
-    auto new_idx = sel.get_index(i);
+    auto new_idx = sel.get_index(offset + i);
     auto idx = this->get_index(new_idx);
     result_ptr[i] = UnsafeNumericCast<sel_t>(idx);
   }
@@ -208,7 +205,7 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(vector_size >= 1);
   for (idx_t i = 0; i < count; i++) {

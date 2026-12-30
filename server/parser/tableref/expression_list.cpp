@@ -16,6 +16,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 
@@ -32,6 +33,18 @@ std::string ExpressionListRef::ValuesToString() const {
                       ")");
     };
   return absl::StrCat("VALUES ", absl::StrJoin(values, ", ", row_formatter));
+}
+
+void ExpressionListRef::VerifyShape(const Deserializer& deserializer) const {
+  const auto columns = values.front().size();
+  deserializer.RequirePart("values", columns != 0);
+  const auto fits = [&](const auto& list) { return list.size() == columns; };
+  if (!absl::c_all_of(values, fits) ||
+      !(expected_types.empty() || fits(expected_types)) ||
+      !(expected_names.empty() || fits(expected_names))) {
+    deserializer.ThrowInvalid(
+      "The rows, types and names of a VALUES list differ in length");
+  }
 }
 
 bool ExpressionListRef::Equals(const TableRef& other_p) const {

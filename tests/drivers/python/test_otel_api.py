@@ -213,12 +213,21 @@ def test_missing_privilege_is_forbidden(conn):
         credentials = base64.b64encode(f"{role}:drv_otel_pw".encode()).decode()
         headers = {"Authorization": f"Basic {credentials}"}
         body = (FIXTURES / "logs/basic.json").read_bytes()
-        status, payload = _post(conn, "/v1/logs", body, headers=headers)
-        assert status == 503, payload
-        assert "schema is missing" in json.loads(payload)["message"], payload
-        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-            pg.execute(f"GRANT SELECT ON otel_logs TO {role}")
-        status, payload = _post(conn, "/v1/logs", body, headers=headers)
+        denied = {"code": 7, "message": "permission denied for table otel_logs", "details": []}
+        for change, expected in (
+            (None, 403),
+            (f"GRANT SELECT ON otel_logs TO {role}", 403),
+            (f"GRANT INSERT ON otel_logs TO {role}", 200),
+            (f"REVOKE SELECT, INSERT ON otel_logs FROM {role}", 403),
+        ):
+            if change:
+                with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+                    pg.execute(change)
+            status, payload = _post(conn, "/v1/logs", body, headers=headers)
+            assert status == expected, (change, payload)
+            assert json.loads(payload) == (denied if expected == 403 else {}), (change, payload)
+        metrics = (FIXTURES / "metrics/mixed_batch.json").read_bytes()
+        status, payload = _post(conn, "/v1/metrics", metrics, headers=headers)
         assert status == 403, payload
         assert json.loads(payload)["code"] == 7, payload
     finally:

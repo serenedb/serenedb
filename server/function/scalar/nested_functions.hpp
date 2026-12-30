@@ -48,6 +48,10 @@ struct MapUtil {
   static void ReinterpretMap(Vector& target, const Vector& other);
 };
 
+void SliceListElements(Vector& result, const Vector& child,
+                       SelectionVector& selected, idx_t matches,
+                       const ValidityMask& validity, idx_t count);
+
 void StructPackFunction(DataChunk& args, ExpressionState& state,
                         Vector& result);
 

@@ -11,108 +11,58 @@
 
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "server/function/scalar/list/contains_or_position.hpp"
 #include "server/function/scalar/map/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
+namespace {
 
-static void MapExtractValueFunc(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
+template<bool AsList>
+void MapExtract(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto count = args.size();
+  const auto& maps = args.data[0];
+  Vector positions(LogicalType::INTEGER, count);
+  ListSearchOp<int32_t>(maps, MapVector::GetKeys(maps), args.data[1], positions,
+                        count, ListSearchState::Get(state));
 
-  const auto& map_vec = args.data[0];
-  const auto& arg_vec = args.data[1];
-
-  const auto& key_vec = MapVector::GetKeys(map_vec);
-  const auto& val_vec = MapVector::GetValues(map_vec);
-
-  // Collect the matching positions
-  Vector pos_vec(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(),
-                        ListSearchState::Get(state));
-
-  UnifiedVectorFormat pos_format;
-  UnifiedVectorFormat lst_format;
-
-  pos_vec.ToUnifiedFormat(pos_format);
-  map_vec.ToUnifiedFormat(lst_format);
-
-  const auto pos_data = UnifiedVectorFormat::GetData<int32_t>(pos_format);
-  const auto inc_list_data =
-    UnifiedVectorFormat::GetData<list_entry_t>(lst_format);
-
-  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-    auto lst_idx = lst_format.sel->get_index(row_idx);
-    if (!lst_format.validity.RowIsValid(lst_idx)) {
-      FlatVector::SetNull(result, row_idx, true);
-      continue;
+  const auto entries = maps.Values<list_entry_t>();
+  const auto* offsets = FlatVector::GetData<int32_t>(positions);
+  const auto& validity = FlatVector::Validity(positions);
+  auto* lists =
+    AsList ? FlatVector::GetDataMutable<list_entry_t>(result) : nullptr;
+  SelectionVector selected(count);
+  idx_t matches = 0;
+  for (idx_t row = 0; row < count; ++row) {
+    const bool found = validity.RowIsValid(row);
+    if constexpr (AsList) {
+      lists[row] = {matches, found};
     }
-
-    const auto pos_idx = pos_format.sel->get_index(row_idx);
-    if (!pos_format.validity.RowIsValid(pos_idx)) {
-      // We didnt find the key in the map, so return NULL
-      FlatVector::SetNull(result, row_idx, true);
-      continue;
+    if (found) {
+      selected.set_index(matches++,
+                         entries[row].GetValue().offset +
+                           UnsafeNumericCast<idx_t>(offsets[row] - 1));
     }
-
-    // Compute the actual position of the value in the map value vector
-    const auto pos = inc_list_data[lst_idx].offset +
-                     UnsafeNumericCast<idx_t>(pos_data[pos_idx] - 1);
-    VectorOperations::Copy(val_vec, result, pos + 1, pos, row_idx);
   }
 
-  if (args.size() == 1) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-  }
-
-  result.Verify();
-}
-
-static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  const auto count = args.size();
-
-  const auto& map_vec = args.data[0];
-  const auto& arg_vec = args.data[1];
-
-  const auto& key_vec = MapVector::GetKeys(map_vec);
-  const auto& val_vec = MapVector::GetValues(map_vec);
-
-  // Collect the matching positions
-  Vector pos_vec(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(map_vec, key_vec, arg_vec, pos_vec, args.size(),
-                        ListSearchState::Get(state));
-
-  auto pos_entries = pos_vec.Values<int32_t>();
-  auto map_entries = map_vec.Values<list_entry_t>();
-  auto out_list_data = FlatVector::Writer<list_entry_t>(result, count);
-
-  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-    auto map_entry = map_entries[row_idx];
-    if (!map_entry.IsValid()) {
-      out_list_data.WriteNull();
-      continue;
-    }
-
-    auto list = out_list_data.WriteDynamicList();
-    auto pos_entry = pos_entries[row_idx];
-    if (!pos_entry.IsValid()) {
-      // key not found: return empty list
-      continue;
-    }
-
-    const auto& inc_list = map_entry.GetValue();
-    const auto pos =
-      inc_list.offset + UnsafeNumericCast<idx_t>(pos_entry.GetValue() - 1);
-    list.Append(val_vec, *FlatVector::IncrementalSelectionVector(), pos, 1);
+  const auto& values = MapVector::GetValues(maps);
+  if constexpr (AsList) {
+    FlatVector::SetSize(result, count);
+    FlatVector::CopyValidity(result, maps, count);
+    ListVector::GetChildMutable(result).Slice(values, selected, matches);
+  } else {
+    SliceListElements(result, values, selected, matches, validity, count);
   }
 }
 
-static std::unique_ptr<BaseStatistics> MapExtractValueStats(
+std::unique_ptr<BaseStatistics> MapExtractValueStats(
   ClientContext&, FunctionStatisticsInput& input) {
   auto& entry_stats = ListStats::GetChildStats(input.child_stats[0]);
   auto value_copy = StructStats::GetChildStats(entry_stats, 1).Copy();
@@ -125,11 +75,13 @@ static std::unique_ptr<BaseStatistics> MapExtractValueStats(
   return value_copy.ToUnique();
 }
 
+}  // namespace
+
 ScalarFunction MapExtractValueFun::GetFunction() {
   auto key_type = LogicalType::TEMPLATE("K");
   auto val_type = LogicalType::TEMPLATE("V");
 
-  ScalarFunction fun({}, val_type, MapExtractValueFunc);
+  ScalarFunction fun({}, val_type, MapExtract<false>);
   fun.GetSignature()
     .AddParameter("map", LogicalType::MAP(key_type, val_type))
     .AddParameter("key", key_type);
@@ -143,7 +95,7 @@ ScalarFunction MapExtractFun::GetFunction() {
   auto key_type = LogicalType::TEMPLATE("K");
   auto val_type = LogicalType::TEMPLATE("V");
 
-  ScalarFunction fun({}, LogicalType::LIST(val_type), MapExtractListFunc);
+  ScalarFunction fun({}, LogicalType::LIST(val_type), MapExtract<true>);
   fun.GetSignature()
     .AddParameter("map", LogicalType::MAP(key_type, val_type))
     .AddParameter("key", key_type);

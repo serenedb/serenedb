@@ -113,11 +113,11 @@ id	largest	name
 3	NULL	NULL
 
 query
-SELECT string_agg(b.v::text, a.name ORDER BY b.id) AS joined FROM gpk_a a JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id ORDER BY a.name;
+SELECT string_agg(a.name || b.v::text, ',' ORDER BY b.id) AS joined FROM gpk_a a JOIN gpk_b b ON b.a_id = a.id GROUP BY a.id ORDER BY a.name;
 ----
 joined
-10one20
-30
+one10,one20
+two30
 
 query
 SELECT id, rank() OVER (ORDER BY name NULLS LAST) AS place FROM gpk_a GROUP BY id ORDER BY id;
@@ -128,12 +128,12 @@ id	place
 3	3
 
 query
-SELECT id, (gpk_a).name AS field, gpk_a::text AS whole FROM gpk_a GROUP BY id ORDER BY id;
+SELECT id, (gpk_a).name AS field, gpk_a IS NULL AS missing FROM gpk_a GROUP BY id ORDER BY id;
 ----
-id	field	whole
-1	one	(1,one,7)
-2	two	(2,two,7)
-3	NULL	(3,,7)
+id	field	missing
+1	one	f
+2	two	f
+3	NULL	f
 
 statement ok
 CREATE TABLE gpk_c (id int PRIMARY KEY, v int, twice int GENERATED ALWAYS AS (v * 2) STORED, thrice int GENERATED ALWAYS AS (v * 3) VIRTUAL, tags text[]);

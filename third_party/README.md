@@ -41,16 +41,19 @@ CPUs, one commit of its version branch leaves them out, and its message has the
 
 29 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
 
-5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
-`openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch
-config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
-`postgres-cmake` carries the code generated from PostgreSQL.
+6 wrappers: `icu-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
+`libxml2-cmake`, `openssl-cmake`, `postgres-cmake`. Three of them carry
+generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
+`openssl-cmake`; `icu-cmake` and `postgres-cmake` carry the code generated from
+the Unicode data and from PostgreSQL. These five are committed because making
+them takes downloads or the dependency's own configure on every platform; all
+other generated code is made by the build.
 
 2 directories in-tree rather than submodules -- historical, to be fixed:
 `llhttp`, `magic_enum`.
 
-6 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`parquet`, `pdqsort`, `ska_sort`, `tdigest`, `vergesort`.
+3 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`parquet`, `tdigest`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include
 spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
@@ -60,7 +63,7 @@ spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
-ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
+ICU target that avoids a `re2 -> ICU::uc -> iresearch -> re2` cycle.
 
 # Updating
 
@@ -95,7 +98,7 @@ and so do we.
 
 Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
 
-`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
+`postgres-cmake` holds what that script generates from PostgreSQL, and `icu-cmake` what `scripts/icu/` generates from the Unicode Consortium's data, both laid out at the paths the code including it spells (`server/catalog/system/generated/acl_defaults.gen.inc`), and the build puts them on the include path beside the repository root.
 
 ## OpenSSL
 
@@ -103,7 +106,7 @@ Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a relea
 
 ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
 
-The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
+The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/hash/crypto.hpp`, whose classes initialize it.
 
 ## llvm-project
 

@@ -1,0 +1,83 @@
+# Only a string that is itself the name of an object makes a definition depend on
+# it. A name that is put together, or that a function returns, is looked for when
+# the definition is used.
+
+statement ok
+CREATE SEQUENCE nms_s;
+
+statement ok
+CREATE TABLE nms_t (a BIGINT DEFAULT nextval('nms_s'), b BIGINT DEFAULT nextval('nms_s' || ''), c BIGINT DEFAULT nextval(lower('nms_s')), d TEXT DEFAULT concat('nms_s', currval(lower('NMS_S'))::text));
+
+query
+SELECT a.attname, count(p.objid) AS uses
+FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+LEFT JOIN pg_depend p ON p.classid = 'pg_attrdef'::regclass AND p.objid = d.oid AND p.refobjid = 'nms_s'::regclass
+WHERE d.adrelid = 'nms_t'::regclass GROUP BY 1 ORDER BY 1;
+----
+attname	uses
+a	1
+b	0
+c	0
+d	0
+
+statement ok
+ALTER TABLE nms_t ALTER COLUMN a DROP DEFAULT;
+
+statement ok
+ALTER SEQUENCE nms_s RENAME TO nms_new;
+
+statement error relation "nms_s" does not exist
+INSERT INTO nms_t (a, c) VALUES (1, 1);
+
+statement ok
+CREATE SEQUENCE nms_s START WITH 100;
+
+statement ok
+INSERT INTO nms_t DEFAULT VALUES;
+
+query
+SELECT * FROM nms_t;
+----
+a	b	c	d
+NULL	100	101	nms_s101
+
+statement ok
+DROP SEQUENCE nms_s;
+
+# A cast to text, COALESCE and CASE compute a text, a cast to regclass names the
+# sequence.
+statement ok
+CREATE SEQUENCE nms_other;
+
+statement ok
+CREATE TABLE nms_u (a BIGINT DEFAULT nextval('nms_other'::regclass), b BIGINT DEFAULT nextval('nms_other'::text),
+  c BIGINT DEFAULT nextval(COALESCE('nms_other', 'x')), d BIGINT DEFAULT nextval(CASE WHEN true THEN 'nms_other' ELSE 'x' END),
+  e BIGINT DEFAULT nextval('nms_other'::varchar::regclass));
+
+query
+SELECT a.attname, count(p.objid) AS uses
+FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+LEFT JOIN pg_depend p ON p.classid = 'pg_attrdef'::regclass AND p.objid = d.oid AND p.refobjid = 'nms_other'::regclass
+WHERE d.adrelid = 'nms_u'::regclass GROUP BY 1 ORDER BY 1;
+----
+attname	uses
+a	1
+b	0
+c	0
+d	0
+e	0
+
+query
+INSERT INTO nms_u DEFAULT VALUES RETURNING *;
+----
+a	b	c	d	e
+1	2	3	4	5
+
+statement ok
+ALTER TABLE nms_u ALTER COLUMN a DROP DEFAULT;
+
+statement ok
+DROP SEQUENCE nms_other;
+
+statement error relation "nms_other" does not exist
+INSERT INTO nms_u DEFAULT VALUES;

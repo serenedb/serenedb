@@ -28,7 +28,8 @@
 
 #include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::block_codec {
 
@@ -44,7 +45,7 @@ struct EncodeOptions {
 
 inline constexpr uint32_t kMaskBits = BitsRequired<uint64_t>();
 
-inline constexpr uint32_t PaddedLen(uint32_t len) noexcept {
+constexpr uint32_t PaddedLen(uint32_t len) noexcept {
   return (len + kMaskBits - 1) / kMaskBits * kMaskBits;
 }
 
@@ -269,7 +270,7 @@ IRS_NO_INLINE void PackWidth(const uint32_t* in, uint32_t len,
 template<bool Full, bool Mask>
 void PackBits(uint32_t bits, const uint32_t* in, uint32_t len,
               byte_type* out) noexcept {
-  Resolve<ByteAxis<kMaxWidth + 1>>(bits, [&]<uint32_t B>() IRS_FORCE_INLINE {
+  Resolve<ByteAxis<kMaxWidth + 1>>(bits, [&]<uint32_t B> IRS_FORCE_INLINE {
     PackWidth<B, Full, Mask>(in, len, out);
   });
 }

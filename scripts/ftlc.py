@@ -36,7 +36,7 @@ OVERLAY_ROOTS = (
     "third_party/yaclib/include",
 )
 OWN_LIBRARY = re.compile(r"third_party/llvm-project/")
-UNSUPPORTED = re.compile(r"iresearch/spatial/modules/boost/")
+UNSUPPORTED = re.compile(r"server/function/spatial/boost/")
 TWO_ARGUMENTS = {"-o", "-MF", "-MT", "-MQ", "-mllvm"}
 DROPPED = (
     "-O",

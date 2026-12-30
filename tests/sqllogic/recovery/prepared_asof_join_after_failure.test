@@ -1,0 +1,145 @@
+statement ok
+CREATE TABLE paf_l AS SELECT g % 50 AS k, g AS t FROM generate_series(1, 2000) g;
+
+
+statement ok
+CREATE TABLE paf_r AS SELECT g % 50 AS k, g * 2 AS t FROM generate_series(1, 2000) g;
+
+
+statement ok
+CREATE SEQUENCE paf_s;
+
+
+statement ok
+SELECT setval('paf_s', 2);
+
+
+statement ok
+PREPARE paf_count AS SELECT count(*) AS n FROM (SELECT k, t FROM paf_l WHERE 1 / (CASE WHEN t = 1000 THEN currval('paf_s') - 1 ELSE 1 END) = 1) l ASOF JOIN paf_r r ON l.k = r.k AND l.t >= r.t;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE paf_count;
+----
+QUERY PLAN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    ASOF_JOIN (est=400) Join Type: INNER; Conditions: k = k, t >= t
+      FILTER (est=2000) Expression: ((1 // CASE  WHEN ((t = 1000)) THEN ((currval('paf_s') - 1)) ELSE 1 END) = 1)
+        IRESEARCH_SCAN (est=2000) Table: paf_l; Projections: t, k; Column Filter: (t >= 2)
+      IRESEARCH_SCAN (est=2000) Table: paf_r; Projections: k, t; Column Filter: (t <= 2000)
+
+
+query
+EXECUTE paf_count;
+----
+n
+1950
+
+
+statement ok
+SELECT setval('paf_s', 1);
+
+
+statement error
+EXECUTE paf_count;
+----
+db error: ERROR: Division by zero in expression (1 // CASE  WHEN ((t = 1000)) THEN ((currval('paf_s') - 1)) ELSE 1 END). Use TRY(...) to return NULL for this expression.
+
+
+statement ok
+SELECT setval('paf_s', 2);
+
+
+query
+EXECUTE paf_count;
+----
+n
+1950
+
+
+statement ok
+SET asof_loop_join_threshold = 0;
+
+
+statement ok
+CREATE TABLE paf_trades (symbol TEXT, at INT, note TEXT);
+
+
+statement ok
+CREATE TABLE paf_quotes (symbol TEXT, at INT, price INT);
+
+
+statement ok
+INSERT INTO paf_trades VALUES ('one', 5, 'before any quote'), ('one', 12, 'first'), ('one', 30, 'second'), ('two', 21, 'third');
+
+
+statement ok
+INSERT INTO paf_quotes VALUES ('one', 10, 100), ('one', 20, 110), ('two', 20, 200), ('two', 40, 210);
+
+
+statement ok
+PREPARE paf_price(INT, INT) AS SELECT t.note, q.price FROM (SELECT symbol, at / $1 AS at, note FROM paf_trades) t ASOF LEFT JOIN (SELECT symbol, at / $2 AS at, price FROM paf_quotes) q ON t.symbol = q.symbol AND t.at >= q.at;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE paf_price(1, 1);
+----
+QUERY PLAN
+EXECUTE
+  PROJECTION (est=4) Projections: note, price
+    ASOF_JOIN (est=4) Join Type: LEFT; Conditions: symbol = symbol, at >= at
+      PROJECTION (est=4) Projections: symbol, at, note
+        IRESEARCH_SCAN (est=4) Table: paf_trades; Projections: symbol, at, note
+      PROJECTION (est=4) Projections: symbol, at, price
+        IRESEARCH_SCAN (est=4) Table: paf_quotes; Projections: symbol, at, price
+
+
+query rowsort
+EXECUTE paf_price(1, 1);
+----
+note	price
+before any quote	NULL
+first	100
+second	110
+third	200
+
+
+statement error
+EXECUTE paf_price(1, 0);
+----
+db error: ERROR: Division by zero in expression (at // $2). Use TRY(...) to return NULL for this expression.
+
+
+query rowsort
+EXECUTE paf_price(1, 1);
+----
+note	price
+before any quote	NULL
+first	100
+second	110
+third	200
+
+
+statement error
+EXECUTE paf_price(0, 1);
+----
+db error: ERROR: Division by zero in expression (at // $1). Use TRY(...) to return NULL for this expression.
+
+
+query rowsort
+EXECUTE paf_price(1, 1);
+----
+note	price
+before any quote	NULL
+first	100
+second	110
+third	200
+
+
+query
+SELECT name, generic_plans > 0 AS kept, custom_plans FROM pg_prepared_statements WHERE name IN ('paf_count', 'paf_price') ORDER BY name;
+----
+name	kept	custom_plans
+paf_count	t	0
+paf_price	t	0

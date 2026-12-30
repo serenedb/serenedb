@@ -115,6 +115,7 @@ SetStatement:
     - SetTimeZone
     - StandardAssignment
     - SetTransaction
+    - SetNames
     - SetSessionCharacteristics
     - SetRole
     - SetSessionAuthorization
@@ -481,12 +482,13 @@ Expression:
     - InExpressionList
     - InSelectStatement
     - BetweenClause
+    - LikeAnyAllClause
     - LikeClause
     - EscapeClause
     - OtherOperatorExpression
     - InfixOtherOperatorExpression
     - CustomPrefixExpression
-    - BitwiseExpression
+    - QualifiedPrefixExpression
     - TildeExpression
     - AdditiveExpression
     - MultiplicativeExpression
@@ -498,6 +500,7 @@ Expression:
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
+    - PrefixedQualifiedExpression
     - ConstantLiteral
     - Parameter
     - AnonymousParameter
@@ -580,6 +583,7 @@ Expression:
     - ZoneIntervalWithPrecision
     - ZoneLocal
     - ZoneDefault
+    - SetNamesValue
     - ZoneStringLiteral
     - ZoneIdentifier
     - ZoneNumber
@@ -843,6 +847,8 @@ GenericCopyOptionList:
     - CopyOptionList
     - SpecializedOptionList
     - ExplainOptionList
+    - AnalyzeOptions
+    - AnalyzeVerbose
 
 WindowBoundaryExpressionList:
   type: "std::vector<WindowBoundaryExpression>"
@@ -1013,7 +1019,11 @@ ParameterClause:
   rules:
     - MacroParameter
     - SimpleParameter
+    - TypedParameter
+    - LoneParameter
+    - PlainParameter
     - NamedParameter
+    - NameModeParameter
     - ModeParameter
     - DefaultParameter
     - ParameterSignature
@@ -1292,6 +1302,7 @@ String:
     - Identifier
     - ReservedKeyword
     - LikeVariations
+    - LikeAnyAllToken
     - LikeToken
     - ILikeToken
     - GlobToken
@@ -1309,7 +1320,6 @@ String:
     - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
-    - BitOperator
     - Term
     - ZoneSign
     - Factor
@@ -1318,7 +1328,6 @@ String:
     - MinusPrefixOperator
     - PlusPrefixOperator
     - TildePrefixOperator
-    - DoubleNotPrefixOperator
     - QuestionMarkPrefixOperator
     - Framing
     - RowsFraming
@@ -1336,7 +1345,7 @@ String:
     - RollupKeyword
     - OperatorLiteral
     - CustomPrefixOperator
-    - VacuumOption
+    - QualifiedPrefixOperator
     - OptAnalyze
     - OptFull
     - OptFreeze
@@ -1362,6 +1371,7 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
+    - ChainClause
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -1432,7 +1442,6 @@ Bool:
     - JobSuspended
     - IfExists
     - IncludeOrExcludeNulls
-    - AnalyzeVerbose
     - CheckpointForce
     - IfNotExists
     - OrReplace
@@ -1750,7 +1759,6 @@ MethodArguments:
 BinaryExpressionTail:
   type: "BinaryExpressionTail"
   rules:
-    - BitwiseExpressionTail
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
@@ -1892,7 +1900,8 @@ overrides:
   IntoNameValues: "UnpivotNameValues"
   RoutineSignature: "ObjectName"
   CreateTableColumnList: "std::vector<TableElement>"
-  AnalyzeTarget: "AnalyzeTarget"
+  AnalyzeTarget: "VacuumTarget"
+  AnalyzeTargets: "std::vector<VacuumTarget>"
   WithClause: "CommonTableExpressionMap"
   SubsetElement: "MatchRecognizeSubset"
   SubsetClause: "std::vector<MatchRecognizeSubset>"
@@ -1903,6 +1912,9 @@ overrides:
   AsMacroBody:
     type: "FunctionBodyClause"
     pass_tokens: true
+  TypeOrName:
+    type: "ParameterClause"
+    pass_tokens: true
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"
   MacroDefinition: "FunctionWithType"
@@ -1911,7 +1923,7 @@ overrides:
   MemberOption: "MemberOptionClause"
   Privilege: "PrivilegeClause"
   NotExpression: "std::vector<bool>"
-  IsDistinctFromTail: "IsDistinctFromTail"
+  IsDistinctFromTail: "ComparisonExpressionTail"
   ComparisonExpressionTail: "ComparisonExpressionTail"
   IsExpressionContinuation: "IsExpressionContinuation"
   PredicateTails: "PredicateTails"
@@ -1933,7 +1945,7 @@ overrides:
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments: "CastArguments"
   TrimArguments: "TrimArguments"
-  WithStatement: "std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>"
+  WithStatement: "WithStatement"
   SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
 
@@ -2041,7 +2053,6 @@ collapsible_rules:
   - BetweenInLikeExpression
   - OtherOperatorExpression
   - InfixOtherOperatorExpression
-  - BitwiseExpression
   - TildeExpression
   - AdditiveExpression
   - MultiplicativeExpression
@@ -2109,5 +2120,4 @@ excluded_rules:
   - SetData
   - ExcludeOrExcept
   - ShowSettingAlias
-  - ChainClause
   - NoChain

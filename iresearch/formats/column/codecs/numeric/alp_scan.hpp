@@ -22,12 +22,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/enums/scan_vector_type.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -35,8 +29,15 @@
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/scan_type.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::alp {
 
@@ -194,7 +195,7 @@ template<typename State>
 void Scan(const ColumnSegment&, ColumnScanState& state,
           duckdb::idx_t scan_count, duckdb::Vector& result,
           duckdb::idx_t result_offset, duckdb::ScanVectorType) {
-  auto& scan_state = state.scan_state->template Cast<State>();
+  auto& scan_state = utils::downCast<State>(*state.scan_state);
   SDB_ASSERT(scan_state.total_value_count <= scan_state.count);
   SDB_ASSERT(scan_count <= scan_state.count - scan_state.total_value_count);
 
@@ -214,12 +215,12 @@ void Scan(const ColumnSegment&, ColumnScanState& state,
 template<typename State>
 void Skip(const ColumnSegment&, ColumnScanState& state,
           duckdb::idx_t skip_count) {
-  SkipValues(state.scan_state->template Cast<State>(), skip_count);
+  SkipValues(utils::downCast<State>(*state.scan_state), skip_count);
 }
 
 template<typename State>
-IRS_NO_INLINE const typename State::Value* DecodedVector(
-  State& state, duckdb::idx_t vector_index) {
+IRS_NO_INLINE const State::Value* DecodedVector(State& state,
+                                                duckdb::idx_t vector_index) {
   const auto start = state.total_value_count;
   if (VectorFinished(state) || start / kVectorSize != vector_index) {
     state.total_value_count = vector_index * kVectorSize;
@@ -234,7 +235,7 @@ void Select(const ColumnSegment&, ColumnScanState& state,
             duckdb::idx_t vector_count, duckdb::Vector& result,
             duckdb::idx_t result_offset, const duckdb::SelectionVector& sel,
             duckdb::idx_t sel_count, duckdb::ScanVectorType) {
-  auto& scan_state = state.scan_state->template Cast<State>();
+  auto& scan_state = utils::downCast<State>(*state.scan_state);
   SDB_ASSERT(vector_count <= scan_state.count - scan_state.total_value_count);
   auto* out = ResultValues(scan_state, result) + result_offset;
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
@@ -269,7 +270,7 @@ struct FetchState final : SegmentScanState {
     : scan_state{std::move(handle), segment} {}
 
   State scan_state;
-  typename State::Vector opened;
+  State::Vector opened;
   duckdb::idx_t opened_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t previous_row = duckdb::DConstants::INVALID_INDEX;

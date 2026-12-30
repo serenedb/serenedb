@@ -74,14 +74,11 @@ class _Server:
 
 
 @pytest.fixture
-def tmp_path() -> Iterator[Path]:
+def tmp_path(memory_path: Path) -> Path:
     # Each server here zero-fills and syncs a 16 MiB WAL chunk when it starts,
     # and a busy CI disk stalled that past the unit's time limit. No test here
     # needs the disk, so the servers' directories live in memory.
-    root = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
-    path = Path(tempfile.mkdtemp(prefix="sdb-startup-", dir=root))
-    yield path
-    shutil.rmtree(path, ignore_errors=True)
+    return memory_path
 
 
 @pytest.fixture
@@ -274,6 +271,19 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert server.proc.wait(timeout=60) == 0, server.output()
     assert "SIGTERM received" not in server.output(), server.output()
     assert "SereneDB is shut down" in server.output(), server.output()
+
+
+def test_a_damaged_wal_owner_is_refused_untouched(tmp_path: Path) -> None:
+    owner = tmp_path / "data" / "wal" / "OWNER"
+    owner.parent.mkdir(parents=True)
+    owner.write_bytes(bytes(range(48)))
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"'{owner}' is damaged" in server.output(), server.output()
+    finally:
+        server.stop()
+    assert owner.read_bytes() == bytes(range(48))
 
 
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
@@ -558,6 +568,21 @@ def test_io_threads(tmp_path: Path) -> None:
         server.stop()
 
 
+def test_flags_say_where_their_value_comes_from(tmp_path: Path) -> None:
+    datadir = tmp_path / "given"
+    server = _Server(datadir, args=("--io_threads=3",))
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _rows(server, "SELECT name, setting, source FROM sdb_flags WHERE name IN "
+                             "('server_directory', 'io_threads', 'cpu_threads', 'tls_cert') ORDER BY name")
+        assert rows[1:] == [("io_threads", "3", "command line"),
+                            ("server_directory", str(datadir), "command line"),
+                            ("tls_cert", "", "default")]
+        assert int(rows[0][1]) > 0 and rows[0][2] == "default"
+    finally:
+        server.stop()
+
+
 def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
     server = _Server(datadir, env=env)
     try:
@@ -585,6 +610,30 @@ def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
         assert _threads(tmp_path / "more", {"SLURM_CPUS_ON_NODE": "9999"}) == 2
     finally:
         os.sched_setaffinity(0, allowed)
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="SLURM's variables are read on Linux only")
+@pytest.mark.parametrize("gigabytes, default, share", [
+    ("0.536870912", "256.0 MiB", "409.5 MiB"),
+    ("1.073741824", "624.0 MiB", "819.1 MiB"),
+    ("2.147483648", "1.5 GiB", "1.5 GiB"),
+])
+def test_a_small_allocation_keeps_room_beside_the_memory_limit(
+        tmp_path: Path, gigabytes: str, default: str, share: str) -> None:
+    server = _Server(tmp_path / "data", env={"SLURM_MEM_PER_NODE": f"{gigabytes}G"})
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+            conn.execute("SET GLOBAL memory_limit = '80%'")
+            assert conn.execute("SHOW memory_limit").fetchone() == (share,)
+            conn.execute("RESET GLOBAL memory_limit")
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+    finally:
+        server.stop()
 
 
 def test_max_temp_directory_size(tmp_path: Path) -> None:
@@ -738,9 +787,12 @@ def test_verify_full_listener_with_its_own_ca(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(platform.system() != "Linux",
                     reason="abstract unix sockets are Linux-only")
-def test_abstract_unix_socket(tmp_path: Path) -> None:
+@pytest.mark.parametrize("query, suffix",
+                         [("", ""), ("?port=5432", "/.s.PGSQL.5432")])
+def test_abstract_unix_socket(tmp_path: Path, query: str, suffix: str) -> None:
     name = f"sdb-test-{os.getpid()}-{time.monotonic_ns()}"
-    server = _Server(tmp_path / "data", f"postgres:///@{name}")
+    server = _Server(tmp_path / "data", f"postgres:///@{name}{query}")
+    name += suffix
     try:
         deadline = time.monotonic() + 60
         while True:
@@ -754,6 +806,24 @@ def test_abstract_unix_socket(tmp_path: Path) -> None:
             assert time.monotonic() < deadline, server.output()
             time.sleep(0.2)
         _wait_logged(server, f"(unix:@{name})")
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize("path", [
+    "/" + "s" * 100,
+    pytest.param("/@" + "s" * 100, marks=pytest.mark.skipif(
+        platform.system() != "Linux",
+        reason="abstract unix sockets are Linux-only")),
+])
+def test_unix_socket_path_too_long(tmp_path: Path, path: str) -> None:
+    url = f"postgres://{path}?port=5432"
+    name = path.replace("/@", "@") + "/.s.PGSQL.5432"
+    server = _Server(tmp_path / "data", url)
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert (f"unix socket path '{name}' in endpoint '{url}' is too long"
+                in server.output()), server.output()
     finally:
         server.stop()
 

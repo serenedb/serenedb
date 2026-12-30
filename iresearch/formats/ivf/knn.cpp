@@ -24,12 +24,13 @@
 #include <limits>
 #include <utility>
 
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -351,9 +352,7 @@ IRS_FORCE_INLINE void NearestL2Blocked(const float* x, size_t nx,
         for (; j < count; ++j) {
           const float ip = line[j];
           float v = x_norm + norms[j] - 2 * ip;
-          if (v < 0) {
-            v = 0;
-          }
+          v = std::max<float>(v, 0);
           if (best > v) {
             best = v;
             best_id = static_cast<uint32_t>(j + j0);
@@ -475,9 +474,7 @@ IRS_FORCE_INLINE void FusedQueries(const float* x, size_t i, const float* y,
     for (size_t jj = j; jj < ny; jj++) {
       const float dp = SmallDot(xq, y + jj * kDim, kDim);
       float v = x_norm[q] + y_norms[jj] - 2 * dp;
-      if (v < 0) {
-        v = 0;
-      }
+      v = std::max<float>(v, 0);
       if (best > v) {
         best = v;
         best_id = static_cast<uint32_t>(jj);

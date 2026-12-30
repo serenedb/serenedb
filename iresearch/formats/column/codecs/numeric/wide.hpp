@@ -28,14 +28,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/hugeint.hpp>
-#include <iresearch/common/insertion_order_preserving_map.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/uhugeint.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -46,17 +38,26 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/formats/column/codecs/numeric/layout.hpp"
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/write_chunk.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/distinct_estimate.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -106,14 +107,11 @@ constexpr W WideValue(absl::uint128 key) noexcept {
 
 template<typename W>
 duckdb::BaseStatistics WideStats(const duckdb::LogicalType& type,
-                                 const W& least, const W& most, bool has_null) {
+                                 duckdb::StatsWriter<W> writer, const W& least,
+                                 const W& most) {
   auto stats = duckdb::BaseStatistics::CreateEmpty(type);
-  duckdb::StatsWriter<W> writer;
-  writer.Update(least);
-  writer.Update(most);
-  if (has_null) {
-    writer.SetHasNull();
-  }
+  writer.UpdateMinMax(least);
+  writer.UpdateMinMax(most);
   if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
     writer.Merge(stats);
   }
@@ -177,8 +175,8 @@ struct WidePart {
         .type = type,
         .flush = keep,
         .params = outer.params,
-        .tuning = tuning,
         .contested = outer.contested,
+        .tuning = tuning,
         .rows = {{&chunk, 1}, values.size()},
       } {
     duckdb::FlatVector::SetSize(chunk.data, values.size());
@@ -196,7 +194,7 @@ template<typename W>
 struct WideValues final : State {
   static constexpr StateId kId = StateId::WideValues;
 
-  explicit WideValues(ColumnDataCheckpointData&) {}
+  explicit WideValues(ColumnDataCheckpointData& data) : counted{data.has_sum} {}
 
   void Sample(ColumnDataCheckpointData& data) {
     if (!started) {
@@ -213,7 +211,7 @@ struct WideValues final : State {
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
-           most * -std::expm1(-static_cast<double>(sample.size()) / most);
+           ExpectedDistinct(most, static_cast<double>(sample.size()));
   }
 
   bool Offers(bool halves, Shape shape, ColumnDataCheckpointData& data) {
@@ -232,13 +230,12 @@ struct WideValues final : State {
   }
 
   duckdb::BaseStatistics Stats(const duckdb::LogicalType& type) const {
-    return WideStats<W>(type, WideValue<W>(least), WideValue<W>(most),
-                        has_null);
+    return WideStats<W>(type, counted, WideValue<W>(least), WideValue<W>(most));
   }
 
+  duckdb::StatsWriter<W> counted;
   bool usable = false;
   bool narrow = false;
-  bool has_null = false;
   bool started = false;
   bool read = false;
   bool sampled = false;
@@ -291,12 +288,14 @@ struct WideValues final : State {
     absl::uint128 last = 0;
     size_t count = 0;
     size_t row = 0;
+    counted.Clear();
     for (const auto& chunk : data.rows.chunks) {
       const size_t size = chunk.data.size();
       SDB_ASSERT(
         chunk.data.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         size != 0 && duckdb::FlatVector::Validity(chunk.data).CannotHaveNull());
       const W* values = duckdb::FlatVector::GetData<W>(chunk.data);
+      counted.AddRows(values, {}, 0, size);
       for (size_t i = 0; i < size; ++i) {
         const auto key = WideKey<W>(values[i]);
         if (key == last && count != 0) [[likely]] {
@@ -348,6 +347,7 @@ struct WideValues final : State {
     uint64_t hi = 0;
     uint64_t last = 0;
     size_t at = 0;
+    counted.Clear();
     for (const auto& chunk : data.rows.chunks) {
       const size_t count = chunk.data.size();
       SDB_ASSERT(chunk.data.GetVectorType() ==
@@ -355,6 +355,7 @@ struct WideValues final : State {
                  count != 0);
       const W* values = duckdb::FlatVector::GetData<W>(chunk.data);
       const auto& validity = duckdb::FlatVector::Validity(chunk.data);
+      counted.AddRows(values, validity, 0, count);
       const bool all_valid = validity.CannotHaveNull();
       size_t first = 0;
       if (!usable) {
@@ -363,14 +364,12 @@ struct WideValues final : State {
           ++first;
         }
         if (first == count) {
-          has_null = true;
           at += count;
           continue;
         }
         upper = static_cast<uint64_t>(values[first].upper);
         last = values[first].lower;
         std::fill_n(lows.data(), at + first, last);
-        has_null |= at + first != 0;
         usable = true;
       }
       uint64_t differs = 0;
@@ -384,17 +383,14 @@ struct WideValues final : State {
         }
         last = values[count - 1].lower;
       } else {
-        bool nulls = false;
         for (size_t i = first; i < count; ++i) {
           const bool valid = validity.RowIsValidUnsafe(i);
-          nulls |= !valid;
           differs |= valid ? static_cast<uint64_t>(values[i].upper) ^ upper : 0;
           last = valid ? uint64_t{values[i].lower} : last;
           lo = std::min(lo, last);
           hi = std::max(hi, last);
           lows[at + i] = last;
         }
-        has_null |= nulls;
       }
       if (differs != 0) {
         return false;
@@ -478,7 +474,6 @@ struct WideValues final : State {
       return;
     }
     usable = false;
-    has_null = false;
     lows.resize(data.rows.count);
     highs.resize(data.rows.count);
     ReadHalves(data);
@@ -542,13 +537,16 @@ struct WideValues final : State {
       hi_upper = above ? upper : hi_upper;
       hi_lower = above ? lower : hi_lower;
     };
+    counted.Clear();
     for (const auto& chunk : data.rows.chunks) {
       const size_t count = chunk.data.size();
       SDB_ASSERT(chunk.data.GetVectorType() ==
                    duckdb::VectorType::FLAT_VECTOR &&
                  count != 0);
-      if (duckdb::FlatVector::Validity(chunk.data).CannotHaveNull()) {
-        const W* values = duckdb::FlatVector::GetData<W>(chunk.data);
+      const W* values = duckdb::FlatVector::GetData<W>(chunk.data);
+      const auto& validity = duckdb::FlatVector::Validity(chunk.data);
+      counted.AddRows(values, validity, 0, count);
+      if (validity.CannotHaveNull()) {
         start(static_cast<uint64_t>(values[0].upper) ^ kWideBias<W>,
               values[0].lower);
         auto* upper_out = highs.data() + at;
@@ -573,8 +571,6 @@ struct WideValues final : State {
           last_lower = absl::Uint128Low64(key);
           start(last_upper, last_lower);
           take(last_upper, last_lower);
-        } else {
-          has_null = true;
         }
         highs[at] = last_upper;
         lows[at++] = last_lower;
@@ -589,7 +585,7 @@ template<typename W>
 struct WideEntries final : State {
   static constexpr StateId kId = StateId::WideEntries;
 
-  explicit WideEntries(ColumnDataCheckpointData& data) {
+  explicit WideEntries(ColumnDataCheckpointData& data) : counted{data.has_sum} {
     SDB_IF_FAILURE("irs::WideDictionaryOfHalves") { return; }
     ScratchVector<uint32_t> codes;
     if (Few(data) && Collect(data, codes)) {
@@ -598,10 +594,10 @@ struct WideEntries final : State {
   }
 
   duckdb::BaseStatistics Stats(const duckdb::LogicalType& type) const {
-    return WideStats<W>(type, values.front(), values.back(), has_null);
+    return WideStats<W>(type, counted, values.front(), values.back());
   }
 
-  bool has_null = false;
+  duckdb::StatsWriter<W> counted;
   std::vector<W> values;
   std::string out;
 
@@ -632,11 +628,11 @@ struct WideEntries final : State {
       const W* rows = duckdb::FlatVector::GetData<W>(chunk.data);
       const auto& validity = duckdb::FlatVector::Validity(chunk.data);
       const bool all_valid = validity.CannotHaveNull();
+      counted.AddRows(rows, validity, 0, count);
       for (size_t i = 0; i < count; ++i, ++at) {
-        if (!all_valid && !validity.RowIsValidUnsafe(i)) {
-          has_null = true;
-        } else if (const auto key = WideKey<W>(rows[i]);
-                   keys.empty() || key != last) {
+        if (const auto key = WideKey<W>(rows[i]);
+            (all_valid || validity.RowIsValidUnsafe(i)) &&
+            (keys.empty() || key != last)) {
           if (!AddEntry(key, cap, index, keys, code)) {
             return false;
           }

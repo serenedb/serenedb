@@ -22,15 +22,17 @@
 #include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
-#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/shuffle.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -192,10 +194,10 @@ class TurboQuantRotation {
                   std::vector<float>& scratch) const {
     if (!_rounds[0].perm.empty()) {
       scratch.resize(_rd);
-      for (auto round = _rounds.rbegin(); round != _rounds.rend(); ++round) {
+      for (const auto& round : std::views::reverse(_rounds)) {
         WhtChunks(v);
         for (uint32_t k = 0; k < _rd; ++k) {
-          scratch[round->perm[k]] = v[k] * round->signs[k];
+          scratch[round.perm[k]] = v[k] * round.signs[k];
         }
         std::copy_n(scratch.data(), _rd, v);
       }
@@ -818,11 +820,11 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     if (_lay.full) {
       std::memcpy(dst + _lay.RowCode2Offset(), _code2.data(), _lay.code2_bytes);
     }
-    std::memcpy(dst + _lay.RowNormOffset(), &_norms[0], sizeof(float));
+    std::memcpy(dst + _lay.RowNormOffset(), _norms.data(), sizeof(float));
     if (_lay.full) {
-      std::memcpy(dst + _lay.RowGammaOffset(), &_gammas[0], sizeof(float));
+      std::memcpy(dst + _lay.RowGammaOffset(), _gammas.data(), sizeof(float));
     }
-    std::memcpy(dst + _lay.RowBiasOffset(), &_bias[0], sizeof(float));
+    std::memcpy(dst + _lay.RowBiasOffset(), _bias.data(), sizeof(float));
   }
 
   void WriteRecord(duckdb::WriteStream& out, const float* vec) {
@@ -839,8 +841,8 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   }
 
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
-    const auto pack = [count](const std::vector<uint8_t>& codes, size_t stride,
-                              size_t nsq, std::vector<uint8_t>& packed) {
+    const auto pack = [count](std::span<const uint8_t> codes, size_t stride,
+                              size_t nsq, std::span<uint8_t> packed) {
       const uint8_t* base = codes.data();
       PackFastScanRows([base, stride](size_t k) { return base + k * stride; },
                        count, 0, nsq, packed.data());
@@ -1457,7 +1459,7 @@ class TurboQuantizerReader final : public QuantizerReader {
   }
 
   void Accumulate(const byte_type* codes, const FastScanLut& lut,
-                  const std::vector<FastScanChunk>& chunks) {
+                  std::span<const FastScanChunk> chunks) {
     _sum.fill(0.f);
     for (size_t k = 0; k < chunks.size(); ++k) {
       const FastScanChunk& c = chunks[k];

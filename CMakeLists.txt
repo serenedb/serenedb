@@ -93,7 +93,6 @@ project(
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
 include(CompilerCache)
 include(SereneDBUtils)
-include(DuckDB)
 
 ################################################################################
 ## OPTIONS
@@ -176,7 +175,7 @@ option(
     "build the portable C sources of OpenSSL and OpenBLAS instead of their assembly"
     OFF
 )
-option(SDB_UNITY "compile the sources of a DuckDB library as one file" ON)
+option(SDB_UNITY "group related sources into unity files" ON)
 
 set(SDB_SANITIZE
     ""
@@ -334,6 +333,11 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
+set(CMAKE_PCH_PROLOGUE "")
+if(SDB_COVERAGE)
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+endif()
+
 ################################################################################
 ## DEFINITIONS
 ################################################################################
@@ -428,6 +432,16 @@ add_compile_options(
     $<$<COMPILE_LANGUAGE:CXX>:-nostdlib++>
     "SHELL:-mllvm -coro-elide-branch-ratio=0"
 )
+
+if(ARCH_AARCH64 AND NOT APPLE)
+    add_compile_options("SHELL:-mllvm -enable-shrink-wrap=false")
+    if(SDB_LTO)
+        string(
+            APPEND CMAKE_EXE_LINKER_FLAGS
+            " -Wl,-mllvm,-enable-shrink-wrap=false"
+        )
+    endif()
+endif()
 
 if(SDB_GEN_PGO)
     # TODO(mbkkt) Does it make sense to use -ftemporal-profile ?

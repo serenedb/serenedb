@@ -31,8 +31,9 @@
 #include <immintrin.h>
 #endif
 
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::top {
 namespace {

@@ -547,10 +547,7 @@ def run(binary):
                 else result.stderr.strip().splitlines()[-1])
 
     try:
-        try:
-            os_user = pwd.getpwuid(os.getuid()).pw_name
-        except KeyError:
-            os_user = f"uid{os.getuid()}"
+        os_user = pwd.getpwuid(os.getuid()).pw_name
         su("CREATE ROLE alice LOGIN PASSWORD 'alice_db_pw'")
         su("CREATE ROLE carol LOGIN")
         maps = (f"local {os_user} alice\n"
@@ -824,8 +821,9 @@ def run(binary):
         jwt_rule = (f"jwt map=mail jwt_jwks_url={issuer.url}/jwks "
                     f'jwt_issuers="https://other.example.com, {issuer.url}" '
                     "jwt_audiences=db-api")
-        su(f"SET hba = 'local all all {jwt_rule}\n"
-           f"host all all 127.0.0.1/32 {jwt_rule}'")
+        jwt_hba = (f"SET hba = 'local all all {jwt_rule}\n"
+                   f"host all all 127.0.0.1/32 {jwt_rule}'")
+        su(jwt_hba)
         jwt_claims = {"iss": issuer.url, "sub": "alice@example.com",
                       "aud": "db-api", "exp": now + 300}
         jwt = issuer.token(jwt_claims)
@@ -917,6 +915,22 @@ def run(binary):
                       time.monotonic() - started < 1, True)
                 check("jwt, the expired key set is fetched in the background",
                       issuer.stalled.wait(10), True)
+                for i in range(8):
+                    su("SET hba = 'local all all jwt map=mail "
+                       f"jwt_jwks_path={pki}/other{i}.json "
+                       f"jwt_issuers={issuer.url} jwt_audiences=db-api'")
+                    cleartext_login(socket_path, "alice", jwt.encode())
+                su(jwt_hba)
+                fetches = issuer.key_fetches
+                issuer.resume()
+                deadline = time.monotonic() + 10
+                while (issuer.key_fetches == fetches
+                       and time.monotonic() < deadline):
+                    login(f"{local} user=alice", jwt)
+                    time.sleep(0.1)
+                check("jwt, a key set is fetched again after logins with "
+                      "other key sets during its last fetch",
+                      issuer.key_fetches > fetches, True)
             finally:
                 issuer.resume()
                 issuer.key_status = 200

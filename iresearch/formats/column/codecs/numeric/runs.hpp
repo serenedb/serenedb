@@ -27,17 +27,18 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iresearch/common/helper.hpp>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/formats/column/codecs/numeric/reader.hpp"
+#include "iresearch/formats/column/codecs/numeric/writer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -382,7 +383,7 @@ class RunsReader final : public FrameReader<T> {
       SDB_ASSERT(_long_runs);
       CopyRuns<kLongBurst>(pos, count, out);
     } else {
-      Resolve<BoolAxis>(_long_runs, [&]<bool Long>() IRS_FORCE_INLINE {
+      Resolve<BoolAxis>(_long_runs, [&]<bool Long> IRS_FORCE_INLINE {
         CopyRuns<Long ? kLongBurst : kBurst>(pos, count, out);
       });
     }

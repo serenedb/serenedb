@@ -35,22 +35,22 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/search/detail/landings.hpp"
-#include "iresearch/search/detail/masked_leaf.hpp"
-#include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/leaf/enc_buf.hpp"
+#include "iresearch/search/leaf/landings.hpp"
+#include "iresearch/search/leaf/masked.hpp"
+#include "iresearch/search/leaf/posting_leaf.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
 
@@ -143,8 +143,8 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
                      IndexFeatures layout, const SegmentView& segment,
                      const TermReader& field, const detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count != 0);
-    SDB_ASSERT(args.scorer != nullptr);
-    SDB_ASSERT(args.fetcher != nullptr);
+    SDB_ASSERT(args.scorer);
+    SDB_ASSERT(args.fetcher);
     SDB_ASSERT(FeaturesHaveFreq(layout));
     this->SetRecipe(segment, field, args);
     _cost = meta.docs_count;
@@ -556,7 +556,7 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
 
   IRS_FORCE_INLINE void DecodeLazyFreqs(bool needed = true) noexcept {
     if constexpr (InputType::CONTIGUOUS) {
-      if (_lazy != nullptr) [[unlikely]] {
+      if (_lazy) [[unlikely]] {
         if (needed) {
           DecodeFreqs();
         }

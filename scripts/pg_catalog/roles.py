@@ -1,9 +1,8 @@
 import os
 
-from .common import DUCKDB_OUTPUT, camel, cpp_str
+from .common import PG_CATALOG_DIR, camel, cpp_str
 
-ROLE_CAPABILITY = os.path.join(DUCKDB_OUTPUT, 'common', 'enums',
-                               'role_capability.hpp')
+ROLE_CAPABILITY = os.path.join(PG_CATALOG_DIR, 'role_capability.hpp')
 
 OPTIONS = {
     'rolsuper': 'Superuser',
@@ -63,7 +62,7 @@ def capabilities(gen, roles):
     lines = [
         '#pragma once',
         '',
-        '#include "iresearch/common/constants.hpp"',
+        '#include "iresearch/utils/constants.hpp"',
         '',
         'namespace duckdb {',
         '',
@@ -92,10 +91,6 @@ def capabilities(gen, roles):
         '\treturn a;',
         '}',
         '',
-        'inline constexpr RoleCapability PREDEFINED_ROLES[] = {'
-        + ', '.join(f'RoleCapability::{capability}'
-                    for capability in names.values()) + '};',
-        '',
         'constexpr idx_t PredefinedRoleOid(RoleCapability role) {',
         '\tswitch (role) {',
     ]
@@ -105,6 +100,18 @@ def capabilities(gen, roles):
     lines += [
         '\tdefault:',
         '\t\treturn 0;',
+        '\t}',
+        '}',
+        '',
+        'constexpr RoleCapability PredefinedRoleOf(idx_t oid) {',
+        '\tswitch (oid) {',
+    ]
+    for name, capability in names.items():
+        lines += [f'\tcase {roles[name]["oid"]}:',
+                  f'\t\treturn RoleCapability::{capability};']
+    lines += [
+        '\tdefault:',
+        '\t\treturn RoleCapability::None;',
         '\t}',
         '}',
         '',

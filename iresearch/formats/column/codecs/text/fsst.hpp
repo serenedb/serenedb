@@ -24,20 +24,20 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/fsst.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst {
 
@@ -98,6 +98,11 @@ struct Fsst8 {
     return irs::fsst::DecompressPrefix(imported, in, size, out, bytes);
   }
 
+  static size_t DecodedSize(const Imported& imported, const unsigned char* in,
+                            size_t size) noexcept {
+    return irs::fsst::DecodedSize(imported, in, size);
+  }
+
   static irs::fsst::Decompressed DecompressStrings(
     const Imported& imported, std::span<const unsigned char> in,
     std::span<const uint32_t> sizes, const uint32_t* gaps, unsigned char* out,
@@ -154,8 +159,8 @@ class Encoder {
   }
 
  private:
-  typename Impl::EncoderPtr _encoder;
-  typename Impl::Exported _table;
+  Impl::EncoderPtr _encoder;
+  Impl::Exported _table;
   size_t _table_size = 0;
   std::vector<size_t> _in_lengths;
   std::vector<const unsigned char*> _in_ptrs;
@@ -230,6 +235,26 @@ class Decoder {
       reinterpret_cast<unsigned char*>(out), bytes);
   }
 
+  IRS_FORCE_INLINE size_t DecodeHead(const char* in, size_t in_length,
+                                     char* out, size_t want) const {
+    const auto dec = in_length * kMaxExpansion <= want
+                       ? Decode(in, in_length, out, want)
+                       : DecodePrefix(in, in_length, out, want);
+    if (dec > want + kPrefixSlack) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return dec;
+  }
+
+  IRS_FORCE_INLINE size_t DecodedSize(const char* in, size_t in_length) const {
+    const auto bytes = Impl::DecodedSize(
+      _imported, reinterpret_cast<const unsigned char*>(in), in_length);
+    if (bytes > in_length * kMaxExpansion) [[unlikely]] {
+      ThrowCorrupted("text", "entry is inconsistent");
+    }
+    return bytes;
+  }
+
   template<bool kChained, typename Prefix, typename Visit>
   IRS_FORCE_INLINE irs::fsst::Decompressed DecodeBatch(
     std::string_view in, uint64_t in_length, Batch& batch, uint32_t strings,
@@ -277,7 +302,7 @@ class Decoder {
   }
 
  private:
-  typename Impl::Imported _imported{};
+  Impl::Imported _imported{};
 };
 
 }  // namespace irs::codecs::text::fsst

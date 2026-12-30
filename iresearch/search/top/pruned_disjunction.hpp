@@ -21,21 +21,24 @@
 #pragma once
 
 #include <algorithm>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/clause_rank.hpp"
-#include "iresearch/search/detail/exclude_block.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/exclude_block.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/boolean/clause_rank.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_union.hpp"
+#include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs::top {
 
@@ -181,8 +184,8 @@ class PrunedDisjunction : public PrunedUnion {
   void UpdateHeapTop() {
     auto* const begin = _sorted.data() + _first_essential;
     auto* const end = _sorted.data() + _sorted.size();
-    std::pop_heap(begin, end, Ahead);
-    std::push_heap(begin, end, Ahead);
+    Clause* const top = *begin;
+    ordering::ReplaceWorst(std::span{begin, end}, top, Ahead);
   }
 
   template<typename Visitor>

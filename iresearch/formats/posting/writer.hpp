@@ -21,26 +21,27 @@
 #pragma once
 
 #include <bit>
-#include <iresearch/common/serializer/memory_stream.hpp>
 #include <limits>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/posting/block_encode.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace irs {
 
@@ -986,10 +987,9 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
     total_freq += freq;
   };
 
-  SDB_ASSERT(!has_pos || postings.span.pos != nullptr ||
-             postings.pos_blocks != nullptr);
-  SDB_ASSERT(!has_pos || !has_offs || postings.span.offs_start != nullptr ||
-             postings.offs_start_blocks != nullptr);
+  SDB_ASSERT(!has_pos || postings.span.pos || postings.pos_blocks);
+  SDB_ASSERT(!has_pos || !has_offs || postings.span.offs_start ||
+             postings.offs_start_blocks);
   if (has_pos) {
     Resolve(has_offs, [&]<bool HasOffs> IRS_FORCE_INLINE {
       const auto emit_positions =

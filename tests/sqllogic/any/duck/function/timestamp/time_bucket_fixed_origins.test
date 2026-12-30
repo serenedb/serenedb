@@ -1,0 +1,88 @@
+query
+SELECT id, time_bucket(INTERVAL '15 minutes', ts, delta) AT TIME ZONE 'UTC' AS shifted,
+       time_bucket(INTERVAL '2 days', ts, delta) AT TIME ZONE 'UTC' AS shifted_day
+FROM (VALUES (1, TIMESTAMPTZ '2000-01-03 00:17:12+00', INTERVAL '5 minutes'),
+             (2, TIMESTAMPTZ '1999-12-31 23:59:59+00', INTERVAL '-2 minutes'),
+             (3, TIMESTAMPTZ '2000-01-01 01:00:00+00', INTERVAL '1 hour'),
+             (4, TIMESTAMPTZ 'infinity', INTERVAL '20 minutes'),
+             (5, TIMESTAMPTZ '-infinity', INTERVAL '-3 hours'),
+             (6, TIMESTAMPTZ '2000-01-01 00:00:00+00', NULL),
+             (7, NULL, INTERVAL '1 second')) AS t(id, ts, delta)
+ORDER BY id;
+----
+id	shifted	shifted_day
+1	2000-01-03 00:05:00	2000-01-03 00:05:00
+2	1999-12-31 23:58:00	1999-12-31 23:58:00
+3	2000-01-01 01:00:00	2000-01-01 01:00:00
+4	infinity	infinity
+5	-infinity	-infinity
+6	NULL	NULL
+7	NULL	NULL
+
+
+query
+SELECT id,
+       time_bucket(INTERVAL '20 minutes', ts, TIMESTAMPTZ '10001-01-01 05:10:00+00') AT TIME ZONE 'UTC' AS instant,
+       time_bucket(INTERVAL '2 days', ts, TIMESTAMPTZ '10001-01-01 05:10:00+00') AT TIME ZONE 'UTC' AS days,
+       time_bucket(INTERVAL '3 months', ts, TIMESTAMPTZ '10001-01-01 05:10:00+00') AT TIME ZONE 'UTC' AS months,
+       time_bucket(INTERVAL '20 minutes', ts, 'UTC') AT TIME ZONE 'UTC' AS utc,
+       time_bucket(INTERVAL '2 days', ts, TIMESTAMPTZ 'infinity') AT TIME ZONE 'UTC' AS no_origin
+FROM (VALUES (1, TIMESTAMPTZ '10000-12-31 23:59:59+00'),
+             (2, TIMESTAMPTZ '10001-01-01 05:09:59+00'),
+             (3, TIMESTAMPTZ '10001-01-03 05:10:00+00'),
+             (4, TIMESTAMPTZ '10001-05-01 00:00:01+00'),
+             (5, TIMESTAMPTZ 'infinity'), (6, TIMESTAMPTZ '-infinity'),
+             (7, NULL)) AS t(id, ts)
+ORDER BY id;
+----
+id	instant	days	months	utc	no_origin
+1	10000-12-31 23:50:00	10000-12-30 05:10:00	10000-10-01 00:00:00	10000-12-31 23:40:00	NULL
+2	10001-01-01 04:50:00	10000-12-30 05:10:00	10001-01-01 00:00:00	10001-01-01 05:00:00	NULL
+3	10001-01-03 05:10:00	10001-01-03 05:10:00	10001-01-01 00:00:00	10001-01-03 05:00:00	NULL
+4	10001-04-30 23:50:00	10001-04-29 05:10:00	10001-04-01 00:00:00	10001-05-01 00:00:00	NULL
+5	infinity	infinity	infinity	infinity	NULL
+6	-infinity	-infinity	-infinity	-infinity	NULL
+7	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id,
+       time_bucket(width, ts, zone) AT TIME ZONE 'UTC' AS local_boundary,
+       time_bucket(width, ts, anchor) AT TIME ZONE 'UTC' AS anchored
+FROM (VALUES (1, INTERVAL '2 days', TIMESTAMPTZ '2000-01-03 10:00:00+00', 'Etc/GMT-3', TIMESTAMPTZ '2000-01-04 12:00:00+00'),
+             (2, INTERVAL '3 months', TIMESTAMPTZ '2000-04-01 01:00:00+00', 'Etc/GMT+4', TIMESTAMPTZ '2000-02-01 00:00:00+00'),
+             (3, INTERVAL '45 minutes', TIMESTAMPTZ '1999-12-31 22:23:00+00', 'UTC', TIMESTAMPTZ '-infinity'),
+             (4, INTERVAL '1 hour', TIMESTAMPTZ 'infinity', 'UTC', TIMESTAMPTZ '2001-01-01 00:00:00+00'),
+             (5, NULL, TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC', NULL)) AS t(id, width, ts, zone, anchor)
+ORDER BY id;
+----
+id	local_boundary	anchored
+1	2000-01-02 21:00:00	2000-01-02 12:00:00
+2	2000-01-01 04:00:00	2000-02-01 00:00:00
+3	1999-12-31 21:45:00	NULL
+4	infinity	infinity
+5	NULL	NULL
+
+
+statement error
+SELECT time_bucket(INTERVAL '-1 day', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): Period must be greater than 0\n$
+
+
+statement error
+SELECT time_bucket(INTERVAL '1 day 2 hours', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): Day intervals cannot have time component\n$
+
+
+statement error
+SELECT time_bucket(INTERVAL '1 month 2 days', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): Month intervals cannot have day or time component\n$
+
+
+statement error
+SELECT time_bucket(INTERVAL '-1 month', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): Period must be greater than 0\n$

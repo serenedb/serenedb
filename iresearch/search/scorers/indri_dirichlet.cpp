@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "indri_dirichlet.hpp"
+#include "iresearch/search/scorers/indri_dirichlet.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
@@ -31,16 +31,16 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -146,10 +146,6 @@ void IndriDirichlet::Explain(const ScoreContext& ctx,
       return IndriOf(ctx.boost, _mu, share)(tf, dl);
     },
     out);
-}
-
-std::string IndriDirichlet::ToString() const {
-  return absl::StrCat("indri_dirichlet(mu=", _mu, ")");
 }
 
 bool IndriDirichlet::equals(const Scorer& other) const noexcept {

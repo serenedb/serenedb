@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/lookup.hpp"
+#include "server/catalog/lookup.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,32 +27,34 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <iresearch/common/name_lookup.hpp>
-#include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/settings.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/dispatch.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <iresearch/utils/string_distance.hpp>
 #include <utility>
 
-#include "catalog/builtin.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/instance_directory.hpp"
-#include "catalog/names.hpp"
-#include "catalog/plan_uses.hpp"
-#include "catalog/print.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/session.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transaction.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/string_distance.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/print.hpp"
+#include "server/catalog/instance_directory.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/plan_uses.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/remote/source.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -135,6 +137,20 @@ bool HasTypes(const duckdb::FunctionSignature& signature,
   return next == types.size();
 }
 
+bool IsProcedureOf(const Object& function,
+                   std::span<const duckdb::LogicalType> types) {
+  if (function.header.kind != Kind::Function) {
+    return false;
+  }
+  const auto& definition = function.As<FunctionDefinition>();
+  return definition.type == FunctionDefinition::Type::Procedure &&
+         absl::c_equal(
+           definition.parameters, types,
+           [](const Parameter& parameter, const duckdb::LogicalType& type) {
+             return parameter.type && IsSameCatalogType(*parameter.type, type);
+           });
+}
+
 template<typename Fits>
 bool AnyOverload(const Object& builtin, Fits&& fits) {
   return irs::Resolve<BuiltinFunctionAxis>(
@@ -157,19 +173,22 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
   });
 }
 
-bool IsHidden(const Object& function, std::span<const Object* const> earlier) {
+bool IsHidden(const Object& function, std::span<const Object* const> earlier,
+              const ArgumentNames& arguments) {
   const auto* own = function.If<FunctionDefinition>();
   return own && absl::c_any_of(earlier, [&](const Object* other) {
            const auto* before = other->If<FunctionDefinition>();
-           return before && FunctionName({}, before->parameters) ==
-                              FunctionName({}, own->parameters);
+           return before &&
+                  FunctionName({}, before->parameters) ==
+                    FunctionName({}, own->parameters) &&
+                  Takes(*other, arguments);
          });
 }
 
 class Search final {
  public:
-  Search(duckdb::ClientContext& context, const Lookup& names,
-         PathSchemas& on_path, const Asked& asked) noexcept
+  Search(ConnectionContext& context, const Lookup& names, PathSchemas& on_path,
+         const Asked& asked) noexcept
     : _context{context},
       _names{names},
       _view{names.View()},
@@ -205,6 +224,7 @@ class Search final {
     return *_names.ActsAs().privileges;
   }
 
+  bool Sees(const Object& object) const;
   template<typename Find>
   bool FindOrIgnoreCase(Find&& find);
   std::string_view OtherSpelling(const CatalogVersion& version, Oid scope,
@@ -266,7 +286,7 @@ class Search final {
   [[noreturn]] void Throw(NameSet set, std::string_view written,
                           const Reason& reason) const;
 
-  duckdb::ClientContext& _context;
+  ConnectionContext& _context;
   const Lookup& _names;
   const CatalogView& _view;
   const NameScope& _scope;
@@ -282,16 +302,24 @@ void Search::Use(const Object& object, AclMode use) const {
     return;
   }
   Check(_view, Privileges(), object, use).Require();
-  if (_context.uses) {
-    _context.uses->NoteRight(Privileges(), object, use);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteRight(Privileges(), object, use);
   }
 }
 
 void Search::Took(const Object& object) const {
-  if (_context.uses) {
-    _context.uses->NoteObject(object);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteObject(object);
   }
   Use(object, _asked.use);
+}
+
+bool Search::Sees(const Object& object) const {
+  const bool sees = _names.Sees(object);
+  if (auto* uses = !sees ? _context.Uses() : nullptr) {
+    uses->NoteMissing(Lookups(), object, AclMode::See);
+  }
+  return sees;
 }
 
 template<typename Find>
@@ -313,16 +341,15 @@ std::string_view Search::OtherSpelling(const CatalogVersion& version, Oid scope,
   std::string_view found;
   bool is_exact = false;
   bool is_ambiguous = false;
-  version.ForEachIn(
-    scope, set, [&](std::string_view name, const ObjectPtr& object) {
-      if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
-          !_names.Sees(*object)) {
-        return;
-      }
-      is_exact = name == written;
-      is_ambiguous |= !found.empty();
-      found = name;
-    });
+  version.ForEachNameIn(scope, set, [&](std::string_view name, Oid oid) {
+    if (is_exact || name == found || !absl::EqualsIgnoreCase(name, written) ||
+        !Sees(*version.Find(oid))) {
+      return;
+    }
+    is_exact = name == written;
+    is_ambiguous |= !found.empty();
+    found = name;
+  });
   return is_ambiguous && !is_exact ? std::string_view{} : found;
 }
 
@@ -345,13 +372,12 @@ const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
         *part = oid;
       }
     }
-    if (!_names.Sees(*found)) {
+    if (!Sees(*found)) {
       found = nullptr;
-      oid = 0;
     }
   }
-  if (_context.uses) {
-    _context.uses->NoteName(version, name, oid);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteName(version, name, oid);
   }
   return found;
 }
@@ -381,7 +407,7 @@ const Object* Search::PlaceNamed(std::string_view name, bool temporary) {
 
 const Object* Search::CurrentPlace() const {
   const auto& place = _view.Find(_scope.place);
-  if (!place || !_names.Sees(*place)) {
+  if (!place || !Sees(*place)) {
     return nullptr;
   }
   Entered(*place);
@@ -389,9 +415,9 @@ const Object* Search::CurrentPlace() const {
 }
 
 void Search::Entered(const Object& place) const {
-  if (_context.uses &&
-      place.header.oid != _context.Session().LoggedIn().database) {
-    _context.uses->NoteRight(Lookups(), place, RightToEnter(place));
+  if (auto* uses = _context.Uses();
+      uses && place.header.oid != _context.Session().LoggedIn().database) {
+    uses->NoteRight(Lookups(), place, RightToEnter(place));
   }
 }
 
@@ -408,8 +434,8 @@ std::optional<SchemaPlace> Search::Temporary() {
   const auto& session = _view.Session();
   const NameView key{0, NameSet::Schemas, kTemporarySchema};
   const auto oid = session.Find(key);
-  if (_context.uses) {
-    _context.uses->NoteName(session, key, oid);
+  if (auto* uses = _context.Uses()) {
+    uses->NoteName(session, key, oid);
   }
   if (oid == 0) {
     return std::nullopt;
@@ -456,8 +482,8 @@ std::optional<SchemaPlace> Search::SchemaIn(const Object& place,
   SchemaPlace found{.name = name, .place = oid};
   if (place.header.kind == Kind::Server) {
     found.server = &place;
-    if (_context.uses) {
-      _context.uses->NoteObject(place);
+    if (auto* uses = _context.Uses()) {
+      uses->NoteObject(place);
     }
     if (SourceKindOf(place).make) {
       return found;
@@ -495,8 +521,12 @@ PrivilegeCheck Search::Usable(const SchemaPlace& in) const {
     return {};
   }
   auto check = Check(_view, Lookups(), object, AclMode::Usage);
-  if (check && _context.uses) {
-    _context.uses->NoteRight(Lookups(), object, AclMode::Usage);
+  if (auto* uses = _context.Uses()) {
+    if (check) {
+      uses->NoteRight(Lookups(), object, AclMode::Usage);
+    } else {
+      uses->NoteMissing(Lookups(), object, AclMode::Usage);
+    }
   }
   return check;
 }
@@ -517,14 +547,7 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
     const auto* place = PlaceNamed(entry.place, false);
     return place ? SchemaIn(*place, schema) : std::nullopt;
   }();
-  if (!found || Usable(*found)) {
-    return found;
-  }
-  if (_context.uses && found->schema) {
-    _context.uses->NoteName(*found->version,
-                            {found->place, NameSet::Schemas, schema}, 0);
-  }
-  return std::nullopt;
+  return !found || Usable(*found) ? found : std::nullopt;
 }
 
 const std::optional<SchemaPlace>& Search::OnPath(size_t index) {
@@ -674,12 +697,18 @@ NamedType Search::ProbeType(const CatalogVersion& version, Oid schema,
   if (const auto* found = Probe(version, {schema, NameSet::Types, name})) {
     return {.object = found};
   }
-  if (!name.starts_with('_')) {
-    return {};
+  ArrayNames known;
+  for (const auto other : ElementNamesOf(name)) {
+    const auto* element = Probe(version, {schema, NameSet::Types, other});
+    if (!element) {
+      continue;
+    }
+    const auto array = ArrayTypeName(version, *element, known);
+    if (_any_case ? absl::EqualsIgnoreCase(array, name) : array == name) {
+      return {.object = element, .array = true};
+    }
   }
-  const auto* element =
-    Probe(version, {schema, NameSet::Types, name.substr(1)});
-  return {.object = element, .array = element != nullptr};
+  return {};
 }
 
 NamedType Search::TypeIn(const SchemaPlace& in) {
@@ -801,7 +830,7 @@ const Object* Search::Find(NameSet set) {
   const Object* found = nullptr;
   FindOrIgnoreCase([&] {
     found = FindOnce(set);
-    return found != nullptr;
+    return found;
   });
   return found;
 }
@@ -888,15 +917,15 @@ Functions Search::FindFunctionsOnce(const ArgumentNames& arguments) {
         return false;
       }
     }
-    if (_context.uses) {
-      _context.uses->NoteFunctions(*in.version, schema, name);
+    if (auto* uses = _context.Uses()) {
+      uses->NoteFunctions(*in.version, schema, name);
     }
     bool sees = false;
     bool takes = false;
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
-      sees = sees || _names.Sees(*function);
+      sees = sees || Sees(*function);
       takes = takes || Takes(*function, arguments);
-      if (!IsHidden(*function, std::span{found}.first(before))) {
+      if (!IsHidden(*function, std::span{found}.first(before), arguments)) {
         found.push_back(function.get());
       }
     });
@@ -936,6 +965,16 @@ Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
                           [&](const duckdb::FunctionSignature& signature) {
                             return HasTypes(signature, types);
                           })) {
+            found.push_back(function.get());
+          }
+        });
+    } else {
+      if (auto* uses = _context.Uses()) {
+        uses->NoteFunctions(*in.version, schema, _name.name);
+      }
+      in.version->ForEachFunction(
+        schema, _name.name, [&](const ObjectPtr& function) {
+          if (IsProcedureOf(*function, types) && Sees(*function)) {
             found.push_back(function.get());
           }
         });
@@ -1280,8 +1319,7 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
       name = absl::StrCat("\"", name, "\"");
     }
   }
-  absl::c_sort(names);
-  names.erase(std::ranges::unique(names).begin(), names.end());
+  irs::containers::SortUnique(names);
   auto last = std::move(names.back());
   names.pop_back();
   return absl::StrCat("Did you mean ", absl::StrJoin(names, ", "),
@@ -1375,7 +1413,7 @@ void Search::ThrowMissing(NameSet set) {
 
 Acting Complete(Acting acting, const duckdb::ClientContext& context) {
   if (!acting.current_user) {
-    acting.current_user = &context.Role();
+    acting.current_user = &ConnectionContext::Get(context).Role();
   }
   if (!acting.lookups) {
     acting.lookups = acting.current_user;
@@ -1386,16 +1424,16 @@ Acting Complete(Acting acting, const duckdb::ClientContext& context) {
   return acting;
 }
 
-}  // namespace
-
+template<typename Takes>
 std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
-                                       const ArgumentNames& arguments) {
+                                       const ArgumentNames& arguments,
+                                       const Takes& takes) {
   const auto& parameters = function.parameters;
   const auto positional = arguments.count - arguments.names.size();
   ArgumentPlaces places(parameters.size(), kOmittedArgument);
   uint32_t argument = 0;
   for (size_t i = 0; i < places.size() && argument < positional; ++i) {
-    if (parameters[i].IsInput()) {
+    if (takes(parameters[i])) {
       places[i] = argument++;
     }
   }
@@ -1404,9 +1442,9 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
   }
   for (const auto name : arguments.names) {
     const auto match = duckdb::FindName(
-      parameters, name, [](const Parameter& parameter) -> std::string_view {
-        return parameter.IsInput() ? std::string_view{parameter.name}
-                                   : std::string_view{};
+      parameters, name, [&](const Parameter& parameter) -> std::string_view {
+        return takes(parameter) ? std::string_view{parameter.name}
+                                : std::string_view{};
       });
     if (!match || places[match.position] != kOmittedArgument) {
       return {};
@@ -1414,7 +1452,7 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
     places[match.position] = argument++;
   }
   for (size_t i = 0; i < places.size(); ++i) {
-    if (places[i] == kOmittedArgument && parameters[i].IsInput() &&
+    if (places[i] == kOmittedArgument && takes(parameters[i]) &&
         !parameters[i].default_value) {
       return {};
     }
@@ -1422,9 +1460,26 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
   return places;
 }
 
+}  // namespace
+
+std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
+                                       const ArgumentNames& arguments) {
+  if (function.type == FunctionDefinition::Type::Procedure) {
+    auto places = PlacesOf(function, arguments, [](const Parameter& parameter) {
+      return parameter.mode != Parameter::Mode::Table;
+    });
+    if (places) {
+      return places;
+    }
+  }
+  return PlacesOf(function, arguments, [](const Parameter& parameter) {
+    return parameter.IsInput();
+  });
+}
+
 Lookup::Lookup(duckdb::ClientContext& context, const CatalogView& view,
                NameScope scope, Acting acting)
-  : _context{context},
+  : _context{ConnectionContext::Get(context)},
     _view{view},
     _scope{std::move(scope)},
     _acting{Complete(acting, context)},
@@ -1513,7 +1568,7 @@ bool Lookup::SeesPlaceOf(const Object& object) const {
 }
 
 bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
-  const bool only_names = set != NameSet::Types && !_context.uses;
+  const bool only_names = set != NameSet::Types && !_context.Uses();
   if (only_names && _way.schema == schema && _way.set == set &&
       (!_way.leads ||
        absl::c_none_of(_way.before, [&](const WayToSchema::Before& before) {
@@ -1549,10 +1604,10 @@ std::string Lookup::NameFor(Oid schema, NameSet set,
 }
 
 Lookup SessionLookup(duckdb::ClientContext& context) {
-  const auto& session = context.Session();
+  const auto& session = ConnectionContext::Get(context).Session();
   return {
     context,
-    context.View(),
+    ConnectionContext::Get(context).View(),
     {
       .place = session.Place(),
       .path = session.Path(),
@@ -1564,8 +1619,9 @@ Lookup SessionLookup(duckdb::ClientContext& context) {
 
 const RoleAccess& RunRole(const duckdb::ClientContext& context,
                           const RunScope* scope) {
-  return scope ? context.Role(scope->role, scope->role_database)
-               : context.Role();
+  return scope ? ConnectionContext::Get(context).Role(scope->role,
+                                                      scope->role_database)
+               : ConnectionContext::Get(context).Role();
 }
 
 Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope) {
@@ -1575,7 +1631,7 @@ Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope) {
   const auto& role = RunRole(context, scope);
   return {
     context,
-    context.View(),
+    ConnectionContext::Get(context).View(),
     scope->names,
     {
       .lookups = &role,

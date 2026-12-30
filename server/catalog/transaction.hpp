@@ -29,35 +29,42 @@
 #include <atomic>
 #include <cstdint>
 #include <forward_list>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/instance_directory.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/progress.hpp"
-#include "catalog/sequence.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
-#include "search/layout.hpp"
-#include "search/store.hpp"
-#include "search/writes.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/catalog/instance_directory.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/catalog/subscription_progress.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
+#include "server/remote/source.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::catalog {
 
 class Session;
 
 enum class Isolation : uint8_t {
+  ReadUncommitted,
   ReadCommitted,
   RepeatableRead,
+};
+
+struct TransactionModes {
+  Isolation isolation = Isolation::RepeatableRead;
+  bool read_only = false;
+  bool deferrable = false;
 };
 
 [[noreturn]] void ThrowWritesTwoPlaces();
@@ -81,6 +88,9 @@ class Transaction final {
   void SetReadOnly(bool on) noexcept { _read_only = on; }
   bool Deferrable() const noexcept { return _deferrable; }
   void SetDeferrable(bool on) noexcept { _deferrable = on; }
+  TransactionModes Modes() const noexcept {
+    return {_isolation, _read_only, _deferrable};
+  }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
   uint64_t Statements() const noexcept { return _statements; }
@@ -92,7 +102,6 @@ class Transaction final {
   const CatalogView& View() const noexcept {
     return *_view.load(std::memory_order_acquire);
   }
-  Session& GetSession() const noexcept { return _session; }
 
   void BeginStatement();
   void EndStatement(duckdb::ClientContext& context);
@@ -102,7 +111,9 @@ class Transaction final {
   bool HasClaim(const search::Store& store) const;
   void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
-  void ComputedFrom(const Object& object);
+  void ComputedFrom(const Object& object) {
+    _computed_from.push_back(object.header.oid);
+  }
   void ReleaseVersions(const search::Store& store);
   void AtEnd(absl::AnyInvocable<void(bool committed)> then) {
     _at_end.push_back(std::move(then));
@@ -113,7 +124,9 @@ class Transaction final {
   ProgressValue ProgressOf(const Object& object) const;
   void Took(const Object& sequence, Lsn place);
 
-  bool HasMade(Oid oid) const noexcept;
+  bool HasMade(Oid oid) const noexcept {
+    return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
+  }
   VersionPtr SecretsNow() const;
   const Object* Newest(Oid oid) const noexcept {
     return NewestVersionOf(oid).Find(oid).get();
@@ -157,13 +170,13 @@ class Transaction final {
     Operations operations;
   };
   struct Drawn {
-    const Counter* counter = nullptr;
+    std::shared_ptr<const Counter> counter;
     Oid sequence = 0;
   };
   struct Advanced {
     Oid object = 0;
-    ProgressChange change;
     bool wakes = false;
+    ProgressChange change;
   };
   struct RemotePart {
     Oid server = 0;

@@ -1,0 +1,117 @@
+query
+SELECT count(*) AS visible FROM information_schema.columns WHERE table_name = 'uncommitted_rows';
+----
+visible
+0
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE uncommitted_rows(i INTEGER);
+
+statement ok
+INSERT INTO uncommitted_rows VALUES (1), (2), (3);
+
+query
+SELECT i FROM uncommitted_rows ORDER BY i;
+----
+i
+1
+2
+3
+
+connection observer
+query
+SELECT count(*) AS visible FROM information_schema.columns WHERE table_name = 'uncommitted_rows';
+----
+visible
+0
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE TABLE uncommitted_rows(i INTEGER);
+
+statement ok
+BEGIN;
+
+query
+SELECT i FROM uncommitted_rows ORDER BY i;
+----
+i
+
+statement ok
+COMMIT;
+
+statement ok
+INSERT INTO uncommitted_rows VALUES (1), (2);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO uncommitted_rows VALUES (3), (4), (5);
+
+query
+SELECT i FROM uncommitted_rows ORDER BY i;
+----
+i
+1
+2
+3
+4
+5
+
+connection observer
+query
+SELECT i FROM uncommitted_rows ORDER BY i;
+----
+i
+1
+2
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+DROP TABLE uncommitted_rows;
+
+query
+SELECT count(*) AS visible FROM information_schema.columns WHERE table_name = 'uncommitted_rows';
+----
+visible
+0
+
+connection observer
+query
+SELECT table_catalog = current_database() AS local_db, table_schema, table_name, column_name
+FROM information_schema.columns WHERE table_name = 'uncommitted_rows';
+----
+local_db	table_schema	table_name	column_name
+t	public	uncommitted_rows	i
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE TABLE "FooBar"(i INTEGER);
+
+query
+SELECT table_catalog = current_database() AS local_db, table_schema, table_name, column_name
+FROM information_schema.columns WHERE table_name IN ('uncommitted_rows', 'FooBar') ORDER BY table_name;
+----
+local_db	table_schema	table_name	column_name
+t	public	FooBar	i
+t	public	uncommitted_rows	i
+
+query
+SELECT i FROM uncommitted_rows ORDER BY i;
+----
+i
+1
+2

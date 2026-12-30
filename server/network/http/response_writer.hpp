@@ -29,9 +29,9 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "network/http/common.hpp"
-#include "network/http/compression.hpp"
-#include "server/utils/message_buffer.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/compression.hpp"
 
 namespace sdb::network::http {
 
@@ -52,7 +52,7 @@ class ResponseSink {
 // chunked (no length up front); chunked framing reserves a fixed-width hex
 // size header in the buffer and patches it when the chunk seals, so
 // serializers write payload bytes directly into the buffer between
-// BeginChunk/EndChunk -- no intermediate chunk buffer.
+// BeginRawChunk/EndRawChunk -- no intermediate chunk buffer.
 class HttpResponseWriter {
  public:
   HttpResponseWriter(message::Buffer& send, ResponseSink& sink, bool keep_alive,
@@ -79,8 +79,12 @@ class HttpResponseWriter {
   }
 
   // --- one-shot responses -------------------------------------------------
-  void Json(HttpStatus status, std::string_view body);
-  void Text(HttpStatus status, std::string_view body);
+  void Json(HttpStatus status, std::string_view body) {
+    Fixed(status, kJsonContentType, body);
+  }
+  void Text(HttpStatus status, std::string_view body) {
+    Fixed(status, "text/plain", body);
+  }
   void Error(HttpStatus status, std::string_view error_label);
   void Fixed(HttpStatus status, std::string_view content_type,
              std::string_view body, std::string_view extra_headers = "");
@@ -98,13 +102,6 @@ class HttpResponseWriter {
   // like) must not run on a listener with compression enabled.
   void WriteHeadChunked(HttpStatus status, std::string_view content_type,
                         std::string_view extra_headers = "");
-
-  // Between BeginChunk/EndChunk the raw buffer is exposed: serializers write
-  // payload bytes directly (WriteObject and friends), then the seal patches
-  // the reserved fixed-width hex length. HEAD requests skip body bytes but
-  // keep the same control flow.
-  void BeginChunk();
-  void EndChunk();
 
   yaclib::Task<> Drain() { return _sink.Drain(); }
   bool Broken() const noexcept { return _sink.Broken(); }
@@ -147,16 +144,17 @@ class HttpResponseWriter {
   message::Buffer& _send;
   ResponseSink& _sink;
   ContentCoding _coding = ContentCoding::Identity;
+  State _state = State::kIdle;
+  bool _keep_alive;
+  bool _head_only;
   int _level = kNoLevel;
   std::optional<ContentEncoder> _encoder;
-  // The in-progress chunk's Writer (live between BeginChunk and EndChunk).
+  // The in-progress chunk's Writer (live between BeginRawChunk and
+  // EndRawChunk).
   std::optional<message::Writer> _chunk;
   uint8_t* _chunk_header = nullptr;
   size_t _chunk_start = 0;
   uint64_t _remaining = 0;
-  State _state = State::kIdle;
-  bool _keep_alive;
-  bool _head_only;
   std::string_view _extra = "";
 };
 

@@ -1,0 +1,559 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/formats/parquet/variant_iterator.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <cmath>
+#include <string_view>
+#include <type_traits>
+
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
+#include "iresearch/types/uuid.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/struct.hpp"
+#include "server/formats/parquet/variant_types.hpp"
+
+namespace duckdb {
+namespace {
+
+//! Read a fixed-width little-endian value, bounds-checked against 'end'
+template<typename T>
+T LoadChecked(const_data_ptr_t ptr, const_data_ptr_t end) {
+  CheckBinaryRead(ptr, sizeof(T), end);
+  return Load<T>(ptr);
+}
+
+//! The VariantLogicalType of a (valid) shredded leaf at logical position
+//! 'index'. Note BINARY is kept as a BLOB so the type is preserved (the base64
+//! conversion happens only when serializing the VARIANT to JSON).
+VariantLogicalType ShreddedLeafTypeId(const ShreddedGroupView& view,
+                                      idx_t index) {
+  const auto type = VariantTypes::FromSQL(view.typed_type.id());
+  if (!(VariantTypes::SetOf(type) & kShreddedParquetVariantTypes)) {
+    throw NotImplementedException(
+      "Variant shredding on type: '%s' is not implemented",
+      view.typed_type.ToString());
+  }
+  if (type == VariantLogicalType::BOOL_TRUE) {
+    auto leaf_index = view.leaf_format.sel->get_index(index);
+    return UnifiedVectorFormat::GetData<bool>(view.leaf_format)[leaf_index]
+             ? VariantLogicalType::BOOL_TRUE
+             : VariantLogicalType::BOOL_FALSE;
+  }
+  return type;
+}
+
+constexpr auto kTypeOfPrimitive = [] {
+  using enum VariantLogicalType;
+  std::array<VariantLogicalType, 64> types;
+  types.fill(ENUM_SIZE);
+  const auto set = [&](VariantPrimitiveType primitive,
+                       VariantLogicalType type) {
+    types[static_cast<uint8_t>(primitive)] = type;
+  };
+  set(VariantPrimitiveType::NULL_TYPE, VARIANT_NULL);
+  set(VariantPrimitiveType::BOOLEAN_TRUE, BOOL_TRUE);
+  set(VariantPrimitiveType::BOOLEAN_FALSE, BOOL_FALSE);
+  set(VariantPrimitiveType::DECIMAL4, DECIMAL);
+  set(VariantPrimitiveType::DECIMAL8, DECIMAL);
+  set(VariantPrimitiveType::DECIMAL16, DECIMAL);
+  set(VariantPrimitiveType::BINARY, BLOB);
+  set(VariantPrimitiveType::STRING, VARCHAR);
+  NativeParquetVariantTypes::ForEach(
+    [&]<typename STORAGE, VariantLogicalType ID> {
+      set(STORAGE::kPrimitive, ID);
+    });
+  return types;
+}();
+
+//! The VariantLogicalType of a Spark variant-encoded value (the value starts at
+//! its header byte)
+VariantLogicalType BinaryTypeId(const_data_ptr_t data) {
+  auto value_metadata = VariantValueMetadata::FromHeaderByte(data[0]);
+  switch (value_metadata.basic_type) {
+    case VariantBasicType::SHORT_STRING:
+      return VariantLogicalType::VARCHAR;
+    case VariantBasicType::OBJECT:
+      return VariantLogicalType::OBJECT;
+    case VariantBasicType::ARRAY:
+      return VariantLogicalType::ARRAY;
+    case VariantBasicType::PRIMITIVE:
+      break;
+    default:
+      throw InternalException("Unexpected VariantBasicType");
+  }
+  const auto primitive = static_cast<uint8_t>(value_metadata.primitive_type);
+  const auto type = kTypeOfPrimitive[primitive];
+  if (type == VariantLogicalType::ENUM_SIZE) {
+    throw NotImplementedException("Variant PrimitiveType (%d) is not supported",
+                                  primitive);
+  }
+  return type;
+}
+
+//! The implied precision of a decimal value: floor(log10(val)) + 1
+template<typename T>
+uint32_t ComputeDecimalWidth(T value) {
+  if (value == 0) {
+    return 1;
+  }
+  // |min| might not fit in signed T; use unsigned wrap.
+  using unsigned_t = std::make_unsigned_t<T>;
+  unsigned_t abs_val = 0;
+  if (value < 0) {
+    abs_val = static_cast<unsigned_t>(0) - static_cast<unsigned_t>(value);
+  } else {
+    abs_val = static_cast<unsigned_t>(value);
+  }
+  return static_cast<uint32_t>(floor(log10(static_cast<double>(abs_val))) + 1);
+}
+
+template<typename T, typename SRC>
+T CastDecimalValue(SRC value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
+    return hugeint_t(value);
+  } else if constexpr (std::is_same_v<SRC, hugeint_t>) {
+    //! Only reachable for DECIMAL16, which always re-encodes to hugeint (the
+    //! branch above)
+    return Hugeint::Cast<T>(value);
+  } else {
+    return NumericCast<T>(value);
+  }
+}
+
+//! Read the (Parquet UUID-ordered) value as T. UUID is always read as
+//! hugeint_t.
+template<typename T>
+T ReadBinaryUUID(const_data_ptr_t payload) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
+    return BaseUUID::FromBlob(payload);
+  } else {
+    throw InternalException("Variant UUID must be read as hugeint_t");
+  }
+}
+
+//! Read the decimal value (re-encoded as T = the physical type implied by the
+//! width). 'payload' points at the scale byte. T must be one of
+//! int16/int32/int64/hugeint (see VariantDecimalData::PhysicalTypeOf).
+template<typename T>
+T ReadBinaryDecimalValue(VariantPrimitiveType primitive_type,
+                         const_data_ptr_t payload) {
+  if constexpr (std::is_same_v<T, hugeint_t> ||
+                (std::signed_integral<T> && sizeof(T) >= sizeof(int16_t))) {
+    auto value_data = payload + sizeof(uint8_t);  // skip the scale byte
+    switch (primitive_type) {
+      case VariantPrimitiveType::DECIMAL4:
+        return CastDecimalValue<T>(Load<int32_t>(value_data));
+      case VariantPrimitiveType::DECIMAL8:
+        return CastDecimalValue<T>(Load<int64_t>(value_data));
+      default: {
+        D_ASSERT(primitive_type == VariantPrimitiveType::DECIMAL16);
+        hugeint_t value;
+        value.lower = Load<uint64_t>(value_data);
+        value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
+        return CastDecimalValue<T>(value);
+      }
+    }
+  } else {
+    throw InternalException(
+      "Variant DECIMAL must be read as int16/int32/int64/hugeint");
+  }
+}
+
+}  // namespace
+
+//===--------------------------------------------------------------------===//
+// ShreddedGroupView
+//===--------------------------------------------------------------------===//
+void ShreddedGroupView::Build(Vector& group) {
+  D_ASSERT(group.GetType().id() == LogicalTypeId::STRUCT);
+  auto& entries = StructVector::GetEntries(group);
+  auto& child_types = StructType::GetChildTypes(group.GetType());
+  D_ASSERT(entries.size() == child_types.size());
+
+  //! From the spec: the Parquet columns storing variant metadata and values
+  //! must be accessed by name
+  optional_ptr<Vector> value_vec;
+  optional_ptr<Vector> typed_vec;
+  for (idx_t i = 0; i < entries.size(); i++) {
+    auto& name = child_types[i].first;
+    if (name == "value") {
+      value_vec = entries[i];
+    } else if (name == "typed_value") {
+      typed_vec = entries[i];
+    } else {
+      throw InvalidInputException(
+        "Variant group can only contain 'value'/'typed_value', not: %s", name);
+    }
+  }
+  if (!value_vec) {
+    throw InvalidInputException(
+      "Required column 'value' not found in Variant group");
+  }
+
+  value = std::make_unique<VectorIterator<string_t>>(*value_vec);
+
+  if (!typed_vec) {
+    has_typed_value = false;
+    return;
+  }
+  has_typed_value = true;
+  typed_type = typed_vec->GetType();
+  typed_value_vec = typed_vec;
+
+  switch (typed_type.id()) {
+    case LogicalTypeId::STRUCT: {
+      kind = ParquetGroupKind::OBJECT;
+      typed_validity = std::make_unique<VectorValidityIterator>(*typed_vec);
+      auto& fields_meta = StructType::GetChildTypes(typed_type);
+      auto& field_entries = StructVector::GetEntries(*typed_vec);
+      for (idx_t i = 0; i < field_entries.size(); i++) {
+        field_names.push_back(fields_meta[i].first.GetIdentifierName());
+        auto field_view = std::make_unique<ShreddedGroupView>();
+        field_view->Build(field_entries[i]);
+        fields.push_back(std::move(field_view));
+      }
+      break;
+    }
+    case LogicalTypeId::LIST: {
+      kind = ParquetGroupKind::ARRAY;
+      list = std::make_unique<VectorIterator<list_entry_t>>(*typed_vec);
+      element = std::make_unique<ShreddedGroupView>();
+      element->Build(ListVector::GetChildMutable(*typed_vec));
+      break;
+    }
+    default:
+      kind = ParquetGroupKind::LEAF;
+      typed_vec->ToUnifiedFormat(leaf_format);
+      break;
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// ParquetVariantIterator
+//===--------------------------------------------------------------------===//
+ParquetVariantIterator::ParquetVariantIterator(Vector& metadata_vec,
+                                               Vector& group)
+  : metadata(metadata_vec) {
+  root_view.Build(group);
+}
+
+void ParquetVariantIterator::BeginRow(idx_t row) {
+  current_row = row;
+  metadata_is_current = false;
+}
+
+const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
+  if (!metadata_is_current) {
+    const auto entry = metadata[current_row];
+    if (!entry.IsValid()) {
+      throw IOException("Data corruption detected, VARIANT metadata is NULL");
+    }
+    const auto& blob = entry.GetValueUnsafe();
+    if (!current_metadata ||
+        !blob.AsView().starts_with(
+          current_metadata->Blob().substr(0, current_metadata->TotalSize()))) {
+      current_metadata.emplace(blob);
+    }
+    metadata_is_current = true;
+  }
+  return *current_metadata;
+}
+
+ParquetVariantNode ParquetVariantIterator::ResolveGroup(
+  const ShreddedGroupView& view, idx_t index) const {
+  if (view.has_typed_value) {
+    bool typed_valid = false;
+    switch (view.kind) {
+      case ParquetGroupKind::LEAF:
+        typed_valid = view.leaf_format.validity.RowIsValid(
+          view.leaf_format.sel->get_index(index));
+        break;
+      case ParquetGroupKind::ARRAY:
+        typed_valid = (*view.list)[index].IsValid();
+        break;
+      case ParquetGroupKind::OBJECT:
+        typed_valid = view.typed_validity->IsValid(index);
+        break;
+    }
+    if (typed_valid) {
+      if (view.kind == ParquetGroupKind::OBJECT) {
+        //! (Partially) shredded object - the binary 'value', if present, holds
+        //! the leftover fields
+        auto value_entry = (*view.value)[index];
+        if (value_entry.IsValid()) {
+          auto& overlay_blob = value_entry.GetValueUnsafe();
+          auto overlay_data = const_data_ptr_cast(overlay_blob.GetData());
+          CheckBinaryRead(overlay_data, 1,
+                          overlay_data + overlay_blob.GetSize());
+          if (VariantValueMetadata::FromHeaderByte(overlay_data[0])
+                .basic_type != VariantBasicType::OBJECT) {
+            throw InvalidInputException(
+              "Partially shredded objects have to encode Object Variants in "
+              "the 'value'");
+          }
+        }
+      }
+      return ParquetVariantNode::MakeShredded(view, index);
+    }
+  }
+
+  //! No (valid) shredded value - fall back to the binary 'value'
+  auto value_entry = (*view.value)[index];
+  if (value_entry.IsValid()) {
+    auto& value_blob = value_entry.GetValueUnsafe();
+    auto data = const_data_ptr_cast(value_blob.GetData());
+    auto end = data + value_blob.GetSize();
+    CheckBinaryRead(data, 1, end);
+    if (view.has_typed_value && view.kind == ParquetGroupKind::OBJECT &&
+        VariantValueMetadata::FromHeaderByte(data[0]).basic_type ==
+          VariantBasicType::OBJECT) {
+      throw InvalidInputException(
+        "When 'typed_value' for a shredded Object is NULL, 'value' can not "
+        "contain an Object value");
+    }
+    return ParquetVariantNode::MakeBinary(*this, data, end);
+  }
+  return ParquetVariantNode::MakeMissing();
+}
+
+ParquetVariantNode ParquetVariantIterator::Root(idx_t row) const {
+  auto root = ResolveGroup(root_view, row);
+  //! A root value is never "missing" - treat any such case as a SQL NULL
+  return root.IsMissing() ? ParquetVariantNode::MakeNull() : root;
+}
+
+ParquetVariantNode ParquetVariantIterator::BinaryRoot() const {
+  //! The metadata and the value share the same blob: the value bytes start
+  //! right after the metadata
+  const auto metadata_size = GetMetadata().TotalSize();
+  const auto blob = metadata[current_row].GetValueUnsafe().AsView();
+  auto blob_start = const_data_ptr_cast(blob.data());
+  auto blob_end = blob_start + blob.size();
+  auto value_start = blob_start + metadata_size;
+  //! The value's header byte must be readable
+  CheckBinaryRead(value_start, 1, blob_end);
+  return ParquetVariantNode::MakeBinary(*this, value_start, blob_end);
+}
+
+//===--------------------------------------------------------------------===//
+// ParquetVariantNode
+//===--------------------------------------------------------------------===//
+VariantLogicalType ParquetVariantNode::GetTypeId() const {
+  switch (kind) {
+    case Kind::NULL_VALUE:
+      return VariantLogicalType::VARIANT_NULL;
+    case Kind::SHREDDED:
+      switch (view->kind) {
+        case ParquetGroupKind::OBJECT:
+          return VariantLogicalType::OBJECT;
+        case ParquetGroupKind::ARRAY:
+          return VariantLogicalType::ARRAY;
+        default:
+          return ShreddedLeafTypeId(*view, index);
+      }
+    case Kind::BINARY:
+      return BinaryTypeId(binary);
+    default:
+      throw InternalException(
+        "ParquetVariantNode::GetTypeId on a MISSING value");
+  }
+}
+
+template<typename T>
+T ParquetVariantNode::GetData() const {
+  D_ASSERT(kind == Kind::BINARY);
+  auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
+  auto payload = binary + 1;
+  switch (value_metadata.primitive_type) {
+    case VariantPrimitiveType::UUID:
+      CheckBinaryRead(payload, sizeof(hugeint_t), binary_end);
+      return ReadBinaryUUID<T>(payload);
+    case VariantPrimitiveType::DECIMAL4:
+      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(int32_t), binary_end);
+      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
+    case VariantPrimitiveType::DECIMAL8:
+      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(int64_t), binary_end);
+      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
+    case VariantPrimitiveType::DECIMAL16:
+      CheckBinaryRead(payload, sizeof(uint8_t) + sizeof(hugeint_t), binary_end);
+      return ReadBinaryDecimalValue<T>(value_metadata.primitive_type, payload);
+    case VariantPrimitiveType::TIME_NTZ_MICROS: {
+      auto micros = LoadChecked<int64_t>(payload, binary_end);
+      if (micros < 0 || micros > Interval::MICROS_PER_DAY) {
+        throw IOException(
+          "Corrupted VARIANT 'value' buffer, TIME value (%d) is out of range",
+          micros);
+      }
+      return LoadChecked<T>(payload, binary_end);
+    }
+    default:
+      //! Fixed-width primitives are stored in the canonical little-endian
+      //! layout
+      return LoadChecked<T>(payload, binary_end);
+  }
+}
+
+string_t ParquetVariantNode::GetString() const {
+  D_ASSERT(kind == Kind::BINARY);
+  auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
+  auto payload = binary + 1;
+  if (value_metadata.basic_type == VariantBasicType::SHORT_STRING) {
+    auto string_data = const_char_ptr_cast(payload);
+    CheckBinaryRead(payload, value_metadata.string_size, binary_end);
+    if (!irs::utf8_utils::IsValid(string_data, value_metadata.string_size)) {
+      throw IOException(
+        "Can't decode Variant short-string, string isn't valid UTF8");
+    }
+    return string_t(string_data, value_metadata.string_size);
+  }
+  auto size = LoadChecked<uint32_t>(payload, binary_end);
+  auto string_data = const_char_ptr_cast(payload + sizeof(uint32_t));
+  CheckBinaryRead(payload + sizeof(uint32_t), size, binary_end);
+  if (value_metadata.primitive_type == VariantPrimitiveType::BINARY) {
+    //! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion
+    //! happens at JSON time)
+    return string_t(string_data, size);
+  }
+  if (!irs::utf8_utils::IsValid(string_data, size)) {
+    throw IOException("Can't decode Variant string, it isn't valid UTF8");
+  }
+  return string_t(string_data, size);
+}
+
+VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
+  D_ASSERT(kind == Kind::BINARY);
+  auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
+  auto payload = binary + 1;
+  uint8_t scale = LoadChecked<uint8_t>(payload, binary_end);
+  if (scale > Decimal::MAX_WIDTH_DECIMAL) {
+    throw IOException(
+      "Corrupted VARIANT 'value' buffer, decimal scale %d exceeds the maximum "
+      "of %d",
+      scale, Decimal::MAX_WIDTH_DECIMAL);
+  }
+  auto value_data = payload + sizeof(uint8_t);
+  uint32_t width;
+  switch (value_metadata.primitive_type) {
+    case VariantPrimitiveType::DECIMAL4:
+      width = ComputeDecimalWidth<int32_t>(
+        LoadChecked<int32_t>(value_data, binary_end));
+      break;
+    case VariantPrimitiveType::DECIMAL8:
+      width = ComputeDecimalWidth<int64_t>(
+        LoadChecked<int64_t>(value_data, binary_end));
+      break;
+    default: {
+      D_ASSERT(value_metadata.primitive_type ==
+               VariantPrimitiveType::DECIMAL16);
+      CheckBinaryRead(value_data, sizeof(hugeint_t), binary_end);
+      hugeint_t value;
+      value.lower = Load<uint64_t>(value_data);
+      value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
+      auto& limit = kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL];
+      if (value >= limit || value <= -limit) {
+        throw IOException(
+          "Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the "
+          "maximum width of %d",
+          Decimal::MAX_WIDTH_DECIMAL);
+      }
+      width = Decimal::MAX_WIDTH_DECIMAL;
+      break;
+    }
+  }
+  //! The scale can exceed the digits of the unscaled value (e.g. 0.005), the
+  //! width must cover it
+  return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
+}
+
+ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
+  VariantIterationOrder order) const {
+  D_ASSERT(kind == Kind::BINARY);
+  return ParquetObjectIterator(*state, binary, binary_end);
+}
+
+ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
+  D_ASSERT(kind == Kind::BINARY);
+  return ParquetArrayIterator(*state, binary, binary_end);
+}
+
+//===--------------------------------------------------------------------===//
+// ParquetObjectIterator
+//===--------------------------------------------------------------------===//
+ParquetObjectIterator::ParquetObjectIterator(
+  const ParquetVariantIterator& state, const_data_ptr_t data,
+  const_data_ptr_t end) {
+  const auto& metadata = state.GetMetadata();
+  const VariantChildren children(data, end);
+  ordered_entries.reserve(children.Count());
+  for (idx_t i = 0; i < children.Count(); i++) {
+    ordered_entries.push_back(ParquetObjectEntry{
+      string_t(metadata.Key(children.KeyId(i))),
+      ParquetVariantNode::MakeBinary(state, children.Child(i), end),
+    });
+  }
+  const auto by_key = [](const ParquetObjectEntry& a,
+                         const ParquetObjectEntry& b) { return a.key < b.key; };
+  if (!absl::c_is_sorted(ordered_entries, by_key)) {
+    absl::c_sort(ordered_entries, by_key);
+  }
+}
+
+void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,
+                                        const_data_ptr_t end,
+                                        VariantBuilder& builder) const {
+  EmitIterator(ParquetVariantNode::MakeBinary(*this, data, end), builder);
+}
+
+namespace {
+
+//! BuildVariant source over binary Variant blobs (each row being the metadata
+//! followed by the value)
+struct ParquetBinaryVariantSource {
+  ParquetBinaryVariantSource(ParquetVariantIterator& iterator, Vector& blob)
+    : iterator(iterator) {
+    blob.ToUnifiedFormat(blob_format);
+  }
+
+  bool Emit(idx_t row, VariantBuilder& builder) {
+    if (!blob_format.validity.RowIsValid(blob_format.sel->get_index(row))) {
+      return true;
+    }
+    iterator.BeginRow(row);
+    EmitIterator(iterator.BinaryRoot(), builder);
+    return false;
+  }
+
+  ParquetVariantIterator& iterator;
+  UnifiedVectorFormat blob_format;
+};
+
+}  // namespace
+
+void ParquetVariantConversion::ConvertBinary(Vector& metadata_and_value,
+                                             Vector& result, idx_t count) {
+  ParquetVariantIterator iterator(metadata_and_value);
+  ParquetBinaryVariantSource source(iterator, metadata_and_value);
+  BuildVariant(source, count, result);
+}
+
+}  // namespace duckdb

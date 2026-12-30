@@ -25,13 +25,6 @@
 #include <atomic>
 #include <chrono>
 #include <initializer_list>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/tableref/emptytableref.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <memory>
 #include <string>
@@ -40,10 +33,17 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/session.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "objects.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/tableref/empty.hpp"
+#include "server/session/connection.hpp"
+#include "tests/server/catalog/objects.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -59,11 +59,11 @@ class Client final {
   Client(const Client&) = delete;
   Client& operator=(const Client&) = delete;
 
-  duckdb::ClientContext& Context() const { return *_connection.context; }
+  ConnectionContext& Context() const { return *_connection.context; }
   catalog::Session& Session() const { return Context().Session(); }
 
   const CatalogView& Begin(Isolation isolation = Isolation::RepeatableRead) {
-    Session().Begin(Context(), isolation, false);
+    Session().Begin(isolation, false);
     return Next();
   }
   const CatalogView& Next() {
@@ -250,6 +250,35 @@ TEST_F(TransactionTest, AnObjectLivesUntilTheEndOfTheTransactionThatSawIt) {
   irs::AsyncRuntime::Get().Background().Drain();
   EXPECT_EQ(object.header.name, "s");
   EXPECT_EQ(reader.View().Get(oid).header.name, "c");
+}
+
+TEST_F(TransactionTest, WhatNoOneSeesAnymoreIsFreedByTheNextEnd) {
+  const auto oid = MakeSequence("s");
+  auto& transactions = Transactions::Get();
+  auto& background = irs::AsyncRuntime::Get().Background();
+  Client reader;
+  const std::weak_ptr<const Object> dropped = reader.Begin().Find(oid);
+  Client writer;
+  writer.Begin();
+  writer.Drop(oid);
+  writer.Commit();
+  background.Drain();
+  {
+    const WalkGuard walk{transactions.SharedWalks()};
+    reader.Commit();
+    background.Drain();
+  }
+  Transactions::Placed placed;
+  {
+    absl::MutexLock lock{&transactions.SequenceMutex()};
+    placed = transactions.Place({});
+  }
+  transactions.Publish(placed.commit, false, false);
+  EXPECT_FALSE(dropped.expired());
+  reader.Begin();
+  reader.Commit();
+  background.Drain();
+  EXPECT_TRUE(dropped.expired());
 }
 
 TEST_F(TransactionTest, TheFirstOfTwoCommitsWins) {

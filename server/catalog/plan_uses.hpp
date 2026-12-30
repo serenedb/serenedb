@@ -21,12 +21,8 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
-#include <iresearch/common/table_index.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/user_settings.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,14 +30,20 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/login.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/privileges.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/plan_reads.hpp"
+#include "iresearch/runtime/user_settings.hpp"
+#include "iresearch/types/table_index.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/login.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/privileges.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 
@@ -52,8 +54,10 @@ struct UsedData {
   std::optional<Tick> arranged;
 };
 
-class PlanUses final {
+class PlanUses final : public duckdb::PlanReads {
  public:
+  using duckdb::PlanReads::NoteSetting;
+
   explicit PlanUses(duckdb::ClientContext& context);
 
   void NoteObject(const Object& object);
@@ -63,28 +67,28 @@ class PlanUses final {
                      std::string_view name);
   void NoteList(const CatalogView& view, Oid referenced, Kind kind);
   void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
+  void NoteMissing(const RoleAccess& role, const Object& object, AclMode use);
   void NoteRight(const RoleAccess& role, const Object& relation,
                  std::span<const Oid> columns, AclMode use);
-  void NoteRemote(Oid server, uint64_t number);
+  void NoteRemote(Oid server, uint64_t number) {
+    _remotes.emplace_back(server, number);
+  }
   void NoteWrittenInPlace(const Object& table,
                           std::span<const duckdb::PhysicalIndex> columns);
   void NoteData(duckdb::ClientContext& context, const Object& relation,
                 duckdb::TableIndex scan);
-  void NoteSetting(uint32_t index) noexcept;
   void NoteSetting(std::string_view name, const duckdb::Value& value);
 
   std::span<const UsedData> Data() const noexcept { return _data; }
   void DependsOnData() noexcept { _depends_on_data = true; }
   void ReadsPointsOnly() noexcept { _points_only = true; }
   void DependsOnSegments() noexcept { _depends_on_segments = true; }
-  void ReadsElsewhere() noexcept { _reads_elsewhere = true; }
+  void Outdate() noexcept { _outdated.store(true, std::memory_order_relaxed); }
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
 
  private:
-  static constexpr size_t kBits = 64;
-
   struct Numbers {
     explicit Numbers(duckdb::ClientContext& context);
     bool operator==(const Numbers&) const = default;
@@ -135,8 +139,9 @@ class PlanUses final {
     Oid role = 0;
     Oid role_database = 0;
     Oid object = 0;
-    AclMode use = AclMode::NoRights;
+    bool is_missing = false;
     bool of_columns = false;
+    AclMode use = AclMode::NoRights;
     std::vector<Oid> columns;
   };
 
@@ -166,14 +171,17 @@ class PlanUses final {
   bool SameObjects(const CatalogView& view) const;
   bool SameNames(const CatalogView& view) const;
   bool SameSettings(duckdb::ClientContext& context) const;
-  bool HasRights(const CatalogView& view) const;
+  bool SameRights(const CatalogView& view) const;
   bool SameRemotes(duckdb::ClientContext& context) const;
   bool SameData(duckdb::ClientContext& context) const;
+
+  const Object* Known(Oid oid) const noexcept {
+    return (IsSession(oid) ? *_session : *_stored).Find(oid).get();
+  }
 
   Numbers _numbers;
   const CatalogVersion* _stored;
   const CatalogVersion* _session;
-  std::array<uint64_t, duckdb::kMaxSettings / kBits> _read_settings{};
   std::vector<UsedObject> _objects;
   std::vector<std::shared_ptr<const Definition>> _definitions;
   std::vector<UsedOwner> _owners;
@@ -189,8 +197,7 @@ class PlanUses final {
   bool _depends_on_data = false;
   bool _points_only = false;
   bool _depends_on_segments = false;
-  bool _reads_elsewhere = false;
-  bool _outdated = false;
+  std::atomic<bool> _outdated{false};
 };
 
 }  // namespace sdb::catalog

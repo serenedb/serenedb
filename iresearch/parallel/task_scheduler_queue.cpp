@@ -20,7 +20,7 @@
 
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 
-#include "iresearch/parallel/concurrentqueue.hpp"
+#include "concurrentqueue.h"
 #include "iresearch/parallel/task.hpp"
 
 namespace duckdb {
@@ -41,12 +41,10 @@ struct SchedulerProducerTasks {
 SchedulerAccount::SchedulerAccount(TaskSchedulerQueue& queue_p,
                                    SchedulerClass scheduler_class_p)
   : queue(queue_p),
-    scheduler_class(scheduler_class_p),
-    tasks(std::make_unique<SchedulerAccountTasks>()) {}
+    tasks(std::make_unique<SchedulerAccountTasks>()),
+    scheduler_class(scheduler_class_p) {}
 
 SchedulerAccount::~SchedulerAccount() { queue.Forget(*this); }
-
-TaskSchedulerQueue::TaskSchedulerQueue() {}
 
 TaskSchedulerQueue::~TaskSchedulerQueue() {
   std::vector<std::shared_ptr<SchedulerAccount>> listed_accounts;
@@ -357,7 +355,7 @@ void TaskSchedulerQueue::DrainRekeys() {
 
 bool TaskSchedulerQueue::HasListed() const {
   return heap_size.load(std::memory_order_relaxed) != 0 ||
-         inbox.load(std::memory_order_relaxed) != nullptr;
+         inbox.load(std::memory_order_relaxed);
 }
 
 bool TaskSchedulerQueue::HasArrivals() const {
@@ -376,10 +374,6 @@ bool TaskSchedulerQueue::TakeArrival() {
     }
   }
   return false;
-}
-
-void TaskSchedulerQueue::Arrived() {
-  arrivals_leaving.fetch_sub(1, std::memory_order_relaxed);
 }
 
 bool TaskSchedulerQueue::Enqueue(ProducerToken& token,
@@ -443,10 +437,6 @@ bool TaskSchedulerQueue::DequeueFromProducer(ProducerToken& token,
     queued.fetch_sub(1, std::memory_order_relaxed);
   }
   return true;
-}
-
-void TaskSchedulerQueue::Charge(SchedulerAccount& account, int64_t used_nanos) {
-  account.vruntime.fetch_add(used_nanos, std::memory_order_relaxed);
 }
 
 void TaskSchedulerQueue::PublishTop() {
@@ -525,10 +515,8 @@ void TaskSchedulerQueue::Forget(SchedulerAccount& account) {
   }
 }
 
-ProducerToken::ProducerToken(TaskScheduler& scheduler_p,
-                             std::shared_ptr<SchedulerAccount> account_p)
-  : scheduler(scheduler_p),
-    account(std::move(account_p)),
+ProducerToken::ProducerToken(std::shared_ptr<SchedulerAccount> account_p)
+  : account(std::move(account_p)),
     tasks(std::make_unique<SchedulerProducerTasks>(*account->tasks)) {}
 
 ProducerToken::~ProducerToken() = default;

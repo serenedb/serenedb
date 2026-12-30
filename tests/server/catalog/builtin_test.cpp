@@ -22,22 +22,23 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/expression/window_expression.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
-#include <iresearch/planner/routine_body.hpp>
-#include <iresearch/utils/dispatch.hpp>
 #include <span>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "catalog/builtin.hpp"
-#include "catalog/builtin_text.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/tree.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/builtin_text.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/types/oids.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/planner/routine_body.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -53,29 +54,31 @@ void ExpectBuiltinCall(const auto& call, std::span<const Oid> path) {
 }
 
 void ExpectBuiltinTree(const auto& tree, std::span<const Oid> path) {
-  VisitTree(tree, TreeReader{
-                    .expression =
-                      [&](const duckdb::ParsedExpression& node) {
-                        EXPECT_FALSE(node.HasQueryLocation());
-                        switch (node.GetExpressionClass()) {
-                          case duckdb::ExpressionClass::FUNCTION:
-                            ExpectBuiltinCall(
-                              node.Cast<duckdb::FunctionExpression>(), path);
-                            break;
-                          case duckdb::ExpressionClass::WINDOW:
-                            ExpectBuiltinCall(
-                              node.Cast<duckdb::WindowExpression>(), path);
-                            break;
-                          default:
-                            break;
-                        }
-                      },
-                    .relation =
-                      [](const duckdb::TableRef& node) {
-                        EXPECT_FALSE(node.query_location.IsValid());
-                      },
-                    .query = [](const duckdb::QueryNode&) {},
-                  });
+  VisitTree(
+    tree,
+    TreeReader{
+      .expression =
+        [&](const duckdb::ParsedExpression& node) {
+          EXPECT_FALSE(node.HasQueryLocation());
+          switch (node.GetExpressionClass()) {
+            case duckdb::ExpressionClass::FUNCTION:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::FunctionExpression>(node), path);
+              break;
+            case duckdb::ExpressionClass::WINDOW:
+              ExpectBuiltinCall(
+                irs::utils::downCast<duckdb::WindowExpression>(node), path);
+              break;
+            default:
+              break;
+          }
+        },
+      .relation =
+        [](const duckdb::TableRef& node) {
+          EXPECT_FALSE(node.query_location.IsValid());
+        },
+      .query = [](const duckdb::QueryNode&) {},
+    });
 }
 
 TEST(BuiltinTest, EveryTextIsATreeThatCallsBuiltins) {

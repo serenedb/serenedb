@@ -44,8 +44,7 @@ class SharedMap final {
       node = node->children[ChildOf(*node, key)].get();
     }
     const auto it = EntryFrom(node->entries, key);
-    return it != node->entries.end() && !Less{}(key, it->key) ? &it->value
-                                                              : nullptr;
+    return it != node->entries.end() && it->key == key ? &it->value : nullptr;
   }
 
   template<typename Belongs, typename Each>
@@ -163,7 +162,7 @@ class SharedMap final {
     auto& node = *shared;
     if (node.children.empty()) {
       const auto it = EntryFrom(node.entries, key);
-      if (it != node.entries.end() && !Less{}(key, it->key)) {
+      if (it != node.entries.end() && it->key == key) {
         it->value = std::move(value);
         return nullptr;
       }
@@ -188,7 +187,7 @@ class SharedMap final {
     auto& node = *shared;
     if (node.children.empty()) {
       const auto it = EntryFrom(node.entries, key);
-      if (it == node.entries.end() || Less{}(key, it->key)) {
+      if (it == node.entries.end() || it->key != key) {
         return false;
       }
       node.entries.erase(it);
@@ -214,11 +213,9 @@ class SharedMap final {
     Own(node.children[left]);
     auto& to = *node.children[left];
     const auto& from = *node.children[left + 1];
-    to.entries.insert(to.entries.end(), from.entries.begin(),
-                      from.entries.end());
-    to.keys.insert(to.keys.end(), from.keys.begin(), from.keys.end());
-    to.children.insert(to.children.end(), from.children.begin(),
-                       from.children.end());
+    to.entries.append_range(from.entries);
+    to.keys.append_range(from.keys);
+    to.children.append_range(from.children);
     node.keys.erase(node.keys.begin() + left + 1);
     node.children.erase(node.children.begin() + left + 1);
   }

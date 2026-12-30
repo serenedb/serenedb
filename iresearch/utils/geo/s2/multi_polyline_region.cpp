@@ -27,7 +27,7 @@
 #include <s2/s2latlng_rect_bounder.h>
 #include <s2/s2polyline_measures.h>
 
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 
@@ -57,11 +57,6 @@ S2LatLngRect S2MultiPolylineRegion::GetRectBound() const {
   }
   // TODO(mbkkt) Maybe cache it?
   return bounder.GetBound();
-}
-
-void S2MultiPolylineRegion::GetCellUnionBound(
-  std::vector<S2CellId>* cell_ids) const {
-  GetRectBound().GetCellUnionBound(cell_ids);
 }
 
 bool S2MultiPolylineRegion::Contains(const S2Cell& /*cell*/) const {

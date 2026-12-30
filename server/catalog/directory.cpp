@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/directory.hpp"
+#include "server/catalog/directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -28,28 +28,30 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.hpp"
-#include "catalog/record.hpp"
-#include "catalog/transactions.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/storage/backup/pg_control.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -267,16 +269,18 @@ void ReleaseLocation(Oid tablespace) noexcept {
 
 }  // namespace
 
+std::string ResolvedPath(const std::string& path) {
+  const std::unique_ptr<char, decltype(&std::free)> resolved{
+    ::realpath(path.c_str(), nullptr), &std::free};
+  return resolved ? std::string{resolved.get()} : std::string{};
+}
+
 std::string ServerDirectory::DefaultWal(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kWalDir);
 }
 
 std::string ServerDirectory::DefaultTemp(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kTempDir);
-}
-
-bool ServerDirectory::Remote() const {
-  return !InMemory() && duckdb::Path::IsRemote(directory);
 }
 
 std::string ServerDirectory::SnapshotPath() const {
@@ -375,8 +379,8 @@ void RequireStoreDir(const std::string& store) {
              "directory if the location was recreated empty."));
 }
 
-const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
-  static const auto gIds = std::make_shared<std::atomic_uint64_t>(0);
+std::atomic_uint64_t& SegmentIds() noexcept {
+  static constinit std::atomic_uint64_t gIds{0};
   return gIds;
 }
 
@@ -400,7 +404,7 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove) {
     return;
   }
   irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
+    .Run([remove = std::move(remove)] mutable { EndStorageWork(remove()); })
     .Detach();
 }
 

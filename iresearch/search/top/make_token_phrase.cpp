@@ -23,18 +23,18 @@
 #include <algorithm>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/detail/token_phrase_of.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/search/match/token_phrase_of.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_lead.hpp"
+#include "iresearch/search/top/score_filter.hpp"
 #include "iresearch/search/top/walk.hpp"
 
 namespace irs::top {
@@ -163,18 +163,14 @@ Root::ptr MakeTokenPhrasePruned(const TokenPhraseQuery& query,
       !irs::detail::BoundsOf(field) || !FreqBoundedByAnchor(query)) {
     return {};
   }
-  const auto record = query.Stats(ScoredOf(ctx));
-  if (!record.stats || !HasScoreBounds(record.scorer)) {
+  const auto args = irs::detail::ArgsOf(query, ScoredOf(ctx));
+  if (!args.stats || !HasScoreBounds(args.scorer)) {
     return {};
   }
   auto approx = query.Approx().PlanLead({});
   if (!approx) {
     return {};
   }
-  const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                    .stats = record.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = query.Boost()};
   return Resolve(irs::detail::DocOf(field), [&]<typename Input> -> Root::ptr {
     return MakeShape<PrunedTokenPhrase, Input>(ctx, query, std::move(approx),
                                                args);

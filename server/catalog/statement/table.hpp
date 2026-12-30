@@ -23,17 +23,17 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <string>
 #include <string_view>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/compression/type.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 
@@ -53,12 +53,19 @@ void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
                 duckdb::CompressionType codec, uint32_t level);
 
 template<typename Taken>
-std::string FirstFree(std::string_view stem, Taken&& taken) {
-  std::string name{stem};
-  for (uint32_t suffix = 1; taken(name); ++suffix) {
-    name = absl::StrCat(stem, suffix);
+std::string FirstFree(std::string_view stem, uint32_t& suffix, Taken&& taken) {
+  for (;; ++suffix) {
+    auto name = suffix == 0 ? std::string{stem} : absl::StrCat(stem, suffix);
+    if (!taken(name)) {
+      return name;
+    }
   }
-  return name;
+}
+
+template<typename Taken>
+std::string FirstFree(std::string_view stem, Taken&& taken) {
+  uint32_t suffix = 0;
+  return FirstFree(stem, suffix, taken);
 }
 
 std::string FreeRelationName(const Change& change, Oid schema,
@@ -67,7 +74,7 @@ void NameConstraints(const Change& change, const Header& header,
                      TableDefinition& table);
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name);
+                  const std::string& new_name);
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
 [[noreturn]] void ThrowCannotTruncate(const Object& table,

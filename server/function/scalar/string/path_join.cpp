@@ -1,0 +1,74 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/function/scalar/string/functions.hpp"
+
+namespace duckdb {
+namespace {
+
+// Process one output row; returns false if any input is NULL.
+bool ProcessRow(idx_t row_idx, std::span<const VectorIterator<string_t>> inputs,
+                idx_t col_count, std::string& out_result) {
+  Path out_path;
+  for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {
+    auto& vdata = inputs[col_idx];
+    auto input_val = vdata[row_idx];
+    if (!input_val.IsValid()) {
+      return false;
+    }
+    auto input_value = input_val.GetValue().GetString();
+    if (col_idx == 0) {
+      out_path = Path::FromString(input_value);
+    } else {
+      out_path = out_path.Join(input_value);
+    }
+  }
+  out_result = out_path.ToString();
+  return true;
+}
+
+void PathJoinFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto count = args.size();
+  auto col_count = args.ColumnCount();
+  std::vector<VectorIterator<string_t>> inputs;
+  for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
+    inputs.emplace_back(args.data[col_idx].Values<string_t>());
+  }
+
+  auto result_data = FlatVector::Writer<string_t>(result, count);
+  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+    std::string joined;
+    if (!ProcessRow(row_idx, inputs, col_count, joined)) {
+      result_data.WriteNull();
+      continue;
+    }
+    result_data.WriteValue(string_t(joined));
+  }
+}
+
+}  // namespace
+
+ScalarFunction PathJoinFun::GetFunction() {
+  ScalarFunction path_join(PathJoinFun::Name, {}, LogicalType::VARCHAR,
+                           PathJoinFunction);
+  path_join.GetSignature().AddParameter("path", LogicalType::VARCHAR);
+  path_join.GetSignature().AddArgs("args", LogicalType::VARCHAR);
+  path_join.SetNullHandling(FunctionNullHandling::DEFAULT_NULL_HANDLING);
+  // throws if the paths that are joined are incompatible
+  path_join.SetFallible();
+  return path_join;
+}
+
+}  // namespace duckdb

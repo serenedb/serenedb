@@ -31,18 +31,19 @@
 #include <s2/util/coding/coder.h>
 
 #include <algorithm>
-#include <iresearch/utils/assert.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/geo/geo_params.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/log.hpp"
-#include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 namespace irs::geo::json {
 namespace {
@@ -177,12 +178,6 @@ consteval ShapeContainer::Type ToShapeType(Type t) noexcept {
   return ShapeContainer::Type::Empty;
 }
 
-template<typename Vertices>
-void RemoveAdjacentDuplicates(Vertices& vertices) noexcept {
-  // TODO We don't remove antipodal vertices
-  vertices.erase(std::ranges::unique(vertices).begin(), vertices.end());
-}
-
 bool ReadDouble(ondemand::value value, double& out) noexcept {
   return value.get_double().get(out) == simdjson::SUCCESS;
 }
@@ -195,10 +190,10 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
       return false;
     }
   }
-  double values[2];
+  double values[3];
   size_t i = 0;
   for (auto element : pair) {
-    if (Validation && i == 2) [[unlikely]] {
+    if (Validation && !GeoJson && i == 2) [[unlikely]] {
       return false;
     }
     ondemand::value element_value;
@@ -207,14 +202,15 @@ bool ParseImpl(ondemand::value vertex_value, S2LatLng& vertex) {
         return false;
       }
     }
-    if (Validation && !ReadDouble(element_value, values[i])) [[unlikely]] {
+    auto& value = values[std::min<size_t>(i, 2)];
+    if (Validation && !ReadDouble(element_value, value)) [[unlikely]] {
       return false;
     } else if constexpr (!Validation) {
-      std::ignore = ReadDouble(element_value, values[i]);
+      std::ignore = ReadDouble(element_value, value);
     }
     ++i;
   }
-  if (Validation && i != 2) [[unlikely]] {
+  if (Validation && i < 2) [[unlikely]] {
     return false;
   }
   double lat, lon;
@@ -287,7 +283,7 @@ void ParsePointsImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
 template<bool Validation>
 void ParseLineImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
   ParseImpl<Validation, true>(array, vertices);
-  RemoveAdjacentDuplicates(vertices);
+  containers::Unique(vertices);
   if (Validation && vertices.size() < 2) [[unlikely]] {
     THROW_SQL_ERROR(
       ERR_MSG("Invalid LineString,"
@@ -347,7 +343,7 @@ void MakeLoopValid(std::vector<S2LatLng>& vertices) noexcept(!Validation) {
       ERR_MSG("Invalid GeoJson Loop, must have at least 4 vertices"));
   }
   // S2Loop doesn't like duplicates
-  RemoveAdjacentDuplicates(vertices);
+  containers::Unique(vertices);
   if (Validation && vertices.front() != vertices.back()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_MSG("Loop not closed"));
   }

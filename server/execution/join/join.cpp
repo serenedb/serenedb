@@ -1,0 +1,120 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/execution/join/join.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/join/hash_join.hpp"
+#include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
+
+namespace duckdb {
+
+bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
+  // then no row of the LHS has a match
+  return DropsUnmatched(join_type, 0);
+}
+
+//===--------------------------------------------------------------------===//
+// Pipeline Construction
+//===--------------------------------------------------------------------===//
+void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
+                                      MetaPipeline& meta_pipeline,
+                                      PhysicalOperator& op, bool build_rhs) {
+  op.op_state.reset();
+  op.sink_state.reset();
+
+  // 'current' is the probe pipeline: add this operator
+  auto& state = meta_pipeline.GetState();
+  state.AddPipelineOperator(current, op);
+
+  // save the last added pipeline to set up dependencies later (in case we need
+  // to add a child pipeline)
+  std::vector<std::shared_ptr<Pipeline>> pipelines_so_far;
+  meta_pipeline.GetPipelines(pipelines_so_far, false);
+  auto& last_pipeline = *pipelines_so_far.back();
+
+  std::vector<std::shared_ptr<Pipeline>> dependencies;
+  optional_ptr<MetaPipeline> last_child_ptr;
+  if (build_rhs) {
+    // on the RHS (build side), we construct a child MetaPipeline with this
+    // operator as its sink
+    auto& child_meta_pipeline = meta_pipeline.CreateChildMetaPipeline(
+      current, op, MetaPipelineType::JOIN_BUILD);
+    child_meta_pipeline.Build(op.children[1]);
+    if (op.children[1].get().CanSaturateThreads(current.GetClientContext())) {
+      // if the build side can saturate all available threads,
+      // we don't just make the LHS pipeline depend on the RHS, but recursively
+      // all LHS children too. this prevents breadth-first plan evaluation
+      child_meta_pipeline.GetPipelines(dependencies, false);
+      last_child_ptr = meta_pipeline.GetLastChild();
+    }
+  }
+
+  // continue building the current pipeline on the LHS (probe side)
+  op.children[0].get().BuildPipelines(current, meta_pipeline);
+
+  if (last_child_ptr) {
+    // the pointer was set, set up the dependencies
+    meta_pipeline.AddRecursiveDependencies(dependencies, *last_child_ptr);
+  }
+
+  switch (op.type) {
+    case PhysicalOperatorType::POSITIONAL_JOIN:
+      // Positional joins are always outer
+      meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
+      return;
+    case PhysicalOperatorType::CROSS_PRODUCT:
+      return;
+    default:
+      break;
+  }
+
+  // Join can become a source operator if it's RIGHT/OUTER, or if the hash join
+  // goes out-of-core
+  if (downCast<PhysicalJoin>(op).IsSource()) {
+    meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
+  }
+}
+
+std::vector<std::reference_wrapper<const PhysicalOperator>>
+PhysicalJoin::GetSources() const {
+  auto result = children[0].get().GetSources();
+  if (IsSource()) {
+    result.emplace_back(*this);
+  }
+  return result;
+}
+
+std::vector<idx_t> PhysicalJoin::FillProjectionMap(
+  const PhysicalOperator& child,
+  std::span<const ProjectionIndex> projection_map) {
+  const auto child_count = child.GetTypes().size();
+
+  std::vector<idx_t> result;
+  if (projection_map.empty()) {
+    // no projections - fill with all children
+    result.reserve(child_count);
+    for (idx_t i = 0; i < child_count; ++i) {
+      result.emplace_back(i);
+    }
+  } else {
+    for (auto& entry : projection_map) {
+      if (entry >= child_count) {
+        throw InternalException("Projection map entry %d out of range", entry);
+      }
+      result.emplace_back(entry);
+    }
+  }
+  return result;
+}
+
+}  // namespace duckdb

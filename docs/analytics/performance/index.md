@@ -29,7 +29,7 @@ This page starts with a checklist for a slow workload, then covers the settings 
 If a workload runs slower than you expect, go through these checks. Each links to more detail.
 
 1. Is there enough memory? SereneDB works best with [1 to 4 GB of memory per thread](./memory.md#memory).
-1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its default of 80% of the [memory available to it](../../reference/settings.md#memory-limit) with `SET memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more than 20% of the machine's memory.
+1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its [default](../../reference/settings.md#memory-limit) with `SET GLOBAL memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more of the machine's memory than the default leaves them.
 1. Is the disk fast? On network disks, such as cloud block storage, write-heavy workloads and [queries larger than memory](#spilling-to-disk) slow down. In the cloud, use disks attached to the instance (NVMe SSDs) for such workloads.
 1. Do the tables have keys (primary keys, unique constraints and the like) or indexes? If the data doesn't need them, [leave them out](./schema-and-indexes.md#constraints): loads and updates get faster.
 1. Do the columns have the right types? For example, [store date and time values as `TIMESTAMP`](./schema-and-indexes.md#types).
@@ -52,7 +52,7 @@ If it does, check that the [`preserve_insertion_order` setting](../../reference/
 
 <SqlLogicTest id="analytics/performance/index/example_001" />
 
-With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs.
+With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs. With `true`, such a query can also take longer when it returns hundreds of megabytes.
 
 ## Filter conditions that can fail
 
@@ -79,7 +79,7 @@ The setting applies to the current session, like other `SET` options.
 
 ### The effect of row groups on parallelism
 
-SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows.
+SereneDB splits the work of a query by _row groups_, the groups of rows that are stored together. A row group holds 122,880 rows by default. Each thread works on whole row groups, so a query runs on _k_ threads only when it scans at least _k_ \* 122,880 rows. A plain `LIMIT` over a table without a filter starts only the threads its rows need, one per 2,048 rows: `SELECT * FROM t LIMIT 10` runs on one thread.
 
 The [`row_group_size` option](../../reference/sql/statements/create-table.md#table-options) of a table, or the `ROW_GROUP_SIZE` of its database, sets its row group size.
 

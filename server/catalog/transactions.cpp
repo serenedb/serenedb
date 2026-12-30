@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transactions.hpp"
+#include "server/catalog/transactions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -26,24 +26,25 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <utility>
 
-#include "catalog/record.hpp"
-#include "catalog/sequence.hpp"
-#include "search/task.hpp"
-#include "search/version_chain_impl.hpp"
-#include "search/wal_recovery.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/lifecycle.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/storage/log/wal_recovery.hpp"
+#include "server/storage/maintenance/loop.hpp"
+#include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -150,8 +151,6 @@ Transactions::Transactions() {
   _catalog.emplace(std::make_shared<const CatalogVersion>());
 }
 
-Transactions::~Transactions() = default;
-
 Tick Transactions::LastPlaced() const {
   absl::MutexLock sequence{&_sequence_mutex};
   return _reserved_commit;
@@ -186,17 +185,14 @@ Oid Transactions::NextOid() {
 }
 
 void Transactions::LogOids() {
-  auto logged = _logged_oid.load(std::memory_order_acquire);
+  const auto logged = _logged_oid.load(std::memory_order_acquire);
   const auto used = _next_oid.load(std::memory_order_acquire);
   if (!_log || used <= logged) {
     return;
   }
   const auto next = std::min<uint64_t>(used + kOidsAhead, kFirstSessionOid);
   _log->Append(OidsRecord(next));
-  while (logged < next && !_logged_oid.compare_exchange_weak(
-                            logged, next, std::memory_order_release,
-                            std::memory_order_relaxed)) {
-  }
+  _logged_oid.fetch_max(next, std::memory_order_release);
 }
 
 Oid Transactions::TakeSessionOids() {
@@ -283,6 +279,9 @@ void Transactions::Write(const Placed& placed,
 
 void Transactions::Publish(Tick commit, bool catalog, bool wait) {
   SDB_ASSERT(commit - LastCommit() < kPublishRing);
+  if (catalog) {
+    GarbageQueued(commit);
+  }
   _ready[commit % kPublishRing].store(commit << 1 | uint64_t{catalog},
                                       std::memory_order_seq_cst);
   auto published = _last_commit.load(std::memory_order_seq_cst);
@@ -295,11 +294,7 @@ void Transactions::Publish(Tick commit, bool catalog, bool wait) {
       break;
     }
     if (mark & 1) {
-      auto version = _catalog_commit.load(std::memory_order_relaxed);
-      while (version < next && !_catalog_commit.compare_exchange_weak(
-                                 version, next, std::memory_order_release,
-                                 std::memory_order_relaxed)) {
-      }
+      _catalog_commit.fetch_max(next, std::memory_order_release);
       SDB_PARK_ONCE_ON_FAILURE("pause_publish_after_catalog_version");
     }
     if (_last_commit.compare_exchange_weak(published, next,
@@ -313,9 +308,6 @@ void Transactions::Publish(Tick commit, bool catalog, bool wait) {
   }
   if (wait) {
     AwaitPublished(commit);
-  }
-  if (catalog) {
-    GarbageQueued();
   }
   AfterCommit();
 }
@@ -348,10 +340,6 @@ SessionSlot& Transactions::Link(std::unique_ptr<SessionSlot> owned) noexcept {
   return *slot;
 }
 
-SessionSlot& Transactions::Join() {
-  return Link(std::make_unique<SessionSlot>());
-}
-
 SessionSlot& Transactions::JoinSession(const Login& login) {
   auto slot = std::make_unique<SessionSlot>();
   slot->login.store(login.database, std::memory_order_relaxed);
@@ -359,7 +347,6 @@ SessionSlot& Transactions::JoinSession(const Login& login) {
   slot->client = login.client;
   slot->process = login.process;
   slot->session = _last_session.fetch_add(1, std::memory_order_relaxed) + 1;
-  _open_sessions.fetch_add(1, std::memory_order_relaxed);
   return Link(std::move(slot));
 }
 
@@ -371,10 +358,8 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
     {
       absl::MutexLock lock{&_walk_mutex};
       objects = std::move(slot.objects);
-      slot.context.reset();
       slot.left.store(true, std::memory_order_release);
     }
-    _open_sessions.fetch_sub(1, std::memory_order_relaxed);
     PlaceLeft();
   } else {
     slot.left.store(true, std::memory_order_release);
@@ -384,12 +369,6 @@ void Transactions::Leave(SessionSlot& slot) noexcept {
   if (dead > std::max(kMinDeadSlots, live)) {
     RequestCollect();
   }
-}
-
-void Transactions::SetContext(SessionSlot& slot,
-                              duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_walk_mutex};
-  slot.context = context.weak_from_this();
 }
 
 void Transactions::SetObjects(SessionSlot& slot,
@@ -407,7 +386,6 @@ std::vector<SessionInfo> Transactions::Sessions() {
         .number = slot.session,
         .login = slot.login.load(std::memory_order_relaxed),
         .place = slot.place.load(std::memory_order_relaxed),
-        .context = slot.context,
         .objects = slot.objects,
       });
     }
@@ -488,21 +466,21 @@ void Transactions::PlaceLeft() noexcept {
   }
 }
 
-Tick Transactions::Acquire(std::atomic<Tick>& slot) const noexcept {
+Tick Transactions::Acquire(std::atomic<Tick>& slot) noexcept {
   auto snapshot = _last_commit.load(std::memory_order_acquire);
+  slot.store(snapshot, std::memory_order_seq_cst);
   for (;;) {
-    slot.store(snapshot, std::memory_order_seq_cst);
     const auto published = _last_commit.load(std::memory_order_seq_cst);
     if (published == snapshot) {
       return snapshot;
     }
-    snapshot = published;
+    slot.store(published, std::memory_order_seq_cst);
+    Ended(std::exchange(snapshot, published));
   }
 }
 
 void Transactions::Ended(Tick snapshot) noexcept {
-  if (_garbage_pending.load(std::memory_order_seq_cst) &&
-      snapshot <= _oldest.load(std::memory_order_seq_cst)) {
+  if (snapshot < _awaits_below.load(std::memory_order_seq_cst)) {
     RequestCollect();
   }
 }
@@ -546,16 +524,17 @@ bool Transactions::Drained(uint64_t parity) {
   return drained;
 }
 
-void Transactions::AdvanceEpoch() {
+bool Transactions::AdvanceEpoch() {
   absl::MutexLock lock{&_walk_mutex};
   for (int flips = 0; flips < 2; ++flips) {
     const auto epoch = _epoch.load(std::memory_order_relaxed);
     if (!Drained((epoch + 1) & 1)) {
-      return;
+      return flips != 0;
     }
     _epoch.store(epoch + 1, std::memory_order_seq_cst);
     _safe_epoch.store(epoch - 1, std::memory_order_release);
   }
+  return true;
 }
 
 Transactions::Running Transactions::RunningSnapshots() {
@@ -575,11 +554,7 @@ Transactions::Running Transactions::RunningSnapshots() {
       }
     }
   });
-  const auto sorted = [](std::vector<Tick>& snapshots) {
-    absl::c_sort(snapshots);
-    snapshots.erase(std::ranges::unique(snapshots).begin(), snapshots.end());
-  };
-  sorted(running.snapshots);
+  irs::containers::SortUnique(running.snapshots);
   for (const auto& released : _released) {
     if (search::FindSnapshots(running.stores, released.store)) {
       continue;
@@ -595,7 +570,7 @@ Transactions::Running Transactions::RunningSnapshots() {
         own.oldest = std::min(own.oldest, holder.snapshot);
       }
     }
-    sorted(own.running);
+    irs::containers::SortUnique(own.running);
   }
   return running;
 }
@@ -623,21 +598,12 @@ Tick Transactions::RefreshOldest() {
     oldest = std::min({oldest, slot.snapshot.load(std::memory_order_seq_cst),
                        slot.held.load(std::memory_order_seq_cst)});
   });
-  auto cached = _oldest.load(std::memory_order_relaxed);
-  while (cached < oldest && !_oldest.compare_exchange_weak(
-                              cached, oldest, std::memory_order_seq_cst)) {
-  }
-  return std::max(cached, oldest);
-}
-
-void Transactions::GarbageQueued() noexcept {
-  _garbage_queued.fetch_add(1, std::memory_order_release);
-  _garbage_pending.store(true, std::memory_order_seq_cst);
+  return std::max(_oldest.fetch_max(oldest, std::memory_order_seq_cst), oldest);
 }
 
 void Transactions::AfterCommit() noexcept {
-  if (_garbage_queued.load(std::memory_order_relaxed) !=
-      _garbage_seen.load(std::memory_order_relaxed)) {
+  if (_garbage_commit.load(std::memory_order_relaxed) >
+      _collected_commit.load(std::memory_order_relaxed)) {
     RequestCollect();
   }
 }
@@ -691,10 +657,9 @@ void Transactions::CollectGarbage() {
   if (lifecycle::IsStopping()) {
     return;
   }
-  _garbage_seen.store(_garbage_queued.load(std::memory_order_acquire),
-                      std::memory_order_relaxed);
   for (auto oldest = RefreshOldest();;) {
     const auto running = RunningSnapshots();
+    _collected_commit.store(running.published, std::memory_order_relaxed);
     const auto sessions = OwnedObjects();
     _catalog->Prune(running.snapshots, running.published);
     for (const auto& objects : sessions) {
@@ -704,23 +669,31 @@ void Transactions::CollectGarbage() {
     search::PruneVersions(running.snapshots, running.published, running.stores);
     AdvanceEpoch();
     SDB_PARK_ONCE_ON_FAILURE("catalog_collect_before_free");
-    bool pending = false;
+    bool walked = false;
+    bool held = false;
     const auto free = [&](search::VersionChain<CatalogVersion>& chain) {
-      pending = chain.FreeRetired() || chain.HasOlder() || pending;
+      walked = chain.FreeRetired() || walked;
+      held = chain.HasOlder() || held;
     };
     free(*_catalog);
     for (const auto& objects : sessions) {
       free(objects->chain);
     }
-    pending = search::FreeVersions() || pending;
-    pending = pending || search::ReleasedPending();
-    _garbage_pending.store(pending, std::memory_order_seq_cst);
-    if (!pending) {
+    walked = search::FreeVersions() || walked;
+    held = held || search::ReleasedPending();
+    const auto awaits_below = [&] -> Tick {
+      if (walked) {
+        return kNoSnapshot;
+      }
+      return held ? oldest + 1 : 0;
+    }();
+    _awaits_below.store(awaits_below, std::memory_order_seq_cst);
+    if (awaits_below == 0) {
       SDB_PARK_ONCE_ON_FAILURE("collect_garbage_done");
       return;
     }
     const auto again = RefreshOldest();
-    if (again <= oldest) {
+    if (again <= oldest && !(walked && AdvanceEpoch())) {
       return;
     }
     oldest = again;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_frames.hpp"
+#include "server/network/pg/wire_frames.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -26,21 +26,21 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/number_text.hpp>
-#include <iresearch/common/swar.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/pg/copy_binary.hpp>
-#include <iresearch/pg/protocol.hpp>
-#include <iresearch/pg/types/mapping.hpp>
-#include <iresearch/pg/wire.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/shared.hpp>
 #include <utility>
 #include <vector>
 
-#include "connector/duckdb_pg_text_copy.hpp"
-#include "pg/command_tag.hpp"
-#include "pg/sql_utils.hpp"
+#include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/catalog/types/mapping.hpp"
+#include "server/formats/binary/header.hpp"
+#include "server/formats/csv/copy.hpp"
+#include "server/network/pg/command_tag.hpp"
+#include "server/network/pg/protocol.hpp"
+#include "server/network/pg/wire.hpp"
+#include "server/parser/sql_utils.hpp"
 
 namespace sdb::network::pg {
 namespace {
@@ -62,7 +62,7 @@ bool HasNul(std::string_view value) {
   const auto* data = value.data();
   const auto size = value.size();
   if (size > 2 * sizeof(uint64_t)) {
-    return value.find('\0') != std::string_view::npos;
+    return value.contains('\0');
   }
   if (size >= sizeof(uint64_t)) {
     return (duckdb::SwarWord::MaybeZeroBytes(

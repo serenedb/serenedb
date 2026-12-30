@@ -26,16 +26,17 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.hpp"
-#include "catalog/session.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/session.hpp"
+#include "server/network/auth/scram.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::network {
 
@@ -55,7 +56,8 @@ class CancelToken final {
     : _client{std::move(client)}, _has_client{true} {}
 
   void Enter(duckdb::ClientContext& context) ABSL_LOCKS_EXCLUDED(_mutex) {
-    _role.store(context.Session().LoggedIn().role, std::memory_order_relaxed);
+    _role.store(ConnectionContext::Get(context).Session().LoggedIn().role,
+                std::memory_order_relaxed);
     absl::MutexLock lock{&_mutex};
     _context = &context;
     if (_terminated) {
@@ -117,7 +119,7 @@ class CancelToken final {
 // both halves to match, so a guessed pid alone cannot cancel a query.
 class CancelRegistry {
  public:
-  uint64_t Register(std::shared_ptr<CancelToken> token) {
+  uint64_t Register(const std::shared_ptr<CancelToken>& token) {
     bool terminating = false;
     uint64_t key = 0;
     for (bool first = true; key == 0; first = false) {

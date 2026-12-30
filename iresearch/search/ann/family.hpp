@@ -28,10 +28,11 @@
 #include <utility>
 
 #include "iresearch/search/ann/root.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::ann {
 

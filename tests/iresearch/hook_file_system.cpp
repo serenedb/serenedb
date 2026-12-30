@@ -18,10 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "hook_file_system.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
 
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/query_context.hpp>
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace tests {
 namespace {
@@ -38,7 +39,7 @@ class HookFileHandle final : public duckdb::FileHandle {
     : duckdb::FileHandle{fs, path, flags}, inner{std::move(inner)} {}
 
   void Close() final {
-    file_system.Cast<HookFileSystem>().OnClose(Name(path));
+    irs::utils::downCast<HookFileSystem>(file_system).OnClose(Name(path));
     inner->Close();
   }
 
@@ -86,7 +87,7 @@ class HookFileWriter final : public duckdb::FileWriter {
 };
 
 duckdb::FileHandle& Inner(duckdb::FileHandle& handle) {
-  return *handle.Cast<HookFileHandle>().inner;
+  return *irs::utils::downCast<HookFileHandle>(handle).inner;
 }
 
 }  // namespace
@@ -136,7 +137,7 @@ std::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(
   return writer;
 }
 
-void HookFileSystem::Compact(const std::vector<std::string>& paths) {
+void HookFileSystem::Compact(std::span<const std::string> paths) {
   _inner.Compact(paths);
 }
 
@@ -230,7 +231,7 @@ void HookFileSystem::RemoveDirectory(
 
 bool HookFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   duckdb::FileOpener* opener) {
   return _inner.ListFiles(directory, callback, opener);
 }
@@ -259,15 +260,6 @@ void HookFileSystem::SyncDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   _inner.SyncDirectory(directory, opener);
-}
-
-void HookFileSystem::SyncFiles(
-  const std::vector<std::string>& paths,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  for (const auto& path : paths) {
-    OnSync(Name(path));
-  }
-  _inner.SyncFiles(paths, opener);
 }
 
 }  // namespace tests

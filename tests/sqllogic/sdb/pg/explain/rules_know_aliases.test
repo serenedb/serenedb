@@ -1,0 +1,173 @@
+# A function called by another of its names gets the same rewrites.
+statement ok
+CREATE TABLE rka_t (id INT, body TEXT, d DATE, ts TIMESTAMP, tz TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO rka_t SELECT i, 'Order ' || i || ' shipped', DATE '2024-01-01' + i, TIMESTAMP '2023-12-01 00:00:00' + i * INTERVAL '6 hours', TIMESTAMPTZ '2023-12-01 00:00:00+00' + i * INTERVAL '6 hours' FROM generate_series(1, 1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, 'shipped');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: contains(body, 'shipped')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_matches(body, 'shipped');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: contains(body, 'shipped')
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE regexp_like(body, '^Order 7');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((body >= 'Order 7') AND (body < 'Order 8'))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE ends_with(body, '');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT datepart('year', d) AS a, date_part('year', d) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: d
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_element([id, id + 1], 2) AS a, list_extract([id, id + 1], 2) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE add(id, 1) = 5 AND subtract(id, 1) < 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (id = 4)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE id + 1 = 5 AND id - 1 < 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (id = 4)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT add(id, 0) AS a, subtract(id, 0) AS b, multiply(id, 1) AS c, divide(id, 1) AS d, id + 0 AS e FROM rka_t;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id, id, id, id, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT list_apply(list_pack(id), lambda x: x + 1) AS a, apply([id], lambda x: x + 1) AS b, list_transform([id], lambda x: x + 1) AS c FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b, c
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: id
+
+
+query
+SELECT add(7, 0) AS a, add(7, 2) AS b, subtract(7, 2) AS c, multiply(7, 0) AS d, divide(7, 2) AS e, mod(7, 4) AS f, TRY(divide(7, 0)) IS NULL AS g;
+----
+a	b	c	d	e	f	g
+7	9	5	0	3	3	t
+
+
+query
+SELECT count(*) FILTER (WHERE regexp_like(body, 'shipped')) AS shipped, count(*) FILTER (WHERE regexp_like(body, '^order 7', 'i')) AS sevens, sum(datepart('year', d)) = sum(extract(year FROM d)) AS years FROM rka_t;
+----
+shipped	sevens	years
+1000	111	t
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', d) = TIMESTAMP '2024-02-01 00:00:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (d = '2024-02-01'::DATE)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', ts) = TIMESTAMP '2024-02-01 00:00:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((ts >= '2024-02-01 00:00:00'::TIMESTAMP) AND (ts < '2024-02-02 00:00:00'::TIMESTAMP))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((tz >= '2024-01-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tz < '2024-02-01 23:00:00+00'::TIMESTAMP WITH TIME ZONE))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE date_trunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((tz >= '2024-01-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tz < '2024-02-01 23:00:00+00'::TIMESTAMP WITH TIME ZONE))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datepart('year', ts) = 2023;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: (ts < '2024-01-01 00:00:00'::TIMESTAMP)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datepart('year', tz) = 2023;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: (tz < '2023-12-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT date_part('year', tz) AS a, datepart('year', tz) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: tz
+
+
+query
+SELECT count(*) FILTER (WHERE datetrunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01') AS day, count(*) FILTER (WHERE datepart('year', tz) = 2023) AS year FROM rka_t;
+----
+day	year
+4	123
+
+
+# Every overload of an alias knows its primary name. Only gcd and lcm of a NUMERIC and position in a BYTEA are functions of their own.
+query
+SELECT function_name FROM sdb_functions() WHERE internal AND function_name ~ '^[a-z_]+$' GROUP BY function_name HAVING count(alias_of) BETWEEN 1 AND count(*) - 1 ORDER BY function_name;
+----
+function_name
+gcd
+lcm
+position
+
+
+statement ok
+DROP TABLE rka_t;

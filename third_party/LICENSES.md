@@ -11,6 +11,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
 * [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
+* [ipnsort](https://github.com/Voultapher/sort-research-rs): `resources/licenses/ipnsort/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
@@ -59,7 +60,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### BSL-1.0
 
 * [Boost](https://www.boost.org): `third_party/boost/LICENSE_1_0.txt`
-* [ska_sort](https://github.com/skarupke/ska_sort): `third_party/ska_sort/LICENSE`
 
 ### LGPL-2.1-or-later
 
@@ -72,26 +72,25 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### MIT
 
-* [ALP](https://github.com/cwida/ALP): `iresearch/formats/column/codecs/numeric/LICENSE.alp`
+* [ALP](https://github.com/cwida/ALP): `resources/licenses/alp/LICENSE`
 * [Brotli](https://github.com/google/brotli): `third_party/brotli/LICENSE`
-* [database-connector](https://github.com/duckdb/database-connector): `iresearch/database_connector/LICENSE`
-* [DuckDB](https://duckdb.org): `iresearch/LICENSE.duckdb`
-* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `iresearch/avro/LICENSE`
-* [duckdb-azure](https://github.com/duckdb/duckdb-azure): `iresearch/httpfs/azure/LICENSE`
-* [duckdb-httpfs](https://github.com/duckdb/duckdb-httpfs): `iresearch/httpfs/LICENSE`
-* [duckdb-iceberg](https://github.com/duckdb/duckdb-iceberg): `iresearch/iceberg/LICENSE`
-* [duckdb-inet](https://github.com/duckdb/duckdb-inet): `iresearch/inet/LICENSE`
-* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `iresearch/markdown/LICENSE`
-* [duckdb-nanoarrow](https://github.com/duckdb/duckdb-nanoarrow): `iresearch/arrow/LICENSE`
-* [duckdb-postgres](https://github.com/duckdb/duckdb-postgres): `iresearch/postgres/LICENSE`
-* [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `iresearch/spatial/LICENSE`
+* [database-connector](https://github.com/duckdb/database-connector): `resources/licenses/database-connector/LICENSE`
+* [DuckDB](https://duckdb.org): `resources/licenses/duckdb/LICENSE`
+* [duckdb-avro](https://github.com/duckdb/duckdb-avro): `resources/licenses/duckdb-avro/LICENSE`
+* [duckdb-azure](https://github.com/duckdb/duckdb-azure): `resources/licenses/duckdb-azure/LICENSE`
+* [duckdb-httpfs](https://github.com/duckdb/duckdb-httpfs): `resources/licenses/duckdb-httpfs/LICENSE`
+* [duckdb-iceberg](https://github.com/duckdb/duckdb-iceberg): `resources/licenses/duckdb-iceberg/LICENSE`
+* [duckdb-inet](https://github.com/duckdb/duckdb-inet): `resources/licenses/duckdb-inet/LICENSE`
+* [duckdb-markdown](https://github.com/teaguesterling/duckdb_markdown): `resources/licenses/duckdb-markdown/LICENSE`
+* [duckdb-nanoarrow](https://github.com/duckdb/duckdb-nanoarrow): `resources/licenses/duckdb-arrow/LICENSE`
+* [duckdb-postgres](https://github.com/duckdb/duckdb-postgres): `resources/licenses/duckdb-postgres/LICENSE`
+* [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `resources/licenses/duckdb-spatial/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
-* [FSST](https://github.com/cwida/fsst): `iresearch/utils/LICENSE.fsst`
+* [FSST](https://github.com/cwida/fsst): `resources/licenses/fsst/LICENSE`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
-* [vergesort](https://github.com/Morwenn/vergesort): `third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
 
 ### PostgreSQL
@@ -108,7 +107,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### Zlib
 
-* [pdqsort](https://github.com/orlp/pdqsort): `third_party/pdqsort/LICENSE`
 * [zlib-ng](https://github.com/zlib-ng/zlib-ng): `third_party/zlib-ng/LICENSE.md`
 
 <!-- End of the generated section. -->

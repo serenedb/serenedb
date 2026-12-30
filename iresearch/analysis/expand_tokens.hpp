@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/utils/crypto_hash.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -28,6 +27,8 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 
 namespace irs::analysis {
 

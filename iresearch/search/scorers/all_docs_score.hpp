@@ -24,16 +24,17 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 
@@ -50,14 +51,11 @@ inline score_t AllDocsScore(const SegmentView& segment,
                             const AllDocsClause& clause,
                             ColumnArgsFetcher* fetcher) {
   const auto& record = clause.stats;
-  if (record.stats == nullptr) {
+  if (!record.stats) {
     return 0;
   }
-  return PrepareScore({.scorer = record.scorer,
-                       .stats = record.stats,
-                       .fetcher = fetcher,
-                       .boost = clause.boost},
-                      segment, NoField(), NoAttributes())
+  return PrepareScore(ArgsOf(record, fetcher, clause.boost), segment, NoField(),
+                      NoAttributes())
     .Score();
 }
 
@@ -77,20 +75,26 @@ inline score_t ConstantTermScore(const SegmentView& segment,
   return PrepareScore(args, segment, field.meta(), provider).Score();
 }
 
+inline std::optional<score_t> ScorerConstant(const SegmentView& segment,
+                                             const TermReader& field,
+                                             const ScoreArgs& args) {
+  if (!args.scorer || !args.stats) {
+    return score_t{0};
+  }
+  return args.scorer->Constant({
+    .segment = segment,
+    .field = field.meta(),
+    .doc_attrs = NoAttributes(),
+    .fetcher = *args.fetcher,
+    .stats = args.stats,
+    .boost = args.boost,
+  });
+}
+
 inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args) {
-  if (args.scorer == nullptr || args.stats == nullptr) {
-    return score_t{0};
-  }
-  if (const auto value = args.scorer->Constant({
-        .segment = segment,
-        .field = field.meta(),
-        .doc_attrs = NoAttributes(),
-        .fetcher = *args.fetcher,
-        .stats = args.stats,
-        .boost = args.boost,
-      })) {
+  if (const auto value = ScorerConstant(segment, field, args)) {
     return value;
   }
   const auto features = field.meta().index_features;
@@ -107,7 +111,7 @@ inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args,
                                          bool row_scaled) {
-  if (row_scaled && args.scorer != nullptr && args.stats != nullptr) {
+  if (row_scaled && args.scorer && args.stats) {
     return std::nullopt;
   }
   return ConstantOf(segment, field, args);
@@ -115,26 +119,14 @@ inline std::optional<score_t> ConstantOf(const SegmentView& segment,
 
 inline score_t ConstantTermOf(const SegmentView& segment,
                               const TermReader& field, const ScoreArgs& args) {
-  if (args.scorer == nullptr || args.stats == nullptr) {
-    return 0;
-  }
-  if (const auto value = args.scorer->Constant({
-        .segment = segment,
-        .field = field.meta(),
-        .doc_attrs = NoAttributes(),
-        .fetcher = *args.fetcher,
-        .stats = args.stats,
-        .boost = args.boost,
-      })) {
-    return *value;
-  }
-  return ConstantTermScore(segment, field, args);
+  const auto value = ScorerConstant(segment, field, args);
+  return value ? *value : ConstantTermScore(segment, field, args);
 }
 
 inline score_t SingleDocScore(const SegmentView& segment,
                               const TermReader& field, doc_id_t doc,
                               uint32_t freq, const ScoreArgs& args) {
-  if (args.stats == nullptr) {
+  if (!args.stats) {
     return 0;
   }
   LeafProvider provider;
@@ -146,6 +138,20 @@ inline score_t SingleDocScore(const SegmentView& segment,
   auto score = PrepareScore(args, segment, field.meta(), provider);
   args.fetcher->Fetch(doc);
   return score.Score();
+}
+
+inline std::optional<score_t> ConstantOf(const SegmentView& segment,
+                                         const PostingClause& posting,
+                                         const ScoreArgs& args) {
+  if (!args.stats) {
+    return score_t{0};
+  }
+  SDB_ASSERT(posting.state.reader);
+  const auto& meta = posting.state.cookie;
+  const auto& field = *posting.state.reader;
+  return meta.docs_count == 1
+           ? SingleDocScore(segment, field, meta.first, meta.freq, args)
+           : ConstantOf(segment, field, args);
 }
 
 inline uint32_t InlineScores(const SegmentView& segment,

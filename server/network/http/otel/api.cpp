@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/api.hpp"
+#include "server/network/http/api.hpp"
 
 #include <array>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <string_view>
 
-#include "network/http/common.hpp"
-#include "network/http/listen.hpp"
-#include "network/http/otel/handlers.hpp"
-#include "network/http/otel/schema.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/listen.hpp"
+#include "server/network/http/otel/handlers.hpp"
+#include "server/network/http/otel/schema.hpp"
 
 namespace sdb::otel {
 namespace {
@@ -40,9 +40,9 @@ std::unique_ptr<network::HttpHandler> Handler() {
 }
 
 constexpr auto kRoutes = std::to_array<network::http::Route>({
-  {network::HttpMethod::Post, "/v1/logs", Handler<Endpoint::Logs>},
-  {network::HttpMethod::Post, "/v1/traces", Handler<Endpoint::Traces>},
-  {network::HttpMethod::Post, "/v1/metrics", Handler<Endpoint::Metrics>},
+  {irs::http::Method::Post, "/v1/logs", Handler<Endpoint::Logs>},
+  {irs::http::Method::Post, "/v1/traces", Handler<Endpoint::Traces>},
+  {irs::http::Method::Post, "/v1/metrics", Handler<Endpoint::Metrics>},
 });
 
 void Start(const network::ListenSpec& spec) {

@@ -1,0 +1,124 @@
+# A NULL without a type in the first branch, alone or inside a list or a struct, takes its type from the second branch
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, NULL UNION SELECT 1, 5) SELECT k, v, pg_typeof(v) AS type FROM t ORDER BY v;
+----
+k	v	type
+1	5	integer
+1	NULL	integer
+
+
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, NULL UNION ALL SELECT k + 1, k FROM t WHERE k < 3) SELECT k, v, pg_typeof(v) AS type FROM t ORDER BY k;
+----
+k	v	type
+1	NULL	integer
+2	1	integer
+3	2	integer
+
+
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, NULL UNION ALL SELECT k + 1, coalesce(v, 10) + 1 FROM t WHERE k < 3) SELECT k, v FROM t ORDER BY k;
+----
+k	v
+1	NULL
+2	11
+3	12
+
+
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, NULL UNION ALL SELECT k + 1, 'x' FROM t WHERE k < 2) SELECT k, v, pg_typeof(v) AS type FROM t ORDER BY k;
+----
+k	v	type
+1	NULL	text
+2	x	text
+
+
+# Nothing gives the column a type
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, NULL UNION ALL SELECT k + 1, v FROM t WHERE k < 2) SELECT k, v FROM t ORDER BY k;
+----
+k	v
+1	NULL
+2	NULL
+
+
+# A path that starts with an empty list
+query
+WITH RECURSIVE t(k, path) AS (SELECT 1, [] UNION ALL SELECT k + 1, path || [k] FROM t WHERE k < 3) SELECT k, path, pg_typeof(path) AS type FROM t ORDER BY k;
+----
+k	path	type
+1	{}	integer[]
+2	{1}	integer[]
+3	{1,2}	integer[]
+
+
+query
+WITH RECURSIVE t(k, path) AS (SELECT 1, [] UNION ALL SELECT k + 1, list_append(path, 'n' || k) FROM t WHERE k < 3) SELECT k, path FROM t ORDER BY k;
+----
+k	path
+1	{}
+2	{n1}
+3	{n1,n2}
+
+
+query
+WITH RECURSIVE t(k, v) AS (SELECT 1, {'a': NULL} UNION ALL SELECT k + 1, {'a': k} FROM t WHERE k < 3) SELECT k, v.a AS a FROM t ORDER BY k;
+----
+k	a
+1	NULL
+2	1
+3	2
+
+
+# A row of the top has no parent
+statement ok
+CREATE TABLE untyped_null_emp (id int, boss int);
+
+
+statement ok
+INSERT INTO untyped_null_emp VALUES (1, NULL), (2, 1), (3, 2);
+
+
+statement ok
+CREATE VIEW untyped_null_chain AS
+WITH RECURSIVE t AS (SELECT id, NULL AS above FROM untyped_null_emp WHERE boss IS NULL
+                     UNION ALL SELECT e.id, t.id FROM untyped_null_emp e JOIN t ON e.boss = t.id)
+SELECT * FROM t;
+
+
+query
+SELECT id, above, above + 1 AS next FROM untyped_null_chain ORDER BY id;
+----
+id	above	next
+1	NULL	NULL
+2	1	2
+3	2	3
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, NULL UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	5
+
+
+query
+WITH RECURSIVE t(k, n, v) USING KEY (k) AS (SELECT 1, 1, NULL UNION SELECT k, n + 1, n * 10 FROM t WHERE n < 4) SELECT k, n, v FROM t;
+----
+k	n	v
+1	4	30
+
+
+query
+WITH RECURSIVE t(k, n, v) USING KEY (k, max(v)) AS (SELECT 1, 1, NULL UNION SELECT k, n + 1, 10 - n FROM t WHERE n < 4) SELECT k, n, v FROM t;
+----
+k	n	v
+1	4	9
+
+
+statement ok
+DROP VIEW untyped_null_chain;
+
+
+statement ok
+DROP TABLE untyped_null_emp;

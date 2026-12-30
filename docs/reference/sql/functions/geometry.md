@@ -100,7 +100,7 @@ Creates a geometry from Well-Known Text (WKT). It reads the same WKT as a [cast 
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext" />
 
-Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument only takes effect when it is named: a positional `true` is ignored.
+Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument must have the same value for every row.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext_ignore_invalid" />
 
@@ -479,7 +479,7 @@ Reports whether a line is closed and simple. See the `ST_IsClosed` example.
 
 #### `ST_IsSimple(geom)` {#st_issimple-function}
 
-Reports whether a geometry has no self-intersections. See the `ST_IsClosed` example.
+Reports whether a geometry has no self-intersections. A polygon is simple when each of its rings is; whether the rings lie in each other as they should is a question for `ST_IsValid`. See the `ST_IsClosed` example.
 
 ## Deriving New Geometries
 
@@ -525,7 +525,7 @@ Returns the parts that belong to exactly one of the geometries. Like `ST_Union`,
 
 #### `ST_Buffer(geom, distance[, num_triangles])` {#st_buffer-function}
 
-Returns the area within `distance` of the geometry. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is.
+Returns the area within `distance` of the geometry. A negative distance shrinks a polygon, and leaves nothing of a point or a line. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is; a value above 16384 counts as 16384.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_buffer" />
 
@@ -594,7 +594,7 @@ Returns the shortest line between two geometries.
 | [`ST_Normalize(geom)`](#st_normalize-function) | Rewrites the geometry into a canonical form | |
 | [`ST_FlipCoordinates(geom)`](#st_flipcoordinates-function) | Swaps the X and Y of every vertex | |
 | [`ST_Force2D(geom)`](#st_force2d-function) | Drops the Z and M dimensions | |
-| [`ST_RemoveRepeatedPoints(geom)`](#st_removerepeatedpoints-function) | Removes consecutive duplicate vertices | |
+| [`ST_RemoveRepeatedPoints(geom)`](#st_removerepeatedpoints-function) | Removes consecutive duplicate vertices, and every repeated point of a `MULTIPOINT` | |
 
 #### `ST_Affine(geom, a, b, d, e, xoff, yoff)` {#st_affine-function}
 
@@ -672,7 +672,7 @@ Drops the Z and M dimensions from the geometry.
 
 #### `ST_RemoveRepeatedPoints(geom)` {#st_removerepeatedpoints-function}
 
-Removes consecutive duplicate vertices.
+Removes consecutive duplicate vertices. From a `MULTIPOINT`, every repeated point is removed, consecutive or not, and the others are returned in the order of their coordinates, as in PostGIS; one without repeated points keeps its order.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_removerepeatedpoints" />
 

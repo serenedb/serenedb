@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "raw_dl.hpp"
+#include "iresearch/search/scorers/raw_dl.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -92,7 +92,7 @@ ScoreFunction RawDL::PrepareScorer(const ScoreContext& ctx) const {
 
   const auto* scale = ScaleOf(ctx);
 
-  return Resolve(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale> {
     return ScoreFunction::Make<RawDLScore<HasScale>>(ctx.boost, norm, scale);
   });
 }

@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "app/process.hpp"
+#include "server/app/process.hpp"
 
+#include <absl/flags/internal/private_handle_accessor.h>
 #include <absl/flags/parse.h>
+#include <absl/flags/reflection.h>
 #include <absl/flags/usage.h>
 #include <absl/flags/usage_config.h>
 #include <absl/strings/str_cat.h>
@@ -30,14 +32,14 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>
 
-#include "server/utils/build_info.hpp"
-#include "server/utils/lifecycle.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/app/build_info.hpp"
+#include "server/app/lifecycle.hpp"
 
 namespace sdb::app {
 
@@ -49,7 +51,7 @@ void ParseOptions(int argc, char* argv[]) {
       return absl::StrCat(build::VersionLine(program), "\n");
     };
   usage_config.contains_help_flags = [](std::string_view file) {
-    return file.find("third_party/") == std::string_view::npos;
+    return !file.contains("third_party/");
   };
   usage_config.contains_helpshort_flags = usage_config.contains_help_flags;
   usage_config.contains_helppackage_flags = usage_config.contains_help_flags;
@@ -65,9 +67,9 @@ void ParseOptions(int argc, char* argv[]) {
       {"server/network/listen_protocol.cpp", "server"},
       {"server/network/pg/listen.cpp", "server"},
       {"server/network/http/listen.cpp", "server"},
-      {"server/query/server_engine.cpp", "server"},
-      {"iresearch/runtime/async_runtime.cpp", "server"},
-      {"iresearch/utils/log_flags.cpp", "log"},
+      {"server/app/engine.cpp", "server"},
+      {"server/app/async_runtime.cpp", "server"},
+      {"iresearch/utils/log/flags.cpp", "log"},
     };
     for (const auto& [suffix, category] : kRules) {
       if (file.ends_with(suffix)) {
@@ -108,7 +110,11 @@ void ParseOptions(int argc, char* argv[]) {
 
   auto positionals = absl::ParseCommandLine(argc, argv);
   if (positionals.size() == 2) {
-    lifecycle::SetServerDirArg(positionals[1]);
+    std::string error;
+    absl::flags_internal::PrivateHandleAccessor::ParseFrom(
+      *absl::FindCommandLineFlag("server_directory"), positionals[1],
+      absl::flags_internal::SET_FLAGS_VALUE, absl::flags_internal::kCommandLine,
+      error);
   } else if (positionals.size() > 2) {
     // Runs before the DuckDB-backed log is up (SDB_* would crash), so report
     // this CLI usage error straight to stderr, like absl's own flag errors.

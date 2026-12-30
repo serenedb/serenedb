@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "lm_jelinek_mercer.hpp"
+#include "iresearch/search/scorers/lm_jelinek_mercer.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
@@ -30,17 +30,17 @@
 #include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
+#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/search/scorers/scorer_options.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -114,10 +114,6 @@ void LMJelinekMercer::Explain(const ScoreContext& ctx,
       return LmJmOf(ctx.boost, _lambda, share)(tf, dl);
     },
     out);
-}
-
-std::string LMJelinekMercer::ToString() const {
-  return absl::StrCat("lm_jm(lambda=", _lambda, ")");
 }
 
 bool LMJelinekMercer::equals(const Scorer& other) const noexcept {

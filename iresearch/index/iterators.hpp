@@ -35,19 +35,20 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/search/lead/node.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/iterator.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/iterator.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
@@ -91,11 +92,9 @@ class LoserScoreCollector {
  public:
   LoserScoreCollector(std::atomic<score_t>& score_threshold,
                       std::span<ScoreDoc> hits)
-    : _score_threshold{&score_threshold},
-      _hits{hits.data()},
-      _k{hits.size()},
-      _tree(hits.size()) {
+    : _score_threshold{&score_threshold}, _hits{hits.data()}, _k{hits.size()} {
     SDB_ASSERT(!hits.empty());
+    _tree.Reserve(_k);
   }
 
   IRS_FORCE_INLINE size_t AcceptedCount() const noexcept { return _size; }
@@ -104,8 +103,7 @@ class LoserScoreCollector {
 
   void Restart(score_t seed) noexcept {
     _size = 0;
-    _root = 0;
-    *_score_threshold = seed;
+    _score_threshold->store(seed, std::memory_order_relaxed);
   }
 
   void Seed(score_t threshold) noexcept {
@@ -114,7 +112,7 @@ class LoserScoreCollector {
     }
   }
 
-  void SortHits() noexcept;
+  void SortHits();
 
   IRS_FORCE_INLINE score_t ScoreThreshold() const noexcept {
     return _score_threshold->load(std::memory_order_relaxed);
@@ -257,7 +255,13 @@ class LoserScoreCollector {
   }
 
   static constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
-  static constexpr uint64_t kKeyMask = 0xFFFFFFFF00000000;
+
+  struct WorseScoreFirst {
+    IRS_FORCE_INLINE bool operator()(uint64_t other,
+                                     uint64_t current) const noexcept {
+      return (other | kNone) < current;
+    }
+  };
 
   IRS_FORCE_INLINE static uint32_t Key(score_t score) noexcept {
     const auto bits = std::bit_cast<uint32_t>(score);
@@ -274,52 +278,16 @@ class LoserScoreCollector {
     return static_cast<uint32_t>(node);
   }
 
-  IRS_FORCE_INLINE static bool KeyLess(uint64_t lhs, uint64_t rhs) noexcept {
-    return lhs < (rhs & kKeyMask);
-  }
-
-  IRS_FORCE_INLINE size_t Match(uint32_t leaf) const noexcept {
-    return (_k + leaf) >> 1;
-  }
-
   void Build() noexcept {
-    uint64_t* IRS_RESTRICT const tree = _tree.data();
-    for (size_t i = 1; i < _k; ++i) {
-      tree[i] = kNone;
-    }
-    for (uint32_t leaf = 0; leaf != _k; ++leaf) {
-      auto cur = MakeNode(_hits[leaf].score, leaf);
-      for (size_t node = Match(leaf); node != 0; node >>= 1) {
-        const auto slot = tree[node];
-        if (Leaf(slot) == kNone) {
-          tree[node] = cur;
-          cur = kNone;
-          break;
-        }
-        const bool win = KeyLess(slot, cur);
-        tree[node] = win ? cur : slot;
-        cur = win ? slot : cur;
-      }
-      if (Leaf(cur) != kNone) {
-        _root = cur;
-      }
-    }
+    _tree.Build(_k, [&](size_t leaf) {
+      return MakeNode(_hits[leaf].score, static_cast<uint32_t>(leaf));
+    });
   }
 
   IRS_FORCE_INLINE void Replace(ScoreDoc hit) noexcept {
-    uint64_t* IRS_RESTRICT const tree = _tree.data();
-    const auto leaf = Leaf(_root);
+    const auto leaf = Leaf(_tree.Winner());
     _hits[leaf] = hit;
-    auto cur = MakeNode(hit.score, leaf);
-    auto cur_key = cur & kKeyMask;
-    for (size_t node = Match(leaf); node != 0; node >>= 1) {
-      const auto loser = tree[node];
-      const bool win = loser < cur_key;
-      tree[node] = win ? cur : loser;
-      cur = win ? loser : cur;
-      cur_key = win ? loser & kKeyMask : cur_key;
-    }
-    _root = cur;
+    _tree.Replay(leaf, MakeNode(hit.score, leaf));
   }
 
   IRS_FORCE_INLINE bool TryPush(score_t& threshold, score_t score,
@@ -336,7 +304,7 @@ class LoserScoreCollector {
     } else {
       Replace({score, doc, _current_segment});
     }
-    const auto root = _hits[Leaf(_root)].score;
+    const auto root = _hits[Leaf(_tree.Winner())].score;
     if (root <= threshold) {
       return false;
     }
@@ -349,9 +317,8 @@ class LoserScoreCollector {
   std::atomic<score_t>* IRS_RESTRICT _score_threshold;
   ScoreDoc* IRS_RESTRICT _hits;
   size_t _k;
-  std::vector<uint64_t> _tree;
+  ordering::LoserTree<uint64_t, WorseScoreFirst> _tree{WorseScoreFirst{}};
   size_t _size = 0;
-  uint64_t _root = 0;
 };
 
 // One term's postings as block-contiguous columns: one row per (doc,
@@ -397,7 +364,7 @@ struct PostingRows {
  private:
   template<bool WithPositions, typename OnDoc, typename OnPositions>
   void Visit(OnDoc&& on_doc, OnPositions&& on_positions) const {
-    if (span.docs != nullptr) {
+    if (span.docs) {
       size_t i = 0;
       while (i < span.count) {
         const doc_id_t doc = span.docs[i];

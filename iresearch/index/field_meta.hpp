@@ -29,10 +29,9 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/utils/attributes.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/features.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
@@ -240,8 +239,8 @@ struct FieldMeta : FieldProperties {
     return index_features == rhs.index_features && id == rhs.id;
   }
 
-  field_id id{field_limits::invalid()};
   DictRef dict;
+  field_id id{field_limits::invalid()};
 };
 
 static_assert(std::is_move_constructible_v<FieldMeta>);

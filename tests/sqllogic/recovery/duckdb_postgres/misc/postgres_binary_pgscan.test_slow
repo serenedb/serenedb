@@ -78,11 +78,20 @@ SELECT * FROM read_binary('${__TEST_DIR__}/unsigned.bin', columns = {i: 'BIGINT'
 i
 42
 
-# UINT32 is supported, so use BIGNUM for the unsupported binary type check.
-statement error
-COPY (SELECT 42::BIGNUM) TO '${__TEST_DIR__}/unsupported.bin' (FORMAT binary);
+# A BIGNUM is written as a numeric, whose binary form ends at 131,068 digits.
+statement count 1
+COPY (SELECT 42::BIGNUM) TO '${__TEST_DIR__}/bignum.bin' (FORMAT binary);
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/bignum.bin', columns = {i: 'DECIMAL(10,2)'});
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
+i
+42.00
+
+statement error
+COPY (SELECT repeat('9', 140000)::BIGNUM) TO '${__TEST_DIR__}/too_long.bin' (FORMAT binary);
+----
+db error: ERROR: value overflows numeric format
 
 
 statement ok

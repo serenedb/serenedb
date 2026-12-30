@@ -18,27 +18,28 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transaction.hpp"
+#include "server/catalog/transaction.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
 #include <span>
 #include <string>
 #include <utility>
 #include <variant>
 
-#include "catalog/directory.hpp"
-#include "catalog/running.hpp"
-#include "catalog/session.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/running.hpp"
+#include "server/catalog/session.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -86,8 +87,7 @@ std::vector<Oid> ChangedRelations(const CatalogVersion& before,
       relations.push_back(object->running ? oid : object->header.parent);
     }
   }
-  absl::c_sort(relations);
-  relations.erase(std::ranges::unique(relations).begin(), relations.end());
+  irs::containers::SortUnique(relations);
   return relations;
 }
 
@@ -188,10 +188,6 @@ VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
     _newest_commit = commit;
   }
   return _newest;
-}
-
-bool Transaction::HasMade(Oid oid) const noexcept {
-  return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
 }
 
 VersionPtr Transaction::SecretsNow() const {
@@ -391,10 +387,6 @@ void Transaction::ClaimPlace(const Object& place) {
   _marked = true;
 }
 
-void Transaction::ComputedFrom(const Object& object) {
-  _computed_from.push_back(object.header.oid);
-}
-
 void Transaction::ReleaseVersions(const search::Store& store) {
   std::vector<Tick> snapshots{Snapshot()};
   if (_held) {
@@ -439,11 +431,13 @@ ProgressValue Transaction::ProgressOf(const Object& object) const {
 void Transaction::Took(const Object& sequence, Lsn place) {
   const auto* counter = &sequence.RunningAs<Counter>();
   const auto is_same = [&](const Drawn& drawn) {
-    return drawn.counter == counter;
+    return drawn.counter.get() == counter;
   };
   if ((_drawn.empty() || !is_same(_drawn.back())) &&
       absl::c_none_of(_drawn, is_same)) {
-    _drawn.emplace_back(counter, sequence.header.oid);
+    _drawn.emplace_back(
+      std::static_pointer_cast<const Counter>(sequence.running),
+      sequence.header.oid);
   }
   _sequences_place = std::max(_sequences_place, place);
 }
@@ -537,7 +531,7 @@ void Transaction::WriteTo(Oid server) {
 }
 
 void Transaction::EndRemotes(absl::FunctionRef<void(RemoteSession&)> end) {
-  const auto next = [&]() -> RemotePart* {
+  const auto next = [&] -> RemotePart* {
     absl::MutexLock lock{&_remotes_mutex};
     RemotePart* open = nullptr;
     for (auto& remote : _remotes) {

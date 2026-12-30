@@ -1,0 +1,46 @@
+# A value of a type of CREATE TYPE goes into a VARIANT and back like the value of
+# the type behind it, on every level.
+
+statement ok
+CREATE TYPE inner_type AS STRUCT(a INT);
+
+statement ok
+CREATE TYPE outer_type AS STRUCT(p inner_type, q INT);
+
+statement ok
+CREATE TYPE number AS INT;
+
+statement ok
+CREATE TYPE holds AS STRUCT(n number, l inner_type[], m MAP(VARCHAR, outer_type));
+
+query
+SELECT 5::number::VARIANT::VARCHAR AS alias,
+       {'p': {'a': 1}, 'q': 2}::outer_type::VARIANT::VARCHAR AS nested,
+       {'k': {'p': {'a': 1}, 'q': 2}::outer_type}::VARIANT::VARCHAR AS deeper,
+       [{'a': 1}::inner_type, NULL]::VARIANT::VARCHAR AS listed;
+----
+alias	nested	deeper	listed
+5	{'p': {'a': 1}, 'q': 2}	{'k': {'p': {'a': 1}, 'q': 2}}	[{'a': 1}, NULL]
+
+statement ok
+CREATE TABLE named_values (o outer_type, h holds);
+
+statement ok
+INSERT INTO named_values VALUES
+({'p': {'a': 1}, 'q': 2}, {'n': 1, 'l': [{'a': 2}], 'm': MAP {'k': {'p': {'a': 3}, 'q': 4}}}),
+(NULL, NULL),
+({'p': NULL, 'q': 3}, {'n': NULL, 'l': [], 'm': NULL});
+
+query
+SELECT o::VARIANT::VARCHAR AS o, h::VARIANT::VARCHAR AS h FROM named_values ORDER BY o.q NULLS LAST;
+----
+o	h
+{'p': {'a': 1}, 'q': 2}	{'l': [{'a': 2}], 'm': [{'key': k, 'value': {'p': {'a': 3}, 'q': 4}}], 'n': 1}
+{'p': NULL, 'q': 3}	{'l': [], 'm': NULL, 'n': NULL}
+NULL	NULL
+
+query
+SELECT count(*) AS same FROM named_values WHERE o::VARIANT::outer_type IS NOT DISTINCT FROM o AND h::VARIANT::holds IS NOT DISTINCT FROM h;
+----
+same
+3

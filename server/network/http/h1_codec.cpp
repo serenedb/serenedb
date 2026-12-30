@@ -18,29 +18,34 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/h1_codec.hpp"
+#include "server/network/http/h1_codec.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 namespace sdb::network {
 namespace {
 
-HttpMethod MapMethod(uint8_t method) {
+using irs::http::Method;
+
+Method MapMethod(uint8_t method) {
   switch (method) {
     case HTTP_GET:
-      return HttpMethod::Get;
+      return Method::Get;
     case HTTP_POST:
-      return HttpMethod::Post;
+      return Method::Post;
     case HTTP_PUT:
-      return HttpMethod::Put;
+      return Method::Put;
     case HTTP_DELETE:
-      return HttpMethod::Delete;
+      return Method::Delete;
     case HTTP_HEAD:
-      return HttpMethod::Head;
+      return Method::Head;
     case HTTP_OPTIONS:
-      return HttpMethod::Options;
+      return Method::Options;
+    case HTTP_PATCH:
+      return Method::Patch;
     default:
-      return HttpMethod::Other;
+      return Method::Other;
   }
 }
 
@@ -107,6 +112,9 @@ int H1Codec::OnHeadersComplete(llhttp_t* parser) {
   auto* self = static_cast<H1Codec*>(parser->data);
   self->_keep_alive = llhttp_should_keep_alive(parser) != 0;
   self->_chunked = (parser->flags & F_CHUNKED) != 0;
+  if (!self->_chunked && (parser->flags & F_TRANSFER_ENCODING) != 0) {
+    return self->Fail(http::HttpStatus::BadRequest);
+  }
   self->_content_length = self->_chunked ? 0 : parser->content_length;
   if (self->_content_length > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
@@ -122,7 +130,7 @@ int H1Codec::OnBody(llhttp_t* parser, const char* at, size_t length) {
   if (self->_body_bytes > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
   }
-  if (self->_body_out == nullptr) {
+  if (!self->_body_out) {
     return HPE_OK;
   }
   self->_body_out->Write({at, length});
@@ -171,8 +179,9 @@ HttpRequest H1Codec::TakeHead(message::SequenceView head) {
   std::string_view expect;
   for (const auto& range : _ranges) {
     const auto raw = view(range.raw);
-    const auto& field =
-      _fields.emplace_back(InternHeader(raw), raw, view(range.value));
+    const auto& field = _fields.emplace_back(
+      InternHeader(raw), raw,
+      absl::StripTrailingAsciiWhitespace(view(range.value)));
     if (field.name == HttpHeader::Expect) {
       expect = field.value;
     }

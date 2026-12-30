@@ -23,7 +23,7 @@
 #pragma once
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 
 namespace irs {
@@ -44,12 +44,7 @@ namespace detail {
 
 struct PostingClause {
   ScoreArgs Args(ColumnArgsFetcher* fetcher) const noexcept {
-    return {
-      .scorer = stats.scorer,
-      .stats = stats.stats,
-      .fetcher = fetcher,
-      .boost = boost,
-    };
+    return ArgsOf(stats, fetcher, boost);
   }
 
   TermState state;

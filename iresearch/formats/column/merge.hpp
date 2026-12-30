@@ -27,19 +27,19 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/col_writer.hpp"
-#include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/column_writer.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_order.hpp"
-#include "iresearch/index/segment_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/blocking_once.hpp"
+#include "iresearch/index/merge/item.hpp"
+#include "iresearch/index/merge/order.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/sync/blocking_once.hpp"
 
 namespace irs {
 
@@ -97,7 +97,9 @@ class ColumnMerger {
 
   bool Copyable(field_id column, size_t input) const;
 
-  void Open(field_id column, ColWriter& output) const;
+  void Open(field_id column, ColWriter& output) const {
+    output.OpenColumn(column, First(column).Type(), WriterOptions(column));
+  }
 
   std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output,
                                          const StagingBudget& budget = {});

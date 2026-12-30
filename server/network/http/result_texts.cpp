@@ -18,18 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/result_texts.hpp"
+#include "server/network/http/result_texts.hpp"
 
-#include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/common/types/string_copy.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/formats/value_text.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <optional>
 #include <type_traits>
+
+#include "iresearch/types/string_copy.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/values/text.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http {
 namespace {
@@ -219,7 +220,7 @@ std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
     if (count == 0) {
       continue;
     }
-    const duckdb::Vector* vector = &chunk.data[0];
+    const duckdb::Vector* vector = chunk.data.data();
     std::optional<duckdb::Vector> cast;
     if (vector->GetType() != type) {
       cast.emplace(type, count);

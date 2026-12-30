@@ -484,6 +484,25 @@ id	score
 1	0.2449984
 3	0.2449984
 
+# DOCS_TEST: bm25_subquery
+# DOCS_TEST_BODY
+query
+WITH hits AS (
+    SELECT DISTINCT id, body, scored_idx.tableoid AS source
+    FROM scored_idx
+    WHERE body @@ ts_phrase('fox')
+)
+SELECT id,
+       BM25(source) AS score,
+       (SELECT count(*) FROM scored_idx other WHERE other.id < hits.id) AS earlier
+FROM hits
+ORDER BY score DESC, id;
+----
+id	score	earlier
+2	0.38217354	1
+1	0.28062654	0
+3	0.19988364	2
+
 # DOCS_TEST: ts_explain
 # DOCS_TEST_BODY
 query
@@ -667,6 +686,22 @@ id	snippet
 2	a <b>quick</b> red fox runs fast
 3	The <b>quick</b> brown fox is in this sentence
 
+# DOCS_TEST: ts_highlight_subquery
+# DOCS_TEST_BODY
+query
+SELECT id, ts_highlight(hits.body) AS snippet
+FROM (
+    SELECT DISTINCT id, body
+    FROM passages_idx
+    WHERE body @@ ts_phrase('quick')
+) hits
+WHERE EXISTS (SELECT 1 FROM passages p WHERE p.id > hits.id)
+ORDER BY id;
+----
+id	snippet
+1	the <b>quick</b> brown fox jumps over the lazy dog
+2	a <b>quick</b> red fox runs fast
+
 # DOCS_TEST: ts_highlight_virtual_column
 # DOCS_TEST_BODY
 query
@@ -767,6 +802,16 @@ SELECT negative_inner_product([1, 2, 3]::FLOAT[3], [4, 5, 6]::FLOAT[3]) AS neg_d
 ----
 neg_dot
 -32
+
+# DOCS_TEST: maxsim
+# DOCS_TEST_BODY
+query
+SELECT
+    maxsim([[1, 0], [0, 1]]::FLOAT[2][], [[1, 1], [2, 0]]) AS score,
+    maxsim([[1, 0]]::FLOAT[2][], []) AS no_query;
+----
+score	no_query
+3	NULL
 
 # DOCS_TEST: l2_norm
 # DOCS_TEST_BODY
@@ -1116,6 +1161,28 @@ id
 1
 2
 
+# DOCS_TEST: ts_phrase_max_width
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ ts_phrase('quick', [0, NULL], 'over', maxwidth := 5)
+ORDER BY id;
+----
+id
+1
+2
+
+# DOCS_TEST: ts_phrase_max_width_narrow
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ ts_phrase('quick', [0, NULL], 'over', maxwidth := 4)
+ORDER BY id;
+----
+id
+
 # DOCS_TEST: a--b-phrase-open
 # DOCS_TEST_BODY
 query
@@ -1158,6 +1225,18 @@ query
 SELECT id
 FROM docs_idx
 WHERE body @@ to_tsquery('fn:ordered(fox lazy dog)')
+ORDER BY id;
+----
+id
+1
+2
+
+# DOCS_TEST: to_tsquery_max_width
+# DOCS_TEST_BODY
+query
+SELECT id
+FROM docs_idx
+WHERE body @@ to_tsquery('fn:maxwidth(5 fn:ordered(fox over dog))')
 ORDER BY id;
 ----
 id

@@ -1,0 +1,525 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <bit>
+#include <cstring>
+#include <limits>
+#include <magic_enum/magic_enum.hpp>
+#include <type_traits>
+
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/datetime.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/hugeint_t.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/time.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
+#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/writer.hpp"
+
+namespace duckdb {
+
+//===--------------------------------------------------------------------===//
+// Building a VARIANT in a single pass
+//===--------------------------------------------------------------------===//
+// The canonical (unshredded) VARIANT layout is built directly while traversing
+// the source tree once. Rather than a separate "analyze sizes" pass followed by
+// an in-place "convert" pass, the blob bytes and the (values / children / keys)
+// entries are accumulated into growable buffers, and copied into the result
+// vectors once the per-row sizes are known. The data is sourced either from a
+// vector<VariantValue>, a VariantIterator (unshredding), or a
+// ParquetVariantIterator (the parquet reader).
+
+//! Sentinel marking an array child (whose 'key_id' is NULL)
+constexpr uint32_t VARIANT_INVALID_KEY = std::numeric_limits<uint32_t>::max();
+
+inline void VariantBuilderAppendVarint(std::string& blob, uint32_t value) {
+  data_t bytes[EncodingUtil::MaxLEB128Size<uint32_t>()];
+  const auto size = EncodingUtil::EncodeUnsignedLEB128(bytes, value);
+  blob.append(const_char_ptr_cast(bytes), size);
+}
+
+template<typename T>
+void VariantBuilderAppendFixed(std::string& blob, T value) {
+  blob.append(const_char_ptr_cast(&value), sizeof(T));
+}
+
+inline void VariantBuilderAppendBytes(std::string& blob, const_data_ptr_t data,
+                                      idx_t size) {
+  blob.append(const_char_ptr_cast(data), size);
+}
+
+inline uint32_t VariantBuilderGetOrCreateIndex(
+  OrderedOwningStringMap<uint32_t>& dictionary, const string_t& key) {
+  auto unsorted_idx = dictionary.size();
+  //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
+  //! 'to_variant.cpp')
+  return dictionary.emplace({key, unsorted_idx}).first->second;
+}
+
+//! Accumulates the canonical representation of a single chunk while traversing
+//! the source once.
+struct VariantBuilder {
+  explicit VariantBuilder(OrderedOwningStringMap<uint32_t>& dictionary)
+    : dictionary(dictionary) {}
+
+  //! values: (type_id, byte_offset) in pre-order
+  std::vector<uint8_t> type_ids;
+  std::vector<uint32_t> byte_offsets;
+  //! children: (key_id, value_id) - key_id is VARIANT_INVALID_KEY for array
+  //! elements
+  std::vector<uint32_t> child_key_ids;
+  std::vector<uint32_t> child_value_ids;
+  //! one (unsorted) dictionary index per object-child key slot
+  std::vector<uint32_t> key_slots;
+  //! the blob of the row currently being built (reused across rows)
+  std::string blob;
+  //! maps a key string to its (unsorted) dictionary index, owned by the
+  //! result's keys vector
+  OrderedOwningStringMap<uint32_t>& dictionary;
+
+  static constexpr idx_t INIT_NESTING_DEPTH = 8;
+
+  //! the offsets at which the current row's entries begin
+  idx_t row_values = 0;
+  idx_t row_children = 0;
+  idx_t row_keys = 0;
+
+  void BeginRow() {
+    row_values = type_ids.size();
+    row_children = child_value_ids.size();
+    row_keys = key_slots.size();
+    blob.clear();
+  }
+  //! The current value / child / key index, relative to the start of the row
+  uint32_t LocalValue() const {
+    return NumericCast<uint32_t>(type_ids.size() - row_values);
+  }
+  uint32_t LocalChild() const {
+    return NumericCast<uint32_t>(child_value_ids.size() - row_children);
+  }
+  uint32_t LocalKey() const {
+    return NumericCast<uint32_t>(key_slots.size() - row_keys);
+  }
+
+  //! Start a primitive value of 'type_id'; its payload, if any, is appended to
+  //! 'blob' next
+  void BeginPrimitive(VariantLogicalType type_id) {
+    type_ids.push_back(static_cast<uint8_t>(type_id));
+    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
+    //! once the row is known to fit (checked in BuildVariant once the row is
+    //! fully emitted), so a narrowing wrap here is harmless.
+    byte_offsets.push_back(static_cast<uint32_t>(blob.size()));
+  }
+
+  //! Emit a VARIANT_NULL value
+  void EmitNull() { BeginPrimitive(VariantLogicalType::VARIANT_NULL); }
+
+  //! Emit a boolean value
+  void EmitBool(bool value) {
+    BeginPrimitive(value ? VariantLogicalType::BOOL_TRUE
+                         : VariantLogicalType::BOOL_FALSE);
+  }
+
+  //! Emit a fixed-width value of 'type_id', stored as 'T'
+  template<typename T>
+  void EmitFixed(VariantLogicalType type_id, T value) {
+    BeginPrimitive(type_id);
+    VariantBuilderAppendFixed(blob, value);
+  }
+
+  //! Emit a string-like value of 'type_id' (VARCHAR, BLOB, BIGNUM, BITSTRING or
+  //! GEOMETRY)
+  void EmitString(VariantLogicalType type_id, string_t value) {
+    BeginPrimitive(type_id);
+    AppendString(value);
+  }
+
+  //! Emit an OBJECT value with 'n' children (assumed to be in lexicographic key
+  //! order). 'key_fn(i)' returns the (string_t) key of child i; 'emit_fn(i)'
+  //! must emit exactly one value for child i.
+  template<typename KEY_FN, typename EMIT_FN>
+  void EmitObject(idx_t n, KEY_FN&& key_fn, EMIT_FN&& emit_fn) {
+    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
+    //! once the row is known to fit (checked in BuildVariant once the row is
+    //! fully emitted), so a narrowing wrap here is harmless.
+    auto byte_offset = static_cast<uint32_t>(blob.size());
+    type_ids.push_back(static_cast<uint8_t>(VariantLogicalType::OBJECT));
+    byte_offsets.push_back(byte_offset);
+    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
+    if (!n) {
+      return;
+    }
+    VariantBuilderAppendVarint(blob, LocalChild());
+    auto block = child_value_ids.size();
+    child_value_ids.resize(block + n);
+    child_key_ids.resize(block + n);
+    for (idx_t i = 0; i < n; i++) {
+      child_value_ids[block + i] = LocalValue();
+      child_key_ids[block + i] = LocalKey();
+      key_slots.push_back(
+        VariantBuilderGetOrCreateIndex(dictionary, key_fn(i)));
+      emit_fn(i);
+    }
+  }
+
+  //! Emit an ARRAY value with 'n' elements. 'emit_fn(i)' must emit exactly one
+  //! value for element i.
+  template<typename EMIT_FN>
+  void EmitArray(idx_t n, EMIT_FN&& emit_fn) {
+    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
+    //! once the row is known to fit (checked in BuildVariant once the row is
+    //! fully emitted), so a narrowing wrap here is harmless.
+    auto byte_offset = static_cast<uint32_t>(blob.size());
+    type_ids.push_back(static_cast<uint8_t>(VariantLogicalType::ARRAY));
+    byte_offsets.push_back(byte_offset);
+    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
+    if (!n) {
+      return;
+    }
+    VariantBuilderAppendVarint(blob, LocalChild());
+    auto block = child_value_ids.size();
+    child_value_ids.resize(block + n);
+    child_key_ids.resize(block + n);
+    for (idx_t i = 0; i < n; i++) {
+      child_value_ids[block + i] = LocalValue();
+      child_key_ids[block + i] = VARIANT_INVALID_KEY;
+      emit_fn(i);
+    }
+  }
+
+  //! Emit a primitive value sourced from a VariantNode-like cursor. The
+  //! fixed-width payload is fetched by value via 'it.GetData<T>()' (chosen by
+  //! 'type_id'); strings via 'it.GetString()'; decimals via
+  //! 'it.GetDecimalProperties()' followed by 'it.GetData<T>()' at the physical
+  //! type implied by the width.
+  template<typename NODE>
+  void EmitPrimitiveNode(const NODE& it, VariantLogicalType type_id) {
+    BeginPrimitive(type_id);
+    irs::ResolveOr<FixedVariantTypes>(
+      type_id,
+      [&]<typename T> IRS_FORCE_INLINE {
+        VariantBuilderAppendFixed(blob, it.template GetData<T>());
+      },
+      [&] IRS_FORCE_INLINE { AppendOther(it, type_id); });
+  }
+
+  optional_idx BeginContainer(VariantLogicalType type_id, idx_t n) {
+    auto byte_offset = NumericCast<uint32_t>(blob.size());
+    type_ids.push_back(static_cast<uint8_t>(type_id));
+    byte_offsets.push_back(byte_offset);
+    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
+    if (!n) {
+      return optional_idx();
+    }
+    VariantBuilderAppendVarint(blob, LocalChild());
+    auto block = child_value_ids.size();
+    child_value_ids.resize(block + n);
+    child_key_ids.resize(block + n);
+    return optional_idx(block);
+  }
+
+  void AssignObjectChild(idx_t block, idx_t i, string_t key) {
+    child_value_ids[block + i] = LocalValue();
+    child_key_ids[block + i] = LocalKey();
+    key_slots.push_back(VariantBuilderGetOrCreateIndex(dictionary, key));
+  }
+
+  void AssignArrayChild(idx_t block, idx_t i) {
+    child_value_ids[block + i] = LocalValue();
+    child_key_ids[block + i] = VARIANT_INVALID_KEY;
+  }
+
+ private:
+  template<typename NODE>
+  IRS_FORCE_INLINE void AppendOther(const NODE& it,
+                                    VariantLogicalType type_id) {
+    switch (type_id) {
+      case VariantLogicalType::VARIANT_NULL:
+      case VariantLogicalType::BOOL_TRUE:
+      case VariantLogicalType::BOOL_FALSE:
+        break;
+      case VariantLogicalType::DECIMAL: {
+        auto properties = it.GetDecimalProperties();
+        VariantBuilderAppendVarint(blob, properties.width);
+        VariantBuilderAppendVarint(blob, properties.scale);
+        irs::Resolve<DecimalTypes>(
+          VariantDecimalData::PhysicalTypeOf(properties.width),
+          [&]<typename T> IRS_FORCE_INLINE {
+            VariantBuilderAppendFixed(blob, it.template GetData<T>());
+          });
+        break;
+      }
+      case VariantLogicalType::VARCHAR:
+      case VariantLogicalType::BLOB:
+      case VariantLogicalType::BIGNUM:
+      case VariantLogicalType::BITSTRING:
+      case VariantLogicalType::GEOMETRY:
+        AppendString(it.GetString());
+        break;
+      default:
+        throw InternalException(
+          "EmitPrimitiveNode: unhandled VariantLogicalType (%d)",
+          static_cast<int>(type_id));
+    }
+  }
+
+  void AppendString(string_t value) {
+    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(value.GetSize()));
+    VariantBuilderAppendBytes(blob, const_data_ptr_cast(value.GetData()),
+                              value.GetSize());
+  }
+};
+
+//===--------------------------------------------------------------------===//
+// Emit (source: a VariantNode-like cursor)
+//===--------------------------------------------------------------------===//
+//! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
+//! into the builder.
+template<typename NODE>
+void EmitIterator(const NODE& root, VariantBuilder& builder) {
+  const auto entries_of = [](const NODE& node) {
+    return node.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)
+      .OrderedEntries();
+  };
+  using EntriesT = decltype(entries_of(root));
+  using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
+
+  struct Frame {
+    bool is_object = false;
+    idx_t index = 0;
+    idx_t block = 0;
+    EntriesT object_children;
+    std::optional<ArrayIterT> array_children;
+  };
+
+  std::vector<Frame> stack;
+  stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
+
+  auto ProcessNode = [&](const NODE& node) {
+    if (node.IsNull() || node.IsMissing()) {
+      builder.EmitNull();
+      return;
+    }
+    auto type_id = node.GetTypeId();
+    switch (type_id) {
+      case VariantLogicalType::OBJECT: {
+        auto children = entries_of(node);
+        auto n = children.size();
+        if (stack.size() >= stack.capacity()) {
+          stack.reserve(std::bit_ceil(stack.size() + 1));
+        }
+        auto block = builder.BeginContainer(VariantLogicalType::OBJECT, n);
+        if (block.IsValid()) {
+          Frame frame;
+          frame.is_object = true;
+          frame.block = block.GetIndex();
+          frame.object_children = std::move(children);
+          stack.push_back(std::move(frame));
+        }
+        break;
+      }
+      case VariantLogicalType::ARRAY: {
+        auto array_iter = node.GetArrayChildren();
+        auto n = array_iter.size();
+        if (stack.size() >= stack.capacity()) {
+          stack.reserve(std::bit_ceil(stack.size() + 1));
+        }
+        auto block = builder.BeginContainer(VariantLogicalType::ARRAY, n);
+        if (block.IsValid()) {
+          Frame frame;
+          frame.is_object = false;
+          frame.block = block.GetIndex();
+          frame.array_children.emplace(std::move(array_iter));
+          stack.push_back(std::move(frame));
+        }
+        break;
+      }
+      default:
+        builder.EmitPrimitiveNode(node, type_id);
+        break;
+    }
+  };
+
+  ProcessNode(root);
+
+  while (!stack.empty()) {
+    auto& frame = stack.back();
+
+    idx_t count;
+    if (frame.is_object) {
+      count = frame.object_children.size();
+    } else {
+      if (!frame.array_children) {
+        throw InternalException("Variant array frame has no children");
+      }
+      count = frame.array_children->size();
+    }
+
+    if (frame.index >= count) {
+      stack.pop_back();
+      continue;
+    }
+
+    const bool is_object = frame.is_object;
+    const idx_t block = frame.block;
+    const idx_t i = frame.index++;
+
+    if (is_object) {
+      auto& entry = frame.object_children[i];
+      builder.AssignObjectChild(block, i, entry.key);
+      ProcessNode(entry.value);
+    } else {
+      if (!frame.array_children) {
+        throw InternalException("Variant array frame has no children");
+      }
+      builder.AssignArrayChild(block, i);
+      ProcessNode((*frame.array_children)[i]);
+    }
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// Build driver
+//===--------------------------------------------------------------------===//
+//! Build the canonical (unshredded) VARIANT 'result' vector for 'count' rows by
+//! emitting each row of 'source' (which provides 'bool Emit(idx_t row,
+//! VariantBuilder &builder)' returning whether the row is a SQL NULL) into a
+//! shared VariantBuilder, then materializing the accumulated buffers.
+template<typename SOURCE>
+void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
+  if (count == 0) {
+    return;
+  }
+
+  auto& keys = VariantVector::GetKeys(result);
+  auto& keys_entry = ListVector::GetChildMutable(keys);
+  auto& children = VariantVector::GetChildren(result);
+  auto& values = VariantVector::GetValues(result);
+  auto& blob_vector = VariantVector::GetData(result);
+  auto blob_writer = FlatVector::Writer<string_t>(blob_vector, count);
+
+  //! The dictionary is backed by the keys vector's string allocator so the
+  //! finalized keys are owned by the result (see FinalizeVariantKeys).
+  OrderedOwningStringMap<uint32_t> dictionary(
+    StringVector::GetStringAllocator(keys_entry));
+  VariantBuilder builder(dictionary);
+
+  std::vector<list_entry_t> keys_entries(count);
+  std::vector<list_entry_t> children_entries(count);
+  std::vector<list_entry_t> values_entries(count);
+
+  for (idx_t row = 0; row < count; row++) {
+    builder.BeginRow();
+    bool is_null = source.Emit(row, builder);
+    size_t temp = builder.blob.size();
+    if (temp > std::numeric_limits<uint32_t>::max()) {
+      throw InvalidInputException(
+        "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
+        "supported %u bytes",
+        std::numeric_limits<uint32_t>::max());
+    }
+    blob_writer.WriteValue(string_t(
+      builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));
+    if (is_null) {
+      //! SPEC: If a Variant is missing in a context where a value is required,
+      //! readers must return a Variant null
+      FlatVector::SetNull(result, row, true);
+    }
+    keys_entries[row] = list_entry_t(builder.row_keys, builder.LocalKey());
+    children_entries[row] =
+      list_entry_t(builder.row_children, builder.LocalChild());
+    values_entries[row] =
+      list_entry_t(builder.row_values, builder.LocalValue());
+  }
+
+  auto total_keys = builder.key_slots.size();
+  auto total_children = builder.child_value_ids.size();
+  auto total_values = builder.type_ids.size();
+
+  //! Size the list child vectors now that the totals are known
+  ListVector::Reserve(keys, total_keys);
+  ListVector::SetListSize(keys, total_keys);
+  ListVector::Reserve(children, total_children);
+  ListVector::SetListSize(children, total_children);
+  ListVector::Reserve(values, total_values);
+  ListVector::SetListSize(values, total_values);
+
+  VariantVectorData variant_data(result);
+  for (idx_t row = 0; row < count; row++) {
+    variant_data.keys_data[row] = keys_entries[row];
+    variant_data.children_data[row] = children_entries[row];
+    variant_data.values_data[row] = values_entries[row];
+  }
+
+  //! values
+  if (total_values) {
+    memcpy(variant_data.type_ids_data, builder.type_ids.data(),
+           total_values * sizeof(uint8_t));
+    memcpy(variant_data.byte_offset_data, builder.byte_offsets.data(),
+           total_values * sizeof(uint32_t));
+  }
+
+  //! children
+  for (idx_t i = 0; i < total_children; i++) {
+    variant_data.values_index_data[i] = builder.child_value_ids[i];
+    if (builder.child_key_ids[i] == VARIANT_INVALID_KEY) {
+      variant_data.keys_index_validity.SetInvalid(i);
+    } else {
+      variant_data.keys_index_data[i] = builder.child_key_ids[i];
+    }
+  }
+
+  //! keys: map each key slot to its (unsorted) dictionary index, then finalize
+  //! (sort + remap)
+  SelectionVector keys_selvec(total_keys);
+  for (idx_t i = 0; i < total_keys; i++) {
+    keys_selvec.set_index(i, builder.key_slots[i]);
+  }
+  VariantUtils::FinalizeVariantKeys(result, dictionary, keys_selvec,
+                                    total_keys);
+  keys_entry.Slice(keys_selvec, total_keys);
+
+  FlatVector::SetSize(result, count);
+  result.Verify();
+}
+
+//! Build an all-NULL canonical (unshredded) VARIANT vector with no
+//! values/children/keys. Used as the unshredded pool of a SHREDDED vector when
+//! a chunk has no leftover data: the pool is never consulted, so only its
+//! structural validity matters. Far cheaper than BuildVariant (no per-row
+//! traversal / key finalize).
+inline void BuildEmptyVariant(idx_t count, Vector& result) {
+  if (count == 0) {
+    return;
+  }
+  //! Every row is a (never-consulted) VARIANT NULL; the real row validity lives
+  //! on the shredded component. The pool is never read, so represent it as a
+  //! single constant NULL (children come along as NULL for free).
+  ConstantVector::SetNull(result, count_t(count));
+}
+
+}  // namespace duckdb

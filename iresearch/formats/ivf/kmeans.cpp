@@ -30,12 +30,14 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs {
 namespace {
@@ -327,9 +329,7 @@ IRS_FORCE_INLINE PairCounts AssignPruned(const float* x, int n, int d,
           ++counts.total;
           float pd = xnp + s.y_norms[yj + j] -
                      2.0f * s.partial_ip[static_cast<size_t>(i) * by + j];
-          if (pd < 0.0f) {
-            pd = 0.0f;
-          }
+          pd = std::max(pd, 0.0f);
           if (pd > ad_coeff[d_prime] * tau_i) {
             ++counts.pruned;
             continue;
@@ -501,7 +501,7 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
   const float* r = rotation ? rotation : made.data();
   std::vector<float> xt(n_in * d_in);
   ApplyRotation(r, d_in, n_in, x, xt.data());
-  sampled = {};
+  containers::FreeMemory(sampled);
   std::vector<float> yt(k_in * d_in);
   {
     std::vector<int32_t> perm(n_in);

@@ -4,7 +4,7 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
@@ -15,10 +15,10 @@
 
 #include <tuple>
 
-#include "catalog/plan_uses.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -71,7 +71,7 @@ class TaskExecutorTask : public Task {
       "Tasks scheduled on a TaskExecutor cannot be descheduled");
   }
 
-  void Reschedule() override {
+  void Reschedule(std::shared_ptr<Task>) override {
     throw InternalException(
       "Tasks scheduled on a TaskExecutor cannot be rescheduled");
   }
@@ -109,24 +109,24 @@ class TaskExecutorTask : public Task {
 };
 
 TaskExecutor::TaskExecutor(TaskScheduler& scheduler, TaskSchedulerType type_p)
-  : scheduler(scheduler), type(type_p), token(scheduler.CreateProducer()) {}
+  : scheduler(scheduler), token(scheduler.CreateProducer()), type(type_p) {}
 
 TaskExecutor::TaskExecutor(TaskScheduler& scheduler,
                            std::shared_ptr<SchedulerAccount> account,
                            TaskSchedulerType type_p)
   : scheduler(scheduler),
-    type(type_p),
-    token(scheduler.CreateProducer(std::move(account))) {}
+    token(scheduler.CreateProducer(std::move(account))),
+    type(type_p) {}
 
 TaskExecutor::TaskExecutor(ClientContext& context_p, TaskSchedulerType type_p)
-  : scheduler(TaskScheduler::GetScheduler(context_p)),
+  : scheduler(irs::Runtime::Get().Scheduler()),
+    token(scheduler.CreateProducer(context_p.GetSchedulerAccount())),
     type(type_p == TaskSchedulerType::ASYNC
            ? TaskScheduler::QueryAsyncPool(context_p)
-           : type_p),
-    token(scheduler.CreateProducer(context_p.GetSchedulerAccount())) {
+           : type_p) {
   context = context_p;
-  if (context_p.uses) {
-    context_p.uses->ReadsElsewhere();
+  if (auto* reads = context_p.ReadsOfPlan()) {
+    reads->elsewhere = true;
   }
 }
 
@@ -139,18 +139,6 @@ TaskExecutor::~TaskExecutor() {
   } catch (...) {  // NOLINT
   }
 }
-
-void TaskExecutor::PushError(ErrorData error) {
-  error_manager.PushError(std::move(error));
-}
-
-bool TaskExecutor::HasError() { return error_manager.HasError(); }
-
-void TaskExecutor::ThrowError() { error_manager.ThrowException(); }
-
-ErrorData TaskExecutor::GetError() { return error_manager.GetError(); }
-
-bool TaskExecutor::IsCancelled() const { return cancelled; }
 
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the
@@ -169,10 +157,7 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
     }
     throw;
   }
-  {
-    const absl::MutexLock lock(token->producer_lock);
-    ++total_tasks;
-  }
+  unfinished_tasks.fetch_add(1, std::memory_order_relaxed);
   try {
     // an executor without a query can outlive a change of the async threads, so
     // it picks the pool as it schedules
@@ -189,7 +174,7 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
       const absl::MutexLock lock(token->producer_lock);
       // We failed to schedule the task, so we decrement the total number of
       // tasks, instead of incrementing completed tasks count.
-      --total_tasks;
+      unfinished_tasks.fetch_sub(1, std::memory_order_release);
       token->producer_cv.SignalAll();
     }
     scheduled_task->Retire();
@@ -199,16 +184,13 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
 
 bool TaskExecutor::StartTask(std::unique_ptr<BaseExecutorTask>& task) {
   auto started = std::make_shared<TaskExecutorTask>(*this, std::move(task));
-  {
-    const absl::MutexLock lock(token->producer_lock);
-    ++total_tasks;
-  }
+  unfinished_tasks.fetch_add(1, std::memory_order_relaxed);
   if (scheduler.StartBlockingTask(started)) {
     return true;
   }
   {
     const absl::MutexLock lock(token->producer_lock);
-    --total_tasks;
+    unfinished_tasks.fetch_sub(1, std::memory_order_release);
     token->producer_cv.SignalAll();
   }
   task = started->Release();
@@ -223,14 +205,23 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task,
 }
 
 void TaskExecutor::FinishTask() {
+  auto unfinished = unfinished_tasks.load(std::memory_order_relaxed);
+  while (unfinished > 1 && unfinished < kEveryTaskIsAwaited) {
+    if (unfinished_tasks.compare_exchange_weak(unfinished, unfinished - 1,
+                                               std::memory_order_release,
+                                               std::memory_order_relaxed)) {
+      return;
+    }
+  }
   const absl::MutexLock lk(token->producer_lock);
-  ++completed_tasks;
+  unfinished_tasks.fetch_sub(1, std::memory_order_release);
   token->producer_cv.SignalAll();
 }
 
 void TaskExecutor::WaitForProgress() {
   static constexpr auto WAIT = absl::Milliseconds(1);
   TaskScheduler::BlockingScope blocking;
+  unfinished_tasks.fetch_or(kEveryTaskIsAwaited, std::memory_order_relaxed);
   absl::MutexLock lk(token->producer_lock);
   token->producer_cv.WaitWithTimeout(&token->producer_lock, WAIT);
 }
@@ -238,11 +229,14 @@ void TaskExecutor::WaitForProgress() {
 void TaskExecutor::DrainTasks(idx_t limit) {
   // wait for all active tasks to finish, executing queued tasks on this thread
   // where possible
+  if (limit != 1) {
+    unfinished_tasks.fetch_or(kEveryTaskIsAwaited, std::memory_order_relaxed);
+  }
   std::shared_ptr<Task> task_from_producer;
   while (true) {
     {
       absl::MutexLock lk(token->producer_lock);
-      if (total_tasks - completed_tasks < limit) {
+      if (UnfinishedTasks() < limit) {
         break;
       }
       if (!scheduler.GetTaskFromProducerLocked(*token, task_from_producer)) {
@@ -263,23 +257,13 @@ void TaskExecutor::DrainTasks(idx_t limit) {
   }
 }
 
-void TaskExecutor::WorkOnTasks() {
-  DrainTasks();
-
-  // check if we ran into any errors while executing the tasks
-  if (HasError()) {
-    // throw the error
-    ThrowError();
-  }
-}
-
 bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   InterruptFlag interrupted(interrupts, token->producer_lock);
   std::shared_ptr<Task> task;
   while (true) {
     {
       absl::MutexLock lk(token->producer_lock);
-      if (total_tasks == completed_tasks) {
+      if (UnfinishedTasks() == 0) {
         break;
       }
       if (interrupted.Raised()) {
@@ -288,12 +272,11 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
       if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
         const auto epoch = token->epoch;
         const auto progressed =
-          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
-            return total_tasks == completed_tasks || token->epoch != epoch ||
+          [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+            return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };
-        TaskScheduler::BlockingScope blocking;
-        token->producer_lock.Await(absl::Condition(&progressed));
+        TaskScheduler::Await(token->producer_lock, progressed);
         continue;
       }
     }
@@ -305,25 +288,6 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   }
   return true;
 }
-
-void TaskExecutor::Join() { DrainTasks(); }
-
-void TaskExecutor::CancelAndDrain() {
-  // make tasks that have not started yet bail out instead of executing their
-  // work
-  cancelled = true;
-  DrainTasks();
-}
-
-bool TaskExecutor::GetTask(std::shared_ptr<Task>& task) {
-  return scheduler.GetTaskFromProducer(*token, task);
-}
-
-BaseExecutorTask::BaseExecutorTask(TaskExecutor& executor)
-  : executor(executor) {}
-
-TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
-  : executor(executor) {}
 
 TaskExecutor::JoinGuard::~JoinGuard() {
   try {

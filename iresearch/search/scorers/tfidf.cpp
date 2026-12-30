@@ -20,7 +20,7 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "tfidf.hpp"
+#include "iresearch/search/scorers/tfidf.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
@@ -33,18 +33,18 @@
 #include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
+#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/search/scorers/scorer_options.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -135,8 +135,8 @@ ScoreFunction TFIDF::PrepareScorer(const ScoreContext& ctx) const {
 
   const uint32_t* norm = _normalize ? FieldNormsOf(ctx) : nullptr;
 
-  return Resolve(norm, [&]<bool HasNorms>() {
-    return Resolve(scale, [&]<bool HasScale>() {
+  return Resolve(norm, [&]<bool HasNorms> {
+    return Resolve(scale, [&]<bool HasScale> {
       const auto* stats = stats_cast(ctx.stats);
       return ScoreFunction::Make<TfIdfScore<HasNorms, HasScale>>(
         norm, ctx.boost, *stats, freq, scale);

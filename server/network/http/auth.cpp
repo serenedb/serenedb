@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/auth.hpp"
+#include "server/network/http/auth.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -29,7 +29,7 @@
 #include <utility>
 #include <yaclib/coro/coro.hpp>
 
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/json/builder.hpp"
 
 namespace sdb::network::http {
 namespace {
@@ -86,7 +86,7 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
   const auto origin = absl::StrCat(https ? "https://" : "http://",
                                    request.Header(HttpHeader::Host));
   if (std::string_view resource = path;
-      request.method == HttpMethod::Get &&
+      request.method == irs::http::Method::Get &&
       absl::ConsumePrefix(&resource, kMetadata) &&
       (resource.empty() || resource.front() == '/')) {
     utils::JsonBuilder json;

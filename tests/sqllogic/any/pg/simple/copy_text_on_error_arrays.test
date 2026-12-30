@@ -1,0 +1,126 @@
+# A skipped row leaves nothing behind in the arrays of the rows after it.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE coea_lines (kind TEXT, n INT, line TEXT);
+
+
+statement ok
+INSERT INTO coea_lines VALUES
+  ('list', 1, '{NULL,NULL,x}'), ('list', 2, '{1,2,3}'), ('list', 3, '{4,NULL}'), ('list', 4, '{NULL,5'), ('list', 5, '{6}'),
+  ('lists', 1, '{{NULL,1},{NULL,x}}'), ('lists', 2, '{{1,2},{3,4}}'),
+  ('ranges', 1, '{(,5),[7,6)}'), ('ranges', 2, '{[1,3),[7,9)}'),
+  ('pairs', 1, '{"(,x)","(y,z)"}'), ('pairs', 2, '{"(1,2)","(3,)"}');
+
+
+statement ok
+CREATE TYPE coea_pair AS (a INT, b TEXT);
+
+
+statement ok
+CREATE TABLE coea_list (v INT[]);
+
+
+statement ok
+CREATE TABLE coea_lists (v INT[][]);
+
+
+statement ok
+CREATE TABLE coea_ranges (v INT4MULTIRANGE);
+
+
+statement ok
+CREATE TABLE coea_pairs (v coea_pair[]);
+
+
+statement count 5
+COPY (SELECT line FROM coea_lines WHERE kind = 'list' ORDER BY n) TO '${__TEST_DIR__}/coea_list.txt';
+
+
+statement count 5
+COPY (SELECT line FROM coea_lines WHERE kind = 'list' ORDER BY n) TO '${__TEST_DIR__}/coea_list.csv' (FORMAT csv);
+
+
+statement count 2
+COPY (SELECT line FROM coea_lines WHERE kind = 'lists' ORDER BY n) TO '${__TEST_DIR__}/coea_lists.txt';
+
+
+statement count 2
+COPY (SELECT line FROM coea_lines WHERE kind = 'ranges' ORDER BY n) TO '${__TEST_DIR__}/coea_ranges.txt';
+
+
+statement count 2
+COPY (SELECT line FROM coea_lines WHERE kind = 'pairs' ORDER BY n) TO '${__TEST_DIR__}/coea_pairs.txt';
+
+
+statement count 3
+COPY coea_list FROM '${__TEST_DIR__}/coea_list.txt' (ON_ERROR ignore);
+
+
+query
+SELECT v FROM coea_list ORDER BY v;
+----
+v
+{1,2,3}
+{4,NULL}
+{6}
+
+
+statement ok
+TRUNCATE coea_list;
+
+
+statement count 3
+COPY coea_list FROM '${__TEST_DIR__}/coea_list.csv' (FORMAT csv, ON_ERROR ignore);
+
+
+query
+SELECT v FROM coea_list ORDER BY v;
+----
+v
+{1,2,3}
+{4,NULL}
+{6}
+
+
+statement count 1
+COPY coea_lists FROM '${__TEST_DIR__}/coea_lists.txt' (ON_ERROR ignore);
+
+
+query
+SELECT v FROM coea_lists;
+----
+v
+{{1,2},{3,4}}
+
+
+statement count 1
+COPY coea_ranges FROM '${__TEST_DIR__}/coea_ranges.txt' (ON_ERROR ignore);
+
+
+query
+SELECT v FROM coea_ranges;
+----
+v
+{[1,3),[7,9)}
+
+
+statement count 1
+COPY coea_pairs FROM '${__TEST_DIR__}/coea_pairs.txt' (ON_ERROR ignore);
+
+
+query
+SELECT v FROM coea_pairs;
+----
+v
+{"(1,2)","(3,)"}
+
+
+statement ok
+DROP TABLE coea_lines, coea_list, coea_lists, coea_ranges, coea_pairs;
+
+
+statement ok
+DROP TYPE coea_pair;

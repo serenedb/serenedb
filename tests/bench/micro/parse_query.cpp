@@ -54,17 +54,22 @@
 #include <cstdint>
 #include <exception>
 #include <fstream>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/parser/peg/compiled_grammar.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -263,14 +268,15 @@ void Prepare(benchmark::State& state, std::string sql) {
 void BindLiterals(benchmark::State& state, std::string sql) {
   duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
-  const auto& select_list = stmts[0]
-                              ->Cast<duckdb::SelectStatement>()
-                              .node->Cast<duckdb::SelectNode>()
-                              .select_list;
+  const auto& select_list =
+    irs::utils::downCast<duckdb::SelectNode>(
+      *irs::utils::downCast<duckdb::SelectStatement>(*stmts[0]).node)
+      .select_list;
   for (auto _ : state) {
     for (const auto& expr : select_list) {
-      auto value =
-        expr->Cast<duckdb::ConstantExpression>().GetLiteral().ToValue();
+      auto value = irs::utils::downCast<duckdb::ConstantExpression>(*expr)
+                     .GetLiteral()
+                     .ToValue();
       benchmark::DoNotOptimize(value);
     }
   }

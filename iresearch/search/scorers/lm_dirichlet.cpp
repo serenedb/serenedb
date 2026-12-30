@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "lm_dirichlet.hpp"
+#include "iresearch/search/scorers/lm_dirichlet.hpp"
 
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
@@ -31,17 +31,17 @@
 #include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collectors.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/explain/factors.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/lm_similarity.hpp"
+#include "iresearch/search/scorers/options.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/search/scorers/scorer_options.hpp"
-#include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
 namespace {
@@ -122,10 +122,6 @@ void LMDirichlet::Explain(const ScoreContext& ctx,
       return LmDirOf(ctx.boost, _mu, share)(tf, dl);
     },
     out);
-}
-
-std::string LMDirichlet::ToString() const {
-  return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
 }
 
 bool LMDirichlet::equals(const Scorer& other) const noexcept {

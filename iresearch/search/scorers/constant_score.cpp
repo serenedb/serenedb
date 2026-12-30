@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "constant_score.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/search/detail/scale_score.hpp"
 #include "iresearch/search/explain/factors.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/scorers/scale_score.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
 
@@ -54,10 +54,6 @@ bool ConstantScore::equals(const Scorer& other) const noexcept {
     return false;
   }
   return irs::utils::downCast<ConstantScore>(other)._value == _value;
-}
-
-std::string ConstantScore::ToString() const {
-  return absl::StrCat("constant(value=", _value, ")");
 }
 
 }  // namespace irs

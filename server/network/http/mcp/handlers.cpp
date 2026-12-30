@@ -18,15 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/mcp/handlers.hpp"
+#include "server/network/http/mcp/handlers.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <exception>
-#include <iresearch/utils/serializer.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,12 +34,15 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "network/http/common.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/mcp/tools.hpp"
-#include "network/http/mcp/wire.hpp"
-#include "server/utils/build.hpp"
-#include "server/utils/simdjson_sink.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "server/app/build.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/mcp/tools.hpp"
+#include "server/network/http/mcp/wire.hpp"
 
 namespace sdb::network::http::mcp {
 namespace {
@@ -208,23 +209,22 @@ class McpHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         HttpResponseWriter& writer) final {
     const auto body = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    const std::string_view text{body.data(),
+                                body.size() - simdjson::SIMDJSON_PADDING};
     utils::JsonParser json;
-    simdjson::ondemand::object object;
-    if (json.Parse({body.data(), body.size() - simdjson::SIMDJSON_PADDING},
-                   body.size()) != simdjson::SUCCESS) {
+    duckdb::JSONParseError ignored;
+    if (!duckdb::JSONDocument::TryParse(text.data(), text.size(), ignored) ||
+        json.Parse(text, body.size()) != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
     }
     auto& doc = json.Document();
-    if (const auto error = doc.get_object().get(object);
-        error != simdjson::SUCCESS) {
+    simdjson::ondemand::object object;
+    if (doc.get_object().get(object) != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,
-                  error == simdjson::INCORRECT_TYPE
-                    ? Error({}, RpcCode::InvalidRequest,
-                            "Invalid Request: expected a single JSON-RPC "
-                            "object")
-                    : Error({}, RpcCode::ParseError, "Parse error"));
+                  Error({}, RpcCode::InvalidRequest,
+                        "Invalid Request: expected a single JSON-RPC object"));
       co_return {};
     }
     // The envelope first, so a bad id or method is an invalid request while a

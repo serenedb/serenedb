@@ -236,7 +236,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | trim_scale       | Partial       | Trims a constant; a column's value keeps the scale of its type          |
 | trunc            | Yes           |                                                                         |
 | width_bucket     | Yes           |                                                                         |
-| random           | Yes           |                                                                         |
+| random           | Partial       | The bounds of `random(min, max)` are integers, not `numeric`            |
 | random_normal    | Yes           |                                                                         |
 | setseed          | Yes           |                                                                         |
 | acos             | Yes           |                                                                         |
@@ -335,6 +335,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | set_bit        | Yes           |                           |
 | set_byte       | Yes           |                           |
 | sha224         | Yes           |                           |
+| sha256         | Yes           | For a text it returns the hash as hex text; cast the text to `bytea`. |
 | sha384         | Yes           |                           |
 | sha512         | Yes           |                           |
 | substr         | Yes           |                           |
@@ -358,9 +359,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | bit_length    | Yes           |         |
 | length        | Yes           |         |
 | octet_length  | Yes           |         |
-| overlay       | No            |         |
-| position      | No            |         |
-| substring     | No            |         |
+| overlay       | Yes           |         |
+| position      | Yes           |         |
+| substring     | Yes           |         |
 | get_bit       | Yes           |         |
 | set_bit       | Yes           |         |
 
@@ -376,7 +377,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
-| regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
+| regexp_split_to_table     | Yes           |                          |
 | regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
@@ -391,35 +392,35 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Feature                | Support State | Details                  |
 |------------------------|---------------|--------------------------|
 | +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
-| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day. The difference of two timestamps fails when one of them is infinite |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
-| age                    | Yes           |                          |
-| clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
-| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
+| age                    | Yes           | Also `mxid_age`. The id `0`, which `datfrozenxid` and the like hold, has the age 0 and not 2147483647: nothing has to be frozen here |
+| clock_timestamp        | Yes           |                          |
+| pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
 | current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
-| current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
+| current_timestamp      | Yes           |                          |
 | date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
 | date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
 | extract                | Yes           | `pg_catalog.extract(field, source)` returns `numeric`. An infinite source gives `NULL` where PostgreSQL gives `Infinity`, `julian` of a timestamp has 20 fractional digits, and a field that is not a constant gives six fractional digits |
-| isfinite               | Partial       | No `interval` form       |
+| isfinite               | Yes           |                          |
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
 | localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
-| localtimestamp         | Partial       | A precision is not accepted: `localtimestamp(0)` fails |
-| make_date              | Yes           |                          |
+| localtimestamp         | Yes           |                          |
+| make_date              | Yes           | The year 0 is 1 BC, where PostgreSQL gives an error |
 | make_interval          | Yes           |                          |
 | make_time              | Yes           |                          |
 | make_timestamp         | Yes           |                          |
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
+| timeofday              | Partial       | A time zone other than UTC is written as its offset, such as `+01`, instead of an abbreviation such as `CET` |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |
@@ -431,7 +432,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 |--------------|---------------|---------|
 | enum_first   | Partial       | Returns `text` |
 | enum_last    | Partial       | Returns `text` |
-| enum_range   | Partial       | Returns `text[]`. The form with two arguments is `enum_range_boundary(first, last)` |
+| enum_range   | Partial       | Returns `text[]` |
 
 #### Geometric
 
@@ -669,7 +670,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | @>               | Yes           |                                |
 | \<@               | Yes           |                                |
 | &&               | Yes           |                                |
-| \|\|               | Yes           | Not for multidimensional       |
+| \|\|               | Yes           | The rows of an array of arrays may differ in length; a row added to a `NULL` or empty array of arrays gives an array of that row |
 | array_append       | Yes           |                                |
 | array_cat          | Yes           |                                |
 | array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |
@@ -867,6 +868,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_collation_actual_version        | Yes           | Also `pg_database_collation_actual_version`; always `NULL`: collations are not versioned |
 | pg_safe_snapshot_blocking_pids     | Yes           | Also `pg_blocking_pids`; always an empty array |
 | pg_available_wal_summaries         | Yes           | Returns no rows |
+| pg_partition_tree                  | Yes           | Also `pg_partition_ancestors`; both return no rows, and `pg_partition_root` returns `NULL`: there are no partitioned tables |
 | pg_extension_update_paths          | Yes           | Fails for every extension name: no extension is available |
 | pg_wal_lsn_diff                    | Yes           | Also `pg_lsn(numeric)` |
 | pg_restore_relation_stats          | Partial       | Also `pg_restore_attribute_stats`; accept the arguments `pg_dump --statistics` writes and return `false`: imported statistics are not kept |
@@ -988,6 +990,14 @@ A temporary function or macro can be called by its name alone. PostgreSQL needs 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/temporary_function" />
 
 **Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
+
+### Calls That Fit Several Functions
+
+When PostgreSQL's rules leave several overloads of a function for a call, PostgreSQL has the error `function ... is not unique`. SereneDB calls the one whose types are [closest to the arguments](../sql/statements/create-macro.md#overloading), and a text without a type is closer to a number than to a date or a boolean:
+
+<SqlLogicTest id="sql/dialect/postgresql_compatibility/closest_overload" />
+
+**Why:** fewer calls need a cast. A call that works in PostgreSQL goes to the same function here.
 
 ### New Types for Columns of Views
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/proxy_protocol.hpp"
+#include "server/network/proxy_protocol.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_split.h>
@@ -31,6 +31,8 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/string/parse_number.hpp"
+
 namespace sdb::network {
 namespace {
 
@@ -38,12 +40,6 @@ constexpr std::array<uint8_t, 12> kV2Sig = {0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D,
                                             0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A};
 constexpr std::string_view kV1Prefix = "PROXY";
 constexpr size_t kV1MaxLen = 107;  // "PROXY ... \r\n", spec maximum
-
-uint16_t ParsePort(std::string_view s) {
-  uint16_t v = 0;
-  fast_float::from_chars(s.data(), s.data() + s.size(), v);
-  return v;
-}
 
 ProxyResult ParseV1(std::span<const uint8_t> data) {
   const std::string_view text{reinterpret_cast<const char*>(data.data()),
@@ -62,7 +58,7 @@ ProxyResult ParseV1(std::span<const uint8_t> data) {
   // f[0]="PROXY"; f[1] in {TCP4,TCP6,UNKNOWN}; f[2]=src f[3]=dst f[4]=sport.
   if (f.size() >= 5 && (f[1] == "TCP4" || f[1] == "TCP6")) {
     out.source_addr = f[2];
-    out.source_port = ParsePort(f[4]);
+    out.source_port = irs::ParseNumber<uint16_t>(f[4]).value_or(0);
   }
   return out;
 }
@@ -91,12 +87,12 @@ ProxyResult ParseV2(std::span<const uint8_t> data) {
   const uint8_t family = fam >> 4;
   char buf[INET6_ADDRSTRLEN] = {};
   if (family == 0x1 && addr_len >= 12) {  // AF_INET
-    if (::inet_ntop(AF_INET, data.data() + 16, buf, sizeof(buf)) != nullptr) {
+    if (::inet_ntop(AF_INET, data.data() + 16, buf, sizeof(buf))) {
       out.source_addr = buf;
     }
     out.source_port = absl::big_endian::Load16(data.data() + 24);
   } else if (family == 0x2 && addr_len >= 36) {  // AF_INET6
-    if (::inet_ntop(AF_INET6, data.data() + 16, buf, sizeof(buf)) != nullptr) {
+    if (::inet_ntop(AF_INET6, data.data() + 16, buf, sizeof(buf))) {
       out.source_addr = buf;
     }
     out.source_port = absl::big_endian::Load16(data.data() + 48);

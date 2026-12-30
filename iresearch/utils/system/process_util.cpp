@@ -1,0 +1,163 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/utils/system/process_util.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/utils/system/user.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
+#include "iresearch/utils/system/windows.hpp"
+
+#ifdef _WIN32
+#include "iresearch/utils/system/windows_util.hpp"
+#else
+#include <unistd.h>
+
+#include <cerrno>
+#include <csignal>
+#endif
+
+// includes for describing the process holding a lock
+#if defined(__linux__) || defined(__APPLE__)
+#include <pwd.h>
+#endif
+
+#if defined(__linux__)
+#include <libgen.h>
+
+#include <climits>
+#include <cstring>
+#elif defined(__APPLE__)
+#include <libproc.h>
+#endif
+
+namespace duckdb {
+
+int64_t ProcessUtil::CurrentProcessId() {
+#ifdef _WIN32
+  return static_cast<int64_t>(GetCurrentProcessId());
+#else
+  return static_cast<int64_t>(getpid());
+#endif
+}
+
+bool ProcessUtil::ProcessIsRunning(int64_t pid) {
+  if (pid <= 0) {
+    // not a process id anybody handed out: kill(0) would signal our own process
+    // group
+    return true;
+  }
+#ifdef _WIN32
+  auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                             static_cast<DWORD>(pid));
+  if (!process) {
+    return GetLastError() != ERROR_INVALID_PARAMETER;
+  }
+  DWORD exit_code = 0;
+  auto running =
+    GetExitCodeProcess(process, &exit_code) && exit_code == STILL_ACTIVE;
+  CloseHandle(process);
+  return running;
+#else
+  // EPERM means it exists and belongs to somebody else
+  return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
+namespace {
+
+std::string FormatProcessDescription(std::string_view process_name,
+                                     std::string_view process_owner,
+                                     int64_t pid) {
+  return absl::StrCat(process_name, process_name.empty() ? "PID " : " (PID ",
+                      pid, process_name.empty() ? "" : ")",
+                      process_owner.empty() ? "" : " by user ", process_owner);
+}
+
+}  // namespace
+
+#if defined(__APPLE__)
+
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
+  std::string process_name, process_owner;
+  struct proc_bsdshortinfo proc;
+  if (proc_pidinfo(static_cast<pid_t>(pid), PROC_PIDT_SHORTBSDINFO, 0, &proc,
+                   PROC_PIDT_SHORTBSDINFO_SIZE) ==
+      PROC_PIDT_SHORTBSDINFO_SIZE) {
+    process_name = proc.pbsi_comm;  // only a short version however, let's take
+                                    // it in case proc_pidpath() below fails
+    process_owner = irs::UserNameOf(proc.pbsi_uid);
+  }
+  // try to get a better process name (full path)
+  char full_exec_path[PROC_PIDPATHINFO_MAXSIZE];
+  if (proc_pidpath(static_cast<pid_t>(pid), full_exec_path,
+                   PROC_PIDPATHINFO_MAXSIZE) > 0) {
+    process_name = full_exec_path;
+  }
+  return FormatProcessDescription(process_name, process_owner, pid);
+}
+
+#elif defined(__linux__)
+
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
+  const auto directory = absl::StrCat("/proc/", pid);
+  std::string process_name;
+  if (auto command = irs::ReadFile(directory + "/cmdline")) {
+    process_name = basename(command->data());
+  }
+  // we would like to provide a full path to the executable if possible but we
+  // might not have rights
+  char exe_target[PATH_MAX];
+  const auto length =
+    readlink((directory + "/exe").c_str(), exe_target, sizeof(exe_target));
+  if (length > 0) {
+    process_name.assign(exe_target, static_cast<size_t>(length));
+  }
+  const auto login = irs::ReadFile(directory + "/loginuid").value_or("");
+  const auto uid = irs::ParseNumber<int32_t>(absl::StripAsciiWhitespace(login));
+  return FormatProcessDescription(
+    process_name, uid ? irs::UserNameOf(static_cast<uint32_t>(*uid)) : "", pid);
+}
+
+#elif defined(_WIN32)
+
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
+  auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                             static_cast<DWORD>(pid));
+  if (!process) {
+    return std::string();
+  }
+  std::string process_name;
+  WCHAR full_path[MAX_PATH];
+  DWORD full_path_size = MAX_PATH;
+  if (QueryFullProcessImageNameW(process, 0, full_path, &full_path_size) &&
+      full_path_size <= MAX_PATH) {
+    process_name = WindowsUtil::UnicodeToUTF8(full_path);
+  }
+  CloseHandle(process);
+  // the owner would need the process token, which we do not ask for
+  return FormatProcessDescription(process_name, {}, pid);
+}
+
+#else
+
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
+  return std::string();
+}
+
+#endif
+
+}  // namespace duckdb

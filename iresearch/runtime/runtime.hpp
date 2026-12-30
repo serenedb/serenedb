@@ -20,18 +20,25 @@
 
 #pragma once
 
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/profiler/metrics_manager.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
-#include <iresearch/storage/standard_buffer_manager.hpp>
-#include <iresearch/utils/assert.hpp>
+#include <absl/functional/any_invocable.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/buffer/standard_manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/files.hpp"
+#include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 
@@ -43,8 +50,10 @@ class Runtime {
   }
   static Runtime* Find() noexcept { return gStarted; }
 
-  explicit Runtime(void (*configure)(duckdb::RuntimeConfig&) = nullptr);
-  ~Runtime();
+  explicit Runtime(std::vector<duckdb::ConfigurationOption> settings =
+                     duckdb::LibrarySettings(),
+                   void (*configure)(duckdb::RuntimeConfig&) = nullptr);
+  virtual ~Runtime();
 
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
@@ -58,7 +67,6 @@ class Runtime {
   duckdb::FileSystem& LocalFiles() noexcept { return _local_files; }
   duckdb::BufferManager& Buffers() noexcept { return _buffers; }
   duckdb::LogManager& Logs() noexcept { return _logs; }
-  duckdb::MetricsManager& Metrics() noexcept { return _metrics; }
   duckdb::ExternalFileCache& FileCache() noexcept { return _file_cache; }
   duckdb::SharedObjectCache& SharedObjects() noexcept {
     return _shared_objects;
@@ -66,6 +74,13 @@ class Runtime {
   duckdb::TaskScheduler& Scheduler() noexcept { return _scheduler; }
 
   void StopScheduler();
+
+  virtual std::shared_ptr<void> CallAt(int64_t ticks,
+                                       absl::AnyInvocable<void()> call) {
+    return nullptr;
+  }
+
+  static void SetThreads(size_t total, size_t external);
 
  private:
   struct Registration {
@@ -97,7 +112,6 @@ class Runtime {
   PoolLimits _pool_limits{_config};
   duckdb::StandardBufferManager _buffers;
   duckdb::LogManager _logs;
-  duckdb::MetricsManager _metrics;
   duckdb::ExternalFileCache _file_cache;
   duckdb::SharedObjectCache _shared_objects;
   duckdb::TaskScheduler _scheduler;

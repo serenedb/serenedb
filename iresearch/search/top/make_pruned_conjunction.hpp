@@ -23,18 +23,18 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/exclusion_of.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
-#include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/window_set.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/window_set.hpp"
+#include "iresearch/search/boolean/exclusion_of.hpp"
 #include "iresearch/search/fill/leaves.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/posting_pruned_clause.hpp"
 #include "iresearch/search/top/posting_pruned_lead.hpp"
 #include "iresearch/search/top/pruned_conjunction.hpp"
 #include "iresearch/search/top/pruned_leaves.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::top {
 
@@ -51,26 +51,14 @@ Root::ptr PrunedConjunctionMaker<P>::Make(const ConjunctionPlan& plan,
     using Clause = PostingPrunedClause<Input>;
     using Fill = irs::detail::PostingFill<Input>;
     const auto init = [&](auto& leaf, size_t i) {
-      const auto& posting = terms[i];
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, terms[i], doc, segment, ctx);
     };
     const auto prepare_joined = [&](Fill& leaf, size_t i) {
       irs::detail::PreparePlain(leaf, terms[plan.joined[i]], nullptr, doc);
     };
     const auto make = [&]<typename Others, typename Joined>(
                         const auto& joined_args) -> Root::ptr {
-      if constexpr (irs::detail::kMayExcludeNothing<P>) {
-        if (exclusion.Empty()) {
-          return MakeShape<PrunedConjunction, Lead, Others, Joined,
-                           utils::Empty>(ctx, plan.walks, ctx.fetcher, size,
-                                         init, joined_args,
-                                         std::forward_as_tuple());
-        }
-      }
-      return irs::detail::BuildExclusion<Root::ptr, P>(
+      return irs::detail::BuildAnyExclusion<Root::ptr, P>(
         exclusion, segment,
         [&]<typename Exclude>(auto&& excluded) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, Joined, Exclude>(

@@ -19,6 +19,7 @@ CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
+RESULTS = {"abandoned": "GitHub had no machine for it"}
 
 
 def job_keys(job, keys):
@@ -30,8 +31,8 @@ def job_keys(job, keys):
 
 
 def failed_jobs(needs):
-    return {job: info.get("result") for job, info in (needs or {}).items()
-            if info.get("result") in ("failure", "cancelled")}
+    return {job: RESULTS.get(info.get("result"), info.get("result")) for job, info in (needs or {}).items()
+            if info.get("result") not in ("success", "skipped")}
 
 
 def statuses(needs):
@@ -75,6 +76,21 @@ def load_coverage(*dirs):
 
 def load_bench(*dirs):
     return [json.loads(p.read_text()) for d in dirs if d for p in sorted(Path(d).glob("**/bench/summary.json"))]
+
+
+def load_size(needs):
+    return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
+
+
+def header_warnings(needs):
+    outputs = (needs or {}).get("dev", {}).get("outputs") or {}
+    return [line for line in outputs.get("precompiled_headers", "").splitlines() if line]
+
+
+def size_section(size):
+    return ["**Size of the change**, without comments and blank lines", "",
+            "| | files | added | removed |", "| --- | ---: | ---: | ---: |",
+            *(f"| {kind} | {n['files']:,} | {n['added']:,} | {n['removed']:,} |" for kind, n in size.items())]
 
 
 def bench_warnings(benches, needs=None, limit=5):
@@ -190,6 +206,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                if red.intersection(tested) or failed.keys() - {BENCH} else "✅")
     if BENCH in failed or any(k[0] == BENCH for k in red):
         verdict += " · benchmarks ❌"
+    size = load_size(needs)
+    if any(n["files"] for n in size.values()):
+        lines += ["", *size_section(size)]
     if coverage:
         lines += ["", "**Coverage of the change**", "", "```", *(budgeted_summary(c["summary"]) for c in coverage),
                   "```"]
@@ -204,6 +223,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
+    headers = header_warnings(needs)
+    if headers:
+        lines += ["", "**Precompiled headers**", "", *(f"- {line}" for line in headers)]
     if bench:
         lines += ["", *render.pr_section(bench)]
         lines.append(f"`gh run download {run_url.rsplit('/', 1)[-1]} -n results-bench-linux-amd64` for "
@@ -233,6 +255,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "configs": {_label(k): dict(by_config[k]) for k in keys},
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
+        "size": size,
         "coverage": list(coverage),
         "bench": [{"info": b["info"], "metas": b["metas"],
                    "changes": [r for r in b["rows"] if render.severity(r) < render.SEVERITY["same"]]}

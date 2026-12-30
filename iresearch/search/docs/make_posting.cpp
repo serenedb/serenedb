@@ -21,11 +21,10 @@
 #include <memory>
 
 #include "iresearch/search/docs/family.hpp"
-#include "iresearch/search/docs/plan.hpp"
 #include "iresearch/search/docs/posting.hpp"
 #include "iresearch/search/docs/single_posting.hpp"
 #include "iresearch/search/lead/plan.hpp"
-#include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/queries/term.hpp"
 
 namespace irs::docs {
 

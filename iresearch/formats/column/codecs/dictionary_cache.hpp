@@ -23,24 +23,24 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/optional_idx.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/storage/object_cache.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/vector/dictionary.hpp"
 
 namespace irs::codecs {
 
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
-                    uint64_t bytes) noexcept
-    : _dictionary{std::move(dictionary)}, _bytes{bytes} {}
+                    uint64_t bytes, char* heap) noexcept
+    : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
 
@@ -48,9 +48,12 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
     return _dictionary;
   }
 
+  char* Heap() const noexcept { return _heap; }
+
  private:
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   uint64_t _bytes;
+  char* _heap;
 };
 
 class DecodedFrame final : public duckdb::ObjectCacheEntry {

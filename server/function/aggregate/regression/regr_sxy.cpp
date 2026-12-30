@@ -1,0 +1,60 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// REGR_SXY(y, x)
+// Returns REGR_COUNT(expr1, expr2) * COVAR_POP(expr1, expr2) for non-null
+// pairs.
+
+#include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/regression/functions.hpp"
+#include "server/function/aggregate/regression/regr_count.hpp"
+#include "server/function/set.hpp"
+
+namespace duckdb {
+namespace {
+
+struct RegrSXyState {
+  static constexpr const char* STATE_NAMES[] = {"count", "cov_pop"};
+  using STATE_TYPE = StructStateType<uint64_t, CovarState>;
+
+  uint64_t count;
+  CovarState cov_pop;
+};
+
+struct RegrSXYOperation : public PairAggregate<RegrSXYOperation> {
+  static PairMoments Moments(const RegrSXyState& state) {
+    return CovarOperation::Moments(state.cov_pop);
+  }
+
+  static void SetMoments(RegrSXyState& state, const PairMoments& moments) {
+    state.count = moments.count;
+    CovarOperation::SetMoments(state.cov_pop, moments);
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    CovarPopOperation::Finalize<T, CovarState>(state.cov_pop, target,
+                                               finalize_data);
+    auto cov_pop = target;
+    RegrCountFunction::Finalize<T, uint64_t>(state.count, target,
+                                             finalize_data);
+    target *= cov_pop;
+  }
+};
+
+}  // namespace
+
+AggregateFunction RegrSXYFun::GetFunction() {
+  return MakePairAggregate<RegrSXyState, RegrSXYOperation>();
+}
+
+}  // namespace duckdb

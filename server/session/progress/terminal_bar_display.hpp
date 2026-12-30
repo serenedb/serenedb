@@ -1,0 +1,92 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <chrono>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/optional_idx.hpp"
+#include "server/function/scalar/string/bar.hpp"
+#include "server/session/progress/bar_display.hpp"
+
+namespace duckdb {
+
+struct TerminalProgressBarDisplayedProgressInfo {
+  optional_idx percentage;
+  optional_idx estimated_seconds_remaining;
+
+  bool operator==(const TerminalProgressBarDisplayedProgressInfo& other) const =
+    default;
+};
+
+struct ProgressBarDisplayInfo {
+  idx_t width = 38;
+  const char* progress_empty = " ";
+  const char* const* progress_partial = UnicodeBar::PartialBlocks();
+  idx_t partial_block_count = UnicodeBar::PartialBlocksCount();
+  const char* progress_block = UnicodeBar::FullBlock();
+  const char* progress_start = "\xE2\x96\x95";
+  const char* progress_end = "\xE2\x96\x8F";
+};
+
+class TerminalProgressBarDisplay : public ProgressBarDisplay {
+ public:
+  TerminalProgressBarDisplay() {
+    start_time = std::chrono::steady_clock::now();
+    displayed_progress_info = {optional_idx(), optional_idx()};
+  }
+
+  ~TerminalProgressBarDisplay() override = default;
+
+ public:
+  void Update(double percentage) override;
+  void Finish() override;
+  static std::string FormatETA(double seconds, bool elapsed = false);
+  static std::string FormatProgressBar(
+    const ProgressBarDisplayInfo& display_info, int32_t percentage);
+  static double EstimateRemainingSeconds(
+    double percentage, double elapsed_seconds,
+    double observed_progress_per_second = 0.0);
+
+ public:
+  ProgressBarDisplayInfo display_info;
+
+ protected:
+  virtual void PrintProgressInternal(int32_t percentage,
+                                     double estimated_remaining_seconds,
+                                     bool is_finished = false);
+
+  static int32_t NormalizePercentage(double percentage);
+  double GetElapsedDuration() {
+    auto now = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(now - start_time).count();
+  }
+
+ private:
+  double UpdateEstimatedRemainingSeconds(double percentage,
+                                         double elapsed_seconds);
+
+ private:
+  std::chrono::steady_clock::time_point start_time;
+  bool has_eta_sample = false;
+  double last_eta_percentage = 0.0;
+  double last_eta_sample_time = 0.0;
+  double last_eta_update_time = 0.0;
+  double smoothed_progress_per_second = 0.0;
+  double estimated_completion_time = 0.0;
+
+  // track the progress info that has been previously
+  // displayed to prevent redundant updates
+  struct TerminalProgressBarDisplayedProgressInfo displayed_progress_info;
+};
+
+}  // namespace duckdb

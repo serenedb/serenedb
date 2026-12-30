@@ -24,10 +24,7 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/fill/boolean_window.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/make.hpp"
@@ -37,9 +34,12 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
 #include "iresearch/search/lead/two_phase.hpp"
+#include "iresearch/search/plan/collect.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::fill {
 
@@ -56,9 +56,10 @@ struct Family {
     ScoreMergeType merge;
   };
 
-  static uint64_t Interrogations(const DocsContext&) noexcept { return 0; }
-
-  static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
+  template<typename Context>
+  static uint64_t Interrogations(const Context&) noexcept {
+    return 0;
+  }
 
   static DocsContext DocsOf(const ScoredContext&) noexcept { return {}; }
 
@@ -159,10 +160,6 @@ struct Family {
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;
-  }
-
-  static doc_id_t BitsetSpan(const DocsContext&, doc_id_t docs_count) noexcept {
-    return docs_count;
   }
 
   static Result WrapMerge(ScoreMergeType merge, Result child) {

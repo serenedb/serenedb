@@ -29,18 +29,18 @@
 #include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
+#include "iresearch/formats/field_writer.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/index/merge/merge_item.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/item.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms_impl.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/index/merge/progress.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {
@@ -170,7 +170,7 @@ PostingsSteps WritePostings(const FlushState& flush_state,
                             uint64_t keyed_dicts,
                             std::span<const std::unique_ptr<SplitDict>> splits,
                             PostingsInputs& postings) {
-  return Resolve(order, [&]<MergedDocOrder Order>() -> PostingsSteps {
+  return Resolve(order, [&]<MergedDocOrder Order> -> PostingsSteps {
     auto writer = std::make_unique<FieldsWriter<MergedPostingsOf<Order>>>(
       flush_state, inputs, field_options, progress, merged_norm_ids,
       keyed_dicts, splits, postings);

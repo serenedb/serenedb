@@ -24,15 +24,16 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs::hits {
@@ -86,11 +87,7 @@ class HnswHits : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
-  const auto record = query.Stats(ScoredOf(ctx));
-  const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                    .stats = record.stats,
-                                    .fetcher = &ctx.fetcher,
-                                    .boost = query.Boost()};
+  const auto args = irs::detail::ArgsOf(query, ScoredOf(ctx));
   return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(),
                                     ctx.fetcher, args);
 }

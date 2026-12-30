@@ -78,7 +78,7 @@ The next query uses the second key. Statements that are running take the new key
 
 ## Secrets for different paths {#creating-multiple-secrets-for-the-same-service-type}
 
-`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. Here, a second secret serves one folder of the bucket. `which_secret` takes a path and a secret type, and returns the secret for that path:
+`SCOPE` is the beginning of the paths that a secret serves. When several secrets of a type match a path, the longest scope wins. `which_secret` matches the secret type without regard to case and compares the path exactly as written. In this example, a second secret serves one folder of the bucket.
 
 <SqlLogicTest id="data/object-storage/credentials/scopes" />
 
@@ -86,7 +86,8 @@ Different buckets can use different credentials in the same way, with one secret
 
 <SqlLogicTest id="data/object-storage/credentials/example_scope" />
 
-- Scopes are compared as text, and upper and lower case differ. The scope `s3://shop` also matches `s3://shop-archive/orders.parquet`, so end a scope with `/`.
+- Scopes are compared as text, and upper and lower case differ.
+- A scope that is only a bucket or a host, such as `s3://shop` or `https://example.com`, serves that one alone, not `s3://shop-archive/orders.parquet`. A longer scope is a prefix: `s3://shop/2024` also serves `s3://shop/2024-archive/orders.parquet`, so end the name of a folder with `/`.
 - `SCOPE ['s3://orders/', 's3://invoices/']` gives a secret two scopes.
 - Without `SCOPE`, a secret serves every path of its type. An `s3` secret then serves all `s3://`, `s3a://` and `s3n://` paths.
 - When two scopes are equal, a temporary secret wins over a [persistent](#persistent-secrets) one. Within the same kind, the first name in alphabetical order wins.

@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/common.hpp"
+#include "server/network/http/es/common.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "network/pg/wire_frames.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/json/builder.hpp"
+#include "server/network/pg/wire_frames.hpp"
 
 namespace sdb::network::http::es {
 
@@ -98,7 +98,8 @@ void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                  "es_rejected_execution_exception", data.errmsg);
       return;
     default:
-      WriteError(writer, HttpStatus::InternalError, "exception", data.errmsg);
+      WriteError(writer, HttpStatus::InternalServerError, "exception",
+                 data.errmsg);
       return;
   }
 }

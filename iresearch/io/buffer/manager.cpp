@@ -1,0 +1,28 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/io/buffer/manager.hpp"
+
+#include "iresearch/parallel/async_task.hpp"
+#include "iresearch/runtime/client_context.hpp"
+
+namespace duckdb {
+
+BufferManager& BufferManager::GetBufferManager(ClientContext& context) {
+  return *context.buffer_manager;
+}
+
+const BufferManager& BufferManager::GetBufferManager(
+  const ClientContext& context) {
+  return *context.buffer_manager;
+}
+
+}  // namespace duckdb

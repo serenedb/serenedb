@@ -1,0 +1,96 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2016 by EMC Corporation, All Rights Reserved
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is EMC Corporation
+///
+/// @author Andrey Abramov
+/// @author Vasiliy Nabatchikov
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <memory>
+
+#include "iresearch/utils/debug/assert.hpp"
+
+namespace irs::memory {
+
+template<typename Alloc>
+class AllocatorArrayDeallocator {
+  using traits_t = std::allocator_traits<Alloc>;
+
+ public:
+  using allocator_type = traits_t::allocator_type;
+  using pointer = traits_t::pointer;
+
+  static_assert(std::is_nothrow_move_constructible_v<allocator_type>);
+  static_assert(std::is_nothrow_move_assignable_v<allocator_type>);
+
+  AllocatorArrayDeallocator(const allocator_type& alloc, size_t size) noexcept
+    : _alloc{alloc}, _size{size} {}
+  AllocatorArrayDeallocator(allocator_type&& alloc, size_t size) noexcept
+    : _alloc{std::move(alloc)}, _size{size} {}
+
+  void operator()(pointer p) noexcept {
+    traits_t::deallocate(_alloc, p, _size);
+  }
+
+  AllocatorArrayDeallocator(AllocatorArrayDeallocator&& other) noexcept
+    : _alloc{std::move(other._alloc)}, _size{std::exchange(other._size, 0)} {}
+
+  AllocatorArrayDeallocator& operator=(
+    AllocatorArrayDeallocator&& other) noexcept {
+    if (this != &other) {
+      _alloc = std::move(other._alloc);
+      _size = std::exchange(other._size, 0);
+    }
+    return *this;
+  }
+
+  allocator_type& alloc() noexcept { return _alloc; }
+  size_t size() const noexcept { return _size; }
+
+ private:
+  [[no_unique_address]] allocator_type _alloc;
+  size_t _size;
+};
+
+// do not construct objects in a block
+struct AllocateOnlyTag final {};
+inline constexpr AllocateOnlyTag kAllocateOnly{};
+
+template<typename T, typename Alloc>
+auto AllocateUnique(Alloc&& alloc, size_t size, AllocateOnlyTag /*tag*/) {
+  static_assert(std::is_array_v<T> && std::extent_v<T> == 0);
+  using traits_t = std::allocator_traits<std::remove_cvref_t<Alloc>>;
+  using pointer = traits_t::pointer;
+  using allocator_type = traits_t::allocator_type;
+  using deleter_t = AllocatorArrayDeallocator<allocator_type>;
+  using unique_ptr_t = std::unique_ptr<T, deleter_t>;
+
+  pointer p = nullptr;
+
+  if (!size) {
+    return unique_ptr_t{p, deleter_t{std::forward<Alloc>(alloc), size}};
+  }
+
+  p = alloc.allocate(size);  // allocate space for 'size' object
+
+  return unique_ptr_t{p, deleter_t{std::forward<Alloc>(alloc), size}};
+}
+
+}  // namespace irs::memory

@@ -173,13 +173,15 @@ CALL sdb_clear_server_cache('analytics');
 
 Without an argument, `sdb_clear_server_cache()` does the same for every server the role may use. Changes made through the server are seen at once.
 
+When the type of a column has changed on the remote, the next statement that reads or updates the column, or inserts into it in PostgreSQL, fails with an error such as `the type of column "price" of "public.sales" has changed`, SQLSTATE `0A000`, and changes nothing. Run it again, it uses the new type then. A condition that runs on the remote uses the new type at once, without an error, when the statement returns no value of the column.
+
 A transaction asks an Iceberg catalog for the current state of each table it uses. With `max_staleness`, it takes a state that is not older than that without asking.
 
 ### Transactions
 
 A transaction can read from any number of servers, and it can [write to one](./transactions.md). PostgreSQL commits the changes when the transaction commits. An Iceberg catalog gets them at the `COMMIT`. ClickHouse makes each change as its statement runs, and `ROLLBACK` does not undo it.
 
-When a remote does not answer the commit, the error is `server "..." did not confirm the commit`, and `server "..." did not confirm the statement` for a change in ClickHouse, both with the SQLSTATE [`08007`](../../error-codes.md). The changes may be there or not, so check the data before you make them again.
+When a remote does not answer the commit, the error is `server "..." did not confirm the commit`, and `server "..." did not confirm the statement` for a change in ClickHouse, both with the SQLSTATE [`08007`](../../error-codes.md). A commit to an Iceberg catalog that you cancel while it is on its way ends with this error too. The changes may be there or not, so check the data before you make them again.
 
 ## Read-only SereneDB databases
 

@@ -25,16 +25,16 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/file_system.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "server/utils/lockfile.hpp"
-#include "server/utils/unique_id.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/unique_id.hpp"
+#include "server/app/lockfile.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
 
 namespace sdb::catalog {
 
@@ -46,7 +46,9 @@ struct ServerDirectory {
   static std::string DefaultTemp(std::string_view directory);
 
   bool InMemory() const noexcept { return directory.empty(); }
-  bool Remote() const;
+  bool Remote() const {
+    return !InMemory() && duckdb::Path::IsRemote(directory);
+  }
   std::string SnapshotPath() const;
   std::string StoreDir() const;
   std::string BackupsDir() const;
@@ -57,6 +59,7 @@ struct ServerDirectory {
   std::string temp;
 };
 
+std::string ResolvedPath(const std::string& path);
 duckdb::FileSystem& StorageFileSystem();
 bool RemoveTree(const std::string& path) noexcept;
 void BeginStorageWork() noexcept;
@@ -67,7 +70,7 @@ uint64_t StorageBytes(const std::string& directory);
 
 std::string StoreDirOf(std::string_view tablespace_directory);
 void RequireStoreDir(const std::string& store);
-const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
+std::atomic_uint64_t& SegmentIds() noexcept;
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(absl::AnyInvocable<bool()> remove);
 

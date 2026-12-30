@@ -18,39 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/common.hpp"
+#include "server/network/http/common.hpp"
 
 #include <cstring>
 
 namespace sdb::network::http {
-
-std::string SqlLiteral(std::string_view text) {
-  std::string out;
-  out.reserve(text.size() + 2);
-  out.push_back('\'');
-  for (const char c : text) {
-    if (c == '\'') {
-      out.push_back('\'');
-    }
-    out.push_back(c);
-  }
-  out.push_back('\'');
-  return out;
-}
-
-std::string SqlIdentifier(std::string_view name) {
-  std::string out;
-  out.reserve(name.size() + 2);
-  out.push_back('"');
-  for (const char c : name) {
-    if (c == '"') {
-      out.push_back('"');
-    }
-    out.push_back(c);
-  }
-  out.push_back('"');
-  return out;
-}
 
 std::string FlattenBody(const message::SequenceView& body, size_t padding) {
   const size_t length = body.Size();

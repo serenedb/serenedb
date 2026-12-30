@@ -25,12 +25,16 @@
 #include <memory>
 
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/plan/scored_context.hpp"
 #include "iresearch/search/scorers/root_window.hpp"
 
 namespace irs::top {
 
+struct Root;
+
 struct Context {
+  using Root = top::Root;
+
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   detail::TableFilter* table = nullptr;
@@ -38,7 +42,7 @@ struct Context {
   bool bounds = false;
   bool seeding = false;
   uint32_t k = 0;
-  doc_id_t span = 0;
+  detail::FoldReach span = 0;
 };
 
 inline bool PruneByBounds(const Context& ctx) noexcept {

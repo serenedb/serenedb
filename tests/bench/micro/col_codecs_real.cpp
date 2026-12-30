@@ -28,38 +28,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/common/types/vector_cache.hpp>
-#include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_writer.hpp>
-#include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/internal/gather_arms.hpp>
-#include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/function/scalar/string_functions.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/object_cache.hpp>
-#include <iresearch/storage/storage_index.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/string.hpp>
 #include <limits>
 #include <map>
 #include <memory>
@@ -71,7 +39,42 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/config.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/storage_index.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/string/functions.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 
@@ -270,7 +273,7 @@ uint32_t RowGroupSize() {
     if (const char* e = std::getenv("SDB_BENCH_ROW_GROUP")) {
       return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
     }
-    return static_cast<uint32_t>(DEFAULT_ROW_GROUP_SIZE);
+    return static_cast<uint32_t>(duckdb::DEFAULT_ROW_GROUP_SIZE);
   }();
   return size;
 }
@@ -683,7 +686,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
   const auto filter = MakeFilter(false);
   duckdb::Connection con;
   auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, *filter);
+    duckdb::ExpressionFilterState::Initialize(*con.context, *filter);
   auto st = seg.col->InitScan(ctx);
   duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(), data.type,
                             STANDARD_VECTOR_SIZE};
@@ -699,7 +702,7 @@ void Verify(const ColArm& arm, const ColSeg& seg) {
     }
     filtered.ResetFromCache(cache);
     const auto hits =
-      seg.col->GatherFilter(st, anchor, span, sel, span, *filter, *filter_state,
+      seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
                             irs::NullCheckKind::None, filtered);
     for (duckdb::idx_t k = 0; k < hits; ++k) {
       const auto row = sel.get_index(k);
@@ -933,7 +936,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
   const auto filter = MakeFilter(like);
   duckdb::Connection con;
   auto filter_state =
-    duckdb::TableFilterState::Initialize(*con.context, *filter);
+    duckdb::ExpressionFilterState::Initialize(*con.context, *filter);
   uint64_t kept = 0;
   for (auto _ : state) {
     state.PauseTiming();
@@ -956,9 +959,8 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
         sel.set_index(i, i);
       }
       out.ResetFromCache(cache);
-      kept +=
-        seg.col->GatherFilter(st, anchor, span, sel, span, *filter,
-                              *filter_state, irs::NullCheckKind::None, out);
+      kept += seg.col->GatherFilter(st, anchor, span, sel, span, *filter_state,
+                                    irs::NullCheckKind::None, out);
     }
     benchmark::DoNotOptimize(kept);
   }

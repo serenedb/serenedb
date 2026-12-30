@@ -1,0 +1,33 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/io/files/open_file_info.hpp"
+
+#include "iresearch/utils/error/exception.hpp"
+
+namespace duckdb {
+
+void ExtendedOpenFileInfo::SetOption(const std::string& name,
+                                     const Value& value) {
+  if (name == "file_size") {
+    file_size = OpenOptionAs<idx_t>(name, value);
+  } else if (name == "last_modified") {
+    last_modified = OpenOptionAs<timestamp_t>(name, value);
+  } else if (name == "etag") {
+    etag = OpenOptionAs<std::string>(name, value);
+  } else if (name == "type") {
+    directory = OpenOptionAs<std::string>(name, value) == "directory";
+  } else {
+    options[name] = value;
+  }
+}
+
+}  // namespace duckdb

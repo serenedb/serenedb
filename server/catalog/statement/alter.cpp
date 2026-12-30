@@ -18,22 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/alter.hpp"
+#include "server/catalog/statement/alter.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
 
-#include "catalog/names.hpp"
-#include "catalog/print.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/source.hpp"
-#include "catalog/statement/describe.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/print.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/remote/source.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -89,11 +89,6 @@ void CheckNamesIn(const Change& change, const Object& object,
   }
 }
 
-void RefuseOwnName(const CatalogView& view, Object another) {
-  another.header.oid ^= 1;
-  CheckNewNames(view, another);
-}
-
 void Reown(Header& header, Oid before, Oid after) {
   ReplaceOwner(header.grants, before, after);
   for (auto& part : header.parts) {
@@ -135,7 +130,7 @@ void Rename(Change& change, const Object& object, std::string new_name) {
   if (set == NameSet::Functions || set == NameSet::Dictionaries) {
     CheckNamesIn(change, renamed, view.Get(view.SchemaOf(object)));
   } else if (renamed.header.name == object.header.name) {
-    RefuseOwnName(view, object);
+    ThrowHasThisName(view, object);
   }
   change.PutNamed(std::move(renamed));
 }

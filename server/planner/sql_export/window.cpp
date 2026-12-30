@@ -1,0 +1,262 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/expression/window.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/window_function.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/unbound_type.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/sql_export/expression_exporter_internal.hpp"
+#include "server/planner/sql_export/helpers.hpp"
+
+namespace duckdb {
+
+struct WindowSQLFrame {
+  optional_ptr<const Expression> order;
+  optional_ptr<const Expression> start;
+  optional_ptr<const Expression> end;
+  std::unique_ptr<Expression> start_literal;
+  std::unique_ptr<Expression> end_literal;
+};
+
+static std::optional<Value> NumericRangeLiteral(
+  const ParsedExpression& literal) {
+  if (literal.GetExpressionClass() == ExpressionClass::CONSTANT) {
+    auto value = downCast<ConstantExpression>(literal).GetLiteral().ToValue();
+    return value.type().IsNumeric() && !value.IsNull()
+             ? std::optional<Value>(value)
+             : std::optional<Value>();
+  }
+  if (literal.GetExpressionClass() == ExpressionClass::CAST) {
+    auto& cast = downCast<CastExpression>(literal);
+    auto type = UnboundType::TryDefaultBind(cast.TargetType());
+    auto child = NumericRangeLiteral(cast.Child());
+    if (child && type.IsNumeric() && !cast.IsTryCast()) {
+      return child->DefaultTryCastAs(type);
+    }
+  }
+  return {};
+}
+
+//! The SQL offset of a RANGE frame endpoint: the retained literal when it still
+//! describes the endpoint, otherwise the live input the binder's endpoint
+//! arithmetic was derived from
+static optional_ptr<const Expression> RangeOffset(
+  const BoundWindowExpression& expression, const WindowSQLFrame& frame,
+  const std::unique_ptr<Expression>& endpoint, WindowBoundary boundary,
+  const std::unique_ptr<Expression>& literal,
+  const std::unique_ptr<WindowRangeBoundary>& origin) {
+  const bool is_range_offset =
+    boundary == WindowBoundary::EXPR_PRECEDING_RANGE ||
+    boundary == WindowBoundary::EXPR_FOLLOWING_RANGE;
+  if (!is_range_offset) {
+    return endpoint.get();
+  }
+  if (!origin || !endpoint || !frame.order) {
+    return nullptr;
+  }
+  auto& order = expression.OrderBy()[0];
+  const bool origin_matches_endpoint =
+    origin->boundary == boundary && origin->direction == order.type;
+  if (!origin_matches_endpoint) {
+    return nullptr;
+  }
+  const auto* original =
+    literal ? BoundConstantExpression::TryGetNotNull(*literal) : nullptr;
+  const bool is_number = original && original->type().IsNumeric();
+  if (is_number && Expression::Equals(*endpoint, *order.expression) &&
+      *original == Value::Numeric(original->type(), 0)) {
+    return literal.get();
+  }
+  auto input = origin->Match(*endpoint, *frame.order);
+  if (!input) {
+    return nullptr;
+  }
+  auto& offset = *input;
+  const auto* current = BoundConstantExpression::TryGet(offset);
+  if (current && current->IsNull()) {
+    return nullptr;
+  }
+  return is_number && current && current->type().IsNumeric() &&
+             *original == *current
+           ? literal.get()
+           : &offset;
+}
+
+static WindowSQLFrame ReconstructWindowFrame(
+  const BoundWindowExpression& expression) {
+  WindowSQLFrame frame;
+  if (expression.OrderBy().size() == 1) {
+    frame.order = WindowRangeCast::Match(*expression.OrderBy()[0].expression,
+                                         expression.SQLRangeOrderCasts());
+    if (frame.order && expression.SQLRangeOrderType().IsComplete() &&
+        !frame.order->GetReturnType().EqualsIncludingCollation(
+          expression.SQLRangeOrderType())) {
+      frame.order = nullptr;
+    }
+  }
+  auto retained_offset = [&](const std::unique_ptr<ParsedExpression>& literal)
+    -> std::unique_ptr<Expression> {
+    auto value =
+      literal ? NumericRangeLiteral(*literal) : std::optional<Value>();
+    return value ? std::make_unique<BoundConstantExpression>(*value) : nullptr;
+  };
+  frame.start_literal = retained_offset(expression.SQLRangeStart());
+  frame.end_literal = retained_offset(expression.SQLRangeEnd());
+  frame.start = RangeOffset(expression, frame, expression.StartExpr(),
+                            expression.WindowStart(), frame.start_literal,
+                            expression.SQLRangeStartBoundary());
+  frame.end =
+    RangeOffset(expression, frame, expression.EndExpr(), expression.WindowEnd(),
+                frame.end_literal, expression.SQLRangeEndBoundary());
+  return frame;
+}
+
+BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportWindow(
+  const BoundWindowExpression& expression,
+  const LogicalPlanVerificationPath& path) {
+  if (expression.AggregateFunction()) {
+    return BoundExpressionSQLExportState::PreserveCollation(
+      expression.GetReturnType(),
+      ExportWindowFunction(expression, *expression.AggregateFunction(), path),
+      path);
+  }
+  D_ASSERT(expression.WindowFunction());
+  return BoundExpressionSQLExportState::PreserveCollation(
+    expression.GetReturnType(),
+    ExportWindowFunction(expression, *expression.WindowFunction(), path), path);
+}
+
+template<typename FUNCTION>
+BoundExpressionSQLExportResult
+BoundExpressionSQLExportState::ExportWindowFunction(
+  const BoundWindowExpression& expression, const FUNCTION& function,
+  const LogicalPlanVerificationPath& path) {
+  auto& definition = function.GetDefinition();
+  D_ASSERT(definition);
+  auto identity = BoundExpressionSQLExportState::DefinitionFunctionIdentity(
+    *definition, function.GetLogicalArguments(),
+    function.GetLogicalReturnType());
+  if (!identity.IsValid()) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::InternalExpressionInvariant(
+        path, expression, "Bound window function identity is incomplete")});
+  }
+  if (expression.GetChildren().size() !=
+      function.GetLogicalArguments().size()) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The window function does not retain every SQL argument")});
+  }
+  if (!SQLExportHelpers::IsSQLValueType(expression.GetReturnType()) ||
+      definition->GetProperties().GetCaptureArgumentAliases()) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity),
+        "The window function no longer represents its logical SQL signature")});
+  }
+  auto frame = ReconstructWindowFrame(expression);
+  if ((expression.StartExpr() && !frame.start) ||
+      (expression.EndExpr() && !frame.end)) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFeature(
+        path, "window_range_offset",
+        "The RANGE endpoint does not retain its SQL offset and ordering "
+        "operand")});
+  }
+
+  std::vector<ChildExpression> source_children;
+  for (auto& partition : expression.Partitions()) {
+    source_children.emplace_back(partition.get());
+  }
+  for (auto& order : expression.OrderBy()) {
+    source_children.emplace_back(frame.order ? frame.order
+                                             : order.expression.get());
+  }
+  for (const auto& child : expression.GetChildren()) {
+    source_children.emplace_back(child.get());
+  }
+  if (expression.Filter()) {
+    source_children.emplace_back(expression.Filter().get(),
+                                 LogicalType::BOOLEAN);
+  }
+  if (expression.StartExpr()) {
+    source_children.emplace_back(frame.start);
+  }
+  if (expression.EndExpr()) {
+    source_children.emplace_back(frame.end);
+  }
+  for (auto& order : expression.ArgOrders()) {
+    source_children.emplace_back(order.expression.get());
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> children;
+  std::vector<LogicalPlanVerificationIssue> issues;
+  ExportChildren(source_children, path, children, issues);
+  if (!issues.empty()) {
+    return BoundExpressionSQLExportResult::Failure(std::move(issues));
+  }
+  auto window = WindowExpression::Builtin(
+    definition->GetName(), expression.AggregateFunction()
+                             ? sdb::catalog::Kind::Aggregate
+                             : sdb::catalog::Kind::WindowFunction);
+  idx_t ordinal = 0;
+  for (idx_t i = 0; i < expression.Partitions().size(); i++) {
+    window->PartitionsMutable().push_back(std::move(children[ordinal++]));
+  }
+  for (auto& order : expression.OrderBy()) {
+    window->OrderByMutable().emplace_back(
+      order.type, order.null_order,
+      SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
+                                        std::move(children[ordinal++])));
+  }
+  const auto argument_count = expression.GetChildren().size();
+  auto arguments = CallArguments(
+    function, std::span{children}.subspan(ordinal, argument_count));
+  if (!arguments) {
+    return BoundExpressionSQLExportResult::Failure(
+      {BoundExpressionSQLExportState::UnsupportedFunction(
+        path, std::move(identity), "The named SQL arguments are incomplete")});
+  }
+  window->GetArgumentsMutable() = std::move(*arguments);
+  ordinal += argument_count;
+  if (expression.Filter()) {
+    window->FilterMutable() = std::move(children[ordinal++]);
+  }
+  if (expression.StartExpr()) {
+    window->StartExprMutable() = std::move(children[ordinal++]);
+  }
+  if (expression.EndExpr()) {
+    window->EndExprMutable() = std::move(children[ordinal++]);
+  }
+  for (auto& order : expression.ArgOrders()) {
+    window->ArgOrdersMutable().emplace_back(
+      order.type, order.null_order,
+      SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
+                                        std::move(children[ordinal++])));
+  }
+  window->IgnoreNullsMutable() = expression.IgnoreNulls();
+  window->HasIgnoreNullsMutable() = expression.IgnoreNulls();
+  window->DistinctMutable() = expression.Distinct();
+  window->WindowStartMutable() = expression.WindowStart();
+  window->WindowEndMutable() = expression.WindowEnd();
+  window->WindowExcludeMutable() = expression.WindowExclude();
+  return RestoreResultType(*definition, expression.GetReturnType(),
+                           std::move(window), path);
+}
+
+}  // namespace duckdb

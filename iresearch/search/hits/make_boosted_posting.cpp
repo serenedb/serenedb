@@ -21,11 +21,11 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/posting.hpp"
-#include "iresearch/search/queries/boolean_query.hpp"
+#include "iresearch/search/plan/resolve.hpp"
+#include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::hits {
@@ -45,11 +45,11 @@ Root::ptr Family::MakeBoosted(
   const auto& meta = lead.state.cookie;
   const auto& boost_meta = boost.state.cookie;
   if (IsInline(meta) || meta.docs_count < boost_meta.docs_count ||
-      lead.stats.stats == nullptr || boost.stats.stats == nullptr) {
+      !lead.stats.stats || !boost.stats.stats) {
     return {};
   }
-  SDB_ASSERT(lead.state.reader != nullptr);
-  SDB_ASSERT(boost.state.reader != nullptr);
+  SDB_ASSERT(lead.state.reader);
+  SDB_ASSERT(boost.state.reader);
   const auto& own = *lead.state.reader;
   const auto& boost_own = *boost.state.reader;
   const auto* const doc = irs::detail::DocOf(own);

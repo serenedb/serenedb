@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -85,6 +86,15 @@ def test_a_failed_job_finds_its_arm64_and_check_results():
     assert "- ❌ **tsan**: failure before any test result" in body
 
 
+def test_a_job_that_got_no_machine_makes_the_run_red_and_a_skipped_one_does_not():
+    needs = {"perf": {"result": "success"}, "macos": {"result": "abandoned"}, "release": {"result": "skipped"}}
+    body, summary = report.build_report([shard("perf")], [unit("perf", "passed")], needs, "https://example.com/runs/1")
+    assert "- ❌ **macos**: GitHub had no machine for it" in body
+    assert "release" not in body
+    assert summary["verdict"].startswith("❌")
+    assert report.statuses(needs)["tests"] == "failure"
+
+
 def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_path, monkeypatch):
     shards = [shard("perf"), shard("bench")]
     needs = {"perf": {"result": "success"}, "bench": {"result": "failure"}}
@@ -159,3 +169,31 @@ def test_a_change_with_too_many_uncovered_files_lists_the_first_and_counts_the_r
 def test_a_change_with_few_uncovered_files_lists_them_all():
     summary, body, _ = coverage_report(3)
     assert f"```\n{summary}\n```" in body
+
+
+def size_report(outputs):
+    needs = {"prepare": {"result": "success", "outputs": outputs}}
+    return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
+
+
+def test_the_size_of_the_change_is_a_table():
+    size = {"code": {"files": 2, "added": 1201, "removed": 2}, "tests": {"files": 0, "added": 0, "removed": 0}}
+    body, data = size_report({"size": json.dumps(size)})
+    assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
+
+
+def test_the_lists_of_precompiled_headers_are_in_the_report_only_when_they_should_change():
+    def body(outputs):
+        needs = {"dev": {"result": "success", "outputs": outputs}}
+        return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")[0]
+
+    line = "⚠ server/CMakeLists.txt: remove server/a.hpp: only 3% of its files include it"
+    assert f"\n\n**Precompiled headers**\n\n- {line}\n\n" in body({"precompiled_headers": f"{line}\n"})
+    for outputs in ({}, {"precompiled_headers": ""}):
+        assert "Precompiled headers" not in body(outputs)
+
+
+def test_a_run_of_main_has_no_size():
+    unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
+    for outputs in ({}, {"size": unchanged}):
+        assert "Size of the change" not in size_report(outputs)[0]

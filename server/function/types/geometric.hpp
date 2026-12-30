@@ -1,0 +1,92 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+#include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/function/types/function.hpp"
+
+namespace irs::pg {
+
+enum class Geometric : uint8_t {
+  Point,
+  Line,
+  Lseg,
+  Box,
+  Path,
+  Polygon,
+  Circle,
+};
+
+duckdb::LogicalType POINT();
+duckdb::LogicalType LINE();
+duckdb::LogicalType LSEG();
+duckdb::LogicalType BOX();
+duckdb::LogicalType PATH();
+duckdb::LogicalType POLYGON();
+duckdb::LogicalType CIRCLE();
+
+std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type);
+
+char ArrayDelimiter(const duckdb::LogicalType& element);
+
+std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
+                                                    std::string_view text,
+                                                    duckdb::Vector& result,
+                                                    duckdb::idx_t row);
+
+bool RecvGeometric(Geometric kind, std::string_view data,
+                   duckdb::Vector& result, duckdb::idx_t row);
+
+struct GeometricText {
+  using Fn = void (*)(const duckdb::RecursiveUnifiedVectorFormat& value,
+                      duckdb::idx_t index, int digits,
+                      absl::FunctionRef<void(std::string_view)> write);
+
+  void Write(const duckdb::RecursiveUnifiedVectorFormat& value,
+             duckdb::idx_t index,
+             absl::FunctionRef<void(std::string_view)> write) const {
+    fn(value, index, digits, write);
+  }
+
+  Fn fn = nullptr;
+  int digits = 0;
+};
+
+GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits);
+
+void SendGeometric(Geometric kind,
+                   const duckdb::RecursiveUnifiedVectorFormat& value,
+                   duckdb::idx_t index,
+                   absl::FunctionRef<uint8_t*(size_t)> alloc);
+
+void RegisterGeometric(duckdb::CastFunctionSet& casts, Functions& functions);
+
+}  // namespace irs::pg

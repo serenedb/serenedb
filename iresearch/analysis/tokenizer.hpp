@@ -20,14 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
-#include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
 #include <tuple>
@@ -35,13 +27,19 @@
 #include <vector>
 
 #include "iresearch/analysis/scan_sink.hpp"
-#include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_sink.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/type_id.hpp"
-#include "iresearch/utils/type_info.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/meta/type_id.hpp"
+#include "iresearch/utils/meta/type_info.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/unified_format.hpp"
 
 namespace duckdb {
 
@@ -139,31 +137,10 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
-struct BindContext {
-  duckdb::ClientContext& client;
-  absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-};
-
 struct MakeContext {
   duckdb::LogicalTypeId input;
   duckdb::SharedObjectCache& cache;
 };
-
-template<typename T, typename Config>
-struct ChildOptions {
-  using Owner = T;
-  std::vector<std::unique_ptr<Config>> children;
-};
-
-template<typename T, typename Config>
-auto SerdeFields(ChildOptions<T, Config>& options) {
-  return std::tie(options.children);
-}
-
-template<typename T, typename Config>
-auto SerdeFields(const ChildOptions<T, Config>& options) {
-  return std::tie(options.children);
-}
 
 duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
                                   const duckdb::LogicalType& input);
@@ -276,8 +253,7 @@ class TypedTokenizer : public Tokenizer {
   using Tokenizer::Tokenizer;
 
   template<typename Self = Impl>
-  static ptr Make(const typename Self::Options& options,
-                  const MakeContext& ctx) {
+  static ptr Make(const Self::Options& options, const MakeContext& ctx) {
     if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
                                           const MakeContext&>) {
       return std::make_unique<Self>(options, ctx);

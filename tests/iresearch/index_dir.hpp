@@ -24,31 +24,32 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/memory_mapped_file.hpp>
-#include <iresearch/common/serializer/buffered_file_writer.hpp>
-#include <iresearch/formats/column/internal/write_context.hpp>
-#include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/index/column_info.hpp>
-#include <iresearch/index/doc_removal.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/index/segment_writer.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/string.hpp>
 #include <memory>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/formats/column/write_context.hpp"
+#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/index/compaction_policy.hpp"
+#include "iresearch/index/docs_mask/doc_removal.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/segment/writer.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace tests {
 
@@ -60,7 +61,7 @@ enum class StorageKind : uint8_t {
 
 std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
   irs::ColumnOptionsProvider columns = {},
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE,
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE,
   irs::AnnFieldsByColumn anns = {}, irs::NormColumnIdProvider norms = {});
 
 struct IndexOptions {

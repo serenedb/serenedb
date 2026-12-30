@@ -21,16 +21,16 @@
 #pragma once
 
 #include <array>
-#include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
 #include <string>
 
 #include "executor.hpp"
-#include "index_dir.hpp"
+#include "iresearch/analysis/tokenizers/text.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include "line_source.hpp"
-#include "test_resources.hpp"
+#include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/test_resources.hpp"
 
 namespace bench {
 
@@ -72,7 +72,7 @@ struct IndexBuilderOptions {
   size_t compaction_interval_ms = 5000;
   size_t compaction_threads = 0;
   bool compact_all = true;
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
   uint32_t segment_docs_max = 0;
 };
 

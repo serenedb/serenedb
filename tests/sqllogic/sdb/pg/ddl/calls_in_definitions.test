@@ -1,0 +1,38 @@
+# Calls that PostgreSQL has only as syntax are printed the way it reads them; a function of the user with such a name keeps its quotes.
+
+statement ok
+CREATE TABLE calls (a TEXT, n INT);
+
+statement ok
+CREATE FUNCTION public."nullif"(n INT) RETURNS INT LANGUAGE sql AS 'SELECT n + 1';
+
+statement ok
+CREATE VIEW by_syntax AS SELECT trim(a) AS t, trim(BOTH 'x' FROM a) AS x, nullif(n, 1) AS nu, public."nullif"(n) AS own, greatest(n, 2) AS g, least(n, 2) AS l, (n, 2) = ROW(7, 2) AS r FROM calls;
+
+statement ok
+CREATE VIEW ordered_sets AS SELECT mode() WITHIN GROUP (ORDER BY n) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE n > 1) AS d, quantile_cont(n, 0.5) AS q FROM calls;
+
+query
+SELECT pg_get_viewdef('by_syntax') AS by_syntax, pg_get_viewdef('ordered_sets') AS ordered_sets;
+----
+by_syntax	ordered_sets
+SELECT TRIM(a) AS t, TRIM(BOTH 'x' FROM a) AS x, NULLIF(n, 1) AS nu, "nullif"(n) AS own, GREATEST(n, 2) AS g, LEAST(n, 2) AS l, (ROW(n, 2) = ROW(7, 2)) AS r FROM calls;	SELECT mode() WITHIN GROUP (ORDER BY n) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE (n > 1)) AS d, quantile_cont(n, 0.5) AS q FROM calls;
+
+
+statement ok
+INSERT INTO calls VALUES (' xax ', 7), ('xax', 1), (NULL, 1);
+
+query
+SELECT * FROM by_syntax ORDER BY t;
+----
+t	x	nu	own	g	l	r
+xax	 xax 	7	8	7	2	t
+xax	a	NULL	2	2	1	f
+NULL	NULL	NULL	2	2	1	f
+
+
+query
+SELECT * FROM ordered_sets;
+----
+m	c	d	q
+1	1	7	1

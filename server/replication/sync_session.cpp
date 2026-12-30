@@ -18,44 +18,46 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.hpp"
+#include "server/replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/session.hpp"
-#include "catalog/statement/table.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/view.hpp"
-#include "pg/sql_utils.hpp"
-#include "replication/repl_source.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/statement/table.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/view.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/replication/change_batch.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 
 void CheckTargetColumns(const catalog::PublishedTable& table,
-                        const std::vector<std::string>& missing,
-                        const std::vector<std::string>& generated) {
-  const auto report = [&](const std::vector<std::string>& columns,
+                        std::span<const std::string> missing,
+                        std::span<const std::string> generated) {
+  const auto report = [&](std::span<const std::string> columns,
                           std::string_view what) {
     if (columns.empty()) {
       return;
@@ -73,11 +75,6 @@ void CheckTargetColumns(const catalog::PublishedTable& table,
   report(missing, "is missing replicated");
   report(generated, "has incompatible generated");
 }
-
-SyncSession::SyncSession(ReplicationTarget target)
-  : _target{std::move(target)} {}
-
-SyncSession::~SyncSession() = default;
 
 void SyncSession::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
@@ -206,7 +203,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
   _connection_ctx->SetSideChannel(&batches);
   auto statement = BuildCopyFromStdin(table.name, table.columns, binary);
   irs::pg::CopyInStreamOffer offer{
-    *_connection_ctx, statement->Cast<duckdb::CopyStatement>().info->file_path,
+    *_connection_ctx,
+    irs::utils::downCast<duckdb::CopyStatement>(*statement).info->file_path,
     batches, irs::pg::kCopyBatchesInFlight};
   absl::Mutex mutex;
   bool woken = false;
@@ -229,9 +227,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
       }
     }};
     fed = FeedCopy(batches, [&] {
-      duckdb::TaskScheduler::BlockingScope blocking;
       absl::MutexLock lock{&mutex};
-      mutex.Await(absl::Condition(&woken));
+      duckdb::TaskScheduler::Await(mutex, [&] { return woken; });
       woken = false;
     });
   }
@@ -306,12 +303,10 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
 bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
                                const SyncTable& table) {
   try {
-    _connection_ctx->copy_stdin_open_count = 0;
+    _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
     UseRole(table.owner);
     auto prepared = _conn->Prepare(std::move(statement));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
+    prepared->ThrowIfError();
     _connection_ctx->pending_copy_command = sdb::pg::ProgressCommand::CopyFrom;
     _connection_ctx->pending_copy_io = sdb::pg::ProgressIoType::Pipe;
     _connection_ctx->pending_copy_relid = table.local;
@@ -401,9 +396,7 @@ int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
     _connection_ctx->GetSchedulerAccount()};
   std::vector<duckdb::Value> values;
   auto result = prepared.Execute(values);
-  if (result->HasError()) {
-    result->ThrowError();
-  }
+  result->ThrowIfError();
   auto chunk = result->Fetch();
   if (!chunk || chunk->size() == 0 || chunk->ColumnCount() == 0) {
     return 0;
@@ -431,9 +424,6 @@ void SyncSession::UseRole(catalog::Oid table_owner) {
   }
   _connection_ctx->ChooseRole(role);
 }
-
-TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
-  : SyncSession{std::move(target)}, _plan{plan} {}
 
 bool TableSyncWorker::Run() {
   bool ok = Connect() && SetupApplyConnection() && CopyTables();

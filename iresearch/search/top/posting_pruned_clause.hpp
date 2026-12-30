@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include "iresearch/search/detail/masked_leaf.hpp"
-#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/leaf/masked.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::top {
 
@@ -73,7 +74,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
 
   ScoreFunction PrepareScore() {
     const auto& recipe = _provider.recipe;
-    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
+    SDB_ASSERT(recipe.segment && recipe.field);
     _provider.freq.value = _gather;
     return irs::detail::PrepareScore(recipe.args, *recipe.segment,
                                      recipe.field->meta(), _provider);

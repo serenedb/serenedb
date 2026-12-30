@@ -1,0 +1,35 @@
+# description: The select list of a correlated subquery with a LIMIT is evaluated only for the rows the LIMIT keeps, and before the sort when there is an ORDER BY
+
+query
+SELECT t.x, (SELECT 1 / (g.i - g.i) FROM generate_series(1, 10) AS g (i) WHERE g.i <> t.x LIMIT 0) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
+----
+x	r
+1	NULL
+2	NULL
+
+query
+SELECT count(*) AS n FROM generate_series(1, 2) AS t (x) LEFT JOIN LATERAL (SELECT 1 / (g.i - g.i) AS r FROM generate_series(1, 10) AS g (i) WHERE g.i <> t.x LIMIT 0) AS l ON true;
+----
+n
+2
+
+statement error (22012)
+SELECT t.x, (SELECT 100 / (g.i - 3) FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x ORDER BY g.i DESC LIMIT 1) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
+
+query
+SELECT t.x, (SELECT 100 / (g.i - 3) FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x + 3 ORDER BY g.i DESC LIMIT 1) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
+----
+x	r
+1	14
+2	14
+
+statement ok
+CREATE TABLE clv_w AS SELECT i AS a, (i * 7919) % 100003 AS v FROM generate_series(1, 20000) i;
+
+query
+SELECT o.k, (SELECT y FROM (SELECT x.v AS y FROM clv_w x WHERE x.a % 10 = o.k ORDER BY x.v DESC) sub LIMIT 1) = (SELECT max(m.v) FROM clv_w m WHERE m.a % 10 = o.k) AS is_largest FROM (SELECT DISTINCT a % 10 AS k FROM clv_w) o WHERE o.k < 3 ORDER BY 1;
+----
+k	is_largest
+0	t
+1	t
+2	t

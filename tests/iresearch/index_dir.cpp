@@ -18,23 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-
-#include "index/merge/support/parallel_merge.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/index_writer.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/runtime/files.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 
 namespace tests {
 namespace {
@@ -43,8 +42,8 @@ StorageKind KindOf(std::string_view root) {
   if (root.starts_with(duckdb::MemoryFileSystem::PREFIX)) {
     return StorageKind::Memory;
   }
-  return duckdb::RuntimeFileSystem::IsRemote(root) ? StorageKind::Remote
-                                                   : StorageKind::Local;
+  return duckdb::FileSystem::IsRemoteFile(root) ? StorageKind::Remote
+                                                : StorageKind::Local;
 }
 
 }  // namespace
@@ -261,12 +260,14 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 }
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
-  std::vector<std::string> paths;
-  paths.reserve(names.size());
-  for (const auto name : names) {
-    paths.push_back(Fs().JoinPath(Root(), name));
+  if (Kind() != StorageKind::Local) {
+    return;
   }
-  Fs().SyncFiles(paths);
+  for (const auto name : names) {
+    Fs()
+      .OpenFile(Fs().JoinPath(Root(), name), duckdb::FileFlags::FILE_FLAGS_READ)
+      ->Sync();
+  }
 }
 
 void IndexDir::Compact(std::string_view name) const {

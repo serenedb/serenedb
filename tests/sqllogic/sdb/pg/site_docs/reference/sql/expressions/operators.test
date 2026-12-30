@@ -304,7 +304,7 @@ SELECT
     (1, NULL) BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS symmetric_rows;
 ----
 between_rows	symmetric_rows
-NULL	t
+NULL	NULL
 
 # DOCS_TEST_END
 
@@ -345,12 +345,12 @@ db error: ERROR: unequal number of entries in row expressions
 query
 SELECT
     (2, 5) BETWEEN SYMMETRIC (3, 0) AND (1, 0) AS symmetric_reversed,
-    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field_largest,
+    (NULL, 1) BETWEEN SYMMETRIC (0, 0) AND (2, 2) AS null_field,
     (1, 2) BETWEEN SYMMETRIC (1, NULL) AND (0, 0) AS null_in_bound,
     (1, NULL) NOT BETWEEN SYMMETRIC (1, 0) AND (2, 0) AS not_symmetric;
 ----
-symmetric_reversed	null_field_largest	null_in_bound	not_symmetric
-t	f	t	f
+symmetric_reversed	null_field	null_in_bound	not_symmetric
+t	NULL	NULL	NULL
 
 statement ok
 CREATE SEQUENCE row_ids;
@@ -426,6 +426,22 @@ f	NULL	f	NULL	t
 NULL	t	NULL	t	NULL
 NULL	f	f	NULL	NULL
 NULL	NULL	NULL	NULL	NULL
+
+# DOCS_TEST: guards
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    boxes,
+    boxes <> 0 AND 100 / boxes > 30 AS large_boxes
+FROM (VALUES (0), (3), (10)) AS orders(boxes)
+ORDER BY boxes;
+----
+boxes	large_boxes
+0	f
+3	t
+10	f
 
 # DOCS_TEST: logical_casts
 
@@ -590,6 +606,39 @@ SELECT
 ----
 some_equal	differs_from_all	found_with_null	all_with_null	list_value
 t	t	t	NULL	t
+
+# DOCS_TEST: any_all_empty
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 = ANY (ARRAY[]::integer[]) AS any_empty,
+    1 = ALL (ARRAY[]::integer[]) AS all_empty,
+    1 = ANY (NULL::integer[]) AS any_null,
+    1 = ALL (NULL::integer[]) AS all_null;
+----
+any_empty	all_empty	any_null	all_null
+f	t	NULL	NULL
+
+# DOCS_TEST: any_all_like
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    file,
+    file LIKE ANY (ARRAY['%.csv', '%.json']) AS is_data,
+    file NOT LIKE ALL (ARRAY['tmp%', '%.bak']) AS is_kept
+FROM (VALUES ('orders.csv'), ('tmp.json'), ('notes.md')) AS files (file)
+ORDER BY file;
+----
+file	is_data	is_kept
+notes.md	f	t
+orders.csv	t	t
+tmp.json	t	f
+
+# DOCS_TEST_END
 
 query
 SELECT

@@ -22,7 +22,7 @@ statement ok
 SET allowed_configs=['TimeZone']
 
 statement ok
-SET allowed_configs=['pivot_limit', 'EXPLAIN_output', 'memory_limit']
+SET allowed_configs=['pivot_limit', 'EXPLAIN_output', 'memory_limit', 'statement_timeout']
 
 statement ok
 SET lock_configuration=true
@@ -33,13 +33,26 @@ SET pivot_limit=20000
 statement ok
 SET explain_output='OPTIMIZED_ONLY'
 
-# aliases: 'memory_limit' is an alias for 'max_memory' - setting via alias should work
 statement ok
-SET memory_limit='2GB'
+SET "Memory_Limit"='2GB'
 
-# setting via canonical name should also work when alias was used in allowed_configs
 statement ok
-SET max_memory='2GB'
+RESET memory_limit
+
+# a setting that sets another one is allowed under its own name
+statement ok
+SET statement_timeout='5s'
+
+query
+SELECT current_setting('statement_timeout')
+----
+5s
+
+statement ok
+RESET statement_timeout
+
+statement error Cannot change configuration option "max_execution_time" - the configuration has been locked
+SET max_execution_time=5
 
 # other settings are still locked
 statement error configuration has been locked

@@ -27,7 +27,7 @@
 #include <s2/s2latlng_rect.h>
 #include <s2/s2latlng_rect_bounder.h>
 
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 
@@ -66,8 +66,6 @@ void S2MultiPointRegion::GetCellUnionBound(
     S2CellId(point).AppendVertexNeighbors(S2::kMaxCellLevel - 1, cell_ids);
   }
 }
-
-bool S2MultiPointRegion::Contains(const S2Cell& cell) const { return false; }
 
 bool S2MultiPointRegion::MayIntersect(const S2Cell& cell) const {
   for (const auto& point : _impl) {

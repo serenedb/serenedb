@@ -25,17 +25,19 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/index/index_meta.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/lazy.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 
@@ -56,6 +58,7 @@ struct LayerBuffers {
 
 struct CentroidsNode {
   std::vector<float> centroids;
+  std::vector<float> norms;
   std::vector<size_t> child_offsets;
   size_t size;
   size_t level;
@@ -79,62 +82,21 @@ struct CentroidsNode {
     duckdb::InputFileReader& in, size_t level, size_t d,
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
-
-  template<VectorMetric Metric>
-  static void Search(std::span<const float> query, duckdb::InputFileReader& in,
-                     uint32_t beam, size_t level,
-                     std::span<const CentroidsNodeView> nodes,
-                     size_t layer_base, size_t layer_total,
-                     std::vector<LayerBuffers>& layers,
-                     std::vector<Candidate>& leaves) {
-    SDB_ASSERT(!nodes.empty());
-    const auto d = query.size();
-    const float* q = query.data();
-
-    struct Scored {
-      float dist;
-      size_t start;
-      size_t count;
-    };
-    std::vector<size_t> starts, sizes;
-    std::vector<Scored> scored;
-    for (const auto& node : nodes) {
-      for (size_t i = 0; i < node.size; ++i) {
-        const auto centroid = node.centroids.subspan(i * d, d);
-        const float dist = ComputeDistance<Metric>(q, centroid.data(), d);
-        const bool is_leaf =
-          level == 0 || node.child_offsets[i + 1] == node.child_offsets[i];
-        if (is_leaf) {
-          leaves.emplace_back(dist, layer_base + node.base + i, centroid);
-        } else {
-          scored.push_back({dist, node.child_offsets[i],
-                            node.child_offsets[i + 1] - node.child_offsets[i]});
-        }
-      }
-    }
-    const auto k = std::min<size_t>(beam, scored.size());
-    const auto mid = scored.begin() + k;
-    const auto by_dist_desc = [](const Scored& l, const Scored& r) {
-      return l.dist > r.dist;
-    };
-    absl::c_nth_element(scored, mid, by_dist_desc);
-    std::sort(scored.begin(), mid, by_dist_desc);
-    for (auto it = scored.begin(); it != mid; ++it) {
-      starts.emplace_back(it->start);
-      sizes.emplace_back(it->count);
-    }
-    if (level == 0 || starts.empty()) {
-      return;
-    }
-    size_t n_total = 0;
-    auto next = CentroidsNode::ReadLayer(in, level - 1, d, starts, sizes,
-                                         layers.emplace_back(), n_total);
-    Search<Metric>(query, in, beam, level - 1, next, layer_base + layer_total,
-                   n_total, layers, leaves);
-  }
 };
 
 class CentroidsBuilder;
+
+struct CentroidProbe {
+  uint32_t cluster;
+  uint32_t query;
+  float score;
+  const float* centroid;
+};
+
+struct BatchRoutes {
+  std::vector<LayerBuffers> layers;
+  std::vector<CentroidProbe> probes;
+};
 
 class CentroidsTree {
  public:
@@ -149,6 +111,9 @@ class CentroidsTree {
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
               std::vector<float>* out_centroids, uint32_t beam = 0) const;
+
+  void SearchBatch(std::span<const float> queries, duckdb::InputFileReader& in,
+                   uint32_t nprobe, uint32_t beam, BatchRoutes& out) const;
 
   const duckdb::InputFile& File() const noexcept { return _file; }
   size_t Dim() const noexcept { return _meta.d; }

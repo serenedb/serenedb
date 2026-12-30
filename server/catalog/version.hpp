@@ -22,7 +22,6 @@
 
 #include <compare>
 #include <cstdint>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -30,13 +29,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/shared_array.hpp"
-#include "catalog/shared_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/shared_array.hpp"
+#include "server/catalog/shared_map.hpp"
 
 namespace sdb::catalog {
 
@@ -60,6 +60,7 @@ struct NameKey {
   NameSet set;
   std::string name;
 
+  bool operator==(const NameKey&) const = default;
   operator NameView() const noexcept { return {scope, set, name}; }
 };
 
@@ -110,14 +111,9 @@ class CatalogVersion final {
 
   template<typename Each>
   void ForEachOidIn(Oid scope, NameSet set, Each&& each) const {
-    _names.ForEachWhile(
-      NameView{scope, set, {}},
-      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
-      [&](const NameKey&, Named named) {
-        if (named.kind != Kind::None) {
-          each(named.oid, named.kind);
-        }
-      });
+    ForEachKeyIn(scope, set, [&](std::string_view, Oid oid, Kind kind) {
+      each(oid, kind);
+    });
   }
 
   template<typename Each>
@@ -125,6 +121,16 @@ class CatalogVersion final {
     ForEachOidIn(scope, set, [&](Oid oid, Kind) {
       const auto& object = Find(oid);
       each(std::string_view{object->header.name}, object);
+    });
+  }
+
+  template<typename Each>
+  void ForEachNameIn(Oid scope, NameSet set, Each&& each) const {
+    ForEachKeyIn(scope, set, [&](std::string_view key, Oid oid, Kind) {
+      each(set == NameSet::Functions
+             ? key.substr(0, key.find(kEndOfFunctionName))
+             : key,
+           oid);
     });
   }
 
@@ -181,7 +187,9 @@ class CatalogVersion final {
   }
 
   std::shared_ptr<CatalogVersion> With(
-    std::span<const Operation> operations) const;
+    std::span<const Operation> operations) const {
+    return Changed(LastOf(operations));
+  }
   std::shared_ptr<const CatalogVersion> WithHashedNames() const;
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations, const CatalogVersion& base) const;
@@ -197,6 +205,18 @@ class CatalogVersion final {
     Oid oid = 0;
     ObjectPtr after;
   };
+
+  template<typename Each>
+  void ForEachKeyIn(Oid scope, NameSet set, Each&& each) const {
+    _names.ForEachWhile(
+      NameView{scope, set, {}},
+      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
+      [&](const NameKey& key, Named named) {
+        if (named.kind != Kind::None) {
+          each(std::string_view{key.name}, named.oid, named.kind);
+        }
+      });
+  }
 
   static std::vector<Change> LastOf(std::span<const Operation> operations);
   std::shared_ptr<CatalogVersion> Changed(std::vector<Change> changes) const;

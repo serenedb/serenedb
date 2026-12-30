@@ -21,7 +21,7 @@
 #include <memory>
 
 #include "iresearch/search/ann/family.hpp"
-#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/plan/profile.hpp"
 
 namespace irs::ann {
 namespace {

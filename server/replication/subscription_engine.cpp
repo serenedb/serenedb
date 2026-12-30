@@ -18,31 +18,31 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/subscription_engine.hpp"
+#include "server/replication/subscription_engine.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/view.hpp"
-#include "pg/connection_context.hpp"
-#include "replication/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/view.hpp"
+#include "server/replication/settings.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 namespace {
@@ -116,14 +116,14 @@ ReplicationTarget SubscriptionState::TargetOf(
     .publications = definition.publications,
     .slot_name = definition.slot,
     .origin = definition.origin,
-    .start_lsn = current.progress.position,
-    .skip_lsn = configuration.skip,
     .binary = definition.binary,
     .streaming =
       definition.streaming != catalog::SubscriptionDefinition::Streaming::Off,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
     .require_password = publisher.require_password,
+    .start_lsn = current.progress.position,
+    .skip_lsn = configuration.skip,
   };
   target.tables.reserve(definition.tables.size());
   for (const auto& table : definition.tables) {

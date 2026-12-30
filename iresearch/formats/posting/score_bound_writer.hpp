@@ -24,24 +24,26 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/common/serializer/write_stream.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/norm/segment_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/norm.hpp"
-#include "iresearch/index/segment_view.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
 
 template<typename Producer>
 class ScoreBoundWriterImpl final : public ScoreBoundWriter {
-  using EntryType = typename Producer::Entry;
+  using EntryType = Producer::Entry;
 
  public:
   template<typename... Args>
@@ -63,10 +65,6 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     _producer.Produce(docs, freqs, _levels.front());
   }
 
-  void WriteRoot(duckdb::WriteStream& out) final {
-    Producer::Write(_levels.front(), out);
-  }
-
   void Take(size_t level, uint32_t* out) final {
     SDB_ASSERT(level < _levels.size());
     auto& entry = _levels[level];
@@ -75,10 +73,6 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     }
     Producer::Take(entry, out);
     entry = {};
-  }
-
-  uint8_t SizeRoot() const noexcept final {
-    return Producer::Size(_levels.front());
   }
 
  private:
@@ -197,10 +191,10 @@ class FreqNormProducer {
 
   static uint8_t Size(Entry entry) noexcept {
     SDB_ASSERT(entry.freq >= 1);
-    size_t size = bytes_io<uint32_t>::vsize(entry.freq);
+    size_t size = duckdb::EncodingUtil::LEB128Size(entry.freq);
     if constexpr (kNorm) {
       if (entry.norm != entry.freq) {
-        size += bytes_io<uint32_t>::vsize(entry.norm - entry.freq);
+        size += duckdb::EncodingUtil::LEB128Size(entry.norm - entry.freq);
       }
     }
     return size;
@@ -351,9 +345,9 @@ class FreqNormSource final : public ScoreBoundSource {
   }
 
  private:
-  uint32_t _freq = 0;
   FreqBlockAttr _freq_block{.value = &_freq};
   [[no_unique_address]] utils::Need<kNorm, Norm> _norm;
+  uint32_t _freq = 0;
 };
 
 }  // namespace irs

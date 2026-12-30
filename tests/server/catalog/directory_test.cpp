@@ -28,17 +28,17 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iresearch/runtime/async_runtime.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
-#include <store/simulated_object_store.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "backup/pg_control.hpp"
-#include "catalog/directory.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/app/async_runtime.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "tests/iresearch/io/files/simulated_object_store.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -269,10 +269,6 @@ TEST_F(CatalogDirectoryTest, ALocationIsAnAbsolutePathOfItsOwn) {
   EXPECT_THROW(NormalizeLocation("data/ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("memory://ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("/data/segments/ts"), irs::SqlException);
-}
-
-TEST_F(CatalogDirectoryTest, SegmentIdsAreOneCounterForTheServer) {
-  EXPECT_EQ(SegmentIds().get(), SegmentIds().get());
 }
 
 }  // namespace

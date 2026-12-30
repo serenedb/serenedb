@@ -27,31 +27,31 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
 
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_features.hpp"
-#include "iresearch/search/detail/stats_arena.hpp"
 #include "iresearch/search/explain/explanation.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/attribute_provider.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
 class SegmentView;
 struct ScorerOptions;
 class SegmentNorms;
-struct TermReader;
 class ColumnArgsFetcher;
 
 inline constexpr score_t kNoBoost{1.f};
@@ -108,10 +108,7 @@ struct ScoreBoundWriter {
   virtual void Update(std::span<const doc_id_t> docs,
                       const uint32_t* freqs) = 0;
 
-  virtual void WriteRoot(duckdb::WriteStream& out) = 0;
   virtual void Take(size_t level, uint32_t* out) = 0;
-
-  virtual byte_type SizeRoot() const = 0;
 };
 
 struct ScoreContext {
@@ -176,11 +173,11 @@ struct Scorer {
 };
 
 inline bool ScoresPerDoc(const Scorer* scorer) noexcept {
-  return scorer != nullptr && scorer->ScoresPerDoc();
+  return scorer && scorer->ScoresPerDoc();
 }
 
 inline bool HasScoreBounds(const Scorer* scorer) noexcept {
-  return scorer != nullptr && scorer->HasScoreBounds();
+  return scorer && scorer->HasScoreBounds();
 }
 
 template<typename Impl, typename StatsType = void>

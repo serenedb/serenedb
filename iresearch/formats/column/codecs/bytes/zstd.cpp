@@ -29,8 +29,8 @@
 
 #include "iresearch/formats/column/codecs/bytes/lz4.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::codecs {
 
@@ -84,11 +84,6 @@ size_t Zstd::Compressor::Plain(const char* src, size_t size, char* dst,
 
 Zstd::Decompressor::Decompressor() : _ctx{ZSTD_createDCtx()} {
   SDB_ENSURE(_ctx, "zstd: cannot create a decompression context");
-}
-
-bool Zstd::Decompressor::Decompress(const char* src, size_t size, char* dst,
-                                    size_t raw_size) {
-  return Run(src, size, dst, raw_size, nullptr);
 }
 
 bool Zstd::Decompressor::DecompressStored(const char* src, size_t size,

@@ -22,20 +22,24 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/types/selection_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan_impl.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
 
 namespace irs::codecs::text {
 
 template<typename Leaf>
 struct PlainFetch final : SegmentScanState {
+  static constexpr Shape kShape = Shape::Plain;
+
   void Reset(const ColumnSegment&) noexcept {}
 
   void Read(data_ptr_t, const idx_t* rows, idx_t count, duckdb::Vector&,
@@ -68,21 +72,29 @@ struct PlainFetch final : SegmentScanState {
   FetchFrames<Leaf> frames;
 };
 
-template<typename Leaf>
+template<typename LeafT>
 struct PlainScan final : SegmentScanState {
+  using Leaf = LeafT;
   using Fetch = PlainFetch<Leaf>;
+  using Entries = PlainScan;
   static constexpr Shape kShape = Shape::Plain;
   static constexpr ByteCodec kCodec = Leaf::kCodec;
+  static constexpr bool kFilters = false;
   static constexpr bool kDecodesWhole = Sorted(kCodec);
   static constexpr auto kValidity = CompressionValidity::RequiresValidity;
 
   PlainScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
-    : entries{segment, std::move(handle), true} {}
+    : entries{segment, std::move(handle)} {}
 
-  void EnsureDictionary() { entries.DecodeAll(); }
+  void EnsureDictionary() {
+    entries.Allocate();
+    entries.DecodeAll();
+  }
 
-  void ScanFlat(duckdb::Vector& result, idx_t result_offset, idx_t start,
-                idx_t count) {
+  void ScanFlat(const ColumnScanState& state, duckdb::Vector& result,
+                idx_t result_offset, idx_t count) {
+    const auto start = state.GetPositionInSegment();
+    entries.Allocate();
     if (entries.streams) {
       Stream(result, result_offset, start, count);
       return;
@@ -92,20 +104,22 @@ struct PlainScan final : SegmentScanState {
                              static_cast<uint32_t>(start + count));
   }
 
-  void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
-    ScanFlat(result, 0, start, count);
+  void ScanVector(const ColumnScanState& state, duckdb::Vector& result,
+                  idx_t count) {
+    ScanFlat(state, result, 0, count);
   }
 
-  void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
-              idx_t span, const duckdb::SelectionVector& rows, idx_t count,
+  void Select(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t result_offset, idx_t span,
+              const duckdb::SelectionVector& rows, idx_t count,
               duckdb::ScanVectorType) {
     SDB_ASSERT(!entries.streams);
-    const auto entry_at = [start, sel = rows](idx_t i) {
-      return start + sel.get_index(i);
-    };
-    entries.leaf->Select(entries, result, result_offset, count, entry_at,
-                         static_cast<uint32_t>(start),
-                         static_cast<uint32_t>(start + span));
+    const auto start = state.GetPositionInSegment();
+    entries.Allocate();
+    entries.leaf->Select(
+      entries, result, result_offset, count,
+      SelectedEntries{static_cast<uint32_t>(start),
+                      static_cast<uint32_t>(start + span), rows.data()});
   }
 
   void Stream(duckdb::Vector& result, idx_t result_offset, idx_t start,
@@ -144,5 +158,67 @@ struct PlainScan final : SegmentScanState {
   ScratchVector<uint32_t> ends;
   FrameLink link;
 };
+
+template<typename Leaf, ColumnOutput O, typename Entry>
+void DeriveRows(const ColumnSegment& segment, ColumnScanState& state,
+                idx_t count, Entry entry_at, duckdb::Vector& result, idx_t at) {
+  utils::downCast<PlainScan<Leaf>>(*state.scan_state)
+    .entries.template Derive<O>(
+      count, entry_at, segment.column.Args(), result,
+      duckdb::FlatVector::GetDataMutable<OutputValue<O>>(result) + at);
+}
+
+template<typename Leaf, ColumnOutput O>
+bool ReadsWholeStrings(const ColumnSegment& segment, ColumnScanState& state) {
+  if constexpr (kMeasuresCodes<Leaf> && O == ColumnOutput::Substring) {
+    const auto& scan = utils::downCast<PlainScan<Leaf>>(*state.scan_state);
+    return !HeadsSave(scan.entries.header, segment.column);
+  } else {
+    return false;
+  }
+}
+
+template<typename Leaf, ColumnOutput O>
+void ScanOutput(const ColumnSegment& segment, ColumnScanState& state,
+                idx_t count, duckdb::Vector& result, idx_t at,
+                duckdb::ScanVectorType type) {
+  if (ReadsWholeStrings<Leaf, O>(segment, state)) {
+    kCommonOutput<PlainScan<Leaf>, O>.scan(segment, state, count, result, at,
+                                           type);
+    return;
+  }
+  const auto start = static_cast<uint32_t>(state.GetPositionInSegment());
+  DeriveRows<Leaf, O>(segment, state, count, EntryRun{start}, result, at);
+}
+
+template<typename Leaf, ColumnOutput O>
+void SelectOutput(const ColumnSegment& segment, ColumnScanState& state,
+                  idx_t span, duckdb::Vector& result, idx_t at,
+                  const duckdb::SelectionVector& rows, idx_t count,
+                  duckdb::ScanVectorType type) {
+  if (ReadsWholeStrings<Leaf, O>(segment, state)) {
+    kCommonOutput<PlainScan<Leaf>, O>.select(segment, state, span, result, at,
+                                             rows, count, type);
+    return;
+  }
+  const auto start = static_cast<uint32_t>(state.GetPositionInSegment());
+  const auto end = start + static_cast<uint32_t>(span);
+  DeriveRows<Leaf, O>(segment, state, count,
+                      SelectedEntries{start, end, rows.data()}, result, at);
+}
+
+template<typename Leaf, ColumnOutput O>
+inline constexpr DecompressionFunction kPlainOutput = [] consteval {
+  auto f = kCommonOutput<PlainScan<Leaf>, O>;
+  if constexpr (kMeasuresCodes<Leaf> || O != ColumnOutput::Substring) {
+    f.scan = ScanOutput<Leaf, O>;
+  }
+  f.select = SelectOutput<Leaf, O>;
+  return f;
+}();
+
+template<typename Leaf>
+inline constexpr OutputFunctions kStringOutputs<PlainScan<Leaf>> =
+  TablesOf([]<ColumnOutput O> { return &kPlainOutput<Leaf, O>; });
 
 }  // namespace irs::codecs::text

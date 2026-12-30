@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/handlers.hpp"
+#include "server/network/http/otel/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
@@ -28,15 +28,6 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/formats/protobuf.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,18 +36,27 @@
 #include <type_traits>
 #include <variant>
 
-#include "connector/functions/otel.hpp"
-#include "network/http/common.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/otel/schema.hpp"
-#include "network/http/prepared_source.hpp"
-#include "network/pg/wire_frames.hpp"
-#include "otel/model.hpp"
-#include "otel/protobuf.hpp"
-#include "otel/protojson.hpp"
-#include "pg/connection_context.hpp"
-#include "pg/sql_utils.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/json/builder.hpp"
+#include "server/formats/otlp/model.hpp"
+#include "server/formats/otlp/protobuf.hpp"
+#include "server/formats/otlp/protojson.hpp"
+#include "server/formats/protobuf.hpp"
+#include "server/function/table/otel.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/otel/schema.hpp"
+#include "server/network/http/prepared_source.hpp"
+#include "server/network/pg/wire_frames.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement.hpp"
+#include "server/session/prepared_statement_data.hpp"
+#include "server/session/result/query_result.hpp"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp
@@ -67,14 +67,12 @@ namespace sdb::otel {
 
 using network::HttpHandler;
 using network::HttpHeader;
-using network::HttpMethod;
 using network::HttpRequest;
 using network::PreparedSlotId;
 using network::RequestContext;
 using network::http::FlattenBody;
 using network::http::HttpResponseWriter;
 using network::http::HttpStatus;
-using network::http::kJsonContentType;
 
 namespace {
 
@@ -178,7 +176,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             std::move(sql.errmsg)};
   }
-  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE) {
+  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE ||
+      sql.errcode == ERRCODE_INVALID_CATALOG_NAME) {
     return {HttpStatus::Forbidden, kCodePermissionDenied,
             std::move(sql.errmsg)};
   }
@@ -194,7 +193,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             std::move(sql.errmsg)};
   }
-  return {HttpStatus::InternalError, kCodeInternal, std::move(sql.errmsg)};
+  return {HttpStatus::InternalServerError, kCodeInternal,
+          std::move(sql.errmsg)};
 }
 
 InsertOutcome NotPrepared(const duckdb::ErrorData& error) {
@@ -211,7 +211,7 @@ yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
                                            std::string_view sql) {
   auto prepared = network::PrepareCached(ctx, slot, sql);
   if (prepared.error) {
-    co_return Failed(*prepared.error);
+    co_return NotPrepared(*prepared.error);
   }
   auto result = co_await ctx.RunPrepared(*prepared.statement);
   if (!result->HasError()) {
@@ -225,15 +225,26 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   RequestContext& ctx, size_t target, const typename Signal::Request& request) {
   static_assert(Signal::kSlots.size() == Signal::kTargets.size());
   static_assert(Signal::kSources.size() == Signal::kTargets.size());
-  using Request = const typename Signal::Request;
+  using Request = const Signal::Request;
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);
-  auto prepared = network::PrepareCached(ctx, Signal::kSlots[target], sql);
-  if (prepared.error) {
+  const network::CachedStatement prepared =
+    network::PrepareCached(ctx, Signal::kSlots[target], sql);
+  if (!prepared.connection) {
     co_return NotPrepared(*prepared.error);
   }
-  auto& connection = ConnectionContext::Get(*ctx.Connection().context);
+  auto& connection = ConnectionContext::Get(*prepared.connection->context);
+  const auto denied_or = [&](InsertOutcome outcome) -> InsertOutcome {
+    if (IsHidden(connection.Session(), schema, table)) {
+      return {HttpStatus::Forbidden, kCodePermissionDenied,
+              absl::StrCat("permission denied for table ", table)};
+    }
+    return outcome;
+  };
+  if (prepared.error) {
+    co_return denied_or(NotPrepared(*prepared.error));
+  }
   connection.SetSideChannel(&request);
   const absl::Cleanup clear = [&] {
     connection.SetSideChannel<Request>(nullptr);
@@ -242,7 +253,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }
-  co_return Failed(result->GetErrorObject());
+  co_return denied_or(Failed(result->GetErrorObject()));
 }
 
 struct LogsSignal {
@@ -382,8 +393,7 @@ class ExportHandler final : public HttpHandler {
       }
     } else {
       const auto present = Signal::Present(decoded);
-      const bool transaction =
-        std::count(present.begin(), present.end(), true) > 1;
+      const bool transaction = absl::c_count(present, true) > 1;
       InsertOutcome outcome;
       if (transaction) {
         outcome = co_await RunTransaction(ctx, PreparedSlotId::Begin, "BEGIN");

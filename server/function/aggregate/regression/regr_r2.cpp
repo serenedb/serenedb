@@ -1,0 +1,69 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+// REGR_R2(y, x)
+// Returns the coefficient of determination for non-null pairs in a group.
+// It is computed for non-null pairs using the following formula:
+// null                 if var_pop(x) = 0, else
+// 1                    if var_pop(y) = 0 and var_pop(x) <> 0, else
+// power(corr(y,x), 2)
+
+#include "server/function/aggregate/algebraic/corr.hpp"
+#include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/regression/functions.hpp"
+
+namespace duckdb {
+namespace {
+
+struct RegrR2State {
+  static constexpr const char* STATE_NAMES[] = {"corr", "var_pop_x",
+                                                "var_pop_y"};
+  using STATE_TYPE = StructStateType<CorrState, StddevState, StddevState>;
+
+  CorrState corr;
+  StddevState var_pop_x;
+  StddevState var_pop_y;
+};
+
+struct RegrR2Operation : public PairAggregate<RegrR2Operation> {
+  static PairMoments Moments(const RegrR2State& state) {
+    return CorrOperation::Moments(state.corr);
+  }
+
+  static void SetMoments(RegrR2State& state, const PairMoments& moments) {
+    CorrOperation::SetMoments(state.corr, moments);
+    state.var_pop_x = state.corr.dev_pop_x;
+    state.var_pop_y = state.corr.dev_pop_y;
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.var_pop_x.count == 0 || state.var_pop_x.dsquared == 0) {
+      finalize_data.ReturnNull();
+      return;
+    }
+    if (state.var_pop_y.dsquared == 0) {
+      target = 1;
+      return;
+    }
+    CorrOperation::Finalize<T, CorrState>(state.corr, target, finalize_data);
+    target = pow(target, 2);
+  }
+};
+
+}  // namespace
+
+AggregateFunction RegrR2Fun::GetFunction() {
+  return MakePairAggregate<RegrR2State, RegrR2Operation>();
+}
+
+}  // namespace duckdb

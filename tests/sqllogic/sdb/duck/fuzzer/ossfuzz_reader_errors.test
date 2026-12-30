@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('1,"a,b",true' || chr(10) || '2,"a""b"')) TO '${__TEST_DIR__}/short.csv' (FORMAT BLOB);
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/short.csv',
+                       columns={'c1':'VARCHAR','c2':'VARCHAR','c3':'VARCHAR'},
+                       auto_detect=false, header=false, sample_size=1, store_rejects=true) LIMIT 10;
+----
+c1	c2	c3
+1	a,b	true
+
+query
+SELECT line, error_message FROM reject_errors;
+----
+line	error_message
+2	Expected Number of Columns: 3 Found: 2
+
+statement error
+SELECT json_type('{"a":');
+----
+db error: ERROR: Malformed JSON at byte 5 of input: unexpected end of data.  Input: "{"a":"
+
+
+statement error
+SELECT json_extract('{"a":', '$');
+----
+db error: ERROR: Malformed JSON at byte 5 of input: unexpected end of data.  Input: "{"a":"
+
+
+query
+SELECT json_type('[' || repeat(' ',8190) || ']') AS kind,
+       json_extract('[' || repeat(' ',8190) || ']', '$') AS doc;
+----
+kind	doc
+ARRAY	[]
+
+statement ok
+COPY (SELECT i, CASE WHEN i = 0 THEN NULL WHEN i = 1 THEN [] ELSE [i, NULL, i + 1] END AS vals,
+             {'k': i % 2, 'v': CASE WHEN i % 2 = 0 THEN 'same' END} AS payload FROM range(4) t(i))
+TO '${__TEST_DIR__}/nested.parquet' (FORMAT PARQUET, COMPRESSION zstd);
+
+query
+SELECT * FROM read_parquet('${__TEST_DIR__}/nested.parquet') ORDER BY i;
+----
+i	vals	payload
+0	NULL	(0,same)
+1	{}	(1,)
+2	{2,NULL,3}	(0,same)
+3	{3,NULL,4}	(1,)
+
+query
+SELECT name, type FROM parquet_schema('${__TEST_DIR__}/nested.parquet') WHERE type IS NOT NULL ORDER BY name;
+----
+name	type
+element	INT64
+i	INT64
+k	INT64
+v	BYTE_ARRAY

@@ -4,20 +4,21 @@
 /// Copyright 2018-2026 Stichting DuckDB Foundation
 ///
 /// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// resources/licenses/duckdb/LICENSE
 ///
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include <vector>
+
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
-class ClientContext;
-class Executor;
 class Task;
 struct ProducerToken;
 
@@ -53,10 +54,10 @@ class Task : public std::enable_shared_from_this<Task> {
   //! the InterruptMode::TASK mode.
   virtual void Deschedule() {
     throw InternalException("Cannot deschedule task of base Task class");
-  };
+  }
 
   //! Ensures a task is rescheduled to the correct queue
-  virtual void Reschedule() {
+  virtual void Reschedule(std::shared_ptr<Task> self) {
     throw InternalException("Cannot reschedule task of base Task class");
   }
 

@@ -76,6 +76,8 @@ When the input is a `VARCHAR`, `json_extract` also takes a JSONPath:
 
 <SqlLogicTest id="reference/sql/functions/json/example_014" />
 
+A chain of operators such as `doc->'user'->>'id'` reads the document once if all its keys are constants, just like `json_extract_path_text(doc, 'user', 'id')`.
+
 Each `json_extract` call reads the document again, so asking for several values one call at a time repeats the work:
 
 <SqlLogicTest id="reference/sql/functions/json/example_015" />
@@ -196,6 +198,8 @@ Text becomes a JSON string, even when it holds JSON. Cast such text to `JSON` to
 The name of a table or of a subquery stands for its whole row, as in `to_json(orders)`, which turns each row into an object:
 
 <SqlLogicTest id="reference/sql/functions/json/rows" />
+
+Where an outer join finds no row of `orders`, `to_json(orders)` is `NULL`.
 
 PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR expression is only allowed as the root element of an expression`.
 

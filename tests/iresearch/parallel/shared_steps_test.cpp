@@ -21,14 +21,14 @@
 #include <absl/synchronization/notification.h>
 
 #include <atomic>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/parallel/shared_steps.hpp>
 #include <numeric>
 #include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/exception.hpp"
 
 namespace {
 
@@ -52,6 +52,31 @@ TEST(shared_steps_test, a_step_sees_everything_the_step_before_wrote) {
   std::iota(expected.begin(), expected.end(), 0);
   EXPECT_EQ(written, expected);
   EXPECT_EQ(sum.load(), kUnits * (kUnits - 1) / 2);
+}
+
+TEST(shared_steps_test, a_thread_that_helps_does_not_wait_for_others) {
+  duckdb::SharedSteps steps{1};
+  absl::Notification started;
+  absl::Notification may_finish;
+  std::atomic_int units{0};
+  std::thread other{[&] {
+    steps.Run(0, 2, [&](duckdb::idx_t) {
+      if (units.fetch_add(1) == 0) {
+        started.Notify();
+        may_finish.WaitForNotification();
+      }
+    });
+  }};
+  started.WaitForNotification();
+  const auto help = [&] {
+    return steps.Help(0, 2, [&](duckdb::idx_t) { ++units; });
+  };
+  EXPECT_FALSE(help());
+  EXPECT_EQ(units.load(), 2);
+  may_finish.Notify();
+  other.join();
+  EXPECT_TRUE(help());
+  EXPECT_EQ(units.load(), 2);
 }
 
 TEST(shared_steps_test, a_failed_unit_fails_the_threads_that_finished_theirs) {

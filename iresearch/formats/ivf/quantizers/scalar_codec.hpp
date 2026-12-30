@@ -43,107 +43,32 @@ void EncodeScalar(const ScalarCodec& sq, const float* x, uint8_t* codes,
 
 void DecodeScalar(const ScalarCodec& sq, const uint8_t* code, float* x);
 
-enum class ScalarLevel : uint8_t {
-  Scalar,
-  Lanes8,
-  Lanes16,
-};
-
 struct ScalarRows {
   const uint8_t* base;
   size_t stride;
   const uint32_t* ids = nullptr;
 };
 
-class ScalarDistance {
- public:
-  ScalarDistance(const ScalarCodec& sq, bool l2);
-
-  void SetQuery(const float* query);
-
-  void Score(const ScalarRows& rows, size_t n, float* out) const;
-
- private:
-  const ScalarCodec& _sq;
-  const float* _query = nullptr;
-  std::vector<float> _query_adjusted;
-  float _scale = 0;
-  float _bias = 0;
-  ScalarLevel _level;
-  bool _l2;
-};
-
-struct Sq8Weights {
+struct ScalarWeights {
   std::vector<float> a;
   std::vector<float> b;
+  std::vector<int8_t> uq;
+  size_t d = 0;
   float bias = 0;
   float uniform_sq = 0;
-  size_t d = 0;
-  bool l2 = false;
-  std::vector<int8_t> uq;
   float int_dot_scale = 0;
   float int_sum_scale = 0;
-  float int_bias = 0;
+  VectorQuantization quant = VectorQuantization::None;
+  bool l2 = false;
 };
 
-inline bool IntIp(const Sq8Weights& w) noexcept {
-  return !w.l2 && !w.uq.empty();
-}
+inline bool IntIp(const ScalarWeights& w) noexcept { return !w.uq.empty(); }
 
-inline bool UniformL2(const Sq8Weights& w) noexcept {
-  return w.l2 && w.b.empty();
-}
+void TrainScalar(const ScalarCodec& sq, const float* query, bool l2,
+                 bool integer, ScalarWeights& w);
 
-void TrainSq8(const ScalarCodec& sq, const float* query, bool l2, bool integer,
-              Sq8Weights& w);
-
-using Sq8FourFn = void (*)(const Sq8Weights& w, const uint8_t* const* codes,
-                           float* out) noexcept;
-
-Sq8FourFn Sq8FourKernel(const Sq8Weights& w) noexcept;
-
-template<typename GetCode>
-void ScoreSq8(const Sq8Weights& w, GetCode&& get_code, size_t n, float* out) {
-  const Sq8FourFn score_four = Sq8FourKernel(w);
-  const size_t d = w.d;
-  constexpr size_t kLookahead = 8;
-  constexpr size_t kPrefetchBytes = 128;
-  const size_t prefetch_bytes = d < kPrefetchBytes ? d : kPrefetchBytes;
-  const auto prefetch = [&](size_t j) {
-    if (j < n) {
-      const auto* p = reinterpret_cast<const uint8_t*>(get_code(j));
-      for (size_t off = 0; off < prefetch_bytes; off += 64) {
-        __builtin_prefetch(p + off, 0, 1);
-      }
-    }
-  };
-  for (size_t j = 0; j < kLookahead && j < n; j++) {
-    prefetch(j);
-  }
-  size_t i = 0;
-  for (; i + 4 <= n; i += 4) {
-    for (size_t j = i + kLookahead; j < i + kLookahead + 4; j++) {
-      prefetch(j);
-    }
-    const uint8_t* codes[4] = {
-      reinterpret_cast<const uint8_t*>(get_code(i)),
-      reinterpret_cast<const uint8_t*>(get_code(i + 1)),
-      reinterpret_cast<const uint8_t*>(get_code(i + 2)),
-      reinterpret_cast<const uint8_t*>(get_code(i + 3))};
-    score_four(w, codes, out + i);
-  }
-  if (i < n) {
-    const auto* first = reinterpret_cast<const uint8_t*>(get_code(i));
-    const uint8_t* codes[4] = {first, first, first, first};
-    for (size_t k = 1; i + k < n; k++) {
-      codes[k] = reinterpret_cast<const uint8_t*>(get_code(i + k));
-    }
-    float tail[4];
-    score_four(w, codes, tail);
-    for (size_t k = 0; i + k < n; k++) {
-      out[i + k] = tail[k];
-    }
-  }
-}
+void ScoreScalar(std::span<const ScalarWeights* const> queries,
+                 const ScalarRows& rows, size_t n, float* out,
+                 size_t stride) noexcept;
 
 }  // namespace irs::quantizers

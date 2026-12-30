@@ -23,9 +23,9 @@
 #include <span>
 #include <string>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/statement/change.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 
@@ -39,7 +39,6 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade);
 void DropReplaced(Change& change, const Object& replaced,
                   std::span<const Dropped> targets);
 
-bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type, Oid object);
 
 }  // namespace sdb::catalog

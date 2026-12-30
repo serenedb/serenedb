@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "iresearch/formats/arena_span.hpp"
-#include "iresearch/parquet/thrift_compact_writer.hpp"
-#include "iresearch/parquet/thrift_view.hpp"
+#include "server/formats/arena_span.hpp"
+#include "server/formats/parquet/thrift/compact_reader.hpp"
+#include "server/formats/parquet/thrift/compact_writer.hpp"
 #include "windows_compatibility.h"
 
 #include <cstdint>
@@ -976,6 +976,7 @@ struct RowGroup {
 	int64_t file_offset {};
 	int64_t total_compressed_size {};
 	int16_t ordinal {};
+	uint64_t first_row {};
 	struct Isset {
 		bool sorting_columns = false;
 		bool file_offset = false;

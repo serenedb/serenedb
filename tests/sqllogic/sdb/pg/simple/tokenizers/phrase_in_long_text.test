@@ -1,0 +1,61 @@
+# A phrase is found wherever it stands in a long text, also when words before it were removed.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY plt_words AS
+    split_text(case := 'lower') | expand_solr_synonyms('car, automobile') | remove_stopwords(['the'])
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE plt (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO plt SELECT r, string_agg('w' || i || CASE WHEN i <= 250 THEN ' the' ELSE '' END, ' ' ORDER BY i) FROM range(1, 4) t(r), range(1, 3001) w(i) GROUP BY r;
+
+
+statement ok
+CREATE INDEX plt_idx ON plt USING inverted (id, body plt_words);
+
+
+query
+SELECT (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1 w2')) AS w1,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w250 w251')) AS w250,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w772 w773')) AS w772,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w773 w774')) AS w773,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w774 w775')) AS w774,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w775 w776')) AS w775,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1797 w1798')) AS w1797,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1798 w1799')) AS w1798,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w2999 w3000')) AS w2999;
+----
+w1	w250	w772	w773	w774	w775	w1797	w1798	w2999
+3	3	3	3	3	3	3	3	3
+
+
+# The batches of a tokenizer hold 1,024 tokens. Here the word before the boundary is removed and only its synonym behind it is left.
+statement ok
+CREATE TEXT SEARCH DICTIONARY plt_synonyms AS
+    split_text(case := 'lower') | expand_solr_synonyms('car, automobile') | remove_stopwords(['car'])
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE plt_edge (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO plt_edge SELECT 1, (SELECT string_agg('w' || i, ' ' ORDER BY i) FROM range(1, 1024) t(i)) || ' car ' || (SELECT string_agg('w' || i, ' ' ORDER BY i) FROM range(1025, 1101) t(i));
+
+
+statement ok
+CREATE INDEX plt_edge_idx ON plt_edge USING inverted (id, body plt_synonyms);
+
+
+query
+SELECT (SELECT count(*) FROM plt_edge_idx WHERE body @@ ts_phrase('w1023 automobile')) AS before,
+  (SELECT count(*) FROM plt_edge_idx WHERE body @@ ts_phrase('automobile w1025')) AS after,
+  (SELECT count(*) FROM plt_edge_idx WHERE body @@ ts_phrase('w1025 w1026')) AS later;
+----
+before	after	later
+1	1	1

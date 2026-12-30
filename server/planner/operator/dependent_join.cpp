@@ -1,0 +1,26 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/planner/operator/dependent_join.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<LogicalComparisonJoin> LogicalDependentJoin::ToComparisonJoin(
+  std::unique_ptr<LogicalDependentJoin> join) {
+  auto result = std::make_unique<LogicalComparisonJoin>(join->join_type);
+  result->conditions = std::move(join->conditions);
+  result->mark_types = std::move(join->mark_types);
+  result->children = std::move(join->children);
+  LogicalJoin::MoveJoinState(*join, *result);
+  return result;
+}
+
+}  // namespace duckdb

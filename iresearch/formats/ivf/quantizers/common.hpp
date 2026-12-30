@@ -35,21 +35,22 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::quantizers {
 
-inline std::span<const byte_type> FloatSpan(
-  const std::vector<float>& v) noexcept {
+inline std::span<const byte_type> FloatSpan(std::span<const float> v) noexcept {
   return {reinterpret_cast<const byte_type*>(v.data()),
           v.size() * sizeof(float)};
 }
 
 inline constexpr size_t kFastScanBbs = 32;
+inline constexpr size_t kFastScanQueries = 2;
 
 inline constexpr size_t kFastScanBits = 4;
 
@@ -197,6 +198,43 @@ void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
 
 void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
                         uint16_t* accu) noexcept;
+
+void AccumulateFastScan(const uint8_t* codes,
+                        std::span<const uint8_t* const> luts, size_t nsq,
+                        uint16_t* accu) noexcept;
+
+class JointFastScan {
+ public:
+  template<typename LutOf>
+  void Start(std::span<QuantizerReader* const> readers, LutOf lut_of) {
+    _luts.clear();
+    for (const auto* reader : readers) {
+      _luts.push_back(lut_of(*reader).Packed());
+    }
+  }
+
+  template<typename Finish>
+  void Score(std::span<const byte_type> block, size_t group_bytes, size_t nsq,
+             Finish finish) {
+    SDB_ASSERT(block.size() % group_bytes == 0);
+    std::array<uint16_t, kFastScanQueries * kFastScanBbs> accu;
+    for (size_t first = 0; first < _luts.size(); first += kFastScanQueries) {
+      const auto luts = std::span{_luts}.subspan(
+        first, std::min(kFastScanQueries, _luts.size() - first));
+      for (size_t off = 0, row = 0; off < block.size();
+           off += group_bytes, row += kFastScanBbs) {
+        const byte_type* codes = block.data() + off;
+        AccumulateFastScan(codes, luts, nsq, accu.data());
+        for (size_t q = 0; q < luts.size(); ++q) {
+          finish(first + q, codes, accu.data() + q * kFastScanBbs, row);
+        }
+      }
+    }
+  }
+
+ private:
+  std::vector<const uint8_t*> _luts;
+};
 
 inline constexpr size_t kGatherAhead = 4;
 inline constexpr uintptr_t kCacheLine = 64;

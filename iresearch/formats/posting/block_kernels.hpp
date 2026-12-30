@@ -28,10 +28,10 @@
 #include <cstring>
 #include <utility>
 
-#include "iresearch/types.hpp"
-#include "iresearch/utils/bitpack.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/compression/bitpack.hpp"
 
 namespace irs::block_codec {
 
@@ -139,7 +139,7 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
   } else {
     const byte_type* from = in;
     auto* to = out;
-    const auto unpack = [&]<uint32_t kCount>() IRS_FORCE_INLINE {
+    const auto unpack = [&]<uint32_t kCount> IRS_FORCE_INLINE {
       UnpackWindows<B, Add, kCount>(from, to);
       from += kCount * B;
       to += kCount * bitpack::kWindow;

@@ -3,7 +3,7 @@ import os
 import re
 
 from . import config, source
-from .common import (PG_CATALOG, REPO_ROOT, camel, cpp_bool, cpp_char,
+from .common import (CATALOG_DIR, PG_CATALOG, camel, cpp_bool, cpp_char,
                      cpp_str, oid)
 
 TypeRow = collections.namedtuple('TypeRow', (
@@ -23,13 +23,11 @@ RANGE_COLUMNS = ('rngtypid', 'rngsubtype', 'rngmultitypid', 'rngcollation',
                  'rngsubopc', 'rngcanonical', 'rngsubdiff')
 RANGE_PROCS = ('rngcanonical', 'rngsubdiff')
 
-TYPE_MAPPINGS = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'types',
-                             'mapping.cpp')
+TYPE_MAPPINGS = os.path.join(CATALOG_DIR, 'types', 'mapping.cpp')
 MAPPINGS_TABLE = re.compile(r'kMappings\[\] = \{\n(.*?)\n\};', re.S)
 MAPPED_TYPE = re.compile(r'^\s*\{k(\w+),', re.M)
 
-SDB_TYPES = os.path.join(REPO_ROOT, 'iresearch', 'pg', 'catalog',
-                         'builtin_types.hpp')
+SDB_TYPES = os.path.join(CATALOG_DIR, 'types', 'builtin.hpp')
 SDB_TYPE = re.compile(r'Sdb(?:Type|Array)\(\s*k\w+,\s*"(\w+)"')
 
 
@@ -199,11 +197,12 @@ def generate(gen):
     listed = {proc.oid for proc in procs}
     gen.write('pg_proc_identities.gen.inc', [
         f'{{{nsp}, {cpp_str(name)}, {cpp_char(kind)}, {cpp_str(argtypes)}, '
-        f'{oid}, {setof}}},'
-        for nsp, name, kind, argtypes, oid, setof in sorted(
+        f'{oid}, {setof}, {cpp_char(volatility)}}},'
+        for nsp, name, kind, argtypes, oid, setof, volatility in sorted(
             (int(row['pronamespace']), row['proname'], row['prokind'],
              row['proargtypes'], int(row['oid']),
-             oid(row['prorettype']) if row['proretset'] == 't' else 0)
+             oid(row['prorettype']) if row['proretset'] == 't' else 0,
+             row['provolatile'])
             for row in gen.rows['pg_proc'] if int(row['oid']) not in listed)])
     descriptions(gen, types)
     operators(gen)

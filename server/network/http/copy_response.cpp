@@ -18,7 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/copy_response.hpp"
+#include "server/network/http/copy_response.hpp"
+
+#include "iresearch/utils/containers/free_memory.hpp"
 
 namespace sdb::network::http {
 
@@ -31,7 +33,7 @@ size_t CopyResponse::Write(std::string_view bytes) {
       _streaming = true;
       _writer.WriteHeadChunked(HttpStatus::Ok, _content_type, _headers);
       Send(_buffer);
-      _buffer = {};
+      irs::containers::FreeMemory(_buffer);
     }
   }
   return _writer.Committed();

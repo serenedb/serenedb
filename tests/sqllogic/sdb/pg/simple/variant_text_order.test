@@ -1,0 +1,71 @@
+# Texts, bytes and object keys in a VARIANT sort like the same values outside of it, whatever their length and bytes are.
+
+statement ok
+CREATE TABLE texts AS
+SELECT repeat('a', n) || mark || repeat('b', tail) AS t
+FROM range(0, 36) AS r(n), (VALUES (''), (chr(1)), (chr(2)), (chr(127)), ('é'), ('😀')) AS m(mark), (VALUES (0), (1), (9)) AS e(tail);
+
+
+query
+SELECT count(*) AS texts, count(*) FILTER (by_variant <> by_text) AS misplaced
+FROM (SELECT dense_rank() OVER (ORDER BY t::VARIANT) AS by_variant, dense_rank() OVER (ORDER BY t) AS by_text FROM texts);
+----
+texts	misplaced
+648	0
+
+
+statement ok
+CREATE TABLE bytes AS
+SELECT decode(repeat('61', n) || mark || repeat('62', tail), 'hex') AS b
+FROM range(0, 36) AS r(n), (VALUES (''), ('00'), ('01'), ('0000'), ('0001'), ('0100'), ('02'), ('ff')) AS m(mark), (VALUES (0), (1), (9)) AS e(tail);
+
+
+query
+SELECT count(*) AS bytes, count(*) FILTER (by_variant <> by_bytes) AS misplaced
+FROM (SELECT dense_rank() OVER (ORDER BY b::VARIANT) AS by_variant, dense_rank() OVER (ORDER BY b) AS by_bytes FROM bytes);
+----
+bytes	misplaced
+864	0
+
+
+query
+SELECT count(*) AS objects, count(*) FILTER (by_object <> by_key) AS misplaced
+FROM (
+  SELECT dense_rank() OVER (ORDER BY json_build_object('k' || t, 1)::JSON::VARIANT) AS by_object, dense_rank() OVER (ORDER BY t) AS by_key FROM texts
+);
+----
+objects	misplaced
+648	0
+
+
+# Texts and bytes come back unchanged from the keys they were sorted by, in both directions.
+statement ok
+CREATE TABLE sorted_texts AS SELECT t FROM texts ORDER BY t;
+
+
+statement ok
+INSERT INTO sorted_texts SELECT t FROM texts ORDER BY t DESC;
+
+
+query
+SELECT (SELECT count(*) FROM sorted_texts) AS texts, count(*) AS changed
+FROM ((SELECT t FROM sorted_texts EXCEPT SELECT t FROM texts) UNION ALL (SELECT t FROM texts EXCEPT SELECT t FROM sorted_texts));
+----
+texts	changed
+1296	0
+
+
+statement ok
+CREATE TABLE sorted_bytes AS SELECT b FROM bytes ORDER BY b;
+
+
+statement ok
+INSERT INTO sorted_bytes SELECT b FROM bytes ORDER BY b DESC;
+
+
+query
+SELECT (SELECT count(*) FROM sorted_bytes) AS bytes, count(*) AS changed
+FROM ((SELECT b FROM sorted_bytes EXCEPT SELECT b FROM bytes) UNION ALL (SELECT b FROM bytes EXCEPT SELECT b FROM sorted_bytes));
+----
+bytes	changed
+1728	0

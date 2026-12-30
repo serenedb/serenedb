@@ -147,9 +147,8 @@ struct RadixHTConfig {
   explicit RadixHTConfig(RadixHTGlobalSinkState& sink);
 
   void Reset();
-  void RaiseRadixBits();
+  void RaiseRadixBits(idx_t width);
   bool SetRadixBitsToExternal();
-  void SetPrunedRadixBits(idx_t width, bool skewed);
   idx_t GetRadixBits() const;
   idx_t MaximumSinkRadixBits(idx_t width) const;
   bool GrowsTables() const;
@@ -661,18 +660,8 @@ void RadixHTConfig::Reset() {
   sink_radix_bits = InitialSinkRadixBits();
 }
 
-void RadixHTConfig::RaiseRadixBits() {
-  const auto radix_bits = MaximumSinkRadixBits(ROW_WIDTH_THRESHOLD_TWO);
-  if (GetRadixBits() < radix_bits) {
-    SetRadixBitsInternal(radix_bits, false);
-  }
-}
-
-void RadixHTConfig::SetPrunedRadixBits(const idx_t width, const bool skewed) {
-  SetRadixBitsInternal(
-    MaximumSinkRadixBits(skewed ? std::max(width, ROW_WIDTH_THRESHOLD_TWO)
-                                : width),
-    false);
+void RadixHTConfig::RaiseRadixBits(const idx_t width) {
+  SetRadixBitsInternal(MaximumSinkRadixBits(width), false);
 }
 
 bool RadixHTConfig::SetRadixBitsToExternal() {
@@ -685,7 +674,7 @@ idx_t RadixHTConfig::GetRadixBits() const { return sink_radix_bits; }
 void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
                                          bool external) {
   const auto may_grow = [&] {
-    return sink_radix_bits <= radix_bits_p && !sink.any_combined;
+    return sink_radix_bits < radix_bits_p && !sink.any_combined;
   };
   if (!external && !may_grow()) {
     return;
@@ -1760,13 +1749,13 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
         LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR *
                                 static_cast<double>(gstate.block_alloc_size))) {
     // We crossed our block filling threshold, try to increment radix bits
-    if (const auto pruning = gstate.Pruning()) {
-      const auto bytes_per_row = ht.GetPartitionedData().SizeInBytes() / rows;
-      const auto mean = pruning->MeanAmount(ht.GetSinkCount(), rows);
-      config.SetPrunedRadixBits(bytes_per_row, double(pruning->Floor()) > mean);
-    } else {
-      config.RaiseRadixBits();
+    auto width = RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO;
+    if (const auto pruning = gstate.Pruning();
+        pruning && double(pruning->Floor()) <=
+                     pruning->MeanAmount(ht.GetSinkCount(), rows)) {
+      width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
+    config.RaiseRadixBits(width);
   }
 
   const auto global_radix_bits = config.GetRadixBits();

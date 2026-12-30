@@ -676,8 +676,15 @@ void IResearchSetScanOrder(
     return;
   }
   if (bd.score.vector) {
-    if (options->order_type != bd.score.vector->natural_order ||
-        options->null_order == duckdb::OrderByNullType::NULLS_FIRST) {
+    const auto& vector = *bd.score.vector;
+    // a search for the nearest rows checks a condition on the distance on
+    // estimates, and removes some rows only after it ran the barrier on them
+    const bool estimates_guard =
+      bd.score.guards_barrier &&
+      (vector.maxsim || vector.quant != irs::VectorQuantization::None);
+    if (options->order_type != vector.natural_order ||
+        options->null_order == duckdb::OrderByNullType::NULLS_FIRST ||
+        estimates_guard) {
       return;
     }
     take_limit();

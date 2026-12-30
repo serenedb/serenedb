@@ -280,6 +280,23 @@ EXPLAIN SELECT s FROM keyed WHERE rowid >= 0 AND z <> 'x' AND __internal_barrier
 ----
 physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*FILTER[\s\S]*rowid[\s\S]*IRESEARCH_SCAN[\s\S]*
 
+statement ok
+CREATE TABLE measured AS SELECT i::INTEGER AS id, [sin(i), sin(i * 2), sin(i * 3), sin(i * 5), sin(i * 7), sin(i * 11), sin(i * 13), sin(i * 17)]::FLOAT[8] AS emb FROM range(1, 5000) t(i)
+
+statement ok
+CREATE TABLE estimated AS SELECT id, emb, CASE WHEN emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 THEN id::VARCHAR ELSE 'hidden' END AS s FROM measured
+
+statement ok
+CREATE INDEX estimated_idx ON estimated USING inverted(emb ivf (metric = 'l2', quant = 'sq4'))
+
+statement ok
+VACUUM (FLUSH_TABLE) estimated
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM (SELECT id FROM estimated_idx WHERE emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 AND __internal_barrier(s::INT > 0) ORDER BY emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4)) = (SELECT list(id ORDER BY id) FROM (SELECT id FROM measured WHERE emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 ORDER BY emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4))
+----
+true
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

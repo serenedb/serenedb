@@ -236,15 +236,18 @@ void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
 
 void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
   const auto& unit = l.unit;
-  const auto& vs = *g.vector_scorer;
-  const bool maxsim =
-    vs.maxsim && !vs.exact && irs::ann::HasIndex(g.reader[unit.seg], vs.ann_id);
-  if (l.pool_seg != unit.seg) {
-    if (l.pool_seg != std::numeric_limits<uint32_t>::max()) {
-      FlushSegment(g, l);
+  const auto range = g.RangeOf(unit);
+  if (l.pool_seg != unit.seg || range.begin < l.root_end) {
+    if (l.pool_seg != unit.seg) {
+      if (l.pool_seg != std::numeric_limits<uint32_t>::max()) {
+        FlushSegment(g, l);
+      }
+      l.pool_seg = unit.seg;
     }
-    l.pool_seg = unit.seg;
-    if (maxsim) {
+    const auto& vs = *g.vector_scorer;
+    if (vs.maxsim && !vs.exact &&
+        irs::ann::HasIndex(g.reader[unit.seg], vs.ann_id)) {
+      SDB_ASSERT(unit.whole);
       CollectMaxSim(g, l);
       return;
     }
@@ -263,10 +266,8 @@ void CollectUnit(ScanGlobalState& g, AnnLocalState& l) {
     EnsurePlanned(plan != nullptr);
     l.root = std::move(plan);
   }
-  if (maxsim) {
-    return;
-  }
-  l.root->Run(*l.collector);
+  l.root->Run(range.begin, range.end, *l.collector);
+  l.root_end = range.end;
 }
 
 void PublishHits(ScanGlobalState& g, AnnLocalState& l) {
@@ -336,7 +337,7 @@ std::vector<irs::ScoreDoc> RankExactly(ScanGlobalState& g, RankedLocalState& l,
                .table = BeginVerify(l.col_verify, segment, g, l),
                .k = static_cast<uint32_t>(slots)});
     EnsurePlanned(static_cast<bool>(root));
-    root->Run(collector);
+    root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     auto hits = collector.Flush();
     if (hits.size() > slots) {
       irs::ordering::Select(hits.data(), hits.size(), slots, BetterScore{});

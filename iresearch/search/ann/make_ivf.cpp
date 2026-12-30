@@ -89,39 +89,70 @@ class IvfScanRoot : public Root {
               irs::detail::TableFilter* table)
     : _state{query.State()},
       _scan{MakeQuantizerReader(_state.codebook), score.boost,
-            _state.rescore_width} {
+            _state.rescore_width},
+      _setting{_scan.Reader().BlockSetting()},
+      _rows{irs::detail::DocOf(*_state.reader), *_state.payload, _setting, 1},
+      _centroids{_state.cluster_centroids.size() ==
+                 _state.cookies.size() * _state.d},
+      _keeps{_centroids || _setting.group_size > 1},
+      _opened(_keeps ? _state.cookies.size() : 1) {
     _scan.Score(score, query.Segment(), _state.reader->meta(), table);
-    const bool centroids =
-      _state.cluster_centroids.size() == _state.cookies.size() * _state.d;
-    const auto count = static_cast<uint32_t>(_state.cookies.size());
-    _clusters.reserve(count);
-    _probes.reserve(count);
-    for (uint32_t c = 0; c < count; ++c) {
-      _clusters.push_back({
-        .record = {.meta = _state.cookies[c],
-                   .pos = {.pay_start = _state.pay_starts[c],
-                           .pos_offset = _state.pay_lanes[c]}},
-        .first = c,
-        .count = 1,
-      });
-      _probes.push_back(
-        {.query = 0,
-         .centroid = centroids
-                       ? _state.cluster_centroids.data() + size_t{c} * _state.d
-                       : nullptr});
+  }
+
+  void Run(doc_id_t min, doc_id_t max, Collector& collector) final {
+    static constexpr IvfProbe kProbe{.query = 0, .centroid = nullptr};
+    for (size_t c = 0; c != _state.cookies.size(); ++c) {
+      const auto& meta = _state.cookies[c];
+      if (max <= meta.first || min > meta.last) {
+        continue;
+      }
+      auto& scorer = Open(c);
+      _scan.Rewind();
+      _rows.Run({.meta = meta,
+                 .pos = {.pay_start = _state.pay_starts[c],
+                         .pos_offset = _state.pay_lanes[c]}},
+                {&kProbe, 1}, scorer, {&_scan, 1}, {&collector, 1}, nullptr,
+                min, max);
     }
   }
 
-  void Run(Collector& collector) final {
-    ScanIvfClusters(irs::detail::DocOf(*_state.reader), *_state.payload,
-                    _clusters, _probes, {&_scan, 1}, {&collector, 1}, nullptr);
+ private:
+  // What a scan that comes back to a cluster for another range of its rows
+  // keeps: the query prepared for the cluster and, in the scorer, the last
+  // group of records it scored. One entry serves all clusters if neither
+  // exists.
+  struct Opened {
+    std::unique_ptr<QuantizerReader> own;
+    QuantizerReader* reader = nullptr;
+    irs::detail::ClusterScorer scorer;
+  };
+
+  irs::detail::ClusterScorer& Open(size_t c) {
+    auto& opened = _opened[_keeps ? c : 0];
+    if (_keeps && opened.reader) {
+      return opened.scorer;
+    }
+    opened.reader = &_scan.Reader();
+    if (_centroids) {
+      opened.own = MakeQuantizerReader(_state.codebook);
+      opened.own->StartCluster(_state.cluster_centroids.data() + c * _state.d);
+      opened.reader = opened.own.get();
+    }
+    if (_scan.TracksErrors()) {
+      opened.scorer.TrackErrors();
+    }
+    opened.scorer.Start(_setting, _state.pay_lanes[c],
+                        _state.cookies[c].docs_count, {&opened.reader, 1});
+    return opened.scorer;
   }
 
- private:
   const VectorState& _state;
   IvfQueryScan _scan;
-  std::vector<IvfCluster> _clusters;
-  std::vector<IvfProbe> _probes;
+  PayloadBlockSetting _setting;
+  IvfClusterScan _rows;
+  bool _centroids;
+  bool _keeps;
+  std::vector<Opened> _opened;
 };
 
 }  // namespace

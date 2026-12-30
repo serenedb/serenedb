@@ -206,7 +206,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
     auto root = irs::ann::MakeRoot(
       *prepared, {.scorer = scorer, .fetcher = fetcher, .k = kTopK});
     EXPECT_NE(nullptr, root);
-    root->Run(collector);
+    root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     return TopK(collector.Flush());
   }
 

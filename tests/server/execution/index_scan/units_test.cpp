@@ -195,6 +195,42 @@ TEST(ScanUnits, RunsAreCutAtRowGroupsAndClaimedInTheirOrder) {
   EXPECT_EQ(units.Size(), units.Claimed());
 }
 
+TEST(ScanUnits, AStrideJoinsRowGroupsAndTheLastUnitTakesTheTail) {
+  const auto eight = Groups(8);
+  const auto two = Groups(2);
+  ScanUnits units;
+  units.Reserve(2);
+  EXPECT_TRUE(
+    units.Add(3, eight, {.end = 800}, {}, false, 0, {.stride = 3, .units = 2}));
+  EXPECT_TRUE(units.Add(4, two, {.end = 200}, {}, false, 800));
+  units.Seal(5, 2);
+  ASSERT_EQ(4, units.Size());
+
+  using Rows = std::array<uint64_t, 6>;
+  std::vector<Rows> seen;
+  for (uint32_t i = 0; i != units.Size(); ++i) {
+    const auto unit = units.At(units.RunOf(i), i);
+    seen.push_back({unit.seg, unit.rg_begin, unit.rg_end, unit.live,
+                    unit.rows.begin, unit.rows.end});
+  }
+  EXPECT_EQ((std::vector<Rows>{
+              {3, 0, 3, 3, 0, 300},
+              {3, 3, 8, 5, 300, 800},
+              {4, 0, 1, 1, 0, 100},
+              {4, 1, 2, 1, 100, 200},
+            }),
+            seen);
+
+  const std::array<uint64_t, 5> before{0, 3, 8, 9, 10};
+  for (uint32_t i = 0; i != before.size(); ++i) {
+    EXPECT_EQ(before[i], units.GroupsBefore(i));
+  }
+  const std::array<uint32_t, 11> covering{0, 1, 1, 1, 2, 2, 2, 2, 2, 3, 4};
+  for (uint64_t groups = 0; groups != covering.size(); ++groups) {
+    EXPECT_EQ(covering[groups], units.UnitsCovering(groups));
+  }
+}
+
 TEST(ScanUnits, ASegmentIsDoneWithTheLastUnitOfAllItsRuns) {
   const auto groups = Groups(5);
   ScanUnits units;

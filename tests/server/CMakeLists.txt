@@ -51,6 +51,7 @@ add_library(
     execution/explain/tree_renderer/text_test.cpp
     execution/index/reindex_removes_test.cpp
     execution/index/sink_writer_test.cpp
+    execution/index_scan/claim_test.cpp
     execution/index_scan/col_filter_leaf_test.cpp
     execution/index_scan/col_filter_share_test.cpp
     execution/index_scan/distance_explanation_test.cpp

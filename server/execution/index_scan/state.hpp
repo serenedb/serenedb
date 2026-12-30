@@ -104,6 +104,11 @@ struct UnitRows {
   uint64_t end = 0;
 };
 
+struct UnitSplit {
+  uint32_t stride = 1;
+  uint32_t units = std::numeric_limits<uint32_t>::max();
+};
+
 struct ScanUnit {
   uint32_t seg = 0;
   uint32_t rg_begin = 0;
@@ -133,7 +138,8 @@ class ScanUnits {
 
   void Reserve(size_t runs) { _runs.reserve(runs); }
   bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
-           std::span<const uint32_t> live, bool whole, uint64_t rows_before);
+           std::span<const uint32_t> live, bool whole, uint64_t rows_before,
+           UnitSplit split = {});
   void KeepLive(std::vector<uint32_t> live) noexcept {
     _live = std::move(live);
   }
@@ -177,7 +183,8 @@ class ScanUnits {
     }
     const auto run = RunOf(i);
     const auto& span = _runs[run];
-    return _run_groups[run] + (span.whole ? 0 : i - span.first);
+    return _run_groups[run] +
+           (span.whole ? 0 : uint64_t{i - span.first} * span.stride);
   }
   uint32_t UnitsCovering(uint64_t groups) const noexcept {
     if (groups == 0) {
@@ -191,7 +198,10 @@ class ScanUnits {
       absl::c_upper_bound(_run_groups, last) - _run_groups.begin() - 1);
     const auto& span = _runs[run];
     return span.first + 1 +
-           (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
+           (span.whole
+              ? 0
+              : static_cast<uint32_t>(std::min<uint64_t>(
+                  (last - _run_groups[run]) / span.stride, span.count - 1)));
   }
   uint32_t Claimed() const noexcept {
     const auto next = _next.load(std::memory_order_relaxed);
@@ -302,12 +312,18 @@ class ScanUnits {
     uint32_t seg = 0;
     uint32_t first = 0;
     uint32_t count = 0;
+    uint32_t stride = 1;
     uint32_t first_rg = 0;
+    uint32_t end_rg = 0;
     bool whole = false;
     const uint32_t* live = nullptr;
     const SegmentRowGroups* groups = nullptr;
     UnitRows rows;
     uint64_t rows_before = 0;
+
+    uint32_t Groups() const noexcept {
+      return live ? count : end_rg - first_rg;
+    }
   };
   struct ABSL_CACHELINE_ALIGNED RunOrder {
     irs::BlockingOnce sorted;
@@ -327,16 +343,19 @@ class ScanUnits {
         .rows = run.rows,
       };
     }
-    const auto rg = run.live ? run.live[offset] : run.first_rg + offset;
+    const auto rg =
+      run.live ? run.live[offset] : run.first_rg + offset * run.stride;
+    const auto end =
+      !run.live && offset + 1 == run.count ? run.end_rg : rg + run.stride;
     const auto first = run.groups->Begin(rg);
     return {
       .seg = run.seg,
       .rg_begin = rg,
-      .rg_end = rg + 1,
-      .live = run.rows.begin <= first ? 1U : 0U,
+      .rg_end = end,
+      .live = end - rg - (run.rows.begin <= first ? 0U : 1U),
       .whole = false,
       .rows = {.begin = std::max(run.rows.begin, first),
-               .end = std::min(run.rows.end, run.groups->End(rg))},
+               .end = std::min(run.rows.end, run.groups->End(end - 1))},
     };
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
@@ -837,6 +856,7 @@ struct AnnLocalState final : public VectorScanLocalState {
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
+  irs::doc_id_t root_end = 0;
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
   std::vector<irs::doc_id_t> rescore_docs;

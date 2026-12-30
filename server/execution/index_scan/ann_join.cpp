@@ -269,7 +269,7 @@ void SearchExactly(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
     *prepared,
     {.scorer = scorer, .fetcher = l.score_fetcher, .k = collector.K()});
   EnsurePlanned(static_cast<bool>(root));
-  root->Run(collector);
+  root->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
   Drain(l, query, seg);
 }
 

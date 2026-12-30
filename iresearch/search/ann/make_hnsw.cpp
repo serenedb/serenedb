@@ -50,18 +50,25 @@ class HnswHits : public Root {
       args, segment, irs::detail::NoField(), _provider, _block);
   }
 
-  void Run(Collector& collector) final {
+  void Run(doc_id_t min, doc_id_t max, Collector& collector) final {
     score_t scores[kScoreBlock];
     score_t spread[kScoreBlock];
     doc_id_t docs[kScoreBlock];
     doc_id_t all[kScoreBlock];
     for (size_t i = 0, total = _hits.size(); i < total;) {
-      const auto n =
-        static_cast<uint32_t>(std::min<size_t>(kScoreBlock, total - i));
-      for (uint32_t j = 0; j < n; ++j) {
-        _block[j] = _hits[i + j].score;
-        docs[j] = _hits[i + j].doc;
-        spread[j] = _spreads.empty() ? 0.f : _boost * _spreads[i + j];
+      uint32_t n = 0;
+      for (; i < total && n < kScoreBlock; ++i) {
+        const auto& hit = _hits[i];
+        if (hit.doc < min || hit.doc >= max) {
+          continue;
+        }
+        _block[n] = hit.score;
+        docs[n] = hit.doc;
+        spread[n] = _spreads.empty() ? 0.f : _boost * _spreads[i];
+        ++n;
+      }
+      if (n == 0) {
+        break;
       }
       FetchAndScore(_fetcher, _score, docs, scores, n);
       auto live = n;
@@ -75,7 +82,6 @@ class HnswHits : public Root {
         }
       }
       collector.Append(docs, scores, spread, live);
-      i += n;
     }
   }
 

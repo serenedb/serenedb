@@ -208,9 +208,9 @@ class ProfiledAnn : public QueryProfile::Profiled<ann::Root> {
     _counter.Docs(static_cast<uint64_t>(std::max<int64_t>(_kept, 0)));
   }
 
-  void Run(ann::Collector& collector) final {
+  void Run(doc_id_t min, doc_id_t max, ann::Collector& collector) final {
     const auto before = static_cast<int64_t>(collector.Size());
-    _counter.Time([&] { _inner->Run(collector); });
+    _counter.Time([&] { _inner->Run(min, max, collector); });
     _kept += static_cast<int64_t>(collector.Size()) - before;
   }
 

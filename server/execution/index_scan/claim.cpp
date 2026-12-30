@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -81,13 +82,14 @@ irs::detail::FoldReach ScanGlobalState::UnitSpan(
     return {0, folds};
   }
   return {static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
-                                              : rg_size),
+                                              : (unit.rg_end - unit.rg_begin) *
+                                                  rg_size),
           folds};
 }
 
 bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
                     std::span<const uint32_t> live, bool whole,
-                    uint64_t rows_before) {
+                    uint64_t rows_before, UnitSplit split) {
   if (whole && rows.begin != 0) {
     return false;
   }
@@ -95,6 +97,7 @@ bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
     .seg = seg,
     .first = _size,
     .count = 1,
+    .end_rg = groups.Count(),
     .whole = whole,
     .groups = &groups,
     .rows = rows,
@@ -104,12 +107,18 @@ bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
     run.rows.end = groups.docs;
   } else {
     run.first_rg = rows.begin == 0 ? 0 : groups.Of(rows.begin);
-    const auto end_rg =
-      rows.end == groups.docs ? groups.Count() : groups.Of(rows.end - 1) + 1;
-    run.count = end_rg - run.first_rg;
+    if (rows.end != groups.docs) {
+      run.end_rg = groups.Of(rows.end - 1) + 1;
+    }
+    run.count = run.end_rg - run.first_rg;
+    if (split.units < run.count) {
+      SDB_ASSERT(live.empty() && run.count == groups.Count());
+      run.stride = split.stride;
+      run.count = split.units;
+    }
     if (!live.empty()) {
       const auto from = absl::c_lower_bound(live, run.first_rg) - live.begin();
-      const auto end = absl::c_lower_bound(live, end_rg) - live.begin();
+      const auto end = absl::c_lower_bound(live, run.end_rg) - live.begin();
       if (from == end) {
         return false;
       }
@@ -129,8 +138,7 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _run_groups.push_back(0);
   for (const auto& run : _runs) {
     _left[run.seg].fetch_add(run.count, std::memory_order_relaxed);
-    _run_groups.push_back(_run_groups.back() +
-                          (run.whole ? run.groups->Count() : run.count));
+    _run_groups.push_back(_run_groups.back() + run.Groups());
   }
 }
 
@@ -168,9 +176,7 @@ bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
 }
 
 void ScanUnits::Slice() {
-  const auto weight = [](const Run& run) -> uint64_t {
-    return run.whole ? run.groups->Count() : run.count;
-  };
+  const auto weight = [](const Run& run) -> uint64_t { return run.Groups(); };
   uint64_t total = 0;
   for (const auto& run : _runs) {
     total += weight(run);
@@ -664,6 +670,28 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
   return placed;
 }
 
+constexpr uint64_t kAnnUnitCodes = 4096;
+
+UnitSplit SplitIvf(const VectorScorerOptions& vs,
+                   const SegmentRowGroups& groups) {
+  const auto count = groups.Count();
+  const uint64_t docs = groups.docs;
+  const uint64_t nprobe =
+    vs.nprobe != 0 ? vs.nprobe
+                   : irs::IvfAutoNprobe(docs, vs.posting_size, vs.top_k, 0);
+  const auto codes = std::min(docs, nprobe * vs.posting_size);
+  const auto wanted = std::clamp<uint64_t>(codes / kAnnUnitCodes, 1, count);
+  const auto stride = static_cast<uint32_t>((count + wanted - 1) / wanted);
+  auto units = (count + stride - 1) / stride;
+  for (; units > 1; --units) {
+    const auto tail = docs - groups.Begin((units - 1) * stride);
+    if (codes * tail >= kAnnUnitCodes * docs) {
+      break;
+    }
+  }
+  return {.stride = stride, .units = units};
+}
+
 }  // namespace
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -767,17 +795,26 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     keys.reserve(g.segment_order.size());
   }
   g.units.Reserve(g.segment_order.size());
+  const auto* vs = g.vector_scorer;
+  const bool ivf = vs && !vs->exact && vs->kind == irs::AnnKind::Ivf;
+  const bool by_place =
+    version.insertion_order && (g.in_order || g.NumbersRows());
+  const auto split_of = [&](uint32_t seg) {
+    const auto& segment = g.segments[seg];
+    const bool one_run = !by_place || version.entries[seg]->runs->size() == 1;
+    return ivf && one_run && !segment.skips
+             ? SplitIvf(*vs, segment.groups)
+             : UnitSplit{.stride = 1, .units = segment.groups.Count()};
+  };
   const auto add = [&](uint32_t seg, UnitRows rows, uint64_t rows_before) {
     const auto& segment = g.segments[seg];
     if (g.units.Add(seg, segment.groups, rows,
                     segment.skips ? live_rgs[seg] : std::span<const uint32_t>{},
-                    !segment.split, rows_before) &&
+                    !segment.split, rows_before, split_of(seg)) &&
         ordered) {
       keys.push_back(SegmentKey(g, seg));
     }
   };
-  const bool by_place =
-    version.insertion_order && (g.in_order || g.NumbersRows());
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;
@@ -789,9 +826,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     const auto rows_before = rows;
     rows += sub.LiveDocs();
     const auto count = segment.groups.Count();
+    const auto units = split_of(seg).units;
     const bool split =
       g.splittable &&
-      (count > 1 || (by_place && version.entries[seg]->runs->size() > 1)) &&
+      (units > 1 || (by_place && version.entries[seg]->runs->size() > 1)) &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
@@ -803,8 +841,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     rgs += count;
     segment.split = split;
     segment.planned = true;
-    if (count > 1 && split) {
-      parallel += live_count(seg);
+    if (units > 1 && split) {
+      parallel += segment.skips ? live_count(seg) : units;
     } else {
       ++whole;
       whole_docs += sub.Docs();
@@ -960,7 +998,6 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (l.rg_checks.Empty()) {
     return true;
   }
-  SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
   if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
                    unit.rows.end)) {
     return true;

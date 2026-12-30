@@ -68,6 +68,9 @@ class IvfQueryScan {
 
   void StartCluster(const float* centroid);
 
+  // The next rows may lie before the ones collected so far.
+  void Rewind();
+
   void Collect(Collector& collector, std::span<const doc_id_t> docs,
                const uint64_t* admitted, const score_t* scores,
                const score_t* errors, score_t floor);
@@ -90,6 +93,28 @@ class IvfQueryScan {
   ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _spreads;
   ABSL_CACHELINE_ALIGNED std::array<score_t, kRun> _scores;
   ABSL_CACHELINE_ALIGNED std::array<doc_id_t, kRun> _all;
+};
+
+// Scores the rows of a cluster that lie in a range, for every query that probes
+// the cluster.
+class IvfClusterScan {
+ public:
+  IvfClusterScan(const duckdb::InputFile* doc_in,
+                 const duckdb::InputFile& payload,
+                 const PayloadBlockSetting& setting, size_t queries);
+
+  // `scorer` is started on `cluster` with the readers of `probes`.
+  void Run(const PostingRecord& cluster, std::span<const IvfProbe> probes,
+           irs::detail::ClusterScorer& scorer, std::span<IvfQueryScan> scans,
+           std::span<Collector> collectors, const uint64_t* admitted,
+           doc_id_t min = doc_limits::kMin, doc_id_t max = doc_limits::kEOF);
+
+ private:
+  const duckdb::InputFile* _doc_in;
+  irs::detail::VectorBlockReader _pay;
+  std::vector<score_t> _floors;
+  std::unique_ptr<score_t[]> _scores;
+  std::unique_ptr<score_t[]> _errors;
 };
 
 void ScanIvfClusters(const duckdb::InputFile* doc_in,

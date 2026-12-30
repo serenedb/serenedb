@@ -2401,6 +2401,48 @@ INSTANTIATE_TEST_SUITE_P(
     BoundCase{VectorQuantization::SQ8, VectorMetric::Cosine}),
   BoundCaseName);
 
+TEST(scalar_quantizer_test, rekey_is_local_to_reader) {
+  constexpr uint32_t d = 64;
+  constexpr size_t n = 32;
+  const auto points = MakeSpread(d, n, 13);
+  const auto query = MakeSpread(d, 1, 17);
+  for (const auto quant :
+       {VectorQuantization::SQ8, VectorQuantization::USQ8,
+        VectorQuantization::SQ4, VectorQuantization::USQ4,
+        VectorQuantization::FP16, VectorQuantization::BF16}) {
+    for (const auto metric :
+         {VectorMetric::InnerProduct, VectorMetric::L2Sqr}) {
+      SCOPED_TRACE(::testing::Message() << static_cast<int>(quant) << " "
+                                        << static_cast<int>(metric));
+      const auto f = BuildCodes(quant, d, 0, metric, points, n, {});
+      const auto score = [&](QuantizerReader& reader) {
+        std::array<score_t, 2 * n> result;
+        const std::span<const byte_type> block{f.codes.data(), f.codes.size()};
+        reader.ComputeBlock(block, kNoPrune, result.data());
+        reader.BlockErrors(block, {result.data(), n}, result.data() + n);
+        return result;
+      };
+      auto cb = f.stats->MakeCodebook(query);
+      auto sibling = MakeQuantizerReader(cb);
+      auto reader = MakeQuantizerReader(cb);
+      cb.reset();
+      const auto original = score(*sibling);
+      EXPECT_EQ(original, score(*reader));
+      for (uint32_t seed : {19U, 23U}) {
+        auto replacement = MakeSpread(d, 1, seed);
+        auto reference = MakeQuantizerReader(f.stats->MakeCodebook(query));
+        ASSERT_TRUE(reference->SetQuery(replacement));
+        const auto expected = score(*reference);
+        ASSERT_TRUE(reader->SetQuery(replacement));
+        std::ranges::fill(replacement, 0.f);
+        EXPECT_NE(original, expected);
+        EXPECT_EQ(expected, score(*reader));
+        EXPECT_EQ(original, score(*sibling));
+      }
+    }
+  }
+}
+
 TEST(sq8_quantizer_test, inner_product_tracks_decoded_rows) {
   constexpr uint32_t d = 512;
   constexpr size_t n = 400;

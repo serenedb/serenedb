@@ -228,7 +228,7 @@ std::vector<irs::doc_id_t> RunKnn(const tests::Reader& reader,
     }
     irs::ann::SharedFloor floor{static_cast<uint32_t>(k)};
     irs::ann::Collector candidates{floor, static_cast<uint32_t>(k)};
-    ann->Run(candidates);
+    ann->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, candidates);
     for (const auto& hit : candidates.Flush()) {
       collector.Add(hit.score, hit.doc);
     }

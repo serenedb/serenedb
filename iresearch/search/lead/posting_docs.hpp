@@ -48,6 +48,10 @@ class PostingLead : public PostingLeaf<InputType, kCursorShape> {
             this->_left_in_leaf + 1};
   }
 
+  uint32_t Ordinal(uint32_t docs_count) const noexcept {
+    return docs_count - this->_left_in_list - this->_left_in_leaf - 1;
+  }
+
   IRS_FORCE_INLINE doc_id_t NextLeaf() {
     this->_left_in_leaf = 0;
     return this->Next();

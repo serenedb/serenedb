@@ -59,6 +59,10 @@ void IvfQueryScan::Score(const irs::detail::ScoreArgs& args,
 
 void IvfQueryScan::StartCluster(const float* centroid) {
   _reader->StartCluster(centroid);
+  Rewind();
+}
+
+void IvfQueryScan::Rewind() {
   if (_table && _started) {
     _table->Rewind();
   }
@@ -121,6 +125,57 @@ uint32_t IvfQueryScan::Narrow(uint32_t n) {
   return live;
 }
 
+IvfClusterScan::IvfClusterScan(const duckdb::InputFile* doc_in,
+                               const duckdb::InputFile& payload,
+                               const PayloadBlockSetting& setting,
+                               size_t queries)
+  : _doc_in{doc_in},
+    _pay{payload, setting},
+    _scores{std::make_unique_for_overwrite<score_t[]>(
+      queries * irs::detail::ClusterScorer::kRun)},
+    _errors{std::make_unique_for_overwrite<score_t[]>(
+      queries * irs::detail::ClusterScorer::kRun)} {}
+
+void IvfClusterScan::Run(const PostingRecord& cluster,
+                         std::span<const IvfProbe> probes,
+                         irs::detail::ClusterScorer& scorer,
+                         std::span<IvfQueryScan> scans,
+                         std::span<Collector> collectors,
+                         const uint64_t* admitted, doc_id_t min, doc_id_t max) {
+  constexpr size_t kRun = irs::detail::ClusterScorer::kRun;
+  const bool track = scans.front().TracksErrors();
+  const auto& [meta, pos] = cluster;
+  _floors.resize(probes.size());
+  _pay.Reset(pos.pay_start);
+  _pay.ReadAheadUntil(scorer.Records());
+  Resolve(_doc_in, [&]<typename InputType>() {
+    irs::detail::PostingLead<InputType> list;
+    list.Prepare(meta, _doc_in, IndexFeatures::None, false);
+    for (auto doc = list.Probe(min); doc < max; doc = list.NextLeaf()) {
+      const auto leaf = list.Leaf();
+      const auto docs =
+        leaf.back() < max
+          ? leaf
+          : leaf.first(absl::c_lower_bound(leaf, max) - leaf.begin());
+      for (size_t i = 0; i < probes.size(); ++i) {
+        _floors[i] = collectors[probes[i].query].Floor();
+      }
+      scorer.Score(_pay, list.Ordinal(meta.docs_count),
+                   static_cast<uint32_t>(docs.size()), _floors, _scores.get(),
+                   _errors.get());
+      for (size_t i = 0; i < probes.size(); ++i) {
+        const auto q = probes[i].query;
+        scans[q].Collect(
+          collectors[q], docs, admitted, _scores.get() + i * kRun,
+          track ? _errors.get() + i * kRun : nullptr, _floors[i]);
+      }
+      if (docs.size() != leaf.size()) {
+        break;
+      }
+    }
+  });
+}
+
 void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      const duckdb::InputFile& payload,
                      std::span<const IvfCluster> clusters,
@@ -128,54 +183,24 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      std::span<IvfQueryScan> scans,
                      std::span<Collector> collectors,
                      const uint64_t* admitted) {
-  constexpr size_t kRun = irs::detail::ClusterScorer::kRun;
   const auto setting = scans.front().Reader().BlockSetting();
-  const bool track = scans.front().TracksErrors();
-  irs::detail::VectorBlockReader pay{payload, setting};
+  IvfClusterScan scan{doc_in, payload, setting, scans.size()};
   irs::detail::ClusterScorer scorer;
-  if (track) {
+  if (scans.front().TracksErrors()) {
     scorer.TrackErrors();
   }
   std::vector<QuantizerReader*> readers;
-  std::vector<score_t> floors;
-  const auto scores =
-    std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
-  const auto errors =
-    std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
-  Resolve(doc_in, [&]<typename InputType>() {
-    for (const auto& cluster : clusters) {
-      const auto group = probes.subspan(cluster.first, cluster.count);
-      const auto& [meta, pos] = cluster.record;
-      readers.clear();
-      for (const auto& probe : group) {
-        scans[probe.query].StartCluster(probe.centroid);
-        readers.push_back(&scans[probe.query].Reader());
-      }
-      floors.resize(group.size());
-      scorer.Start(setting, pos.pos_offset, meta.docs_count, readers);
-      pay.Reset(pos.pay_start);
-      pay.ReadAheadUntil(scorer.Records());
-      irs::detail::PostingLead<InputType> list;
-      list.Prepare(meta, doc_in, IndexFeatures::None, false);
-      uint32_t base = 0;
-      for (auto doc = list.Next(); !doc_limits::eof(doc);
-           doc = list.NextLeaf()) {
-        const auto docs = list.Leaf();
-        for (size_t i = 0; i < group.size(); ++i) {
-          floors[i] = collectors[group[i].query].Floor();
-        }
-        scorer.Score(pay, base, static_cast<uint32_t>(docs.size()), floors,
-                     scores.get(), errors.get());
-        for (size_t i = 0; i < group.size(); ++i) {
-          const auto q = group[i].query;
-          scans[q].Collect(
-            collectors[q], docs, admitted, scores.get() + i * kRun,
-            track ? errors.get() + i * kRun : nullptr, floors[i]);
-        }
-        base += static_cast<uint32_t>(docs.size());
-      }
+  for (const auto& cluster : clusters) {
+    const auto group = probes.subspan(cluster.first, cluster.count);
+    readers.clear();
+    for (const auto& probe : group) {
+      scans[probe.query].StartCluster(probe.centroid);
+      readers.push_back(&scans[probe.query].Reader());
     }
-  });
+    scorer.Start(setting, cluster.record.pos.pos_offset,
+                 cluster.record.meta.docs_count, readers);
+    scan.Run(cluster.record, group, scorer, scans, collectors, admitted);
+  }
 }
 
 void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,

@@ -409,7 +409,8 @@ class FileSystem {
                              idx_t location);
   //! ReadScattered that tells [progress] of each target as it fills, when the
   //! file system reads the bytes in order from a response it has checked; one
-  //! that cannot tells nothing
+  //! that cannot tells nothing. The last target may be left to the return, so
+  //! that who waits for it finds the read ended and logged
   virtual void ReadStreamed(FileHandle& handle,
                             std::span<const FileReadTarget> targets,
                             idx_t location, FileReadProgress& progress);

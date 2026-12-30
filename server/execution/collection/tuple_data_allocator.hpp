@@ -159,7 +159,8 @@ class TupleDataAllocator {
                    arena_vector<BufferHandle>& pinned_handles,
                    buffer_handle_map_t& handles, idx_t size);
   //! Pins the given row/heap block
-  BufferHandle& PinBlock(std::span<TupleDataBlock> blocks,
+  BufferHandle& PinBlock(TupleDataPinProperties properties,
+                         std::span<TupleDataBlock> blocks,
                          buffer_handle_map_t& handles, uint32_t block_index);
   //! Gets the pointer to the rows for the given chunk part
   data_ptr_t GetRowPointer(TupleDataPinState& state,

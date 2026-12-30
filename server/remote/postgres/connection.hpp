@@ -77,7 +77,6 @@ class PostgresConnection final {
   duckdb::ClientContext* _context;
   const catalog::Object* _server;
   std::string _before;
-  bool _copies_out = false;
 };
 
 using PostgresPool = ConnectionPool<PostgresConnection>;

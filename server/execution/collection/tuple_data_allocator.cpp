@@ -190,9 +190,10 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
     const auto chunk_rows =
       STANDARD_VECTOR_SIZE -
       (chunks.empty() ? 0 : chunks.back()->count % STANDARD_VECTOR_SIZE);
-    const auto block = PinBlock(row_blocks, pin_state.row_handles,
-                                NumericCast<uint32_t>(row_blocks.size() - 1))
-                         .GetDataMutable();
+    const auto block =
+      PinBlock(pin_state.properties, row_blocks, pin_state.row_handles,
+               NumericCast<uint32_t>(row_blocks.size() - 1))
+        .GetDataMutable();
     cursor.rows.Assign(
       block + row_block.size,
       std::min(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
@@ -205,9 +206,10 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
                   std::max(buffer_manager.GetBlockSize(), heap_size));
     }
     const auto& heap_block = heap_blocks.back();
-    const auto block = PinBlock(heap_blocks, pin_state.heap_handles,
-                                NumericCast<uint32_t>(heap_blocks.size() - 1))
-                         .GetDataMutable();
+    const auto block =
+      PinBlock(pin_state.properties, heap_blocks, pin_state.heap_handles,
+               NumericCast<uint32_t>(heap_blocks.size() - 1))
+        .GetDataMutable();
     cursor.heap.Assign(block + heap_block.size, heap_block.RemainingCapacity());
   }
   if (pin_state.properties == TupleDataPinProperties::KEEP_EVERYTHING_PINNED) {
@@ -304,8 +306,8 @@ void TupleDataAllocator::InitializeChunkStateInternal(
     // Set up row locations for the scan
     const auto row_width = layout.GetRowWidth();
     const auto base_row_ptr = GetRowPointer(pin_state, part);
-    for (idx_t i = 0; i < next; i++) {
-      row_locations[offset + i] = base_row_ptr + i * row_width;
+    for (idx_t i = 0, row = 0; i < next; i++, row += row_width) {
+      row_locations[offset + i] = base_row_ptr + row;
     }
 
     if (layout.AllConstant()) {  // Can't have a heap
@@ -668,14 +670,17 @@ void TupleDataAllocator::CreateBlock(arena_vector<TupleDataBlock>& blocks,
   handles.emplace(block_index, std::move(buffer_handle));
 }
 
-BufferHandle& TupleDataAllocator::PinBlock(std::span<TupleDataBlock> blocks,
-                                           buffer_handle_map_t& handles,
-                                           const uint32_t block_index) {
+BufferHandle& TupleDataAllocator::PinBlock(
+  [[maybe_unused]] const TupleDataPinProperties properties,
+  std::span<TupleDataBlock> blocks, buffer_handle_map_t& handles,
+  const uint32_t block_index) {
   auto it = handles.find(block_index);
   if (it == handles.end()) {
     D_ASSERT(block_index < blocks.size());
     auto& block = blocks[block_index];
     D_ASSERT(block.handle);
+    D_ASSERT(properties != TupleDataPinProperties::ALREADY_PINNED ||
+             block.handle->GetMemory().GetReaders() != 0);
     it = handles.emplace(block_index, buffer_manager.Pin(context, block.handle))
            .first;
   }
@@ -687,7 +692,8 @@ data_ptr_t TupleDataAllocator::GetRowPointer(TupleDataPinState& pin_state,
   D_ASSERT(part.row_block_index < row_blocks.size());
   D_ASSERT(part.row_block_offset + part.count * layout.GetRowWidth() <=
            row_blocks[part.row_block_index].size);
-  return PinBlock(row_blocks, pin_state.row_handles, part.row_block_index)
+  return PinBlock(pin_state.properties, row_blocks, pin_state.row_handles,
+                  part.row_block_index)
            .GetDataMutable() +
          part.row_block_offset;
 }
@@ -697,7 +703,8 @@ data_ptr_t TupleDataAllocator::GetBaseHeapPointer(
   D_ASSERT(part.heap_block_index < heap_blocks.size());
   D_ASSERT(part.heap_block_offset + part.total_heap_size <=
            heap_blocks[part.heap_block_index].size);
-  return PinBlock(heap_blocks, pin_state.heap_handles, part.heap_block_index)
+  return PinBlock(pin_state.properties, heap_blocks, pin_state.heap_handles,
+                  part.heap_block_index)
     .GetDataMutable();
 }
 

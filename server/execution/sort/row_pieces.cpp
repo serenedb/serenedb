@@ -173,8 +173,8 @@ void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count,
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   const size_t width = _format.Width();
-  for (size_t i = 0; i < count; ++i) {
-    locations[i] = to + i * width;
+  for (size_t i = 0, row = 0; i < count; ++i, row += width) {
+    locations[i] = to + row;
   }
   const auto slice = _slices.Slice(begin, count);
   if (!_format.Layout().AllConstant()) {

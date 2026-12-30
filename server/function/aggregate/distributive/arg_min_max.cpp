@@ -604,7 +604,8 @@ AggregateFunctionSet ArgMinNullsLastFun::GetFunctions() {
 }
 
 AggregateFunctionSet ArgMaxNullsLastFun::GetFunctions() {
-  auto fun = ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  auto fun =
+    ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
   fun.ApplyToFunctions(
     [](AggregateFunction& function) { function.SetKeepsNullRows(true); });
   return fun;

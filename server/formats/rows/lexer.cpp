@@ -196,6 +196,15 @@ bool EmitShape(void* shapes, const RowCount& row) {
 
 }  // namespace
 
+#ifdef SDB_GTEST
+ScopedPortableRowRuns::ScopedPortableRowRuns(bool enable) noexcept
+  : _previous{portable_runs.exchange(enable, std::memory_order_relaxed)} {}
+
+ScopedPortableRowRuns::~ScopedPortableRowRuns() noexcept {
+  portable_runs.store(_previous, std::memory_order_relaxed);
+}
+#endif
+
 #ifdef DUCKDB_ROW_RUN_AVX512
 bool RowRunAvx512Supported() {
   static const bool supported = [] {

@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE itc_items (sku int, site int, stock int);
+
+statement ok
+INSERT INTO itc_items VALUES (1, 10, 5), (2, 20, 7);
+
+statement ok
+CREATE INDEX itc_lookup ON itc_items (sku);
+
+statement error
+INSERT INTO itc_items VALUES (1, 30, 2) ON CONFLICT DO UPDATE SET stock = excluded.stock;
+----
+<REGEX>:.*There are no UNIQUE/PRIMARY KEY constraints that refer to this table, specify ON CONFLICT columns manually.*
+
+
+statement ok
+CREATE UNIQUE INDEX itc_sku ON itc_items (sku);
+
+statement ok
+INSERT INTO itc_items VALUES (1, 30, 2) ON CONFLICT DO UPDATE SET stock = itc_items.stock + excluded.stock;
+
+statement ok
+CREATE UNIQUE INDEX itc_site ON itc_items (site);
+
+statement error
+INSERT INTO itc_items VALUES (1, 20, 9) ON CONFLICT DO UPDATE SET stock = excluded.stock;
+----
+<REGEX>:.*Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints.*
+
+
+statement ok
+DROP INDEX itc_sku;
+
+statement ok
+INSERT INTO itc_items VALUES (1, 20, 9) ON CONFLICT DO UPDATE SET stock = itc_items.stock + excluded.stock;
+
+query
+SELECT sku, site, stock FROM itc_items ORDER BY site;
+----
+sku	site	stock
+1	10	7
+2	20	16
+
+statement ok
+DROP TABLE itc_items;

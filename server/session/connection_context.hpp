@@ -366,6 +366,8 @@ class ConnectionContext final
   }
 
   bool IsActiveResult(ConnectionLock& lock, duckdb::BaseQueryResult& result);
+  std::shared_ptr<const duckdb::PreparedStatementData> StatementOf(
+    const duckdb::BaseQueryResult& result) const;
   bool HasActiveQuery() const noexcept { return !!_active_query; }
   void ResumeQuery(bool failure_keeps_block);
   duckdb::Executor& GetExecutor();

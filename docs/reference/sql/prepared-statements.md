@@ -69,6 +69,7 @@ Using the CLI client, the statement is executed as follows.
 
 <SqlLogicTest id="reference/sql/prepared-statements/example_007" />
 
+The SQL text passed to `query()` can introduce parameters at execution time. If the supplied arguments leave a parameter’s type unresolved, execution fails with `Not all parameters were bound`.
 
 ### Declared Parameter Types
 

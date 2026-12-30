@@ -33,6 +33,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -284,7 +285,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
-    if (!given && !planned->properties.bound_all_parameters) {
+    if (!planned->properties.bound_all_parameters) {
       return false;
     }
     prepared = std::move(planned);
@@ -313,16 +314,22 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       refused,
       [](const RefusedArgument& argument) { return !argument.has_cast; });
     auto failing_casts = std::numeric_limits<size_t>::max();
+    bool is_planned = false;
     try {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
         failing_casts = CountFailingCasts(*plan);
       }
-      plan_again(&arguments, false);
+      is_planned = plan_again(&arguments, false);
     } catch (const irs::SqlError&) {
-      if (!refused.empty()) {
-        std::rethrow_exception(refused.front().error);
+      if (refused.empty()) {
+        throw;
       }
-      throw;
+    }
+    if (!is_planned) {
+      if (refused.empty()) {
+        throw irs::ParameterNotResolved();
+      }
+      std::rethrow_exception(refused.front().error);
     }
     if (lacks_cast != refused.end() &&
         CountFailingCasts(*plan) > failing_casts) {

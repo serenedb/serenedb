@@ -1062,6 +1062,9 @@ bool Exchange::Attempt() {
     }
     if (reused) {
       LogConnection(_options, "connection_cache_hit", url);
+      SDB_IF_FAILURE("http_reused_connection_closed") {
+        _connection->stream.Close();
+      }
     }
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
@@ -1102,7 +1105,7 @@ bool Exchange::Attempt() {
       }
       const bool unsent = connection.stream.BytesSent() == sent_before;
       if (!fresh && connection.stream.BytesReceived() == received_before &&
-          (unsent || !_request.once)) {
+          (unsent || Repeatable())) {
         key = std::move(connection.key);
         Drop(false);
         continue;

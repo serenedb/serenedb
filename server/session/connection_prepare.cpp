@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -89,6 +90,8 @@ ConnectionContext::BindStatement(
   std::unique_ptr<duckdb::SQLStatement> statement) {
   auto bound = std::make_shared<duckdb::PreparedStatementData>(statement->type);
   RunFunctionInTransaction([&] {
+    const absl::Cleanup end_deadline = [&] { SetDeadline({}); };
+    StartDeadline();
     duckdb::Planner planner{*this};
     planner.CreatePlan(std::move(statement));
     if (planner.plan) {

@@ -1,0 +1,521 @@
+hash-threshold 100
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_words_pos AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_words AS split_text(case := 'lower') WITH (frequency);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_words_offs AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE mw (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO mw VALUES
+    (1, 'quick brown fox'),
+    (2, 'quick brown x fox'),
+    (3, 'quick x brown fox'),
+    (4, 'quick x brown x fox'),
+    (5, 'quick x x x brown x x x fox'),
+    (6, 'fox brown quick'),
+    (7, 'quick x brown x fox quick brown fox'),
+    (8, 'quick brown'),
+    (10, 'sun moon pad pad pad pad'),
+    (11, 'sun pad moon pad pad pad'),
+    (12, 'sun pad pad moon pad pad');
+
+statement ok
+CREATE INDEX mw_pos ON mw USING inverted (a, b mw_words_pos);
+
+statement ok
+CREATE INDEX mw_txt ON mw USING inverted (a, b mw_words) INCLUDE (b);
+
+statement ok
+CREATE INDEX mw_offs ON mw USING inverted (a, b mw_words_offs);
+
+statement ok
+VACUUM (FLUSH_TABLE) mw;
+
+# ----------------------------------------------------------------------
+# 'quick' ... 'brown' ... 'fox' in order spans, from 'quick' to 'fox':
+#  1: 3   2: 4   3: 4   4: 5   5: 9   6: reversed   7: 5, then 3   8: no fox
+# Without a width every ordered row matches.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox') ORDER BY a;
+----
+a
+1
+2
+3
+4
+5
+7
+
+# ----------------------------------------------------------------------
+# maxwidth := 4 keeps the rows with a match of at most 4 positions.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 4) ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 4) ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 5) ORDER BY a;
+----
+a
+1
+2
+3
+4
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 5) ORDER BY a;
+----
+a
+1
+2
+3
+4
+7
+
+# ----------------------------------------------------------------------
+# A width as narrow as the words leaves every gap at its minimum: an exact phrase.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 3) ORDER BY a;
+----
+a
+1
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 3) ORDER BY a;
+----
+a
+1
+7
+
+# ----------------------------------------------------------------------
+# A width bounds interval gaps too: 'quick', 0 to 3 words, 'fox' within 3 positions.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, 3], 'fox', maxwidth := 3) ORDER BY a;
+----
+a
+1
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('quick', [0, 3], 'fox', maxwidth := 3) ORDER BY a;
+----
+a
+1
+7
+
+# ----------------------------------------------------------------------
+# fn:maxwidth over fn:ordered is the same query.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ to_tsquery('fn:maxwidth(4 fn:ordered(quick brown fox))') ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ to_tsquery('fn:maxwidth(4 fn:ordered(quick brown fox))') ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+SELECT a FROM mw_pos WHERE b @@ to_tsquery('fn:maxwidth(3 fn:ordered(quick brown fox))') ORDER BY a;
+----
+a
+1
+7
+
+# ----------------------------------------------------------------------
+# The widest width bounds nothing: every ordered row matches.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 2147483647) ORDER BY a;
+----
+a
+1
+2
+3
+4
+5
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 2147483647) ORDER BY a;
+----
+a
+1
+2
+3
+4
+5
+7
+
+query
+SELECT a FROM mw_pos WHERE b @@ to_tsquery('fn:maxwidth(2147483647 fn:ordered(quick x brown fox))') ORDER BY a;
+----
+a
+3
+4
+5
+7
+
+query
+SELECT a FROM mw_txt WHERE b @@ to_tsquery('fn:maxwidth(2147483647 fn:ordered(quick x brown fox))') ORDER BY a;
+----
+a
+3
+4
+5
+7
+
+# ----------------------------------------------------------------------
+# A width given in TSQUERY text is the same query; a NULL width folds the
+# predicate to NULL: no rows.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ 'ts_phrase(''quick'', [0, NULL], ''brown'', [0, NULL], ''fox'', maxwidth := 4)'::TSQUERY ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'fox', maxwidth := NULL) ORDER BY a;
+----
+a
+
+# ----------------------------------------------------------------------
+# Scoring: the same-size rows 10, 11, 12 hold 'sun' and 'moon' in spans of
+# width 2, 3 and 4. Within 3 positions row 12 drops out, and row 10, whose
+# match is the narrowest the phrase allows, scores above row 11.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('sun', [0, NULL], 'moon', maxwidth := 3) ORDER BY BM25(mw_pos.tableoid) DESC, a;
+----
+a
+10
+11
+
+query
+SELECT a FROM mw_txt WHERE b @@ ts_phrase('sun', [0, NULL], 'moon', maxwidth := 3) ORDER BY BM25(mw_txt.tableoid) DESC, a;
+----
+a
+10
+11
+
+query
+SELECT a FROM mw_pos WHERE b @@ to_tsquery('fn:maxwidth(3 fn:ordered(sun moon))') ORDER BY BM25(mw_pos.tableoid) DESC, a;
+----
+a
+10
+11
+
+# ----------------------------------------------------------------------
+# Only the matches that fit are highlighted. Without a width both matches
+# of row 7 are, and adjacent marks merge into one.
+# ----------------------------------------------------------------------
+
+query
+SELECT a, ts_highlight(b, ts_offsets(b)) AS h FROM mw_offs WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox') AND a = 7;
+----
+a	h
+7	<b>quick x brown x fox quick brown fox</b>
+
+query
+SELECT a, ts_highlight(b, ts_offsets(b)) AS h FROM mw_offs WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 4) AND a = 7;
+----
+a	h
+7	quick x brown x fox <b>quick brown fox</b>
+
+# ----------------------------------------------------------------------
+# Positions are counted after analysis: a removed stop word takes none.
+# ----------------------------------------------------------------------
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_stop AS split_text(case := 'lower') | remove_stopwords(['the']) WITH (frequency, position);
+
+statement ok
+CREATE TABLE mw_counted (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO mw_counted VALUES (1, 'quick the brown fox'), (2, 'quick x brown fox');
+
+statement ok
+CREATE INDEX mw_counted_idx ON mw_counted USING inverted (a, b mw_stop);
+
+statement ok
+VACUUM (FLUSH_TABLE) mw_counted;
+
+query
+SELECT a FROM mw_counted_idx WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 3) ORDER BY a;
+----
+a
+1
+
+# ----------------------------------------------------------------------
+# Synonyms at one position take one position, and any of them matches:
+# 'red' ... 'car' ... 'fast' spans 3 positions in row 1 and 5 in row 2.
+# ----------------------------------------------------------------------
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_syn AS split_text(case := 'lower') | expand_solr_synonyms('car, automobile, auto') WITH (frequency, position);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_syn_words AS split_text(case := 'lower') | expand_solr_synonyms('car, automobile, auto') WITH (frequency);
+
+statement ok
+CREATE TABLE mw_cars (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO mw_cars VALUES (1, 'red auto fast'), (2, 'red big automobile very fast'), (3, 'red car');
+
+statement ok
+CREATE INDEX mw_cars_pos ON mw_cars USING inverted (a, b mw_syn);
+
+statement ok
+CREATE INDEX mw_cars_txt ON mw_cars USING inverted (a, b mw_syn_words) INCLUDE (b);
+
+statement ok
+VACUUM (FLUSH_TABLE) mw_cars;
+
+query
+SELECT a FROM mw_cars_pos WHERE b @@ ts_phrase('red', [0, NULL], 'car', [0, NULL], 'fast', maxwidth := 3) ORDER BY a;
+----
+a
+1
+
+query
+SELECT a FROM mw_cars_txt WHERE b @@ ts_phrase('red', [0, NULL], 'car', [0, NULL], 'fast', maxwidth := 3) ORDER BY a;
+----
+a
+1
+
+query
+SELECT a FROM mw_cars_pos WHERE b @@ ts_phrase('red', [0, NULL], 'car', [0, NULL], 'fast', maxwidth := 5) ORDER BY a;
+----
+a
+1
+2
+
+query
+SELECT a FROM mw_cars_txt WHERE b @@ ts_phrase('red', [0, NULL], 'car', [0, NULL], 'fast', maxwidth := 5) ORDER BY a;
+----
+a
+1
+2
+
+# ----------------------------------------------------------------------
+# On a shingle column with positions, runs of words are looked up as
+# shingles under a width too, so no unigrams are needed: 'quick brown' ...
+# 'lazy dog' spans 6 positions in row 1 and 4 in row 2. Without positions
+# such a phrase matches word by word, which needs unigrams.
+# ----------------------------------------------------------------------
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_shingles AS generate_shingles(split_text_csv(' '), 2, 2, output_unigrams := false) WITH (frequency, position);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY mw_shingles_words AS generate_shingles(split_text_csv(' '), 2, 2, output_unigrams := false) WITH (frequency);
+
+statement ok
+CREATE TABLE mw_runs (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+INSERT INTO mw_runs VALUES (1, 'quick brown and the lazy dog'), (2, 'quick brown lazy dog'), (3, 'lazy dog quick brown');
+
+statement ok
+CREATE INDEX mw_runs_pos ON mw_runs USING inverted (a, b mw_shingles);
+
+statement ok
+CREATE INDEX mw_runs_txt ON mw_runs USING inverted (a, b mw_shingles_words) INCLUDE (b);
+
+statement ok
+VACUUM (FLUSH_TABLE) mw_runs;
+
+query
+SELECT a FROM mw_runs_pos WHERE b @@ ts_phrase('quick brown', [0, NULL], 'lazy dog', maxwidth := 5) ORDER BY a;
+----
+a
+2
+
+query
+SELECT a FROM mw_runs_pos WHERE b @@ ts_phrase('quick brown', [0, NULL], 'lazy dog', maxwidth := 6) ORDER BY a;
+----
+a
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mw_runs_pos WHERE b @@ ts_phrase('quick brown', [0, NULL], 'lazy dog', maxwidth := 5);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=<slt:ignore>) Index: mw_runs_pos; Lookup: search; Projections: a
+  Index Filter:
+    Phrase {Field: b(string); Parts: "Term:quick brown(0, 0); Term:lazy dog(2, 3);"; Separator: ' '; MaxWidth: 4}
+
+query error
+SELECT a FROM mw_runs_txt WHERE b @@ ts_phrase('quick brown', [0, NULL], 'lazy dog', maxwidth := 5);
+----
+db error: ERROR: ts_phrase on a shingle column without unigrams supports only phrases its shingles cover
+HINT: Slop, interval gaps, pattern parts and maxwidth without positions match unigrams; create the dictionary with `output_unigrams := true`.
+
+
+# ----------------------------------------------------------------------
+# EXPLAIN shows the gaps the width leaves and the width itself; an exact
+# phrase shows no width.
+# ----------------------------------------------------------------------
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 4);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: mw_pos; Lookup: search; Projections: a
+  Index Filter:
+    Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 2); Term:fox(1, 2);"; MaxWidth: 4}
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 3);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: mw_pos; Lookup: search; Projections: a
+  Index Filter:
+    Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"}
+
+# ----------------------------------------------------------------------
+# Phrases that differ only in their width are different filters: both stay,
+# and the rows are those within 4 positions with at most 1 word in each gap.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 5) AND b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 4) ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 5) AND b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 4);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: mw_pos; Lookup: search; Projections: a
+  Index Filter:
+    And
+      Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 2); Term:fox(1, 2);"; MaxWidth: 5}
+      Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 2); Term:fox(1, 2);"; MaxWidth: 4}
+
+# ----------------------------------------------------------------------
+# ts_explain shows the width and wraps the phrase in MAXWIDTH/W.
+# ----------------------------------------------------------------------
+
+query
+SELECT ts_explain(mw_pos.tableoid)::JSON->'phrase' AS phrase, ts_explain(mw_pos.tableoid)::JSON->'maxwidth' AS maxwidth, split_part(ts_explain_json(ts_explain(mw_pos.tableoid))->>'description', ' [', 1) AS description
+FROM mw_pos
+WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 4)
+ORDER BY BM25(mw_pos.tableoid) DESC, a
+LIMIT 1;
+----
+phrase	maxwidth	description
+["quick",{"max":1,"min":0},"brown",{"max":1,"min":0},"fox"]	4	weight(b:MAXWIDTH/4("quick ?{0,1} brown ?{0,1} fox"))
+
+# ----------------------------------------------------------------------
+# Errors.
+# ----------------------------------------------------------------------
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'brown', [0, NULL], 'fox', maxwidth := 2);
+----
+db error: ERROR: maxwidth 2 is narrower than the phrase, which spans at least 3 positions
+HINT: Positions are counted after analysis: a removed stop word takes none, and a word split into several tokens takes one per token.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick-brown', [0, NULL], 'fox', maxwidth := 2);
+----
+db error: ERROR: maxwidth 2 is narrower than the phrase, which spans at least 3 positions
+HINT: Positions are counted after analysis: a removed stop word takes none, and a word split into several tokens takes one per token.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'fox', maxwidth := 0);
+----
+db error: ERROR: ts_phrase maxwidth must be between 1 and 2147483647, got 0
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, NULL], 'fox', maxwidth := 2147483648);
+----
+db error: ERROR: ts_phrase maxwidth must be between 1 and 2147483647, got 2147483648
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', 'brown', maxwidth := 4, slop := 1);
+----
+db error: ERROR: ts_phrase maxwidth can't be combined with slop
+HINT: Use either `maxwidth := W` or slop, not both.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', 'brown', maxwidth := 4)::slop(1);
+----
+db error: ERROR: ts_phrase maxwidth can't be combined with slop
+HINT: Use either `maxwidth := W` or slop, not both.
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ ('quick' ## ts_phrase('brown', [0, NULL], 'fox', maxwidth := 3));
+----
+db error: ERROR: ## part must not carry maxwidth
+HINT: A width bounds a whole phrase: write it as one ts_phrase(..., maxwidth := W).
+
+
+query error
+SELECT a FROM mw_pos WHERE b @@ to_tsquery('fn:maxwidth(2 fn:ordered(quick brown fox))');
+----
+db error: ERROR: maxwidth 2 is narrower than the phrase, which spans at least 3 positions
+HINT: Positions are counted after analysis: a removed stop word takes none, and a word split into several tokens takes one per token.

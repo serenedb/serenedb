@@ -478,7 +478,9 @@ duckdb::Executor& ConnectionContext::GetExecutor() {
 }
 
 std::string_view ConnectionContext::GetCurrentQuery() const {
-  SDB_ASSERT(_active_query);
+  if (!_active_query) {
+    return {};
+  }
   return _active_query->query;
 }
 
@@ -499,6 +501,13 @@ ConnectionContext::ActiveStatementProperties() const {
 bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
                                        duckdb::BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);
+}
+
+std::shared_ptr<const duckdb::PreparedStatementData>
+ConnectionContext::StatementOf(const duckdb::BaseQueryResult& result) const {
+  return _active_query && _active_query->IsOpenResult(result)
+           ? _active_query->prepared
+           : nullptr;
 }
 
 std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
@@ -914,7 +923,7 @@ void ConnectionContext::RunNested(
 std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(
   duckdb::Binder& binder, duckdb::BoundStatement statement) {
   binder.CheckPrivileges();
-  const NestedQuery nested{*this, _active_query->query};
+  const NestedQuery nested{*this, std::string{GetCurrentQuery()}};
   auto prepared = std::make_shared<duckdb::PreparedStatementData>(
     duckdb::StatementType::SELECT_STATEMENT);
   {

@@ -26,6 +26,7 @@
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2784,10 +2785,64 @@ TEST_F(LuceneParserTest, FnMaxWidthOverAPair) {
   const auto& phrase =
     irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
   EXPECT_EQ(2, phrase.options().size());
+  EXPECT_EQ(3U, phrase.options().max_width());
+  const auto& beta = *std::next(phrase.options().begin());
+  EXPECT_EQ(1U, beta.offs_min);
+  EXPECT_EQ(2U, beta.offs_max);
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthOverManyTerms) {
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "fn:maxwidth(5 fn:ordered(alpha beta gamma))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  EXPECT_EQ(5U, phrase.options().max_width());
+  for (const auto& info :
+       std::span{phrase.options().begin() + 1, phrase.options().end()}) {
+    EXPECT_EQ(1U, info.offs_min);
+    EXPECT_EQ(3U, info.offs_max);
+  }
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthAsNarrowAsItsTermsIsAPhrase) {
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "fn:maxwidth(3 fn:ordered(alpha beta gamma))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(3, phrase.options().size());
+  EXPECT_EQ(0U, phrase.options().max_width());
+  EXPECT_FALSE(phrase.options().HasIntervals());
 }
 
 TEST_F(LuceneParserTest, FnMaxWidthTooNarrowIsRefused) {
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:maxwidth(1 fn:ordered(a b))"));
+  try {
+    irs::ParseQuery(ctx, "fn:maxwidth(2 fn:ordered(alpha beta gamma))");
+    ADD_FAILURE() << "parsed";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.message(),
+              "maxwidth 2 is narrower than the phrase, which spans at least 3 "
+              "positions");
+  }
+}
+
+TEST_F(LuceneParserTest, FnMaxWidthWidestOverManyTerms) {
+  ASSERT_TRUE(irs::ParseQuery(
+    ctx, "fn:maxwidth(2147483647 fn:ordered(alpha beta gamma delta))"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(4, phrase.options().size());
+  EXPECT_EQ(2147483647U, phrase.options().max_width());
+  for (const auto& info :
+       std::span{phrase.options().begin() + 1, phrase.options().end()}) {
+    EXPECT_EQ(1U, info.offs_min);
+    EXPECT_EQ(2147483644U, info.offs_max);
+  }
+  EXPECT_NO_THROW(phrase.options().CheckWidth());
 }
 
 #ifdef SDB_FAULT_INJECTION

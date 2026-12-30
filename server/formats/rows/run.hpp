@@ -38,6 +38,19 @@
 
 namespace duckdb {
 
+#ifdef SDB_GTEST
+class [[nodiscard]] ScopedPortableRowRuns {
+ public:
+  explicit ScopedPortableRowRuns(bool enable) noexcept;
+  ~ScopedPortableRowRuns() noexcept;
+  ScopedPortableRowRuns(const ScopedPortableRowRuns&) = delete;
+  ScopedPortableRowRuns& operator=(const ScopedPortableRowRuns&) = delete;
+
+ private:
+  const bool _previous;
+};
+#endif
+
 struct RowRunArgs {
   const char* data;
   idx_t base;

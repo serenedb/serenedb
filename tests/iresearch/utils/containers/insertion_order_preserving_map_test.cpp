@@ -21,6 +21,8 @@
 #include <absl/algorithm/container.h>
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <iterator>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -31,11 +33,11 @@
 
 namespace {
 
-using Map = duckdb::InsertionOrderPreservingMap<int>;
+using duckdb::InsertionOrderPreservingMap;
 
 TEST(InsertionOrderPreservingMapTest, FindsWhatAVectorOfPairsHolds) {
   std::mt19937_64 random{20261230};
-  Map map;
+  InsertionOrderPreservingMap<int> map;
   std::vector<std::pair<std::string, int>> expected;
   for (int step = 0; step < 5000; ++step) {
     const auto key = std::to_string(random() % 100);
@@ -92,7 +94,7 @@ struct Picky {
 };
 
 TEST(InsertionOrderPreservingMapTest, AnEntryThatThrowsIsNotAdded) {
-  duckdb::InsertionOrderPreservingMap<Picky> map;
+  InsertionOrderPreservingMap<Picky> map;
   map.try_emplace("a", 1);
   EXPECT_THROW(map.try_emplace("b", -1), std::invalid_argument);
   EXPECT_FALSE(map.contains("b"));
@@ -102,6 +104,45 @@ TEST(InsertionOrderPreservingMapTest, AnEntryThatThrowsIsNotAdded) {
   EXPECT_EQ(map.at("a").value, 1);
   EXPECT_EQ(map.at("b").value, 2);
   EXPECT_EQ(map.at("c").value, 3);
+}
+
+void InsertWithDuplicate(auto& map) {
+  map.insert("a", 1);
+  map.insert("b", 2);
+  map.insert("c", 3);
+  map.insert("b", 4);
+}
+
+TEST(InsertionOrderPreservingMapTest,
+     DuplicateInsertionPreservesOrderAfterErase) {
+  InsertionOrderPreservingMap<int> map;
+  InsertWithDuplicate(map);
+  const auto pos = map.find(std::string{"c"});
+  ASSERT_NE(pos, map.end());
+  map.erase(pos);
+  ASSERT_EQ(std::distance(map.begin(), map.end()), 2);
+  EXPECT_EQ(map.begin()->first, "a");
+  EXPECT_EQ(std::next(map.begin())->first, "b");
+  EXPECT_EQ(std::next(map.begin())->second, 2);
+}
+
+TEST(InsertionOrderPreservingMapTest, ReinsertThenEraseTwoKeys) {
+  InsertionOrderPreservingMap<uint64_t> map;
+  InsertWithDuplicate(map);
+  auto pos = map.find("c");
+  ASSERT_NE(pos, map.end());
+  map.erase(pos);
+  ASSERT_EQ(std::distance(map.begin(), map.end()), 2);
+
+  InsertWithDuplicate(map);
+  for (const auto* key : {"c", "b"}) {
+    pos = map.find(key);
+    ASSERT_NE(pos, map.end());
+    map.erase(pos);
+  }
+  ASSERT_EQ(std::distance(map.begin(), map.end()), 1);
+  EXPECT_EQ(map.begin()->first, "a");
+  EXPECT_EQ(map.find("b"), map.end());
 }
 
 }  // namespace

@@ -1,11 +1,11 @@
 # A parameter without a type, as most drivers send it, takes the type that its place asks for
 
 statement ok
-CREATE TABLE up_users (id INT PRIMARY KEY, karma BIGINT, nick TEXT, tags TEXT[], ts TIMESTAMP);
+CREATE TABLE up_users (id INT PRIMARY KEY, karma BIGINT, nick TEXT, tags TEXT[], ts TIMESTAMP, scores INT[]);
 
 
 statement ok
-INSERT INTO up_users VALUES (1, 10, 'ann', '{a,b}', '2024-01-01 10:00'), (2, 20, 'bob', '{c}', '2024-01-02 10:00');
+INSERT INTO up_users VALUES (1, 10, 'ann', '{a,b}', '2024-01-01 10:00', '{1,2}'), (2, 20, 'bob', '{c}', '2024-01-02 10:00', '{3}');
 
 
 statement ok
@@ -18,6 +18,18 @@ PREPARE up_prepend AS SELECT $1 || tags FROM up_users WHERE id = 1;
 
 statement ok
 PREPARE up_cat AS SELECT array_cat(tags, $1) FROM up_users WHERE id = 2;
+
+
+statement ok
+PREPARE up_score AS UPDATE up_users SET scores = array_append(scores, $1) WHERE id = $2 RETURNING scores;
+
+
+statement ok
+PREPARE up_scores AS SELECT array_prepend($1, scores), scores || $2, array_cat($3, scores) FROM up_users WHERE id = 2;
+
+
+statement ok
+PREPARE up_zone AS SELECT $1 AT TIME ZONE 'UTC', age($2, $3);
 
 
 statement ok
@@ -65,8 +77,11 @@ up_numbers	{"double precision","double precision","double precision","double pre
 up_other_rows	{bigint,integer}	{text}
 up_prepend	{text[]}	{text[]}
 up_rows	{integer,text,integer,text}	{text}
+up_score	{integer,integer}	{integer[]}
+up_scores	{integer,integer[],integer[]}	{integer[],integer[],integer[]}
 up_series	{integer}	{integer}
 up_steps	{integer,integer}	{integer}
+up_zone	{"timestamp with time zone","timestamp with time zone","timestamp with time zone"}	{"timestamp without time zone",interval}
 
 
 query
@@ -88,6 +103,27 @@ EXECUTE up_cat('{d}');
 ----
 array_cat
 {c,d}
+
+
+query
+EXECUTE up_score(7, 1);
+----
+scores
+{1,2,7}
+
+
+query
+EXECUTE up_scores(5, '{6,7}', '{8}');
+----
+array_prepend	?column?	array_cat
+{5,3}	{3,6,7}	{8,3}
+
+
+query
+EXECUTE up_zone('2024-01-01 10:00+02', '2024-01-02 00:00+00', '2024-01-01 00:00+00');
+----
+timezone	age
+2024-01-01 08:00:00	1 day
 
 
 query

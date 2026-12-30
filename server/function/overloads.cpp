@@ -128,6 +128,12 @@ bool IsTextOrList(const LogicalType& type) {
           IsTextOrList(ListType::GetChildType(type)));
 }
 
+LogicalTypeId PreferredType(const LogicalType& type) {
+  return type.IsNumeric()    ? LogicalTypeId::DOUBLE
+         : type.IsTemporal() ? LogicalTypeId::TIMESTAMP_TZ
+                             : LogicalTypeId::INVALID;
+}
+
 bool TakeAlike(std::span<const FunctionSignature* const> signatures,
                idx_t position) {
   const auto& type = TypeAt(*signatures.front(), position);
@@ -156,17 +162,18 @@ const LogicalType* AgreedType(
     return type.id() != LogicalTypeId::ANY && !type.IsTemplated() ? &type
                                                                   : nullptr;
   }
-  const LogicalType* number = nullptr;
+  const auto preferred = PreferredType(TypeAt(*signatures.front(), position));
+  const LogicalType* chosen = nullptr;
   for (const auto* signature : signatures) {
     const auto& type = TypeAt(*signature, position);
-    if (!type.IsNumeric()) {
+    if (PreferredType(type) != preferred) {
       return nullptr;
     }
-    if (type.id() == LogicalTypeId::DOUBLE) {
-      number = &type;
+    if (type.id() == preferred) {
+      chosen = &type;
     }
   }
-  return number;
+  return chosen;
 }
 
 bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,

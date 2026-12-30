@@ -57,29 +57,34 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
   return cast;
 }
 
-static std::unique_ptr<Expression> TypeRowParameters(
+static std::unique_ptr<Expression> TypeParametersInside(
   ClientContext& context, std::unique_ptr<Expression> expr,
   const LogicalType& type) {
-  if (!StructType::IsStruct(type) ||
-      expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+  if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+      !type.IsComplete()) {
     return expr;
   }
-  auto& row = downCast<BoundFunctionExpression>(*expr);
-  auto& fields = row.GetChildrenMutable();
-  const auto& types = StructType::GetChildTypes(type);
-  if (row.Function().GetName() != "row" || fields.size() != types.size() ||
-      absl::c_none_of(fields, [](const auto& field) {
-        return BoundParameterExpression::IsUntyped(*field);
+  auto& constructor = downCast<BoundFunctionExpression>(*expr);
+  auto& parts = constructor.GetChildrenMutable();
+  const auto& name = constructor.Function().GetName();
+  const bool is_row = name == "row" && StructType::IsStruct(type) &&
+                      StructType::GetChildTypes(type).size() == parts.size();
+  const bool is_list = name == "list_value" && type.id() == LogicalTypeId::LIST;
+  if ((!is_row && !is_list) || absl::c_none_of(parts, [](const auto& part) {
+        return BoundParameterExpression::IsUntyped(*part);
       })) {
     return expr;
   }
-  for (idx_t i = 0; i < fields.size(); ++i) {
-    if (BoundParameterExpression::IsUntyped(*fields[i])) {
-      fields[i] = BoundCastExpression::AddCastToType(
-        context, std::move(fields[i]), types[i].second);
+  for (idx_t i = 0; i < parts.size(); ++i) {
+    if (BoundParameterExpression::IsUntyped(*parts[i])) {
+      parts[i] = BoundCastExpression::AddCastToType(
+        context, std::move(parts[i]),
+        is_row ? StructType::GetChildType(type, i)
+               : ListType::GetChildType(type));
     }
   }
-  auto typed = BindBuiltinScalarFunction(context, "row", std::move(fields));
+  auto typed = BindBuiltinScalarFunction(context, is_row ? "row" : "list_value",
+                                         std::move(parts));
   typed->SetQueryLocation(expr->GetQueryLocation());
   return typed;
 }
@@ -138,7 +143,8 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
     return expr;
   }
   if (get_input.context) {
-    expr = TypeRowParameters(*get_input.context, std::move(expr), target_type);
+    expr =
+      TypeParametersInside(*get_input.context, std::move(expr), target_type);
   }
 
   auto cast_function = cast_functions.GetCastFunction(expr->GetReturnType(),

@@ -546,6 +546,8 @@ static void GetTransformFunctionInternal(ScalarFunctionSet& set,
                                          const LogicalType& input_type) {
   ScalarFunction fun({}, LogicalType::ANY, TransformFunction<false>,
                      JSONTransformBind, nullptr, JSONTransformLocalState::Init);
+  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
+  fun.SetDeserializeCallback(VariableReturnBindData::Deserialize);
   fun.GetSignature()
     .AddParameter("json", input_type)
     .AddParameter("structure", LogicalType::VARCHAR);
@@ -564,6 +566,8 @@ static void GetTransformStrictFunctionInternal(ScalarFunctionSet& set,
                                                const LogicalType& input_type) {
   ScalarFunction fun({}, LogicalType::ANY, TransformFunction<true>,
                      JSONTransformBind, nullptr, JSONTransformLocalState::Init);
+  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
+  fun.SetDeserializeCallback(VariableReturnBindData::Deserialize);
   fun.GetSignature()
     .AddParameter("json", input_type)
     .AddParameter("structure", LogicalType::VARCHAR);

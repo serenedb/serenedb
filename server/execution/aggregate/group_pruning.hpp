@@ -159,15 +159,9 @@ class GroupPruning {
   }
   void ReadAmounts(const data_ptr_t rows[], idx_t count, int64_t amounts[],
                    int64_t unset) const;
-  int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
   bool FloorIsAbove(const double amount) const {
     return double(floor.LeastKept()) - double(strict) > amount;
-  }
-  void RaiseFloor(const int64_t proven, const bool holds_groups) {
-    floor.Raise(proven, holds_groups && strict &&
-                          proven != std::numeric_limits<int64_t>::min() &&
-                          proven != std::numeric_limits<int64_t>::max());
   }
   bool Samples() const {
     return limit != 0 || value.amount != PrunedAmount::COUNT;

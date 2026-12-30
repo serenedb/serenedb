@@ -129,12 +129,6 @@ void GroupPruning::ReadAmounts(const data_ptr_t rows[], const idx_t count,
   });
 }
 
-int64_t GroupPruning::NthLargest(int64_t amounts[], const idx_t count) const {
-  D_ASSERT(count >= limit && limit != 0);
-  irs::ordering::Select(amounts, count, limit - 1, std::greater{});
-  return amounts[limit - 1];
-}
-
 void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
   static constexpr idx_t SAMPLED_GROUPS = 65536;
   const auto sampled = std::min<idx_t>(table.Count(), SAMPLED_GROUPS);
@@ -161,10 +155,8 @@ void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
     sampled_rows.fetch_add(known, std::memory_order_relaxed);
   }
   if (limit != 0) {
-    const auto nth = NthLargest(amounts.get(), found);
-    if (nth != UNKNOWN) {
-      RaiseFloor(nth, false);
-    }
+    irs::ordering::Select(amounts.get(), found, limit - 1, std::greater{});
+    floor.Raise(amounts[limit - 1], false);
   }
 }
 

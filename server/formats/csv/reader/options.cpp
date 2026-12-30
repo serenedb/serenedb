@@ -316,8 +316,11 @@ std::vector<optional_idx> CSVReaderOptions::TypesByName(
 
 std::string CSVReaderOptions::ToString(
   std::string_view current_file_path) const {
+  static constexpr size_t kUsualSize = 512;
   const auto& marks = dialect_options.state_machine_options;
-  auto result = absl::StrCat("  file = ", current_file_path);
+  std::string result;
+  result.reserve(current_file_path.size() + kUsualSize);
+  absl::StrAppend(&result, "  file = ", current_file_path);
   const auto add = [&](std::string_view name, const auto& option) {
     absl::StrAppend(&result, "\n  ", name, " = ", option.FormatValue(), " ",
                     option.FormatSet());

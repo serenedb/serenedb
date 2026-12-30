@@ -19,6 +19,7 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -267,6 +268,14 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
       result_types.push_back(types[index]);
     }
     return result_types;
+  }
+}
+
+void LogicalOperator::AppendTypesOf(
+  std::span<const std::unique_ptr<Expression>> values) {
+  irs::containers::ReserveMore(types, values.size());
+  for (auto& value : values) {
+    types.push_back(value->GetReturnType());
   }
 }
 

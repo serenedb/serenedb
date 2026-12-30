@@ -25,9 +25,7 @@ void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
 
 void LogicalUnnest::ResolveTypes() {
   types.append_range(children[0]->types);
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
-  }
+  AppendTypesOf(expressions);
 }
 
 std::vector<TableIndex> LogicalUnnest::GetTableIndex() const {

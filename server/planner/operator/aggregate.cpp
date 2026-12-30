@@ -75,13 +75,9 @@ bool LogicalAggregate::KeepsAnyRow() const {
 
 void LogicalAggregate::ResolveTypes() {
   D_ASSERT(groupings_index.IsValid() || grouping_functions.empty());
-  for (auto& expr : groups) {
-    types.push_back(expr->GetReturnType());
-  }
+  AppendTypesOf(groups);
   // get the chunk types from the projection list
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
-  }
+  AppendTypesOf(expressions);
   for (idx_t i = 0; i < grouping_functions.size(); i++) {
     types.emplace_back(LogicalType::BIGINT);
   }

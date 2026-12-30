@@ -76,11 +76,7 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
     expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
-void LogicalProjection::ResolveTypes() {
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
-  }
-}
+void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
 std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
   return std::vector<TableIndex>{table_index};

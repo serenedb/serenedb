@@ -21,6 +21,8 @@ class DictionaryEntry {
  public:
   explicit DictionaryEntry(Vector vector) : data(std::move(vector)) {}
 
+  void SetSorted();
+
  public:
   Vector data;
   //! Optional id to uniquely identify re-occurring dictionaries
@@ -29,11 +31,11 @@ class DictionaryEntry {
   //! lifetime (stable id, no flat fall-through), making it a global dictionary.
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
-  bool sorted = false;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
   mutable std::unique_ptr<Vector> cached_hashes;
+  uint64_t first_number = 0;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -173,9 +175,12 @@ struct DictionaryVector {
       .GetEntry()
       .global_dictionary;
   }
-  static bool IsSorted(const Vector& vector) {
-    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-           downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
+  static uint64_t FirstNumber(const Vector& vector) {
+    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR
+             ? downCast<DictionaryBuffer>(vector.Buffer())
+                 .GetEntry()
+                 .first_number
+             : 0;
   }
   static const Vector& GetCachedHashes(const Vector& input);
 };

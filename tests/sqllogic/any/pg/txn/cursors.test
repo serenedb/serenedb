@@ -552,3 +552,26 @@ CLOSE "Mixed Case";
 
 statement ok
 ROLLBACK;
+
+# FOR READ ONLY, which libpqxx writes after the query of each cursor
+statement ok
+BEGIN;
+
+statement ok
+DECLARE cur SCROLL CURSOR FOR SELECT id FROM generate_series(1, 5) AS t(id) ORDER BY id LIMIT 2 FOR READ ONLY;
+
+query
+FETCH ALL FROM cur;
+----
+id
+1
+2
+
+statement ok
+ROLLBACK;
+
+query
+SELECT 1 AS a FOR READ ONLY;
+----
+a
+1

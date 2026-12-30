@@ -16,7 +16,8 @@ SetopExcept <- 'EXCEPT'
 ByName <- 'BY' 'NAME'
 
 SelectStatementType <- OptionalParensSimpleSelect / ValuesClause / DescribeStatement / TableStatement / PivotStatement / UnpivotStatement
-ResultModifiers <- OrderByClause? LimitOffset?
+ResultModifiers <- OrderByClause? LimitOffset? ForReadOnly?
+ForReadOnly <- 'FOR' 'READ' 'ONLY'
 LimitOffset <- LimitOffsetClause / OffsetFetchClause / OffsetLimitClause / FetchOffsetClause / FetchOnlyClause
 LimitOffsetClause <- LimitClause OffsetClause?
 OffsetLimitClause <- OffsetClause LimitClause?

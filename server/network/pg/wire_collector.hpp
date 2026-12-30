@@ -333,7 +333,6 @@ class KeptRows {
  public:
   KeptRows(duckdb::ClientContext& context, WireSinkContext& wire);
 
-  uint64_t Begin() const noexcept { return _begin; }
   uint64_t End() const noexcept { return _begin + _rows->Count(); }
 
   void SetFormats(duckdb::ClientContext& context, const WireSinkContext& wire);

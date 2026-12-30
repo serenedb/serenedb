@@ -1217,7 +1217,8 @@ std::vector<std::unique_ptr<ResultModifier>>
 PEGTransformerFactory::TransformResultModifiers(
   PEGTransformer& transformer,
   std::optional<std::vector<OrderByNode>> order_by_clause,
-  std::optional<std::unique_ptr<ResultModifier>> limit_offset) {
+  std::optional<std::unique_ptr<ResultModifier>> limit_offset,
+  const std::optional<bool>& for_read_only) {
   std::vector<std::unique_ptr<ResultModifier>> result;
   if (order_by_clause) {
     auto order_modifier = std::make_unique<OrderModifier>();
@@ -1228,6 +1229,10 @@ PEGTransformerFactory::TransformResultModifiers(
     result.push_back(std::move(*limit_offset));
   }
   return result;
+}
+
+bool PEGTransformerFactory::TransformForReadOnly(PEGTransformer&) {
+  return true;
 }
 
 std::unique_ptr<ResultModifier>

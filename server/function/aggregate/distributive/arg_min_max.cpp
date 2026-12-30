@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <bit>
+#include <memory>
+#include <span>
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/comparison.hpp"
@@ -135,6 +137,18 @@ struct ArgMinMaxSortKeyState : ArgMinMaxState<string_t, string_t> {
                     OptionalStateType<StateSortKey<StateInputType<1>, ORDER>>>>;
 };
 
+void TakeTypes(BoundAggregateFunction& function,
+               std::span<const std::unique_ptr<Expression>> arguments) {
+  auto& types = function.GetArguments();
+  for (size_t i = 0; i < 2; ++i) {
+    const auto& given = arguments[i]->GetReturnType();
+    if (given.id() != LogicalTypeId::SQLNULL || !types[i].IsComplete()) {
+      types[i] = given;
+    }
+  }
+  function.SetReturnType(types[0]);
+}
+
 template<typename COMPARATOR>
 struct ArgMinMaxBase {
   static constexpr bool PLAIN_STATE = true;
@@ -251,9 +265,7 @@ struct ArgMinMaxBase {
       ExpressionBinder::PushCollation(context, arguments[1],
                                       arguments[1]->GetReturnType());
     }
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
+    TakeTypes(function, arguments);
 
     auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
     return std::unique_ptr<FunctionData>(std::move(function_data));
@@ -430,9 +442,7 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
     auto& arguments = input.GetArguments();
     ExpressionBinder::PushCollation(context, arguments[1],
                                     arguments[1]->GetReturnType());
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
+    TakeTypes(function, arguments);
 
     auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
     return std::unique_ptr<FunctionData>(std::move(function_data));

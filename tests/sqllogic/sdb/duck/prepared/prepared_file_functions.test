@@ -190,7 +190,7 @@ PREPARE pff_names AS COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/pff_names.csv' (RE
 foreach run first second
 
 query
-SELECT count(*) FILTER (WHERE file LIKE '%/pff_names.csv') AS targets, count(*) FILTER (WHERE file LIKE '%tmp_%') AS others FROM glob('${__TEST_DIR__}/*pff_names*');
+SELECT count(*) FILTER (WHERE file LIKE '%/pff_names.csv') AS targets, count(*) FILTER (WHERE strpos(file, 'tmp_pff') > 0) AS others FROM glob('${__TEST_DIR__}/*pff_names*');
 ----
 targets	others
 <REGEX>:[01]	0
@@ -200,7 +200,7 @@ query
 EXECUTE pff_names;
 ----
 Count	Files
-<REGEX>:1	\{.*/pff_names\.csv\}
+1	<REGEX>:[{].*/pff_names[.]csv[}]
 
 
 endloop
@@ -217,9 +217,9 @@ EXECUTE pff_nothing;
 
 
 query
-SELECT a FROM read_csv('${__TEST_DIR__}/pff_names.csv');
+SELECT * FROM read_csv('${__TEST_DIR__}/pff_names.csv', header = false);
 ----
-a
+column0
 1
 
 

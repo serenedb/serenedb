@@ -37,6 +37,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -54,6 +55,7 @@
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/indri_dirichlet.hpp"
+#include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/top/doc_collector.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "tests/iresearch/index/index_test.hpp"
@@ -1443,6 +1445,106 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
     nested.Add(Clause("sparse"), irs::Occur::Must);
     nested.Add(std::move(boosted), irs::Occur::Must);
     check(nested, both(term("sparse"), scores));
+  }
+}
+
+TEST_P(PrunedTopTest, groups_matching_every_doc_add_their_own_score) {
+  using Texts = std::vector<std::string_view>;
+  using Scores = absl::flat_hash_map<doc_id_t, irs::score_t>;
+  Build(PhrasesText);
+  const irs::ConstantScore constant{2.f};
+  const auto add = [](irs::BooleanFilter& filter, std::string_view text,
+                      irs::Occur occur) {
+    if (const Texts parts = absl::StrSplit(text, ' '); parts.size() > 1) {
+      filter.Add(PhraseOf(parts), occur);
+    } else {
+      filter.Add(Clause(text), occur);
+    }
+  };
+  const auto alone = [&](std::string_view text) {
+    irs::BooleanFilter filter;
+    add(filter, text, irs::Occur::Should);
+    filter.SetMinShouldMatch(1);
+    return Matches(filter);
+  };
+  const auto check = [&](std::string_view lead, std::string_view excluded,
+                         const std::vector<Texts>& groups,
+                         irs::ScoreMergeType outer, irs::ScoreMergeType inner,
+                         bool scores_all) {
+    SCOPED_TRACE(absl::StrCat(
+      lead, " -", excluded, " ", groups.size(), " groups of ",
+      groups.front().size(), ", max ", outer == irs::ScoreMergeType::Max, " ",
+      inner == irs::ScoreMergeType::Max, ", constant ", scores_all));
+    const auto merge = [](irs::score_t& to, irs::score_t score,
+                          irs::ScoreMergeType type) {
+      to = type == irs::ScoreMergeType::Max ? std::max(to, score) : to + score;
+    };
+    irs::BooleanFilter filter;
+    filter.SetMergeType(outer);
+    add(filter, lead, irs::Occur::Must);
+    auto expected = alone(lead);
+    if (!excluded.empty()) {
+      add(filter, excluded, irs::Occur::MustNot);
+      for (const auto& [doc, _] : alone(excluded)) {
+        expected.erase(doc);
+      }
+    }
+    for (const auto& texts : groups) {
+      auto group = std::make_unique<irs::BooleanFilter>();
+      group->SetMergeType(inner);
+      Scores own;
+      for (const auto text : texts) {
+        add(*group, text, irs::Occur::Should);
+        for (const auto& [doc, score] : alone(text)) {
+          merge(own[doc], score, inner);
+        }
+      }
+      for (size_t i = 0; i != 2; ++i) {
+        auto all = std::make_unique<irs::All>();
+        all->SetScorer(scores_all ? static_cast<const irs::Scorer*>(&constant)
+                                  : &irs::Unscored::Instance());
+        group->Add(std::move(all), irs::Occur::Should);
+      }
+      group->SetMinShouldMatch(1);
+      filter.Add(std::move(group), irs::Occur::Must);
+      for (auto& [doc, score] : expected) {
+        auto sum = own[doc];
+        if (scores_all) {
+          merge(sum, 2.f, inner);
+          merge(sum, 2.f, inner);
+        }
+        merge(score, sum, outer);
+      }
+    }
+    const auto matches = Matches(filter);
+    ASSERT_EQ(expected.size(), matches.size());
+    for (const auto& [doc, score] : matches) {
+      ASSERT_FLOAT_EQ(expected.at(doc), score) << doc;
+      if (!scores_all) {
+        ASSERT_EQ(expected.at(doc), score) << doc;
+      }
+    }
+    CheckRanking(filter);
+  };
+  constexpr auto kSum = irs::ScoreMergeType::Sum;
+  constexpr auto kMax = irs::ScoreMergeType::Max;
+  for (const auto& [outer, inner, scores_all] :
+       {std::tuple{kSum, kSum, false}, std::tuple{kMax, kMax, false},
+        std::tuple{kSum, kMax, false}, std::tuple{kSum, kSum, true}}) {
+    for (const auto excluded : {"", "honor"}) {
+      for (const auto& groups : std::vector<std::vector<Texts>>{
+             {{}},
+             {{"band"}},
+             {{"brass band"}},
+             {{"band", "alpha"}},
+             {{"brass band", "harbor town"}},
+             {{"alpha beta", "of"}},
+             {{"band", "alpha"}, {"brass band", "beta"}},
+           }) {
+        check("club", excluded, groups, outer, inner, scores_all);
+      }
+      check("town of", excluded, {{"band", "honor"}}, outer, inner, scores_all);
+    }
   }
 }
 

@@ -32,6 +32,7 @@
 
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/search/probe/impl.hpp"
+#include "iresearch/search/scorers/make_conjunction.hpp"
 #include "iresearch/search/scorers/make_probe.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -50,8 +51,7 @@ inline constexpr size_t kFewLeaves = simd::kLanes<simd::I32x8>;
 class NextDocs {
  public:
   explicit NextDocs(size_t size)
-    : _docs{size == 0 ? 0 : size + kFewLeaves - 1,
-            [size](doc_id_t& doc, size_t i) {
+    : _docs{size + kFewLeaves - 1, [size](doc_id_t& doc, size_t i) {
               doc = i < size ? doc_limits::kInvalid : doc_limits::kEOF;
             }} {}
 
@@ -388,10 +388,11 @@ class BoostLeaves {
     requires(Leaf& leaf, const doc_id_t* targets, uint32_t n) {
       { leaf.Hits(targets, n) } -> std::same_as<ScoreMask>;
     };
+  static constexpr bool kNotes = N == 0 && std::is_same_v<Leaf, Erased>;
 
   template<typename Init>
-  BoostLeaves(size_t size, Init&& init)
-    : _leaves{size, std::forward<Init>(init)}, _held{size} {
+  BoostLeaves(size_t size, Init&& init, bool own_sum = false)
+    : _leaves{size, std::forward<Init>(init)}, _held{size}, _own_sum{own_sum} {
     SDB_ASSERT(!_leaves.empty());
   }
 
@@ -417,18 +418,13 @@ class BoostLeaves {
         return;
       }
     }
-    if constexpr (N == 0) {
-      if (_leaves.size() > kFewLeaves) {
-        if (doc >= _least) {
-          _least = _next.Gather(_leaves, _held, 0, doc, slot);
-        }
-        return;
-      }
-      if constexpr (std::is_same_v<Leaf, Erased>) {
-        return _next.GatherFew(_leaves, _held, doc, slot);
-      }
+    if constexpr (!kNotes) {
+      GatherHeld(_leaves, _held, 0, doc, slot);
+    } else if (_leaves.size() <= kFewLeaves) {
+      _next.GatherFew(_leaves, _held, doc, slot);
+    } else if (doc >= _least) {
+      _least = _next.Gather(_leaves, _held, 0, doc, slot);
     }
-    GatherHeld(_leaves, _held, 0, doc, slot);
   }
 
   void DeferScoreArgs() noexcept
@@ -454,6 +450,15 @@ class BoostLeaves {
 
   ScoreFunction PrepareScore(ScoreMergeType inner, ScoreFunction&& required,
                              score_t absorbed) {
+    if (_own_sum) {
+      std::vector<ScoreFunction> own;
+      detail::AppendScorer(own, PrepareScore(inner));
+      std::vector<ScoreFunction> scorers;
+      detail::AppendScorer(scorers, std::move(required));
+      detail::AppendScorer(
+        scorers, detail::MakeConjunctionScore(inner, std::move(own), absorbed));
+      return detail::MakeConjunctionScore(inner, std::move(scorers));
+    }
     std::vector<ScoreFunction> probed;
     probed.reserve(_leaves.size());
     for (auto& leaf : _leaves) {
@@ -471,11 +476,10 @@ class BoostLeaves {
   [[no_unique_address]] utils::Need<kDefers, uint32_t> _pending_size{};
   doc_id_t _doc = doc_limits::kInvalid;
   [[no_unique_address]] utils::Need<kDefers, bool> _deferred{};
-  [[no_unique_address]] utils::Need<N == 0, doc_id_t> _least =
+  bool _own_sum;
+  [[no_unique_address]] utils::Need<kNotes, doc_id_t> _least =
     doc_limits::kInvalid;
-  [[no_unique_address]] utils::Need<N == 0, NextDocs> _next{
-    std::is_same_v<Leaf, Erased> || _leaves.size() > kFewLeaves ? _leaves.size()
-                                                                : 0};
+  [[no_unique_address]] utils::Need<kNotes, NextDocs> _next{_leaves.size()};
 };
 
 class NoLeaves {

@@ -1,7 +1,8 @@
 # A list skips phrases whose next match comes later: from two phrases on when
 # they only add to the score, from nine on when one match decides. Any other list
 # asks its conditions in order until the row is decided. Each phrase is in 10 of
-# the 100 rows with the word rare.
+# the 100 rows with the word rare. Conditions that only add to the score are asked
+# by the list their group stands in.
 
 statement ok
 SET profiling_renderer_settings = {'deterministic': true};
@@ -161,11 +162,10 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800; Time: 0µs}
           Index Filter Execute: Total: 0µs; Rows: 100
             hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 100}
-              probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 100; Timed: 3; Total: 0µs; Time: 0µs; Rows: 100}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
-                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
+              probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 12; Timed: 0; Time: 0µs; Rows: 10}
 
 
 # 20 conditions: lists where one match decides remember as well
@@ -431,27 +431,26 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                   Phrase {Field: body(string); Parts: "Term:p38(0, 0); Term:q38(1, 1);"; Posting Lists: 2; Estimated Matches: 159; Postings: 2,000; Time: 0µs}
             Index Filter Execute: Total: 0µs; Rows: 100
               hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 100}
-                probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 100; Timed: 3; Total: 0µs; Time: 0µs; Rows: 100}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
-                  probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 5; Timed: 0; Time: 0µs; Rows: 3}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
+                probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 4; Timed: 0; Time: 0µs; Rows: 2}
 
 
 # 20 words only add to the score
@@ -471,3 +470,35 @@ FROM (
 ----
 count	sum
 100	327.6
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*), sum(score)::DECIMAL(20, 1)
+FROM (
+    SELECT BM25(long_idx.tableoid) AS score
+    FROM long_idx
+    WHERE body @@ 'rare'
+      AND (body @@ ts_any([
+        'r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9',
+        'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19'
+      ])
+        OR (id >= 0)::score(NULL))
+);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=1, rows=1, time=0.000000s) Projections: count_star(), CAST(sum(CAST(score AS DOUBLE)) AS DECIMAL(20,1))
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
+        PROJECTION (est=8000, rows=100, time=0.000000s) Projections: CAST(#0 AS DOUBLE)
+          TABLE_SCAN (est=8000, rows=100, time=0.000000s) Index: long_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1; Stats: 0µs
+              And {Posting Lists: 1; Estimated Matches: 100; Postings: 100; Total: 0µs; Time: 0µs}
+                Terms {Field: body(string); Values: 'rare'}
+                Or {Posting Lists: 19; Estimated Matches: 40,000; Postings: 0; Total: 0µs; Time: 0µs}
+                  Terms {Field: body(string); Values: 'r0', 'r1', 'r10', 'r11', 'r12', 'r13', 'r14', 'r15', 'r16', 'r17', 'r18', 'r19', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'}
+                  Granular Range {Field: id(numeric); Range: >=0; Score: unscored; Estimated Matches: 40,000; Time: 0µs}
+            Index Filter Execute: Total: 0µs; Rows: 100
+              hits::Walk<lead::BooleanSparse> {Plans: 1; Calls: 38; Plan: 0µs; Time: 0µs; Rows: 100}

@@ -241,8 +241,7 @@ class IcebergSink final : public catalog::RemoteSink {
       roaring::api::roaring64_bitmap_or_inplace(&rows,
                                                 deletes->invalid_rows.get());
       if (deletes->type == duckdb::IcebergDeleteType::DELETION_VECTOR) {
-        absl::c_copy(deletes->source_files,
-                     std::back_inserter(_files.replaced));
+        _files.replaced.append_range(deletes->source_files);
       }
     }
   }

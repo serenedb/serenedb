@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <set>
@@ -97,7 +98,7 @@ class HookFileSystem : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   bool ListFiles(const std::string& directory,
-                 const std::function<void(const std::string&, bool)>& callback,
+                 absl::FunctionRef<void(const std::string&, bool)> callback,
                  duckdb::FileOpener* opener = nullptr) override;
   void MoveFile(
     const std::string& source, const std::string& target,

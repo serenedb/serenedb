@@ -11,28 +11,12 @@
 
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
-
-IcebergAvroScanInfo::IcebergAvroScanInfo(
-  AvroScanInfoType type, const IcebergTableMetadata& metadata,
-  const IcebergSnapshotScanInfo& snapshot_info)
-  : type(type), metadata(metadata), snapshot_info(snapshot_info) {}
-IcebergAvroScanInfo::~IcebergAvroScanInfo() = default;
-
-IcebergManifestListScanInfo::IcebergManifestListScanInfo(
-  const IcebergTableMetadata& metadata,
-  const IcebergSnapshotScanInfo& snapshot_info,
-  std::vector<IcebergManifestListEntry>& result)
-  : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), result(result) {}
-IcebergManifestListScanInfo::~IcebergManifestListScanInfo() = default;
 
 IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
   const IcebergTableMetadata& metadata,
@@ -81,8 +65,6 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     snapshot_info, metadata, partition_spec_ids);
 }
 
-IcebergManifestFileScanInfo::~IcebergManifestFileScanInfo() = default;
-
 idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
   if (scan_index >= manifest_indexes.size()) {
     throw InternalException("Manifest scan index %llu is out of bounds",
@@ -121,8 +103,7 @@ void IcebergManifestFileScanInfo::PublishEntries(
         manifest_file.file.manifest_path);
     }
   }
-  irs::containers::ReserveMore(manifest_entries, entries.size());
-  absl::c_move(entries, std::back_inserter(manifest_entries));
+  manifest_entries.append_range(std::views::as_rvalue(entries));
   if (read_state) {
     read_state->PushBatch(ManifestReadBatch(manifest_index, start_index,
                                             manifest_entries.size(),
@@ -144,8 +125,7 @@ void IcebergManifestFileScanInfo::AddEntries(
   }
   auto& pending = pending_batches[batch_index];
   pending.manifest_index = manifest_index;
-  irs::containers::ReserveMore(pending.entries, entries.size());
-  absl::c_move(entries, std::back_inserter(pending.entries));
+  pending.entries.append_range(std::views::as_rvalue(entries));
 }
 
 void IcebergManifestFileScanInfo::FinishBatch(idx_t batch_index) {
@@ -174,10 +154,5 @@ void IcebergManifestFileScanInfo::FlushBatches() {
   }
   pending_batches.clear();
 }
-
-IcebergAvroMultiFileList::IcebergAvroMultiFileList(
-  std::shared_ptr<IcebergAvroScanInfo> info, std::vector<OpenFileInfo> paths)
-  : SimpleMultiFileList(std::move(paths)), info(info) {}
-IcebergAvroMultiFileList::~IcebergAvroMultiFileList() = default;
 
 }  // namespace duckdb

@@ -24,6 +24,7 @@
 
 #include <string>
 
+#include "iresearch/utils/string/url.hpp"
 #include "server/remote/cloud/aws/sigv4.hpp"
 
 namespace irs::aws {
@@ -77,7 +78,7 @@ TEST(SigV4Test, SignsPutObjectWithPayload) {
   const http::Header headers[] = {{"x-amz-storage-class", "REDUCED_REDUNDANCY"},
                                   {"Date", "Fri, 24 May 2013 00:00:00 GMT"}};
   std::string path = "/";
-  AppendUriEncoded(path, "test$file.text", false);
+  url::AppendEncoded(path, "test$file.text", url::kPathBytes);
   EXPECT_EQ(path, "/test%24file.text");
   const auto signature = Sign(kCredentials,
                               {.method = "PUT",

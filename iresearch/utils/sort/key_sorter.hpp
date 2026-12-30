@@ -46,7 +46,7 @@ namespace irs::ordering {
 template<typename Values>
 class PositionKeys : public InlineKeys {
  public:
-  using Source = typename Values::Source;
+  using Source = Values::Source;
 
   static constexpr bool kOrdersTiedWords = true;
   static constexpr bool kLoadsWords = true;
@@ -169,7 +169,7 @@ struct SortBuffers {
 template<typename Values>
 class KeySorter {
  public:
-  using Source = typename Values::Source;
+  using Source = Values::Source;
 
   KeySorter(Values values, std::span<const KeyPart<Source>> parts, size_t rows);
 

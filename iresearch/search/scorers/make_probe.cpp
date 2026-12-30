@@ -48,7 +48,7 @@ class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
               }},
       _held{held},
       _constant{constant} {
-    SDB_ASSERT(_probed.empty() || _held != nullptr);
+    SDB_ASSERT(_probed.empty() || _held);
   }
 
   score_t ScoreOne() const noexcept {

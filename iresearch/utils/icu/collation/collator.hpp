@@ -14,13 +14,15 @@
 // Implementation of the Unicode Collation Algorithm over the Unicode Consortium
 // collation data, generating sort keys that are compatible with ICU.
 
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
-namespace duckdb {
-namespace collation {
+namespace duckdb::collation {
 
 enum class CollationStrength : uint8_t {
   PRIMARY = 0,
@@ -51,7 +53,11 @@ struct CollationSettings {
   bool normalization = false;
 };
 
+struct CollationInfo;
+struct CollationRoot;
+struct CollationTable;
 struct CollationTailoring;
+class ElementGenerator;
 
 //! An index of the code points a locale tailors: a bitmap that rejects the
 //! characters it does not tailor, and the range of the tailoring each block of
@@ -82,14 +88,24 @@ struct TailoredBlocks {
 //! The buffers a collator works in, reused across the strings of a vector so
 //! that generating sort keys does not allocate for every string
 struct CollationBuffer {
+  size_t MemoryUsage() const noexcept {
+    size_t usage = (text.capacity() + scratch.capacity()) * sizeof(uint32_t) +
+                   elements.capacity() * sizeof(uint64_t) +
+                   skipped.capacity() * sizeof(idx_t) + key.capacity();
+    for (const auto& level : levels) {
+      usage += level.capacity();
+    }
+    return usage;
+  }
+
   //! the code points of the string
   std::vector<uint32_t> text;
   //! the collation elements of the string
   std::vector<uint64_t> elements;
-  //! the sort key, terminated by a null byte
-  std::vector<uint8_t> key;
+  //! the sort key
+  irs::ScratchVector<uint8_t> key;
   //! the levels of the sort key that are written after the primary level
-  std::vector<uint8_t> levels[4];
+  irs::ScratchVector<uint8_t> levels[4];
   std::vector<uint32_t> scratch;
   std::vector<idx_t> skipped;
 };
@@ -98,33 +114,44 @@ struct CollationBuffer {
 //! threads. The buffers it works in are passed in by the caller.
 class Collator {
  public:
-  explicit Collator(CollationSettings settings_p) : settings(settings_p) {}
-  //! Creates a collator for a collation name such as "de" or "fr_ca", falling
-  //! back to the root collation when the locale is unknown
-  explicit Collator(const std::string& collation);
+  explicit Collator(CollationSettings settings_p) : settings(settings_p) {
+    BuildFastPath();
+  }
+  explicit Collator(const CollationInfo& info);
+
+  //! The collator for a collation name such as "de" or "fr_ca", falling back to
+  //! the root collation when the locale is unknown
+  static const Collator& Get(std::string_view collation);
 
   //! The names of all collations, in sorted order
   static std::vector<std::string> GetCollations();
 
-  //! Writes the sort key of the given UTF-8 string into buffer.key, terminated
-  //! by a null byte
-  void GetSortKey(const char* data, idx_t size, CollationBuffer& buffer) const;
-
-  //! The settings of this collator
-  const CollationSettings& GetSettings() const { return settings; }
+  //! The sort key of the given UTF-8 string, it is valid until the buffer is
+  //! used again
+  std::span<const uint8_t> GetSortKey(std::string_view text,
+                                      CollationBuffer& buffer) const;
 
  private:
-  //! Fills the table of ASCII characters that map to a single collation element
+  friend class ElementGenerator;
+
+  //! Fills the tables of the characters that map to one or two elements
   void BuildFastPath();
-  //! Writes the sort key of a string of simple characters, returns false when
+  //! Looks up the trie value of a code point, and the table it belongs to
+  uint32_t LookupValue(const CollationRoot& root, uint32_t codepoint,
+                       const CollationTable*& table) const;
+  template<typename SETTINGS>
+  std::span<const uint8_t> WriteSortKey(const SETTINGS& level_settings,
+                                        std::string_view text,
+                                        CollationBuffer& buffer) const;
+  template<typename SETTINGS>
+  std::span<const uint8_t> WriteGeneralSortKey(const SETTINGS& level_settings,
+                                               std::string_view text,
+                                               CollationBuffer& buffer) const;
+  //! Appends the elements of a string of simple characters, returns false when
   //! the string contains a character that needs the general path
-  template<bool UPPER_FIRST>
-  bool GetFastSortKey(const char* data, idx_t size,
-                      CollationBuffer& buffer) const;
-  //! Collects the elements of a string of simple characters, for the settings
-  //! that the fast path does not write sort keys for
-  bool GetFastElements(const char* data, idx_t size,
-                       CollationBuffer& buffer) const;
+  template<typename WRITER>
+  bool AppendFast(std::string_view text, WRITER& writer) const;
+  void GenerateElements(std::string_view input, CollationBuffer& buffer) const;
 
  private:
   CollationSettings settings;
@@ -133,9 +160,9 @@ class Collator {
   bool simple_settings = false;
   //! The tailoring of the collation, or nullptr when it uses the root collation
   const CollationTailoring* tailoring = nullptr;
-  //! The characters below this limit are collated without decomposing anything,
-  //! they cannot carry a combining class
-  static constexpr uint32_t FAST_LIMIT = 0x300;
+  //! The characters below this limit, Latin, Greek and Cyrillic, are collated
+  //! without decomposing anything
+  static constexpr uint32_t FAST_LIMIT = 0x540;
   //! The elements of every character below the limit, the first one is 0 when
   //! the character needs the general path and the second one is 0 when it has
   //! only one
@@ -143,10 +170,9 @@ class Collator {
   uint64_t fast_expansions[FAST_LIMIT] = {};
   //! The code point blocks the locale tailors
   TailoredBlocks tailored;
-  //! The lead byte permutation of the locale, or nullptr when it does not
-  //! reorder
-  const uint8_t* reorder_table = nullptr;
+  //! The lead byte the locale moves every lead byte of a primary weight to, and
+  //! whether the weights with this lead byte are compressed in a sort key
+  uint16_t lead_bytes[256] = {};
 };
 
-}  // namespace collation
-}  // namespace duckdb
+}  // namespace duckdb::collation

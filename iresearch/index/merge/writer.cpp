@@ -119,10 +119,6 @@ void WriteFields(PieceFieldWriter& field_writer, const FlushState& flush_state,
 
 }  // namespace
 
-MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
-                         const SegmentWriterOptions& options)
-  : _directory{std::move(directory)}, _options{options} {}
-
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
   _readers.reserve(_readers.size() + sources.size());
   for (const auto& source : sources) {

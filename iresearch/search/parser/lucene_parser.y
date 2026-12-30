@@ -267,9 +267,6 @@ ngram_expr:
         fn_terms RPAREN             { $$ = &ctx.EndFnAtLeast(ctx.Checked($3)); }
     | FN_ORDERED LPAREN             { ctx.BeginFn(); }
         fn_terms RPAREN             { $$ = &ctx.EndFnOrdered(); }
-    // A bound on the gaps is a bound on the distance only where there is one
-    // pair to measure; over more of them it bounds their total, which a
-    // phrase cannot say.
     | FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }
         fn_terms RPAREN RPAREN      { $$ = &ctx.EndFnMaxGaps(ctx.Checked($3)); }
     | FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN { ctx.BeginFn(); }

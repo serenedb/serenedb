@@ -15,19 +15,6 @@
 
 namespace duckdb {
 
-bool IsLeftOuterJoin(JoinType type) {
-  return type == JoinType::LEFT || type == JoinType::OUTER;
-}
-
-bool IsRightOuterJoin(JoinType type) {
-  return type == JoinType::OUTER || type == JoinType::RIGHT;
-}
-
-bool PropagatesBuildSide(JoinType type) {
-  return type == JoinType::OUTER || type == JoinType::RIGHT ||
-         type == JoinType::RIGHT_ANTI || type == JoinType::RIGHT_SEMI;
-}
-
 bool HasInverseJoinType(JoinType type) {
   return type != JoinType::SINGLE && type != JoinType::MARK;
 }

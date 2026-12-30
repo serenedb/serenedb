@@ -1,0 +1,99 @@
+query
+SELECT id, epoch_us(v) AS micros, epoch_ns(v) AS nanos
+FROM (VALUES (1, TIME_NS '00:00:00.000000999'), (2, TIME_NS '12:34:56.123456789'),
+             (3, TIME_NS '23:59:59.999999999'), (4, NULL)) AS t(id,v)
+ORDER BY id;
+----
+id	micros	nanos
+1	0	999
+2	45296123456	45296123456789
+3	86399999999	86399999999999
+4	NULL	NULL
+
+
+query
+SELECT id, ts::DATE AS calendar_date, epoch_ns(ts) AS nanos
+FROM (VALUES (1, TIMESTAMP_NS 'infinity'), (2, TIMESTAMP_NS '-infinity'),
+             (3, TIMESTAMP_NS '1969-12-31 23:59:59.999999000'),
+             (4, TIMESTAMP_NS '1970-01-01 00:00:00.000000001'),
+             (5, NULL)) AS t(id,ts) ORDER BY id;
+----
+id	calendar_date	nanos
+1	infinity	NULL
+2	-infinity	NULL
+3	1969-12-31	-1000
+4	1970-01-01	1
+5	NULL	NULL
+
+
+query
+SELECT part, date_part(part, INTERVAL '15 months 17 days 18:34:56.123456')::BIGINT AS component
+FROM (VALUES ('year'), ('quarter'), ('month'), ('day'), ('hour'), ('minute'), ('second'),
+             ('milliseconds'), ('microseconds'), (NULL)) AS t(part)
+ORDER BY part NULLS LAST;
+----
+part	component
+day	17
+hour	18
+microseconds	56123456
+milliseconds	56123
+minute	34
+month	3
+quarter	2
+second	56
+year	1
+NULL	NULL
+
+
+query
+SELECT id, date_trunc(part, ts) AS truncated, date_part('year', date_trunc(part, span)) AS years,
+       date_part('month', date_trunc(part, span)) AS months,
+       date_part('day', date_trunc(part, span)) AS days,
+       date_part('minute', date_trunc(part, span)) AS minutes
+FROM (VALUES (1, 'quarter', TIMESTAMP '2024-02-29 12:34:56', INTERVAL '1 year 11 months 3 days'),
+             (2, 'day', TIMESTAMP '-infinity', INTERVAL '-3 days 01:23:45'),
+             (3, 'month', TIMESTAMP 'infinity', INTERVAL '1 year 2 days 01:23:45'),
+             (4, 'minute', TIMESTAMP '2000-01-01 12:34:56', INTERVAL '-01:02:03.4'),
+             (5, NULL, TIMESTAMP '2000-01-01', INTERVAL '2 months')) AS t(id,part,ts,span)
+ORDER BY id;
+----
+id	truncated	years	months	days	minutes
+1	2024-01-01 00:00:00	1	9	0	0
+2	-infinity	0	0	-3	0
+3	infinity	1	0	0	0
+4	2000-01-01 12:34:00	0	0	0	-2
+5	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT unit, date_diff(unit, a, b) AS boundaries, date_sub(unit, a, b) AS complete_units
+FROM (VALUES ('hour'), ('minute'), ('second'), ('milliseconds'), ('microseconds'), (NULL)) AS u(unit)
+CROSS JOIN (VALUES (TIME '00:59:59.999999', TIME '02:00:00.000001')) AS t(a,b)
+ORDER BY unit NULLS LAST;
+----
+unit	boundaries	complete_units
+hour	2	1
+microseconds	3600000002	3600000002
+milliseconds	3600001	3600000
+minute	61	60
+second	3601	3600
+NULL	NULL	NULL
+
+
+statement error
+SELECT date_part(part, INTERVAL '1 year 3 months') FROM (VALUES ('quarter'), ('isoyear')) AS t(part);
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): interval units "isoyear" not recognized\n$
+
+
+statement error
+SELECT date_sub(unit, a, b) FROM (VALUES ('hour'), ('year')) AS u(unit)
+CROSS JOIN (VALUES (TIME '03:00:00', TIME '08:00:00')) AS t(a,b);
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): "time" units "year" not recognized\n$
+
+
+statement error
+SELECT date_diff(part, TIME '03:00:00', TIME '08:00:00') FROM (VALUES ('hour'), ('month')) AS t(part);
+----
+<REGEX>:^(db error: ERROR|Not implemented Error): "time" units "month" not recognized\n$

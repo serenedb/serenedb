@@ -36,6 +36,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/place_script.hpp"
 #include "server/catalog/definition/print.hpp"
@@ -91,7 +92,8 @@ class NamePattern final {
     const auto name = _with_schema ? absl::StrCat(schema, ".", relation)
                                    : std::string{relation};
     if (_glob) {
-      return ShellState::StringGlob(_pattern.c_str(), name.c_str());
+      return duckdb::Glob(name.data(), name.size(), _pattern.data(),
+                          _pattern.size());
     }
     const duckdb::string_t text{name};
     return _like->HasPlan() ? _like->MatchPlan(text) : _like->Match(text);
@@ -173,9 +175,7 @@ std::vector<Definition> RemoteDefinitions(duckdb::Connection& connection,
                    "s() WHERE sql IS NOT NULL AND database_name = ",
                    duckdb::SQLString::ToString(server),
                    " ORDER BY schema_name, ", kind, "_name"));
-    if (rows->HasError()) {
-      rows->ThrowError();
-    }
+    rows->ThrowIfError();
     for (auto& row : *rows) {
       definitions.push_back({
         .schema = row.GetValue<std::string>(0),
@@ -286,7 +286,7 @@ void ShellState::Dump(std::span<const std::string> names) {
   PrintSQL("BEGIN TRANSACTION;\n");
   PrintSQL(dumped.before_rows);
   const absl::Cleanup restore = [this, header = showHeader, before = mode,
-                                 table = std::move(zDestTable)]() mutable {
+                                 table = std::move(zDestTable)] mutable {
     showHeader = header;
     mode = before;
     zDestTable = std::move(table);

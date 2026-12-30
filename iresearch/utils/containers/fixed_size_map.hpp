@@ -69,18 +69,6 @@ class fixed_size_map_t {  // NOLINT: match stl case
     return values[key];
   }
 
-  mapped_type& GetOrInsert(const key_type& key, bool& inserted) {
-    D_ASSERT(key < capacity);
-    inserted = !occupied.RowIsValidUnsafe(key);
-    if (inserted) {
-      count++;
-      min_occupied_key = std::min(min_occupied_key, key);
-      max_occupied_key = std::max(max_occupied_key, key);
-      occupied.SetValidUnsafe(key);
-    }
-    return values[key];
-  }
-
   const mapped_type& operator[](const key_type& key) const {
     D_ASSERT(key < capacity);
     return values[key];
@@ -133,10 +121,9 @@ class fixed_size_map_iterator {  // NOLINT: match stl case
   using key_type = idx_t;
   using mapped_type = T;
   using fixed_size_map_type = fixed_size_map_t<mapped_type>;
-  using map_type =
-    typename std::conditional<is_const, const fixed_size_map_type,
-                              fixed_size_map_type>::type;
-  using occupied_mask = typename fixed_size_map_t<mapped_type>::occupied_mask;
+  using map_type = std::conditional_t<is_const, const fixed_size_map_type,
+                                      fixed_size_map_type>;
+  using occupied_mask = fixed_size_map_t<mapped_type>::occupied_mask;
 
  public:
   fixed_size_map_iterator(map_type& map_p, key_type index) : map(map_p) {
@@ -231,10 +218,10 @@ struct TemplatedMapGetter {
   using mapped_type = T;
   using fixed_size_map_type = fixed_size_map_t<mapped_type>;
   using perfect_map_type = perfect_map_t<mapped_type>;
-  using map_type = typename std::conditional<fixed, fixed_size_map_type,
-                                             perfect_map_type>::type;
-  using iterator = typename map_type::iterator;
-  using const_iterator = typename map_type::const_iterator;
+  using map_type =
+    std::conditional_t<fixed, fixed_size_map_type, perfect_map_type>;
+  using iterator = map_type::iterator;
+  using const_iterator = map_type::const_iterator;
 
  public:
   static key_type GetKey(const iterator& it) { return GetKeyInternal(it); }
@@ -255,43 +242,38 @@ struct TemplatedMapGetter {
   // Alternatively, we could define these outside of TemplatedMapGetter
   // However, then we no longer have access to the MAPPED_TYPE template and the
   // code becomes unreadable
-  static key_type GetKeyInternal(
-    const typename perfect_map_type::iterator& it) {
+  static key_type GetKeyInternal(const perfect_map_type::iterator& it) {
     return it->first;
   }
 
-  static key_type GetKeyInternal(
-    const typename perfect_map_type::const_iterator& it) {
+  static key_type GetKeyInternal(const perfect_map_type::const_iterator& it) {
     return it->first;
   }
 
-  static mapped_type& GetValueInternal(
-    typename perfect_map_type::iterator& it) {
+  static mapped_type& GetValueInternal(perfect_map_type::iterator& it) {
     return it->second;
   }
 
   static const mapped_type& GetValueInternal(
-    const typename perfect_map_type::const_iterator& it) {
+    const perfect_map_type::const_iterator& it) {
     return it->second;
   }
 
-  static key_type GetKeyInternal(
-    const typename fixed_size_map_type::iterator& it) {
+  static key_type GetKeyInternal(const fixed_size_map_type::iterator& it) {
     return it.GetKey();
   }
 
   static key_type GetKeyInternal(
-    const typename fixed_size_map_type::const_iterator& it) {
+    const fixed_size_map_type::const_iterator& it) {
     return it.GetKey();
   }
 
-  static mapped_type& GetValueInternal(
-    typename fixed_size_map_type::iterator& it) {
+  static mapped_type& GetValueInternal(fixed_size_map_type::iterator& it) {
     return it.GetValue();
   }
 
   static const mapped_type& GetValueInternal(
-    const typename fixed_size_map_type::const_iterator& it) {
+    const fixed_size_map_type::const_iterator& it) {
     return it.GetValue();
   }
 };

@@ -590,7 +590,7 @@ query error
 SELECT a FROM og_pos WHERE b @@ ts_phrase('brown', [NULL, 3], 'fox');
 ----
 db error: ERROR: ts_phrase gap must be a non-null non-negative integer, got NULL of type INTEGER (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # ----------------------------------------------------------------------
@@ -601,7 +601,7 @@ query error
 SELECT a FROM og_pos WHERE b @@ ts_phrase('brown', [4294967296, NULL], 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967296 (at most 2147483646) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error

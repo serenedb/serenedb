@@ -49,6 +49,20 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(
   return source_type;
 }
 
+const LogicalType& IcebergPartitionConstants::GetSourceType(
+  const IcebergPartitionSpecField& field, const IcebergTableSchema& schema,
+  const IcebergTableMetadata& metadata) {
+  const auto type = GetType(field.source_id, schema, metadata.GetSchemas());
+  if (!type) {
+    throw InvalidConfigurationException(
+      "Partition %s with field_id %llu with source_id %llu not found in any "
+      "table schema",
+      field.GetPartitionSpecFieldName(), field.partition_field_id,
+      field.source_id);
+  }
+  return *type;
+}
+
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
@@ -65,15 +79,13 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
       continue;
     }
     const auto type = GetType(source_id, schema, metadata.GetSchemas());
-    const auto partition =
-      absl::c_find_if(partition_values, [&](const IcebergPartitionInfo& info) {
-        return info.field_id == field.partition_field_id;
-      });
-    if (type && partition != partition_values.end()) {
-      constants.emplace(source_id, partition->value.IsNull()
-                                     ? Value(*type)
-                                     : IcebergValue::TransformPartitionValue(
-                                         partition->value, *type));
+    const auto* value =
+      FindPartitionValue(partition_values, field.partition_field_id);
+    if (type && value) {
+      constants.emplace(
+        source_id, value->IsNull()
+                     ? Value(*type)
+                     : IcebergValue::TransformPartitionValue(*value, *type));
     }
   }
   return constants;

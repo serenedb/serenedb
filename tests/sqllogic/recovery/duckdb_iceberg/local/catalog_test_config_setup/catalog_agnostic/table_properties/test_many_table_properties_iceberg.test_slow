@@ -24,16 +24,12 @@ drop table if exists my_datalake.default_${__DATABASE__}.many_properties;
 statement ok
 create table my_datalake.default_${__DATABASE__}.many_properties (a int);
 
-loop i 0 2050
-
 # set more than STANDARD vector size properties
 statement ok
-CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.many_properties',
-       {
-        'new_property_${i}': 'value',
-       });
+SET VARIABLE new_properties = (SELECT map_from_entries(list(('new_property_' || i, 'value'))) FROM range(2050) t(i));
 
-endloop
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.many_properties', getvariable('new_properties'));
 
 # Check all properties returned and none are duplicated
 # the iceberg-rest-fixture adds 2 properties on table creation

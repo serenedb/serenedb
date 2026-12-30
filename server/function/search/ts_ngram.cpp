@@ -40,7 +40,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
                     ERR_MSG("ts_ngram field is not VARCHAR"),
                     ERR_HINT(kSyntaxHint));
   }
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
 
   std::string target;
   GetVarcharArg(*func.GetChildren()[0], target, {"ts_ngram text", kSyntaxHint});

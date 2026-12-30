@@ -17,8 +17,7 @@
 
 #include "iresearch/utils/icu/datetime/grego.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 static constexpr double PI2 = std::numbers::pi * 2.0;
 static constexpr double DEGREES = std::numbers::pi / 180;
@@ -173,5 +172,4 @@ double Astronomer::GetMoonTime(double desired, bool next) {
                      SYNODIC_MONTH, double(MILLIS_PER_MINUTE), next);
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

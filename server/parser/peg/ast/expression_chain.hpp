@@ -15,11 +15,6 @@
 
 namespace duckdb {
 
-struct IsDistinctFromTail {
-  ExpressionType comparison_type;
-  std::unique_ptr<ParsedExpression> expression;
-};
-
 struct ComparisonExpressionTail {
   ExpressionType comparison_type;
   std::unique_ptr<ParsedExpression> expression;
@@ -78,7 +73,7 @@ struct IsExpressionContinuation {
   std::optional<std::vector<InPredicate>> in_predicate;
   std::optional<BetweenInLikeOperator> between_like_op;
   std::optional<std::vector<ComparisonExpressionTail>> comparison;
-  std::optional<std::vector<IsDistinctFromTail>> is_distinct_from;
+  std::optional<std::vector<ComparisonExpressionTail>> is_distinct_from;
 };
 
 }  // namespace duckdb

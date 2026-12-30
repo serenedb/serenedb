@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include "iresearch/utils/compiler.hpp"
+#include <cstdint>
 
 namespace irs {
 

@@ -28,35 +28,6 @@
 
 namespace duckdb {
 
-std::string_view IcebergManifestEntryContentTypeToString(
-  IcebergManifestEntryContentType type) {
-  switch (type) {
-    case IcebergManifestEntryContentType::DATA:
-      return "DATA";
-    case IcebergManifestEntryContentType::POSITION_DELETES:
-      return "POSITION_DELETES";
-    case IcebergManifestEntryContentType::EQUALITY_DELETES:
-      return "EQUALITY_DELETES";
-    default:
-      throw InvalidConfigurationException(
-        "Invalid Manifest Entry Content Type");
-  }
-}
-
-std::string_view IcebergManifestEntryStatusTypeToString(
-  IcebergManifestEntryStatusType type) {
-  switch (type) {
-    case IcebergManifestEntryStatusType::EXISTING:
-      return "EXISTING";
-    case IcebergManifestEntryStatusType::ADDED:
-      return "ADDED";
-    case IcebergManifestEntryStatusType::DELETED:
-      return "DELETED";
-    default:
-      throw InvalidConfigurationException("Invalid matifest entry type");
-  }
-}
-
 std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata,
@@ -83,72 +54,31 @@ std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(
   return partition_field_id_to_type;
 }
 
-const std::vector<IcebergExtendedPartitionInfo>
-IcebergDataFile::GetExtendedPartitionInfo(
+static const IcebergPartitionSpecField& FindPartitionField(
+  const IcebergTableMetadata& metadata, uint64_t field_id) {
+  for (const auto& [_, spec] : metadata.partition_specs) {
+    for (const auto& field : spec.fields) {
+      if (field.partition_field_id == field_id) {
+        return field;
+      }
+    }
+  }
+  throw InvalidConfigurationException(
+    "Partition field_id %llu not found in any partition spec", field_id);
+}
+
+std::vector<IcebergTypedPartitionField> IcebergDataFile::GetPartitionFields(
   const IcebergTableMetadata& metadata,
   const IcebergTableSchema& target_schema) const {
-  if (partition_info.empty()) {
-    return {};
+  std::vector<IcebergTypedPartitionField> result;
+  result.reserve(partition_info.size());
+  for (const auto& info : partition_info) {
+    const auto& field = FindPartitionField(metadata, info.field_id);
+    result.push_back({field, IcebergPartitionConstants::GetSourceType(
+                               field, target_schema, metadata)});
   }
-
-  // Build field_id -> (spec field, source_type) map from all partition specs.
-  // Partition field ids are globally unique across all specs per the Iceberg
-  // spec.
-  struct PartitionFieldWithSourceType {
-    const IcebergPartitionSpecField* field;
-    const LogicalType* source_type;
-  };
-
-  irs::containers::FlatHashMap<uint64_t, PartitionFieldWithSourceType>
-    field_id_to_partition_spec_and_source_type;
-  for (auto& spec_pair : metadata.partition_specs) {
-    for (auto& field : spec_pair.second.fields) {
-      // Resolve promoted columns against the manifest schema; historical
-      // schemas are only a fallback for source columns that have since been
-      // dropped.
-      auto source_type = IcebergPartitionConstants::GetType(
-        field.source_id, target_schema, metadata.GetSchemas());
-      if (!source_type) {
-        throw InvalidConfigurationException(
-          "Partition %s with field_id %llu in data_file %s with source_id %llu "
-          "not found in any table schema",
-          field.GetPartitionSpecFieldName(), field.partition_field_id,
-          file_path, field.source_id);
-      }
-      field_id_to_partition_spec_and_source_type.emplace(
-        field.partition_field_id,
-        PartitionFieldWithSourceType{&field, source_type.get()});
-    }
-  }
-
-  std::vector<IcebergExtendedPartitionInfo> ret;
-  ret.reserve(partition_info.size());
-  for (auto& info : partition_info) {
-    auto it = field_id_to_partition_spec_and_source_type.find(info.field_id);
-    if (it == field_id_to_partition_spec_and_source_type.end()) {
-      throw InvalidConfigurationException(
-        "Partition field_id %llu not found in any partition spec",
-        info.field_id);
-    }
-    auto& resolved = it->second;
-    IcebergExtendedPartitionInfo extended;
-    extended.name = resolved.field->GetPartitionSpecFieldName();
-    extended.field_id = info.field_id;
-    extended.value = info.value;
-    extended.source_id = resolved.field->source_id;
-    extended.transform = resolved.field->transform;
-    D_ASSERT(resolved.source_type);
-    extended.source_type = *resolved.source_type;
-    ret.push_back(std::move(extended));
-  }
-  return ret;
+  return result;
 }
-
-void IcebergDataFile::SetFirstRowId(std::optional<int64_t> value) {
-  first_row_id = value;
-}
-
-bool IcebergDataFile::HasFirstRowId() const { return !!first_row_id; }
 
 int64_t IcebergDataFile::GetFirstRowId() const {
   D_ASSERT(HasFirstRowId());
@@ -173,16 +103,6 @@ int64_t IcebergDataFile::GetContentSizeInBytes() const {
     return *content_size_in_bytes;
   }
   return file_size_in_bytes;
-}
-
-void IcebergManifestEntry::SetSequenceNumber(
-  std::optional<sequence_number_t> value) {
-  sequence_number = value;
-}
-
-void IcebergManifestEntry::SetFileSequenceNumber(
-  std::optional<sequence_number_t> value) {
-  file_sequence_number = value;
 }
 
 sequence_number_t IcebergManifestEntry::GetSequenceNumber(
@@ -211,10 +131,6 @@ std::optional<sequence_number_t> IcebergManifestEntry::GetFileSequenceNumber(
   return file_sequence_number;
 }
 
-void IcebergManifestEntry::SetSnapshotId(std::optional<int64_t> value) {
-  snapshot_id = value;
-}
-
 std::optional<int64_t> IcebergManifestEntry::GetSnapshotId(
   const IcebergManifestFile& manifest_file) const {
   if (snapshot_id) {
@@ -226,7 +142,7 @@ std::optional<int64_t> IcebergManifestEntry::GetSnapshotId(
 namespace {
 
 std::unique_ptr<IcebergColumnDefinition> WrittenPartition(
-  std::span<const IcebergExtendedPartitionInfo> fields) {
+  std::span<const IcebergTypedPartitionField> fields) {
   auto partition = std::make_unique<IcebergColumnDefinition>();
   if (fields.empty()) {
     partition->type = LogicalType::STRUCT(
@@ -235,10 +151,11 @@ std::unique_ptr<IcebergColumnDefinition> WrittenPartition(
   }
   std::vector<std::unique_ptr<IcebergColumnDefinition>> columns;
   columns.reserve(fields.size());
-  for (const auto& field : fields) {
+  for (const auto& [field, source_type] : fields) {
     auto& column = *columns.emplace_back(sdb::remote::NewColumn(
-      field.name, static_cast<int32_t>(field.field_id), false));
-    column.type = field.transform.GetSerializedType(field.source_type);
+      field.GetPartitionSpecFieldName(),
+      static_cast<int32_t>(field.partition_field_id), false));
+    column.type = field.transform.GetSerializedType(source_type);
   }
   sdb::remote::SetStruct(*partition, std::move(columns));
   return partition;
@@ -262,22 +179,21 @@ void WritePartitionValue(Vector& vector, idx_t row_idx, const Value& value) {
 
 void WritePartitions(Vector& vector,
                      std::span<const IcebergManifestEntry> entries,
-                     std::span<const IcebergExtendedPartitionInfo> fields) {
+                     std::span<const IcebergTypedPartitionField> fields) {
   auto& children = StructVector::GetEntries(vector);
   if (fields.empty()) {
     FlatVector::ValidityMutable(children[0]).SetAllInvalid(entries.size());
     return;
   }
   for (idx_t i = 0; i < fields.size(); ++i) {
-    const auto field_id = fields[i].field_id;
+    const auto field_id = fields[i].field.partition_field_id;
     for (idx_t row = 0; row < entries.size(); ++row) {
-      const auto& values = entries[row].data_file.partition_info;
-      const auto found = absl::c_find_if(
-        values, [&](const auto& value) { return value.field_id == field_id; });
-      if (found == values.end()) {
-        FlatVector::SetNull(children[i], row, true);
+      const auto* value =
+        FindPartitionValue(entries[row].data_file.partition_info, field_id);
+      if (value) {
+        WritePartitionValue(children[i], row, *value);
       } else {
-        WritePartitionValue(children[i], row, found->value);
+        FlatVector::SetNull(children[i], row, true);
       }
     }
   }
@@ -323,10 +239,8 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
   const std::span<const IcebergManifestEntry> entries{
     manifest_entry.GetManifestEntries()};
   D_ASSERT(!entries.empty());
-  const auto partition_fields =
-    entries.front().data_file.GetExtendedPartitionInfo(
-      table_metadata,
-      table_metadata.GetSchemaFromId(metadata.WriterSchemaId()));
+  const auto partition_fields = entries.front().data_file.GetPartitionFields(
+    table_metadata, table_metadata.GetSchemaFromId(metadata.WriterSchemaId()));
 
   return iceberg_avro_codec::WriteAvroFile(
     context, table_metadata, manifest_file.manifest_path, "manifest_entry",

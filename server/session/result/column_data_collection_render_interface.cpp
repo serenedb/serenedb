@@ -15,10 +15,6 @@
 
 namespace duckdb {
 
-ColumnDataCollectionWrapper::ColumnDataCollectionWrapper(
-  const ColumnDataCollection& collection)
-  : collection(collection) {}
-
 const std::vector<LogicalType>& ColumnDataCollectionWrapper::Types() const {
   return collection.Types();
 }

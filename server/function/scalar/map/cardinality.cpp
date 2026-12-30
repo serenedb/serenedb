@@ -29,7 +29,8 @@ class ElementCounter {
   explicit ElementCounter(const Vector& lists)
     : entries(lists.Values<list_entry_t>()) {
     const auto& elements = ListVector::GetChild(lists);
-    has_lists = elements.GetType().id() == LogicalTypeId::LIST;
+    has_lists = elements.GetType().id() == LogicalTypeId::LIST &&
+                !elements.GetType().IsNamed();
     if (!has_lists) {
       return;
     }
@@ -56,17 +57,6 @@ class ElementCounter {
   bool has_lists = false;
   std::vector<int64_t> inner_counts;
 };
-
-LogicalType AsNestedLists(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-      return LogicalType::LIST(AsNestedLists(ListType::GetChildType(type)));
-    case LogicalTypeId::ARRAY:
-      return LogicalType::LIST(AsNestedLists(ArrayType::GetChildType(type)));
-    default:
-      return type;
-  }
-}
 
 }  // namespace
 
@@ -100,7 +90,8 @@ static std::unique_ptr<FunctionData> CardinalityBind(
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
       // a fixed-size array is read as a list
-      auto target_type = AsNestedLists(arguments[0]->GetReturnType());
+      auto target_type =
+        ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
       arguments[0] = BoundCastExpression::AddCastToType(
         context, std::move(arguments[0]), target_type);
       break;

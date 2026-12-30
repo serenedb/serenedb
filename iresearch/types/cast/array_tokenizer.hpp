@@ -85,7 +85,7 @@ struct DuckDBListGrammar {
         }
         if (depth >= MAX_DEPTH) {
           spilled.push_back(closer);
-          closers = &spilled[0];
+          closers = spilled.data();
         } else {
           closers[depth] = closer;
         }
@@ -98,7 +98,7 @@ struct DuckDBListGrammar {
         }
         if (depth >= MAX_DEPTH) {
           spilled.pop_back();
-          closers = &spilled[0];
+          closers = spilled.data();
         }
       }
       pos++;

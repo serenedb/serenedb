@@ -27,8 +27,10 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/key_plan.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -69,13 +71,14 @@ class KeyVectors {
         return;
       }
       const uint64_t null_word = column.null_words[source.part];
-      duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
-        if (source.part == 0) {
-          WithOrderedWords<0, T>(column.format, column.flip, null_word, use);
-        } else if constexpr (kOrderedWords<T> == 2) {
-          WithOrderedWords<1, T>(column.format, column.flip, null_word, use);
-        }
-      });
+      irs::Resolve<duckdb::FixedWidthTypes>(
+        column.type, [&]<typename T> IRS_FORCE_INLINE {
+          if (source.part == 0) {
+            WithOrderedWords<0, T>(column.format, column.flip, null_word, use);
+          } else if constexpr (kOrderedWords<T> == 2) {
+            WithOrderedWords<1, T>(column.format, column.flip, null_word, use);
+          }
+        });
     }
 
     const duckdb::string_t* Text(const Source& source, uint64_t row) const {

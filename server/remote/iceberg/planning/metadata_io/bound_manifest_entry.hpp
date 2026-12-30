@@ -22,13 +22,15 @@ struct BoundIcebergManifestEntry {
 
  private:
   //! Can only be constructed by BoundIcebergManifestListEntry
-  BoundIcebergManifestEntry(idx_t file_idx, const IcebergManifestEntry& entry);
+  BoundIcebergManifestEntry(idx_t file_idx, const IcebergManifestEntry& entry)
+    : manifest_file_idx(file_idx), entry(entry) {}
   BoundIcebergManifestEntry(idx_t file_idx, const IcebergManifestEntry& entry,
-                            int64_t first_row_id);
+                            int64_t first_row_id)
+    : manifest_file_idx(file_idx), entry(entry), first_row_id(first_row_id) {}
 
  public:
   int64_t GetFirstRowId() const;
-  bool HasFirstRowId() const;
+  bool HasFirstRowId() const { return !!first_row_id; }
 
  public:
   //! Reference to the IcebergManifestListEntry this entry originates from

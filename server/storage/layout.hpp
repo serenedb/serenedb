@@ -44,8 +44,12 @@ class Numbers final {
   Numbers() = default;
   explicit Numbers(std::vector<irs::field_id> numbers);
 
-  bool Has(irs::field_id number) const noexcept;
-  bool HasAll(const Numbers& other) const noexcept;
+  bool Has(irs::field_id number) const noexcept {
+    return absl::c_binary_search(_numbers, number);
+  }
+  bool HasAll(const Numbers& other) const noexcept {
+    return absl::c_includes(_numbers, other._numbers);
+  }
   Numbers Common(const Numbers& other) const;
 
  private:

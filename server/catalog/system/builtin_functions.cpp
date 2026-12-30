@@ -209,10 +209,10 @@ class Collector final {
         types.pop_back();
       }
       BuiltinFunction row{
+        .rettype = kUnknown,
         .kind = K == Aggregate        ? 'a'
                 : K == WindowFunction ? 'w'
                                       : 'f',
-        .rettype = kUnknown,
         .retset = K == TableFunction,
         .capability = builtin.required,
       };
@@ -283,10 +283,10 @@ BuiltinFunctions::BuiltinFunctions() {
       .oid = static_cast<duckdb::idx_t>(proc.oid),
       .name = proc.name,
       .nsp = irs::pg::kPgCatalogSchema,
-      .kind = proc.kind,
       .lang = static_cast<duckdb::idx_t>(proc.lang),
       .rettype = static_cast<duckdb::idx_t>(proc.rettype),
       .argtypes = {proc.argtypes.begin(), proc.argtypes.begin() + proc.nargs},
+      .kind = proc.kind,
       .retset = proc.retset,
       .strict = proc.strict,
       .volatility = proc.volatility,

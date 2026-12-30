@@ -53,14 +53,12 @@ struct AggregateHTProbeState {
   AggregateHTProbeState()
     : hashes(LogicalType::HASH),
       ht_offsets(LogicalType::UBIGINT),
-      hash_salts(LogicalType::HASH),
       addresses(LogicalType::POINTER),
       group_compare_vector(STANDARD_VECTOR_SIZE),
       no_match_vector(STANDARD_VECTOR_SIZE) {}
 
   Vector hashes;
   Vector ht_offsets;
-  Vector hash_salts;
   Vector addresses;
   SelectionVector group_compare_vector;
   SelectionVector no_match_vector;

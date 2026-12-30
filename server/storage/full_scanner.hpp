@@ -93,13 +93,15 @@ class FullScanner {
   }
 
   irs::ColumnReader::ScanState* OnlyColumn(uint64_t row) noexcept;
-  duckdb::TableFilterState* ValueFilter() const noexcept {
-    return _filters.ValueFilter();
+  irs::ColFilterChain::Col* OnlyCount(bool counts) noexcept {
+    _only_counts = counts;
+    return _filters.OnlyCount(counts);
   }
   bool FiltersOutput() const noexcept { return _filters_output; }
-
-  void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }
-  bool KeepsEveryRow() const noexcept { return _keeps_every_row; }
+  bool HasOneFilter() const noexcept { return _filters.IsSingle(); }
+  void LetFilterMove() noexcept { _filters.LetMove(); }
+  duckdb::idx_t PutBack(uint64_t start_row, duckdb::idx_t count,
+                        duckdb::idx_t survivors, duckdb::DataChunk& output);
 
  private:
   void FillAbsent(duckdb::DataChunk& output) const;
@@ -134,7 +136,7 @@ class FullScanner {
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
   bool _filters_output = false;
-  bool _keeps_every_row = false;
+  bool _only_counts = false;
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

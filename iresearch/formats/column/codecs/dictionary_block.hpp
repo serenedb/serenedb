@@ -21,38 +21,36 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <span>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
-#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs {
 
-constexpr bool CountsTexts(duckdb::CompressionType type,
-                           uint64_t rows) noexcept {
-  return rows > STANDARD_VECTOR_SIZE && IsText(type) &&
-         ShapeOf(type) == Shape::Dictionary;
-}
-
 struct DictionaryBlock : SegmentScanState {
+  static constexpr uint32_t kReadsTexts = std::numeric_limits<uint32_t>::max();
+
   virtual uint32_t EntryCount() const noexcept = 0;
-  virtual uint64_t TextBytes() noexcept = 0;
   virtual void CountRows(duckdb::idx_t start, duckdb::idx_t count,
                          const duckdb::SelectionVector* rows,
                          duckdb::idx_t row_count, uint32_t* counts) = 0;
-  virtual duckdb::idx_t FilterEntries(
-    duckdb::TableFilterState& filter_state) = 0;
-  virtual duckdb::idx_t DropRejected(std::span<uint32_t> counts) const = 0;
+  virtual duckdb::idx_t ReadFew(std::span<const duckdb::sel_t> rows,
+                                duckdb::TableFilterState* filter_state,
+                                duckdb::Vector& result) = 0;
+  virtual uint32_t FilterEntries(duckdb::TableFilterState& filter_state,
+                                 bool every_entry) = 0;
+  virtual duckdb::idx_t DropRejected(std::span<uint32_t> counts) = 0;
+  virtual duckdb::idx_t KeepAccepted(duckdb::TableFilterState& filter_state,
+                                     std::span<duckdb::sel_t> entries) = 0;
   virtual void ReadEntries(std::span<const duckdb::sel_t> entries,
                            duckdb::idx_t wanted_of_block,
                            duckdb::Vector& result) = 0;
   virtual void FindEntries(std::span<const duckdb::string_t> sorted_keys,
-                           std::span<const uint8_t> counts, uint8_t most,
                            uint32_t* entries) = 0;
 };
 

@@ -22,11 +22,10 @@
 
 #include <absl/base/optimization.h>
 
-#include <array>
 #include <atomic>
+#include <deque>
 #include <limits>
 #include <memory>
-#include <ranges>
 #include <span>
 #include <vector>
 
@@ -41,6 +40,11 @@
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
+namespace duckdb {
+
+class TableFilter;
+
+}  // namespace duckdb
 namespace sdb::connector {
 
 using EntryList = irs::ScratchVector<duckdb::sel_t>;
@@ -81,21 +85,13 @@ struct CountedValue {
   std::atomic_uint64_t count;
 };
 
-struct CountedList {
-  uint32_t seg;
-  uint32_t block;
-  uint64_t rows_seen;
-  uint64_t texts;
-  uint64_t text_size;
-};
-
 struct CountedBlock {
   static constexpr uint32_t kMost = std::numeric_limits<uint8_t>::max();
 
   uint32_t seg = 0;
   uint32_t block = 0;
+  const duckdb::TableFilter* filter = nullptr;
   std::span<uint8_t> counts;
-  uint64_t text_size = 0;
   double weight = 0;
   uint32_t values = 0;
   uint32_t least_added = kMost;
@@ -105,11 +101,11 @@ struct CountedBlock {
 class FrequentValues {
  public:
   FrequentValues(duckdb::ClientContext& context, uint64_t limit,
-                 uint64_t minimum, uint64_t rows, uint64_t blocks,
-                 uint64_t counted, uint64_t plain, uint32_t workers);
+                 uint64_t minimum, uint64_t blocks, uint64_t counted,
+                 uint64_t plain, uint32_t workers);
 
-  static uint64_t ChosenAtOnce(uint64_t limit, uint64_t values) noexcept {
-    return values / kValuesPerChoice < limit ? 0 : 2 * limit;
+  static bool Chooses(uint64_t limit, uint64_t values) noexcept {
+    return values / kValuesPerChoice >= limit;
   }
 
   std::span<CountedBlock> Blocks() noexcept { return _blocks; }
@@ -120,13 +116,19 @@ class FrequentValues {
   uint64_t Vectors() const noexcept {
     return _values.load(std::memory_order_relaxed) / STANDARD_VECTOR_SIZE;
   }
+  bool FindsFew() const noexcept {
+    return kFirstBlocks * _added_blocks.load(std::memory_order_relaxed) >=
+             _expected_blocks &&
+           _listed.load(std::memory_order_relaxed) < _limit;
+  }
   bool GivesUp() const noexcept {
-    return _way.load(std::memory_order_relaxed) == Way::PassOn;
+    return _gives_up.load(std::memory_order_relaxed);
   }
 
   uint64_t Add(uint32_t worker, const duckdb::Vector& values,
                const duckdb::Vector& counts);
-  bool AddBlock(uint32_t worker, const CountedList& list,
+  bool AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+                const duckdb::TableFilter* filter,
                 std::span<const uint32_t> counts, EntryList& chosen);
   bool SetThresholds();
   void ListFrequent(CountedBlock& block, EntryList& entries) const;
@@ -139,49 +141,34 @@ class FrequentValues {
  private:
   static constexpr uint64_t kValuesPerChoice = 32;
   static constexpr uint64_t kMostPerSlot = 8;
-  static constexpr uint64_t kRowsPerChoice = 48;
-  static constexpr uint64_t kRowsPerAdded = 64;
   static constexpr uint32_t kFewValues = 64;
   static constexpr uint64_t kMemoryShares = 4;
-
-  enum class Way : uint8_t {
-    Open,
-    AddFew,
-    Choose,
-    PassOn,
-  };
+  static constexpr uint64_t kFirstBlocks = 64;
 
   struct ABSL_CACHELINE_ALIGNED Worker {
     explicit Worker(duckdb::Allocator& allocator) : arena{allocator} {}
 
     duckdb::ArenaAllocator arena;
     uint64_t bytes = 0;
+    uint64_t text_bytes = 0;
     uint64_t rows = 0;
     std::vector<CountedBlock> blocks;
     std::vector<CountedValue*> values;
     std::vector<CountedValue*> listed;
   };
 
-  static constexpr size_t kSlotsPerPage = 512;
-  using Page = std::array<std::atomic<CountedValue*>, kSlotsPerPage>;
-
-  Worker& Own(uint32_t worker);
-  auto Workers() const {
-    return _workers | std::views::filter([](const auto& worker) {
-             return static_cast<bool>(worker);
-           }) |
-           std::views::transform(
-             [](const auto& worker) -> Worker& { return *worker; });
+  using Slot = std::atomic<CountedValue*>;
+  Slot& SlotOf(duckdb::hash_t hash) {
+    return reinterpret_cast<Slot*>(_slots.get())[hash >> _shift];
   }
-  std::atomic<CountedValue*>& Slot(Worker& worker, duckdb::hash_t hash);
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
+  void List(Worker& worker, CountedValue* value) {
+    worker.listed.push_back(value);
+    _listed.fetch_add(1, std::memory_order_relaxed);
+  }
   void CheckRoom(Worker& worker, uint64_t added);
   bool HasRoom(uint64_t bytes);
-  bool HasRoomFor(double values, double text_size, uint64_t counts);
-  void ReserveFor(uint64_t bytes);
   void ReserveUsed();
-  Way FindWay(uint64_t rows, uint64_t values, const CountedList& list,
-              uint64_t counts);
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   double ShareAdded(double left_out_per_weight) const;
   uint64_t LeastToWin() const;
@@ -191,24 +178,25 @@ class FrequentValues {
 
   const uint64_t _limit;
   const uint64_t _minimum;
-  const uint64_t _rows;
-  const uint64_t _blocks_to_count;
-  const uint64_t _rows_to_count;
+  const uint64_t _expected_blocks;
+  const uint64_t _counted;
   const uint64_t _plain;
   duckdb::ClientContext& _context;
   const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   duckdb::Allocator& _allocator;
-  std::vector<std::unique_ptr<Worker>> _workers;
-  std::unique_ptr<std::atomic<Page*>[]> _pages;
+  std::deque<Worker> _workers;
+  duckdb::AllocatedData _slots;
   uint32_t _shift = 64;
   std::vector<CountedBlock> _blocks;
   std::vector<CountedValue*> _candidates;
   uint64_t _least = 0;
-  uint64_t _least_listed = 2;
+  uint64_t _least_listed;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
   std::atomic_uint64_t _bytes{0};
   std::atomic_uint64_t _unsearched{0};
-  std::atomic<Way> _way{Way::Open};
+  std::atomic_uint64_t _added_blocks{0};
+  std::atomic_uint64_t _listed{0};
+  std::atomic_bool _gives_up{false};
 };
 
 }  // namespace sdb::connector

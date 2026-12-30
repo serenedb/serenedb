@@ -64,11 +64,6 @@ bool HasPlainRows(const irs::ColumnReader& column, size_t block) noexcept {
            duckdb::CompressionType::COMPRESSION_CONSTANT;
 }
 
-bool SharesRows(const irs::ColumnReader& column, size_t block) noexcept {
-  return HasPlainRows(column, block) &&
-         column.DataBlocks()[block].tuple_count > STANDARD_VECTOR_SIZE;
-}
-
 irs::codecs::DictionaryBlock& OpenDictionary(const irs::ColumnReader& column,
                                              irs::ColumnReader::ScanState& scan,
                                              uint64_t row) {
@@ -85,43 +80,66 @@ irs::codecs::DictionaryBlock& OpenDictionary(const irs::ColumnReader& column,
 
 void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   auto& c = l.counter;
-  auto& scanner = *l.scanner;
-  scanner.KeepEveryRow(false);
   const auto row = l.doc_cursor;
   const auto* column = CountedColumn(g, l.unit.seg);
-  if (!column || column->DataBlocks().empty()) {
-    c.window = {.begin = row, .end = l.doc_end};
-    c.counts_block = false;
-    return;
-  }
-  auto* scan = scanner.OnlyColumn(row);
-  c.window = column->Locate(row);
-  c.counts_block = scan && column->CountsTexts(c.window.block);
-  c.accepted = 0;
-  if (!g.plain_rows.empty() && SharesRows(*column, c.window.block)) {
+  const bool has_blocks = column && !column->DataBlocks().empty();
+  c.window = has_blocks ? column->Locate(row)
+                        : irs::BlockWindow{.begin = row, .end = l.doc_end};
+  c.counts_block = has_blocks && l.scanner->OnlyColumn(row) &&
+                   column->CountsTexts(c.window.block);
+  c.filter = l.scanner->OnlyCount(c.counts_block);
+  c.text_filter = nullptr;
+  c.block = nullptr;
+  if (!g.plain_rows.empty() && has_blocks &&
+      HasPlainRows(*column, c.window.block)) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
-    return;
-  }
-  auto* filter = c.counts_block ? scanner.ValueFilter() : nullptr;
-  if (!filter || scanner.DeadUntil(row) > row) {
-    return;
-  }
-  auto& block = OpenDictionary(*column, *scan, row);
-  const auto accepted = block.FilterEntries(*filter);
-  if (accepted == 0) {
-    l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
-  } else {
-    c.accepted = accepted;
-    scanner.KeepEveryRow(2 * accepted >= block.EntryCount());
   }
 }
 
-bool KeepFew(ColScanLocalState& l, const ColRows& rows, size_t most) {
+void OpenCounted(const ScanGlobalState& g, ColScanLocalState& l,
+                 const ColRows& rows) {
+  l.counter.block =
+    &OpenDictionary(*CountedColumn(g, l.unit.seg),
+                    *l.scanner->OnlyColumn(rows.first), rows.first);
+}
+
+void OpenFiltered(const ScanGlobalState& g, ColScanLocalState& l, ColRows& rows,
+                  duckdb::DataChunk& output) {
+  auto& c = l.counter;
+  OpenCounted(g, l, rows);
+  if (!c.filter) {
+    return;
+  }
+  const uint64_t entries = c.block->EntryCount();
+  const auto block_rows = c.window.end - c.window.begin;
+  const bool every_entry =
+    16 * c.passed < c.asked &&
+    4 * rows.kept * block_rows >= entries * rows.count &&
+    (!g.top_values || g.top_values->frequent->FindsFew());
+  const auto accepted =
+    c.block->FilterEntries(*c.filter->column_state, every_entry);
+  if (every_entry) {
+    c.asked += entries;
+    c.passed += accepted;
+  }
+  if (accepted == 0) {
+    rows.kept = 0;
+    l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
+  } else if (accepted == irs::codecs::DictionaryBlock::kReadsTexts) {
+    c.text_filter = c.filter->column_filter;
+  } else if (accepted < entries / 2 && !l.scanner->HasOneFilter()) {
+    rows.kept = l.scanner->PutBack(rows.first, rows.count, rows.kept, output);
+    c.filter = nullptr;
+  } else {
+    l.scanner->LetFilterMove();
+  }
+}
+
+bool KeepFew(ColScanLocalState& l, const ColRows& rows) {
   auto& c = l.counter;
   const auto* selection = l.scanner->Selection();
-  if (c.block || !selection || l.scanner->FiltersOutput() ||
-      rows.kept >= irs::codecs::kSparseRows ||
-      c.few_rows.size() + rows.kept > most) {
+  if (!c.counts.empty() || !selection ||
+      c.few_rows.size() + rows.kept >= irs::codecs::kSparseRows) {
     return false;
   }
   const auto first = static_cast<duckdb::sel_t>(rows.first - c.window.begin);
@@ -135,10 +153,11 @@ void CountRows(const ScanGlobalState& g, ColScanLocalState& l,
                const ColRows& rows) {
   auto& c = l.counter;
   if (!c.block) {
-    c.block = &OpenDictionary(*CountedColumn(g, l.unit.seg),
-                              *l.scanner->OnlyColumn(rows.first), rows.first);
-    c.counts.assign(
-      duckdb::AlignValue<size_t, kCountsAlignment>(c.block->EntryCount()), 0);
+    OpenCounted(g, l, rows);
+  }
+  if (c.counts.empty()) {
+    c.counts.resize(
+      duckdb::AlignValue<size_t, kCountsAlignment>(c.block->EntryCount()));
   }
   if (!c.few_rows.empty()) {
     const duckdb::SelectionVector few{c.few_rows.data(), c.few_rows.size()};
@@ -169,23 +188,41 @@ void ProjectRows(const ScanGlobalState& g, ColScanLocalState& l,
   }
 }
 
-void ProjectFew(const ScanGlobalState& g, ColScanLocalState& l,
-                duckdb::DataChunk& output) {
-  auto& c = l.counter;
-  auto& scan = *l.scanner->OnlyColumn(c.window.begin + c.few_rows.back());
+void ReadByVector(const irs::ColumnReader& column,
+                  irs::ColumnReader::ScanState& scan, uint64_t begin,
+                  EntryList& rows, duckdb::Vector& result) {
   const auto same_vector = [](duckdb::sel_t row, duckdb::sel_t next) {
     return row / STANDARD_VECTOR_SIZE == next / STANDARD_VECTOR_SIZE;
   };
   duckdb::idx_t count = 0;
-  for (auto rows : c.few_rows | std::views::chunk_by(same_vector)) {
-    const duckdb::SelectionVector few{rows.data(), rows.size()};
-    CountedColumn(g, l.unit.seg)
-      ->GatherScatter(scan, c.window.begin, few, rows.size(), Values(g, output),
-                      count);
-    count += rows.size();
+  for (auto near : rows | std::views::chunk_by(same_vector)) {
+    column.GatherScatter(scan, begin,
+                         duckdb::SelectionVector{near.data(), near.size()},
+                         near.size(), result, count);
+    count += near.size();
   }
-  SetCounts(g, output, count, 1);
+}
+
+bool ProjectFew(const ScanGlobalState& g, ColScanLocalState& l,
+                duckdb::DataChunk& output) {
+  auto& c = l.counter;
+  auto& values = Values(g, output);
+  const duckdb::idx_t count = c.few_rows.size();
+  auto kept = count;
+  if (c.block) {
+    kept = c.block->ReadFew(
+      c.few_rows, c.filter ? c.filter->column_state : nullptr, values);
+    l.produced_rows -= count - kept;
+  } else {
+    ReadByVector(*CountedColumn(g, l.unit.seg),
+                 *l.scanner->OnlyColumn(c.window.begin + c.few_rows.back()),
+                 c.window.begin, c.few_rows, values);
+  }
   c.few_rows.clear();
+  if (kept != 0) {
+    SetCounts(g, output, kept, 1);
+  }
+  return kept != 0;
 }
 
 enum class Counted : uint8_t {
@@ -195,38 +232,30 @@ enum class Counted : uint8_t {
 };
 
 Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
-                  duckdb::DataChunk& output, size_t most_few) {
+                  duckdb::DataChunk& output) {
   auto& c = l.counter;
-  auto& scanner = *l.scanner;
-  c.block = nullptr;
-  c.rows_seen = 0;
+  c.counts.clear();
   for (;;) {
     const auto end = std::min<uint64_t>(c.window.end, l.doc_end);
-    while (const auto rows = NextColRows(g, l, end, output)) {
+    while (auto rows = NextColRows(g, l, end, output)) {
       l.doc_cursor += rows.count;
-      c.rows_seen += rows.count;
+      if (c.counts_block && !c.block && l.scanner->FiltersOutput()) {
+        OpenFiltered(g, l, rows, output);
+      }
       l.produced_rows += rows.kept;
       if (!c.counts_block) {
         ProjectRows(g, l, rows, output);
         return Counted::Rows;
       }
-      if (!KeepFew(l, rows, most_few)) {
+      if (rows && !KeepFew(l, rows)) {
         CountRows(g, l, rows);
-      } else if (c.few_rows.size() >
-                 STANDARD_VECTOR_SIZE - irs::codecs::kSparseRows) {
-        ProjectFew(g, l, output);
-        return Counted::Rows;
-      }
-      if (scanner.FiltersOutput() && !scanner.KeepsEveryRow()) {
-        output.Reset();
       }
     }
-    if (!c.few_rows.empty()) {
-      ProjectFew(g, l, output);
+    if (!c.few_rows.empty() && ProjectFew(g, l, output)) {
       return Counted::Rows;
     }
-    if (c.block) {
-      if (scanner.KeepsEveryRow()) {
+    if (!c.counts.empty()) {
+      if (c.filter && !c.text_filter) {
         l.produced_rows -= c.block->DropRejected(c.counts);
       }
       return Counted::Block;
@@ -235,6 +264,18 @@ Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
       return Counted::Nothing;
     }
     NextBlock(g, l);
+  }
+}
+
+void KeepAccepted(const ScanGlobalState& g, ColScanLocalState& l,
+                  const duckdb::TableFilter* filter) {
+  auto& c = l.counter;
+  if (filter && !c.entries.empty()) {
+    const auto accepted = c.block->KeepAccepted(
+      l.filter_states.State(*g.client_context, *filter), c.entries);
+    c.asked += c.entries.size();
+    c.passed += accepted;
+    c.entries.resize(accepted);
   }
 }
 
@@ -294,7 +335,7 @@ bool ReadPlainRows(ScanGlobalState& g, ColScanLocalState& l,
   l.unit.seg = plain.seg;
   l.ahead_check = l.projected_until = std::numeric_limits<uint64_t>::max();
   OpenColRows(g, l, plain.begin, plain.end);
-  l.scanner->KeepEveryRow(false);
+  l.scanner->OnlyCount(false);
   const auto rows = NextColRows(g, l, plain.end, output);
   if (!rows) {
     return false;
@@ -318,7 +359,7 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
       top.staying++ < g.plain_rows.size() + top.frequent->Vectors();
     return stays ? StagePiece::NoneLeft : StagePiece::Quit;
   }
-  switch (CountNext(g, l, scratch, irs::codecs::kSparseRows - 1)) {
+  switch (CountNext(g, l, scratch)) {
     case Counted::Nothing:
       FinishUnit(g, l);
       break;
@@ -326,17 +367,16 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
       AddValues(g, l, scratch);
       break;
     case Counted::Block:
-      AddNulls(top, std::exchange(c.counts[0], 0));
+      if (const auto nulls = std::exchange(c.counts[0], 0);
+          !c.text_filter ||
+          l.filter_states.AdmitsNull(*g.client_context, *c.text_filter,
+                                     duckdb::LogicalType::VARCHAR)) {
+        AddNulls(top, nulls);
+      }
       c.keeps_blocks |= top.frequent->AddBlock(
-        l.worker,
-        {
-          .seg = l.unit.seg,
-          .block = static_cast<uint32_t>(c.window.block),
-          .rows_seen = c.rows_seen,
-          .texts = c.accepted != 0 ? c.accepted : c.counts.size(),
-          .text_size = c.block->TextBytes() / c.block->EntryCount(),
-        },
-        c.counts, c.entries);
+        l.worker, l.unit.seg, static_cast<uint32_t>(c.window.block),
+        c.text_filter, c.counts, c.entries);
+      KeepAccepted(g, l, c.text_filter);
       if (!top.frequent->GivesUp()) {
         AddEntries(g, l, c.counts, scratch);
       }
@@ -375,6 +415,7 @@ StagePiece AddPiece(ScanGlobalState& g, ColScanLocalState& l,
     frequent.ListFrequent(*block, l.counter.entries);
     if (!l.counter.entries.empty()) {
       OpenBlock(g, l.counter, *block);
+      KeepAccepted(g, l, block->filter);
       AddEntries(g, l, block->counts, scratch);
     }
     return StagePiece::Done;
@@ -394,15 +435,12 @@ StagePiece FindPiece(const ScanGlobalState& g, ValueCounter& c) {
   if (!block) {
     return StagePiece::NoneLeft;
   }
-  if (block->least_added > 1) {
-    auto& frequent = *g.top_values->frequent;
-    frequent.ListOpen(c.open, c.texts);
-    c.found.resize(c.open.size());
-    OpenBlock(g, c, *block);
-    c.block->FindEntries(c.texts, block->counts, block->least_added - 1,
-                         c.found.data());
-    frequent.AddFound(*block, c.open, c.found);
-  }
+  auto& frequent = *g.top_values->frequent;
+  frequent.ListOpen(c.open, c.texts);
+  c.found.resize(c.open.size());
+  OpenBlock(g, c, *block);
+  c.block->FindEntries(c.texts, c.found.data());
+  frequent.AddFound(*block, c.open, c.found);
   return StagePiece::Done;
 }
 
@@ -412,7 +450,7 @@ std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
     const auto* column = CountedColumn(g, seg);
     const auto blocks = column ? column->DataBlocks().size() : 0;
     for (size_t block = 0; block != blocks; ++block) {
-      if (!SharesRows(*column, block)) {
+      if (!HasPlainRows(*column, block)) {
         continue;
       }
       const auto first = column->DataBlockFirstRow(block);
@@ -424,29 +462,6 @@ std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
     }
   }
   return shared;
-}
-
-bool Chooses(const ScanGlobalState& g, uint64_t counted_rows) {
-  const auto& spec = g.Bind().value_counts;
-  if (spec.limit == 0) {
-    return spec.minimum > 1;
-  }
-  const auto can_choose = [&](uint64_t rows) {
-    return FrequentValues::ChosenAtOnce(spec.limit, rows / 2) != 0;
-  };
-  if (can_choose(STANDARD_VECTOR_SIZE)) {
-    return true;
-  }
-  uint64_t chosen_from = 0;
-  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
-    const auto* column = CountedColumn(g, seg);
-    const auto blocks = column ? column->DataBlocks().size() : 0;
-    for (size_t block = 0; block != blocks; ++block) {
-      const auto rows = column->DataBlocks()[block].tuple_count;
-      chosen_from += column->CountsTexts(block) && can_choose(rows) ? rows : 0;
-    }
-  }
-  return 2 * chosen_from >= counted_rows;
 }
 
 void PlanParts(TopValues& top) {
@@ -461,10 +476,6 @@ void EndCounting(ScanGlobalState& g) {
   }
   auto& top = *g.top_values;
   top.cuts = top.frequent->SetThresholds();
-  const bool all_added = top.frequent->Blocks().empty() && g.plain_rows.empty();
-  if (top.cuts && all_added) {
-    top.cuts = top.frequent->FindCandidates();
-  }
   PlanParts(top);
 }
 
@@ -501,8 +512,9 @@ duckdb::idx_t EmitCandidates(const ScanGlobalState& g,
   return count;
 }
 
-duckdb::idx_t EmitParts(const ScanGlobalState& g, ValueCounter& c,
+duckdb::idx_t EmitParts(const ScanGlobalState& g, ColScanLocalState& l,
                         duckdb::DataChunk& output) {
+  auto& c = l.counter;
   auto& top = *g.top_values;
   for (;;) {
     if (const auto count = ReadEntries(g, c, c.counts, output)) {
@@ -522,6 +534,7 @@ duckdb::idx_t EmitParts(const ScanGlobalState& g, ValueCounter& c,
       if (!c.entries.empty()) {
         c.counts.assign(block.counts.begin(), block.counts.end());
         OpenBlock(g, c, block);
+        KeepAccepted(g, l, block.filter);
       }
       continue;
     }
@@ -543,13 +556,14 @@ duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
       return count;
     }
     g.client_context->InterruptCheck();
-    switch (CountNext(g, l, output, STANDARD_VECTOR_SIZE)) {
+    switch (CountNext(g, l, output)) {
       case Counted::Nothing:
         return 0;
       case Counted::Rows:
         return output.size();
       case Counted::Block:
         ListEntries<uint32_t>(c.counts, c.entries, 1);
+        KeepAccepted(g, l, c.text_filter);
         break;
     }
   }
@@ -557,10 +571,9 @@ duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
 
 bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
                    duckdb::DataChunk& output) {
-  const auto* top = g.top_values.get();
-  const bool decided = !top || (top->counted.barrier.Passed() &&
-                                (!top->cuts || top->added.barrier.Passed()));
-  if (!decided) {
+  const auto& top = *g.top_values;
+  if (!top.counted.barrier.Passed() ||
+      (top.cuts && !top.added.barrier.Passed())) {
     return false;
   }
   while (const auto* plain = ClaimPlainRows(g)) {
@@ -574,33 +587,35 @@ bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
 void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& spec = g.Bind().value_counts;
   SDB_ASSERT(!g.in_order && !g.Bind().partitions_to_scan);
-  uint64_t rows = 0;
+  uint64_t blocks = 0;
+  uint64_t counted = 0;
   uint64_t plain = 0;
-  bool shares_rows = false;
-  irs::TextBlocks counted;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
     const auto* column = CountedColumn(g, seg);
-    if (!column) {
-      continue;
+    const auto in_segment = column ? column->DataBlocks().size() : 0;
+    for (size_t block = 0; block != in_segment; ++block) {
+      const auto block_rows = column->DataBlocks()[block].tuple_count;
+      if (column->CountsTexts(block)) {
+        ++blocks;
+        counted += block_rows;
+      } else if (HasPlainRows(*column, block)) {
+        plain += block_rows;
+      }
     }
-    rows += g.reader[seg].Docs();
-    const auto& texts = column->CountedTexts();
-    plain += g.reader[seg].Docs() - texts.constant_rows - texts.rows;
-    counted.count += texts.count;
-    counted.rows += texts.rows;
-    shares_rows |= texts.other_rows != 0;
   }
-  if (plain >= counted.rows) {
+  if (plain >= counted) {
     return;
   }
-  if (shares_rows) {
-    g.plain_rows = ListPlainRows(g);
-  }
-  if (Chooses(g, counted.rows)) {
+  const bool chooses =
+    spec.limit == 0 ? spec.minimum > 1
+                    : FrequentValues::Chooses(spec.limit, counted / blocks / 2);
+  if (chooses) {
+    if (plain != 0) {
+      g.plain_rows = ListPlainRows(g);
+    }
     g.top_values = std::make_unique<TopValues>();
-    g.top_values->frequent.emplace(context, spec.limit, spec.minimum, rows,
-                                   counted.count, counted.rows, plain,
-                                   g.workers);
+    g.top_values->frequent.emplace(context, spec.limit, spec.minimum, blocks,
+                                   counted, plain, g.workers);
   }
 }
 
@@ -623,7 +638,7 @@ duckdb::idx_t EmitTopValues(duckdb::TableFunctionInput& input,
   if (top.finds && !RunStage(input, top.found, l.in_stage, find, EndFinding)) {
     return 0;
   }
-  return EmitParts(g, c, output);
+  return EmitParts(g, l, output);
 }
 
 }  // namespace sdb::connector

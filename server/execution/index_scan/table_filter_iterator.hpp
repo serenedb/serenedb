@@ -212,6 +212,9 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  bool LetsAllPass() const noexcept {
+    return Empty() || (_left_out && IsSingle());
+  }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
@@ -236,7 +239,9 @@ class ColFilterChain {
   // every AttachOutputSlot.
   void FinishBind();
 
-  duckdb::TableFilterState* ValueFilter() const noexcept;
+  Col* OnlyCount(bool counts) noexcept;
+  void LetMove() noexcept { _stays_last = false; }
+  bool IsSingle() const noexcept { return _cols.size() == 1; }
 
   // The filter chain over one block window [anchor, anchor+span): narrows
   // sel[0..survivors) in place and returns the new survivor count. The span is
@@ -250,6 +255,9 @@ class ColFilterChain {
                              duckdb::SelectionVector& sel,
                              duckdb::idx_t survivors,
                              duckdb::DataChunk* output);
+  duckdb::idx_t PutBack(uint64_t anchor, duckdb::idx_t span,
+                        duckdb::SelectionVector& sel, duckdb::idx_t survivors,
+                        duckdb::DataChunk& output);
   // Slice each projected filter column down to
   // the final survivors -- zero-copy dictionary view, like RowGroup::Scan's
   // Slice -- and Reference it into any further slots; a window-deferred
@@ -355,6 +363,9 @@ class ColFilterChain {
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
+  Col* _left_out = nullptr;
+  Col* _dearest = nullptr;
+  bool _stays_last = false;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};

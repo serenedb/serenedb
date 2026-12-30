@@ -1,0 +1,184 @@
+control substitution on
+
+statement ok
+CREATE TABLE vcf (id INTEGER PRIMARY KEY, g INTEGER, note TEXT,
+                  fsst TEXT USING COMPRESSION dict_fsst,
+                  onpair TEXT USING COMPRESSION dict_onpair,
+                  lz4 TEXT USING COMPRESSION dict_lz4,
+                  plain TEXT USING COMPRESSION fsst)
+  WITH (compaction_interval = 0, row_group_size = 65536);
+
+statement ok
+INSERT INTO vcf SELECT i, i % 7, 'note ' || (i * 31 % 1000), v, v, v, v
+FROM (SELECT i, CASE WHEN i % 11 = 0 THEN NULL
+                     WHEN i % 13 = 0 THEN ''
+                     WHEN i % 5 = 0 THEN 'often ' || (i % 35)
+                     ELSE 'value number ' || (i * 7919 % 30011) END AS v
+      FROM range(150000) t(i));
+
+statement ok
+VACUUM (FLUSH_TABLE) vcf;
+
+query
+EXPLAIN (FORMAT compact) SELECT fsst, count(*) AS n FROM vcf WHERE id % 100 = 7 AND fsst LIKE '%9%' GROUP BY fsst ORDER BY n DESC LIMIT 5;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 5; Order By: n DESC
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1); Group Limit: 5
+    IRESEARCH_SCAN (est=1) Table: vcf; Value Counts: top 5; Projections: fsst, sdb_value_count; Column Filter: ((id % 100) = 7), contains(fsst, '9')
+
+foreach deleted -1 3
+
+statement ok
+DELETE FROM vcf WHERE id % 10 = ${deleted};
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vcf_expected AS
+SELECT 'few not empty' AS q, plain AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND plain <> '' GROUP BY plain
+UNION ALL SELECT 'few null', plain, count(*) FROM vcf WHERE id % 3001 = 5 AND plain IS NULL GROUP BY plain
+UNION ALL SELECT 'few not null', plain, count(*) FROM vcf WHERE id % 3001 = 5 AND plain IS NOT NULL GROUP BY plain
+UNION ALL SELECT 'few like', plain, count(*) FROM vcf WHERE id % 3001 = 5 AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'few none', plain, count(*) FROM vcf WHERE id % 3001 = 5 AND plain LIKE '%nothing%' GROUP BY plain
+UNION ALL SELECT 'rare not empty', plain, count(*) FROM vcf WHERE id % 100 = 7 AND plain <> '' GROUP BY plain
+UNION ALL SELECT 'rare like', plain, count(*) FROM vcf WHERE id % 100 = 7 AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'rare not like', plain, count(*) FROM vcf WHERE id % 100 = 7 AND plain NOT LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'rare regexp', plain, count(*) FROM vcf WHERE id % 100 = 7 AND regexp_matches(plain, '[13]7$') GROUP BY plain
+UNION ALL SELECT 'rare null or like', plain, count(*) FROM vcf WHERE id % 100 = 7 AND (plain IS NULL OR plain LIKE '%77%') GROUP BY plain
+UNION ALL SELECT 'rare none', plain, count(*) FROM vcf WHERE id % 100 = 7 AND regexp_matches(plain, 'nothing') GROUP BY plain
+UNION ALL SELECT 'some like', plain, count(*) FROM vcf WHERE id % 14 = 7 AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'dense like', plain, count(*) FROM vcf WHERE g <> 3 AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'dense not like', plain, count(*) FROM vcf WHERE g <> 3 AND plain NOT LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'dense equal', plain, count(*) FROM vcf WHERE g <> 3 AND plain = 'often 5' GROUP BY plain
+UNION ALL SELECT 'dense in', plain, count(*) FROM vcf WHERE g <> 3 AND plain IN ('often 5', '', 'missing') GROUP BY plain
+UNION ALL SELECT 'dense missing', plain, count(*) FROM vcf WHERE g <> 3 AND plain = 'missing' GROUP BY plain
+UNION ALL SELECT 'dense null', plain, count(*) FROM vcf WHERE g <> 3 AND plain IS NULL GROUP BY plain
+UNION ALL SELECT 'dense range', plain, count(*) FROM vcf WHERE g <> 3 AND plain > 'value number 2' GROUP BY plain
+UNION ALL SELECT 'few before many', plain, count(*) FROM vcf WHERE (id < 20 OR id > 60000) AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'few before none', plain, count(*) FROM vcf WHERE (id < 20 OR id > 60000) AND plain = 'missing' GROUP BY plain
+UNION ALL SELECT 'two columns', plain, count(*) FROM vcf WHERE (id + g) % 3 = 1 AND plain <> '' GROUP BY plain
+UNION ALL SELECT 'beside a text', plain, count(*) FROM vcf WHERE note LIKE '%7' AND plain LIKE '%9%' GROUP BY plain
+UNION ALL SELECT 'beside a regexp', plain, count(*) FROM vcf WHERE regexp_matches(note, '[24]7$') AND plain <> 'often 5' GROUP BY plain
+UNION ALL SELECT 'twice', plain, count(*) FROM vcf WHERE plain LIKE '%9%' AND plain <> 'often 9' AND g = 2 GROUP BY plain
+UNION ALL SELECT 'length', plain, count(*) FROM vcf WHERE g = 2 AND length(plain) > 16 GROUP BY plain;
+
+statement ok
+RESET disabled_optimizers;
+
+foreach column fsst onpair lz4
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vcf_got AS
+SELECT 'few not empty' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} <> '' GROUP BY ${column}
+UNION ALL SELECT 'few null', ${column}, count(*) FROM vcf WHERE id % 3001 = 5 AND ${column} IS NULL GROUP BY ${column}
+UNION ALL SELECT 'few not null', ${column}, count(*) FROM vcf WHERE id % 3001 = 5 AND ${column} IS NOT NULL GROUP BY ${column}
+UNION ALL SELECT 'few like', ${column}, count(*) FROM vcf WHERE id % 3001 = 5 AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'few none', ${column}, count(*) FROM vcf WHERE id % 3001 = 5 AND ${column} LIKE '%nothing%' GROUP BY ${column}
+UNION ALL SELECT 'rare not empty', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND ${column} <> '' GROUP BY ${column}
+UNION ALL SELECT 'rare like', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'rare not like', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND ${column} NOT LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'rare regexp', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND regexp_matches(${column}, '[13]7$') GROUP BY ${column}
+UNION ALL SELECT 'rare null or like', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND (${column} IS NULL OR ${column} LIKE '%77%') GROUP BY ${column}
+UNION ALL SELECT 'rare none', ${column}, count(*) FROM vcf WHERE id % 100 = 7 AND regexp_matches(${column}, 'nothing') GROUP BY ${column}
+UNION ALL SELECT 'some like', ${column}, count(*) FROM vcf WHERE id % 14 = 7 AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'dense like', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'dense not like', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} NOT LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'dense equal', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} = 'often 5' GROUP BY ${column}
+UNION ALL SELECT 'dense in', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} IN ('often 5', '', 'missing') GROUP BY ${column}
+UNION ALL SELECT 'dense missing', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} = 'missing' GROUP BY ${column}
+UNION ALL SELECT 'dense null', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} IS NULL GROUP BY ${column}
+UNION ALL SELECT 'dense range', ${column}, count(*) FROM vcf WHERE g <> 3 AND ${column} > 'value number 2' GROUP BY ${column}
+UNION ALL SELECT 'few before many', ${column}, count(*) FROM vcf WHERE (id < 20 OR id > 60000) AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'few before none', ${column}, count(*) FROM vcf WHERE (id < 20 OR id > 60000) AND ${column} = 'missing' GROUP BY ${column}
+UNION ALL SELECT 'two columns', ${column}, count(*) FROM vcf WHERE (id + g) % 3 = 1 AND ${column} <> '' GROUP BY ${column}
+UNION ALL SELECT 'beside a text', ${column}, count(*) FROM vcf WHERE note LIKE '%7' AND ${column} LIKE '%9%' GROUP BY ${column}
+UNION ALL SELECT 'beside a regexp', ${column}, count(*) FROM vcf WHERE regexp_matches(note, '[24]7$') AND ${column} <> 'often 5' GROUP BY ${column}
+UNION ALL SELECT 'twice', ${column}, count(*) FROM vcf WHERE ${column} LIKE '%9%' AND ${column} <> 'often 9' AND g = 2 GROUP BY ${column}
+UNION ALL SELECT 'length', ${column}, count(*) FROM vcf WHERE g = 2 AND length(${column}) > 16 GROUP BY ${column};
+
+query
+SELECT q, count(*) AS differ
+FROM ((TABLE vcf_got EXCEPT ALL TABLE vcf_expected) UNION ALL (TABLE vcf_expected EXCEPT ALL TABLE vcf_got)) d
+GROUP BY q ORDER BY q;
+----
+q	differ
+
+foreach limit 5 300
+
+statement ok
+CREATE OR REPLACE TEMP TABLE vcf_got AS
+(SELECT 'few not empty' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} <> '' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few null' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} IS NULL GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few not null' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} IS NOT NULL GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few none' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 3001 = 5 AND ${column} LIKE '%nothing%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare not empty' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND ${column} <> '' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare not like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND ${column} NOT LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare regexp' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND regexp_matches(${column}, '[13]7$') GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare null or like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND (${column} IS NULL OR ${column} LIKE '%77%') GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'rare none' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 100 = 7 AND regexp_matches(${column}, 'nothing') GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'some like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE id % 14 = 7 AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense not like' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} NOT LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense equal' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} = 'often 5' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense in' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} IN ('often 5', '', 'missing') GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense missing' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} = 'missing' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense null' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} IS NULL GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'dense range' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g <> 3 AND ${column} > 'value number 2' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few before many' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE (id < 20 OR id > 60000) AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'few before none' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE (id < 20 OR id > 60000) AND ${column} = 'missing' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'two columns' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE (id + g) % 3 = 1 AND ${column} <> '' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'beside a text' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE note LIKE '%7' AND ${column} LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'beside a regexp' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE regexp_matches(note, '[24]7$') AND ${column} <> 'often 5' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'twice' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE ${column} LIKE '%9%' AND ${column} <> 'often 9' AND g = 2 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
+UNION ALL (SELECT 'length' AS q, ${column} AS v, count(*) AS n FROM vcf WHERE g = 2 AND length(${column}) > 16 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit});
+
+query
+SELECT q, count(*) AS differ
+FROM (SELECT * FROM vcf_got EXCEPT ALL
+      SELECT q, v, n FROM (SELECT *, row_number() OVER (PARTITION BY q ORDER BY n DESC, v) AS r FROM vcf_expected) e WHERE r <= ${limit}) d
+GROUP BY q ORDER BY q;
+----
+q	differ
+
+query
+SELECT count(*) - (SELECT sum(least(groups, ${limit})) FROM (SELECT count(*) AS groups FROM vcf_expected GROUP BY q) e) AS missing FROM vcf_got;
+----
+missing
+0
+
+endloop
+
+endloop
+
+endloop
+
+query
+SELECT q, count(*) AS groups, sum(n) AS rows FROM vcf_expected GROUP BY q ORDER BY q;
+----
+q	groups	rows
+beside a regexp	2519	2728
+beside a text	4360	4360
+dense equal	1	3597
+dense in	2	11690
+dense like	10289	25978
+dense not like	19638	79216
+dense null	1	10520
+dense range	18840	47568
+few before many	10040	18221
+few like	13	13
+few not empty	37	39
+few not null	38	42
+few null	1	3
+length	12169	12169
+rare like	431	431
+rare not empty	1259	1259
+rare not like	829	933
+rare null or like	38	173
+rare regexp	24	24
+some like	1868	1868
+twice	4336	4336
+two columns	23174	37759

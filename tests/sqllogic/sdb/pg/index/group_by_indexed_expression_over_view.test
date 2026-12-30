@@ -44,9 +44,13 @@ query
 EXPLAIN SELECT lower(d) AS k, count(*) AS n FROM gev_same GROUP BY lower(d);
 ----
 QUERY PLAN
-╭─ HASH_GROUP_BY ─────────────────────────╮
+╭─ PROJECTION ────────────────────────────╮
+│ Projections: k, CAST(#1 AS BIGINT)      │
+│ ~1 row                                  │
+╰────────────────────┬────────────────────╯
+╭─ HASH_GROUP_BY ────┴────────────────────╮
 │ Groups: #0                              │
-│ Aggregates: count_star(#1)              │
+│ Aggregates: sum(#1)                     │
 │ ~1 row                                  │
 ╰────────────────────┬────────────────────╯
 ╭─ IRESEARCH_SCAN ───┴────────────────────╮

@@ -331,11 +331,17 @@ void ColFilterChain::FinishBind() {
       return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
+    const auto cost = [](const Col& c) {
+      return duckdb::ExpressionHeuristics::Cost(*c.filter);
+    };
+    auto& last = _cols.back();
+    _dearest = cost(_cols[_cols.size() - 2]) < cost(last) ? &last : nullptr;
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
       _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
         duckdb::FilterOrder::AsGiven(_cols.size()));
     }
   } else {
+    _dearest = _cols.empty() ? nullptr : &_cols.back();
     _adaptive.reset();
   }
   _dense = nullptr;
@@ -351,14 +357,18 @@ void ColFilterChain::FinishBind() {
   _point_reads = ClassifyPointReads();
 }
 
-duckdb::TableFilterState* ColFilterChain::ValueFilter() const noexcept {
-  if (_cols.size() != 1 || !_rows.empty()) {
-    return nullptr;
+ColFilterChain::Col* ColFilterChain::OnlyCount(bool counts) noexcept {
+  _left_out = nullptr;
+  for (auto& c : _cols) {
+    const bool is_output = !c.output_slots.empty();
+    c.scan.st.filter_only = counts || !is_output;
+    if (counts && is_output && &c == _dearest && _rows.empty() && !c.nested &&
+        !c.is_dynamic && !c.column_state->can_throw) {
+      _left_out = &c;
+    }
   }
-  const auto& c = _cols.front();
-  const bool judges_values = !c.output_slots.empty() && !c.nested &&
-                             !c.is_dynamic && !c.column_state->can_throw;
-  return judges_values ? c.column_state : nullptr;
+  _stays_last = _left_out != nullptr;
+  return _left_out;
 }
 
 template<bool Keep>
@@ -443,7 +453,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
-    f.deferred = false;
+    f.deferred = &f == _left_out && (_stays_last || i + 1 == _cols.size());
+    if (f.deferred) {
+      continue;
+    }
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
     // only tightens -- every dynamic filter is advisory (prune-only), so a
@@ -527,6 +540,19 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     _adaptive->EndFilter(timing);
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
+}
+
+duckdb::idx_t ColFilterChain::PutBack(uint64_t anchor, duckdb::idx_t span,
+                                      duckdb::SelectionVector& sel,
+                                      duckdb::idx_t survivors,
+                                      duckdb::DataChunk& output) {
+  auto& f = *std::exchange(_left_out, nullptr);
+  if (!f.deferred) {
+    return survivors;
+  }
+  return f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
+                                *f.column_state, irs::NullCheckKind::None,
+                                output.data[f.output_slots.front()]);
 }
 
 IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,

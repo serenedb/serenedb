@@ -823,8 +823,10 @@ struct ValueCounter {
   EntryList few_rows;
   bool counts_block = false;
   bool keeps_blocks = false;
-  uint64_t accepted = 0;
-  uint64_t rows_seen = 0;
+  irs::ColFilterChain::Col* filter = nullptr;
+  const duckdb::TableFilter* text_filter = nullptr;
+  uint64_t asked = 0;
+  uint64_t passed = 0;
   bool emits = false;
   irs::codecs::DictionaryBlock* block = nullptr;
   std::vector<uint32_t> counts;

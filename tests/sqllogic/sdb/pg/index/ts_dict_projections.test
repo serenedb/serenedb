@@ -161,10 +161,11 @@ query
 EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_idx WHERE tag @@ 'a' GROUP BY kind;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
-  IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
-    Index Filter:
-      Term {Field: tag(string); Value: a}
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
 
 query
 EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM (SELECT * FROM fpr_idx) WHERE tag @@ 'a' GROUP BY kind;
@@ -221,8 +222,9 @@ query
 EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_v GROUP BY kind;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
-  IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
 
 statement ok
 CREATE VIEW fpr_match AS SELECT * FROM fpr_idx WHERE tag @@ 'a';
@@ -239,10 +241,11 @@ query
 EXPLAIN (FORMAT compact) SELECT kind, count(*) AS c FROM fpr_match GROUP BY kind;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
-  IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
-    Index Filter:
-      Term {Field: tag(string); Value: a}
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=3) Index: fpr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
+      Index Filter:
+        Term {Field: tag(string); Value: a}
 
 query
 SELECT kind, count(*) AS c FROM fpr_match WHERE n @@ ts_ge(20) GROUP BY kind ORDER BY kind;

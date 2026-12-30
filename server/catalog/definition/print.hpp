@@ -64,8 +64,8 @@ class Printer final {
   duckdb::QualifiedName SubjectOf(const Object& object) const {
     return _pretty ? NameOf(object) : Whole().NameOf(object);
   }
-  bool CallsOnlyBuiltin(const duckdb::Identifier& name,
-                        const ArgumentNames& arguments) const;
+  bool CallsOnly(Oid schema, const duckdb::Identifier& name,
+                 const ArgumentNames& arguments) const;
   void Shorten(std::vector<duckdb::OrderByNode>& orders) const;
   void WriteDivision(duckdb::FunctionExpression& call) const;
   std::string Name(const Object& object) const {

@@ -137,7 +137,7 @@ class DefinitionRecorder final {
   };
   struct Answer {
     Reference reference;
-    std::string_view builtin_schema;
+    optional_ptr<const sdb::catalog::Object> builtin;
     SeenRelation seen;
     std::vector<bool> read;
     std::vector<SeenColumn> virtual_columns;

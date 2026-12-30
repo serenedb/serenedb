@@ -72,6 +72,7 @@ class StarExpression : public ParsedExpression {
 
   bool Equals(const ParsedExpression& other) const override;
   hash_t NodeHash() const override;
+  static bool IsIn(const ParsedExpression& a);
   static bool IsStar(const ParsedExpression& a);
   static bool IsColumns(const ParsedExpression& a);
   static bool IsColumnsUnpacked(const ParsedExpression& a);

@@ -21,13 +21,13 @@ SELECT c IS NULL AS missing, (c).n, (c).t, count(*) FROM (
 missing	n	t	count
 t	NULL	NULL	51
 f	1	b	1980
-f	2	a text longer than twelve 0	330
-f	2	a text longer than twelve 1	330
-f	2	a text longer than twelve 2	330
-f	3	a text longer than twelve 0	330
-f	3	a text longer than twelve 1	330
+f	2	a text longer than twelve 0	329
+f	2	a text longer than twelve 1	329
+f	2	a text longer than twelve 2	331
+f	3	a text longer than twelve 0	331
+f	3	a text longer than twelve 1	329
 f	3	a text longer than twelve 2	330
-f	3	b	989
+f	3	b	990
 
 query
 SELECT c IS NULL AS missing, c[1] AS first, count(*) FROM (
@@ -36,8 +36,8 @@ SELECT c IS NULL AS missing, c[1] AS first, count(*) FROM (
 ----
 missing	first	count
 t	NULL	56
-f	a text longer than twelve 1	3296
-f	a text longer than twelve 1	0
+f	a text longer than twelve 1	1648
+f	a text longer than twelve 1	1648
 f	a text longer than twelve 2	1648
 
 query
@@ -51,16 +51,28 @@ groups	rows
 foreach zip list_zip array_zip
 
 query
-SELECT i, pair, struct_extract(struct_extract(pair, 1), 't') AS left, struct_extract(struct_extract(pair, 2), 't') AS right FROM (
+SELECT i, struct_extract(pair, 2) IS NULL AS padded, struct_extract(struct_extract(pair, 1), 't') AS first, struct_extract(struct_extract(pair, 2), 't') AS second FROM (
     SELECT i, unnest(${zip}(l, m)) AS pair FROM nsf WHERE i IN (3, 4, 5, 7)
-) q ORDER BY i, left NULLS LAST;
+) q ORDER BY i, first NULLS LAST;
 ----
+i	padded	first	second
+3	t	left 0	NULL
+3	t	left 1	NULL
+3	t	left 2	NULL
+4	f	NULL	right 0
+5	f	left 0	right 0
+5	f	NULL	right 1
+7	f	left 0	right 0
+7	t	left 1	NULL
+7	t	left 2	NULL
 
 query
-SELECT count(*) AS elements, count(struct_extract(struct_extract(pair, 1), 't')) AS left, count(struct_extract(struct_extract(pair, 2), 't')) AS right, count(DISTINCT pair) AS pairs FROM (
+SELECT count(*) AS elements, count(struct_extract(struct_extract(pair, 1), 't')) AS first, count(struct_extract(struct_extract(pair, 2), 't')) AS second, count(DISTINCT pair) AS pairs FROM (
     SELECT unnest(${zip}(l, m)) AS pair FROM nsf
 ) q;
 ----
+elements	first	second	pairs
+9168	7500	5001	7
 
 endloop
 
@@ -73,6 +85,8 @@ NULL
 query
 SELECT list_zip([1, 2, NULL], ['a'], NULL::INT[]) AS longest, list_zip([1, 2, NULL], ['a', 'b'], true) AS shortest;
 ----
+longest	shortest
+{"(1,a,)","(2,,)","(,,)"}	{"(1,a)","(2,b)"}
 
 statement error
 SELECT map_from_entries([v]) FROM nsf;

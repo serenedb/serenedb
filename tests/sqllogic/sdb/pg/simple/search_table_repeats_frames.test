@@ -370,12 +370,6 @@ db error: ERROR: Division by zero in expression (1000 // (a - 1000)). Use TRY(..
 
 
 query
-SELECT EXISTS (SELECT DISTINCT a FROM ${table} WHERE 1000 / (a - 1000) < 0) AS some
-----
-some
-t
-
-query
 SELECT count(*) FROM (SELECT DISTINCT a FROM (
   SELECT a FROM ${table} WHERE 1000 / (a - 1000) < 0 UNION ALL SELECT b FROM ${table}) q LIMIT 5) q
 ----

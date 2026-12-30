@@ -53,7 +53,7 @@ class NamedHandler final : public HttpHandler {
   std::string name;
 };
 
-const NamedHandler* MatchRoute(HttpRouter& router, HttpMethod method,
+const NamedHandler* MatchRoute(HttpRouter& router, irs::http::Method method,
                                std::string_view target, HttpRequest& request,
                                RouteScratch& scratch) {
   request = HttpRequest{};
@@ -72,9 +72,10 @@ std::unique_ptr<HttpHandler> MakeRegisteredHandler() {
 }
 
 constexpr std::array kRegisteredRoutes{
-  http::Route{HttpMethod::Get, "/_registered/:item", MakeRegisteredHandler},
-  http::Route{HttpMethod::Post, "/_registered/:item", MakeRegisteredHandler,
-              SessionScope::Request},
+  http::Route{irs::http::Method::Get, "/_registered/:item",
+              MakeRegisteredHandler},
+  http::Route{irs::http::Method::Post, "/_registered/:item",
+              MakeRegisteredHandler, SessionScope::Request},
 };
 
 SDB_HTTP_API kRouterTestApi{"router-test", kRegisteredRoutes, uint64_t{7}};
@@ -83,30 +84,30 @@ SDB_HTTP_API kRouterTestApi{"router-test", kRegisteredRoutes, uint64_t{7}};
 
 TEST(NetworkRouter, LiteralWildcardAndGroups) {
   HttpRouter router;
-  router.Add(HttpMethod::Get, "/_cluster/health",
+  router.Add(irs::http::Method::Get, "/_cluster/health",
              std::make_unique<NamedHandler>("health"));
-  router.Add(HttpMethod::Get, "/:index/_search",
+  router.Add(irs::http::Method::Get, "/:index/_search",
              std::make_unique<NamedHandler>("search"));
-  router.Add(HttpMethod::Post, "/:index/_doc/:id",
+  router.Add(irs::http::Method::Post, "/:index/_doc/:id",
              std::make_unique<NamedHandler>("doc"));
   router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
 
-  const auto* health =
-    MatchRoute(router, HttpMethod::Get, "/_cluster/health", request, scratch);
+  const auto* health = MatchRoute(router, irs::http::Method::Get,
+                                  "/_cluster/health", request, scratch);
   ASSERT_NE(health, nullptr);
   EXPECT_EQ(health->name, "health");
 
-  const auto* search = MatchRoute(router, HttpMethod::Get,
+  const auto* search = MatchRoute(router, irs::http::Method::Get,
                                   "/my-index/_search?q=x", request, scratch);
   ASSERT_NE(search, nullptr);
   EXPECT_EQ(search->name, "search");
   EXPECT_EQ(request.Param("index"), "my-index");
 
-  const auto* doc =
-    MatchRoute(router, HttpMethod::Post, "/books/_doc/42", request, scratch);
+  const auto* doc = MatchRoute(router, irs::http::Method::Post,
+                               "/books/_doc/42", request, scratch);
   ASSERT_NE(doc, nullptr);
   EXPECT_EQ(doc->name, "doc");
   EXPECT_EQ(request.Param("index"), "books");
@@ -115,37 +116,38 @@ TEST(NetworkRouter, LiteralWildcardAndGroups) {
 
 TEST(NetworkRouter, LiteralRoutesWinOverParams) {
   HttpRouter router;
-  router.Add(HttpMethod::Put, "/:index", std::make_unique<NamedHandler>("put"));
-  router.Add(HttpMethod::Put, "/_bulk",
+  router.Add(irs::http::Method::Put, "/:index",
+             std::make_unique<NamedHandler>("put"));
+  router.Add(irs::http::Method::Put, "/_bulk",
              std::make_unique<NamedHandler>("put bulk"));
-  router.Add(HttpMethod::Post, "/_bulk",
+  router.Add(irs::http::Method::Post, "/_bulk",
              std::make_unique<NamedHandler>("bulk"));
-  router.Add(HttpMethod::Post, "/:index/_doc",
+  router.Add(irs::http::Method::Post, "/:index/_doc",
              std::make_unique<NamedHandler>("doc"));
   router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
   const auto* put_bulk =
-    MatchRoute(router, HttpMethod::Put, "/_bulk", request, scratch);
+    MatchRoute(router, irs::http::Method::Put, "/_bulk", request, scratch);
   ASSERT_NE(put_bulk, nullptr);
   EXPECT_EQ(put_bulk->name, "put bulk");
 
   const auto* bulk =
-    MatchRoute(router, HttpMethod::Post, "/_bulk", request, scratch);
+    MatchRoute(router, irs::http::Method::Post, "/_bulk", request, scratch);
   ASSERT_NE(bulk, nullptr);
   EXPECT_EQ(bulk->name, "bulk");
 
   // No literal claims it, so a param captures it -- the handler decides
   // whether the name is legal rather than the router answering 404.
   const auto* put =
-    MatchRoute(router, HttpMethod::Put, "/_leading", request, scratch);
+    MatchRoute(router, irs::http::Method::Put, "/_leading", request, scratch);
   ASSERT_NE(put, nullptr);
   EXPECT_EQ(put->name, "put");
   EXPECT_EQ(request.Param("index"), "_leading");
 
   const auto* doc =
-    MatchRoute(router, HttpMethod::Post, "/_odd/_doc", request, scratch);
+    MatchRoute(router, irs::http::Method::Post, "/_odd/_doc", request, scratch);
   ASSERT_NE(doc, nullptr);
   EXPECT_EQ(doc->name, "doc");
   EXPECT_EQ(request.Param("index"), "_odd");
@@ -153,44 +155,47 @@ TEST(NetworkRouter, LiteralRoutesWinOverParams) {
 
 TEST(NetworkRouter, MethodAndPathMismatch) {
   HttpRouter router;
-  router.Add(HttpMethod::Get, "/:index/_search",
+  router.Add(irs::http::Method::Get, "/:index/_search",
              std::make_unique<NamedHandler>("search"));
   router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
-  EXPECT_EQ(
-    MatchRoute(router, HttpMethod::Post, "/my-index/_search", request, scratch),
-    nullptr);
-  EXPECT_EQ(
-    MatchRoute(router, HttpMethod::Get, "/my-index/_count", request, scratch),
-    nullptr);
+  EXPECT_EQ(MatchRoute(router, irs::http::Method::Post, "/my-index/_search",
+                       request, scratch),
+            nullptr);
+  EXPECT_EQ(MatchRoute(router, irs::http::Method::Get, "/my-index/_count",
+                       request, scratch),
+            nullptr);
 }
 
 TEST(NetworkRouter, LiteralPrefixFallsBackToParams) {
   HttpRouter router;
-  router.Add(HttpMethod::Get, "/_cluster/health",
+  router.Add(irs::http::Method::Get, "/_cluster/health",
              std::make_unique<NamedHandler>("health"));
-  router.Add(HttpMethod::Get, "/:index/_search",
+  router.Add(irs::http::Method::Get, "/:index/_search",
              std::make_unique<NamedHandler>("search"));
-  router.Add(HttpMethod::Get, "/", std::make_unique<NamedHandler>("root"));
+  router.Add(irs::http::Method::Get, "/",
+             std::make_unique<NamedHandler>("root"));
   router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
-  const auto* search =
-    MatchRoute(router, HttpMethod::Get, "/_cluster/_search", request, scratch);
+  const auto* search = MatchRoute(router, irs::http::Method::Get,
+                                  "/_cluster/_search", request, scratch);
   ASSERT_NE(search, nullptr);
   EXPECT_EQ(search->name, "search");
   EXPECT_EQ(request.Param("index"), "_cluster");
-  const auto* root = MatchRoute(router, HttpMethod::Get, "/", request, scratch);
+  const auto* root =
+    MatchRoute(router, irs::http::Method::Get, "/", request, scratch);
   ASSERT_NE(root, nullptr);
   EXPECT_EQ(root->name, "root");
   for (const std::string_view target :
        {"", "_cluster/health", "/_cluster/health/", "//_search",
         "/_cluster//health", "/a/b/_search"}) {
-    EXPECT_EQ(MatchRoute(router, HttpMethod::Get, target, request, scratch),
-              nullptr)
+    EXPECT_EQ(
+      MatchRoute(router, irs::http::Method::Get, target, request, scratch),
+      nullptr)
       << target;
     EXPECT_TRUE(request.params.empty()) << target;
   }
@@ -198,13 +203,13 @@ TEST(NetworkRouter, LiteralPrefixFallsBackToParams) {
 
 TEST(NetworkRouter, ParamsAndQueryArePercentDecoded) {
   HttpRouter router;
-  router.Add(HttpMethod::Get, "/:index/_doc/:id",
+  router.Add(irs::http::Method::Get, "/:index/_doc/:id",
              std::make_unique<NamedHandler>("doc"));
   router.Build();
 
   HttpRequest request;
   RouteScratch scratch;
-  ASSERT_NE(MatchRoute(router, HttpMethod::Get,
+  ASSERT_NE(MatchRoute(router, irs::http::Method::Get,
                        "/logs%2A/_doc/a%2Fb+c%zz%4?q=x+y%21&empty=&flag"
                        "&%6Bey=v%3D1#fragment",
                        request, scratch),
@@ -217,9 +222,9 @@ TEST(NetworkRouter, ParamsAndQueryArePercentDecoded) {
   EXPECT_EQ(request.Query("key"), "v=1");
   EXPECT_EQ(request.query.size(), 4u);
 
-  ASSERT_NE(
-    MatchRoute(router, HttpMethod::Get, "/plain/_doc/1", request, scratch),
-    nullptr);
+  ASSERT_NE(MatchRoute(router, irs::http::Method::Get, "/plain/_doc/1", request,
+                       scratch),
+            nullptr);
   EXPECT_EQ(request.Param("index").data(), request.target.data() + 1);
   EXPECT_TRUE(request.query.empty());
 }
@@ -238,7 +243,7 @@ TEST(NetworkRouter, RouteTableIsFilteredByApi) {
   http::AddRoutes(otel, otel_only);
   HttpRequest request;
   RouteScratch scratch;
-  request.method = HttpMethod::Post;
+  request.method = irs::http::Method::Post;
   request.target = "/v1/logs";
   EXPECT_NE(otel.Match(request, scratch).handler, nullptr);
   request.target = "/mcp";
@@ -253,7 +258,7 @@ TEST(NetworkRouter, RouteTableIsFilteredByApi) {
   EXPECT_NE(both.Match(request, scratch).handler, nullptr);
   request.target = "/v1/traces";
   EXPECT_NE(both.Match(request, scratch).handler, nullptr);
-  request.method = HttpMethod::Put;
+  request.method = irs::http::Method::Put;
   request.target = "/my-index";
   EXPECT_EQ(both.Match(request, scratch).handler, nullptr);
 }
@@ -263,16 +268,16 @@ TEST(NetworkRouter, RoutesKeepTheirSessionScope) {
   http::AddRoutes(router, std::array{Api("router-test")});
   HttpRequest request;
   RouteScratch scratch;
-  request.method = HttpMethod::Get;
+  request.method = irs::http::Method::Get;
   request.target = "/_registered/apples";
   const auto get = router.Match(request, scratch);
   ASSERT_NE(get.handler, nullptr);
   EXPECT_EQ(get.session, SessionScope::Connection);
-  request.method = HttpMethod::Post;
+  request.method = irs::http::Method::Post;
   const auto post = router.Match(request, scratch);
   ASSERT_NE(post.handler, nullptr);
   EXPECT_EQ(post.session, SessionScope::Request);
-  request.method = HttpMethod::Put;
+  request.method = irs::http::Method::Put;
   EXPECT_EQ(router.Match(request, scratch).handler, nullptr);
 }
 
@@ -289,13 +294,14 @@ TEST(NetworkRouter, RegisteredApiServesItsRoutes) {
   http::AddRoutes(router, std::array{api});
   HttpRequest request;
   RouteScratch scratch;
-  const auto* handler = MatchRoute(router, HttpMethod::Get,
+  const auto* handler = MatchRoute(router, irs::http::Method::Get,
                                    "/_registered/apples", request, scratch);
   ASSERT_NE(handler, nullptr);
   EXPECT_EQ(handler->name, "registered");
   EXPECT_EQ(request.Param("item"), "apples");
-  EXPECT_EQ(MatchRoute(router, HttpMethod::Get, "/mcp", request, scratch),
-            nullptr);
+  EXPECT_EQ(
+    MatchRoute(router, irs::http::Method::Get, "/mcp", request, scratch),
+    nullptr);
 }
 
 TEST(NetworkRouter, BodyLimitIsTheLargestOfTheApis) {

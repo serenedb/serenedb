@@ -32,6 +32,7 @@
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/match/phrase_variadic_pos.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -222,6 +223,7 @@ class PhraseSlots {
 
   static constexpr bool kHasFreqBound =
     requires(Matcher& m) { m.DocFreqBound(); };
+  static constexpr bool kHasLeaves = true;
 
   uint32_t FreqBound()
     requires(kHasFreqBound)
@@ -300,6 +302,8 @@ class PhraseSlots {
   {
     return _matcher.FreqBoundOf(freq);
   }
+
+  uint32_t LeastNorm(uint32_t freq) const noexcept { return freq; }
 
   Leaf* BoundLeaf() noexcept {
     if constexpr (kVariadic) {
@@ -434,8 +438,8 @@ class PhraseSlots {
   }
 
   struct Repeat {
-    typename Leaf::Position pos;
-    const typename Leaf::Position* lead = nullptr;
+    Leaf::Position pos;
+    const Leaf::Position* lead = nullptr;
     uint32_t rank = 0;
   };
 

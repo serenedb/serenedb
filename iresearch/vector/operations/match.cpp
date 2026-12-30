@@ -10,10 +10,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <magic_enum/magic_enum.hpp>
-#include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -29,10 +28,9 @@ namespace {
 
 template<typename OP>
 RowMask MatchValues(const Vector& left, const Vector& right, idx_t count) {
-  return VisitPhysicalType<true>(
-    left.GetType().InternalType(), [&]<typename T>() {
-      using Stored = std::conditional_t<std::is_same_v<T, bool>, int8_t, T>;
-      return BinaryExecutor::Match<Stored, Stored, OP>(left, right, count);
+  return irs::Resolve<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(), [&]<typename T> {
+      return BinaryExecutor::Match<T, T, OP>(left, right, count);
     });
 }
 

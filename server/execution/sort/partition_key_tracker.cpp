@@ -96,10 +96,6 @@ void PartitionKeyTracker::StoreRepresentative(const DataChunk& keys,
   }
 }
 
-void PartitionKeyTracker::MarkMixed(idx_t bin_idx) {
-  states[bin_idx] = PartitionKeyTrackerState::MULTIPLE_KEYS;
-}
-
 idx_t PartitionKeyTracker::BuildCandidates(DataChunk& keys,
                                            Vector& input_hashes,
                                            const idx_t count) {

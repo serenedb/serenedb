@@ -14,9 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <type_traits>
-
-#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -59,23 +57,23 @@ struct BetweenOperator {
 template<typename FUNC>
 static auto VisitBetween(const BoundFunctionExpression& between,
                          const LogicalType& type, FUNC&& func) {
-  return VisitPhysicalType<true>(type.InternalType(), [&]<typename T>() {
-    using Stored = std::conditional_t<std::is_same_v<T, bool>, int8_t, T>;
-    const bool upper_inclusive =
-      BoundBetweenExpression::UpperInclusive(between);
-    if (BoundBetweenExpression::LowerInclusive(between)) {
+  return irs::Resolve<PrimitiveTypes::BoolAsByte>(
+    type.InternalType(), [&]<typename T> {
+      const bool upper_inclusive =
+        BoundBetweenExpression::UpperInclusive(between);
+      if (BoundBetweenExpression::LowerInclusive(between)) {
+        return upper_inclusive
+                 ? func.template operator()<
+                     T, BetweenOperator<GreaterThanEquals, LessThanEquals>>()
+                 : func.template operator()<
+                     T, BetweenOperator<GreaterThanEquals, LessThan>>();
+      }
       return upper_inclusive
-               ? func.template operator()<
-                   Stored, BetweenOperator<GreaterThanEquals, LessThanEquals>>()
-               : func.template operator()<
-                   Stored, BetweenOperator<GreaterThanEquals, LessThan>>();
-    }
-    return upper_inclusive
-             ? func.template operator()<
-                 Stored, BetweenOperator<GreaterThan, LessThanEquals>>()
-             : func.template
-               operator()<Stored, BetweenOperator<GreaterThan, LessThan>>();
-  });
+               ? func.template
+                 operator()<T, BetweenOperator<GreaterThan, LessThanEquals>>()
+               : func.template
+                 operator()<T, BetweenOperator<GreaterThan, LessThan>>();
+    });
 }
 
 void BetweenFunction(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -187,8 +185,9 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
     std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 
   auto result = std::make_unique<BoundFunctionExpression>(
-    BoundScalarFunction(std::move(function)), std::move(children),
-    std::move(function_data), false);
+    BoundScalarFunction(
+      std::make_shared<const ScalarFunction>(std::move(function))),
+    std::move(children), std::move(function_data), false);
   return std::move(result);
 }
 

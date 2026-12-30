@@ -44,12 +44,6 @@ void JsonDeserializer::ThrowInvalid(const std::string& error) const {
   throw ParserException(error);
 }
 
-void JsonDeserializer::OnPropertyBegin(const field_id_t, const char* tag) {
-  current_tag = tag;
-}
-
-void JsonDeserializer::OnPropertyEnd() {}
-
 bool JsonDeserializer::OnOptionalPropertyBegin(const field_id_t,
                                                const char* tag) {
   auto& parent = Current();
@@ -59,8 +53,6 @@ bool JsonDeserializer::OnOptionalPropertyBegin(const field_id_t,
   }
   return present;
 }
-
-void JsonDeserializer::OnOptionalPropertyEnd(bool) {}
 
 // If inside an object, return the value associated by the current tag (property
 // name) If inside an array, return the next element in the sequence
@@ -121,8 +113,6 @@ void JsonDeserializer::OnObjectBegin() {
   Push(val);
 }
 
-void JsonDeserializer::OnObjectEnd() { stack.pop_back(); }
-
 idx_t JsonDeserializer::OnListBegin() {
   auto val = GetNextValue();
   if (val->type != JSONValueType::ARRAY) {
@@ -131,8 +121,6 @@ idx_t JsonDeserializer::OnListBegin() {
   Push(val);
   return val->size;
 }
-
-void JsonDeserializer::OnListEnd() { Pop(); }
 
 bool JsonDeserializer::OnNullableBegin() {
   auto& parent_val = Current();
@@ -149,14 +137,6 @@ bool JsonDeserializer::OnNullableBegin() {
   }
 
   return true;
-}
-
-void JsonDeserializer::OnNullableEnd() {}
-
-bool JsonDeserializer::CanDeserializeProperty(const field_id_t,
-                                              const char* tag) {
-  auto& parent = Current();
-  return parent.val->Get(tag) != nullptr;
 }
 
 //===--------------------------------------------------------------------===//
@@ -232,10 +212,6 @@ uint64_t JsonDeserializer::ReadUnsignedInt64() {
     ThrowTypeError(val, "uint64_t");
   }
   return val->unsigned_integer;
-}
-
-float JsonDeserializer::ReadFloat() {
-  return LossyNumericCast<float>(ReadDouble());
 }
 
 double JsonDeserializer::ReadDouble() {

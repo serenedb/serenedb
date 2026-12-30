@@ -149,8 +149,6 @@ RadixPartitionedColumnData::RadixPartitionedColumnData(
   }
 }
 
-RadixPartitionedColumnData::~RadixPartitionedColumnData() = default;
-
 void RadixPartitionedColumnData::InitializeAppendStateInternal(
   PartitionedColumnDataAppendState& state) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);

@@ -24,8 +24,8 @@
 
 namespace duckdb {
 
-static void StructExtractFunction(DataChunk& args, ExpressionState& state,
-                                  Vector& result) {
+void ExtractFieldFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StructExtractBindData>(*func_expr.BindInfo());
 
@@ -40,80 +40,78 @@ static void StructExtractFunction(DataChunk& args, ExpressionState& state,
   result.Verify();
 }
 
+static const child_list_t<LogicalType>& FieldsToExtract(
+  const LogicalType& type) {
+  if (type.id() == LogicalTypeId::UNKNOWN) {
+    throw ParameterNotResolvedException();
+  }
+  if (!StructType::IsStruct(type)) {
+    throw BinderException(
+      "struct_extract can only be used on a STRUCT, not on %s",
+      type.ToString());
+  }
+  auto& fields = StructType::GetChildTypes(type);
+  if (fields.empty()) {
+    throw BinderException("Can't extract something from an empty struct");
+  }
+  return fields;
+}
+
+std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
+                                             std::string_view kind,
+                                             idx_t first_field) {
+  auto& bound_function = input.GetBoundFunction();
+  D_ASSERT(bound_function.GetArguments().size() == 2);
+  const auto& type = input.GetArguments()[0]->GetReturnType();
+  const auto fields =
+    std::span{StructType::GetChildTypes(type)}.subspan(first_field);
+  bound_function.GetArguments()[0] = type;
+
+  const auto key_value = input.GetNonNullConstant(1);
+  D_ASSERT(key_value.type().id() == LogicalTypeId::VARCHAR);
+  const Identifier key{StringValue::Get(key_value)};
+  if (key.GetIdentifierName().empty()) {
+    throw BinderException("Key name for %s_extract must not be empty", kind);
+  }
+  const auto field = absl::c_find_if(
+    fields, [&](const auto& each) { return each.first == key; });
+  if (field == fields.end()) {
+    std::vector<std::string> candidates;
+    candidates.reserve(fields.size());
+    for (const auto& each : fields) {
+      candidates.emplace_back(each.first);
+    }
+    throw BinderException(
+      "Could not find key %s in %s\n%s", key, kind,
+      StringUtil::CandidatesMessage(
+        StringUtil::TopNJaroWinkler(candidates, key), "Candidate Entries"));
+  }
+  bound_function.SetReturnType(field->second);
+  return StructExtractAtFun::GetBindData(first_field +
+                                         (field - fields.begin()));
+}
+
 static std::unique_ptr<FunctionData> StructExtractBind(
+  BindScalarFunctionInput& input) {
+  const auto& type = input.GetArguments()[0]->GetReturnType();
+  FieldsToExtract(type);
+  if (type.id() == LogicalTypeId::TUPLE) {
+    throw BinderException(
+      "struct_extract with a string key cannot be used on an unnamed struct, "
+      "use a numeric index instead");
+  }
+  return BindNamedField(input, "struct", 0);
+}
+
+template<bool TUPLES_ONLY>
+static std::unique_ptr<FunctionData> BindFieldIndex(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
-  if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
-  D_ASSERT(StructType::IsStruct(child_type));
-  auto& struct_children = StructType::GetChildTypes(child_type);
-  if (struct_children.empty()) {
-    throw BinderException("Can't extract something from an empty struct");
-  }
-  if (child_type.id() == LogicalTypeId::TUPLE) {
-    throw BinderException(
-      "struct_extract with a string key cannot be used on an unnamed struct, "
-      "use a numeric index instead");
-  }
-  bound_function.GetArguments()[0] = child_type;
-
-  auto key_val = input.GetNonNullConstant(1);
-  D_ASSERT(key_val.type().id() == LogicalTypeId::VARCHAR);
-  auto& key_str = StringValue::Get(key_val);
-  if (key_str.empty()) {
-    throw BinderException("Key name for struct_extract must not be empty");
-  }
-  auto key = Identifier(key_str);
-
-  LogicalType return_type;
-  idx_t key_index = 0;
-  bool found_key = false;
-
-  for (size_t i = 0; i < struct_children.size(); i++) {
-    auto& child = struct_children[i];
-    if (child.first == key) {
-      found_key = true;
-      key_index = i;
-      return_type = child.second;
-      break;
-    }
-  }
-
-  if (!found_key) {
-    std::vector<std::string> candidates;
-    candidates.reserve(struct_children.size());
-    for (auto& struct_child : struct_children) {
-      candidates.emplace_back(struct_child.first);
-    }
-    auto closest_settings = StringUtil::TopNJaroWinkler(candidates, key);
-    auto message =
-      StringUtil::CandidatesMessage(closest_settings, "Candidate Entries");
-    throw BinderException("Could not find key %s in struct\n%s", key, message);
-  }
-
-  bound_function.SetReturnType(std::move(return_type));
-  return StructExtractAtFun::GetBindData(key_index);
-}
-
-static std::unique_ptr<FunctionData> StructExtractBindInternal(
-  BindScalarFunctionInput& input, bool struct_extract) {
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  D_ASSERT(bound_function.GetArguments().size() == 2);
-  auto& child_type = arguments[0]->GetReturnType();
-  if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
-  D_ASSERT(StructType::IsStruct(child_type));
-  auto& struct_children = StructType::GetChildTypes(child_type);
-  if (struct_children.empty()) {
-    throw BinderException("Can't extract something from an empty struct");
-  }
-  if (struct_extract && child_type.id() != LogicalTypeId::TUPLE) {
+  auto& struct_children = FieldsToExtract(child_type);
+  if (TUPLES_ONLY && child_type.id() != LogicalTypeId::TUPLE) {
     throw BinderException(
       "struct_extract with an integer key can only be used on unnamed structs, "
       "use a string key instead");
@@ -133,16 +131,6 @@ static std::unique_ptr<FunctionData> StructExtractBindInternal(
   return StructExtractAtFun::GetBindData(NumericCast<idx_t>(index - 1));
 }
 
-static std::unique_ptr<FunctionData> StructExtractBindIndex(
-  BindScalarFunctionInput& input) {
-  return StructExtractBindInternal(input, true);
-}
-
-static std::unique_ptr<FunctionData> StructExtractAtBind(
-  BindScalarFunctionInput& input) {
-  return StructExtractBindInternal(input, false);
-}
-
 static std::unique_ptr<BaseStatistics> PropagateStructExtractStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& child_stats = input.child_stats;
@@ -157,34 +145,35 @@ std::unique_ptr<FunctionData> StructExtractAtFun::GetBindData(idx_t index) {
   return std::make_unique<StructExtractBindData>(index);
 }
 
-ScalarFunction GetKeyExtractFunction() {
-  ScalarFunction fun("struct_extract", {}, LogicalType::ANY,
-                     StructExtractFunction, StructExtractBind,
+static ScalarFunction ExtractFunction(std::string_view name,
+                                      bind_scalar_function_t bind,
+                                      std::string_view source,
+                                      LogicalTypeId source_type,
+                                      std::string_view key,
+                                      const LogicalType& key_type) {
+  ScalarFunction fun(name, {}, LogicalType::ANY, ExtractFieldFunction, bind,
                      PropagateStructExtractStats);
   fun.GetSignature()
-    .AddParameter("struct", LogicalTypeId::STRUCT)
-    .AddParameter("entry", LogicalType::VARCHAR);
+    .AddParameter(source, source_type)
+    .AddParameter(key, key_type);
   return fun;
+}
+
+ScalarFunction GetKeyExtractFunction() {
+  return ExtractFunction("struct_extract", StructExtractBind, "struct",
+                         LogicalTypeId::STRUCT, "entry", LogicalType::VARCHAR);
 }
 
 ScalarFunction GetIndexExtractFunction() {
-  ScalarFunction fun("struct_extract", {}, LogicalType::ANY,
-                     StructExtractFunction, StructExtractBindIndex,
-                     PropagateStructExtractStats);
-  fun.GetSignature()
-    .AddParameter("tuple", LogicalTypeId::TUPLE)
-    .AddParameter("index", LogicalType::BIGINT);
-  return fun;
+  return ExtractFunction("struct_extract", BindFieldIndex</*TUPLES_ONLY=*/true>,
+                         "tuple", LogicalTypeId::TUPLE, "index",
+                         LogicalType::BIGINT);
 }
 
 ScalarFunction GetExtractAtFunction() {
-  ScalarFunction fun("struct_extract_at", {}, LogicalType::ANY,
-                     StructExtractFunction, StructExtractAtBind,
-                     PropagateStructExtractStats);
-  fun.GetSignature()
-    .AddParameter("struct", LogicalTypeId::STRUCT)
-    .AddParameter("index", LogicalType::BIGINT);
-  return fun;
+  return ExtractFunction("struct_extract_at",
+                         BindFieldIndex</*TUPLES_ONLY=*/false>, "struct",
+                         LogicalTypeId::STRUCT, "index", LogicalType::BIGINT);
 }
 
 std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value,

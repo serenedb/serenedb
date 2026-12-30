@@ -47,30 +47,19 @@ bool HasVolatileExpressionsIgnoringError(const Expression& expr) {
     default:
       return expr.IsVolatile();
   }
-  bool is_volatile = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    is_volatile = is_volatile || HasVolatileExpressionsIgnoringError(child);
+  return ExpressionIterator::AnyChild(expr, [](const Expression& child) {
+    return HasVolatileExpressionsIgnoringError(child);
   });
-  return is_volatile;
 }
 
-bool HasVolatileExpressionsIgnoringError(const LogicalOperator& op) {
-  bool is_volatile = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expression) {
-      if (HasVolatileExpressionsIgnoringError(**expression)) {
-        is_volatile = true;
-      }
+bool HasVolatileExpressionsIgnoringError(const LogicalOperator& plan) {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return HasVolatileExpressionsIgnoringError(expression);
+        });
     });
-  if (is_volatile) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (child && HasVolatileExpressionsIgnoringError(*child)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 }  // namespace duckdb

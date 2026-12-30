@@ -69,9 +69,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
     std::move(op->children[0]), std::move(op->children[1]));
 
   // preserve the estimated cardinality of the operator
-  if (op->has_estimated_cardinality) {
-    cross_product->SetEstimatedCardinality(op->estimated_cardinality);
-  }
+  cross_product->CopyEstimateFrom(*op);
 
   // then push down cross product
   auto result = PushdownCrossProduct(std::move(cross_product));

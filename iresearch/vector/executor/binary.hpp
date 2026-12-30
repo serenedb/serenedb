@@ -11,11 +11,11 @@
 
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -31,7 +31,7 @@ struct BinaryStandardOperatorWrapper {
                                                                       right);
   }
 
-  static constexpr bool AddsNulls() { return false; }
+  static constexpr bool ADDS_NULLS = false;
 };
 
 struct BinarySingleArgumentOperatorWrapper {
@@ -43,11 +43,13 @@ struct BinarySingleArgumentOperatorWrapper {
     return OP::template Operation<LEFT_TYPE>(left, right);
   }
 
-  static constexpr bool AddsNulls() { return false; }
+  static constexpr bool ADDS_NULLS = false;
 };
 
-template<bool ADDS_NULLS>
+template<bool CAN_ADD_NULLS>
 struct BinaryLambdaWrapper {
+  static constexpr bool ADDS_NULLS = CAN_ADD_NULLS;
+
   template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
            typename RESULT_TYPE>
   static inline RESULT_TYPE Operation(FUNC& fun, const LEFT_TYPE& left,
@@ -55,17 +57,15 @@ struct BinaryLambdaWrapper {
                                       ValidityMask& mask, idx_t idx) {
     if constexpr (ADDS_NULLS) {
       auto result = fun(left, right);
-      if (!result.has_value()) {
+      if (!result) {
         mask.SetInvalid(idx);
         return RESULT_TYPE();
       }
-      return result.value();
+      return *result;
     } else {
       return fun(left, right);
     }
   }
-
-  static constexpr bool AddsNulls() { return ADDS_NULLS; }
 };
 
 template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
@@ -94,30 +94,17 @@ struct BinaryExecutor {
     static constexpr bool PRESERVE_RESULT_VALIDITY = false;
   };
 
-  template<bool ADDS_NULLS, typename LEFT_TYPE, typename RIGHT_TYPE,
-           typename RESULT_TYPE, typename OPWRAPPER, typename OP, typename FUNC>
-  static void ExecuteSwitchInternal(const Vector& left, const Vector& right,
-                                    Vector& result, idx_t count, FUNC& fun) {
-    std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
-    BinaryScalarAdapter<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER, OP, FUNC,
-                        ADDS_NULLS>
-      adapter(fun);
-    ScalarExecutor::Execute<ExecutePolicy, RESULT_TYPE, decltype(adapter),
-                            LEFT_TYPE, RIGHT_TYPE>(inputs, result, count,
-                                                   adapter);
-  }
-
   template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
            typename OPWRAPPER, typename OP, typename FUNC>
   static void ExecuteSwitch(const Vector& left, const Vector& right,
                             Vector& result, idx_t count, FUNC& fun) {
-    if (OPWRAPPER::AddsNulls()) {
-      ExecuteSwitchInternal<true, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER,
-                            OP>(left, right, result, count, fun);
-    } else {
-      ExecuteSwitchInternal<false, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
-                            OPWRAPPER, OP>(left, right, result, count, fun);
-    }
+    std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
+    BinaryScalarAdapter<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, OPWRAPPER, OP, FUNC,
+                        OPWRAPPER::ADDS_NULLS>
+      adapter(fun);
+    ScalarExecutor::Execute<ExecutePolicy, RESULT_TYPE, decltype(adapter),
+                            LEFT_TYPE, RIGHT_TYPE>(inputs, result, count,
+                                                   adapter);
   }
 
   static idx_t CheckExecuteCount(const Vector& left, const Vector& right) {
@@ -132,12 +119,13 @@ struct BinaryExecutor {
 
  public:
   template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
+           typename FUNC>
   static void Execute(const Vector& left, const Vector& right, Vector& result,
                       idx_t count, FUNC fun) {
+    RequireInlineCall<FUNC>();
     constexpr bool adds_nulls =
-      std::is_same<std::invoke_result_t<FUNC&, LEFT_TYPE, RIGHT_TYPE>,
-                   std::optional<RESULT_TYPE>>::value;
+      std::is_same_v<std::invoke_result_t<FUNC&, LEFT_TYPE, RIGHT_TYPE>,
+                     std::optional<RESULT_TYPE>>;
     ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE,
                   BinaryLambdaWrapper<adds_nulls>, bool>(left, right, result,
                                                          count, fun);
@@ -174,7 +162,7 @@ struct BinaryExecutor {
   }
 
   template<typename LEFT_TYPE, typename RIGHT_TYPE, typename RESULT_TYPE,
-           typename FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
+           typename FUNC>
   static void Execute(const Vector& left, const Vector& right, Vector& result,
                       FUNC fun) {
     Execute<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, FUNC>(

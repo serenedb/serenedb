@@ -30,11 +30,11 @@ void WriteJSONError(JSONStringWriter& writer, const std::exception& exception) {
   writer.String(
     absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
   writer.Key("error_message");
-  writer.String(error.RawMessage().c_str());
+  writer.String(error.RawMessage());
   // add extra info
   for (auto& entry : error.ExtraInfo()) {
-    writer.Key(entry.first.c_str());
-    writer.String(entry.second.c_str());
+    writer.Key(entry.first);
+    writer.String(entry.second);
   }
   writer.EndObject();
 }
@@ -53,16 +53,10 @@ void JsonSerializer::AddValue(JSONBuildValue* val, const char* tag) {
   }
 }
 
-void JsonSerializer::PushValue(JSONBuildValue* val) {
-  AddValue(val, current_tag);
-}
-
 void JsonSerializer::OnPropertyBegin(const field_id_t, const char* tag) {
   current_tag = tag;
   property_can_be_omitted.push_back(false);
 }
-
-void JsonSerializer::OnPropertyEnd() { property_can_be_omitted.pop_back(); }
 
 void JsonSerializer::OnOptionalPropertyBegin(const field_id_t, const char* tag,
                                              bool present) {
@@ -70,10 +64,6 @@ void JsonSerializer::OnOptionalPropertyBegin(const field_id_t, const char* tag,
     current_tag = tag;
   }
   property_can_be_omitted.push_back(present);
-}
-
-void JsonSerializer::OnOptionalPropertyEnd(bool) {
-  property_can_be_omitted.pop_back();
 }
 
 //-------------------------------------------------------------------------
@@ -85,8 +75,6 @@ void JsonSerializer::OnNullableBegin(bool present) {
     WriteNull();
   }
 }
-
-void JsonSerializer::OnNullableEnd() {}
 
 void JsonSerializer::OnListBegin(idx_t count) {
   auto new_value = builder.Array();
@@ -101,8 +89,6 @@ void JsonSerializer::OnListBegin(idx_t count) {
   }
   stack.push_back({new_value, nullptr, can_be_omitted});
 }
-
-void JsonSerializer::OnListEnd() { stack.pop_back(); }
 
 void JsonSerializer::OnObjectBegin() {
   StackDepth::Check();
@@ -129,38 +115,6 @@ void JsonSerializer::WriteNull() {
     return;
   }
   PushValue(builder.Null());
-}
-
-void JsonSerializer::WriteValue(uint8_t value) {
-  PushValue(builder.UnsignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(int8_t value) {
-  PushValue(builder.SignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(uint16_t value) {
-  PushValue(builder.UnsignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(int16_t value) {
-  PushValue(builder.SignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(uint32_t value) {
-  PushValue(builder.UnsignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(int32_t value) {
-  PushValue(builder.SignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(uint64_t value) {
-  PushValue(builder.UnsignedInteger(value));
-}
-
-void JsonSerializer::WriteValue(int64_t value) {
-  PushValue(builder.SignedInteger(value));
 }
 
 void JsonSerializer::WriteValue(hugeint_t value) {
@@ -229,10 +183,6 @@ void JsonSerializer::WriteValue(const char* value) {
     return;
   }
   PushValue(builder.String(value));
-}
-
-void JsonSerializer::WriteValue(bool value) {
-  PushValue(builder.Boolean(value));
 }
 
 void JsonSerializer::WriteDataPtr(const_data_ptr_t ptr, idx_t count) {

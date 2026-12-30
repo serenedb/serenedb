@@ -17,6 +17,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
@@ -28,7 +29,14 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/context.hpp"
 #include "server/function/scalar/struct/utils.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/lambda.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/parameter.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
 
@@ -53,23 +61,17 @@ ExpressionExecutor::ExpressionExecutor(ClientContext& context,
 ExpressionExecutor::ExpressionExecutor(
   ClientContext& context, std::span<const std::unique_ptr<Expression>> exprs)
   : ExpressionExecutor(context) {
-  D_ASSERT(exprs.size() > 0);
+  D_ASSERT(!exprs.empty());
   for (auto& expr : exprs) {
     AddExpression(*expr);
   }
 }
-
-ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p)
-  : parent(parent_p.root.executor),
-    debug_vector_verification(parent->debug_vector_verification) {}
 
 ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
                                        const Expression& expression)
   : ExpressionExecutor(parent_p) {
   AddExpression(expression);
 }
-
-bool ExpressionExecutor::HasContext() { return GetContextPtr(); }
 
 ClientContext& ExpressionExecutor::GetContext() {
   auto result = GetContextPtr();
@@ -79,10 +81,6 @@ ClientContext& ExpressionExecutor::GetContext() {
       "without a context");
   }
   return *result;
-}
-
-optional_ptr<ClientContext> ExpressionExecutor::GetContextPtr() {
-  return context || !parent ? context : parent->GetContextPtr();
 }
 
 Allocator& ExpressionExecutor::GetAllocator() {
@@ -152,11 +150,6 @@ RowMask ExpressionExecutor::MatchExpression(
   D_ASSERT(count <= input.size());
   SetChunk(&input);
   return Match(*expressions[0], *RootState(0), sel.get(), count);
-}
-
-idx_t ExpressionExecutor::SelectExpression(DataChunk& input,
-                                           SelectionVector& sel) {
-  return SelectExpression(input, sel, nullptr, input.size());
 }
 
 idx_t ExpressionExecutor::SelectExpression(
@@ -382,7 +375,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
 
 void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
                                 idx_t count) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(expr.GetReturnType().id() == vector.GetType().id());
   vector.Verify();
@@ -605,11 +598,6 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
                                  SelectionVector* true_sel,
                                  SelectionVector* false_sel) {
   return Match(expr, *state, sel, count).Select(sel, true_sel, false_sel);
-}
-
-std::vector<std::unique_ptr<ExpressionExecutorState>>&
-ExpressionExecutor::GetStates() {
-  return states;
 }
 
 }  // namespace duckdb

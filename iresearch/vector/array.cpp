@@ -12,6 +12,7 @@
 #include "iresearch/vector/array.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -60,12 +61,6 @@ VectorArrayBuffer::VectorArrayBuffer(const LogicalType& array,
                                initial * ArrayType::GetSize(array)),
       ArrayType::GetSize(array), initial) {}
 
-VectorArrayBuffer::~VectorArrayBuffer() = default;
-
-Vector& VectorArrayBuffer::GetChild() { return *child; }
-
-idx_t VectorArrayBuffer::GetChildSize() const { return capacity * array_size; }
-
 void VectorArrayBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
   if (vector_type == VectorType::CONSTANT_VECTOR) {
@@ -73,10 +68,6 @@ void VectorArrayBuffer::SetVectorSize(idx_t new_size) {
     return;
   }
   FlatVector::SetSize(*child, new_size * array_size);
-}
-
-void VectorArrayBuffer::SetVectorType(VectorType new_vector_type) {
-  vector_type = new_vector_type;
 }
 
 void VectorArrayBuffer::ResetCapacity(idx_t capacity) {
@@ -272,6 +263,7 @@ Value VectorArrayBuffer::GetValue(const LogicalType& type, idx_t index) const {
 
 template<typename T>
 T& ArrayVector::GetEntryInternal(T& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::ARRAY);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
     auto& child = DictionaryVector::Child(vector);

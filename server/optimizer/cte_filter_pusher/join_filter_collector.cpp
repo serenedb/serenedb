@@ -25,10 +25,6 @@
 
 namespace duckdb {
 
-CTEJoinFilterCollector::CTEJoinFilterCollector(
-  const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets)
-  : join_targets(targets) {}
-
 std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
   LogicalOperator& op,
   const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets) {
@@ -38,14 +34,11 @@ std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
 }
 
 static bool CanPassCTEJoinFilter(LogicalOperator& op) {
-  bool safe = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      safe &= !(*expr)->IsVolatile() && !(*expr)->CanThrow() &&
-              !(*expr)->RequiresOrderedExecution() &&
-              !ExpressionBarrier::Contains(**expr);
-    });
-  return safe;
+  return LogicalOperatorVisitor::AllExpressions(op, [](const Expression& expr) {
+    return !expr.IsVolatile() && !expr.CanThrow() &&
+           !expr.RequiresOrderedExecution() &&
+           !ExpressionBarrier::Contains(expr);
+  });
 }
 
 static bool ContainsCTEJoinKeys(LogicalOperator& op,
@@ -171,7 +164,7 @@ void CTEJoinFilterCollector::PushFilter(
           return;
         }
         for (auto& grouping_set : aggregate.grouping_sets) {
-          if (!grouping_set.count(key.column_index)) {
+          if (!grouping_set.contains(key.column_index)) {
             return;
           }
         }
@@ -189,8 +182,8 @@ void CTEJoinFilterCollector::PushFilter(
         auto child_bindings = child->GetColumnBindings();
         auto child_keys = target_keys;
         for (auto& key : child_keys) {
-          auto position = absl::c_find(bindings, key) - bindings.begin();
-          key = child_bindings[position];
+          key =
+            child_bindings[ColumnBinding::IndexOf(bindings, key).GetIndex()];
         }
         PushFilter(*child, source, source_keys, std::move(child_keys),
                    comparisons);

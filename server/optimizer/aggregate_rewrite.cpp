@@ -33,21 +33,6 @@ AggregateRewriteSource AggregateRewriteSource::Stage(idx_t stage_index) {
   return {AggregateRewriteSourceType::STAGE, stage_index};
 }
 
-AggregateRewriteStage::AggregateRewriteStage(
-  TableIndex group_index_p, TableIndex aggregate_index_p,
-  std::vector<AggregateRewriteSource> sources_p,
-  std::vector<std::unique_ptr<Expression>> groups_p,
-  std::vector<std::unique_ptr<Expression>> aggregates_p)
-  : group_index(group_index_p),
-    aggregate_index(aggregate_index_p),
-    sources(std::move(sources_p)),
-    groups(std::move(groups_p)),
-    aggregates(std::move(aggregates_p)) {}
-
-AggregateRewriteInput::AggregateRewriteInput(
-  ClientContext& context_p, const BoundAggregateExpression& aggregate_p)
-  : context(context_p), aggregate(aggregate_p) {}
-
 AggregateRewriteInput::AggregateRewriteInput(
   Optimizer& optimizer_p, const LogicalAggregate& op_p,
   const BoundAggregateExpression& aggregate_p)
@@ -55,13 +40,6 @@ AggregateRewriteInput::AggregateRewriteInput(
     optimizer(optimizer_p),
     op(op_p),
     aggregate(aggregate_p) {}
-
-AggregateRewriteCostInput::AggregateRewriteCostInput(
-  AggregateRewriteInput& rewrite_input_p, optional_idx input_cardinality_p,
-  std::vector<optional_ptr<const BaseStatistics>> argument_statistics_p)
-  : rewrite_input(rewrite_input_p),
-    input_cardinality(input_cardinality_p),
-    argument_statistics(std::move(argument_statistics_p)) {}
 
 std::unique_ptr<Expression> TryDirectAggregateRewrite(
   AggregateRewriteInput& input) {
@@ -77,17 +55,6 @@ std::unique_ptr<Expression> TryDirectAggregateRewrite(
   D_ASSERT(rewrite->GetReturnType() == input.aggregate.GetReturnType());
   return rewrite;
 }
-
-FrequencyAggregateFinalizeInput::FrequencyAggregateFinalizeInput(
-  AggregateRewriteInput& rewrite_input_p, TableIndex aggregate_index_p,
-  std::unique_ptr<Expression> value_p, std::unique_ptr<Expression> frequency_p,
-  std::unique_ptr<Expression> filter_p, std::unique_ptr<Expression> order_key_p)
-  : rewrite_input(rewrite_input_p),
-    aggregate_index(aggregate_index_p),
-    value(std::move(value_p)),
-    frequency(std::move(frequency_p)),
-    filter(std::move(filter_p)),
-    order_key(std::move(order_key_p)) {}
 
 static std::unique_ptr<BoundAggregateExpression> BindMinAggregate(
   ClientContext& context, std::unique_ptr<Expression> child) {
@@ -167,12 +134,7 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
     std::move(frequency_groups), std::move(frequency_aggregates));
 
   std::vector<std::unique_ptr<Expression>> final_groups;
-  final_groups.reserve(group_count);
-  for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
-    final_groups.push_back(std::make_unique<BoundColumnRefExpression>(
-      op.groups[group_idx]->GetReturnType(),
-      ColumnBinding(frequency_group_index, ProjectionIndex(group_idx))));
-  }
+  AppendColumnRefs(final_groups, frequency_group_index, op.groups);
 
   auto value = std::make_unique<BoundColumnRefExpression>(
     input.aggregate.GetChildren()[0]->GetReturnType(),
@@ -195,16 +157,10 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
                     ProjectionIndex(filter_column.GetIndex())));
   }
   if (ignore_nulls) {
-    auto not_null = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-    not_null->GetChildrenMutable().push_back(value->Copy());
-    if (filter) {
-      filter = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_AND, std::move(filter),
-        std::move(not_null));
-    } else {
-      filter = std::move(not_null);
-    }
+    filter = BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(filter),
+      std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_IS_NOT_NULL, value->Copy()));
   }
 
   std::unique_ptr<Expression> order_key;

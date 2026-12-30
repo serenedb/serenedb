@@ -19,16 +19,6 @@
 
 namespace duckdb {
 
-BoundUnnestExpression::BoundUnnestExpression(LogicalType return_type)
-  : Expression(ExpressionType::BOUND_UNNEST, ExpressionClass::BOUND_UNNEST,
-               std::move(return_type)) {}
-
-bool BoundUnnestExpression::IsFoldable() const { return false; }
-
-std::string BoundUnnestExpression::ToString() const {
-  return absl::StrCat("UNNEST(", child->ToString(), ")");
-}
-
 hash_t BoundUnnestExpression::NodeHash() const {
   hash_t result = Expression::NodeHash();
   return CombineHash(result, duckdb::Hash("unnest"));

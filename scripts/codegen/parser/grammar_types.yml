@@ -847,6 +847,8 @@ GenericCopyOptionList:
     - CopyOptionList
     - SpecializedOptionList
     - ExplainOptionList
+    - AnalyzeOptions
+    - AnalyzeVerbose
 
 WindowBoundaryExpressionList:
   type: "std::vector<WindowBoundaryExpression>"
@@ -1344,7 +1346,6 @@ String:
     - OperatorLiteral
     - CustomPrefixOperator
     - QualifiedPrefixOperator
-    - VacuumOption
     - OptAnalyze
     - OptFull
     - OptFreeze
@@ -1441,7 +1442,6 @@ Bool:
     - JobSuspended
     - IfExists
     - IncludeOrExcludeNulls
-    - AnalyzeVerbose
     - CheckpointForce
     - IfNotExists
     - OrReplace
@@ -1900,7 +1900,8 @@ overrides:
   IntoNameValues: "UnpivotNameValues"
   RoutineSignature: "ObjectName"
   CreateTableColumnList: "std::vector<TableElement>"
-  AnalyzeTarget: "AnalyzeTarget"
+  AnalyzeTarget: "VacuumTarget"
+  AnalyzeTargets: "std::vector<VacuumTarget>"
   WithClause: "CommonTableExpressionMap"
   SubsetElement: "MatchRecognizeSubset"
   SubsetClause: "std::vector<MatchRecognizeSubset>"
@@ -1922,7 +1923,7 @@ overrides:
   MemberOption: "MemberOptionClause"
   Privilege: "PrivilegeClause"
   NotExpression: "std::vector<bool>"
-  IsDistinctFromTail: "IsDistinctFromTail"
+  IsDistinctFromTail: "ComparisonExpressionTail"
   ComparisonExpressionTail: "ComparisonExpressionTail"
   IsExpressionContinuation: "IsExpressionContinuation"
   PredicateTails: "PredicateTails"

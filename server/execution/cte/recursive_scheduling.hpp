@@ -109,11 +109,11 @@ class RecursiveCTESchedulerState {
   void PrepareExecutors(Pipeline& pipeline, idx_t max_threads);
   std::vector<std::unique_ptr<PipelineExecutor>>& GetExecutors(
     Pipeline& pipeline);
-  bool HasExecutorEntries() const;
+  bool HasExecutorEntries() const { return !cached_executors.empty(); }
   void ClearExecutors();
   void InitializeInlinePlan(const RecursiveCTEPipelineSchedulePlan& plan);
-  idx_t ReadyStageCount() const;
-  idx_t ReadyStage(idx_t index) const;
+  idx_t ReadyStageCount() const { return ready_schedule_stages.size(); }
+  idx_t ReadyStage(idx_t index) const { return ready_schedule_stages[index]; }
   void CompleteInlineStage(const RecursiveCTEPipelineSchedulePlan& plan,
                            idx_t stage_idx);
 
@@ -138,27 +138,51 @@ struct RecursiveCTEMetricDistribution {
 };
 
 struct RecursiveCTEEpochMetrics {
-  void RecordPipelineWorkers(idx_t workers);
+  void RecordPipelineWorkers(idx_t workers) {
+    max_pipeline_workers.fetch_max(workers);
+  }
 
   void Record(idx_t frontier_rows, idx_t workers, idx_t tasks, idx_t elapsed_us,
               idx_t frontier_storage_bytes, idx_t frontier_allocation_bytes);
-  void RecordDirectProbeLookup(idx_t elapsed_ns);
-  void RecordDirectProbeKeyGather(idx_t elapsed_ns);
-  void RecordDirectProbePayloadFinalize(idx_t elapsed_ns);
-  void RecordKeyedHashCommit(idx_t elapsed_ns);
-  void RecordKeyPreaggregationClassification(idx_t elapsed_ns);
+  void RecordDirectProbeLookup(idx_t elapsed_ns) {
+    direct_probe_lookup_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordDirectProbeKeyGather(idx_t elapsed_ns) {
+    direct_probe_key_gather_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordDirectProbePayloadFinalize(idx_t elapsed_ns) {
+    direct_probe_payload_finalize_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordKeyedHashCommit(idx_t elapsed_ns) {
+    keyed_hash_commit_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordKeyPreaggregationClassification(idx_t elapsed_ns) {
+    key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
+  }
   void RecordKeyPreaggregation(idx_t candidate_rows, idx_t groups,
                                idx_t elapsed_ns);
-  void RecordKeyPreaggregationCombine(idx_t elapsed_ns);
-  void RecordLocalKeyPreaggregationClassification(idx_t elapsed_ns);
+  void RecordKeyPreaggregationCombine(idx_t elapsed_ns) {
+    key_preaggregation_combine_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordLocalKeyPreaggregationClassification(idx_t elapsed_ns) {
+    local_key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
+  }
   void RecordLocalKeyPreaggregation(idx_t candidate_rows, idx_t groups,
                                     idx_t elapsed_ns);
-  void RecordLocalKeyPreaggregationResidual(idx_t candidate_rows);
-  void RecordPartialIndexMaintenance(idx_t elapsed_ns);
+  void RecordLocalKeyPreaggregationResidual(idx_t candidate_rows) {
+    local_key_preaggregation_residual_rows.fetch_add(candidate_rows);
+  }
+  void RecordPartialIndexMaintenance(idx_t elapsed_ns) {
+    partial_index_maintenance_work_ns.fetch_add(elapsed_ns);
+  }
   void RecordKeyDelta(idx_t candidate_rows, idx_t touched_keys, idx_t new_keys,
                       idx_t changed_keys, idx_t elapsed_ns);
-  void RecordRecurringScan(idx_t elapsed_ns);
-  void RecordFinalStateDrain(idx_t elapsed_ns);
+  void RecordRecurringScan(idx_t elapsed_ns) {
+    recurring_scan_work_ns.fetch_add(elapsed_ns);
+  }
+  void RecordFinalStateDrain(idx_t elapsed_ns) {
+    final_state_drain_work_ns.fetch_add(elapsed_ns);
+  }
   void RecordDistinctGrouping(idx_t candidate_rows, idx_t inserted_rows,
                               idx_t elapsed_ns);
   void RecordPipelineExecution(RecursiveCTEPipelineMetricType metric_type,
@@ -222,21 +246,29 @@ class RecursiveCTEMetrics {
   RecursiveCTEMetrics(ClientContext& context, const PhysicalRecursiveCTE& op);
 
   bool Enabled() const { return enabled; }
-  void RecordTasks(idx_t count);
-  idx_t TaskCount() const;
+  void RecordTasks(idx_t count) { scheduled_tasks.fetch_add(count); }
+  idx_t TaskCount() const { return scheduled_tasks.load(); }
   void RecordEpoch(idx_t workers, idx_t elapsed_us, idx_t frontier_rows,
                    idx_t frontier_chunks, idx_t scheduler_input_rows);
   void RecordSink(idx_t wait_ns, idx_t work_ns, idx_t rows);
-  void RecordHashRows(idx_t rows);
-  void RecordRecurringScanRows(idx_t rows);
-  void RecordDirectProbeRows(idx_t rows);
-  void RecordDirectProbeMatches(idx_t rows);
-  void RecordPartialProbeChainVisits(idx_t count);
-  void RecordPartialIndexBuild(idx_t elapsed_us);
-  void RecordFinalStateRows(idx_t rows);
-  void RecordRetainedBuild();
-  void RecordRetainedCTEMaterialization();
-  void RecordRetainedCTEReuse();
+  void RecordHashRows(idx_t rows) { hash_rows.fetch_add(rows); }
+  void RecordRecurringScanRows(idx_t rows) {
+    recurring_scan_rows.fetch_add(rows);
+  }
+  void RecordDirectProbeRows(idx_t rows) { direct_probe_rows.fetch_add(rows); }
+  void RecordDirectProbeMatches(idx_t rows) {
+    direct_probe_matches.fetch_add(rows);
+  }
+  void RecordPartialProbeChainVisits(idx_t count) {
+    partial_probe_chain_visits.fetch_add(count);
+  }
+  void RecordPartialIndexBuild(idx_t elapsed_us_p) {
+    partial_index_build_us += elapsed_us_p;
+  }
+  void RecordFinalStateRows(idx_t rows) { final_state_rows += rows; }
+  void RecordRetainedBuild() { retained_build_executions++; }
+  void RecordRetainedCTEMaterialization() { retained_cte_materializations++; }
+  void RecordRetainedCTEReuse() { retained_cte_reuses++; }
   void LogDistinctPromotion(idx_t partitions, idx_t migrated_rows,
                             idx_t elapsed_us) const;
   void Log(std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>

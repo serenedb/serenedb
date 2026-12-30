@@ -61,6 +61,8 @@ struct VectorFilterOptions {
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
   std::shared_ptr<const Filter> index_part;
+  uint32_t maxsim_depth = 0;
+  bool maxsim = false;
 
   bool operator==(const VectorFilterOptions& rhs) const noexcept = default;
 };
@@ -73,7 +75,7 @@ inline bool PrepareInnerFilter(const std::shared_ptr<const Filter>& inner,
   inner_ctx.collector = nullptr;
   if (inner) {
     out = PrepareFilter(*inner, segment, inner_ctx);
-    if (out == nullptr || QueryBuilder::IsEmpty(*out)) {
+    if (!out || QueryBuilder::IsEmpty(*out)) {
       return false;
     }
   } else if (segment.HasDeletes()) {

@@ -66,27 +66,11 @@ std::string ParquetKeys::GetKey(const std::string& key_name) const {
   return it->second;
 }
 
-ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(
-  Allocator& allocator)
-  : additional_authenticated_data(allocator, INITIAL_CAPACITY) {}
-
-const_data_ptr_t ParquetAdditionalAuthenticatedData::data() const {
-  return additional_authenticated_data.GetData();
-}
-
-idx_t ParquetAdditionalAuthenticatedData::size() const {
-  return additional_authenticated_data.GetPosition();
-}
-
 idx_t ParquetAdditionalAuthenticatedData::GetPrefixSize() const {
   if (!additional_authenticated_data_prefix_size.IsValid()) {
     return 0;
   }
   return additional_authenticated_data_prefix_size.GetIndex();
-}
-
-void ParquetAdditionalAuthenticatedData::Rewind() {
-  additional_authenticated_data.SetPosition(GetPrefixSize());
 }
 
 void ParquetAdditionalAuthenticatedData::WriteParquetAAD(
@@ -152,9 +136,6 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(
   WriteData<int16_t>(crypto_meta_data.page_ordinal);
 }
 
-ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p)
-  : footer_key(std::move(footer_key_p)) {}
-
 ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
                                                  const Value& arg) {
   if (arg.type().id() != LogicalTypeId::STRUCT) {
@@ -185,16 +166,6 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
       throw BinderException("Unknown key in encryption_config %s", struct_key);
     }
   }
-}
-
-std::shared_ptr<ParquetEncryptionConfig> ParquetEncryptionConfig::Create(
-  ClientContext& context, const Value& arg) {
-  return std::shared_ptr<ParquetEncryptionConfig>(
-    new ParquetEncryptionConfig(context, arg));
-}
-
-const std::string& ParquetEncryptionConfig::GetFooterKey() const {
-  return footer_key;
 }
 
 namespace {
@@ -278,6 +249,24 @@ class AesGcm {
   bool encrypt;
 };
 
+void RandomBytes(data_ptr_t out, idx_t size) {
+  if (RAND_bytes(out, NumericCast<int>(size)) != 1) {
+    throw InternalException("Failed to generate random data from RAND_bytes");
+  }
+}
+
+int16_t ModuleOrdinal(optional_idx ordinal, const char* counted) {
+  if (!ordinal.IsValid()) {
+    return -1;
+  }
+  constexpr auto kMax = std::numeric_limits<int16_t>::max();
+  if (ordinal.GetIndex() > idx_t{kMax}) {
+    throw InvalidInputException("An encrypted Parquet file has at most %d %s",
+                                kMax + 1, counted);
+  }
+  return static_cast<int16_t>(ordinal.GetIndex());
+}
+
 uint32_t ReadModuleLength(ThriftFileTransport& transport) {
   data_t length[ParquetCrypto::LENGTH_BYTES];
   transport.read(length, ParquetCrypto::LENGTH_BYTES);
@@ -338,32 +327,26 @@ uint32_t ParquetCrypto::ReadData(ThriftFileTransport& transport,
   return LENGTH_BYTES + length;
 }
 
-uint32_t ParquetCrypto::WriteData(WriteStream& out,
-                                  const const_data_ptr_t buffer,
-                                  const uint32_t buffer_size,
-                                  const std::string& key) {
-  std::array<data_t, NONCE_BYTES> nonce{};
-  if (RAND_bytes(nonce.data(), NumericCast<int>(nonce.size())) != 1) {
-    throw InternalException("Failed to generate random data from RAND_bytes");
-  }
-  AesGcm aes(AesGcm::Direction::Encrypt, key, nonce.data(), {});
+void ParquetCrypto::Encrypt(std::span<const data_t> plain,
+                            const std::string& key,
+                            std::string_view authenticated_data,
+                            data_ptr_t out) {
+  Store<uint32_t>(NumericCast<uint32_t>(NONCE_BYTES + plain.size() + TAG_BYTES),
+                  out);
+  const auto nonce = out + LENGTH_BYTES;
+  RandomBytes(nonce, NONCE_BYTES);
+  AesGcm aes(AesGcm::Direction::Encrypt, key, nonce,
+             {const_data_ptr_cast(authenticated_data.data()),
+              authenticated_data.size()});
+  const auto body = nonce + NONCE_BYTES;
+  aes.Process(plain.data(), plain.size(), body);
+  aes.Finalize(body + plain.size());
+}
 
-  const uint32_t total_length = NONCE_BYTES + buffer_size + TAG_BYTES;
-  out.WriteData(const_data_ptr_cast(&total_length), LENGTH_BYTES);
-  out.WriteData(nonce.data(), NONCE_BYTES);
-
-  data_t aes_buffer[CRYPTO_BLOCK_SIZE];
-  for (idx_t pos = 0; pos < buffer_size; pos += CRYPTO_BLOCK_SIZE) {
-    const auto next = std::min<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
-    aes.Process(buffer + pos, next, aes_buffer);
-    out.WriteData(aes_buffer, next);
-  }
-
-  data_t tag[TAG_BYTES];
-  aes.Finalize(tag);
-  out.WriteData(tag, TAG_BYTES);
-
-  return LENGTH_BYTES + total_length;
+std::string ParquetCrypto::NewFileIdentifier() {
+  std::string identifier(UNIQUE_FILE_ID_LEN, '\0');
+  RandomBytes(data_ptr_cast(identifier.data()), identifier.size());
+  return identifier;
 }
 
 std::string ParquetCrypto::UniqueFileIdentifier(
@@ -518,12 +501,15 @@ void CryptoMetaData::Initialize(std::string_view unique_file_identifier_p,
   page_ordinal = page_ordinal_p;
 }
 
-void CryptoMetaData::SetModule(int8_t module_p) { module = module_p; }
-
-void CryptoMetaData::ClearAdditionalAuthenticatedData() {
-  additional_authenticated_data = nullptr;
+std::string CryptoMetaData::AuthenticatedData(const ParquetModule& written) {
+  module = written.type;
+  row_group_ordinal = ModuleOrdinal(written.row_group, "row groups");
+  column_ordinal = ModuleOrdinal(written.column, "columns");
+  page_ordinal = ModuleOrdinal(written.page, "data pages in a column chunk");
+  auto& data = *additional_authenticated_data;
+  data.Rewind();
+  data.WriteParquetAAD(*this);
+  return {const_char_ptr_cast(data.data()), data.size()};
 }
-
-bool CryptoMetaData::IsEmpty() const { return unique_file_identifier.empty(); }
 
 }  // namespace duckdb

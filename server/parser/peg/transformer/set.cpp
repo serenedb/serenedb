@@ -17,8 +17,8 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/quoting.hpp"
-#include "iresearch/types/time.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -156,7 +156,7 @@ Identifier PEGTransformerFactory::TransformSettingPath(
     return setting_name;
   }
   std::vector<Identifier> path{setting_name};
-  path.insert(path.end(), dot_identifier->begin(), dot_identifier->end());
+  path.append_range(*dot_identifier);
   return sdb::SessionSettings::PathName(path);
 }
 
@@ -370,10 +370,8 @@ static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
       "invalid interval value for time zone: UTC timezone offset is out of "
       "range");
   }
-  return ConstantExpression::String(absl::StrCat(
-    "GMT",
-    Time::ToUTCOffset(static_cast<int>(minutes / Interval::MINS_PER_HOUR),
-                      static_cast<int>(minutes % Interval::MINS_PER_HOUR))));
+  return ConstantExpression::String(datetime::TimeZone::FixedOffsetId(
+    static_cast<int32_t>(minutes * Interval::SECS_PER_MINUTE)));
 }
 
 // ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?

@@ -70,7 +70,9 @@ class LogicalSecureView : public LogicalOperator {
   //! it emits
   static void AnalyzeStatistics(LogicalOperator& plan);
 
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
   idx_t EstimateCardinality(ClientContext& context) override;
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
@@ -78,13 +80,14 @@ class LogicalSecureView : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
  protected:
-  void ResolveTypes() override;
+  void ResolveTypes() override { types = children[0]->types; }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();
   }
 
  private:
-  LogicalSecureView();
+  LogicalSecureView()
+    : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW) {}
 };
 
 }  // namespace duckdb

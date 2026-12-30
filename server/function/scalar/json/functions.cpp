@@ -11,6 +11,7 @@
 
 #include "server/function/scalar/json/functions.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -124,10 +125,6 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(
   }
 }
 
-std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
-  return std::make_unique<JSONReadManyFunctionData>(paths, lens);
-}
-
 bool JSONReadManyFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<JSONReadManyFunctionData>(other_p);
   return paths == other.paths && lens == other.lens;
@@ -213,12 +210,6 @@ const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
   return zone.get();
 }
 
-std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  return std::make_unique<JSONFunctionLocalState>(state.GetContext());
-}
-
 std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
   CastLocalStateParameters& parameters) {
   return parameters.context
@@ -248,7 +239,7 @@ std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
   functions.push_back(GetArrayFunction());
   functions.push_back(GetObjectFunction());
   AddAliases({"to_json", "json_quote"}, GetToJSONFunction(), functions);
-  functions.push_back(ScalarFunctionSet(GetJSONCopyToJSONFunction()));
+  functions.emplace_back(GetJSONCopyToJSONFunction());
   functions.push_back(GetArrayToJSONFunction());
   functions.push_back(GetRowToJSONFunction());
   functions.push_back(GetMergePatchFunction());
@@ -344,10 +335,11 @@ static bool CastVarcharToJSON(Vector& source, Vector& result, idx_t count,
   return success;
 }
 
-static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
-                                  CastParameters&) {
-  static constexpr const char* NULL_STRING = "NULL";
-  static constexpr idx_t NULL_STRING_LENGTH = 4;
+template<bool IS_JSON>
+static bool CastJSONList(Vector& source, Vector& result, idx_t count,
+                         CastParameters&) {
+  static constexpr std::string_view NULL_STRING = IS_JSON ? "null" : "NULL";
+  static constexpr std::string_view SEPARATOR = IS_JSON ? "," : ", ";
 
   auto input_jsons = source.Values<VectorListType<string_t>>();
   auto result_data = FlatVector::Writer<string_t>(result, count);
@@ -362,12 +354,12 @@ static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
     bool seen_value = false;
     for (auto child : entry.GetChildValues()) {
       if (seen_value) {
-        len += 2;
+        len += SEPARATOR.size();
       }
       if (child.IsValid()) {
         len += child.GetValue().GetSize();
       } else {
-        len += NULL_STRING_LENGTH;
+        len += NULL_STRING.size();
       }
       seen_value = true;
     }
@@ -381,16 +373,14 @@ static bool CastJSONListToVarchar(Vector& source, Vector& result, idx_t count,
     seen_value = false;
     for (auto child : entry.GetChildValues()) {
       if (seen_value) {
-        *ptr++ = ',';
-        *ptr++ = ' ';
+        ptr = absl::c_copy(SEPARATOR, ptr);
       }
       if (child.IsValid()) {
         auto& input_json = child.GetValue();
         memcpy(ptr, input_json.GetData(), input_json.GetSize());
         ptr += input_json.GetSize();
       } else {
-        memcpy(ptr, NULL_STRING, NULL_STRING_LENGTH);
-        ptr += NULL_STRING_LENGTH;
+        ptr = absl::c_copy(NULL_STRING, ptr);
       }
       seen_value = true;
     }
@@ -537,11 +527,11 @@ void JSONFunctions::RegisterSimpleCastFunctions(BuiltinFunctions& loader) {
   // quotes)
   const auto json_list_to_varchar_cost =
     casts.ImplicitCastCost(json_list, LogicalTypeId::VARCHAR) - 1;
-  loader.AddCastFunction(json_list, LogicalTypeId::VARCHAR,
-                         CastJSONListToVarchar, json_list_to_varchar_cost);
+  loader.AddCastFunction(json_list, LogicalTypeId::VARCHAR, CastJSONList<false>,
+                         json_list_to_varchar_cost);
 
   // JSON[] to JSON is allowed implicitly
-  loader.AddCastFunction(json_list, LogicalType::JSON(), CastJSONListToVarchar,
+  loader.AddCastFunction(json_list, LogicalType::JSON(), CastJSONList<true>,
                          100);
 
   // VARCHAR to JSON[] (also needs a special case otherwise we get a VARCHAR ->

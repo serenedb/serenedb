@@ -47,13 +47,14 @@ class WindowExecutorLocalState : public LocalSinkState {
   using CollectionPtr = optional_ptr<WindowCollection>;
 
   WindowExecutorLocalState(ExecutionContext& context,
-                           const WindowExecutorGlobalState& gstate);
+                           const WindowExecutorGlobalState& gstate)
+    : state(context, gstate) {}
 
   virtual void Sink(ExecutionContext& context, DataChunk& sink_chunk,
                     DataChunk& coll_chunk, idx_t input_idx,
-                    OperatorSinkInput& sink);
+                    OperatorSinkInput& sink) {}
   virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
-                        OperatorSinkInput& sink);
+                        OperatorSinkInput& sink) {}
 
   WindowBoundariesState state;
 };

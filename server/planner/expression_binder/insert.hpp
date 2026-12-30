@@ -19,13 +19,16 @@ namespace duckdb {
 //! of an INSERT statement
 class InsertBinder : public ExpressionBinder {
  public:
-  InsertBinder(Binder& binder, ClientContext& context);
+  InsertBinder(Binder& binder, ClientContext& context)
+    : ExpressionBinder(binder, context) {}
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return "INSERT statement cannot contain aggregates!";
+  }
 };
 
 }  // namespace duckdb

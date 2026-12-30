@@ -94,14 +94,4 @@ void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string& path,
   }
 }
 
-void OpenerFileSystem::VerifyCanAccessFile(const std::string& path,
-                                           FileUse use) {
-  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_REGULAR, use);
-}
-
-void OpenerFileSystem::VerifyCanAccessDirectory(const std::string& path,
-                                                FileUse use) {
-  VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_DIR, use);
-}
-
 }  // namespace duckdb

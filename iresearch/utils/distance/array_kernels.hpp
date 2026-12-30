@@ -18,12 +18,8 @@
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
-#if defined(__clang__)
 #define DUCKDB_REASSOCIATE_LOOP \
   _Pragma("clang fp reassociate(on) contract(fast)")
-#else
-#define DUCKDB_REASSOCIATE_LOOP
-#endif
 
 namespace duckdb {
 
@@ -55,6 +51,14 @@ struct InnerProductOp {
     }
   }
 };
+
+[[noreturn]] void ThrowMaxSimNullDocument();
+void MaxSimAccumulate(const float* query, idx_t query_count, const float* doc,
+                      idx_t doc_count, idx_t dim, float* best);
+void MaxSimAccumulate(const double* query, idx_t query_count, const double* doc,
+                      idx_t doc_count, idx_t dim, double* best);
+float MaxSimSum(const float* best, idx_t count);
+double MaxSimSum(const double* best, idx_t count);
 
 struct NegativeInnerProductOp {
   static constexpr bool ALLOW_EMPTY = true;

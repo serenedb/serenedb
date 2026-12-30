@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/string/edit_kernels.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
 #include "iresearch/utils/distance/string/scratch.hpp"

@@ -1,0 +1,88 @@
+statement ok
+CREATE TABLE aggregate_values(i INTEGER);
+
+statement ok
+INSERT INTO aggregate_values VALUES (1), (2), (2), (NULL);
+
+statement ok
+CREATE TABLE decimal_values(i DECIMAL(9,2));
+
+statement ok
+INSERT INTO decimal_values VALUES (1.25), (2.50);
+
+statement ok
+CREATE TABLE clause_values(id INTEGER, v VARCHAR);
+
+statement ok
+INSERT INTO clause_values VALUES (1, 'A'), (2, 'a');
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT sum(i) AS total, typeof(sum(i)) AS result_type FROM aggregate_values;
+----
+total	result_type
+5	HUGEINT
+
+query
+SELECT sum(i) AS total, typeof(sum(i)) AS result_type FROM decimal_values;
+----
+total	result_type
+3.75	DECIMAL(38,2)
+
+query
+SELECT last(v ORDER BY id) = 'A' AS exact,
+       last(v ORDER BY id) COLLATE nocase = 'A' AS folded
+FROM clause_values;
+----
+exact	folded
+f	t
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT pg_catalog.min(v) AS lo, pg_catalog.max(v) AS hi FROM (VALUES (1), (3)) t(v);
+----
+lo	hi
+1	3
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k, pg_catalog.min(v)) AS (
+    SELECT * FROM (VALUES (1,1), (1,3)) t(k,v)
+    UNION ALL SELECT k+1,v FROM r WHERE k<2
+)
+SELECT k,v FROM r ORDER BY k;
+----
+k	v
+1	1
+2	1
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k, pg_catalog.max(v)) AS (
+    SELECT * FROM (VALUES (1,1), (1,3)) t(k,v)
+    UNION ALL SELECT k+1,v FROM r WHERE k<2
+)
+SELECT k,v FROM r ORDER BY k;
+----
+k	v
+1	3
+2	3
+
+query
+WITH RECURSIVE r(k,v) USING KEY(k, max(v)) AS (
+    SELECT * FROM (VALUES (1,1), (1,3)) t(k,v)
+    UNION ALL SELECT k+1,v FROM r WHERE k<2
+)
+SELECT k,v FROM r ORDER BY k;
+----
+k	v
+1	3
+2	3
+
+statement ok
+RESET sdb_faults;

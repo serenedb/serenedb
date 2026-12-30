@@ -21,13 +21,9 @@ namespace duckdb {
 
 inline constexpr idx_t MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
 
-inline idx_t CountRows(const uint64_t* mask, idx_t count) {
-  return irs::CountBits(mask, ValidityMask::EntryCount(count));
-}
-
 inline idx_t MaskToSelection(const uint64_t* mask, idx_t count,
                              SelectionVector& sel) {
-  const auto rows = CountRows(mask, count);
+  const auto rows = irs::CountBits(mask, ValidityMask::EntryCount(count));
   if (rows != count) {
     sel.SelectMask(mask, count);
   }

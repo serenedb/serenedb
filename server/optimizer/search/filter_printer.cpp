@@ -90,13 +90,14 @@ void AddWordsMergeAttribute(ExplainNode& node, ScoreMergeType merge) {
 
 // Prints a binary term byte-by-byte, escaping non-printable chars.
 template<typename Term>
-std::string TermToString(Term term) {
+std::string TermToString(const Term& term) {
   std::string s;
   for (auto c : term) {
     if (absl::ascii_isprint(c)) {
       s += c;
     } else {
-      absl::StrAppend(&s, "\\x", absl::Hex(static_cast<unsigned char>(c)));
+      absl::StrAppend(
+        &s, "\\x", absl::Hex(static_cast<unsigned char>(c), absl::kZeroPad2));
     }
   }
   return s;
@@ -106,13 +107,9 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
   namespace nu = irs::numeric_utils;
   namespace td = sdb::connector::term_dict;
   const bool decimal = type.id() == LogicalTypeId::DECIMAL;
-  uint8_t width = 0;
-  uint8_t scale = 0;
-  if (decimal) {
-    type.GetDecimalProperties(width, scale);
-  }
+  const auto scale = decimal ? duckdb::DecimalType::GetScale(type) : uint8_t{0};
   std::string out;
-  td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K>() {
+  td::DispatchNumericKind(td::IndexedKind(type), [&]<LogicalTypeId K> {
     using T = td::PromotedNumeric<K>;
     if (term.size() != nu::kNumericTermSize<T>) {
       return;
@@ -120,14 +117,14 @@ std::string NumericTermValue(bytes_view term, const LogicalType& type) {
     const auto value = nu::DecodeNumericTerm<T>(term);
     if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
       out = K == LogicalTypeId::UUID ? duckdb::UUID::ToString(value)
-            : decimal ? duckdb::Decimal::ToString(value, width, scale)
-                      : value.ToString();
+            : decimal                ? duckdb::Decimal::ToString(value, scale)
+                                     : value.ToString();
     } else if constexpr (std::is_same_v<T, duckdb::uhugeint_t>) {
       out = value.ToString();
     } else if constexpr (std::is_same_v<T, int32_t> ||
                          std::is_same_v<T, int64_t>) {
-      out = decimal ? duckdb::Decimal::ToString(value, width, scale)
-                    : absl::StrCat(value);
+      out =
+        decimal ? duckdb::Decimal::ToString(value, scale) : absl::StrCat(value);
     } else {
       out = absl::StrCat(value);
     }
@@ -268,37 +265,6 @@ std::string_view GeoVerify(const Options& options) {
              PlanGeo(options)->kind == GeoPlan::Kind::Cells
            ? "inline"
            : "false";
-}
-
-std::string_view GeoFilterTypeName(GeoFilterType type) {
-  switch (type) {
-    case GeoFilterType::Intersects:
-      return "Intersects";
-    case GeoFilterType::Contains:
-      return "Contains";
-    case GeoFilterType::IsContained:
-      return "IsContained";
-  }
-  return "?";
-}
-
-std::string_view GeoShapeTypeName(irs::geo::ShapeContainer::Type type) {
-  using T = irs::geo::ShapeContainer::Type;
-  switch (type) {
-    case T::Empty:
-      return "Empty";
-    case T::S2Point:
-      return "S2Point";
-    case T::S2Polyline:
-      return "S2Polyline";
-    case T::S2Polygon:
-      return "S2Polygon";
-    case T::S2Multipoint:
-      return "S2Multipoint";
-    case T::S2Multipolyline:
-      return "S2Multipolyline";
-  }
-  return "?";
 }
 
 std::string_view VectorMetricName(VectorMetric metric) {
@@ -541,6 +507,9 @@ struct FilterPrinter {
       node.attributes["Max Terms"] = o.with_ties
                                        ? absl::StrCat(o.max_terms, " with ties")
                                        : absl::StrCat(o.max_terms);
+      if (!o.chosen_prefix.empty()) {
+        node.attributes["Chosen Prefix"] = TermToString(o.chosen_prefix);
+      }
       AddWordsMergeAttribute(node, o.merge);
       return node;
     }
@@ -635,6 +604,9 @@ struct FilterPrinter {
       if (const auto slop = f.options().slop(); slop > 0) {
         node.attributes["Slop"] = absl::StrCat(slop);
       }
+      if (const auto width = f.options().max_width(); width > 0) {
+        node.attributes["MaxWidth"] = absl::StrCat(width);
+      }
       if (field_limits::valid(f.options().text())) {
         node.attributes["Verify"] = "inline";
       }
@@ -644,9 +616,10 @@ struct FilterPrinter {
       const auto& f = downCast<const GeoFilter>(filter);
       ExplainNode node{"Geo"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Op"] = std::string{GeoFilterTypeName(f.options().type)};
+      node.attributes["Op"] =
+        std::string{magic_enum::enum_name(f.options().type)};
       node.attributes["Shape"] =
-        std::string{GeoShapeTypeName(f.options().shape.type())};
+        std::string{magic_enum::enum_name(f.options().shape.type())};
       node.attributes["Verify"] = std::string{GeoVerify(f.options())};
       return node;
     }

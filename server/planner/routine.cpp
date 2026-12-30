@@ -402,6 +402,27 @@ bool TakesTypes(std::span<const catalog::Object* const> overloads) {
   });
 }
 
+bool IsExactType(const LogicalType& result) {
+  return result.IsValid() &&
+         !TypeVisitor::Contains(result, [](const LogicalType& type) {
+           switch (type.id()) {
+             case LogicalTypeId::SQLNULL:
+             case LogicalTypeId::UNKNOWN:
+             case LogicalTypeId::ANY:
+             case LogicalTypeId::TEMPLATE:
+             case LogicalTypeId::UNBOUND:
+             case LogicalTypeId::DECIMAL:
+             case LogicalTypeId::TIMESTAMP:
+             case LogicalTypeId::TIMESTAMP_SEC:
+             case LogicalTypeId::TIMESTAMP_MS:
+             case LogicalTypeId::TIMESTAMP_NS:
+               return true;
+             default:
+               return false;
+           }
+         });
+}
+
 LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
   if (function.result.empty()) {
     return LogicalType::INVALID;
@@ -418,24 +439,25 @@ LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
 }
 
 LogicalType WithoutModifiers(const LogicalType& type) {
-  if (type.IsNamed()) {
-    return type;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return DefaultNumericType();
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return LogicalType::TIMESTAMP;
-    case LogicalTypeId::LIST:
-      return LogicalType::LIST(WithoutModifiers(ListType::GetChildType(type)));
-    case LogicalTypeId::ARRAY:
-      return LogicalType::ARRAY(WithoutModifiers(ArrayType::GetChildType(type)),
-                                ArrayType::GetSize(type));
-    default:
-      return type;
-  }
+  return TypeVisitor::Replace(
+    type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (part.IsNamed()) {
+        return part;
+      }
+      switch (part.id()) {
+        case LogicalTypeId::DECIMAL:
+          return DefaultNumericType();
+        case LogicalTypeId::TIMESTAMP_SEC:
+        case LogicalTypeId::TIMESTAMP_MS:
+        case LogicalTypeId::TIMESTAMP_NS:
+          return LogicalType::TIMESTAMP;
+        case LogicalTypeId::LIST:
+        case LogicalTypeId::ARRAY:
+          return std::nullopt;
+        default:
+          return part;
+      }
+    });
 }
 
 LogicalType CurrentType(Binder& binder, const LogicalType& type) {

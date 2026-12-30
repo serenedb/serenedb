@@ -23,8 +23,6 @@
 
 namespace duckdb {
 
-void ReadAheadJobCompletion::AddIOTask() { ++pending_io_tasks; }
-
 void ReadAheadJobCompletion::FinishIOTask() {
   const auto previous = pending_io_tasks.fetch_sub(1);
   D_ASSERT(previous > 0);
@@ -127,8 +125,6 @@ class FileOpenTask : public BaseExecutorTask {
   std::function<void()> cancel_fn;
 };
 
-ScanReadAheadJob::~ScanReadAheadJob() = default;
-
 ScanReadAhead::ScanReadAhead(
   ClientContext& context, idx_t read_ahead_depth_p, idx_t min_job_bytes_p,
   std::unique_ptr<ManagedAsyncMemoryGovernor> memory_governor_p)
@@ -148,8 +144,6 @@ ScanReadAhead::ScanReadAhead(
 }
 
 ScanReadAhead::~ScanReadAhead() { CancelAndDrain(); }
-
-void ScanReadAhead::CancelAndDrain() { executor->CancelAndDrain(); }
 
 std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext& context,
                                                      idx_t min_job_bytes) {
@@ -213,10 +207,6 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
 bool ScanReadAhead::IsDone() const {
   return done_at_resumes.load(std::memory_order_acquire) ==
          resumes.load(std::memory_order_relaxed);
-}
-
-bool ScanReadAhead::HasActiveProducers() const {
-  return active_producers.load() > 0;
 }
 
 std::unique_ptr<ScanReadAheadJob> ScanReadAhead::ClaimJob(
@@ -365,18 +355,10 @@ void ScanReadAhead::AdmitPendingJobs() {
   }
 }
 
-void ScanReadAhead::PushError(ErrorData error) {
-  executor->PushError(std::move(error));
-}
-
 void ScanReadAhead::ScheduleFileOpen(std::function<void()> open_fn,
                                      std::function<void()> cancel_fn) {
   executor->ScheduleTask(std::make_unique<FileOpenTask>(
     *executor, std::move(open_fn), std::move(cancel_fn)));
-}
-
-bool ScanReadAhead::CanScheduleOpen(idx_t files_open_ahead) const {
-  return files_open_ahead < open_window;
 }
 
 bool ScanReadAhead::TryRunPendingTask() {

@@ -12,12 +12,12 @@
 #pragma once
 
 #include <array>
-#include <functional>
 #include <optional>
 #include <tuple>
 #include <type_traits>
 
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
 
 namespace duckdb {
@@ -28,36 +28,29 @@ struct VariadicLambdaWrapper {
   template<typename FUN, typename RESULT_TYPE, typename... ARGS>
   static inline RESULT_TYPE Operation(FUN& fun, ValidityMask& mask, idx_t idx,
                                       const ARGS&... args) {
-    if constexpr (std::is_same<decltype(fun(args...)),
-                               std::optional<RESULT_TYPE>>::value) {
+    if constexpr (std::is_same_v<decltype(fun(args...)),
+                                 std::optional<RESULT_TYPE>>) {
       auto result = fun(args...);
-      if (!result.has_value()) {
+      if (!result) {
         mask.SetInvalid(idx);
         return RESULT_TYPE();
       }
-      return result.value();
+      return *result;
     } else {
       return fun(args...);
     }
   }
 };
 
-template<typename OP>
-struct VariadicStandardOperatorWrapper {
-  template<typename FUN, typename RESULT_TYPE, typename... ARGS>
-  static inline RESULT_TYPE Operation(FUN& fun, ValidityMask& mask, idx_t idx,
-                                      const ARGS&... args) {
-    return OP::template Operation<ARGS..., RESULT_TYPE>(args...);
-  }
-};
-
 template<typename RESULT_TYPE, typename FUN, typename... ARGS>
 struct VariadicLambdaAdapter {
   static constexpr bool ADDS_NULLS =
-    std::is_same<std::invoke_result_t<FUN&, const ARGS&...>,
-                 std::optional<RESULT_TYPE>>::value;
+    std::is_same_v<std::invoke_result_t<FUN&, const ARGS&...>,
+                   std::optional<RESULT_TYPE>>;
 
-  explicit VariadicLambdaAdapter(FUN& fun_p) : fun(fun_p) {}
+  explicit VariadicLambdaAdapter(FUN& fun_p) : fun(fun_p) {
+    RequireInlineCall<FUN>();
+  }
 
   inline RESULT_TYPE Operation(ValidityMask& mask, idx_t idx,
                                const ARGS&... args) {
@@ -85,7 +78,7 @@ struct VariadicExecutor {
  private:
   template<typename... ARGS>
   static constexpr bool SpecializeFlat() {
-    return sizeof...(ARGS) <= 3 && (... && std::is_arithmetic<ARGS>::value);
+    return sizeof...(ARGS) <= 3 && (... && std::is_arithmetic_v<ARGS>);
   }
 
   template<typename... ARGS>

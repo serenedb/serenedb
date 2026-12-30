@@ -29,9 +29,10 @@ using relation_stats_cte_callback_t =
 
 class RelationStatsExtractor {
  public:
-  explicit RelationStatsExtractor(ClientContext& context);
+  explicit RelationStatsExtractor(ClientContext& context) : context(context) {}
   RelationStatsExtractor(ClientContext& context,
-                         relation_stats_cte_callback_t cte_callback);
+                         relation_stats_cte_callback_t cte_callback)
+    : context(context), cte_callback(std::move(cte_callback)) {}
 
  public:
   optional_ptr<const RelationStats> Extract(LogicalOperator& op);

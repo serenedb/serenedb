@@ -14,7 +14,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "server/catalog/builtin.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/function.hpp"
@@ -60,8 +62,7 @@ struct SQLExportHelpers {
 
   static bool IsValidIdentifier(const Identifier& identifier) {
     auto& name = identifier.GetIdentifierName();
-    return !name.empty() && name.find('\0') == std::string::npos &&
-           Value::StringIsValid(name);
+    return !name.empty() && !name.contains('\0') && Value::StringIsValid(name);
   }
 
   static bool IsSQLExportType(LogicalTypeId id) {
@@ -69,7 +70,11 @@ struct SQLExportHelpers {
   }
 
   static bool IsSQLRepresentableType(const LogicalType& type) {
-    return TypeExpression::CanRepresent(type);
+    return TypeExpression::CanRepresent(type) &&
+           !TypeVisitor::Contains(type, [](const LogicalType& child) {
+             return child.Oid() != 0 && sdb::catalog::IsBuiltin(child.Oid()) &&
+                    !sdb::catalog::Builtins::Get().Version().Find(child.Oid());
+           });
   }
 
   static bool IsSQLValueType(const LogicalType& type) {

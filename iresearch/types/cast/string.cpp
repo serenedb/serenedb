@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/vector/string.hpp"
+
 #include <absl/strings/str_cat.h>
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -20,6 +23,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -300,12 +304,13 @@ struct VectorStringToDelimitedList {
 };
 
 static LogicalType InitVarcharStructType(const LogicalType& target) {
+  const auto& fields = StructType::GetChildTypes(target);
   child_list_t<LogicalType> child_types;
-  for (auto& child : StructType::GetChildTypes(target)) {
-    child_types.push_back(std::make_pair(child.first, LogicalType::VARCHAR));
+  child_types.reserve(fields.size());
+  for (const auto& field : fields) {
+    child_types.emplace_back(field.first, LogicalType::VARCHAR);
   }
-
-  return LogicalType::STRUCT(child_types);
+  return LogicalType::STRUCT(std::move(child_types));
 }
 
 //===--------------------------------------------------------------------===//
@@ -315,27 +320,26 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   const Vector& source, const string_t* source_data, ValidityMask& source_mask,
   Vector& result, ValidityMask& result_mask, idx_t count,
   CastParameters& parameters, const SelectionVector* sel) {
-  auto varchar_struct_type = InitVarcharStructType(result.GetType());
-  Vector varchar_vector(varchar_struct_type, count);
-  auto& child_vectors = StructVector::GetEntries(varchar_vector);
-  for (auto& child : child_vectors) {
-    StringVector::AddHeapReference(child, source);
-  }
   auto& result_children = StructVector::GetEntries(result);
-  auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
-
+  const auto& fields = StructType::GetChildTypes(result.GetType());
   string_map_t<idx_t> child_names;
-  Vector key_strings(LogicalType::VARCHAR);
-  std::vector<std::reference_wrapper<ValidityMask>> child_masks;
-  for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
-    if (!is_unnamed) {
-      child_names.insert({StructType::GetChildName(result.GetType(), child_idx)
-                            .GetIdentifierName(),
-                          child_idx});
+  if (result.GetType().id() != LogicalTypeId::TUPLE) {
+    child_names.reserve(fields.size());
+    for (idx_t i = 0; i < fields.size(); ++i) {
+      child_names.try_emplace(fields[i].first.GetIdentifierName(), i);
     }
-    child_masks.emplace_back(
-      FlatVector::ValidityMutable(child_vectors[child_idx]));
-    child_masks[child_idx].get().SetAllInvalid(count);
+  }
+  Vector key_strings{LogicalType::VARCHAR, nullptr};
+  std::vector<Vector> child_vectors;
+  child_vectors.reserve(fields.size());
+  std::vector<std::reference_wrapper<ValidityMask>> child_masks;
+  child_masks.reserve(fields.size());
+  for (idx_t i = 0; i < fields.size(); ++i) {
+    auto& child = child_vectors.emplace_back(LogicalType::VARCHAR, count);
+    StringVector::AddHeapReference(child, source);
+    auto& mask = FlatVector::ValidityMutable(child);
+    mask.SetAllInvalid(count);
+    child_masks.emplace_back(mask);
   }
 
   VectorTryCastData vector_cast_data(result, parameters);

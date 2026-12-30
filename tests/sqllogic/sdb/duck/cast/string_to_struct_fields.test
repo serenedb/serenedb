@@ -1,0 +1,23 @@
+query
+SELECT id,
+       TRY_CAST(s AS STRUCT("customer reference number" VARCHAR, "null" INTEGER)) AS named_fields,
+       TRY_CAST(s AS TUPLE(VARCHAR, INTEGER)) AS positional_fields
+FROM (VALUES
+    (1, NULL),
+    (2, $${"null": 7, "customer\ reference number": abcdefghijklmnopqrstuvwxyz}$$),
+    (3, '{"customer reference number": stale, NuLl: 8}'),
+    (4, '(one, 2, extra)'),
+    (5, '(abcdefghijklmnop, 9)'),
+    (6, '{"customer reference number": final}'),
+    (7, '(last,)')
+) AS inputs(id, s)
+ORDER BY id;
+----
+id	named_fields	positional_fields
+1	NULL	NULL
+2	(abcdefghijklmnopqrstuvwxyz,7)	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	(abcdefghijklmnop,9)	(abcdefghijklmnop,9)
+6	(final,)	NULL
+7	(last,)	(last,)

@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE csc_parent (id int PRIMARY KEY);
+
+statement ok
+INSERT INTO csc_parent VALUES (1), (2);
+
+statement ok
+CREATE TABLE csc_child (id int, pid int);
+
+statement count 4096
+INSERT INTO csc_child
+SELECT i, CASE WHEN i = 2 THEN 2 WHEN i % 2 = 0 THEN 1 ELSE 99 END
+FROM generate_series(1, 4096) AS g(i) ORDER BY i;
+
+statement ok
+ALTER TABLE csc_child ADD CONSTRAINT csc_fk FOREIGN KEY (pid) REFERENCES csc_parent NOT VALID;
+
+statement error
+ALTER TABLE csc_child VALIDATE CONSTRAINT csc_fk;
+----
+db error: ERROR: insert or update on table "csc_child" violates foreign key constraint "csc_fk"
+DETAIL: Key (pid)=(99) is not present in table "csc_parent".
+
+
+statement count 1024
+DELETE FROM csc_child WHERE pid = 99 AND id <= 2048;
+
+statement error
+ALTER TABLE csc_child VALIDATE CONSTRAINT csc_fk;
+----
+db error: ERROR: insert or update on table "csc_child" violates foreign key constraint "csc_fk"
+DETAIL: Key (pid)=(99) is not present in table "csc_parent".
+
+
+statement ok
+BEGIN;
+
+statement count 1024
+DELETE FROM csc_child WHERE pid = 99;
+
+statement ok
+ALTER TABLE csc_child VALIDATE CONSTRAINT csc_fk;
+
+statement ok
+COMMIT;
+
+statement error
+CREATE UNIQUE INDEX csc_pid ON csc_child (pid);
+----
+db error: ERROR: could not create unique index "csc_pid"
+DETAIL: Key (pid)=(1) is duplicated.
+
+
+statement count 2047
+DELETE FROM csc_child WHERE id < 4096;
+
+statement ok
+CREATE UNIQUE INDEX csc_pid ON csc_child (pid);
+
+statement count 4095
+INSERT INTO csc_parent SELECT i FROM generate_series(3, 4097) AS g(i) ORDER BY i;
+
+statement count 4096
+INSERT INTO csc_child SELECT 4095 + i, i FROM generate_series(2, 4097) AS g(i) ORDER BY i DESC;
+
+query
+SELECT count(*) AS rows, min(id) AS first_id, max(id) AS last_id, sum(pid) AS total FROM csc_child;
+----
+rows	first_id	last_id	total
+4097	4096	8192	8394753
+
+statement ok
+DROP TABLE csc_child, csc_parent;

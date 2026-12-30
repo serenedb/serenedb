@@ -41,11 +41,7 @@ constexpr ArrowExtension kExtensions[] = {
   {.type = LogicalTypeId::BOOLEAN, .name = "arrow.bool8", .format = "c"},
   {.type = LogicalTypeId::VARCHAR, .name = "arrow.json"},
   {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.wkb"},
-  {
-    .type = LogicalTypeId::VARIANT,
-    .name = "arrow.parquet.variant",
-    .format = "+s",
-  },
+  {.type = LogicalTypeId::VARIANT, .name = "arrow.parquet.variant"},
   {
     .type = LogicalTypeId::HUGEINT,
     .name = "hugeint",

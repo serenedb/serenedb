@@ -11,9 +11,12 @@
 
 #include "server/formats/arrow/table_schema.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>
 #include <fast_float/fast_float.h>
+
+#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -519,14 +522,24 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ArrowSchema& schema) {
 void ArrowType::SetExtension(const ArrowExtension& extension,
                              std::string_view format,
                              std::string_view details) {
-  const auto held = extension.type == LogicalTypeId::VARCHAR
-                      ? LogicalTypeId::VARCHAR
-                      : LogicalTypeId::BLOB;
+  const auto held = [&] {
+    switch (extension.type) {
+      case LogicalTypeId::VARCHAR:
+        return LogicalTypeId::VARCHAR;
+      case LogicalTypeId::VARIANT:
+        return LogicalTypeId::STRUCT;
+      default:
+        return LogicalTypeId::BLOB;
+    }
+  }();
   if (extension.format.empty() ? type.id() != held
                                : format != extension.format) {
     throw InvalidInputException(
-      "Arrow extension type \"%s\" not supported for %s", format,
-      extension.name);
+      "%s column must have a %s storage type, got format '%s'", extension.name,
+      extension.format.empty()
+        ? absl::AsciiStrToLower(magic_enum::enum_name(held))
+        : extension.format,
+      format);
   }
   switch (extension.type) {
     case LogicalTypeId::VARCHAR:

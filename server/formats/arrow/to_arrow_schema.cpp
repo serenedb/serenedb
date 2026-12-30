@@ -159,6 +159,7 @@ std::string FormatOf(const LogicalType& type, const ArrowExtension* extension,
       return "+m";
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
+    case LogicalTypeId::VARIANT:
       return "+s";
     case LogicalTypeId::UNION:
       return absl::StrCat(

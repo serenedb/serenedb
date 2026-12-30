@@ -34,7 +34,7 @@ struct ArrowExtension {
   LogicalTypeId type;
   std::string_view name;
   //! The only format that the values can have, empty where every format of
-  //! texts or of bytes will do
+  //! texts, of bytes or of a struct will do
   std::string_view format{};
   //! The name isn't one of Arrow, the metadata names us beside it
   bool ours = false;

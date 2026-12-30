@@ -11,6 +11,9 @@
 
 #include "server/formats/arrow/variant.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
 #include <string_view>
 
 #include "iresearch/utils/error/exception.hpp"
@@ -26,8 +29,9 @@ child_list_t<LogicalType> ArrowVariant::StorageFields() {
 }
 
 ArrowStorage ArrowVariant::StorageOf(const LogicalType& fields) {
-  const auto& children = StructType::GetChildTypes(fields);
-  for (const auto& [name, type] : children) {
+  const std::span children = StructType::GetChildTypes(fields);
+  for (size_t i = 0; i < children.size(); ++i) {
+    const auto& [name, type] = children[i];
     if (name == "typed_value") {
       // TODO: support shredded variants -- the value has to be re-assembled
       // from typed_value (and, when both are present, merged with the
@@ -36,19 +40,22 @@ ArrowStorage ArrowVariant::StorageOf(const LogicalType& fields) {
         "arrow.parquet.variant column with a 'typed_value' field (a shredded "
         "variant) is not supported yet");
     }
-    if (name != "metadata" && name != "value") {
+    if ((name != "metadata" && name != "value") ||
+        absl::c_any_of(children.first(i), [&](const auto& child) {
+          return child.first == name;
+        })) {
       throw InvalidInputException(
-        "arrow.parquet.variant column has an unexpected field '%s' (expected "
-        "'metadata' and 'value')",
-        name);
+        "arrow.parquet.variant column has an unexpected or duplicate field "
+        "'%s' (expected 'metadata' and 'value')",
+        name.GetIdentifierName());
     }
     if (type.id() != LogicalTypeId::BLOB) {
       throw InvalidInputException(
-        "arrow.parquet.variant field '%s' must be a binary type, got %s", name,
-        type.ToString());
+        "arrow.parquet.variant field '%s' must be a binary type, got %s",
+        name.GetIdentifierName(), type.ToString());
     }
   }
-  if (children.size() != 2 || children[0].first == children[1].first) {
+  if (children.size() != 2) {
     throw InvalidInputException(
       "arrow.parquet.variant column must have a 'metadata' and a 'value' "
       "field, got %s",

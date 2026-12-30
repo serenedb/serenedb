@@ -464,34 +464,38 @@ void WindowBoundariesState::FrameBound(idx_t row_idx, const idx_t count,
         range_lo = range.get();
         range_hi = range_lo->Copy();
       }
-      const auto preceding = kind == WindowBoundary::EXPR_PRECEDING_RANGE;
       const auto peers = FlatVector::GetData<const idx_t>(bounds.data[kPeers]);
       const auto valid_begin =
         FlatVector::GetData<const idx_t>(bounds.data[VALID_BEGIN]);
       const auto valid_end =
         FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
-      idx_t partition = DConstants::INVALID_INDEX;
-      idx_t bound = 0;
-      for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
-        if (boundary.CellIsNull(chunk_idx)) {
-          frame[chunk_idx] = peers[chunk_idx];
-          continue;
-        }
-        if (partition != partition_begin[chunk_idx]) {
-          partition = partition_begin[chunk_idx];
-          bound = (BEGIN ? valid_begin : valid_end)[chunk_idx];
-        }
-        const auto order_begin = preceding ? valid_begin[chunk_idx]
-                                 : BEGIN   ? peers[chunk_idx]
-                                           : row_idx;
-        const auto order_end = !preceding ? valid_end[chunk_idx]
-                               : BEGIN    ? row_idx + 1
-                                          : peers[chunk_idx];
-        bound = FindOrderedRangeBound<BEGIN>(*range_lo, *range_hi, range_sense,
-                                             order_begin, order_end, kind,
-                                             boundary, chunk_idx, bound);
-        frame[chunk_idx] = bound;
-      }
+      irs::ResolveFlags(
+        {kind == WindowBoundary::EXPR_PRECEDING_RANGE},
+        [&]<bool PRECEDING> IRS_FORCE_INLINE {
+          idx_t partition = DConstants::INVALID_INDEX;
+          idx_t bound = 0;
+          for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx) {
+            if (boundary.CellIsNull(chunk_idx)) {
+              frame[chunk_idx] = peers[chunk_idx];
+              continue;
+            }
+            if (partition != partition_begin[chunk_idx]) {
+              partition = partition_begin[chunk_idx];
+              bound = (BEGIN ? valid_begin : valid_end)[chunk_idx];
+            }
+            const auto row = row_idx + chunk_idx;
+            const auto order_begin = PRECEDING ? valid_begin[chunk_idx]
+                                     : BEGIN   ? peers[chunk_idx]
+                                               : row;
+            const auto order_end = !PRECEDING ? valid_end[chunk_idx]
+                                   : BEGIN    ? row + 1
+                                              : peers[chunk_idx];
+            bound = FindOrderedRangeBound<BEGIN>(
+              *range_lo, *range_hi, range_sense, order_begin, order_end, kind,
+              boundary, chunk_idx, bound);
+            frame[chunk_idx] = bound;
+          }
+        });
       break;
     }
     case WindowBoundary::EXPR_PRECEDING_GROUPS:

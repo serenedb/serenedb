@@ -25,6 +25,7 @@
 #include <limits>
 
 #include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/leaf/probe.hpp"
 #include "iresearch/search/plan/collect.hpp"
 
 namespace irs::detail {

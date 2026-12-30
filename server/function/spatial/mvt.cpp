@@ -1064,16 +1064,6 @@ struct ST_AsMVT {
         if (fid_format.validity.RowIsValid(fid_idx)) {
           // Set the feature id
           switch (fid_type.id()) {
-            case LogicalTypeId::TINYINT: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int8_t>(fid_format)[fid_idx];
-              feature.SetId(fid_val);
-            } break;
-            case LogicalTypeId::SMALLINT: {
-              auto& fid_val =
-                UnifiedVectorFormat::GetData<int16_t>(fid_format)[fid_idx];
-              feature.SetId(fid_val);
-            } break;
             case LogicalTypeId::INTEGER: {
               auto& fid_val =
                 UnifiedVectorFormat::GetData<int32_t>(fid_format)[fid_idx];

@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (SELECT {'captain':'Pudge', 'picks':['Chinchopa'], 'scores':MAP(['hooks'], [42])} AS roster)
+TO '${__TEST_DIR__}/rematch' (FORMAT iceberg);
+
+statement ok
+SET VARIABLE expired = (
+  SELECT task FROM (
+    SELECT * REPLACE (json_merge_patch(metadata::JSON,
+      '{"current-snapshot-id":null,"snapshots":[],"snapshot-log":[]}')::VARIANT AS metadata)
+    FROM iceberg_scan_plan('${__TEST_DIR__}/rematch')
+  ) task
+);
+
+statement error
+SELECT roster FROM iceberg_scan_tasks([getvariable('expired')]);
+----
+db error: ERROR: Could not find snapshot with id <slt:ignore>
+
+
+query
+SELECT roster.captain AS captain, roster.picks[1] AS mid, roster.scores['hooks'] AS hooks
+FROM iceberg_scan_tasks([struct_update(getvariable('expired'), snapshot_id := NULL::BIGINT)]);
+----
+captain	mid	hooks
+Pudge	Chinchopa	42

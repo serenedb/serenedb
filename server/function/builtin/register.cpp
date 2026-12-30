@@ -61,7 +61,7 @@ void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterJobFunctions(loader);
   RegisterStackTraceFunction(loader);
   RegisterPgBinaryCopyFunction(loader);
-  RegisterPgTextCopyFunctions(loader);
+  RegisterPgTextCopyFunction(loader);
   RegisterIResearchScanFunction(loader);
   RegisterReindexFunction(loader);
 }

@@ -53,10 +53,9 @@ using IcebergPuffinFileFooterResult =
 
 class IcebergPuffinReader {
  public:
-  static IcebergPuffinFileFooterResult ReadFooter(
-    FileSystem& fs, FileHandle& handle, const std::string& path,
-    std::optional<int64_t> expected_file_size = std::optional<int64_t>(),
-    std::optional<int64_t> expected_footer_size = std::optional<int64_t>());
+  static IcebergPuffinFileFooterResult ReadFooter(FileSystem& fs,
+                                                  FileHandle& handle,
+                                                  const std::string& path);
 };
 
 }  // namespace duckdb

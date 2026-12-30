@@ -251,11 +251,11 @@ void PrimitiveColumnWriter::WriteLevels(Allocator& allocator,
   // size
   MemoryStream intermediate_stream(allocator);
 
-  rle_encoder.BeginWrite();
   if (null_count.IsValid() && null_count.GetIndex() == 0) {
     // Fast path: no nulls
-    rle_encoder.WriteMany(intermediate_stream, levels[0], count);
+    rle_encoder.BeginWrite(levels[0], count);
   } else {
+    rle_encoder.BeginWrite();
     for (idx_t i = offset; i < offset + count; i++) {
       rle_encoder.WriteValue(intermediate_stream, levels[i]);
     }

@@ -1,0 +1,27 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY ward_spots AS encode_geojson(type := 'point', coding := 'source');
+
+query
+WITH ward AS (
+  SELECT ts_lexize('ward_spots', '{"type":"Point","coordinates":[13.405,52.52]}'::JSON) AS cells
+)
+SELECT array_length(cells, 1) > 0 AS visible,
+       cells = ts_lexize('ward_spots', ST_Point(13.405, 52.52)::GEOMETRY('OGC:CRS84')) AS same_spot
+FROM ward;
+----
+visible	same_spot
+t	t
+
+query
+WITH wards AS (
+  SELECT ST_AsMVT({'g': g, 'id': 322::INTEGER}, 'mid', 256, 'g', 'id') AS observer,
+         ST_AsMVT({'g': g, 'id': 322::BIGINT}, 'mid', 256, 'g', 'id') AS sentry,
+         ST_AsMVT({'g': g, 'id': NULL::BIGINT}, 'mid', 256, 'g', 'id') AS missing,
+         ST_AsMVT({'g': g}, 'mid', 256, 'g') AS anonymous
+  FROM (SELECT ST_Point(42, 17) AS g) pudge
+)
+SELECT observer = sentry AS same_id, observer <> missing AS has_id, missing = anonymous AS no_id
+FROM wards;
+----
+same_id	has_id	no_id
+t	t	t

@@ -452,8 +452,7 @@ CopyColumns DuckDBColumns(const Value& value, const Identifier& key) {
   return columns;
 }
 
-std::vector<std::string> DuckDBNulls(const CopyDialect& dialect,
-                                     const Value& value,
+std::vector<std::string> DuckDBNulls(const Value& value,
                                      const Identifier& key) {
   std::vector<std::string> result;
   auto& child_type = value.type();
@@ -507,10 +506,6 @@ std::vector<std::string> DuckDBNulls(const CopyDialect& dialect,
   } else {
     result.push_back(CopyOptionString(value, key));
   }
-  if (result.size() > 1 && !dialect.from) {
-    throw BinderException(
-      "CSV Writer function option %s only accepts one nullstr value.", key);
-  }
   return result;
 }
 
@@ -535,9 +530,7 @@ bool ParseDuckDBBaseOption(const CopyDialect& dialect, const Identifier& key,
   } else if (key == "new_line") {
     option.id = CopyOptionId::NEW_LINE;
     const auto text = CopyOptionString(value, key);
-    if (!dialect.from) {
-      option.text = UnescapeNewLine(text);
-    } else if (text == "\\n") {
+    if (text == "\\n") {
       option.new_line = NewLineIdentifier::SINGLE_N;
     } else if (text == "\\r") {
       option.new_line = NewLineIdentifier::SINGLE_R;
@@ -557,7 +550,7 @@ bool ParseDuckDBBaseOption(const CopyDialect& dialect, const Identifier& key,
     option.flag = CopyOptionBool(value, key);
   } else if (key == "nullstr" || key == "null") {
     option.id = CopyOptionId::NULL_STR;
-    option.texts = DuckDBNulls(dialect, value, key);
+    option.texts = DuckDBNulls(value, key);
   } else if (key == "compression") {
     option.id = CopyOptionId::COMPRESSION;
     option.compression = FileCompressionType(CopyOptionString(value, key));
@@ -691,25 +684,6 @@ CsvOptionValue ParseDuckDBReadOption(const Identifier& key,
   return option;
 }
 
-CsvOptionValue ParseDuckDBWriteOption(const Identifier& key,
-                                      const Value& value) {
-  CsvOptionValue option;
-  if (key == "force_quote") {
-    option.id = CopyOptionId::FORCE_QUOTE;
-    option.columns = DuckDBColumns(value, key);
-  } else if (key == "prefix") {
-    option = TextOption(CopyOptionId::PREFIX, CopyOptionString(value, key));
-  } else if (key == "suffix") {
-    option = TextOption(CopyOptionId::SUFFIX, CopyOptionString(value, key));
-  } else if (key == "compression_level") {
-    option.id = CopyOptionId::COMPRESSION_LEVEL;
-    option.number = CopyOptionInteger(value, key);
-  } else {
-    throw BinderException("Unrecognized option CSV writer %s", key);
-  }
-  return option;
-}
-
 CsvOptionValue ParseDuckDBOption(const CopyDialect& dialect,
                                  const Identifier& key,
                                  std::span<const Value> values) {
@@ -719,8 +693,7 @@ CsvOptionValue ParseDuckDBOption(const CopyDialect& dialect,
   if (ParseDuckDBBaseOption(dialect, key, value, option)) {
     return option;
   }
-  return dialect.from ? ParseDuckDBReadOption(key, value)
-                      : ParseDuckDBWriteOption(key, value);
+  return ParseDuckDBReadOption(key, value);
 }
 
 void Disjoint(char a, char b, const std::string& a_name,
@@ -794,9 +767,6 @@ void CheckDuckDB(const CopyOptionView& view) {
     }
     NotInside(view.escape, null_str, "ESCAPE", "NULL");
   }
-  CheckPrefixSuffix(
-    view.prefix, view.suffix, view.header,
-    [](const char* message) { throw BinderException(message); });
 }
 
 void CheckPostgresDirection(bool from, const CopyFormatOptions& options) {
@@ -905,11 +875,10 @@ CopyDialect CopyDialect::ForPostgres(CopyFormat format, bool from) {
   return dialect;
 }
 
-CopyDialect CopyDialect::ForDuckDB(bool from) {
+CopyDialect CopyDialect::ForDuckDB() {
   CopyDialect dialect;
   dialect.kind = CopyDialectKind::DUCKDB_CSV;
   dialect.format = CopyFormat::CSV;
-  dialect.from = from;
   dialect.default_delimiter = ',';
   dialect.max_delimiter_bytes = 4;
   dialect.tab_escape = true;
@@ -1205,9 +1174,6 @@ void CheckCopyOptions(const CopyDialect& dialect, const CopyOptionView& view) {
                          view.postgres->compression_level);
   } else {
     CheckDuckDB(view);
-    if (view.compression) {
-      CheckCopyCompression(*view.compression, view.compression_level);
-    }
   }
 }
 

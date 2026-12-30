@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+COPY (
+  SELECT i AS tick, {'hero': 'Pudge', 'wards': i % 4} AS support,
+         CASE WHEN i % 4 <> 0 THEN i END AS spotted
+  FROM range(4097) t(i)
+) TO '${__TEST_DIR__}/vision.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048);
+
+query
+SELECT count(*) AS ticks, count(support.hero) AS pudges, count(support.wards) AS inventories,
+       sum(support.wards) AS wards, count(spotted) AS spotted
+FROM read_parquet('${__TEST_DIR__}/vision.parquet');
+----
+ticks	pudges	inventories	wards	spotted
+4097	4097	4097	6144	3072
+
+query
+SELECT tick, support.hero AS hero, support.wards AS wards, spotted
+FROM read_parquet('${__TEST_DIR__}/vision.parquet')
+WHERE tick IN (0, 2047, 2048, 4095, 4096) ORDER BY tick;
+----
+tick	hero	wards	spotted
+0	Pudge	0	NULL
+2047	Pudge	3	2047
+2048	Pudge	0	NULL
+4095	Pudge	3	4095
+4096	Pudge	0	NULL

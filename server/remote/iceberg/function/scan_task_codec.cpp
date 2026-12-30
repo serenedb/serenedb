@@ -352,10 +352,8 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(
       "iceberg_scan_tasks schema column does not match the selected metadata "
       "schema");
   }
-  if (!snapshot.IsNull() &&
-      !result.GetSnapshotById(BigIntValue::Get(snapshot))) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks snapshot_id is absent from the metadata");
+  if (!snapshot.IsNull()) {
+    result.GetSnapshotById(BigIntValue::Get(snapshot));
   }
   return result;
 }

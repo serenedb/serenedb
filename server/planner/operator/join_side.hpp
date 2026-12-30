@@ -188,22 +188,6 @@ struct JoinCondition {
     right_stats = std::move(new_stats);
   }
 
-  const std::unique_ptr<BaseStatistics>& GetExpressionStats() const {
-    if (IsComparison()) {
-      throw InternalException(
-        "GetExpressionStats used on a JoinCondition that is a comparison");
-    }
-    return left_stats;
-  }
-
-  void SetExpressionStats(std::unique_ptr<BaseStatistics>&& new_stats) {
-    if (!IsComparison()) {
-      throw InternalException(
-        "SetExpressionStats used on a JoinCondition that is a comparison");
-    }
-    left_stats = std::move(new_stats);
-  }
-
   //! Turns the JoinCondition into an expression; note that this destroys the
   //! JoinCondition as the expression inherits the left/right expressions
   static std::unique_ptr<Expression> CreateExpression(JoinCondition cond);

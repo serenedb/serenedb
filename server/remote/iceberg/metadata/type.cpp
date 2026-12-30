@@ -71,11 +71,6 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
       return "uuid";
     case LogicalTypeId::BLOB:
       return "binary";
-    case LogicalTypeId::STRUCT:
-      return "struct";
-    case LogicalTypeId::LIST:
-      // Iceberg doesn't support fixed array lengths
-      return "list";
     case LogicalTypeId::TIME:
       return "time";
     case LogicalTypeId::TIMESTAMP:
@@ -86,8 +81,6 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
       return "timestamp_ns";
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       return "timestamptz_ns";
-    case LogicalTypeId::MAP:
-      return "map";
     case LogicalTypeId::VARIANT: {
       return "variant";
     }

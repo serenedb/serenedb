@@ -22,8 +22,11 @@ class RleBpEncoder {
     : bit_width(bit_width_p), byte_width((bit_width + 7) / 8) {}
 
  public:
-  void BeginWrite() {
-    rle_count = 0;
+  void BeginWrite() { BeginWrite(0, 0); }
+
+  void BeginWrite(uint32_t value, idx_t count) {
+    rle_value = value;
+    rle_count = count;
     bp_block_count = 0;
   }
 
@@ -68,27 +71,6 @@ class RleBpEncoder {
     }
     bp_block[bp_block_count++] = value;
     rle_count = 0;
-  }
-
-  void WriteMany(WriteStream& writer, uint32_t value, idx_t count) {
-    if (rle_count != 0) {
-      // If an RLE run is going on, write a single value to either finish it or
-      // convert to BP
-      WriteValue(writer, value);
-      count--;
-    }
-
-    if (bp_block_count != 0) {
-      // If a BP run is going on, finish it
-      while (bp_block_count != 0 && count > 0) {
-        WriteValue(writer, value);
-        count--;
-      }
-    }
-
-    // Set remaining as current RLE run
-    rle_value = value;
-    rle_count += count;
   }
 
   void FinishWrite(WriteStream& writer) { WriteRun(writer); }

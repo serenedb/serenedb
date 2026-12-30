@@ -40,6 +40,12 @@ struct Circle {
   double radius;
 };
 
+struct ClimbBound {
+  double slack;
+  double weight;
+  Point away;
+};
+
 class Circles {
  public:
   std::optional<Circle> Around(const PlaneShape& shape);
@@ -59,19 +65,13 @@ class Circles {
     double most;
   };
 
-  struct Edge {
-    Point from;
-    Point to;
-  };
-
   void Start(const PlaneShape& obstacles, const PlaneShape& region);
   void Search(double tolerance, double enough);
   void Push(const Point& center, double half);
   void Try(const Point& center);
   void Keep(const Point& center, const Point& nearest, double radius);
   void Refine(double step);
-  void CollectAround(const Point& center, double around);
-  void TryNear(const Point& center);
+  void CollectBounds(double step, double margin);
   void SearchBetweenPoints();
   void TryCrossings(const Point& site, const Point& from, const Point& to);
   std::optional<Circle> Best() const;
@@ -81,7 +81,7 @@ class Circles {
   NearestEdge _edges;
   ConvexHull _hull;
   std::vector<Cell> _cells;
-  std::vector<Edge> _near;
+  std::vector<ClimbBound> _bounds;
   std::vector<EdgeTree::Node> _open;
   Sites _sites;
   Voronoi _voronoi;

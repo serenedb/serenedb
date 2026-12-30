@@ -65,6 +65,15 @@ string_t WritePolygonCollection(const PlaneResult& polygons,
   return writer.Finish();
 }
 
+string_t WriteEdges(const PlaneResult& edges, ShapeWriter& writer) {
+  if (edges.IsEmpty()) {
+    writer.Empty({MULTILINESTRING, edges.Axes()});
+  } else {
+    edges.WriteLines(writer, Grouping::Always);
+  }
+  return writer.Finish();
+}
+
 void AddEdgesOf(const Triangulation& mesh, const Sites& sites,
                 irs::geo::LineSet& lines) {
   const auto add = [&](uint32_t from, uint32_t to) {
@@ -111,7 +120,7 @@ void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
                         ERR_MSG("flags of ", kName, " is 0 or 1, not ", flags));
       }
       shape.Read(row);
-      shape.CheckFinite(kName);
+      shape.CheckCoordinates(kName);
       sites.Read(shape, shape.Runs());
       if (tolerance > 0) {
         sites.DropNear(tolerance);
@@ -120,12 +129,7 @@ void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
       parts.Clear(shape.HasZ());
       if (flags == kEdges) {
         AddEdgesOf(mesh, sites, parts.Lines());
-        if (parts.IsEmpty()) {
-          writer.Empty({MULTILINESTRING, parts.Axes()});
-        } else {
-          parts.WriteLines(writer, Grouping::Always);
-        }
-        return writer.Finish();
+        return WriteEdges(parts, writer);
       }
       for (uint32_t triangle = 0; triangle != mesh.Triangles(); ++triangle) {
         if (mesh.IsGhost(triangle)) {
@@ -143,9 +147,9 @@ void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-template<typename Write>
+template<typename Add, typename Write>
 void EvaluateVoronoi(DataChunk& args, Vector& result, const char* function,
-                     Write&& write) {
+                     Add&& add, Write&& write) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   const irs::geo::Argument<GeometryRow> rows{args.data[0]};
   const irs::geo::Argument<GeometryRow> frames{args.data[2]};
@@ -170,7 +174,7 @@ void EvaluateVoronoi(DataChunk& args, Vector& result, const char* function,
                       ERR_MSG(function, " takes no negative tolerance"));
     }
     shape.Read(rows[row]);
-    shape.CheckFinite(function);
+    shape.CheckCoordinates(function);
     sites.Read(shape, shape.Runs());
     if (tolerance > 0) {
       sites.DropNear(tolerance);
@@ -182,15 +186,14 @@ void EvaluateVoronoi(DataChunk& args, Vector& result, const char* function,
            {box.high.x + margin, box.high.y + margin}};
     if (frames.IsValid(row)) {
       frame.Read(frames[row]);
-      frame.CheckFinite(function);
+      frame.CheckCoordinates(function);
       box.Add(frame.Bounds());
     }
     parts.Clear(/*has_z=*/false);
     if (voronoi.Read(sites.Points(), box)) {
-      out.Set(row, write(voronoi, parts, writer));
-    } else {
-      out.Set(row, WritePolygonCollection(parts, writer));
+      add(voronoi, parts);
     }
+    out.Set(row, write(shape, parts, writer));
   }
   FlatVector::SetSize(result, args.size());
 }
@@ -198,8 +201,10 @@ void EvaluateVoronoi(DataChunk& args, Vector& result, const char* function,
 void VoronoiPolygons(DataChunk& args, ExpressionState&, Vector& result) {
   EvaluateVoronoi(
     args, result, "ST_VoronoiPolygons",
-    [](irs::geo::Voronoi& voronoi, PlaneResult& parts, ShapeWriter& writer) {
+    [](irs::geo::Voronoi& voronoi, PlaneResult& parts) {
       voronoi.AddCells(parts);
+    },
+    [](const PlaneShape&, const PlaneResult& parts, ShapeWriter& writer) {
       return WritePolygonCollection(parts, writer);
     });
 }
@@ -207,10 +212,12 @@ void VoronoiPolygons(DataChunk& args, ExpressionState&, Vector& result) {
 void VoronoiLines(DataChunk& args, ExpressionState&, Vector& result) {
   EvaluateVoronoi(
     args, result, "ST_VoronoiLines",
-    [](irs::geo::Voronoi& voronoi, PlaneResult& parts, ShapeWriter& writer) {
+    [](irs::geo::Voronoi& voronoi, PlaneResult& parts) {
       voronoi.AddEdges(parts.Lines());
-      parts.WriteLines(writer, Grouping::Always);
-      return writer.Finish();
+    },
+    [](const PlaneShape& shape, const PlaneResult& parts, ShapeWriter& writer) {
+      return shape.VertexCount() > 1 ? WriteEdges(parts, writer)
+                                     : WritePolygonCollection(parts, writer);
     });
 }
 
@@ -301,7 +308,7 @@ void PolygonHulls(DataChunk& args, ExpressionState&, Vector& result) {
                         ERR_MSG(kName, " takes only polygons"));
       }
       shape.Read(row);
-      shape.CheckFinite(kName);
+      shape.CheckCoordinates(kName);
       fraction = std::min(std::abs(fraction), 1.0);
       if (shape.IsEmpty() || !(fraction < 1)) {
         row.Read(writer);

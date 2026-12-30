@@ -193,3 +193,11 @@ statement error
 SELECT ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 5, 0);
 ----
 db error: ERROR: ST_GeneratePoints takes a seed above 0, not 0
+
+
+# Points that are the same have no border between them.
+query
+SELECT ST_AsText(ST_VoronoiPolygons('MULTIPOINT(1 1, 1 1)'::geometry)) AS cells, ST_AsText(ST_VoronoiLines('LINESTRING(1 1, 1 1, 1 1)'::geometry)) AS of_a_line, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1, 1 1)'::geometry)) AS of_points, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1)'::geometry)) AS of_one, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1.0001)'::geometry, 0.1)) AS too_near;
+----
+cells	of_a_line	of_points	of_one	too_near
+GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY

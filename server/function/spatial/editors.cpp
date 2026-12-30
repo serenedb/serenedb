@@ -714,7 +714,7 @@ struct Segmented : Editing {
     const Segment segment{from, to};
     const auto least = std::ceil(segment.length / longest);
     constexpr double kMostPieces = 1e8;
-    if (!(least < kMostPieces)) {
+    if (!(static_cast<double>(columns.size()) + least < kMostPieces)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ST_Segmentize: the maximum length is too small"));

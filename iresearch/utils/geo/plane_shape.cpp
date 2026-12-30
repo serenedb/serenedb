@@ -253,16 +253,24 @@ double PlaneShape::Area() const noexcept {
   return area;
 }
 
-void PlaneShape::CheckFinite(const char* function) const {
-  if (!IsFinite()) {
-    ThrowNotFinite(function);
+void PlaneShape::CheckCoordinates(const char* function) const {
+  if (_has_nan) {
+    ThrowUnusable(std::numeric_limits<double>::quiet_NaN(), function);
+  }
+  if (!IsEmpty()) {
+    CheckNumber(_bounds.Magnitude(), function);
   }
 }
 
-void ThrowNotFinite(const char* function) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG(function, " takes only shapes with finite coordinates"));
+void ThrowUnusable(double number, const char* function) {
+  if (!std::isfinite(number)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " takes only shapes with finite coordinates"));
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(function, " takes only numbers up to ",
+                          kLargestCoordinate, ", not ", number));
 }
 
 void ThrowCrossesItself(const char* function, const Point& near) {

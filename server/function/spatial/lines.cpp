@@ -171,7 +171,7 @@ class Track {
       _ends.push_back(length);
     }
     if (!std::isfinite(length)) {
-      irs::geo::ThrowNotFinite(function);
+      irs::geo::ThrowUnusable(length, function);
     }
   }
 

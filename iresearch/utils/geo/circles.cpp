@@ -23,9 +23,15 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <numbers>
 #include <span>
+
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/point_inside.hpp"
 
 namespace irs::geo {
 namespace {
@@ -53,12 +59,7 @@ Disk Through(const Point& a, const Point& b, const Point& c) noexcept {
   const auto cx = c.x - a.x;
   const auto cy = c.y - a.y;
   const auto turn = 2 * (bx * cy - by * cx);
-  if (turn == 0) {
-    const std::array disks{Through(a, b), Through(a, c), Through(b, c)};
-    return *absl::c_max_element(disks, [](const Disk& left, const Disk& right) {
-      return left.squared < right.squared;
-    });
-  }
+  SDB_ASSERT(turn != 0);
   const auto b_squared = bx * bx + by * by;
   const auto c_squared = cx * cx + cy * cy;
   const Point center{a.x + (cy * b_squared - by * c_squared) / turn,
@@ -87,6 +88,73 @@ Disk SmallestDisk(std::span<const HullVertex> points) noexcept {
     }
   }
   return disk;
+}
+
+struct Climb {
+  double rise;
+  Point move;
+};
+
+std::optional<Climb> HighestClimb(std::span<const ClimbBound> bounds) noexcept {
+  using Vector = std::array<double, 3>;
+  constexpr int kMostRounds = 200;
+  constexpr double kSlack = 1e-12;
+  const auto dot = [](const Vector& left, const Vector& right) {
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+  };
+  const auto cross = [](const Vector& left, const Vector& right) {
+    return Vector{left[1] * right[2] - left[2] * right[1],
+                  left[2] * right[0] - left[0] * right[2],
+                  left[0] * right[1] - left[1] * right[0]};
+  };
+  const auto normal_of = [&](size_t bound) {
+    const auto& [slack, weight, away] = bounds[bound];
+    return Vector{weight, -away.x, -away.y};
+  };
+  std::array<size_t, 3> tight{0, 1, 2};
+  for (int round = 0; round != kMostRounds; ++round) {
+    const auto a = normal_of(tight[0]);
+    const auto b = normal_of(tight[1]);
+    const auto c = normal_of(tight[2]);
+    std::array duals{cross(b, c), cross(c, a), cross(a, b)};
+    const auto determinant = dot(a, duals[0]);
+    if (determinant == 0) {
+      return std::nullopt;
+    }
+    Vector top{};
+    for (size_t at = 0; at != tight.size(); ++at) {
+      for (size_t axis = 0; axis != top.size(); ++axis) {
+        duals[at][axis] /= determinant;
+        top[axis] += bounds[tight[at]].slack * duals[at][axis];
+      }
+    }
+    auto worst = kSlack;
+    auto entering = bounds.size();
+    for (size_t at = 0; at != bounds.size(); ++at) {
+      const auto over = dot(normal_of(at), top) - bounds[at].slack;
+      if (over > worst) {
+        worst = over;
+        entering = at;
+      }
+    }
+    if (entering == bounds.size()) {
+      return Climb{top[0], {top[1], top[2]}};
+    }
+    auto least = kInfinity;
+    auto leaving = tight.size();
+    for (size_t at = 0; at != tight.size(); ++at) {
+      const auto share = dot(duals[at], normal_of(entering));
+      if (share > kSlack && duals[at][0] / share < least) {
+        least = duals[at][0] / share;
+        leaving = at;
+      }
+    }
+    if (leaving == tight.size()) {
+      return std::nullopt;
+    }
+    tight[leaving] = entering;
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -160,77 +228,99 @@ void Circles::Push(const Point& center, double half) {
   });
 }
 
-void Circles::CollectAround(const Point& center, double around) {
-  const auto limit = _farthest + 2 * around;
+void Circles::CollectBounds(double step, double margin) {
+  constexpr double kReach = 4;
+  constexpr double kWalls = 2;
+  _bounds.clear();
+  for (const auto& away :
+       {Point{-1, 0}, Point{1, 0}, Point{0, -1}, Point{0, 1}}) {
+    _bounds.push_back({.slack = kWalls, .weight = 1, .away = away});
+  }
+  const auto& center = _best.center;
   const auto box = Box::Of(center, center);
-  _near.clear();
-  _obstacles->Tree().ForEachLeaf(
-    _open,
-    [&](const Box& other) {
-      return other.SquaredDistance(box) <= limit * limit;
-    },
-    [&](const EdgeTree::Leaf& leaf) {
-      const auto next = leaf.connected ? 1U : 0U;
-      for (auto edge = leaf.first; edge != leaf.first + leaf.edges; ++edge) {
-        const auto from = _obstacles->At(edge);
-        const auto to = _obstacles->At(edge + next);
-        if (SquaredGap(center, from, to) <= limit * limit) {
-          _near.push_back({from, to});
+  const auto for_each_edge = [&](const PlaneShape& shape, double limit,
+                                 auto&& on_edge) {
+    shape.Tree().ForEachLeaf(
+      _open,
+      [&](const Box& other) {
+        return other.SquaredDistance(box) <= limit * limit;
+      },
+      [&](const EdgeTree::Leaf& leaf) {
+        const auto next = leaf.connected ? 1U : 0U;
+        for (auto edge = leaf.first; edge != leaf.first + leaf.edges; ++edge) {
+          const auto from = shape.At(edge);
+          const auto to = shape.At(edge + next);
+          if (SquaredGap(center, from, to) <= limit * limit) {
+            on_edge(leaf.run, from, to);
+          }
         }
+      });
+  };
+  for_each_edge(*_obstacles, _farthest + kReach * step,
+                [&](uint32_t, const Point& from, const Point& to) {
+                  const auto part = PartAlong(from, to, center);
+                  const auto dx = to.x - from.x;
+                  const auto dy = to.y - from.y;
+                  const auto across =
+                    (center.x - from.x) * dy - (center.y - from.y) * dx;
+                  const bool is_beside = part > 0 && part < 1 && across != 0;
+                  const auto& end = part <= 0 ? from : to;
+                  const auto side = across > 0 ? 1 : -1;
+                  const auto x = is_beside ? side * dy : center.x - end.x;
+                  const auto y = is_beside ? -side * dx : center.y - end.y;
+                  const auto length = std::sqrt(x * x + y * y);
+                  const auto gap = is_beside ? side * across / length : length;
+                  if (length > 0) {
+                    _bounds.push_back({.slack = (gap - _farthest) / step,
+                                       .weight = 1,
+                                       .away = {x / length, y / length}});
+                  }
+                });
+  if (_region == _obstacles) {
+    return;
+  }
+  for_each_edge(
+    *_region, kReach * step,
+    [&](uint32_t run, const Point& from, const Point& to) {
+      const bool on_left = _region->IsCounterClockwise(run) ==
+                           (_region->Runs()[run].role == Role::Shell);
+      const auto side = on_left ? 1 : -1;
+      const auto x = side * (from.y - to.y);
+      const auto y = side * (to.x - from.x);
+      const auto length = std::sqrt(x * x + y * y);
+      const Point away{x / length, y / length};
+      const auto inside =
+        (center.x - from.x) * away.x + (center.y - from.y) * away.y;
+      if (inside >= 0 || inside >= -margin) {
+        _bounds.push_back(
+          {.slack = (inside - margin) / step, .weight = 0, .away = away});
       }
     });
 }
 
-void Circles::TryNear(const Point& center) {
-  const auto enough = _farthest * _farthest;
-  auto squared = kInfinity;
-  const Edge* nearest = nullptr;
-  for (const auto& edge : _near) {
-    if (const auto gap = SquaredGap(center, edge.from, edge.to);
-        gap < squared) {
-      squared = gap;
-      nearest = &edge;
-      if (squared <= enough) {
-        return;
-      }
-    }
-  }
-  if (nearest && _region->Locate(center) != Location::Exterior) {
-    Keep(center, FootOn(center, nearest->from, nearest->to),
-         std::sqrt(squared));
-  }
-}
-
 void Circles::Refine(double step) {
-  constexpr int kDirections = 8;
-  constexpr int kTries = 3;
-  constexpr double kTurn = 2 * std::numbers::pi / kDirections;
-  constexpr double kFinest = 1e-13;
-  constexpr double kSteps = 8;
-  const auto finest = kFinest * (std::abs(_best.center.x) +
-                                 std::abs(_best.center.y) + _best.radius);
-  auto origin = _best.center;
-  double around = 0;
-  double offset = 0;
-  for (int failed = 0; step > finest;) {
-    const auto center = _best.center;
-    if (std::sqrt(SquaredGap(center, origin)) + step > around ||
-        step * kSteps * kSteps < around) {
-      origin = center;
-      around = kSteps * step;
-      CollectAround(origin, around);
+  constexpr int kMostRounds = 200;
+  constexpr double kFinest = 1e-15;
+  constexpr double kGrowth = 4;
+  const auto& [low, high] = _region->Bounds();
+  const auto largest = std::max(high.x - low.x, high.y - low.y);
+  const auto finest = kFinest * _region->Bounds().Magnitude();
+  double margin = 0;
+  for (int round = 0; round != kMostRounds && _farthest > 0; ++round) {
+    CollectBounds(step, margin);
+    const auto climb = HighestClimb(_bounds);
+    if (!climb || !(climb->rise * step > finest)) {
+      return;
     }
     const auto before = _farthest;
-    for (int direction = 0; direction != kDirections; ++direction) {
-      const auto angle = kTurn * (direction + offset);
-      TryNear(
-        {center.x + step * std::cos(angle), center.y + step * std::sin(angle)});
-    }
-    offset = std::fmod(offset + std::numbers::phi, 1);
-    failed = _farthest > before ? 0 : failed + 1;
-    if (failed == kTries) {
-      step /= 2;
-      failed = 0;
+    Try({_best.center.x + step * climb->move.x,
+         _best.center.y + step * climb->move.y});
+    if (_farthest - before > climb->rise * step / 2) {
+      step = std::min(step * kGrowth, largest);
+    } else if (margin == 0) {
+      margin = finest;
+    } else {
+      step /= kGrowth;
     }
   }
 }
@@ -242,7 +332,12 @@ void Circles::Search(double tolerance, double enough) {
   const auto side = std::min(width, height) > 0 ? std::min(width, height)
                                                 : std::max(width, height);
   _cells.clear();
-  if (_obstacles != _region) {
+  if (_obstacles == _region) {
+    Try(_region->At(0));
+    if (const auto inside = PointInside(*_region)) {
+      Try(inside->at);
+    }
+  } else {
     for (uint32_t at = 0; at != _region->VertexCount(); ++at) {
       Try(_region->At(at));
     }
@@ -257,6 +352,10 @@ void Circles::Search(double tolerance, double enough) {
       Push({x, y}, cell / 2);
     }
   }
+  constexpr double kThinPart = 1e-2;
+  constexpr uint32_t kMostThin = 2000;
+  const bool goes_on = _obstacles == _region && std::isinf(enough);
+  uint32_t thin = 0;
   while (!_cells.empty() && _farthest <= enough) {
     absl::c_pop_heap(_cells, [](const Cell& left, const Cell& right) {
       return left.most < right.most;
@@ -264,9 +363,13 @@ void Circles::Search(double tolerance, double enough) {
     const auto [center, half, most] = _cells.back();
     _cells.pop_back();
     const bool is_decided = !std::isinf(enough) && most <= enough;
-    if (is_decided || most <= _farthest + tolerance) {
+    const bool is_close = most <= _farthest + tolerance;
+    const bool is_thin =
+      goes_on && most > _farthest * (1 + kThinPart) && thin != kMostThin;
+    if (is_decided || (is_close && !is_thin)) {
       break;
     }
+    thin += is_close;
     const auto quarter = half / 2;
     for (const auto dx : {-quarter, quarter}) {
       for (const auto dy : {-quarter, quarter}) {

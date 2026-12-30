@@ -50,6 +50,10 @@ struct Angles {
 };
 
 void FindSines(Angles& angles, size_t count) noexcept {
+  constexpr double kNoise = 1e-17;
+  const auto settled = [](double value) {
+    return std::abs(value) < kNoise ? 0 : value + 0.0;
+  };
   const auto* __restrict degrees = angles.degrees.data();
   auto* __restrict sines = angles.sines.data();
   auto* __restrict cosines = angles.cosines.data();
@@ -90,8 +94,8 @@ void FindSines(Angles& angles, size_t count) noexcept {
     const bool is_turned = halves != 2 * std::floor(halves / 2);
     const auto sine_size = is_odd ? cosine : sine;
     const auto cosine_size = is_odd ? -sine : cosine;
-    sines[at] = (is_turned ? -sine_size : sine_size) + 0.0;
-    cosines[at] = (is_turned ? -cosine_size : cosine_size) + 0.0;
+    sines[at] = settled(is_turned ? -sine_size : sine_size);
+    cosines[at] = settled(is_turned ? -cosine_size : cosine_size);
   }
 }
 

@@ -152,7 +152,7 @@ class ShapeLayers {
   bool IsCollection() const noexcept { return _is_collection; }
   bool IsEmpty() const noexcept;
   bool HasZ() const noexcept;
-  void CheckFinite(const char* function) const;
+  void CheckCoordinates(const char* function) const;
 
  private:
   std::array<PlaneShapeZ, 3> _layers;

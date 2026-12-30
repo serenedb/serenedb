@@ -730,9 +730,9 @@ bool ShapeLayers::HasZ() const noexcept {
                         [](const PlaneShape& layer) { return layer.HasZ(); });
 }
 
-void ShapeLayers::CheckFinite(const char* function) const {
+void ShapeLayers::CheckCoordinates(const char* function) const {
   for (const auto& layer : _layers) {
-    layer.CheckFinite(function);
+    layer.CheckCoordinates(function);
   }
 }
 
@@ -954,7 +954,7 @@ duckdb::string_t Overlay::Finish(const PlaneResult& result, uint8_t dimension,
 
 duckdb::string_t Overlay::Unite(const ShapeLayers& shapes, double grid_size,
                                 ShapeWriter& writer) {
-  shapes.CheckFinite(_function);
+  shapes.CheckCoordinates(_function);
   UniteLayers(shapes, grid_size, /*splits_areas=*/true, _result);
   const auto& [points, lines, areas] = shapes.All();
   FillHeights(std::array<const PlaneShape*, 3>{&points, &lines, &areas},
@@ -1055,8 +1055,8 @@ duckdb::string_t Overlay::Compute(OverlayKind kind, const GeometryRow& left,
 Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, double grid_size) {
   const bool is_symmetric =
     kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
-  _left.CheckFinite(_function);
-  _right.CheckFinite(_function);
+  _left.CheckCoordinates(_function);
+  _right.CheckCoordinates(_function);
   const auto& own = _left.Highest();
   const auto& other = _right.Highest();
   auto order = PartOrder::AreasLinesPoints;

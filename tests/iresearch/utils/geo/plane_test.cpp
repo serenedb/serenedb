@@ -226,6 +226,67 @@ double SlackOf(const Placement& place) {
   return 1e-9 * size * far;
 }
 
+TEST(PlaneTest, SidesOfAnySize) {
+  Random random{17};
+  const auto scaled = [](const Point& point, int by) {
+    return Point{std::scalbn(point.x, by), std::scalbn(point.y, by)};
+  };
+  for (int round = 0; round != 2000; ++round) {
+    const Point from{Uniform(random, -1, 1), Uniform(random, -1, 1)};
+    const Point to{Uniform(random, -1, 1), Uniform(random, -1, 1)};
+    const auto part = Uniform(random, -1, 2);
+    Point near{from.x + part * (to.x - from.x),
+               from.y + part * (to.y - from.y)};
+    const auto side = irs::geo::Side(from, to, near);
+    EXPECT_EQ(irs::geo::Side(to, from, near), -side);
+    for (const int by : {-900, -600, -300, 300, 600, 1000}) {
+      EXPECT_EQ(
+        irs::geo::Side(scaled(from, by), scaled(to, by), scaled(near, by)),
+        side)
+        << by;
+    }
+  }
+}
+
+TEST(PlaneTest, SidesOfMixedSizes) {
+  constexpr double kLeast = 5e-324;
+  constexpr double kMost = 1.7976931348623157e308;
+  const Point low{-kMost, -kMost};
+  const Point high{kMost, kMost};
+  EXPECT_EQ(irs::geo::Side(low, high, {0, 0}), 0);
+  EXPECT_EQ(irs::geo::Side(low, high, {1e-300, 1e-300}), 0);
+  EXPECT_EQ(irs::geo::Side(low, high, {0, kLeast}), 1);
+  EXPECT_EQ(irs::geo::Side(low, high, {kLeast, 0}), -1);
+  EXPECT_EQ(irs::geo::Side({0, 0}, {kLeast, kLeast}, {1e300, 1e300}), 0);
+  EXPECT_EQ(irs::geo::Side({0, 0}, {kLeast, 2 * kLeast}, {1e300, 1e300}), -1);
+  EXPECT_EQ(irs::geo::Side({0, 0}, {1, 0}, {5, kLeast}), 1);
+  EXPECT_EQ(irs::geo::Side({0, 0}, {1e-170, 0}, {0, -1e-170}), -1);
+}
+
+TEST(PlaneTest, CrossingsStayInside) {
+  const auto cross = [](const Point& from, const Point& to,
+                        const Point& other_from, const Point& other_to) {
+    const auto meeting = irs::geo::MeetingOf(from, to, other_from, other_to);
+    EXPECT_EQ(meeting.count, 1);
+    EXPECT_TRUE(meeting.proper);
+    const auto point = meeting.points[0];
+    EXPECT_TRUE(irs::geo::Box::Of(from, to).Covers(point));
+    EXPECT_TRUE(irs::geo::Box::Of(other_from, other_to).Covers(point));
+    return point;
+  };
+  for (const double size : {1e-300, 1e-200, 1e-100, 1.0, 1e100, 1e200, 1e308}) {
+    const auto point =
+      cross({-size, -size}, {size, size}, {-size, size}, {size, -size});
+    EXPECT_EQ(point.x, 0);
+    EXPECT_EQ(point.y, 0);
+    const auto other =
+      cross({0, 0}, {size, size}, {0, size / 2}, {size / 2, 0});
+    EXPECT_DOUBLE_EQ(other.x, size / 4);
+    EXPECT_DOUBLE_EQ(other.y, size / 4);
+  }
+  cross({1, 0}, {1, 1e-310}, {0.5, 5e-311}, {2, 5e-311});
+}
+
 TEST(PlaneTest, UnionsOfMosaics) {
   Random random{1};
   irs::geo::Dissolver dissolver;

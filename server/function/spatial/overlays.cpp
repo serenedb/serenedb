@@ -148,7 +148,7 @@ class Wrapper {
   string_t Wrap(const GeometryRow& row, double at, double by) {
     _shapes.Clear();
     row.Read(_shapes);
-    _shapes.CheckFinite(kName);
+    _shapes.CheckCoordinates(kName);
     auto box = irs::geo::Box::Nothing();
     for (const auto& layer : _shapes.All()) {
       box.Add(layer.Bounds());

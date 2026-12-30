@@ -40,7 +40,7 @@ class PolygonTriangles {
 
   template<typename OnTriangle>
   void ForEach(const PlaneShape& shape, OnTriangle&& on_triangle) {
-    shape.CheckFinite(_function);
+    shape.CheckCoordinates(_function);
     ForEachPolygon(shape.Runs(), [&](std::span<const Run> polygon) {
       Triangulate(shape, polygon);
       for (uint32_t triangle = 0; triangle != _mesh.Triangles(); ++triangle) {

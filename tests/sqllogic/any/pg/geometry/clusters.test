@@ -283,3 +283,34 @@ SELECT count(*) AS clusters, bool_and(radius <= 25) AS within_radius FROM (SELEC
 ----
 clusters	within_radius
 12	t
+
+
+# Points in the same place, and shapes without one.
+query
+SELECT id, ST_ClusterDBSCAN(g, 1.5, 2) OVER (ORDER BY id) AS cluster FROM (VALUES (1, 'POINT(0 0)'::geometry), (2, 'POINT(0 0)'), (3, 'POINT EMPTY'), (4, NULL), (5, 'POINT(1 0)'), (6, 'POINT(2 0)'), (7, 'POINT(9 9)'), (8, 'POINT(9 9)'), (9, 'POINT(20 20)'), (10, 'POINT EMPTY')) t(id, g) ORDER BY id;
+----
+id	cluster
+1	0
+2	0
+3	NULL
+4	NULL
+5	0
+6	0
+7	1
+8	1
+9	NULL
+10	NULL
+
+
+query
+SELECT cluster, count(*) AS points FROM (SELECT ST_ClusterDBSCAN(ST_Point(i % 40, (i / 40) % 25), 1, 3) OVER () AS cluster FROM generate_series(0, 3999) i) s GROUP BY cluster ORDER BY cluster;
+----
+cluster	points
+0	4000
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(*) FILTER (WHERE cluster IS NULL) AS empty FROM (SELECT ST_ClusterDBSCAN(CASE WHEN i % 7 = 0 THEN 'POINT EMPTY'::geometry ELSE ST_Point(10 * (i % 40), (i / 40) % 25) END, 1, 3) OVER () AS cluster FROM generate_series(0, 3999) i) s;
+----
+clusters	empty
+40	572

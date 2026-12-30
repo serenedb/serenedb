@@ -31,6 +31,8 @@
 
 namespace irs::geo {
 
+inline constexpr double kLargestCoordinate = 1e75;
+
 struct Point {
   friend bool operator==(const Point&, const Point&) noexcept = default;
   friend auto operator<=>(const Point&, const Point&) noexcept = default;
@@ -178,14 +180,19 @@ Meeting MeetingOf(const Point& from, const Point& to, const Point& other_from,
 
 IRS_FORCE_INLINE inline int Side(const Point& from, const Point& to,
                                  const Point& point) noexcept {
-  const auto left = (from.x - point.x) * (to.y - point.y);
-  const auto right = (from.y - point.y) * (to.x - point.x);
+  const auto from_x = from.x - point.x;
+  const auto from_y = from.y - point.y;
+  const auto to_x = to.x - point.x;
+  const auto to_y = to.y - point.y;
+  const auto left = from_x * to_y;
+  const auto right = from_y * to_x;
   const auto area = left - right;
   if (std::abs(area) > kSideError * (std::abs(left) + std::abs(right)))
     [[likely]] {
     return area > 0 ? 1 : -1;
   }
-  return left == 0 && right == 0 ? 0 : ExactSide(from, to, point);
+  const bool is_flat = (from_x == 0 || to_y == 0) && (from_y == 0 || to_x == 0);
+  return is_flat ? 0 : ExactSide(from, to, point);
 }
 
 constexpr int QuadrantOf(const Point& origin, const Point& point) noexcept {

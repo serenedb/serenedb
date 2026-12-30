@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::geo {
 
@@ -142,6 +143,7 @@ void ShapeWriter::Empty(GeometryShape shape) {
 }
 
 duckdb::string_t ShapeWriter::Finish() {
+  SDB_ASSERT(!_bytes.empty());
   const auto blob = _heap.AddBlob(_bytes.data(), _bytes.size());
   _bytes.clear();
   return blob;

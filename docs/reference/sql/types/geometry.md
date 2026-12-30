@@ -82,6 +82,10 @@ The [boxes](../functions/geometry.md#boxes) `BOX2D` and `BOX3D` hold the boundin
 
 A geometry can be "empty", such as `POINT EMPTY`, `LINESTRING EMPTY` or `MULTIPOLYGON EMPTY`: it has no vertices. An empty geometry is still a valid geometry, and spatial operations accept it. It is most often the result of an operation with no shape to return, such as the intersection of two geometries that don't overlap.
 
+## Values of Coordinates
+
+A coordinate can be any `DOUBLE`, `NaN` and infinity included. Functions that test and measure geometries take all of them. Functions that compute new shapes from the edges of others, such as `ST_Union` and `ST_Buffer`, fail when a coordinate isn't finite or is larger than 1e75.
+
 ## Geometry Storage
 
 ### Shredding

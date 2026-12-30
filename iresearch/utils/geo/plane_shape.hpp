@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -33,6 +34,16 @@
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
+
+[[noreturn]] void ThrowUnusable(double number, const char* function);
+
+inline void CheckNumber(double number, const char* function) {
+  if (!(std::abs(number) <= kLargestCoordinate)) {
+    ThrowUnusable(number, function);
+  }
+}
+
+[[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
 
 class PlaneShape {
  public:
@@ -75,7 +86,7 @@ class PlaneShape {
 
   double Area() const noexcept;
 
-  void CheckFinite(const char* function) const;
+  void CheckCoordinates(const char* function) const;
 
   const EdgeTree& Tree() const;
 
@@ -130,9 +141,6 @@ class PlaneShape {
   Role _role = Role::Point;
   bool _skipped = false;
 };
-
-[[noreturn]] void ThrowNotFinite(const char* function);
-[[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
 
 class PlaneShapeZ : public PlaneShape {
  public:

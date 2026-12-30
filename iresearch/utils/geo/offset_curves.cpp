@@ -148,8 +148,14 @@ std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
 
 OffsetCurves::Edge OffsetCurves::Moved(const Point& from, const Point& to,
                                        bool on_left) const noexcept {
-  const auto dx = to.x - from.x;
-  const auto dy = to.y - from.y;
+  constexpr double kLeastSquare = 0x1p-900;
+  constexpr double kEnlarged = 0x1p600;
+  auto dx = to.x - from.x;
+  auto dy = to.y - from.y;
+  if (dx * dx + dy * dy < kLeastSquare) {
+    dx *= kEnlarged;
+    dy *= kEnlarged;
+  }
   const auto length = std::sqrt(dx * dx + dy * dy);
   const auto signed_distance = on_left ? _distance : -_distance;
   const auto ux = signed_distance * dx / length;
@@ -266,8 +272,8 @@ void OffsetCurves::JoinMitre() {
   const auto limit = _style.mitre_limit * _distance;
   const auto tip =
     LinesCrossing(_incoming.from, _incoming.to, _outgoing.from, _outgoing.to);
-  if (std::isfinite(tip.x) && std::isfinite(tip.y) &&
-      Gap(tip, _corner) <= limit) {
+  if (std::abs(tip.x) <= kLargestCoordinate &&
+      std::abs(tip.y) <= kLargestCoordinate && Gap(tip, _corner) <= limit) {
     Add(tip);
   } else if (GapToEdge(_corner, _incoming.to, _outgoing.from) >= limit) {
     JoinBevel();

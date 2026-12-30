@@ -1587,7 +1587,7 @@ SELECT
 FROM (SELECT 'POLYGON((0 0, 10 0, 10 4, 0 4, 0 0))'::GEOMETRY AS room);
 ----
 center	radius	farthest_from_all
-POINT(2 2)	2	POINT(4 4)
+POINT(5 2)	2	POINT(4 4)
 
 # DOCS_TEST: st_geometricmedian
 # DOCS_TEST_BODY

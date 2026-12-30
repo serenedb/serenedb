@@ -76,7 +76,7 @@ class CoveragePartition {
   }
 
   void Finish(string_t* values, ValidityMask& valid, idx_t first) {
-    _coverage.Shape().CheckFinite(Work::kName);
+    _coverage.Shape().CheckCoordinates(Work::kName);
     _coverage.Finish();
     _work.Compute(_coverage);
     for (uint32_t row = 0; row != _coverage.Rows(); ++row) {
@@ -269,7 +269,7 @@ void UniteCoverages(const Vector& lists, idx_t count, Vector& result,
       continue;
     }
     if (are_areas) {
-      coverage.Shape().CheckFinite(kName);
+      coverage.Shape().CheckCoordinates(kName);
       coverage.Finish();
       if (coverage.Unite(united)) {
         if (united.IsEmpty()) {

@@ -136,7 +136,7 @@ void ConcaveHull::WriteOutline(bool has_z, PlaneResult& result) {
 
 bool ConcaveHull::AroundPoints(const PlaneShape& shape, double ratio,
                                bool allows_holes, PlaneResult& result) {
-  shape.CheckFinite(_function);
+  shape.CheckCoordinates(_function);
   _sites.Read(shape, shape.Runs());
   _mesh.Build(_sites.Points());
   if (_mesh.IsFlat()) {
@@ -240,7 +240,7 @@ void ConcaveHull::OpenGaps(double target) {
 
 bool ConcaveHull::AroundAreas(const PlaneShape& areas, double ratio,
                               bool allows_holes, PlaneResult& result) {
-  areas.CheckFinite(_function);
+  areas.CheckCoordinates(_function);
   _sites.Read(areas, areas.Runs());
   _mesh.Build(_sites.Points());
   if (_mesh.IsFlat()) {

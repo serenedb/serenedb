@@ -148,6 +148,7 @@ void InscribedCircles(DataChunk& args, ExpressionState&, Vector& result) {
     args, result, /*has_nearest=*/true,
     [&](const GeometryRow& row) -> std::optional<Circle> {
       shape.Read(row);
+      shape.CheckCoordinates("ST_MaximumInscribedCircle");
       const auto type = row.Shape().type;
       const bool is_area =
         type == GeometryType::POLYGON || type == GeometryType::MULTIPOLYGON;
@@ -168,7 +169,9 @@ void EmptyCircles(DataChunk& args, ExpressionState&, Vector& result) {
     args, result, /*has_nearest=*/true,
     [&](const GeometryRow& row, double tolerance, const GeometryRow& boundary) {
       shape.Read(row);
+      shape.CheckCoordinates("ST_LargestEmptyCircle");
       region.Read(boundary);
+      region.CheckCoordinates("ST_LargestEmptyCircle");
       return EmptyCircle(circles, shape, region, tolerance);
     });
 }
@@ -176,12 +179,12 @@ void EmptyCircles(DataChunk& args, ExpressionState&, Vector& result) {
 void BoundingRadius(DataChunk& args, ExpressionState&, Vector& result) {
   Circles circles;
   PlaneShape shape;
-  EvaluateCircles<GeometryRow>(args, result, /*has_nearest=*/false,
-                               [&](const GeometryRow& row) {
-                                 shape.Read(row);
-                                 shape.CheckFinite("ST_MinimumBoundingRadius");
-                                 return circles.Around(shape);
-                               });
+  EvaluateCircles<GeometryRow>(
+    args, result, /*has_nearest=*/false, [&](const GeometryRow& row) {
+      shape.Read(row);
+      shape.CheckCoordinates("ST_MinimumBoundingRadius");
+      return circles.Around(shape);
+    });
 }
 
 void BoundingCircles(DataChunk& args, ExpressionState&, Vector& result) {
@@ -200,7 +203,7 @@ void BoundingCircles(DataChunk& args, ExpressionState&, Vector& result) {
                   " segments for a quarter of a circle"));
       }
       shape.Read(row);
-      shape.CheckFinite("ST_MinimumBoundingCircle");
+      shape.CheckCoordinates("ST_MinimumBoundingCircle");
       const auto circle = circles.Around(shape);
       if (!circle) {
         writer.Empty({GeometryType::POINT, VertexType::XY});
@@ -235,7 +238,7 @@ void OrientedEnvelopes(DataChunk& args, ExpressionState&, Vector& result) {
         writer.Empty({GeometryType::POLYGON, VertexType::XY});
         return writer.Finish();
       }
-      shape.CheckFinite("ST_OrientedEnvelope");
+      shape.CheckCoordinates("ST_OrientedEnvelope");
       const auto corners = irs::geo::OrientedEnvelope(shape);
       if (corners.size() == 1) {
         return writer.Point(corners[0]);

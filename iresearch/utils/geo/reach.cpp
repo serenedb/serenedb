@@ -25,8 +25,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include "iresearch/utils/geo/overlay.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 
 namespace irs::geo {
 namespace {
@@ -108,6 +110,27 @@ struct Way {
   double dy;
 };
 
+PlaneShape Scaled(const PlaneShape& shape, int exponent) {
+  using enum duckdb::GeometryType;
+  PlaneShape scaled;
+  std::vector<Point> points;
+  for (const auto& run : shape.Runs()) {
+    points.clear();
+    for (auto at = run.first; at != run.first + run.size; ++at) {
+      const auto [x, y] = shape.At(at);
+      points.push_back({std::scalbn(x, exponent), std::scalbn(y, exponent)});
+    }
+    if (run.role != Role::Hole) {
+      const auto type = run.role == Role::Point  ? MULTIPOINT
+                        : run.role == Role::Line ? LINESTRING
+                                                 : POLYGON;
+      scaled.Begin({type, duckdb::VertexType::XY}, 1);
+    }
+    scaled.Part(VerticesOf(points));
+  }
+  return scaled;
+}
+
 }  // namespace
 
 bool Reach::CoversEdge(const PlaneShape& from, const Point& start,
@@ -184,10 +207,15 @@ bool Reach::Covers(const PlaneShape& from, const PlaneShape& shape,
     return false;
   }
   constexpr double kSlack = 4 * std::numeric_limits<double>::epsilon();
-  const auto wide =
-    distance == 0 ? 0
-                  : distance + kSlack * std::max(from.Bounds().Magnitude(),
-                                                 shape.Bounds().Magnitude());
+  const auto magnitude =
+    std::max(from.Bounds().Magnitude(), shape.Bounds().Magnitude());
+  const auto largest = std::max(magnitude, distance);
+  if (std::isfinite(largest) && largest > kLargestCoordinate) {
+    const auto exponent = -std::ilogb(largest);
+    return Covers(Scaled(from, exponent), Scaled(shape, exponent),
+                  std::scalbn(distance, exponent));
+  }
+  const auto wide = distance == 0 ? 0 : distance + kSlack * magnitude;
   for (const auto& run : shape.Runs()) {
     const bool is_points = run.role == Role::Point;
     const auto last = run.first + run.size - 1;

@@ -153,12 +153,12 @@ struct Style {
   bool on_right = false;
 };
 
-double RequireFinite(double distance, const char* function) {
+void CheckDistance(double distance, const char* function) {
   if (!std::isfinite(distance)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, " takes a finite distance"));
   }
-  return distance;
+  irs::geo::CheckNumber(distance, function);
 }
 
 class Buffers {
@@ -168,9 +168,9 @@ class Buffers {
 
   string_t Compute(const GeometryRow& row, double distance,
                    const Style& style) {
-    RequireFinite(distance, kName);
+    CheckDistance(distance, kName);
     _shape.Read(row);
-    _shape.CheckFinite(kName);
+    _shape.CheckCoordinates(kName);
     const bool turns = style.on_right && _shape.HasLines();
     if (!_buffer.Compute(_shape, turns ? -distance : distance, style.buffer,
                          _result)) {
@@ -203,7 +203,7 @@ class GlobeBuffers {
 
   string_t Compute(const GeometryRow& row, double distance,
                    const Style& style) {
-    RequireFinite(distance, Buffers::kName);
+    CheckDistance(distance, Buffers::kName);
     return _buffer.Compute(row, style.on_right ? -distance : distance,
                            style.buffer, _spheroid, _writer);
   }
@@ -253,9 +253,8 @@ class LineSink {
     auto& line = lines.emplace_back();
     for (idx_t at = 0; at != vertices.size(); ++at) {
       const irs::geo::Point point{vertices.X(at), vertices.Y(at)};
-      if (!point.IsFinite()) {
-        irs::geo::ThrowNotFinite("ST_OffsetCurve");
-      }
+      irs::geo::CheckNumber(point.x, "ST_OffsetCurve");
+      irs::geo::CheckNumber(point.y, "ST_OffsetCurve");
       if (line.empty() || line.back() != point) {
         line.push_back(point);
       }
@@ -274,7 +273,7 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
   Evaluate<string_t, GeometryRow, double, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance, const string_t& options) {
-      RequireFinite(distance, kName);
+      CheckDistance(distance, kName);
       const Style style{options.AsView(), kName, /*has_ends=*/false};
       sink.lines.clear();
       row.Read(sink);

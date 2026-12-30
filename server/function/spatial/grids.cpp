@@ -184,7 +184,7 @@ void ListCells(DataChunk& args, ExpressionState&, Vector& result) {
       valid.SetInvalid(row);
     } else if (const auto size = sizes[row].GetValue(); size > 0) {
       shape.Read(rows[row]);
-      shape.CheckFinite(Grid::kName);
+      shape.CheckCoordinates(Grid::kName);
       if (!shape.IsEmpty()) {
         FindCells(Grid{size}, shape.Bounds(), cells);
       }

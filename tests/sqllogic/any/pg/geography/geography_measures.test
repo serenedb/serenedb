@@ -54,6 +54,46 @@ id	square_km
 14	NULL
 
 
+# Without the ellipsoid, PostGIS takes the sphere of the mean radius, which is 0.22% too small for every area.
+# SereneDB takes the sphere with the surface of the ellipsoid and the latitudes of equal area.
+onlyif postgres
+query
+SELECT id, round((ST_Area(shape, false) / 1e6)::numeric, 2)::float8 AS on_sphere FROM gm_shapes WHERE id NOT IN (4, 13) ORDER BY id;
+----
+id	on_sphere
+1	0
+2	0
+3	0
+5	0
+6	73.83
+7	73.83
+8	1176070.85
+9	2501668.9
+10	4937425.77
+11	12259.55
+12	0
+14	NULL
+
+
+skipif postgres
+query
+SELECT id, round((ST_Area(shape, false) / 1e6)::numeric, 2)::float8 AS on_sphere FROM gm_shapes WHERE id NOT IN (4, 13) ORDER BY id;
+----
+id	on_sphere
+1	0
+2	0
+3	0
+5	0
+6	73.99
+7	73.99
+8	1178684.23
+9	2507439.45
+10	4948157.7
+11	12286.99
+12	0
+14	NULL
+
+
 # The edges bend towards the pole, so a wide box is larger than it looks on a map
 query
 SELECT ST_Area('POLYGON((0 60, 60 60, 60 61, 0 61, 0 60))'::geography) > 6 * ST_Area('POLYGON((0 60, 10 60, 10 61, 0 61, 0 60))'::geography) AS bends;

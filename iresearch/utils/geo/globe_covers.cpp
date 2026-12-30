@@ -98,6 +98,9 @@ bool Covers(const GlobeShape& cover, const GlobeShape& covered,
       (covered.HasAreas() && !cover.HasAreas())) {
     return false;
   }
+  if (cover.IsEverywhere() || covered.IsEverywhere()) {
+    return cover.IsEverywhere();
+  }
   Cover own{cover, tolerance};
   for (const auto& layer : covered.Layers()) {
     for (int at = 0; at != layer.num_edges(); ++at) {

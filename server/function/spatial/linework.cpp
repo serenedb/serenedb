@@ -104,7 +104,7 @@ void Node(DataChunk& args, ExpressionState&, Vector& result) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("ST_Node takes only lines"));
       }
-      shape.CheckFinite("ST_Node");
+      shape.CheckCoordinates("ST_Node");
       nodes.Clear(shape.HasZ());
       linework.Node(shape, nodes.Lines());
       if (nodes.IsEmpty()) {
@@ -129,7 +129,7 @@ void MergeLines(DataChunk& args, ExpressionState&, Vector& result) {
         row.Read(writer);
         return writer.Finish();
       }
-      shape.CheckFinite("ST_LineMerge");
+      shape.CheckCoordinates("ST_LineMerge");
       lines.Clear(shape.HasZ());
       irs::geo::AddLinesOf(shape, 0, lines);
       merged.Clear(shape.HasZ());
@@ -169,7 +169,7 @@ void PolygonizeLists(const Vector& lists, idx_t count, Vector& result,
       out.SetNull(row);
       continue;
     }
-    shape.CheckFinite("ST_Polygonize");
+    shape.CheckCoordinates("ST_Polygonize");
     lines.Clear(shape.HasZ());
     irs::geo::AddLinesOf(shape, 0, lines);
     polygonizer.Read(lines);
@@ -197,7 +197,7 @@ void BuildArea(DataChunk& args, ExpressionState&, Vector& result) {
         writer.Empty({POLYGON, area.Axes()});
         return writer.Finish();
       }
-      shape.CheckFinite("ST_BuildArea");
+      shape.CheckCoordinates("ST_BuildArea");
       lines.Clear(shape.HasZ());
       irs::geo::AddLinesOf(shape, 0, lines);
       polygonizer.Read(lines);
@@ -288,8 +288,8 @@ void SharedPaths(DataChunk& args, ExpressionState&, Vector& result) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("ST_SharedPaths takes only lines"));
       }
-      left.CheckFinite("ST_SharedPaths");
-      right.CheckFinite("ST_SharedPaths");
+      left.CheckCoordinates("ST_SharedPaths");
+      right.CheckCoordinates("ST_SharedPaths");
       for (auto& paths : shared) {
         paths.Clear(left.HasZ() || right.HasZ());
       }
@@ -461,8 +461,8 @@ void SplitShapes(DataChunk& args, ExpressionState&, Vector& result) {
         refuse("by a collection");
       }
       const auto& edge = blade.Highest();
-      shapes.CheckFinite("ST_Split");
-      edge.CheckFinite("ST_Split");
+      shapes.CheckCoordinates("ST_Split");
+      edge.CheckCoordinates("ST_Split");
       if (!shapes.Areas().IsEmpty() && edge.HasPoints()) {
         refuse("a polygon by points");
       }
@@ -723,7 +723,7 @@ void ClipByBox(DataChunk& args, ExpressionState&, Vector& result) {
         row.Read(writer);
         return writer.Finish();
       }
-      shapes.CheckFinite("ST_ClipByBox2D");
+      shapes.CheckCoordinates("ST_ClipByBox2D");
       const auto& [low, high] = box;
       clipper.Clip(shapes, {{low[0], low[1]}, {high[0], high[1]}}, -1, clipped);
       if (clipped.IsEmpty()) {
@@ -765,7 +765,7 @@ void Subdivide(DataChunk& args, ExpressionState&, Vector& result) {
     }
     shapes.Clear();
     GeometryRow{rows, row}.Read(shapes);
-    shapes.CheckFinite("ST_Subdivide");
+    shapes.CheckCoordinates("ST_Subdivide");
     subdivider.Divide(shapes, static_cast<uint32_t>(most.GetValue()),
                       grid_size.GetValue(), [&](const ShapeLayers& layers) {
                         part.Clear(layers.HasZ());
@@ -798,7 +798,7 @@ void ReducePrecision(DataChunk& args, ExpressionState&, Vector& result) {
       const irs::geo::Grid grid{grid_size};
       row.Read(ElementSink{
         writer, shape, [&](GeometryShape own) {
-          shape.CheckFinite("ST_ReducePrecision");
+          shape.CheckCoordinates("ST_ReducePrecision");
           reduced.Clear(shape.HasZ());
           if (shape.HasAreas()) {
             overlay.UniteAreas(shape, grid_size, reduced);

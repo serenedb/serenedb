@@ -958,8 +958,10 @@ ConnectionContext::DescribeExecution(
   RunFunctionInTransaction([&] {
     StartReads(execute->query);
     const NestedQuery nested{*this, execute->query};
+    const absl::Cleanup end_deadline = [&, outer = Deadline()] {
+      SetDeadline(outer);
+    };
     StartDeadline();
-    const absl::Cleanup stop_deadline = [this] { SetDeadline({}); };
     catalog::PlanUses::Numbers planned_at{*this};
     duckdb::Planner planner{*this};
     planner.CreatePlan(std::move(execute));

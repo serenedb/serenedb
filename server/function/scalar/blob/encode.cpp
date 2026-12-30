@@ -11,7 +11,8 @@
 
 #include <absl/strings/match.h>
 
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -42,9 +43,9 @@ DecodeErrorBehavior GetDecodeErrorBehavior(const string_t& specifier_p) {
   } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
     return DecodeErrorBehavior::IGNORE;
   } else {
-    throw ConversionException(
-      "decode error behavior specifier \"%s\" not recognized",
-      specifier_p.AsView());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("decode error behavior specifier \"",
+                            specifier_p.AsView(), "\" not recognized"));
   }
 }
 
@@ -54,15 +55,14 @@ struct UnaryBlobDecodeOperator {
     auto input_data = input.GetData();
     auto input_length = input.GetSize();
     if (!irs::utf8_utils::IsValid(input_data, input_length)) {
-      throw ConversionException(
-        "Failure in decode: could not convert blob to UTF8 string, the blob "
-        "contained invalid UTF8 characters. \n"
-        "Use try(decode(BLOB)) to return NULL and continue instead of "
-        "returning an error. "
-        "Specify decode(BLOB, 'replace') to replace invalid characters with "
-        "'?'. "
-        "Specify decode(BLOB, 'ignore') to remove invalid characters when "
-        "encountered.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+        ERR_MSG("Failure in decode: could not convert blob to UTF8 string, the "
+                "blob contained invalid UTF8 characters. \nUse "
+                "try(decode(BLOB)) to return NULL and continue instead of "
+                "returning an error. Specify decode(BLOB, 'replace') to "
+                "replace invalid characters with '?'. Specify decode(BLOB, "
+                "'ignore') to remove invalid characters when encountered."));
     }
     return input;
   }
@@ -102,19 +102,19 @@ void BinaryDecodeFunction(DataChunk& args, ExpressionState& state,
                             input_length);
 
         case DecodeErrorBehavior::STRICT:
-          throw ConversionException(
-            "Failure in decode: could not convert blob to UTF8 string, the "
-            "blob "
-            "contained invalid UTF8 characters. \n"
-            "Use try(decode(BLOB)) to return NULL and continue instead of "
-            "returning an error. "
-            "Specify decode(BLOB, 'replace') to replace invalid characters "
-            "with '?'. "
-            "Specify decode(BLOB, 'ignore') to remove invalid characters when "
-            "encountered.");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+            ERR_MSG(
+              "Failure in decode: could not convert blob to UTF8 string, the "
+              "blob contained invalid UTF8 characters. \nUse try(decode(BLOB)) "
+              "to return NULL and continue instead of returning an error. "
+              "Specify decode(BLOB, 'replace') to replace invalid characters "
+              "with '?'. Specify decode(BLOB, 'ignore') to remove invalid "
+              "characters when encountered."));
 
         default:
-          throw InternalException("Unimplemented decode error behavior");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unimplemented decode error behavior"));
       }
     });
   StringVector::AddHeapReference(result, args.data[0]);

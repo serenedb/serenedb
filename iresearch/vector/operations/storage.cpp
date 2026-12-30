@@ -13,7 +13,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -40,7 +41,8 @@ void VectorOperations::WriteToStorage(const Vector& source, data_ptr_t target) {
     source.GetType().InternalType(),
     [&]<typename T> IRS_FORCE_INLINE { CopyToStorageLoop<T>(source, target); },
     [&] {
-      throw NotImplementedException("Unimplemented type for WriteToStorage");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for WriteToStorage"));
     });
 }
 

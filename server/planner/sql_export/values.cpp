@@ -12,7 +12,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/lambda_functions.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
@@ -48,13 +47,9 @@
 
 namespace duckdb {
 
-//! Whether the expression is volatile or can throw, ignoring compressed
-//! materialization wrappers
-static bool IsEffectfulSemanticExpression(const Expression& expression) {
-  if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
-    return IsEffectfulSemanticExpression(*wrapped);
-  }
-  if (ExpressionIterator::AnyChild(expression, IsEffectfulSemanticExpression)) {
+//! Whether the expression is volatile or can throw
+static bool IsEffectful(const Expression& expression) {
+  if (ExpressionIterator::AnyChild(expression, IsEffectful)) {
     return true;
   }
   switch (expression.GetExpressionClass()) {
@@ -95,8 +90,7 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
 
 static bool HasEffectfulExpressionSubtree(const LogicalOperator& op) {
   return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
-    return LogicalOperatorVisitor::AnyExpression(op,
-                                                 IsEffectfulSemanticExpression);
+    return LogicalOperatorVisitor::AnyExpression(op, IsEffectful);
   });
 }
 

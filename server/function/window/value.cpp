@@ -766,12 +766,16 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     if (val_idx < (int64_t)row_idx) {
       // Count backwards
       delta = idx_t(row_idx - idx_t(val_idx));
+      const auto end =
+        std::max(partition_begin[i], std::min(row_idx, partition_end[i]));
       val_idx = int64_t(WindowBoundariesState::FindPrevStart(
-        *ignore_nulls, partition_begin[i], row_idx, delta));
+        *ignore_nulls, partition_begin[i], end, delta));
     } else if (val_idx > (int64_t)row_idx) {
       delta = idx_t(idx_t(val_idx) - row_idx);
+      const auto begin =
+        std::min(std::max(row_idx + 1, partition_begin[i]), partition_end[i]);
       val_idx = int64_t(WindowBoundariesState::FindNextStart(
-        *ignore_nulls, row_idx + 1, partition_end[i], delta));
+        *ignore_nulls, begin, partition_end[i], delta));
     }
     // else offset is zero, so don't move.
 
@@ -1511,7 +1515,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    throw BinderException("FILL argument must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL argument must support subtraction"));
   }
 
   auto& order_types = input.GetOrderTypes();
@@ -1519,8 +1524,9 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
-    throw BinderException(
-      "FILL functions must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
   LogicalType order_type;
@@ -1531,7 +1537,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    throw BinderException("FILL ordering must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL ordering must support subtraction"));
   }
 
   return nullptr;

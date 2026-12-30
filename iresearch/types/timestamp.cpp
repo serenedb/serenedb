@@ -27,8 +27,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/windows.hpp"
@@ -402,7 +401,8 @@ std::string Timestamp::ToString(timestamp_t timestamp) {
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
-  throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
@@ -419,13 +419,15 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-  throw ConversionException("Date and time not in timestamp range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
                         dtime_t& out_time) {
   if (!timestamp.IsFinite()) [[unlikely]] {
-    throw ConversionException("Date out of range in timestamp conversion");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range in timestamp conversion"));
   }
   int64_t days = 0;
   SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
@@ -454,8 +456,9 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
-  throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)",
-                            unit);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }
 
 int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {

@@ -230,6 +230,38 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
   return result;
 }
 
+bool KeepsSmallBatches(duckdb::ExecutionContext& context,
+                       const ScanGlobalState& g) {
+  if (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
+      g.Bind().scan_order) {
+    return false;
+  }
+  using Mode = duckdb::OperatorCachingMode;
+  const auto mode =
+    duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
+  if (mode == Mode::NONE || mode == Mode::PARTITIONED) {
+    return false;
+  }
+  for (size_t column = 0; column != g.projected_types.size(); ++column) {
+    if (g.in_output[column] && g.projected_types[column].IsNested()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<bool Scored>
+void RunStream(duckdb::ClientContext& context, duckdb::TableFunctionInput& data,
+               ScanGlobalState& g, duckdb::DataChunk& out) {
+  auto& l = irs::utils::downCast<StreamLocalState<Scored>>(*data.local_state);
+  const auto scan = [&] { RunStreamScan(context, data, g, l, out); };
+  if (l.small) {
+    l.small->Next(context, out, scan);
+  } else {
+    scan();
+  }
+}
+
 }  // namespace
 
 VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
@@ -498,14 +530,17 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
+      const auto init = [&](auto l) {
+        l->BindOffsets(g);
+        if (KeepsSmallBatches(context, g)) {
+          l->small = std::make_unique<SmallBatches>(g.in_output);
+        }
+        result = std::move(l);
+      };
       if (g.ScanScore()) {
-        auto l = std::make_unique<StreamLocalState<true>>();
-        l->BindOffsets(g);
-        result = std::move(l);
+        init(std::make_unique<StreamLocalState<true>>());
       } else {
-        auto l = std::make_unique<StreamLocalState<false>>();
-        l->BindOffsets(g);
-        result = std::move(l);
+        init(std::make_unique<StreamLocalState<false>>());
       }
       break;
     }
@@ -570,14 +605,9 @@ void IResearchScanFunction(duckdb::ClientContext& context,
       break;
     case ScanShape::Stream:
       if (g.ScanScore()) {
-        RunStreamScan<true>(
-          context, data, g,
-          irs::utils::downCast<StreamLocalState<true>>(*data.local_state), out);
+        RunStream<true>(context, data, g, out);
       } else {
-        RunStreamScan<false>(
-          context, data, g,
-          irs::utils::downCast<StreamLocalState<false>>(*data.local_state),
-          out);
+        RunStream<false>(context, data, g, out);
       }
       break;
   }
@@ -749,8 +779,9 @@ void ScanSerialize(duckdb::Serializer& serializer,
                    const duckdb::BoundTableFunction&) {
   const auto& bind = irs::utils::downCast<ScanBindData>(*bind_data);
   if (bind.HasPushdowns() || bind.relation.directory) {
-    throw duckdb::NotImplementedException(
-      "iresearch_scan serialization of this scan not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("iresearch_scan serialization of this scan not implemented"));
   }
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
   serializer.WriteList(

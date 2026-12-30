@@ -116,7 +116,7 @@ bool ReadFails(std::string_view json) {
     T out{};
     JsonSource source{doc};
     ReadObject(source, out);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return true;
   }
   return false;

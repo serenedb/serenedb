@@ -15,6 +15,8 @@
 
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/values/postgres_bool.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parsed_expression.hpp"
@@ -66,7 +68,8 @@ struct GenericCopyOption {
       return ConstantExpression::FromValue(children[0]);
     }
     if (!expression) {
-      throw InvalidInputException("No expression in GenericCopyOption");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("No expression in GenericCopyOption"));
     }
     return expression->Copy();
   }

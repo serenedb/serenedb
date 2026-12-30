@@ -197,14 +197,6 @@ constexpr std::tuple kCoordinateSystemColumns{
       [](const auto& row) -> const auto& { return SystemOf(row).wkt2_2019; }},
 };
 
-CatalogRows<ListedObject> ListCoordinateSystems(ClientContext& context,
-                                                TableFunctionInitInput& input) {
-  auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, listed, NameSet::CoordinateSystems,
-                          {Kind::CoordinateSystem});
-  return {std::move(listed), std::move(rows)};
-}
-
 struct ListedFunction : ListedObject {
   const SimpleFunction* function = nullptr;
   std::span<const catalog::FunctionDescription> descriptions;
@@ -232,10 +224,7 @@ std::vector<LogicalType> DescribedTypesOf(const ListedFunction& row) {
     }
     return types;
   }
-  for (const auto& type :
-       ListedParameters(signature, &FunctionParameter::GetType)) {
-    types.push_back(type);
-  }
+  types.append_range(ListedParameters(signature, &FunctionParameter::GetType));
   return types;
 }
 
@@ -307,10 +296,8 @@ std::vector<std::string_view> ParameterNamesOf(const ListedFunction& row) {
     }
     return names;
   }
-  for (const auto& name : ListedParameters(row.function->GetSignature(),
-                                           &FunctionParameter::GetName)) {
-    names.push_back(name);
-  }
+  names.append_range(ListedParameters(row.function->GetSignature(),
+                                      &FunctionParameter::GetName));
   for (const auto& option : OptionsOf(row)) {
     names.push_back(option.name);
   }
@@ -329,10 +316,10 @@ std::vector<std::optional<std::string>> ParameterTypesOf(
   }
   for (const auto& type : ListedParameters(row.function->GetSignature(),
                                            &FunctionParameter::GetType)) {
-    types.push_back(type.ToString());
+    types.emplace_back(type.ToString());
   }
   for (const auto& option : OptionsOf(row)) {
-    types.push_back(option.type.ToString());
+    types.emplace_back(option.type.ToString());
   }
   return types;
 }
@@ -507,7 +494,9 @@ TableFunction SdbTypes() {
 }
 
 TableFunction SdbCoordinateSystems() {
-  return CatalogListing<kCoordinateSystemColumns, ListCoordinateSystems>(
+  return CatalogListing<kCoordinateSystemColumns,
+                        ListCatalogObjects<NameSet::CoordinateSystems,
+                                           std::array{Kind::CoordinateSystem}>>(
     "sdb_coordinate_systems");
 }
 

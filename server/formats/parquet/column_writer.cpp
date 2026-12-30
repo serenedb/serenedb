@@ -26,7 +26,8 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -57,20 +58,12 @@ struct GeometryStatsData;
 using namespace duckdb_parquet;  // NOLINT
 
 using duckdb_parquet::CompressionCodec;
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::Encoding;
 using duckdb_parquet::FieldRepetitionType;
-using duckdb_parquet::FileMetaData;
-using duckdb_parquet::PageType;
-using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-ColumnWriterStatistics::~ColumnWriterStatistics() = default;
-
-bool ColumnWriterStatistics::HasStats() { return false; }
 
 std::string ColumnWriterStatistics::GetMin() { return {}; }
 
@@ -79,22 +72,6 @@ std::string ColumnWriterStatistics::GetMax() { return {}; }
 std::string ColumnWriterStatistics::GetMinValue() { return {}; }
 
 std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
-
-bool ColumnWriterStatistics::CanHaveNaN() { return false; }
-
-bool ColumnWriterStatistics::HasNaN() { return false; }
-
-idx_t ColumnWriterStatistics::GetNaNCount() { return 0; }
-
-bool ColumnWriterStatistics::MinIsExact() { return true; }
-
-bool ColumnWriterStatistics::MaxIsExact() { return true; }
-
-bool ColumnWriterStatistics::HasGeoStats() { return false; }
-
-optional_ptr<GeometryStatsData> ColumnWriterStatistics::GetGeoStats() {
-  return nullptr;
-}
 
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
@@ -142,7 +119,6 @@ ColumnWriter::ColumnWriter(ParquetWriter& writer,
   can_have_nulls = column_schema.repetition_type ==
                    duckdb_parquet::FieldRepetitionType::OPTIONAL;
 }
-ColumnWriter::~ColumnWriter() = default;
 
 void ColumnWriter::MarkRepetitionRequired() {
   if (column_schema.repetition_type ==
@@ -184,8 +160,6 @@ bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   return true;
 }
 
-ColumnWriterState::~ColumnWriterState() = default;
-
 void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                                 size_t& compressed_size,
                                 data_ptr_t& compressed_data,
@@ -204,13 +178,15 @@ void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                            compressed_buf.get(), bound);
     compressed_data = compressed_buf.get();
   } else {
-    throw InternalException("Unsupported codec for Parquet Writer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported codec for Parquet Writer"));
   }
 
   if (compressed_size > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d compressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " compressed page size out of range for type integer"));
   }
 }
 
@@ -260,10 +236,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
       } else {
         //! Produce a null define
         if (!can_have_nulls) {
-          throw IOException(
-            "Parquet writer: a REQUIRED column (a map key, or a field "
-            "FIELD_IDS marks as not "
-            "nullable) is not allowed to contain NULL values");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+            ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
+                    "FIELD_IDS marks as not nullable) is not allowed to "
+                    "contain NULL values"));
         }
         null_count++;
         levels[i] = null_value;
@@ -292,10 +269,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
     state.null_count += null_count;
   }
   if (!can_have_nulls && state.null_count != 0) {
-    throw IOException(
-      "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-      "marks as not nullable) "
-      "is not allowed to contain NULL values");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+      ERR_MSG(
+        "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
+        "marks as not nullable) is not allowed to contain NULL values"));
   }
 }
 
@@ -356,9 +334,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     child_writers.reserve(child_types.size());
 
     //! Then construct the child writers for the Parquet VARIANT
-    for (auto& entry : child_types) {
-      auto& child_name = entry.first;
-      auto& child_type = entry.second;
+    for (auto& [child_name, child_type] : child_types) {
       optional_ptr<const ShreddingType> child_shredding;
       bool is_optional;
       if (child_name == "metadata") {
@@ -391,8 +367,10 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (StructType::IsStruct(type.id()) || type.id() == LogicalTypeId::UNION) {
     if (StructType::IsStruct(type.id()) &&
         StructType::GetChildTypes(type).empty()) {
-      throw InvalidInputException(
-        "Empty STRUCT columns are not supported in the Parquet format");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Empty STRUCT columns are not supported in the Parquet format"));
     }
     auto struct_column = ParquetColumnSchema::FromLogicalType(
       name, type, max_define, max_repeat, 0, null_type, allow_geometry);
@@ -406,9 +384,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     auto child_types = TupleType::NamedChildren(type);
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(child_types.size());
-    for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-      auto& child_name = child_types[child_idx].first;
-      auto& child_type = child_types[child_idx].second;
+    for (const auto& [child_name, child_type] : child_types) {
       child_writers.push_back(CreateWriterRecursive(
         context, writer, path_in_schema, child_type, child_name, allow_geometry,
         child_field_ids, shredding_type, max_repeat, max_define + 1, true));
@@ -421,7 +397,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
     auto& child_type = ListOrArrayChildType(type);
 
-    path_in_schema.push_back("list");
+    path_in_schema.emplace_back("list");
     auto child_writer = CreateWriterRecursive(
       context, writer, path_in_schema, child_type, "element", allow_geometry,
       child_field_ids, shredding_type, max_repeat + 1, max_define + 2, true);
@@ -444,7 +420,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   }
 
   if (type.id() == LogicalTypeId::MAP) {
-    path_in_schema.push_back("key_value");
+    path_in_schema.emplace_back("key_value");
 
     // construct the child types recursively
     auto key_value = LogicalType::GetNamedChildTypes(type);
@@ -617,8 +593,9 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       return std::make_unique<StandardColumnWriter<int32_t, int32_t>>(
         writer, std::move(schema), path_in_schema);
     default:
-      throw InternalException("Unsupported type \"%s\" in Parquet writer",
-                              type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type \"", type.ToString(),
+                              "\" in Parquet writer"));
   }
 }
 
@@ -626,16 +603,16 @@ template<>
 struct NumericLimits<float_na_equal> {
   static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
   static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed<float>::value; }
-  static constexpr bool IsIntegral() { return std::is_integral<float>::value; }
+  static constexpr bool IsSigned() { return std::is_signed_v<float>; }
+  static constexpr bool IsIntegral() { return std::is_integral_v<float>; }
 };
 
 template<>
 struct NumericLimits<double_na_equal> {
   static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
   static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed<double>::value; }
-  static constexpr bool IsIntegral() { return std::is_integral<double>::value; }
+  static constexpr bool IsSigned() { return std::is_signed_v<double>; }
+  static constexpr bool IsIntegral() { return std::is_integral_v<double>; }
 };
 
 template<>

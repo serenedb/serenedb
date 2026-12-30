@@ -12,10 +12,12 @@
 #pragma once
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
+#include "iresearch/types/variant/blob_writer.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 struct AnalyzeState {
  public:
@@ -37,9 +39,7 @@ struct WriteState {
       blob_size(blob_size) {}
 
  public:
-  inline data_ptr_t GetDestination() {
-    return blob_data + blob_offset + blob_size;
-  }
+  data_ptr_t GetDestination() { return blob_data + blob_offset + blob_size; }
 
  public:
   uint32_t& keys_offset;
@@ -55,72 +55,14 @@ struct VariantToVariantSizeAnalyzer {
   static uint32_t VisitNull(AnalyzeState& state) { return 0; }
   static uint32_t VisitBoolean(bool, AnalyzeState& state) { return 0; }
 
-  template<typename T>
-  static uint32_t VisitInteger(T, AnalyzeState& state) {
+  template<VariantLogicalType, typename T>
+  static uint32_t VisitFixed(T, AnalyzeState& state) {
     return sizeof(T);
   }
 
-  static uint32_t VisitFloat(float, AnalyzeState& state) {
-    return sizeof(float);
-  }
-  static uint32_t VisitDouble(double, AnalyzeState& state) {
-    return sizeof(double);
-  }
-  static uint32_t VisitUUID(hugeint_t, AnalyzeState& state) {
-    return sizeof(hugeint_t);
-  }
-  static uint32_t VisitDate(date_t, AnalyzeState& state) {
-    return sizeof(int32_t);
-  }
-  static uint32_t VisitInterval(interval_t, AnalyzeState& state) {
-    return sizeof(interval_t);
-  }
-
-  static uint32_t VisitTime(dtime_t, AnalyzeState& state) {
-    return sizeof(dtime_t);
-  }
-  static uint32_t VisitTimeNanos(dtime_ns_t, AnalyzeState& state) {
-    return sizeof(dtime_ns_t);
-  }
-  static uint32_t VisitTimeTZ(dtime_tz_t, AnalyzeState& state) {
-    return sizeof(dtime_tz_t);
-  }
-  static uint32_t VisitTimestampSec(timestamp_sec_t, AnalyzeState& state) {
-    return sizeof(timestamp_sec_t);
-  }
-  static uint32_t VisitTimestampMs(timestamp_ms_t, AnalyzeState& state) {
-    return sizeof(timestamp_ms_t);
-  }
-  static uint32_t VisitTimestamp(timestamp_t, AnalyzeState& state) {
-    return sizeof(timestamp_t);
-  }
-  static uint32_t VisitTimestampNanos(timestamp_ns_t, AnalyzeState& state) {
-    return sizeof(timestamp_ns_t);
-  }
-  static uint32_t VisitTimestampTZ(timestamp_tz_t, AnalyzeState& state) {
-    return sizeof(timestamp_tz_t);
-  }
-  static uint32_t VisitTimestampTZNanos(timestamp_tz_ns_t,
-                                        AnalyzeState& state) {
-    return sizeof(timestamp_tz_ns_t);
-  }
-
-  static uint32_t VisitString(const string_t& str, AnalyzeState& state) {
-    auto length = static_cast<uint32_t>(str.GetSize());
-    return EncodingUtil::LEB128Size(length) + length;
-  }
-
-  static uint32_t VisitBlob(const string_t& blob, AnalyzeState& state) {
-    return VisitString(blob, state);
-  }
-  static uint32_t VisitBignum(const string_t& bignum, AnalyzeState& state) {
-    return VisitString(bignum, state);
-  }
-  static uint32_t VisitGeometry(const string_t& geom, AnalyzeState& state) {
-    return VisitString(geom, state);
-  }
-  static uint32_t VisitBitstring(const string_t& bits, AnalyzeState& state) {
-    return VisitString(bits, state);
+  template<VariantLogicalType>
+  static uint32_t VisitText(const string_t& text, AnalyzeState& state) {
+    return EncodingUtil::LEB128Size(text.GetSize()) + text.GetSize();
   }
 
   template<typename T>
@@ -148,111 +90,18 @@ struct VariantToVariantSizeAnalyzer {
                               idx_t depth, AnalyzeState& state) {
     return VisitArray(variant, row, nested_data, depth, state);
   }
-
-  static uint32_t VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                               AnalyzeState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
-  }
 };
 
-struct VariantToVariantDataWriter {
-  using result_type = void;
-
-  static void VisitNull(WriteState& state) { return; }
-  static void VisitBoolean(bool, WriteState& state) { return; }
-
-  template<typename T>
-  static void VisitInteger(T val, WriteState& state) {
-    Store<T>(val, state.GetDestination());
-    state.blob_size += sizeof(T);
-  }
-  static void VisitFloat(float val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitDouble(double val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitUUID(hugeint_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitDate(date_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitInterval(interval_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTime(dtime_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimeNanos(dtime_ns_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimeTZ(dtime_tz_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestampSec(timestamp_sec_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestampMs(timestamp_ms_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestamp(timestamp_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestampNanos(timestamp_ns_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestampTZ(timestamp_tz_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-  static void VisitTimestampTZNanos(timestamp_tz_ns_t val, WriteState& state) {
-    VisitInteger(val, state);
-  }
-
-  static void VisitString(const string_t& str, WriteState& state) {
-    auto length = str.GetSize();
-    state.blob_size +=
-      EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), length);
-    memcpy(state.GetDestination(), str.GetData(), length);
-    state.blob_size += length;
-  }
-  static void VisitBlob(const string_t& blob, WriteState& state) {
-    return VisitString(blob, state);
-  }
-  static void VisitBignum(const string_t& bignum, WriteState& state) {
-    return VisitString(bignum, state);
-  }
-  static void VisitGeometry(const string_t& geom, WriteState& state) {
-    return VisitString(geom, state);
-  }
-  static void VisitBitstring(const string_t& bits, WriteState& state) {
-    return VisitString(bits, state);
-  }
-
-  template<typename T>
-  static void VisitDecimal(T val, uint32_t width, uint32_t scale,
-                           WriteState& state) {
-    state.blob_size +=
-      EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), width);
-    state.blob_size +=
-      EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), scale);
-    Store<T>(val, state.GetDestination());
-    state.blob_size += sizeof(T);
-  }
-
+struct VariantToVariantDataWriter : VariantBlobWriter<WriteState> {
   static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
                          const VariantNestedData& nested_data, idx_t depth,
                          WriteState& state) {
-    state.blob_size += EncodingUtil::EncodeUnsignedLEB128(
-      state.GetDestination(), nested_data.child_count);
+    WriteVarint(nested_data.child_count, state);
     if (nested_data.child_count) {
       //! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require
       //! more bits That's the reason we have to rewrite the data in
       //! VARIANT->VARIANT cast
-      state.blob_size += EncodingUtil::EncodeUnsignedLEB128(
-        state.GetDestination(),
-        nested_data.children_idx + state.children_offset);
+      WriteVarint(nested_data.children_idx + state.children_offset, state);
     }
   }
 
@@ -260,12 +109,6 @@ struct VariantToVariantDataWriter {
                           const VariantNestedData& nested_data, idx_t depth,
                           WriteState& state) {
     return VisitArray(variant, row, nested_data, depth, state);
-  }
-
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           WriteState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
   }
 };
 
@@ -302,7 +145,7 @@ bool ConvertVariantToVariant(
     uint32_t keys_count = 0;
     uint32_t blob_size = 0;
     if (!source.RowIsValid(scan_index)) {
-      if (!IGNORE_NULLS) {
+      if constexpr (!IGNORE_NULLS) {
         HandleVariantNull<WRITE_DATA>(
           result_data, result_index, values_offset_data, blob_offset,
           values_index_selvec, source_index, is_root);
@@ -324,7 +167,7 @@ bool ConvertVariantToVariant(
          source_children_index < source_children_list_entry.length;
          source_children_index++) {
       //! values_index
-      if (WRITE_DATA) {
+      if constexpr (WRITE_DATA) {
         auto& values_offset = values_offset_data[result_index];
         auto source_value_index =
           source.GetValuesIndex(scan_index, source_children_index);
@@ -335,7 +178,7 @@ bool ConvertVariantToVariant(
 
       //! keys_index
       if (source.KeysIndexIsValid(scan_index, source_children_index)) {
-        if (WRITE_DATA) {
+        if constexpr (WRITE_DATA) {
           //! Look up the existing key from 'source'
           auto source_key_index =
             source.GetKeysIndex(scan_index, source_children_index);
@@ -351,7 +194,7 @@ bool ConvertVariantToVariant(
         }
         keys_count++;
       } else {
-        if (WRITE_DATA) {
+        if constexpr (WRITE_DATA) {
           result.keys_index_validity.SetInvalid(children_list_entry.offset +
                                                 children_offset +
                                                 source_children_index);
@@ -361,7 +204,7 @@ bool ConvertVariantToVariant(
 
     auto source_values_list_entry = source.GetValuesListEntry(scan_index);
 
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       WriteState write_state(keys_offset, children_offset, blob_offset,
                              blob_data, blob_size);
       for (uint32_t source_value_index = 0;
@@ -395,5 +238,4 @@ bool ConvertVariantToVariant(
   return true;
 }
 
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

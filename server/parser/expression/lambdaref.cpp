@@ -12,6 +12,8 @@
 #include "server/parser/expression/lambdaref.hpp"
 
 #include "iresearch/types/hash.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
@@ -25,12 +27,10 @@ LambdaRefExpression::LambdaRefExpression(idx_t lambda_idx,
 }
 
 bool LambdaRefExpression::IsScalar() const {
-  throw InternalException(
-    "lambda reference expressions are transient, IsScalar should never be "
-    "called");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("lambda reference expressions are transient, "
+                          "IsScalar should never be called"));
 }
-
-Identifier LambdaRefExpression::GetName() const { return column_name; }
 
 void LambdaRefExpression::VerifyTransient(
   const Deserializer& deserializer) const {
@@ -38,9 +38,9 @@ void LambdaRefExpression::VerifyTransient(
 }
 
 std::string LambdaRefExpression::ToString() const {
-  throw InternalException(
-    "lambda reference expressions are transient, ToString should never be "
-    "called");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("lambda reference expressions are transient, "
+                          "ToString should never be called"));
 }
 
 }  // namespace duckdb

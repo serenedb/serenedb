@@ -17,18 +17,12 @@
 #include <type_traits>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
-
-#if defined(_MSC_VER)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __declspec(noinline)
-#elif defined(__GNUC__)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __attribute__((noinline))
-#else
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE
-#endif
 
 namespace duckdb {
 
@@ -262,8 +256,9 @@ struct ScalarExecutor {
     auto assert_restrict = [&](auto input_index) {
       constexpr idx_t INPUT_INDEX = decltype(input_index)::value;
       if constexpr (!(CONSTANT_MASK & (uint64_t(1) << INPUT_INDEX))) {
-        auto data = std::get<INPUT_INDEX>(input_data);
-        ASSERT_RESTRICT(data, data + count, result_data, result_data + count);
+        const void* data = std::get<INPUT_INDEX>(input_data);
+        const void* end = std::get<INPUT_INDEX>(input_data) + count;
+        D_ASSERT(end <= result_data || result_data + count <= data);
       }
     };
     (assert_restrict(std::integral_constant<idx_t, Is>{}), ...);
@@ -316,8 +311,9 @@ struct ScalarExecutor {
     const std::array<const sel_t*, 2>& selections, idx_t row) {
     if constexpr (SELECTION_MASK & (uint64_t(1) << INPUT_INDEX)) {
       return selections[INPUT_INDEX][row];
+    } else {
+      return row;
     }
-    return row;
   }
 
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
@@ -379,8 +375,10 @@ struct ScalarExecutor {
                                         result_validity, adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid nullable generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid nullable generic scalar executor selection profile"));
     }
   }
 
@@ -453,8 +451,10 @@ struct ScalarExecutor {
                                       adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid non-null generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid non-null generic scalar executor selection profile"));
     }
   }
 
@@ -599,8 +599,9 @@ struct ScalarExecutor {
             }
             break;
           default:
-            throw InternalException(
-              "Invalid flat/constant scalar executor profile");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Invalid flat/constant scalar executor profile"));
         }
       }
     }
@@ -666,8 +667,9 @@ struct ScalarExecutor {
     inline idx_t Result(idx_t count) const {
       if constexpr (HAS_TRUE_SELECTION) {
         return true_count;
+      } else {
+        return count - false_count;
       }
-      return count - false_count;
     }
 
     sel_t* true_selection;
@@ -719,7 +721,7 @@ struct ScalarExecutor {
       return Result(count);
     }
 
-    inline idx_t Result(idx_t count) const {
+    idx_t Result(idx_t count) const {
       return true_selection ? true_count : count - false_count;
     }
 
@@ -733,8 +735,9 @@ struct ScalarExecutor {
   static inline bool SelectOperation(ADAPTER& adapter, const ARGS&... args) {
     if constexpr (NO_NULL) {
       return adapter.OperationNoNull(args...);
+    } else {
+      return adapter.Operation(args...);
     }
-    return adapter.Operation(args...);
   }
 
   template<typename SINK, typename ADAPTER, typename... ARGS, size_t... Is>
@@ -920,17 +923,18 @@ struct ScalarExecutor {
       return SelectGenericConstantLoop<false, false>(
         constant, data, *generic_format.sel, generic_format.validity, sel,
         count, sink, adapter);
-    }
-    auto constant = *ConstantVector::GetData<RIGHT_TYPE>(inputs[1].get());
-    auto data = UnifiedVectorFormat::GetData<LEFT_TYPE>(generic_format);
-    if (can_have_null) {
-      return SelectGenericConstantLoop<true, true>(
+    } else {
+      auto constant = *ConstantVector::GetData<RIGHT_TYPE>(inputs[1].get());
+      auto data = UnifiedVectorFormat::GetData<LEFT_TYPE>(generic_format);
+      if (can_have_null) {
+        return SelectGenericConstantLoop<true, true>(
+          constant, data, *generic_format.sel, generic_format.validity, sel,
+          count, sink, adapter);
+      }
+      return SelectGenericConstantLoop<true, false>(
         constant, data, *generic_format.sel, generic_format.validity, sel,
         count, sink, adapter);
     }
-    return SelectGenericConstantLoop<true, false>(
-      constant, data, *generic_format.sel, generic_format.validity, sel, count,
-      sink, adapter);
   }
 
   template<bool NO_NULL, typename SINK, typename ADAPTER, typename... ARGS,
@@ -1041,14 +1045,15 @@ struct ScalarExecutor {
       StaticSelectionSink<false, true> sink(true_sel, false_sel);
       return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
         inputs, sel, count, profile, sink, adapter, indices);
+    } else {
+      RuntimeSelectionSink sink(true_sel, false_sel);
+      return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
+        inputs, sel, count, profile, sink, adapter, indices);
     }
-    RuntimeSelectionSink sink(true_sel, false_sel);
-    return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-      inputs, sel, count, profile, sink, adapter, indices);
   }
 
   template<typename POLICY, typename ADAPTER, typename... ARGS, size_t... Is>
-  DUCKDB_SCALAR_EXECUTOR_NOINLINE static idx_t SelectFallback(
+  IRS_NO_INLINE static idx_t SelectFallback(
     const std::array<VectorRef, sizeof...(ARGS)>& inputs,
     const SelectionVector& sel, idx_t count, SelectionVector* true_sel,
     SelectionVector* false_sel, const InputProfile& profile, ADAPTER& adapter,
@@ -1072,7 +1077,8 @@ struct ScalarExecutor {
                       SelectionVector* true_sel, SelectionVector* false_sel,
                       ADAPTER& adapter) {
     if (!true_sel && !false_sel) {
-      throw InternalException("Either true or false sel must be set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Either true or false sel must be set"));
     }
     if (!sel) {
       sel = FlatVector::IncrementalSelectionVector();
@@ -1108,5 +1114,3 @@ struct ScalarExecutor {
 };
 
 }  // namespace duckdb
-
-#undef DUCKDB_SCALAR_EXECUTOR_NOINLINE

@@ -169,7 +169,7 @@ ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
   auto* stats = stats_cast(ctx.stats);
   const auto* scale = ScaleOf(ctx);
 
-  return Resolve(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale> {
     if (IsBM15()) {
       return ScoreFunction::Make<Bm15Score<HasScale>>(ctx.boost, *stats, freq,
                                                       scale);
@@ -262,10 +262,6 @@ bool BM25::Compatible(const ScorerOptions& persisted) const noexcept {
   }
   const auto* other = std::get_if<Options>(&persisted.params);
   return other && other->b == _b && other->approximate == _approximate;
-}
-
-std::string BM25::ToString() const {
-  return absl::StrCat("bm25(k1=", _k, ", b=", _b, ")");
 }
 
 bool BM25::equals(const Scorer& other) const noexcept {

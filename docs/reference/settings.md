@@ -312,14 +312,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error, its message and, where there is one, a detail, a hint, the context, and the place in the query that is wrong, as its `position`, counted from 0, and its `length`:
 
 ```bash
 serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
+{"sqlstate":"42P01","message":"relation \"item\" does not exist","hint":"Did you mean \"items\"?","position":74,"length":4}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.
@@ -725,7 +725,6 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `azure_account_name` | The Azure storage account name. When it is set, credentials are detected automatically. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
-| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `superuser` | `1` |
 | `azure_credential_chain` | Azure credential providers to try in order, separated by `;`, such as `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `superuser` | `blob.core.windows.net` |
 | `azure_http_proxy` | The proxy for Azure requests, login included. Without a value, the `HTTP_PROXY` environment variable of the server applies, if it is set. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |

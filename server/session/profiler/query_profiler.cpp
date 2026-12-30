@@ -19,6 +19,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 #include <utility>
@@ -27,6 +28,8 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -49,50 +52,35 @@
 
 namespace duckdb {
 
+static QueryProfileResult& AddChild(QueryProfileResult& parent,
+                                    QueryProfileResultKind kind,
+                                    std::string_view key) {
+  auto& child =
+    *parent.children.emplace_back(std::make_unique<QueryProfileResult>());
+  child.kind = kind;
+  child.key = key;
+  return child;
+}
+
 void QueryProfileResult::AddValue(std::string_view k, Value val) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::VALUE;
-  child->key = k;
-  child->value = std::move(val);
-  children.push_back(std::move(child));
+  AddChild(*this, QueryProfileResultKind::VALUE, k).value = std::move(val);
 }
 
 QueryProfileResult& QueryProfileResult::AddObject(std::string_view k) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::OBJECT;
-  child->key = k;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::OBJECT, k);
 }
 
 QueryProfileResult& QueryProfileResult::AddList(std::string_view k) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::LIST;
-  child->key = k;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::LIST, k);
 }
 
 QueryProfileResult& QueryProfileResult::AppendObject() {
   D_ASSERT(kind == QueryProfileResultKind::LIST);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::OBJECT;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::OBJECT, {});
 }
-
-QueryProfiler::QueryProfiler(ClientContext& context_p)
-  : context(context_p),
-    running(false),
-    query_requires_profiling(false),
-    is_explain_analyze(false),
-    metrics_finalized(false) {}
 
 bool QueryProfiler::IsEnabled() const {
   return is_explain_analyze ||
@@ -246,8 +234,6 @@ bool QueryProfiler::OperatorRequiresProfiling(
   }
 }
 
-void QueryProfiler::StartExplainAnalyze() { is_explain_analyze = true; }
-
 void QueryProfiler::EndQuery() {
   std::unique_lock<absl::Mutex> guard(lock);
   query_running = false;
@@ -303,10 +289,6 @@ bool QueryProfiler::MetricIsTracked(std::string_view key) const {
     return false;
   }
   return metrics->MetricIsTracked(key);
-}
-
-MetricsTimer QueryProfiler::StartTimerInternal(std::string key) {
-  return MetricsTimer(query_metrics, std::move(key), IsEnabled());
 }
 
 std::string QueryProfiler::ToString(const ProfilerPrintFormat& format) const {
@@ -423,9 +405,9 @@ void OperatorProfiler::StartOperator(
     return;
   }
   if (active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call StartOperator while another "
-      "operator is active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call "
+                            "StartOperator while another operator is active"));
   }
   active_operator = phys_op;
 
@@ -448,13 +430,11 @@ void OperatorMetrics::GatherMetrics(ClientContext& context, double elapsed_time,
   }
   auto& buffer_manager = BufferManager::GetBufferManager(context);
   auto used_memory = buffer_manager.GetBufferPool().GetUsedMemory(false);
-  if (used_memory > system_peak_buffer_manager_memory) {
-    system_peak_buffer_manager_memory = used_memory;
-  }
+  system_peak_buffer_manager_memory =
+    std::max(system_peak_buffer_manager_memory, used_memory);
   auto used_swap = buffer_manager.GetUsedSwap();
-  if (used_swap > system_peak_temp_directory_size) {
-    system_peak_temp_directory_size = used_swap;
-  }
+  system_peak_temp_directory_size =
+    std::max(system_peak_temp_directory_size, used_swap);
 }
 
 void OperatorMetrics::MergeInternal(const OperatorMetrics& other) {
@@ -463,13 +443,10 @@ void OperatorMetrics::MergeInternal(const OperatorMetrics& other) {
   intermediate_size_bytes += other.intermediate_size_bytes;
   rows_scanned += other.rows_scanned;
   row_groups_scanned += other.row_groups_scanned;
-  if (other.system_peak_buffer_manager_memory >
-      system_peak_buffer_manager_memory) {
-    system_peak_buffer_manager_memory = other.system_peak_buffer_manager_memory;
-  }
-  if (other.system_peak_temp_directory_size > system_peak_temp_directory_size) {
-    system_peak_temp_directory_size = other.system_peak_temp_directory_size;
-  }
+  system_peak_buffer_manager_memory = std::max(
+    system_peak_buffer_manager_memory, other.system_peak_buffer_manager_memory);
+  system_peak_temp_directory_size = std::max(
+    system_peak_temp_directory_size, other.system_peak_temp_directory_size);
 }
 
 void OperatorMetrics::Accumulate(const OperatorMetrics& other) {
@@ -492,9 +469,9 @@ void OperatorProfiler::EndOperator(optional_ptr<DataChunk> chunk) {
     return;
   }
   if (!active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call EndOperator while no operator is "
-      "active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call EndOperator "
+                            "while no operator is active"));
   }
 
   auto& info = GetOperatorMetrics(*active_operator);
@@ -509,9 +486,9 @@ void OperatorProfiler::FinishSource(GlobalSourceState& gstate,
     return;
   }
   if (!active_operator) {
-    throw InternalException(
-      "OperatorProfiler: Attempting to call FinishSource while no operator is "
-      "active");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OperatorProfiler: Attempting to call FinishSource "
+                            "while no operator is active"));
   }
   FinishSource(*active_operator, gstate, lstate);
 }
@@ -582,16 +559,12 @@ void QueryProfiler::Flush(OperatorProfiler& profiler) {
       info.SetExtraInfo(node.second.GetExtraInfo());
     }
 
-    if (node.second.system_peak_buffer_manager_memory >
-        query_metrics.system_peak_buffer_memory) {
-      query_metrics.system_peak_buffer_memory =
-        node.second.system_peak_buffer_manager_memory;
-    }
-    if (node.second.system_peak_temp_directory_size >
-        query_metrics.system_peak_temp_dir_size) {
-      query_metrics.system_peak_temp_dir_size =
-        node.second.system_peak_temp_directory_size;
-    }
+    query_metrics.system_peak_buffer_memory =
+      std::max(query_metrics.system_peak_buffer_memory,
+               node.second.system_peak_buffer_manager_memory);
+    query_metrics.system_peak_temp_dir_size =
+      std::max(query_metrics.system_peak_temp_dir_size,
+               node.second.system_peak_temp_directory_size);
     node.second.ResetMetrics();
   }
 }
@@ -712,14 +685,8 @@ Value QueryProfiler::JSONSanitize(const Value& input) {
   InsertionOrderPreservingMap<std::string> result;
   for (auto& child : MapValue::GetChildren(input)) {
     auto& struct_children = StructValue::GetChildren(child);
-    auto key = struct_children[0].GetValue<std::string>();
-
-    if (absl::StartsWith(key, "__")) {
-      absl::StrReplaceAll({{"__", ""}}, &key);
-      absl::StrReplaceAll({{"_", " "}}, &key);
-      key = StringUtil::Title(key);
-    }
-    result[key] = struct_children[1].GetValue<std::string>();
+    result[RenderTree::DisplayKey(struct_children[0].GetValue<std::string>())] =
+      struct_children[1].GetValue<std::string>();
   }
   return Value::MAP(result);
 }
@@ -830,7 +797,7 @@ static void QueryProfileResultToJSON(JSONStringWriter& writer,
         sorted_children;
       sorted_children.reserve(node.children.size());
       for (auto& child : node.children) {
-        sorted_children.push_back(*child);
+        sorted_children.emplace_back(*child);
       }
       absl::c_sort(sorted_children, [](const QueryProfileResult& a,
                                        const QueryProfileResult& b) {
@@ -848,7 +815,8 @@ static void QueryProfileResultToJSON(JSONStringWriter& writer,
       return;
     }
     default:
-      throw InternalException("Unknown QueryProfileResultKind");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown QueryProfileResultKind"));
   }
 }
 
@@ -891,8 +859,6 @@ std::unique_ptr<QueryProfileResult> QueryProfiler::ToResultTree() const {
   return result;
 }
 
-bool QueryProfiler::HasRoot() const { return root != nullptr; }
-
 std::string QueryProfiler::ToJSON() const {
   absl::MutexLock guard(lock);
   JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN |
@@ -907,8 +873,9 @@ void QueryProfiler::WriteToFile(const char* path, std::string& info) const {
     FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
   auto file = irs::Runtime::Get().Files().OpenFile(path, flags);
   if (!file) {
-    throw IOException(
-      "Could not open the profiling output file \"%s\" for writing", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not open the profiling output file \"", path,
+                            "\" for writing"));
   }
   file->Write((void*)info.c_str(), info.size());
   file->Close();
@@ -932,15 +899,14 @@ std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(
   auto params = root_p.ParamsToValue();
   info.SetExtraInfo(std::move(params));
 
-  tree_map.insert(
-    std::make_pair(std::reference_wrapper<const PhysicalOperator>(root_p),
-                   std::reference_wrapper<ProfilingNode>(*node)));
+  tree_map.emplace(std::reference_wrapper<const PhysicalOperator>(root_p),
+                   std::reference_wrapper<ProfilingNode>(*node));
   if (root_p.type == PhysicalOperatorType::CTE_SCAN) {
     auto& cte_scan = downCast<PhysicalColumnDataScan>(root_p);
     if (cte_scan.cte_source) {
-      tree_map.insert(std::make_pair(
+      tree_map.emplace(
         std::reference_wrapper<const PhysicalOperator>(*cte_scan.cte_source),
-        std::reference_wrapper<ProfilingNode>(*node)));
+        std::reference_wrapper<ProfilingNode>(*node));
     }
   }
   auto children = root_p.GetChildren();

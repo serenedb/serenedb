@@ -12,6 +12,8 @@
 // This file contains the implementation of the boolean
 // operations AND OR !
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -173,7 +175,7 @@ struct TernaryOr {
 
 struct NotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
+  static TR Operation(TA left) {
     return !left;
   }
 };
@@ -187,10 +189,10 @@ void VectorOperations::And(const Vector& left, const Vector& right,
   const bool right_is_const =
     right.GetVectorType() == VectorType::CONSTANT_VECTOR;
   if (!left_is_const && !right_is_const && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for And - left has %d rows but right has "
-      "%d",
-      left.size(), right.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Mismatch in input vector sizes for And - left has ", left.size(),
+              " rows but right has ", right.size()));
   }
   TemplatedBooleanNullmask<TernaryAnd>(left, right, result);
 }
@@ -202,10 +204,9 @@ void VectorOperations::Or(const Vector& left, const Vector& right,
   const bool right_is_const =
     right.GetVectorType() == VectorType::CONSTANT_VECTOR;
   if (!left_is_const && !right_is_const && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for Or - left has %d rows but right has "
-      "%d",
-      left.size(), right.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Mismatch in input vector sizes for Or - left has ",
+                            left.size(), " rows but right has ", right.size()));
   }
   TemplatedBooleanNullmask<TernaryOr>(left, right, result);
 }

@@ -56,26 +56,6 @@ WindowFunction::WindowFunction(
   this->evaluate = evaluate;
 }
 
-WindowFunction::WindowFunction(
-  std::vector<LogicalType> arguments, LogicalType return_type,
-  ExpressionType window_enum, window_bind_function_t bind,
-  window_bounds_function_t bounds, window_sharing_function_t sharing,
-  window_global_function_t global, window_local_function_t local,
-  window_sink_function_t sink, window_finalize_function_t finalize,
-  window_evaluate_function_t evaluate)
-  : WindowFunction{Identifier{},
-                   std::move(arguments),
-                   std::move(return_type),
-                   window_enum,
-                   bind,
-                   bounds,
-                   sharing,
-                   global,
-                   local,
-                   sink,
-                   finalize,
-                   evaluate} {}
-
 std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(
   ClientContext& context,
   std::vector<std::unique_ptr<Expression>> arguments) const {
@@ -85,17 +65,6 @@ std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(
 
 BoundWindowFunction::BoundWindowFunction(const WindowFunction& function)
   : BoundWindowFunction{std::make_shared<const WindowFunction>(function)} {}
-
-BoundWindowFunction::BoundWindowFunction(
-  std::shared_ptr<const WindowFunction> function)
-  : BaseWindowFunction{*function},
-    BoundSimpleFunction{*function},
-    window_enum{function->window_enum},
-    _definition{std::move(function)} {}
-
-bool BoundWindowFunction::operator==(const BoundWindowFunction& other) const {
-  return window_enum == other.window_enum && HasSameCall(other);
-}
 
 std::unique_ptr<GlobalSinkState> BoundWindowFunction::GetGlobalState(
   ClientContext& client, const WindowExecutor& executor, idx_t payload_count,

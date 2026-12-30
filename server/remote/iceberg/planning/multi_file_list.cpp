@@ -12,7 +12,7 @@
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/optimizer/filter_pushdown/combiner.hpp"
@@ -30,20 +30,6 @@ IcebergMultiFileList::IcebergMultiFileList(
       std::make_unique<IcebergScanPlanner>(context, std::move(scan_info))),
     delete_execution(std::make_shared<IcebergDeleteExecutionState>()) {}
 
-IcebergMultiFileList::IcebergMultiFileList(
-  std::unique_ptr<IcebergScanPlanner> planner_p,
-  std::shared_ptr<IcebergDeleteExecutionState> delete_execution_p)
-  : planner(std::move(planner_p)),
-    delete_execution(std::move(delete_execution_p)) {}
-
-IcebergMultiFileList::~IcebergMultiFileList() = default;
-
-IcebergScanPlanner& IcebergMultiFileList::GetScanPlanner() { return *planner; }
-
-const IcebergScanPlanner& IcebergMultiFileList::GetScanPlanner() const {
-  return *planner;
-}
-
 void IcebergMultiFileList::Bind(std::vector<LogicalType>& return_types,
                                 std::vector<Identifier>& names) const {
   auto& columns = planner->GetSchema().columns;
@@ -54,12 +40,6 @@ void IcebergMultiFileList::Bind(std::vector<LogicalType>& return_types,
     return_types.push_back(column->type);
   }
   QueryResult::DeduplicateColumns(names);
-}
-
-std::shared_ptr<IcebergDeleteData>
-IcebergMultiFileList::GetExistingPositionalDeleteData(
-  std::string_view file_path) const {
-  return delete_execution->GetExistingPositionalDeleteData(file_path);
 }
 
 IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(
@@ -144,14 +124,6 @@ std::vector<OpenFileInfo> IcebergMultiFileList::GetAllFiles() const {
     result.push_back(std::move(file));
   }
   return result;
-}
-
-FileExpandResult IcebergMultiFileList::GetExpandResult() const {
-  return FileExpandResult::MULTIPLE_FILES;
-}
-
-idx_t IcebergMultiFileList::GetTotalFileCount() const {
-  return planner->GetTotalFileCount();
 }
 
 OpenFileInfo IcebergMultiFileList::GetFile(idx_t file_id) const {

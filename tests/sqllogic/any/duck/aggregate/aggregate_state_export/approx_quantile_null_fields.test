@@ -1,0 +1,46 @@
+control substitution on
+
+query
+SELECT finalize(to_aggregate_state({
+    'count': 2::UBIGINT, 'min': 5::DOUBLE, 'max': 9::DOUBLE,
+    'centroids': [{'mean': 5::DOUBLE, 'weight': 1::DOUBLE},
+                  {'mean': 9::DOUBLE, 'weight': 1::DOUBLE}]
+}, 'approx_quantile', ['DOUBLE', 'FLOAT[]'], [NULL, [1.0, 0.0]::FLOAT[]])) AS extremes;
+----
+extremes
+{9,5}
+
+foreach missing count min max centroids
+
+statement error
+SELECT finalize(to_aggregate_state({
+    'count': CASE WHEN '${missing}' <> 'count' THEN 1::UBIGINT END,
+    'min': CASE WHEN '${missing}' <> 'min' THEN 5::DOUBLE END,
+    'max': CASE WHEN '${missing}' <> 'max' THEN 5::DOUBLE END,
+    'centroids': CASE WHEN '${missing}' <> 'centroids'
+                      THEN [{'mean': 5::DOUBLE, 'weight': 1::DOUBLE}] END
+}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): Invalid approx_quantile state - the state fields cannot be NULL\n$
+
+
+endloop
+
+foreach missing centroid mean weight
+
+statement error
+SELECT finalize(to_aggregate_state({
+    'count': 2::UBIGINT, 'min': 5::DOUBLE, 'max': 9::DOUBLE,
+    'centroids': [
+        {'mean': 5::DOUBLE, 'weight': 1::DOUBLE},
+        CASE WHEN '${missing}' <> 'centroid' THEN {
+            'mean': CASE WHEN '${missing}' <> 'mean' THEN 9::DOUBLE END,
+            'weight': CASE WHEN '${missing}' <> 'weight' THEN 1::DOUBLE END
+        } END
+    ]
+}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): Invalid approx_quantile state - the centroids cannot be NULL\n$
+
+
+endloop

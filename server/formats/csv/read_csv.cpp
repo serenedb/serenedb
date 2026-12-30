@@ -18,6 +18,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/csv/reader/error.hpp"
@@ -44,8 +46,6 @@ std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo& file,
   return CSVFileHandle::OpenFile(context, file, options,
                                  CachingMode::CACHE_REMOTE_ONLY);
 }
-
-ReadCSVData::ReadCSVData() {}
 
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(
   TableFunction& table_function) {
@@ -109,7 +109,8 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(
 static void CSVReaderSerialize(Serializer& serializer,
                                const optional_ptr<FunctionData> bind_data_p,
                                const BoundTableFunction& function) {
-  throw NotImplementedException("CSVReaderSerialize not implemented");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("CSVReaderSerialize not implemented"));
 }
 
 static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
@@ -126,7 +127,7 @@ static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
   if (options.sql_types_per_column.empty()) {
     return idx < options.sql_type_list.size();
   }
-  return options.sql_types_per_column.contains(bind_data.columns[idx].name);
+  return options.DeclaresType(bind_data.names, idx);
 }
 
 static bool PushdownProjectionExpression(
@@ -143,14 +144,7 @@ static bool PushdownProjectionExpression(
   // separate finalize expressions, not parsed from the file. Retyping them
   // here would desync those expressions, so leave the cast in place.
   // See test/sql/copy/csv/csv_hive.test
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   if (ColumnTypeWasSpecified(bind_data, idx)) {

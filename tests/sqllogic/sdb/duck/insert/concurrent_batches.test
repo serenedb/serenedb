@@ -1,0 +1,21 @@
+control substitution on
+
+statement ok
+CREATE TABLE appends(worker INTEGER, i INTEGER);
+
+loop worker 0 8
+
+connection writer${worker}
+statement async ok
+INSERT INTO appends SELECT ${worker}, i FROM range(2000) t(i);
+
+endloop
+
+wait
+
+query
+SELECT count(*) AS total, count(DISTINCT worker) AS writers,
+       count(DISTINCT (worker, i)) AS distinct_rows FROM appends;
+----
+total	writers	distinct_rows
+16000	8	16000

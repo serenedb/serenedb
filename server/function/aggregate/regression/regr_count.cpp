@@ -11,7 +11,6 @@
 
 #include "server/function/aggregate/regression/regr_count.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/regression/functions.hpp"
 #include "server/function/set.hpp"
@@ -19,12 +18,7 @@
 namespace duckdb {
 
 AggregateFunction RegrCountFun::GetFunction() {
-  auto regr_count =
-    AggregateFunction::BinaryAggregate<uint64_t, double, double, uint32_t,
-                                       RegrCountFunction>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::UINTEGER);
-  regr_count.GetSignature().GetParameter(0).SetName("y");
-  regr_count.GetSignature().GetParameter(1).SetName("x");
+  auto regr_count = MakePairAggregate<uint64_t, RegrCountFunction, uint32_t>();
   regr_count.SetName("regr_count");
   regr_count.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   return regr_count;

@@ -12,7 +12,8 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -113,32 +114,18 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput& input,
         StructBoundCastData::StructToStructCast,
         StructBoundCastData::BindStructToStructCast(input, source, target),
         StructBoundCastData::InitStructCastLocalState);
-    case LogicalTypeId::VARCHAR: {
-      // bind a cast in which we convert all child entries to VARCHAR entries
-      auto& tuple_children = StructType::GetChildTypes(source);
-      child_list_t<LogicalType> varchar_children;
-      varchar_children.reserve(tuple_children.size());
-      for (auto& child_entry : tuple_children) {
-        varchar_children.emplace_back(child_entry.first, LogicalType::VARCHAR);
-      }
-      auto varchar_type = LogicalType::TUPLE(std::move(varchar_children));
-      auto data = StructBoundCastData::BindStructToStructCast(input, source,
-                                                              varchar_type);
-      auto& tuple_data = downCast<StructBoundCastData>(*data);
-      tuple_data.child_texts.reserve(tuple_children.size());
-      for (auto& child_entry : tuple_children) {
-        tuple_data.child_texts.push_back(
-          VectorCastHelpers::BindChildText(input, child_entry.second));
-      }
-      NestedToVarcharCast::WrapChildCasts(input, tuple_children, tuple_data);
-      return BoundCastInfo(TupleToVarcharCast, std::move(data),
+    case LogicalTypeId::VARCHAR:
+      return BoundCastInfo(TupleToVarcharCast,
+                           StructBoundCastData::BindChildTexts(input, source),
                            StructBoundCastData::InitStructCastLocalState);
-    }
     case LogicalTypeId::MAP:
       // a TUPLE is unnamed, so (unlike a named STRUCT) it cannot be cast to a
       // MAP
-      throw TypeMismatchException(input.query_location, source, target,
-                                  "Cannot cast unnamed STRUCTs to MAP");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
+        ERR_MSG("Type ", source.ToString(), " does not match with ",
+                target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
+        CURSOR_POS(input.query_location));
     default:
       return TryVectorNullCast;
   }

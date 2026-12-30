@@ -27,8 +27,7 @@
 
 #include "iresearch/utils/icu/locale.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class CaseFolding : uint8_t {
   DEFAULT,
@@ -47,7 +46,9 @@ enum class CaseMapping : uint8_t {
 class CaseMap {
  public:
   static void ToLower(CaseLocale locale, const uint32_t* input, size_t size,
-                      std::vector<uint32_t>& output);
+                      std::vector<uint32_t>& output) {
+    ToLower(locale, input, size, 0, size, output);
+  }
   static void ToLower(CaseLocale locale, const uint32_t* text, size_t size,
                       size_t begin, size_t end, std::vector<uint32_t>& output);
   static void ToUpper(CaseLocale locale, const uint32_t* input, size_t size,
@@ -66,5 +67,4 @@ class CaseMap {
                           CaseFolding folding, uint32_t c);
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

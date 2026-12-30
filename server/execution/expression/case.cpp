@@ -11,7 +11,9 @@
 
 #include "server/planner/expression/case.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -239,53 +241,9 @@ static void ListFillLoop(const Vector& vector, Vector& result,
   }
 }
 
-void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
+void ExpressionExecutor::FillNested(const Vector& vector, Vector& result,
                                     const SelectionVector& sel, sel_t count) {
   switch (result.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedFillLoop<int8_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedFillLoop<int16_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedFillLoop<int32_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedFillLoop<int64_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedFillLoop<uint8_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedFillLoop<uint16_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedFillLoop<uint32_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedFillLoop<uint64_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedFillLoop<hugeint_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedFillLoop<uhugeint_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedFillLoop<float>(vector, result, sel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedFillLoop<double>(vector, result, sel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedFillLoop<interval_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedFillLoop<string_t>(vector, result, sel, count);
-      StringVector::AddHeapReference(result, vector);
-      break;
     case PhysicalType::STRUCT: {
       if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
           DictionaryVector::Child(vector).GetVectorType() ==
@@ -346,10 +304,23 @@ void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
       break;
     }
     default:
-      throw NotImplementedException(
-        "Unimplemented type for case expression: %s",
-        result.GetType().ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for case expression: ",
+                              result.GetType().ToString()));
   }
+}
+
+void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
+                                    const SelectionVector& sel, sel_t count) {
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    result.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedFillLoop<T>(vector, result, sel, count);
+      if constexpr (std::is_same_v<T, string_t>) {
+        StringVector::AddHeapReference(result, vector);
+      }
+    },
+    [&] { FillNested(vector, result, sel, count); });
 }
 
 }  // namespace duckdb

@@ -15,10 +15,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <map>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -237,7 +240,7 @@ void TableMetadataLine::RenderLine(
       bool is_last = render_idx + 1 == render_table.column_renders.size();
       if (column_idx < column_render.columns.size()) {
         auto& col = column_render.columns[column_idx];
-        column_line += " ";
+        column_line += ' ';
         highlight.PrintText(column_line, PrintOutput::STDOUT, layout_type);
         // render each of the components
         for (idx_t component_idx = 0; component_idx < col.components.size();
@@ -365,7 +368,8 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
   max_component_widths.resize(component_count);
   for (auto& row : render_row.columns) {
     if (row.components.size() != component_count) {
-      throw InternalException("Component count is misaligned");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Component count is misaligned"));
     }
     for (idx_t component_idx = 0; component_idx < row.components.size();
          component_idx++) {
@@ -377,9 +381,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
   column_renders.push_back(std::move(render_row));
 
   render_width = table_name_length + 4;
-  if (PerColumnWidth() > render_width) {
-    render_width = PerColumnWidth();
-  }
+  render_width = std::max(render_width, PerColumnWidth());
   if (table.estimated_size.IsValid()) {
     const auto estimated_size = absl::StrCat(table.estimated_size.GetIndex());
     const auto formatted =
@@ -387,9 +389,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
     estimated_size_text =
       absl::StrCat(formatted.empty() ? estimated_size : formatted, " rows");
     estimated_size_length = ShellState::RenderLength(estimated_size_text);
-    if (estimated_size_length.GetIndex() + 4 > render_width) {
-      render_width = estimated_size_length.GetIndex() + 4;
-    }
+    render_width = std::max(render_width, estimated_size_length.GetIndex() + 4);
   }
 }
 
@@ -483,9 +483,7 @@ void RenderLineDisplay(ShellHighlight& highlight, std::string text,
 idx_t ShellState::GetMaxRenderWidth() const {
   idx_t max_render_width =
     max_width == 0 ? duckdb::Printer::TerminalWidth() : max_width;
-  if (max_render_width < 80) {
-    max_render_width = 80;
-  }
+  max_render_width = std::max<idx_t>(max_render_width, 80);
   return max_render_width;
 }
 

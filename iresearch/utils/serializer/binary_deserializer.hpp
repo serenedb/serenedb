@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
@@ -20,10 +22,15 @@ namespace duckdb {
 class BinaryDeserializer final : public Deserializer {
  public:
   using List = TypedList<BinaryDeserializer>;
+  using Refuse = absl::FunctionRef<void(const std::string& error)>;
 
-  explicit BinaryDeserializer(ReadStream& stream) : stream(stream) {
+  explicit BinaryDeserializer(ReadStream& stream,
+                              const Refuse* refuse = nullptr)
+    : stream(stream), refuse(refuse) {
     deserialize_enum_from_string = false;
   }
+
+  [[noreturn]] void ThrowInvalid(const std::string& error) const final;
 
   template<typename T>
   std::unique_ptr<T> Deserialize() {
@@ -51,6 +58,7 @@ class BinaryDeserializer final : public Deserializer {
 
  private:
   ReadStream& stream;
+  const Refuse* refuse;
   idx_t nesting_level = 0;
 
   // Allow peeking 1 field ahead
@@ -103,32 +111,30 @@ class BinaryDeserializer final : public Deserializer {
   // Nested Types Hooks
   //===--------------------------------------------------------------------===//
   void OnPropertyBegin(const field_id_t field_id, const char* tag) final;
-  void OnPropertyEnd() final;
+  void OnPropertyEnd() final {}
   bool OnOptionalPropertyBegin(const field_id_t field_id,
                                const char* tag) final;
-  void OnOptionalPropertyEnd(bool present) final;
+  void OnOptionalPropertyEnd(bool present) final {}
   void OnObjectBegin() final;
   void OnObjectEnd() final;
-  idx_t OnListBegin() final;
-  void OnListEnd() final;
-  bool OnNullableBegin() final;
-  void OnNullableEnd() final;
-
-  bool CanDeserializeProperty(const field_id_t field_id, const char* tag) final;
+  idx_t OnListBegin() final { return VarIntDecode<idx_t>(); }
+  void OnListEnd() final {}
+  bool OnNullableBegin() final { return ReadBool(); }
+  void OnNullableEnd() final {}
 
   //===--------------------------------------------------------------------===//
   // Primitive Types
   //===--------------------------------------------------------------------===//
-  bool ReadBool() final;
-  char ReadChar() final;
-  int8_t ReadSignedInt8() final;
-  uint8_t ReadUnsignedInt8() final;
-  int16_t ReadSignedInt16() final;
-  uint16_t ReadUnsignedInt16() final;
-  int32_t ReadSignedInt32() final;
-  uint32_t ReadUnsignedInt32() final;
-  int64_t ReadSignedInt64() final;
-  uint64_t ReadUnsignedInt64() final;
+  bool ReadBool() final { return static_cast<bool>(ReadPrimitive<uint8_t>()); }
+  char ReadChar() final { return ReadPrimitive<char>(); }
+  int8_t ReadSignedInt8() final { return VarIntDecode<int8_t>(); }
+  uint8_t ReadUnsignedInt8() final { return VarIntDecode<uint8_t>(); }
+  int16_t ReadSignedInt16() final { return VarIntDecode<int16_t>(); }
+  uint16_t ReadUnsignedInt16() final { return VarIntDecode<uint16_t>(); }
+  int32_t ReadSignedInt32() final { return VarIntDecode<int32_t>(); }
+  uint32_t ReadUnsignedInt32() final { return VarIntDecode<uint32_t>(); }
+  int64_t ReadSignedInt64() final { return VarIntDecode<int64_t>(); }
+  uint64_t ReadUnsignedInt64() final { return VarIntDecode<uint64_t>(); }
   float ReadFloat() final;
   double ReadDouble() final;
   std::string ReadString() final;

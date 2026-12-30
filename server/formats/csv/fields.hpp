@@ -24,6 +24,7 @@
 
 #include <string_view>
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "server/formats/copy/from.hpp"
 
@@ -56,17 +57,18 @@ CopyFieldKind ReadCopyFieldInto(const CopyFromRules& rules, idx_t column,
       return CopyFieldKind::DEFAULT_VALUE;
     }
     value = raw;
-    if (raw.find('\\') != std::string_view::npos) {
+    if (raw.contains('\\')) {
       bool escaped_high_or_nul;
       value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
       if (escaped_high_or_nul &&
           !simdutf::validate_utf8_text(value.data(), value.size())) {
-        ThrowCopyError("22021", CopyInvalidUtf8(value));
+        ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
+                       CopyInvalidUtf8(value));
       }
     }
     return CopyFieldKind::VALUE;
   }
-  if (raw.find(options.quote) == std::string_view::npos) {
+  if (!raw.contains(options.quote)) {
     const bool force_not_null =
       !rules.force_not_null.empty() && rules.force_not_null[column];
     if (!force_not_null && raw == options.null_str) {

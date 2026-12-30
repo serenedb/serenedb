@@ -224,7 +224,7 @@ void BM_Merge(benchmark::State& state) {
     [next = std::make_shared<std::atomic<irs::field_id>>(1000)](irs::field_id) {
       return next->fetch_add(1);
     },
-    DEFAULT_ROW_GROUP_SIZE,
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
   const tests::merge::MergeSession session{threads};

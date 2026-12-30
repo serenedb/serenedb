@@ -15,8 +15,11 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/optimizer/join_order/join_relation_set.hpp"
@@ -27,19 +30,14 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
-
-GenerateJoinRelation::GenerateJoinRelation(
-  optional_ptr<JoinRelationSet> set, std::unique_ptr<LogicalOperator> op_p)
-  : set(set), op(std::move(op_p)) {}
-
-QueryGraphManager::QueryGraphManager(ClientContext& context)
-  : context(context), relation_manager(context) {}
 
 void QueryGraphManager::BuildPredicateModel() {
   predicate_model.Clear();
@@ -110,13 +108,13 @@ void QueryGraphManager::BuildPredicateModel() {
       find_root(binding_to_component[predicate.GetEqualityBinding(true)]);
     auto entry = root_to_equivalence_id.find(root);
     if (entry == root_to_equivalence_id.end()) {
-      entry = root_to_equivalence_id
-                .insert(std::make_pair(root, root_to_equivalence_id.size()))
-                .first;
+      entry =
+        root_to_equivalence_id.emplace(root, root_to_equivalence_id.size())
+          .first;
       equality_class_predicates.emplace_back();
     }
     predicate.SetEqualityClassIndex(optional_idx(entry->second));
-    equality_class_predicates[entry->second].push_back(predicate);
+    equality_class_predicates[entry->second].emplace_back(predicate);
   }
 
   for (idx_t equality_class_index = 0;
@@ -229,9 +227,9 @@ bool QueryGraphManager::Build(JoinOrderOptimizer& optimizer,
     for (auto predicate_index : join_operator->costing_predicate_indices) {
       auto inserted = operator_costing_predicates.insert(predicate_index);
       if (!inserted.second) {
-        throw InternalException(
-          "Join-order predicate %llu belongs to multiple operator occurrences",
-          predicate_index);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Join-order predicate ", predicate_index,
+                                " belongs to multiple operator occurrences"));
       }
     }
   }
@@ -247,16 +245,8 @@ bool QueryGraphManager::Build(JoinOrderOptimizer& optimizer,
   return true;
 }
 
-const JoinPredicateModel& QueryGraphManager::GetPredicateModel() const {
-  return predicate_model;
-}
-
 JoinRelationSet& QueryGraphManager::GetTotalRelation() {
-  std::vector<RelationIndex> relations;
-  relations.reserve(relation_manager.NumRelations());
-  for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
-    relations.emplace_back(i);
-  }
+  auto relations = irs::Indexes<RelationIndex>(relation_manager.NumRelations());
   return set_manager.GetJoinRelation(relations);
 }
 
@@ -278,37 +268,19 @@ void QueryGraphManager::GetColumnBinding(const Expression& root_expr,
 
 void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
                                               ColumnBinding& binding) {
-  switch (expression.GetExpressionClass()) {
-    case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& colref = downCast<BoundColumnRefExpression>(expression);
-      D_ASSERT(colref.Depth() == 0);
-      if (!colref.Binding().table_index.IsValid()) {
-        return;
-      }
-      auto normalized =
-        relation_manager.TryNormalizeBinding(colref.Binding(), binding);
-      D_ASSERT(normalized);
-      if (!normalized) {
-        return;
-      }
-      return;
-    }
-    case ExpressionClass::BOUND_FUNCTION: {
-      if (!BoundCastExpression::IsCast(expression)) {
-        return;
-      }
-      auto& cast = downCast<BoundFunctionExpression>(expression);
-      if (BoundCastExpression::IsTryCast(cast) ||
-          !BoundCastExpression::CastIsInvertible(
-            BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
-        return;
-      }
-      GetEquivalenceBinding(BoundCastExpression::Child(cast), binding);
-      return;
-    }
-    default:
-      return;
+  const auto& column = BoundCastExpression::BelowCasts(
+    expression, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return;
   }
+  const auto& colref = downCast<BoundColumnRefExpression>(column);
+  D_ASSERT(colref.Depth() == 0);
+  if (!colref.Binding().table_index.IsValid()) {
+    return;
+  }
+  [[maybe_unused]] const auto normalized =
+    relation_manager.TryNormalizeBinding(colref.Binding(), binding);
+  D_ASSERT(normalized);
 }
 
 static std::unique_ptr<LogicalOperator> PushFilter(
@@ -504,7 +476,8 @@ static std::unique_ptr<LogicalOperator> ExtractJoinRelation(
       return result;
     }
   }
-  throw InternalException("Could not find relation in parent node (?)");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Could not find relation in parent node (?)"));
 }
 
 static void KeepColumnsOfMovedFilters(
@@ -578,9 +551,10 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
   for (auto& join_operator : join_operators) {
     if (JoinOrderConflictDetector::MustApplyAsOperator(*join_operator) &&
         !reconstructed_operators.count(join_operator->index)) {
-      throw InternalException(
-        "Join-order optimizer did not reconstruct operator occurrence %llu",
-        join_operator->index);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Join-order optimizer did not reconstruct operator occurrence ",
+                join_operator->index));
     }
   }
 
@@ -588,9 +562,9 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
   for (auto& filter : filters_and_bindings) {
     if (operator_costing_predicates.count(filter->filter_index)) {
       if (filter->filter) {
-        throw InternalException(
-          "Cost predicate %llu escaped operator reconstruction",
-          filter->filter_index);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Cost predicate ", filter->filter_index,
+                                " escaped operator reconstruction"));
       }
       continue;
     }
@@ -656,9 +630,10 @@ static JoinType GetJoinType(JoinOrderOperatorType type) {
     case JoinOrderOperatorType::ANTI:
       return JoinType::ANTI;
     default:
-      throw InternalException(
-        "Operator occurrence type %d has no comparison join type",
-        static_cast<int>(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Operator occurrence type ", static_cast<int>(type),
+                " has no comparison join type"));
   }
 }
 
@@ -697,8 +672,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
 
   auto dp_entry = plans->find(set);
   if (dp_entry == plans->end()) {
-    throw InternalException(
-      "Join Order Optimizer Error: No full plan was created");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Join Order Optimizer Error: No full plan was created"));
   }
   auto& node = dp_entry->second;
   if (!dp_entry->second->is_leaf) {
@@ -728,27 +704,28 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
           JoinRelationSet::IsSubset(*right.set, descriptor->left_total_set);
       }
       if (!direct && !inverted) {
-        throw InternalException(
-          "Could not orient operator occurrence %llu in reconstructed join "
-          "tree",
-          descriptor->index);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Could not orient operator occurrence ", descriptor->index,
+                  " in reconstructed join tree"));
       }
       D_ASSERT(
         JoinOrderConflictDetector::IsCommutative(descriptor->type) ||
         JoinRelationSet::IsSubset(descriptor->right_relations, *right.set));
       if (descriptor->type != JoinOrderOperatorType::CROSS_PRODUCT &&
           !reconstructed_operators.insert(descriptor->index).second) {
-        throw InternalException(
-          "Operator occurrence %llu was reconstructed more than once",
-          descriptor->index);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Operator occurrence ", descriptor->index,
+                                " was reconstructed more than once"));
       }
 
       for (auto predicate_index : descriptor->costing_predicate_indices) {
         auto& filter = filters_and_bindings.at(predicate_index);
         if (!filter->filter) {
-          throw InternalException(
-            "Cost predicate %llu was consumed before operator occurrence %llu",
-            predicate_index, descriptor->index);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Cost predicate ", predicate_index,
+                                  " was consumed before operator occurrence ",
+                                  descriptor->index));
         }
         filter->filter.reset();
       }
@@ -768,8 +745,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
                                 *left.set, *right.set);
         }
         if (join->conditions.empty()) {
-          throw InternalException("Operator occurrence %llu has no conditions",
-                                  descriptor->index);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Operator occurrence ", descriptor->index,
+                                  " has no conditions"));
         }
         result_operator = std::move(join);
       }
@@ -952,28 +930,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
             PushFilter(std::move(result_operator), std::move(filter));
           continue;
         }
-        // create the join condition
+        // create the join condition, whose sides are the relations available
         D_ASSERT(BoundComparisonExpression::IsComparison(*filter));
-        auto& comparison = downCast<BoundFunctionExpression>(*filter);
-        auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
-        auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
-        // we need to figure out which side is which by looking at the relations
-        // available to us
-        std::unique_ptr<Expression> left, right;
-        if (!invert) {
-          left = std::move(left_ref);
-          right = std::move(right_ref);
-        } else {
-          left = std::move(right_ref);
-          right = std::move(left_ref);
-        }
-        auto comp_type = comparison.GetExpressionType();
-        if (invert) {
-          // reverse comparison expression if we reverse the order of the
-          // children
-          comp_type = FlipComparisonExpression(comp_type);
-        }
-        JoinCondition cond(std::move(left), std::move(right), comp_type);
+        auto cond = MaybeInvertConditions(std::move(filter), invert);
         // now find the join to push it into
         if (join_node->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
           // turn into comparison join
@@ -1001,10 +960,6 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
   auto result =
     GenerateJoinRelation(result_relation, std::move(result_operator));
   return result;
-}
-
-const QueryGraphEdges& QueryGraphManager::GetQueryGraphEdges() const {
-  return query_graph;
 }
 
 void QueryGraphManager::CreateQueryGraphCrossProduct(JoinRelationSet& left,

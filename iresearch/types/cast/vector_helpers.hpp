@@ -19,8 +19,12 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -31,7 +35,7 @@ struct VectorStringCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                StringHeap& heap) {
-    return OP::template Operation<INPUT_TYPE>(input, heap);
+    return OP::Operation(input, heap);
   }
 };
 
@@ -44,7 +48,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename RESULT_TYPE, typename INPUT_TYPE>
@@ -54,7 +58,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename OP>
@@ -99,8 +103,7 @@ struct VectorTryCastErrorOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -113,8 +116,7 @@ struct VectorTryCastStringOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.result, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.result, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastStringFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -141,7 +143,8 @@ struct VectorDecimalCastOperator {
           input, result_value, data.vector_cast_data.parameters, data.width,
           data.scale)) {
       return HandleVectorCastError::Operation<RESULT_TYPE>(
-        "Failed to cast decimal value", mask, idx, data.vector_cast_data);
+        "Failed to cast decimal value", mask, idx, data.vector_cast_data,
+        ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     }
     return result_value;
   }
@@ -162,16 +165,8 @@ struct IntegerToDecimalData {
   IntegerToDecimalData(Vector& result, CastParameters& parameters,
                        uint8_t width, uint8_t scale)
     : cast_data(result, parameters, width, scale),
-      limit(PowerOfTen(width - scale)),
-      factor(PowerOfTen(scale)) {}
-
-  static NATIVE PowerOfTen(idx_t exponent) {
-    if constexpr (std::is_same_v<NATIVE, int64_t>) {
-      return NumericHelper::POWERS_OF_TEN[exponent];
-    } else {
-      return Hugeint::POWERS_OF_TEN[exponent].ToInt128();
-    }
-  }
+      limit(kPowersOfTen<NATIVE>[width - scale]),
+      factor(kPowersOfTen<NATIVE>[scale]) {}
 
   VectorDecimalCastData cast_data;
   NATIVE limit;
@@ -187,15 +182,15 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
                                                                   RESULT_TYPE>(
       input, mask, idx, data);
   }
-  return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx,
-                                                       data.vector_cast_data);
+  return HandleVectorCastError::Operation<RESULT_TYPE>(
+    std::string(), mask, idx, data.vector_cast_data,
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct IntegerToDecimalOperator {
   template<typename RESULT_TYPE>
-  using Native =
-    typename std::conditional<std::is_same_v<RESULT_TYPE, hugeint_t>,
-                              absl::int128, int64_t>::type;
+  using Native = std::conditional_t<std::is_same_v<RESULT_TYPE, hugeint_t>,
+                                    absl::int128, int64_t>;
 
   template<typename INPUT_TYPE, typename NATIVE>
   static bool Fits(INPUT_TYPE input, NATIVE limit) {
@@ -356,22 +351,11 @@ struct VectorCastHelpers {
     auto& result_type = result.GetType();
     auto width = DecimalType::GetWidth(result_type);
     auto scale = DecimalType::GetScale(result_type);
-    switch (result_type.InternalType()) {
-      case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
-                                                    parameters, width, scale);
-      case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
-                                                      parameters, width, scale);
-      default:
-        throw InternalException("Unimplemented internal type for decimal");
-    }
+    return irs::Resolve<DecimalTypes>(
+      result_type.InternalType(), [&]<typename V> IRS_FORCE_INLINE {
+        return NumericToDecimalCast<T, V, OP>(source, result, count, parameters,
+                                              width, scale);
+      });
   }
 
   template<bool STRUCT_KEY>
@@ -387,7 +371,7 @@ struct VectorCastHelpers {
       return 2;
     }
 
-    if (STRUCT_KEY) {
+    if constexpr (STRUCT_KEY) {
       needs_quotes = true;
     } else if (absl::ascii_isspace(string_data[0])) {
       needs_quotes = true;

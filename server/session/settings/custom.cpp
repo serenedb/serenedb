@@ -48,6 +48,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/search_path.hpp"
@@ -89,15 +90,12 @@ idx_t ParseSizeOrShare(const Value& input, absl::FunctionRef<idx_t()> whole) {
   if (!absl::ConsumeSuffix(&number, "%")) {
     return ParseSize(input);
   }
-  double percentage = 0;
-  const auto* const end = number.data() + number.size();
-  const auto parsed = fast_float::from_chars(number.data(), end, percentage);
-  if (parsed.ec != std::errc{} || parsed.ptr != end ||
-      !(percentage >= 0 && percentage <= 100)) {
+  const auto percentage = irs::ParseNumber<double>(number);
+  if (!percentage || !(*percentage >= 0 && *percentage <= 100)) {
     Settings::ThrowInvalid("Unable to parse valid percentage (input: ", text,
                            ")");
   }
-  const auto bytes = percentage * static_cast<double>(whole()) / 100;
+  const auto bytes = *percentage * static_cast<double>(whole()) / 100;
   return bytes >= 0x1p64 ? std::numeric_limits<idx_t>::max()
                          : static_cast<idx_t>(bytes);
 }
@@ -682,7 +680,7 @@ void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (type != "txt") {
     try {
       QueryProfiler::Get(context).CreateProfiler(type);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       Settings::ThrowInvalid("Invalid output file type: ", type);
     }
   }
@@ -902,8 +900,9 @@ void TransactionDeferrableSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid(
-    "parameter \"transaction_deferrable\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_deferrable\" cannot be reset"));
 }
 
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
@@ -934,7 +933,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_isolation\" cannot be reset"));
 }
 
 Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
@@ -952,7 +953,9 @@ void TransactionReadOnlySetting::SetLocal(ClientContext& context,
 }
 
 void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
 }
 
 std::vector<ConfigurationOption> GeneratedSettings() {

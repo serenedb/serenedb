@@ -27,6 +27,7 @@
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
 #include "server/catalog/system/listing.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/planner/relation/plan.hpp"
 
 namespace duckdb {
@@ -74,11 +75,7 @@ class ListedColumns {
     return nullptr;
   }
 
-  double Progress() const {
-    return _relations.empty() ? 100.0
-                              : 100.0 * static_cast<double>(_relation) /
-                                  static_cast<double>(_relations.size());
-  }
+  double Progress() const { return Percent(_relation, _relations.size()); }
 
  private:
   void Open(ClientContext& context, const ListedObject& relation) {
@@ -86,9 +83,7 @@ class ListedColumns {
     _definitions = {};
     try {
       _columns = sdb::connector::ColumnsOf(context, RelationOf(relation));
-    } catch (const InterruptException&) {
-      throw;
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return;
     }
     if (const auto* table = relation.object

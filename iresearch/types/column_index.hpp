@@ -15,6 +15,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -32,12 +34,10 @@ struct ColumnIndex {
   //! FIXME: this initializes the index to COLUMN_IDENTIFIER_ROW_ID (same
   //! numeric representation as INVALID_INDEX)
   ColumnIndex()
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(DConstants::INVALID_INDEX) {}
   explicit ColumnIndex(idx_t index)
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(index),
       type(LogicalType::INVALID) {}
   explicit ColumnIndex(const std::string& field)
@@ -47,8 +47,7 @@ struct ColumnIndex {
       type(LogicalType::INVALID) {}
 
   ColumnIndex(idx_t index, std::vector<ColumnIndex> child_indexes_p)
-    : has_index(true),
-      index_type(ColumnIndexType::FULL_READ),
+    : index_type(ColumnIndexType::FULL_READ),
       index(index),
       child_indexes(std::move(child_indexes_p)) {}
   ColumnIndex(const std::string& field,
@@ -91,7 +90,7 @@ struct ColumnIndex {
     }
     return true;
   }
-  inline bool operator<(const ColumnIndex& rhs) const {
+  bool operator<(const ColumnIndex& rhs) const {
     //! FIXME: does it make sense to check children here?
     return index < rhs.index;
   }
@@ -100,25 +99,24 @@ struct ColumnIndex {
   bool HasPrimaryIndex() const { return has_index; }
   idx_t GetPrimaryIndex() const {
     if (!has_index) {
-      throw InternalException(
-        "Attempted to get the primary index (numeric) for an index that "
-        "consists of a "
-        "field identifier (string: %s)",
-        field);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempted to get the primary index (numeric) for an index "
+                "that consists of a field identifier (string: ",
+                field, ")"));
     }
     return index;
   }
   const std::string& GetFieldName() const {
     if (has_index) {
-      throw InternalException(
-        "Attempted to get the field identifier (string) for an index that "
-        "consists of a "
-        "primary index (numeric: %d)",
-        index);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Attempted to get the field identifier (string) for an index "
+                "that consists of a primary index (numeric: ",
+                index, ")"));
     }
     return field;
   }
-  LogicalIndex ToLogical() const { return LogicalIndex(GetPrimaryIndex()); }
   bool HasChildren() const { return !child_indexes.empty(); }
   bool HasType() const { return type.id() != LogicalTypeId::INVALID; }
   idx_t ChildIndexCount() const { return child_indexes.size(); }
@@ -134,9 +132,9 @@ struct ColumnIndex {
   ColumnIndex RemapRootIndex(idx_t new_index) const {
     auto res = *this;
     if (!has_index) {
-      throw InternalException(
-        "Can't perform 'RemapRootIndex' on ColumnIndex without a primary "
-        "index!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Can't perform 'RemapRootIndex' on ColumnIndex "
+                              "without a primary index!"));
     }
     res.index = new_index;
     return res;
@@ -148,14 +146,15 @@ struct ColumnIndex {
   void SetType(const LogicalType& type_information) { type = type_information; }
   void SetPushdownExtract() {
     if (!HasType()) {
-      throw InternalException(
-        "Can't set pushdown-extract on a ColumnIndex without type information");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Can't set pushdown-extract on a ColumnIndex "
+                              "without type information"));
     }
     if (child_indexes.size() != 1) {
-      throw InternalException(
-        "Can't set pushdown-extract on a ColumnIndex with %d children, "
-        "expected 1",
-        child_indexes.size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Can't set pushdown-extract on a ColumnIndex with ",
+                child_indexes.size(), " children, expected 1"));
     }
     index_type = ColumnIndexType::PUSHDOWN_EXTRACT;
   }
@@ -164,7 +163,9 @@ struct ColumnIndex {
     optional_ptr<const LogicalType> cast_type = nullptr);
   const LogicalType& GetScanType() const;
   const LogicalType& GetType() const;
-  void AddChildIndex(ColumnIndex new_index);
+  void AddChildIndex(ColumnIndex new_index) {
+    this->child_indexes.push_back(std::move(new_index));
+  }
   bool IsRowIdColumn() const;
   bool IsRowNumberColumn() const;
   bool IsEmptyColumn() const;

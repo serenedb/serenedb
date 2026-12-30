@@ -1,0 +1,150 @@
+control substitution on
+
+statement ok
+CREATE SECRET (
+    TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL false
+);
+
+query
+SELECT name, value FROM sdb_settings()
+WHERE name IN ('s3_uploader_max_filesize', 's3_uploader_max_parts_per_file')
+ORDER BY name;
+----
+name	value
+s3_uploader_max_filesize	80GB
+s3_uploader_max_parts_per_file	10000
+
+statement error
+SET s3_uploader_parts_in_flight = 0;
+----
+db error: ERROR: s3_uploader_parts_in_flight must be at least 1
+
+
+statement error
+SET s3_list_concurrency = -1;
+----
+db error: ERROR: invalid value for parameter "s3_list_concurrency": "-1"
+HINT: The parameter has the type UBIGINT.
+
+
+statement ok
+CREATE SECRET (
+    TYPE R2, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL false
+);
+
+statement ok
+SET s3_uploader_max_filesize = '1MiB';
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+COPY (SELECT repeat('ax', 524288)::BLOB) TO 's3://test-bucket/${__DATABASE__}/exact' (FORMAT blob);
+
+statement error
+COPY (SELECT repeat('x', 1048577)::BLOB) TO 's3://test-bucket/${__DATABASE__}/exact' (FORMAT blob);
+----
+db error: ERROR: Upload exceeds the configured maximum file size of 1048576 bytes
+
+
+statement error
+COPY (SELECT repeat('x', 1048577)::BLOB) TO 's3://test-bucket/${__DATABASE__}/bad/excess' (FORMAT blob);
+----
+db error: ERROR: Upload exceeds the configured maximum file size of 1048576 bytes
+
+
+query
+SELECT count(*) FILTER (WHERE request.type = 'PUT') AS puts,
+       count(*) FILTER (WHERE request.type = 'POST') AS posts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/${__DATABASE__}/exact%';
+----
+puts	posts
+1	0
+
+query
+SELECT size, content = repeat('ax', 524288)::BLOB AS intact
+FROM read_blob('s3://test-bucket/${__DATABASE__}/exact');
+----
+size	intact
+1048576	t
+
+query
+SELECT count(*) AS published FROM glob('s3://test-bucket/${__DATABASE__}/bad/*');
+----
+published
+0
+
+statement ok
+RESET s3_uploader_max_filesize;
+
+statement ok
+COPY (SELECT ''::BLOB) TO 's3://test-bucket/${__DATABASE__}/empty' (FORMAT blob);
+
+query
+SELECT size FROM read_blob('s3://test-bucket/${__DATABASE__}/empty');
+----
+size
+0
+
+statement ok
+SET s3_uploader_parts_in_flight = 1;
+
+foreach bytes 5242879 5242880 5242881 10485760
+
+statement ok
+COPY (SELECT repeat('x', ${bytes})::BLOB) TO 's3://test-bucket/${__DATABASE__}/boundary/${bytes}' (FORMAT blob);
+
+query
+SELECT size = ${bytes} AS exact, content = repeat('x', ${bytes})::BLOB AS intact
+FROM read_blob('s3://test-bucket/${__DATABASE__}/boundary/${bytes}');
+----
+exact	intact
+t	t
+
+endloop
+
+query
+SELECT count(*) FILTER (WHERE request.type = 'PUT') AS puts,
+       count(*) FILTER (WHERE request.type = 'POST') AS posts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/${__DATABASE__}/boundary/5242880%';
+----
+puts	posts
+1	0
+
+query
+SELECT count(*) FILTER (WHERE request.type = 'POST') AS posts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/${__DATABASE__}/boundary/10485760%';
+----
+posts
+2
+
+statement ok
+SET s3_uploader_max_filesize = '20MiB';
+
+statement ok
+COPY (
+    SELECT repeat(marker, n)::BLOB
+    FROM (VALUES (1, 'a', 1), (2, 'b', 8388606), (3, 'c', 3), (4, 'd', 8388608), (5, 'e', 1)) t(i, marker, n)
+    ORDER BY i
+) TO 'r2://test-bucket/${__DATABASE__}/short_tail' (FORMAT blob);
+
+query
+SELECT size, content = ('a' || repeat('b', 8388606) || 'ccc' || repeat('d', 8388608) || 'e')::BLOB AS intact
+FROM read_blob('r2://test-bucket/${__DATABASE__}/short_tail');
+----
+size	intact
+16777219	t
+
+query
+SELECT count(*) FILTER (WHERE request.type = 'PUT') AS puts,
+       count(*) FILTER (WHERE request.type = 'POST') AS posts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/${__DATABASE__}/short_tail%';
+----
+puts	posts
+3	2

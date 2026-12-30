@@ -50,6 +50,7 @@
 #include "iresearch/search/scorers/tfidf.hpp"
 #include "iresearch/search/scorers/unscored.hpp"
 #include "iresearch/search/terms/pattern_cache.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"

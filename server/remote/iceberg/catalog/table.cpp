@@ -29,9 +29,9 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/transaction.hpp"
@@ -68,10 +68,9 @@ catalog::RemoteColumn DescribeColumn(
 }
 
 const api::ViewVersion* CurrentVersion(const api::ViewMetadata& view) {
-  const auto it = absl::c_find_if(view.versions, [&](const auto& version) {
+  return irs::FindIf(view.versions, [&](const auto& version) {
     return version.version_id == view.current_version_id;
   });
-  return it == view.versions.end() ? nullptr : &*it;
 }
 
 const api::SQLViewRepresentation* OwnText(const api::ViewVersion& version) {
@@ -101,9 +100,8 @@ std::string RefusalOf(const api::ViewVersion* version,
   auto parser = duckdb::Parser::GetBuiltinParser();
   try {
     parser.ParseQuery(text->sql);
-  } catch (const std::exception& error) {
-    return absl::StrCat("its SQL cannot be parsed: ",
-                        duckdb::ErrorData{error}.RawMessage());
+  } catch (const irs::SqlError& error) {
+    return absl::StrCat("its SQL cannot be parsed: ", error.Message());
   }
   return parser.statements.size() == 1 &&
              parser.statements.front()->type ==
@@ -143,11 +141,10 @@ duckdb::virtual_column_map_t IcebergVirtualColumns(int32_t format) {
 std::shared_ptr<const duckdb::IcebergTableMetadata> ReadMetadata(
   duckdb::ClientContext& context, const std::string& path,
   const std::string& codec) {
-  const auto files = std::make_shared<duckdb::CachingFileSystemWrapper>(
-    duckdb::FileSystem::GetFileSystem(context));
   return std::make_shared<const duckdb::IcebergTableMetadata>(
     duckdb::IcebergTableMetadata::FromTableMetadata(
-      duckdb::IcebergTableMetadata::Parse(path, *files, codec)));
+      duckdb::IcebergTableMetadata::Parse(
+        path, duckdb::FileSystem::GetFileSystem(context), codec)));
 }
 
 const std::string* FileAtStart(duckdb::ClientContext& context,
@@ -234,12 +231,12 @@ catalog::RemoteObject DescribeTable(catalog::RemotePath path,
     object.columns.push_back(DescribeColumn(*column));
   }
   if (lineage) {
-    object.row_id.push_back(duckdb::LogicalType::BIGINT);
+    object.row_id.emplace_back(duckdb::LogicalType::BIGINT);
     object.row_id_columns.push_back(duckdb::COLUMN_IDENTIFIER_ROW_ID);
   }
-  object.row_id.push_back(duckdb::LogicalType::VARCHAR);
+  object.row_id.emplace_back(duckdb::LogicalType::VARCHAR);
   object.row_id_columns.push_back(Files::COLUMN_IDENTIFIER_FILENAME);
-  object.row_id.push_back(duckdb::LogicalType::BIGINT);
+  object.row_id.emplace_back(duckdb::LogicalType::BIGINT);
   object.row_id_columns.push_back(Files::COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
   object.version =
     table->changed

@@ -24,8 +24,11 @@
 #include <mutex>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -162,8 +165,10 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
                       compression != FileCompressionType::UNCOMPRESSED),
     separator(std::move(separator_p)) {
   if (level && !pieced) {
-    throw InvalidInputException(
-      "COMPRESSION_LEVEL needs a gzip or zstd compressed file: %s", path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("COMPRESSION_LEVEL needs a gzip or zstd compressed file: ",
+              path));
   }
   file = OpenCopyFile(context, fs, path,
                       pieced ? FileCompressionType::UNCOMPRESSED : compression,
@@ -175,8 +180,6 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
     written = head.size();
   }
 }
-
-CopyFileWriter::~CopyFileWriter() = default;
 
 void CopyFileWriter::WriteFrame(const_data_ptr_t data, idx_t size) {
   std::unique_lock<absl::Mutex> guard(lock);
@@ -219,8 +222,7 @@ idx_t CopyFileWriter::FileSize() {
     return written.load(std::memory_order_relaxed);
   }
   std::unique_lock<absl::Mutex> guard(lock);
-  const auto idle = [&] { return !writing; };
-  lock.Await(absl::Condition(&idle));
+  AwaitWriter();
   Drain(guard);
   return file->GetPhysicalFileSize();
 }
@@ -242,9 +244,12 @@ void CopyFileWriter::Overwrite(const_data_ptr_t data, idx_t size,
   }
 }
 
+void CopyFileWriter::AwaitWriter() {
+  TaskScheduler::Await(lock, [&] { return !writing; });
+}
+
 void CopyFileWriter::AwaitIdle() {
-  const auto idle = [&] { return !writing; };
-  lock.Await(absl::Condition(&idle));
+  AwaitWriter();
   if (error) {
     std::rethrow_exception(error);
   }
@@ -252,8 +257,7 @@ void CopyFileWriter::AwaitIdle() {
 
 idx_t CopyFileWriter::Close() {
   std::unique_lock<absl::Mutex> guard(lock);
-  const auto idle = [&] { return !writing; };
-  lock.Await(absl::Condition(&idle));
+  AwaitWriter();
   if (pieced) {
     const auto tail = pieced->Tail();
     Enqueue(std::make_unique<OwnedBytes>(const_data_ptr_cast(tail.data()),
@@ -320,10 +324,8 @@ void CopyFileWriter::Drain(std::unique_lock<absl::Mutex>& guard) {
     std::rethrow_exception(error);
   }
   if (writing) {
-    const auto has_room = [&] {
-      return queued_bytes < MAX_QUEUED_BYTES || error;
-    };
-    lock.Await(absl::Condition(&has_room));
+    TaskScheduler::Await(
+      lock, [&] { return queued_bytes < MAX_QUEUED_BYTES || error; });
     if (error) {
       std::rethrow_exception(error);
     }

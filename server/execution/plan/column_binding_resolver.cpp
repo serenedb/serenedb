@@ -11,6 +11,9 @@
 
 #include "server/execution/plan/column_binding_resolver.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/function.hpp"
@@ -21,15 +24,6 @@
 #include "server/planner/operator/extension_operator.hpp"
 
 namespace duckdb {
-
-ColumnBindingResolver::ColumnBindingResolver(bool verify_only)
-  : verify_only(verify_only) {}
-
-ColumnBindingResolver::ColumnBindingResolver(
-  std::vector<ColumnBinding> bindings_p, std::vector<LogicalType> types_p)
-  : bindings(std::move(bindings_p)),
-    types(std::move(types_p)),
-    verify_only(false) {}
 
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
@@ -45,7 +39,7 @@ static std::vector<LogicalType> CombineJoinTypes(
     return std::vector<LogicalType>();
   }
   auto result = left_types;
-  result.insert(result.end(), right_types.begin(), right_types.end());
+  result.append_range(right_types);
   return result;
 }
 
@@ -75,8 +69,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
 
       // combine bindings to resolve predicate
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), right_bindings.begin(),
-                               right_bindings.end());
+      combined_bindings.append_range(right_bindings);
       auto combined_types = CombineJoinTypes(left_bindings, left_types,
                                              right_bindings, right_types);
 
@@ -107,15 +100,15 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       auto& any_join = downCast<LogicalAnyJoin>(op);
       if (any_join.join_type == JoinType::RIGHT_SEMI ||
           any_join.join_type == JoinType::RIGHT_ANTI) {
-        throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
       }
       VisitOperator(*op.children[0]);
       auto left_bindings = bindings;
       auto left_types = types;
       VisitOperator(*op.children[1]);
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), bindings.begin(),
-                               bindings.end());
+      combined_bindings.append_range(bindings);
       auto combined_types =
         CombineJoinTypes(left_bindings, left_types, bindings, types);
       SetBindings(std::move(combined_bindings), std::move(combined_types));
@@ -142,13 +135,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
     }
     case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
       auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      if (ext_op.GetTypeBindingVerificationIdentifier()) {
-        SetBindings({}, {});
-        VisitOperatorChildren(op);
-        VisitOperatorExpressions(op);
-        SetBindings(op.GetColumnBindings(), op.types);
-        return;
-      }
       // Just to be very sure, we clear before and after resolving extension
       // operator column bindings This skips checks, but makes sure we don't
       // break any extension operators with type verification
@@ -235,19 +221,23 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
     if (!types.empty()) {
       // LCOV_EXCL_START
       if (bindings.size() != types.size()) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal num "
-          "bindings/types (%llu != %llu)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, bindings.size(), types.size());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to bind column reference ",
+                                SQLQuotedIdentifier::ToString(expr.GetAlias()),
+                                " [", expr.Binding().table_index.index, ".",
+                                expr.Binding().column_index.GetIndex(),
+                                "]: inequal num bindings/types (",
+                                bindings.size(), " != ", types.size(), ")"));
       }
       if (expr.GetReturnType() != types[i]) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal types (%s != "
-          "%s)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, expr.GetReturnType().ToString(),
-          types[i].ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Failed to bind column reference ",
+                  SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+                  expr.Binding().table_index.index, ".",
+                  expr.Binding().column_index.GetIndex(), "]: inequal types (",
+                  expr.GetReturnType().ToString(), " != ", types[i].ToString(),
+                  ")"));
       }
       // LCOV_EXCL_STOP
     }
@@ -261,11 +251,13 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
   // LCOV_EXCL_START
   // could not bind the column reference, this should never happen and indicates
   // a bug in the code generate an error message
-  throw InternalException(
-    "Failed to bind column reference %s [%d.%d] (bindings: %s)",
-    expr.GetAlias(), expr.Binding().table_index.index,
-    expr.Binding().column_index,
-    LogicalOperator::ColumnBindingsToString(bindings));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Failed to bind column reference ",
+            SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+            expr.Binding().table_index.index, ".",
+            expr.Binding().column_index.GetIndex(), "] (bindings: ",
+            LogicalOperator::ColumnBindingsToString(bindings), ")"));
   // LCOV_EXCL_STOP
 }
 

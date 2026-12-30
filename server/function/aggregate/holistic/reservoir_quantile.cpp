@@ -23,7 +23,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/compiler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -350,7 +350,8 @@ AggregateFunction GetReservoirQuantileAggregateFunction(PhysicalType type) {
         ReservoirQuantileScalarOperation>(LogicalType::DOUBLE,
                                           LogicalType::DOUBLE);
     default:
-      throw InternalException("Unimplemented reservoir quantile aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented reservoir quantile aggregate"));
   }
 }
 
@@ -421,43 +422,33 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
       return GetTypedReservoirQuantileListAggregateFunction<double, double>(
         type);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedReservoirQuantileListAggregateFunction<int16_t,
-                                                                int16_t>(type);
-        case PhysicalType::INT32:
-          return GetTypedReservoirQuantileListAggregateFunction<int32_t,
-                                                                int32_t>(type);
-        case PhysicalType::INT64:
-          return GetTypedReservoirQuantileListAggregateFunction<int64_t,
-                                                                int64_t>(type);
-        case PhysicalType::INT128:
-          return GetTypedReservoirQuantileListAggregateFunction<hugeint_t,
-                                                                hugeint_t>(
-            type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented reservoir quantile list aggregate");
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return GetTypedReservoirQuantileListAggregateFunction<T, T>(type);
+      });
     default:
       // TODO: Add quantitative temporal types
-      throw NotImplementedException(
-        "Unimplemented reservoir quantile list aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented reservoir quantile list aggregate"));
   }
 }
 
 double CheckReservoirQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<double>();
   if (Value::IsNan(quantile)) {
-    throw BinderException("RESERVOIR_QUANTILE parameter cannot be NaN");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("RESERVOIR_QUANTILE parameter cannot be NaN"));
   }
   if (quantile < 0 || quantile > 1) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG(
+        "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]"));
   }
   return quantile;
 }
@@ -481,8 +472,9 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
   auto sample_size_val = input.GetNonNullConstant(2);
   auto sample_size = sample_size_val.GetValue<int32_t>();
   if (sample_size <= 0) {
-    throw BinderException(
-      "Size of the RESERVOIR_QUANTILE sample must be bigger than 0");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
   }
 
   return std::make_unique<ReservoirQuantileBindData>(
@@ -492,47 +484,19 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
 static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function);
 
-static void SetDecimalImplementation(BoundAggregateFunction& function,
-                                     const LogicalType& decimal_type,
-                                     bool is_list) {
+void SetDecimalImplementation(BoundAggregateFunction& function,
+                              const LogicalType& decimal_type, bool is_list) {
   auto declared_arguments = function.GetArguments();
   if (is_list) {
     function.ReplaceImplementation(
       GetReservoirQuantileListAggregateFunction(decimal_type));
   } else {
-    switch (decimal_type.InternalType()) {
-      case PhysicalType::INT16:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int16_t>,
-                                            int16_t, int16_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT32:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int32_t>,
-                                            int32_t, int32_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT64:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>,
-                                            int64_t, int64_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      case PhysicalType::INT128:
-        function.ReplaceImplementation(
-          AggregateFunction::UnaryAggregate<ReservoirQuantileState<hugeint_t>,
-                                            hugeint_t, hugeint_t,
-                                            ReservoirQuantileScalarOperation>(
-            decimal_type, decimal_type));
-        break;
-      default:
-        throw InternalException(
-          "Invalid physical type for decimal reservoir quantile");
-    }
+    irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+      function.ReplaceImplementation(
+        AggregateFunction::UnaryAggregate<ReservoirQuantileState<T>, T, T,
+                                          ReservoirQuantileScalarOperation>(
+          decimal_type, decimal_type));
+    });
   }
   for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();
        i++) {
@@ -544,7 +508,7 @@ static void SetDecimalImplementation(BoundAggregateFunction& function,
   function.SetDeserializeCallback(DeserializeReservoirQuantileDecimal);
 }
 
-static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
+std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*result);

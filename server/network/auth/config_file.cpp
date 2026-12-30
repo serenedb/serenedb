@@ -28,7 +28,7 @@
 #include <simdutf.h>
 
 #include <exception>
-#include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/index/files.hpp"
@@ -37,7 +37,6 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 
@@ -216,8 +215,8 @@ class Tokenizer {
       }
       text = ToUtf8(std::move(*read));
     } catch (const std::exception& e) {
-      return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
-                                     duckdb::ErrorData{e}.RawMessage()));
+      return Fail(
+        line, absl::StrCat("could not open file \"", path, "\": ", e.what()));
     }
     const auto file = static_cast<uint32_t>(_result.files.size());
     _result.files.push_back(std::move(path));
@@ -243,9 +242,8 @@ class Tokenizer {
           line, absl::StrCat("could not open directory \"", directory, "\""));
       }
     } catch (const std::exception& e) {
-      return Fail(line,
-                  absl::StrCat("could not open directory \"", directory,
-                               "\": ", duckdb::ErrorData{e}.RawMessage()));
+      return Fail(line, absl::StrCat("could not open directory \"", directory,
+                                     "\": ", e.what()));
     }
     absl::c_sort(paths);
     for (auto& path : paths) {
@@ -264,7 +262,7 @@ class Tokenizer {
     }
     for (auto& expanded : lines) {
       for (auto& tokens : expanded.fields) {
-        absl::c_move(tokens, std::back_inserter(field));
+        field.append_range(std::views::as_rvalue(tokens));
       }
     }
     return true;
@@ -328,7 +326,7 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
     irs::WriteWhole(Fs(), path, text, true);
   } catch (const std::exception& e) {
     return absl::StrCat("could not write ", what, " config file '", path,
-                        "': ", duckdb::ErrorData{e}.RawMessage());
+                        "': ", e.what());
   }
   return {};
 }
@@ -347,8 +345,8 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     }
     text = ToUtf8(std::move(*read));
   } catch (const std::exception& e) {
-    return absl::StrCat(what, " config file '", path, "' could not be read: ",
-                        duckdb::ErrorData{e}.RawMessage());
+    return absl::StrCat(what, " config file '", path,
+                        "' could not be read: ", e.what());
   }
   return {};
 }

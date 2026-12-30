@@ -1,0 +1,93 @@
+statement ok
+CREATE TABLE union_lists (id INTEGER, l UNION(num INTEGER, str VARCHAR)[]);
+
+statement ok
+INSERT INTO union_lists VALUES (1, [NULL]), (2, [union_value(num := 1)]), (3, NULL), (4, [union_value(str := 'four'), NULL]), (5, []), (6, [union_value(num := 6), union_value(str := 'six')]);
+
+query
+SELECT id, l::VARIANT AS l FROM union_lists ORDER BY id;
+----
+id	l
+1	[null]
+2	[1]
+3	NULL
+4	["four",null]
+5	[]
+6	[6,"six"]
+
+query
+SELECT id, l::VARIANT AS l FROM union_lists WHERE id = 2;
+----
+id	l
+2	[1]
+
+query
+SELECT id, l::VARIANT AS l FROM union_lists WHERE id > 1 ORDER BY id;
+----
+id	l
+2	[1]
+3	NULL
+4	["four",null]
+5	[]
+6	[6,"six"]
+
+query
+SELECT id, l::VARIANT AS l FROM union_lists WHERE id % 2 = 0 ORDER BY id;
+----
+id	l
+2	[1]
+4	["four",null]
+6	[6,"six"]
+
+query
+SELECT id, l::VARIANT AS l FROM (SELECT * FROM union_lists ORDER BY id DESC);
+----
+id	l
+6	[6,"six"]
+5	[]
+4	["four",null]
+3	NULL
+2	[1]
+1	[null]
+
+statement ok
+CREATE TABLE union_arrays (id INTEGER, a UNION(num INTEGER, str VARCHAR)[2]);
+
+statement ok
+INSERT INTO union_arrays VALUES (1, [NULL, NULL]), (2, [union_value(num := 1), NULL]), (3, NULL), (4, [union_value(str := 'four'), union_value(num := 4)]);
+
+query
+SELECT id, a::VARIANT AS a FROM union_arrays WHERE id > 1 ORDER BY id;
+----
+id	a
+2	[1,null]
+3	NULL
+4	["four",4]
+
+query
+SELECT id, a::VARIANT AS a FROM union_arrays WHERE id = 4;
+----
+id	a
+4	["four",4]
+
+statement ok
+CREATE TABLE union_fields AS SELECT id, list_transform(l, lambda x: {'u': x}) AS s FROM union_lists;
+
+query
+SELECT id, s::VARIANT AS s FROM union_fields WHERE id > 1 ORDER BY id;
+----
+id	s
+2	[{"u":1}]
+3	NULL
+4	[{"u":"four"},{"u":null}]
+5	[]
+6	[{"u":6},{"u":"six"}]
+
+statement ok
+DROP TABLE union_lists;
+
+statement ok
+DROP TABLE union_arrays;
+
+statement ok
+DROP TABLE union_fields;

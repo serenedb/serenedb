@@ -11,11 +11,32 @@ HEADER = '''//===---------------------------------------------------------------
 // from scripts/codegen/serialization/server/parsed_expression.json
 //===----------------------------------------------------------------------===//
 
-#include "server/parser/expression/list.hpp"
+#include "server/parser/expression/array_operator.hpp"
+#include "server/parser/expression/between.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/default.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/lambdaref.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/parameter.hpp"
+#include "server/parser/expression/pattern.hpp"
+#include "server/parser/expression/positional_reference.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/expression/window.hpp"
 #include "server/parser/expression_util.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/result_modifier.hpp"
@@ -353,7 +374,8 @@ def generate_subclass_copy(entry):
     if class_name == 'LambdaRefExpression':
         return [
             'std::unique_ptr<ParsedExpression> LambdaRefExpression::Copy() const {',
-            '\tthrow InternalException("lambda reference expressions are transient, Copy should never be called");',
+            '\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+            'ERR_MSG("lambda reference expressions are transient, Copy should never be called"));',
             '}',
         ]
 
@@ -759,8 +781,8 @@ def _pattern_children_case(deref):
         '\t\t\t// an anchor takes no row and has nothing under it',
         '\t\t\tbreak;',
         '\t\tdefault:',
-        '\t\t\tthrow NotImplementedException("Unimplemented pattern expression type %s",',
-        '\t\t\t                              ExpressionTypeToString(GetExpressionType()));',
+        '\t\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), '
+        'ERR_MSG("Unimplemented pattern expression type ", ExpressionTypeToString(GetExpressionType())));',
         '\t\t}',
         '\t\tbreak;',
         '\t}',
@@ -795,7 +817,7 @@ def _generate_base_children_switch(entries, base_functions, sig, result_type, me
     lines.append('\t\t// these node types have no children')
     lines.append('\t\tbreak;')
     lines.append('\tdefault:')
-    lines.append('\t\tthrow NotImplementedException("Unimplemented expression class");')
+    lines.append('\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented expression class"));')
     lines.append('\t}')
     lines.append('\treturn result;')
     lines.append('}')

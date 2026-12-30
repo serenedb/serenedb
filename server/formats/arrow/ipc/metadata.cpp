@@ -31,6 +31,8 @@
 
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -42,8 +44,9 @@ BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec) {
     case ArrowIpcCodec::LZ4_FRAME:
       return BlockCodec::LZ4_FRAME;
     default:
-      throw InternalException(
-        "an uncompressed Arrow IPC body has no block codec");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("an uncompressed Arrow IPC body has no block codec"));
   }
 }
 
@@ -60,8 +63,9 @@ const char* ArrowIpcCodecName(ArrowIpcCodec codec) {
 
 namespace {
 
-[[noreturn]] void ThrowIpc(std::string_view message) {
-  throw IOException("Arrow IPC: %s", message);
+[[noreturn]] void ThrowIpc(std::string_view message,
+                           int errcode = ERRCODE_BAD_COPY_FILE_FORMAT) {
+  THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG("Arrow IPC: ", message));
 }
 
 enum MessageField : idx_t {
@@ -129,10 +133,10 @@ enum TypeId : uint8_t {
   TYPE_LARGE_LIST_VIEW,
 };
 
-static constexpr idx_t SWAP_MONTH_DAY_NANO = 3;
-static constexpr int64_t FEATURE_DICTIONARY_REPLACEMENT = 1;
-static constexpr int64_t FEATURE_COMPRESSED_BODY = 2;
-static constexpr idx_t MAX_DEPTH = 64;
+constexpr idx_t SWAP_MONTH_DAY_NANO = 3;
+constexpr int64_t FEATURE_DICTIONARY_REPLACEMENT = 1;
+constexpr int64_t FEATURE_COMPRESSED_BODY = 2;
+constexpr idx_t MAX_DEPTH = 64;
 
 char UnitChar(int16_t unit) {
   switch (unit) {
@@ -176,7 +180,8 @@ std::string IntFormat(int32_t bit_width, bool is_signed) {
       return is_signed ? "l" : "L";
     default:
       ThrowIpc(
-        absl::StrCat("an integer of ", bit_width, " bits is not supported"));
+        absl::StrCat("an integer of ", bit_width, " bits is not supported"),
+        ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -216,7 +221,8 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       if (bit_width != 32 && bit_width != 64 && bit_width != 128 &&
           bit_width != 256) {
         ThrowIpc(
-          absl::StrCat("a decimal of ", bit_width, " bits is not supported"));
+          absl::StrCat("a decimal of ", bit_width, " bits is not supported"),
+          ERRCODE_FEATURE_NOT_SUPPORTED);
       }
       if (bit_width == 128) {
         return absl::StrCat("d:", precision, ",", scale);
@@ -301,7 +307,8 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
     case TYPE_LARGE_LIST_VIEW:
       return "+vL";
     default:
-      ThrowIpc(absl::StrCat("type ", type_id, " is not supported"));
+      ThrowIpc(absl::StrCat("type ", type_id, " is not supported"),
+               ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -517,7 +524,8 @@ void LayoutOf(const char* format, ArrowIpcField& field) {
     }
     return;
   }
-  ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"));
+  ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"),
+           ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
 bool HasValidity(ArrowIpcLayout layout) {
@@ -541,7 +549,8 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
   if (result.version < ARROW_IPC_METADATA_V4 ||
       result.version > ARROW_IPC_METADATA_V5) {
     ThrowIpc(absl::StrCat("metadata version ", result.version + 1,
-                          " is not supported, expected V4 or V5"));
+                          " is not supported, expected V4 or V5"),
+             ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   const auto type = message.Scalar<uint8_t>(MESSAGE_HEADER_TYPE, 0);
   if (type > uint8_t(ArrowIpcMessageType::SPARSE_TENSOR)) {
@@ -579,7 +588,8 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
       auto compression = header.Table(BATCH_COMPRESSION);
       if (compression.Exists()) {
         if (compression.Scalar<int8_t>(1, 0) != 0) {
-          ThrowIpc("only buffer by buffer body compression is supported");
+          ThrowIpc("only buffer by buffer body compression is supported",
+                   ERRCODE_FEATURE_NOT_SUPPORTED);
         }
         switch (compression.Scalar<int8_t>(0, 0)) {
           case 0:
@@ -962,7 +972,8 @@ std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField& field,
       break;
     }
     default:
-      ThrowIpc("a delta dictionary batch of this type is not supported");
+      ThrowIpc("a delta dictionary batch of this type is not supported",
+               ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   out.n_buffers = static_cast<int64_t>(data->buffers.size());
   out.buffers = data->buffers.data();
@@ -1032,7 +1043,8 @@ ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema& schema,
     dictionaries(std::make_shared<ArrowIpcDictionaries>()),
     decompressor(std::make_unique<BlockDecompressor>()) {
   if (schema.dictionary_replacement) {
-    ThrowIpc("the stream uses the unsupported feature DICTIONARY_REPLACEMENT");
+    ThrowIpc("the stream uses the unsupported feature DICTIONARY_REPLACEMENT",
+             ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -1221,7 +1233,8 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
     case ArrowIpcLayout::SPARSE_UNION:
     case ArrowIpcLayout::DENSE_UNION:
       if (message.version < ARROW_IPC_METADATA_V5) {
-        ThrowIpc("unions are only supported with metadata version V5");
+        ThrowIpc("unions are only supported with metadata version V5",
+                 ERRCODE_FEATURE_NOT_SUPPORTED);
       }
       read_buffer(0);
       if (data->sizes.back() < static_cast<idx_t>(length)) {
@@ -1246,13 +1259,13 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
   out.buffers = data->buffers.empty() ? nullptr : data->buffers.data();
 
   data->children.reserve(child_fields.size());
-  for (idx_t i = 0; i < child_fields.size(); i++) {
+  for (const auto child_field : child_fields) {
     auto child = new ArrowArray();
     child->release = nullptr;
     data->children.push_back(child);
     out.n_children = NumericCast<int64_t>(data->children.size());
     out.children = data->children.data();
-    Decode(message, body, child_fields[i], state, *child);
+    Decode(message, body, child_field, state, *child);
   }
 
   const auto child_length = [&](idx_t i) { return data->children[i]->length; };
@@ -1489,7 +1502,7 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray& array,
         }
         return previous;
       };
-      const auto previous = [&]() -> int64_t {
+      const auto previous = [&] -> int64_t {
         switch (run_field.width) {
           case 2:
             return last_run_end(int16_t());
@@ -1558,7 +1571,8 @@ void ArrowIpcDecoder::Validate(const ArrowArray& batch,
 void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage& message,
                                        const ArrowIpcBody& body) {
   if (message.type != ArrowIpcMessageType::DICTIONARY_BATCH) {
-    throw InternalException("DecodeDictionary takes a dictionary batch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DecodeDictionary takes a dictionary batch"));
   }
   const auto tree_index = tree.DictionaryTree(message.dictionary_id);
   if (tree_index == DConstants::INVALID_INDEX) {
@@ -1594,7 +1608,8 @@ void ArrowIpcDecoder::DecodeBatch(const ArrowIpcMessage& message,
                                   std::span<const idx_t> columns,
                                   ArrowArray& out) {
   if (message.type != ArrowIpcMessageType::RECORD_BATCH) {
-    throw InternalException("DecodeBatch takes a record batch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DecodeBatch takes a record batch"));
   }
   const auto& root = tree.Root();
   const auto count = columns.empty() ? root.children.size() : columns.size();
@@ -1734,7 +1749,8 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
   const auto& root = tree.Root();
   const auto count = *absl::c_max_element(columns) + 1;
   if (count > root.children.size()) {
-    throw InternalException("A projected Arrow IPC column is out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A projected Arrow IPC column is out of range"));
   }
   ArrowIpcBody body;
   State state{message, body};
@@ -1961,8 +1977,9 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
 
 Ref EncodeField(FlatBufferBuilder& builder, const ArrowSchema& schema) {
   if (schema.dictionary) {
-    throw NotImplementedException(
-      "Arrow IPC output does not write dictionary encoded fields");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Arrow IPC output does not write dictionary encoded fields"));
   }
   std::vector<Ref> children;
   for (int64_t i = 0; i < schema.n_children; i++) {
@@ -2041,9 +2058,6 @@ std::string ArrowIpcEncapsulate(std::string_view flatbuffer) {
   return result;
 }
 
-ArrowIpcEncoder::ArrowIpcEncoder(const ArrowSchema& schema)
-  : tree(schema, {}) {}
-
 std::string ArrowIpcEncoder::EncodeSchema(const ArrowSchema& schema,
                                           bool compressed_body) {
   FlatBufferBuilder builder;
@@ -2114,7 +2128,8 @@ void ArrowIpcEncoder::Collect(const ArrowArray& batch,
   out.buffers.clear();
   const auto& root = tree.Root();
   if (static_cast<idx_t>(batch.n_children) != root.children.size()) {
-    throw InternalException("Arrow IPC batch does not match its schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Arrow IPC batch does not match its schema"));
   }
   for (idx_t i = 0; i < root.children.size(); i++) {
     CollectField(*batch.children[i], root.children[i], out);
@@ -2125,7 +2140,8 @@ void ArrowIpcEncoder::CollectField(const ArrowArray& array, idx_t field_index,
                                    ArrowIpcCollectedBatch& out) const {
   const auto& field = tree.Field(field_index);
   if (array.offset != 0) {
-    throw InternalException("Arrow IPC output takes arrays without an offset");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Arrow IPC output takes arrays without an offset"));
   }
   const auto length = array.length;
   out.nodes.push_back({length, std::max<int64_t>(array.null_count, 0)});
@@ -2171,9 +2187,10 @@ void ArrowIpcEncoder::CollectField(const ArrowArray& array, idx_t field_index,
     case ArrowIpcLayout::VIEW:
     case ArrowIpcLayout::LIST_VIEW:
     case ArrowIpcLayout::LARGE_LIST_VIEW:
-      throw NotImplementedException(
-        "Arrow IPC output does not write the Arrow view type \"%s\"",
-        field.format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Arrow IPC output does not write the Arrow view type \"",
+                field.format, "\""));
     default:
       break;
   }

@@ -37,7 +37,6 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -111,22 +110,8 @@ bool IsTSQueryFamilyTypeName(std::string_view name) {
 }
 
 bool IsNumericTypeId(duckdb::LogicalTypeId id) {
-  switch (id) {
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
-    case duckdb::LogicalTypeId::DOUBLE:
-    case duckdb::LogicalTypeId::DECIMAL:
-      return true;
-    default:
-      return false;
-  }
+  return duckdb::LogicalType::IsNumeric(id) &&
+         !duckdb::LogicalType::Is128Bit(id);
 }
 
 bool IsWhitelistedTypeName(std::string_view name) {
@@ -225,7 +210,7 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
       return nullptr;
     }
     return std::move(exprs[0]);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
 }
@@ -293,7 +278,7 @@ std::optional<std::string> RenderPlainValue(const duckdb::Value& value) {
     }
     out += *rendered;
   }
-  out += "]";
+  out += ']';
   return out;
 }
 
@@ -851,9 +836,11 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
-  } catch (const irs::SqlException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError& error) {
+    if (error.Code() != ERRCODE_UNDEFINED_FUNCTION &&
+        error.Code() != ERRCODE_AMBIGUOUS_FUNCTION) {
+      throw;
+    }
     return nullptr;
   }
   if (!bound || !irs::pg::IsTsquery(bound->GetReturnType())) {

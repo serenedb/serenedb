@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
@@ -31,9 +32,10 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -43,14 +45,7 @@ namespace duckdb {
 
 static_assert(sizeof(Literal) == 32);
 
-Literal::Literal(LiteralKind kind_p, std::string text_p)
-  : kind(kind_p), text(std::move(text_p)) {}
-
 Literal Literal::Null() { return Literal(LiteralKind::NULL_LITERAL, {}); }
-
-Literal Literal::Boolean(bool value) {
-  return Literal(LiteralKind::BOOLEAN, value ? "true" : "false");
-}
 
 Literal Literal::Integer(int64_t value) {
   return Integer(value < 0, value < 0 ? 0 - static_cast<uint64_t>(value)
@@ -185,10 +180,10 @@ static std::string PrefixedIntegerToBignum(const char* begin, const char* end,
                                            bool negative) {
   const idx_t size = (bit_count + 7) / 8;
   if (size > Bignum::MAX_DATA_SIZE) {
-    throw OutOfRangeException(
-      "Integer literal is out of range: a BIGNUM can hold max %d data bytes, "
-      "the literal has %d",
-      Bignum::MAX_DATA_SIZE, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Integer literal is out of range: a BIGNUM can hold max ",
+              Bignum::MAX_DATA_SIZE, " data bytes, the literal has ", size));
   }
   std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
   Bignum::SetHeader(result.data(), size, negative);
@@ -371,19 +366,18 @@ Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
   return Literal(LiteralKind::INTEGER, std::move(decimal));
 }
 
-Literal Literal::String(std::string text) {
-  return Literal(LiteralKind::STRING, std::move(text));
-}
-
 Literal Literal::Hex(std::string text) {
   if (text.size() % 2 != 0) {
-    throw ParserException(
-      "Hex string literal must have an even number of hex digits");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Hex string literal must have an even number of hex digits"));
   }
   for (auto c : text) {
-    if (!absl::ascii_isxdigit(c)) {
-      throw ParserException(
-        "Hex string literal contains a non-hexadecimal character '%c'", c);
+    if (!absl::IsHexDigit(c)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Hex string literal contains a non-hexadecimal character '",
+                std::string_view(&c, 1), "'"));
     }
   }
   return Literal(LiteralKind::HEX, std::move(text));
@@ -392,8 +386,10 @@ Literal Literal::Hex(std::string text) {
 Literal Literal::Bit(std::string text) {
   for (auto c : text) {
     if (c != '0' && c != '1') {
-      throw ParserException(
-        "Bit string literal contains a non-binary character '%c'", c);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Bit string literal contains a non-binary character '",
+                std::string_view(&c, 1), "'"));
     }
   }
   return Literal(LiteralKind::BIT, std::move(text));
@@ -402,12 +398,6 @@ Literal Literal::Bit(std::string text) {
 Literal Literal::Pointer(uintptr_t address) {
   return Literal(LiteralKind::POINTER, Value::POINTER(address).ToString());
 }
-
-bool Literal::IsNumeric() const {
-  return kind == LiteralKind::INTEGER || kind == LiteralKind::NUMERIC;
-}
-
-bool Literal::IsNull() const { return kind == LiteralKind::NULL_LITERAL; }
 
 bool Literal::TryGetInt64(int64_t& result) const {
   if (kind != LiteralKind::INTEGER) {
@@ -428,6 +418,16 @@ Literal Literal::Negate() const {
     return Literal(kind, text.substr(1));
   }
   return Literal(kind, absl::StrCat("-", text));
+}
+
+static uintptr_t ParsePointer(std::string_view text) {
+  uintptr_t address;
+  if (!text.starts_with("0x") || !absl::SimpleHexAtoi(text, &address)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not convert string '", text, "' to a pointer"));
+  }
+  return address;
 }
 
 static Value NumberToValue(std::string_view val) {
@@ -493,21 +493,19 @@ Value Literal::ToValue() const {
       return Value(text);
     case LiteralKind::HEX: {
       std::string bytes;
-      bytes.reserve(text.size() / 2);
-      for (idx_t i = 0; i + 1 < text.size(); i += 2) {
-        auto byte = StringUtil::GetHexValue(text[i]) * 16 +
-                    StringUtil::GetHexValue(text[i + 1]);
-        bytes.push_back(static_cast<char>(byte));
-      }
+      bytes.resize_and_overwrite(text.size() / 2, [&](char* data, size_t size) {
+        irs::HexToBytes(text, data_ptr_cast(data));
+        return size;
+      });
       return Value::BLOB_RAW(std::move(bytes));
     }
     case LiteralKind::BIT:
       return Value::BIT(text);
     case LiteralKind::POINTER:
-      return Value::POINTER(
-        CastToPointer::Operation<string_t, uintptr_t>(string_t(text)));
+      return Value::POINTER(ParsePointer(text));
     default:
-      throw InternalException("Cannot convert an invalid literal to a value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot convert an invalid literal to a value"));
   }
 }
 
@@ -533,7 +531,8 @@ std::string Literal::ToString() const {
     case LiteralKind::POINTER:
       return text;
     default:
-      throw InternalException("Cannot render an invalid literal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot render an invalid literal"));
   }
 }
 
@@ -586,8 +585,9 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
   switch (result.kind) {
     case LiteralKind::INTEGER:
       if (!IsIntegerText(result.text)) {
-        throw ConversionException("Could not convert string '%s' to Bignum",
-                                  result.text);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Could not convert string '", result.text, "' to Bignum"));
       }
       return Number(result.text);
     case LiteralKind::HEX:

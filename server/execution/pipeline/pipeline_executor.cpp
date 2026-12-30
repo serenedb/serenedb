@@ -17,31 +17,12 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/execution/pipeline/progress_verifier.hpp"
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-#include <chrono>
-#include <thread>
-#endif
-
 namespace duckdb {
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-bool PipelineExecutor::TryDebugBlock(int& debug_counter,
-                                     const InterruptState& interrupt_state_p) {
-  if (debug_counter >= debug_blocked_target_count) {
-    return false;
-  }
-  debug_counter++;
-  thread rewake_thread([interrupt_state_p] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    interrupt_state_p.Callback();
-  });
-  rewake_thread.detach();
-  return true;
-}
-#endif
 
 PipelineExecutor::PipelineExecutor(ClientContext& context_p,
                                    Pipeline& pipeline_p,
@@ -276,9 +257,10 @@ bool PipelineExecutor::TryFlushCachingOperators(ExecutionBudget& chunk_budget) {
       case OperatorResultType::FINISHED:
         break;
       default:
-        throw InternalException(
-          "Unexpected OperatorResultType (%s) in TryFlushCachingOperators",
-          magic_enum::enum_name(push_result));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unexpected OperatorResultType (",
+                                magic_enum::enum_name(push_result),
+                                ") in TryFlushCachingOperators"));
     }
   }
   return true;
@@ -318,10 +300,10 @@ OperatorPartitionData PipelineExecutor::ToPipelinePartitionData(
                                source_data.batch_index + 1);
   result.partition_data = source_data.partition_data;
   if (result.batch_index >= max_batch_index) {
-    throw InternalException(
-      "Pipeline batch index - invalid batch index %llu returned by source "
-      "operator",
-      source_data.batch_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pipeline batch index - invalid batch index ",
+              source_data.batch_index, " returned by source operator"));
   }
   return result;
 }
@@ -330,20 +312,24 @@ idx_t PipelineExecutor::MapExternalMinBatchIndex(
   optional_idx source_min_batch_index) const {
   D_ASSERT(pipeline.IsExternalInput());
   if (!source_min_batch_index.IsValid()) {
-    throw InternalException(
-      "External pipeline did not provide a minimum batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline did not provide a minimum batch index"));
   }
   auto min_batch_offset = source_min_batch_index.GetIndex();
   if (min_batch_offset >= PipelineBuildState::BATCH_INCREMENT) {
-    throw InternalException(
-      "External pipeline minimum batch index is outside its pipeline");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline minimum batch index is outside its pipeline"));
   }
   auto min_batch_index = pipeline.GetBaseBatchIndex() + min_batch_offset;
   auto& partition_info = local_sink_state->partition_info;
   if (min_batch_index < partition_info.min_batch_index.GetIndex()) {
-    throw InternalException(
-      "External pipeline minimum batch index decreased from %llu to %llu",
-      partition_info.min_batch_index.GetIndex(), min_batch_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline minimum batch index decreased from ",
+              partition_info.min_batch_index.GetIndex(), " to ",
+              min_batch_index));
   }
   return min_batch_index;
 }
@@ -356,15 +342,17 @@ SinkNextBatchType PipelineExecutor::NextBatch(
   if (pipeline.IsExternalInput()) {
     auto min_batch_index = MapExternalMinBatchIndex(external_min_batch_index);
     if (min_batch_index > next_data.batch_index) {
-      throw InternalException(
-        "External pipeline minimum batch index %llu exceeds current batch "
-        "index %llu",
-        min_batch_index, next_data.batch_index);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("External pipeline minimum batch index ", min_batch_index,
+                " exceeds current batch index ", next_data.batch_index));
     }
     mapped_external_min_batch_index = min_batch_index;
   } else if (external_min_batch_index.IsValid()) {
-    throw InternalException(
-      "Source-driven pipeline received an external minimum batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Source-driven pipeline received an external minimum batch index"));
   }
   if (!force &&
       next_data.batch_index == partition_info.batch_index.GetIndex()) {
@@ -378,16 +366,12 @@ SinkNextBatchType PipelineExecutor::NextBatch(
   const auto any_order = required_partition_info.any_batch_order;
   if (!any_order &&
       partition_info.batch_index.GetIndex() > next_data.batch_index) {
-    throw InternalException(
-      "Pipeline batch index - gotten lower batch index %llu (down from "
-      "previous batch index of %llu)",
-      next_data.batch_index, partition_info.batch_index.GetIndex());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pipeline batch index - gotten lower batch index ",
+              next_data.batch_index, " (down from previous batch index of ",
+              partition_info.batch_index.GetIndex(), ")"));
   }
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_next_batch_count, interrupt_state)) {
-    return SinkNextBatchType::BLOCKED;
-  }
-#endif
   auto current_batch = partition_info.batch_index.GetIndex();
   partition_info.batch_index = next_data.batch_index;
   partition_info.partition_data = std::move(next_data.partition_data);
@@ -508,7 +492,8 @@ PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode) {
 
       result = ExecutePushInternal(source_chunk, chunk_budget);
     } else {
-      throw InternalException("Unexpected state reached in pipeline executor");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected state reached in pipeline executor"));
     }
 
     // SINK INTERRUPT
@@ -634,8 +619,6 @@ PipelineExecuteResult PipelineExecutor::UpdateMinBatchIndexExternal(
   return PipelineExecuteResult::NOT_FINISHED;
 }
 
-bool PipelineExecutor::IsFinishedProcessing() const { return IsFinished(); }
-
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
   finished_processing_idx = operator_idx;
   exhausted_pipeline = true;
@@ -653,10 +636,6 @@ void PipelineExecutor::NotifySourceFinished() {
   source_finish_notification_state = SourceFinishNotificationState::SENT;
   pipeline.source->LocalSourceFinished(context, *global_source_state,
                                        *local_source_state);
-}
-
-bool PipelineExecutor::IsFinished() const {
-  return finished_processing_idx >= 0;
 }
 
 OperatorResultType PipelineExecutor::ExecutePushInternal(
@@ -698,7 +677,7 @@ OperatorResultType PipelineExecutor::ExecutePushInternal(
       OperatorSinkInput sink_input{*pipeline.sink->sink_state,
                                    *local_sink_state, interrupt_state};
 
-      auto sink_result = Sink(sink_chunk, sink_input);
+      auto sink_result = pipeline.sink->Sink(context, sink_chunk, sink_input);
 
       EndOperator(*pipeline.sink, nullptr);
 
@@ -794,8 +773,10 @@ PipelineExecuteResult PipelineExecutor::FlushAndFinalize(
 
 PipelineExecuteResult PipelineExecutor::PushFinalize() {
   if (finalized) {
-    throw InternalException(
-      "Calling PushFinalize on a pipeline that has been finalized already");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Calling PushFinalize on a pipeline that has been finalized already"));
   }
 
   D_ASSERT(local_sink_state);
@@ -804,12 +785,6 @@ PipelineExecuteResult PipelineExecutor::PushFinalize() {
   OperatorSinkCombineInput combine_input{*pipeline.sink->sink_state,
                                          *local_sink_state, interrupt_state};
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_combine_count,
-                    combine_input.interrupt_state)) {
-    return PipelineExecuteResult::INTERRUPTED;
-  }
-#endif
   auto result = pipeline.sink->Combine(context, combine_input);
 
   if (result == SinkCombineResultType::BLOCKED) {
@@ -941,43 +916,7 @@ OperatorResultType PipelineExecutor::Execute(DataChunk& input,
                                       : OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-void PipelineExecutor::SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
-  SetInterruptState(InterruptState(std::move(current_task)));
-}
-
-void PipelineExecutor::SetInterruptState(InterruptState interrupt_state_p) {
-  interrupt_state = std::move(interrupt_state_p);
-}
-
-SourceResultType PipelineExecutor::GetData(DataChunk& chunk,
-                                           OperatorSourceInput& input) {
-  //! Testing feature to enable async source on every operator
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_source_count, input.interrupt_state)) {
-    return SourceResultType::BLOCKED;
-  }
-#endif
-
-  return pipeline.source->GetData(context, chunk, input);
-}
-
-SinkResultType PipelineExecutor::Sink(DataChunk& chunk,
-                                      OperatorSinkInput& input) {
-  //! Testing feature to enable async sink on every operator
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_sink_count, input.interrupt_state)) {
-    return SinkResultType::BLOCKED;
-  }
-#endif
-  return pipeline.sink->Sink(context, chunk, input);
-}
-
 SinkNextBatchType PipelineExecutor::UpdateMinBatchIndex() {
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_min_batch_count, interrupt_state)) {
-    return SinkNextBatchType::BLOCKED;
-  }
-#endif
   OperatorSinkNextBatchInput input{*pipeline.sink->sink_state,
                                    *local_sink_state, interrupt_state};
   return pipeline.sink->UpdateMinBatchIndex(context, input);
@@ -995,7 +934,7 @@ PipelineExecutor::SourceFetchResult PipelineExecutor::FetchFromSource(
   OperatorSourceInput source_input = {*global_source_state, *local_source_state,
                                       interrupt_state};
   SourceFetchResult fetch_result;
-  fetch_result.result = GetData(result, source_input);
+  fetch_result.result = pipeline.source->GetData(context, result, source_input);
   fetch_result.batch_index_state = source_input.batch_index_state;
 
   D_ASSERT(fetch_result.result != SourceResultType::BLOCKED ||

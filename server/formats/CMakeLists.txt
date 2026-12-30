@@ -45,6 +45,7 @@ target_sources(
         json/read_json.cpp
         json/read_single_file.cpp
         json/scan.cpp
+        json/structure_sample.cpp
         markdown/copy.cpp
         markdown/document.cpp
         markdown/reader_files.cpp
@@ -114,14 +115,15 @@ sdb_unity_sources(
     formats_arrow
     arrow/appender.cpp
     arrow/array_scan_state.cpp
+    arrow/extension.cpp
     arrow/from_arrow.cpp
+    arrow/geoarrow.cpp
     arrow/scan.cpp
-    arrow/schema_metadata.cpp
     arrow/schema_util.cpp
     arrow/table_schema.cpp
     arrow/to_arrow_schema.cpp
-    arrow/type_extension.cpp
     arrow/type_info.cpp
+    arrow/variant.cpp
     arrow/wrapper.cpp
 )
 
@@ -134,6 +136,7 @@ sdb_unity_sources(
     arrow/appender/null_data.cpp
     arrow/appender/struct_data.cpp
     arrow/appender/union_data.cpp
+    arrow/appender/variant_data.cpp
 )
 
 sdb_unity_sources(
@@ -227,7 +230,6 @@ sdb_unity_sources(
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp
     parquet/writer/struct.cpp
-    parquet/writer/variant.cpp
 )
 
 sdb_unity_sources(

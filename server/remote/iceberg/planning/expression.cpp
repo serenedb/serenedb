@@ -44,7 +44,7 @@ IcebergExpression::LiteralExpression(std::string_view type,
   try {
     result->literal_expression->value =
       IcebergTypeHelper::PrimitiveTypeFromValue(value);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
   return result;
@@ -72,7 +72,7 @@ std::unique_ptr<rest_api_objects::Expression> IcebergExpression::SetExpression(
     try {
       result->set_expression->values.push_back(
         IcebergTypeHelper::PrimitiveTypeFromValue(value.get()));
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }
@@ -97,21 +97,20 @@ IcebergExpression::JoinExpressions(
   return result;
 }
 
-std::string_view IcebergExpression::GetComparisonType(ExpressionType type,
-                                                      bool flip) {
+std::string_view IcebergExpression::GetComparisonType(ExpressionType type) {
   switch (type) {
     case ExpressionType::COMPARE_EQUAL:
       return "eq";
     case ExpressionType::COMPARE_NOTEQUAL:
       return "not-eq";
     case ExpressionType::COMPARE_LESSTHAN:
-      return flip ? "gt" : "lt";
+      return "lt";
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return flip ? "gt-eq" : "lt-eq";
+      return "lt-eq";
     case ExpressionType::COMPARE_GREATERTHAN:
-      return flip ? "lt" : "gt";
+      return "gt";
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return flip ? "lt-eq" : "gt-eq";
+      return "gt-eq";
     default:
       return {};
   }
@@ -147,25 +146,15 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
     return result;
   }
   if (BoundComparisonExpression::IsComparison(expr)) {
-    auto& comparison = downCast<BoundFunctionExpression>(expr);
-    auto& left = BoundComparisonExpression::Left(comparison);
-    auto& right = BoundComparisonExpression::Right(comparison);
-    bool flip = false;
-    optional_ptr<const BoundConstantExpression> constant;
-    if (left.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-        right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      constant = &downCast<BoundConstantExpression>(right);
-    } else if (right.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-               left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      constant = &downCast<BoundConstantExpression>(left);
-      flip = true;
-    } else {
-      return nullptr;
-    }
-    const auto type = GetComparisonType(expr.GetExpressionType(), flip);
-    return type.empty()
-             ? nullptr
-             : LiteralExpression(type, column_name, constant->GetValue());
+    const auto [column, constant, comparison] =
+      BoundComparisonExpression::ConstantOnTheRight(
+        downCast<BoundFunctionExpression>(expr));
+    const auto* value = BoundConstantExpression::TryGet(constant);
+    const auto type = GetComparisonType(comparison);
+    return value && column.GetExpressionClass() == ExpressionClass::BOUND_REF &&
+               !type.empty()
+             ? LiteralExpression(type, column_name, *value)
+             : nullptr;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR) {
     auto& op = downCast<BoundOperatorExpression>(expr);
@@ -181,17 +170,14 @@ IcebergExpression::TryConvertFilter(const Expression& expr,
       std::vector<std::reference_wrapper<const Value>> values;
       values.reserve(children.size() - 1);
       for (idx_t i = 1; i < children.size(); i++) {
-        if (children[i]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT) {
-          return nullptr;
-        }
-        auto& constant = downCast<BoundConstantExpression>(*children[i]);
-        if (constant.GetValue().IsNull()) {
+        const auto* constant =
+          BoundConstantExpression::TryGetNotNull(*children[i]);
+        if (!constant) {
           //! A NULL in the set makes the comparison unknown rather than false;
           //! leave the set alone.
           return nullptr;
         }
-        values.emplace_back(constant.GetValue());
+        values.emplace_back(*constant);
       }
       return SetExpression("in", column_name, values);
     }

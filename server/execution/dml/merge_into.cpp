@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/dml/row_id_deduplicator.hpp"
@@ -44,24 +46,14 @@ static std::string_view MergeActionName(MergeActionType action_type) {
     case MergeActionType::MERGE_ERROR:
       return "ERROR";
     default:
-      throw InternalException("Unsupported merge action");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported merge action"));
   }
 }
 
 //===--------------------------------------------------------------------===//
 // Merge Action Source
 //===--------------------------------------------------------------------===//
-PhysicalMergeActionSource::PhysicalMergeActionSource(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  idx_t estimated_cardinality, MergeActionCondition condition,
-  MergeActionType action_type, bool parallel)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_ACTION_SOURCE,
-                     std::move(types), estimated_cardinality),
-    condition(condition),
-    action_type(action_type),
-    parallel(parallel) {}
-
-PhysicalMergeActionSource::~PhysicalMergeActionSource() = default;
 
 class MergeActionGlobalSourceState : public GlobalSourceState {
  public:
@@ -69,9 +61,9 @@ class MergeActionGlobalSourceState : public GlobalSourceState {
                                const PhysicalMergeActionSource& op)
     : exchange(op.exchange), consumer_idx(op.consumer_idx) {
     if (!exchange) {
-      throw InternalException(
-        "MERGE INTO action source has no exchange - pipelines have not been "
-        "built");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("MERGE INTO action source has no exchange - "
+                              "pipelines have not been built"));
     }
     max_threads = op.parallel ? exchange->MaxThreads() : 1;
   }
@@ -206,13 +198,13 @@ PhysicalMergeInto::PhysicalMergeInto(
   match_actions = {MergeActionCondition::WHEN_MATCHED,
                    MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET,
                    MergeActionCondition::WHEN_NOT_MATCHED_BY_SOURCE};
-  for (idx_t i = 0; i < match_actions.size(); i++) {
-    auto entry = ranges.find(match_actions[i]);
+  for (auto& match_action : match_actions) {
+    auto entry = ranges.find(match_action);
     MergeActionRange range;
     if (entry != ranges.end()) {
       range = entry->second;
     }
-    range.condition = match_actions[i];
+    range.condition = match_action;
     action_ranges.push_back(range);
   }
 }
@@ -277,13 +269,13 @@ struct MergeActionLocalState {
 
 struct MatchResult {
   MatchResult(ClientContext& context, std::span<const LogicalType> types)
-    : sel(STANDARD_VECTOR_SIZE), count(0) {
+    : sel(STANDARD_VECTOR_SIZE) {
     chunk = std::make_unique<DataChunk>();
     chunk->Initialize(context, types);
   }
 
   SelectionVector sel;
-  idx_t count;
+  idx_t count{0};
   std::unique_ptr<DataChunk> chunk;
 };
 
@@ -400,9 +392,9 @@ class MergeIntoGlobalState : public GlobalSinkState {
       if (action->source) {
         exchange = action->source->exchange;
         if (!exchange) {
-          throw InternalException(
-            "MERGE INTO action has no exchange - pipelines have not been "
-            "built");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("MERGE INTO action has no exchange - "
+                                  "pipelines have not been built"));
         }
       }
       exchanges.push_back(std::move(exchange));
@@ -421,7 +413,8 @@ class MergeIntoGlobalState : public GlobalSinkState {
   static std::vector<LogicalType> GetRowIdTypes(const PhysicalMergeInto& op) {
     auto& input_types = op.children[0].get().types;
     if (op.row_id_index >= input_types.size()) {
-      throw InternalException("MERGE row ID index is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("MERGE row ID index is out of range"));
     }
     auto row_id_offset =
       NumericCast<std::vector<LogicalType>::difference_type>(op.row_id_index);
@@ -447,23 +440,19 @@ class MergeIntoGlobalState : public GlobalSinkState {
     if (matched_rows->Register(matched, row_id_index) == count) {
       return;
     }
-    auto extra_info =
-      Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
     if (on_conflict_update) {
-      extra_info["hint"] =
-        "Ensure that no rows proposed for insertion within the same command "
-        "have duplicate "
-        "constrained values.";
-      throw InvalidInputException(
-        extra_info,
-        "ON CONFLICT DO UPDATE command cannot affect row a second time");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+        ERR_MSG(
+          "ON CONFLICT DO UPDATE command cannot affect row a second time"),
+        ERR_HINT("Ensure that no rows proposed for insertion within the same "
+                 "command have duplicate constrained values."));
     }
-    throw InvalidInputException(
-      extra_info,
-      "MERGE INTO command cannot affect the same target row more than once. A "
-      "target row matched more "
-      "than one source row; ensure the source rows are deduplicated or the ON "
-      "condition is unique.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+      ERR_MSG("MERGE INTO command cannot affect the same target row more than "
+              "once. A target row matched more than one source row; ensure the "
+              "source rows are deduplicated or the ON condition is unique."));
   }
 
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
@@ -502,9 +491,10 @@ class MergeIntoGlobalState : public GlobalSinkState {
           // abort - generate an error message
           // if there are any user-provided error messages: add the first error
           // message encountered
-          throw ConstraintException(
-            "Merge error condition %s",
-            absl::StrCat(
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_RAISE_EXCEPTION),
+            ERR_MSG(
+              "Merge error condition ",
               MergeQueryNode::ActionConditionToString(range.condition),
               action->condition ? " AND " : "",
               action->condition ? action->condition->ToString() : std::string(),
@@ -549,7 +539,8 @@ idx_t PhysicalMergeInto::GetIndex(MergeActionCondition condition) const {
       return i;
     }
   }
-  throw InternalException("Unsupported match action condition");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unsupported match action condition"));
 }
 
 void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState& local_state,
@@ -762,14 +753,14 @@ void PhysicalMergeInto::BuildPipelines(Pipeline& current,
   if (IsSource()) {
     state.SetPipelineSource(current, *this);
   } else {
-    result_pipelines.push_back(current);
+    result_pipelines.emplace_back(current);
     for (idx_t i = 1; i < action_pipeline_count; i++) {
       // the actions emit their rows in order - the union pipelines run after
       // the current pipeline
       auto& union_pipeline =
         meta_pipeline.CreateUnionPipeline(result_pipelines.back(), true);
       meta_pipeline.AssignNextBatchIndex(union_pipeline);
-      result_pipelines.push_back(union_pipeline);
+      result_pipelines.emplace_back(union_pipeline);
     }
   }
 
@@ -822,7 +813,7 @@ PhysicalMergeInto::GetSources() const {
     if (!action->op) {
       continue;
     }
-    result.push_back(*action->op);
+    result.emplace_back(*action->op);
   }
   return result;
 }

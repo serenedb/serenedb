@@ -13,10 +13,11 @@
 
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   if (base_schema->release) {
@@ -25,10 +26,6 @@ const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   ReadNextMessage({ArrowIpcMessageType::SCHEMA}, /*end_of_stream_ok*/ false);
   DecodeSchema();
   return base_schema.get();
-}
-
-void IPCStreamReader::DecodeSchema() {
-  SetSchema(ArrowIpcDecodeSchema(message.schema));
 }
 
 void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
@@ -41,12 +38,6 @@ void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
   big_endian = schema.big_endian;
   base_schema = std::move(schema.schema);
 }
-
-bool IPCStreamReader::HasProjection() const {
-  return !projected_columns.empty();
-}
-
-bool IPCStreamReader::NeedsEndianSwap() const { return big_endian; }
 
 const ArrowSchema* IPCStreamReader::GetOutputSchema() {
   if (HasProjection()) {
@@ -76,8 +67,9 @@ bool IPCStreamReader::GetNextBatch(ArrowArray* out) {
 void IPCStreamReader::SetColumnProjection(
   const std::vector<idx_t>& column_indexes) {
   if (column_indexes.empty()) {
-    throw InternalException(
-      "Can't request zero fields projected from IpcStreamReader");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Can't request zero fields projected from IpcStreamReader"));
   }
   // Ensure we have a file schema to work with
   GetBaseSchema();
@@ -98,14 +90,17 @@ idx_t IPCStreamReader::DecodeMetadata() {
   if (message_prefix.continuation_token != kContinuationToken) {
     const auto size = static_cast<int32_t>(message_prefix.continuation_token);
     if (size < 0) {
-      throw IOException("Expected continuation token (0xFFFFFFFF) but got %u",
-                        message_prefix.continuation_token);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ",
+                message_prefix.continuation_token));
     }
     return sizeof(uint32_t) + static_cast<idx_t>(size);
   }
   if (message_prefix.metadata_size < 0) {
-    throw IOException("Arrow IPC message metadata size %d is negative",
-                      message_prefix.metadata_size);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Arrow IPC message metadata size ",
+                            message_prefix.metadata_size, " is negative"));
   }
   return sizeof(message_prefix) +
          static_cast<idx_t>(message_prefix.metadata_size);
@@ -134,7 +129,7 @@ ArrowIpcMessageType IPCStreamReader::DecodeMessage() {
 }
 
 ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
-  std::vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
+  std::span<const ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
   const auto actual_type = ReadNextMessage();
   if (end_of_stream_ok && actual_type == ArrowIpcMessageType::NONE) {
     return actual_type;
@@ -151,8 +146,9 @@ ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
   const char* actual = actual_type == ArrowIpcMessageType::NONE
                          ? "end of stream"
                          : MessageTypeString(actual_type);
-  throw IOException("Expected %s Arrow IPC message but got %s", expected,
-                    actual);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Expected ", expected, " Arrow IPC message but got ", actual));
 }
 
 const char* IPCStreamReader::MessageTypeString(
@@ -173,5 +169,4 @@ const char* IPCStreamReader::MessageTypeString(
   }
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

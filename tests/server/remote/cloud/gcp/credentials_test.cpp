@@ -32,7 +32,7 @@
 #include <memory>
 #include <string>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
@@ -170,18 +170,23 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
 
   Directory directory;
   const auto path = directory.Write("key.json", json);
-  EXPECT_EQ(FromFile(path), FromFile(path));
-  EXPECT_THROW(FromFile(directory.Path("missing.json")), duckdb::IOException);
+  auto kept = FromFile(path);
+  token = kept->Current();
+  ASSERT_TRUE(token);
+  directory.Write("key.json", "{}");
+  EXPECT_EQ(kept->Refresh(token.get()), token);
+  directory.Write("key.json", json);
+  EXPECT_THROW(FromFile(directory.Path("missing.json")), irs::UndefinedFile);
   EXPECT_THROW(FromJson(R"({"type": "service_account"})"),
-               duckdb::InvalidConfigurationException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(FromJson(R"({"type": "external_account"})"),
-               duckdb::NotImplementedException);
-  EXPECT_THROW(FromJson("[]"), duckdb::InvalidConfigurationException);
+               irs::FeatureNotSupported);
+  EXPECT_THROW(FromJson("[]"), irs::InvalidParameterValue);
   auto broken = FromJson(absl::StrCat(
     R"({"type": "service_account", "private_key": "nope",
         "client_email": "robot@project", "token_uri": ")",
     server.Url("/token"), R"("})"));
-  EXPECT_THROW(broken->Current(), duckdb::InvalidConfigurationException);
+  EXPECT_THROW(broken->Current(), irs::InvalidParameterValue);
 }
 
 TEST(GcpCredentialsTest, RefreshesUserCredentialsThroughTheDefaultChain) {
@@ -209,7 +214,7 @@ TEST(GcpCredentialsTest, RefreshesUserCredentialsThroughTheDefaultChain) {
   try {
     FromJson(json)->Current();
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::ProtocolViolation& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "no access_token"))
       << error.what();
   }

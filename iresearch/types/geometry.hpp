@@ -22,13 +22,13 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 
-struct GeometryStatsData;
 class StringHeap;
 
 enum class GeometryType : uint8_t {
@@ -200,13 +200,6 @@ class GeometryExtent {
              y_min > other.y_max || y_max < other.y_min);
   }
 
-  bool IntersectsXYZM(const GeometryExtent& other) const {
-    return !(x_min > other.x_max || x_max < other.x_min ||
-             y_min > other.y_max || y_max < other.y_min ||
-             z_min > other.z_max || z_max < other.z_min ||
-             m_min > other.m_max || m_max < other.m_min);
-  }
-
   bool ContainsXY(const GeometryExtent& other) const {
     return x_min <= other.x_min && x_max >= other.x_max &&
            y_min <= other.y_min && y_max >= other.y_max;
@@ -300,8 +293,7 @@ struct WKBTypeCode {
            1000 * static_cast<uint32_t>(vertex_type);
   }
 
-  explicit constexpr WKBTypeCode(uint32_t code)
-    : type_id(code), vertex_type_id(0), has_srid(false) {
+  explicit constexpr WKBTypeCode(uint32_t code) : type_id(code) {
     if (code >= 1000) {
       type_id = (code & 0xFFFF) % 1000;
       vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) |
@@ -320,8 +312,8 @@ struct WKBTypeCode {
   }
 
   uint32_t type_id;
-  uint32_t vertex_type_id;
-  bool has_srid;
+  uint32_t vertex_type_id{0};
+  bool has_srid{false};
 };
 
 class WKBWriter {
@@ -349,7 +341,8 @@ class WKBWriter {
   template<typename T>
   void Write(const Reserved<T>& reserved) {
     if (reserved.offset + sizeof(T) > buffer.size()) {
-      throw InternalException("Write out of bounds in BinaryWriter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Write out of bounds in BinaryWriter"));
     }
     absl::little_endian::Store(buffer.data() + reserved.offset, reserved.value);
   }
@@ -416,22 +409,26 @@ class WKBReader {
 
  private:
   [[noreturn]] IRS_NO_INLINE void ThrowEnd(const char* action) const {
-    throw InvalidInputException("%s end of binary data at position %zu", action,
-                                pos - beg);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG(action, " end of binary data at position ", pos - beg));
   }
 
   [[noreturn]] IRS_NO_INLINE static void ThrowInvalidHeader(
     uint8_t byte_order, WKBTypeCode type_code) {
     if (byte_order != 1) {
-      throw InvalidInputException("Unsupported byte order %d in WKB",
-                                  byte_order);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+        ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
     }
     if (!type_code.HasValidType()) {
-      throw InvalidInputException("Unsupported geometry type %d in WKB",
-                                  type_code.type_id);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+        ERR_MSG("Unsupported geometry type ", type_code.type_id, " in WKB"));
     }
-    throw InvalidInputException("Unsupported geometry flag %d in WKB",
-                                type_code.vertex_type_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("Unsupported geometry flag ",
+                            type_code.vertex_type_id, " in WKB"));
   }
 
   const char* beg;

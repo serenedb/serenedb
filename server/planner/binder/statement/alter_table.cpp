@@ -34,8 +34,8 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -193,7 +193,7 @@ void DropDefault(Change& change, const Object& table,
   const auto& column = sdb::catalog::RequireColumn(
     table, TopLevel(set.column, "Setting a default value on a nested field"));
   if (column.IsGenerated()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("cannot set a default for generated column \"",
                             column.name, "\""));
   }
@@ -404,11 +404,7 @@ class TableAlteration final {
   }
 
   Conversion* ConversionOf(Oid column) {
-    const auto it =
-      absl::c_find_if(_conversions, [&](const Conversion& conversion) {
-        return conversion.column == column;
-      });
-    return it == _conversions.end() ? nullptr : &*it;
+    return irs::FindBy(_conversions, &Conversion::column, column);
   }
 
   bool IsTouched(const Constraint& constraint) {
@@ -500,10 +496,7 @@ class TableAlteration final {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
       return true;
-    } catch (const std::exception& e) {
-      if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return false;
     }
   }
@@ -634,7 +627,7 @@ class TableAlteration final {
     auto& column = ColumnToChange(
       TopLevel(set.column, "Setting a default value on a nested field"));
     if (column.IsGenerated()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("cannot set a default for generated column \"",
                               column.name, "\""));
     }
@@ -1101,8 +1094,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
   std::vector<std::unique_ptr<Expression>> violated;
   const auto add = [&](ExpressionType test, std::unique_ptr<Expression> of) {
     auto expression =
-      std::make_unique<BoundOperatorExpression>(test, LogicalType::BOOLEAN);
-    expression->GetChildrenMutable().push_back(std::move(of));
+      std::make_unique<BoundOperatorExpression>(test, std::move(of));
     violated.push_back(std::move(expression));
   };
   for (const auto& constraint : definition.constraints) {
@@ -1123,10 +1115,10 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
       });
     add(ExpressionType::OPERATOR_NOT, std::move(check));
   }
-  auto filter =
-    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
-      ExpressionType::CONJUNCTION_OR, std::move(violated)));
-  filter->children.push_back(std::move(rows));
+  auto filter = std::make_unique<LogicalFilter>(
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_OR,
+                                       std::move(violated)),
+    std::move(rows));
   auto first = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1),
                                               BoundLimitNode{});
   first->children.push_back(std::move(filter));

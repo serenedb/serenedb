@@ -13,6 +13,9 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -20,14 +23,11 @@
 #include "server/parser/marked_name.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression_binder/select.hpp"
 #include "server/planner/expression_binder/select_bind_state.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
-
-GroupBinder::GroupBinder(Binder& binder, ClientContext& context,
-                         BoundSelectNode& node, SelectBindState& bind_state)
-  : ExpressionBinder(binder, context), node(node), bind_state(bind_state) {}
 
 BindResult GroupBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -36,27 +36,19 @@ BindResult GroupBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain DEFAULT clause");
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        "GROUP BY clause cannot contain DEFAULT clause");
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain window functions!");
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        "GROUP BY clause cannot contain window functions!");
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }
 }
 
-std::string GroupBinder::UnsupportedAggregateMessage() {
-  return "GROUP BY clause cannot contain aggregates!";
-}
-
 void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {
-  for (auto& node_pair : node.unnests.GroupBy()) {
-    auto& unnest_node = node_pair.second;
-    if (unnest_node.index == column_binding.table_index &&
-        column_binding.column_index < unnest_node.expressions.size()) {
-      throw BinderException("UNNEST in lambda expressions is not supported");
-    }
-  }
+  duckdb::ThrowIfUnnestInLambda(node.unnests.GroupBy(), column_binding);
 }
 
 void GroupBinder::ReplaceSelectRef(
@@ -95,8 +87,9 @@ void GroupBinder::ReplaceSelectRef(
       break;
     }
     case ExpressionClass::PARAMETER:
-      throw ParameterNotAllowedException(
-        "Parameter not supported in GROUP BY clause");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Parameter not supported in GROUP BY clause"),
+                      CURSOR_POS(expr));
     default:
       return;
   }
@@ -105,9 +98,11 @@ void GroupBinder::ReplaceSelectRef(
   // a group it will then instead refer to the group entry
 
   if (select_list_idx >= node.select_list.size()) {
-    throw BinderException(
-      "GROUP BY term out of range - should be between 1 and %d",
-      (int)node.select_list.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+      ERR_MSG("GROUP BY term out of range - should be between 1 and ",
+              node.select_list.size()),
+      CURSOR_POS(expr));
   }
   // check if we already have a reference to this group
   if (!bind_state.used_group_aliases.insert(select_list_idx).second) {
@@ -144,11 +139,13 @@ bool GroupBinder::TryResolveAliasReference(
     // no matching alias found
     return false;
   }
-  result = BindResult(
-    BinderException(colref,
-                    "Alias with name %s exists, but aliases cannot be used as "
-                    "part of an expression in the GROUP BY",
-                    colref.GetColumnName()));
+  result = BIND_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("Alias with name ",
+            SQLQuotedIdentifier::ToString(colref.GetColumnName()),
+            " exists, but aliases cannot be used as part of an expression in "
+            "the GROUP BY"),
+    CURSOR_POS(colref));
   return true;
 }
 

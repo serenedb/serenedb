@@ -12,9 +12,12 @@
 #include <cctype>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/fast_strftime.hpp"
 #include "server/function/scalar/date/functions.hpp"
@@ -23,9 +26,6 @@
 #include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
-
-StrpTimeFormat::StrpTimeFormat() {}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
@@ -50,7 +50,7 @@ struct StrfTimeBindData : public FunctionData {
 };
 
 template<bool REVERSED>
-static std::unique_ptr<FunctionData> StrfTimeBindFunction(
+std::unique_ptr<FunctionData> StrfTimeBindFunction(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto format_idx = REVERSED ? 0U : 1U;
@@ -63,17 +63,18 @@ static std::unique_ptr<FunctionData> StrfTimeBindFunction(
     std::string error =
       StrTimeFormat::ParseFormatSpecifier(format_string, format);
     if (!error.empty()) {
-      throw InvalidInputException(*format_arg,
-                                  "Failed to parse format specifier %s: %s",
-                                  format_string, error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG("Failed to parse format specifier ",
+                              format_string, ": ", error),
+                      CURSOR_POS(*format_arg));
     }
   }
   return std::make_unique<StrfTimeBindData>(format, format_string, is_null);
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
+void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -85,8 +86,8 @@ static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
-                                      Vector& result) {
+void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
+                               Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -103,8 +104,8 @@ static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
-                                        Vector& result) {
+void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
+                                 Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -148,18 +149,19 @@ inline timestamp_ns_t StrpTimeResult(StrpTimeFormat::ParseResult& parsed) {
   return parsed.ToTimestampNS();
 }
 
-template<typename T>
-inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed, T& result) {
-  return parsed.TryToTimestamp(result);
-}
-
-template<>
-inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed,
-                              timestamp_ns_t& result) {
-  return parsed.TryToTimestampNS(result);
-}
-
 struct StrpTimeFunction {
+  template<typename T, typename ReadRow>
+  static void Read(const StrpTimeBindData& info, DataChunk& args,
+                   Vector& result, ReadRow&& read_row) {
+    if constexpr (std::is_same_v<T, timestamp_t>) {
+      irs::civil::ReadVector<T>(
+        args.data[0], args.size(), result, info.formats[0].Plans(),
+        [&](const string_t& input, idx_t) { return read_row(input); });
+    } else {
+      UnaryExecutor::Execute<string_t, T>(args.data[0], result, read_row);
+    }
+  }
+
   template<typename T>
   static void Parse(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
@@ -174,17 +176,17 @@ struct StrpTimeFunction {
       ConstantVector::SetNull(result, count_t(args.size()));
       return;
     }
-    UnaryExecutor::Execute<string_t, T>(
-      args.data[0], result, [&](string_t input) {
-        StrpTimeFormat::ParseResult result;
-        for (auto& format : info.formats) {
-          if (format.Parse(input, result)) {
-            return StrpTimeResult<T>(result);
-          }
+    Read<T>(info, args, result, [&](string_t input) {
+      StrpTimeFormat::ParseResult result;
+      for (auto& format : info.formats) {
+        if (format.Parse(input, result)) {
+          return StrpTimeResult<T>(result);
         }
-        throw InvalidInputException(
-          result.FormatError(input, info.formats[0].format_specifier));
-      });
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG(result.FormatError(
+                        input.AsView(), info.formats[0].format_specifier)));
+    });
   }
 
   template<typename T>
@@ -200,18 +202,16 @@ struct StrpTimeFunction {
     }
 
     StrpTimeFormat::ParseResult parsed;
-    UnaryExecutor::Execute<string_t, T>(
-      args.data[0], result, [&](string_t input) -> std::optional<T> {
-        T result;
-        for (auto& format : info.formats) {
-          if (format.Parse(input, parsed) &&
-              StrpTimeTryResult(parsed, result)) {
-            return result;
-          }
+    Read<T>(info, args, result, [&](string_t input) -> std::optional<T> {
+      T result;
+      for (auto& format : info.formats) {
+        if (format.Parse(input, parsed) && parsed.TryTo(result)) {
+          return result;
         }
+      }
 
-        return std::nullopt;
-      });
+      return std::nullopt;
+    });
   }
 
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
@@ -229,9 +229,10 @@ struct StrpTimeFunction {
       std::string error =
         StrTimeFormat::ParseFormatSpecifier(format_string, format);
       if (!error.empty()) {
-        throw InvalidInputException(*arguments[0],
-                                    "Failed to parse format specifier %s: %s",
-                                    format_string, error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                        ERR_MSG("Failed to parse format specifier ",
+                                format_string, ": ", error),
+                        CURSOR_POS(*arguments[0]));
       }
       if (format.HasFormatSpecifier(StrTimeSpecifier::NANOSECOND_PADDED)) {
         if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
@@ -251,8 +252,9 @@ struct StrpTimeFunction {
     } else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
       const auto& children = ListValue::GetChildren(format_value);
       if (children.empty()) {
-        throw InvalidInputException(*arguments[0],
-                                    "strptime format list must not be empty");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("strptime format list must not be empty"),
+                        CURSOR_POS(*arguments[0]));
       }
       std::vector<std::string> format_strings;
       std::vector<StrpTimeFormat> formats;
@@ -265,9 +267,10 @@ struct StrpTimeFunction {
         std::string error =
           StrTimeFormat::ParseFormatSpecifier(format_string, format);
         if (!error.empty()) {
-          throw InvalidInputException(*arguments[0],
-                                      "Failed to parse format specifier %s: %s",
-                                      format_string, error);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                          ERR_MSG("Failed to parse format specifier ",
+                                  format_string, ": ", error),
+                          CURSOR_POS(*arguments[0]));
         }
         has_offset =
           has_offset || format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
@@ -296,8 +299,9 @@ struct StrpTimeFunction {
       }
       return std::make_unique<StrpTimeBindData>(formats, format_strings);
     } else {
-      throw InvalidInputException(*arguments[0],
-                                  "strptime format must be a string");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("strptime format must be a string"),
+                      CURSOR_POS(*arguments[0]));
     }
   }
 };

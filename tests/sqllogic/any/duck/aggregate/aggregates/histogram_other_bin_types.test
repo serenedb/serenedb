@@ -1,0 +1,90 @@
+control substitution on
+
+query
+WITH bytes(v) AS (
+    VALUES (from_hex('00')), (from_hex('0000')), (from_hex('00FF')), (from_hex('00FF')),
+           (from_hex('01')), (from_hex('7F')), (from_hex('AB000102030405060708090A0B0C')), (NULL)
+), counts AS (
+    SELECT histogram(v, [from_hex('00FF'), from_hex('00'), from_hex('01')]) AS ranges,
+           histogram_exact(v, [from_hex('01'), from_hex('00FF'), from_hex('00')]) AS exact
+    FROM bytes
+)
+SELECT list_transform(map_keys(ranges), lambda k: CASE WHEN is_histogram_other_bin(k)
+                                                       THEN 'other' ELSE hex(k) END) AS bins,
+       map_keys(ranges) = map_keys(exact) AS same_bins,
+       map_values(ranges) AS range_counts, map_values(exact) AS exact_counts
+FROM counts;
+----
+bins	same_bins	range_counts	exact_counts
+{00,00FF,01,other}	t	{1,3,1,2}	{1,2,1,3}
+
+query
+SELECT id, is_histogram_other_bin(v) AS other
+FROM (VALUES (1, ''::BLOB), (2, from_hex('00')), (3, NULL), (4, from_hex('0000'))) t(id, v)
+ORDER BY id;
+----
+id	other
+1	t
+2	f
+3	NULL
+4	f
+
+query
+SELECT is_histogram_other_bin(true) AS flag,
+       is_histogram_other_bin(INTERVAL '1 hour') AS duration,
+       is_histogram_other_bin({'x': NULL::INT, 'y': NULL::INT}) AS empty_pair,
+       is_histogram_other_bin({'x': NULL::INT, 'y': 0}) AS partial_pair,
+       is_histogram_other_bin([NULL]::INT[]) AS single_null;
+----
+flag	duration	empty_pair	partial_pair	single_null
+f	f	t	f	f
+
+statement ok
+CREATE TYPE severity AS ENUM ('minor', 'normal', 'major');
+
+query
+SELECT map_keys(h) AS bins, map_values(h) AS counts, is_histogram_other_bin('normal'::severity) AS other
+FROM (
+    SELECT histogram_exact(v::severity, ['minor', 'major']::severity[]) AS h
+    FROM (VALUES ('minor'), ('normal'), ('normal'), ('major'), (NULL)) t(v)
+);
+----
+bins	counts	other
+{minor,major}	{1,1}	f
+
+foreach type,lo,hi SMALLINT,1,2 UTINYINT,1,2 USMALLINT,1,2 UINTEGER,1,2 UBIGINT,1,2 FLOAT,1,2 TIME,01:00:00,02:00:00 TIMETZ,01:00:00+00,02:00:00+00
+
+query
+SELECT is_histogram_other_bin(map_keys(h)[1]) AS first_bin,
+       is_histogram_other_bin(map_keys(h)[2]) AS last_bin,
+       map_values(h) AS counts
+FROM (
+    SELECT histogram_exact(v, ['${lo}'::${type}]) AS h
+    FROM (VALUES ('${lo}'::${type}), ('${hi}'::${type}), ('${hi}'::${type}), (NULL)) t(v)
+);
+----
+first_bin	last_bin	counts
+f	t	{1,2}
+
+endloop
+
+foreach type TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS TIMESTAMPTZ TIMESTAMPTZ_NS
+
+query
+SELECT map_keys(h)[2] = 'infinity'::${type} AS infinite,
+       is_histogram_other_bin(map_keys(h)[2]) AS other,
+       map_values(h) AS counts
+FROM (
+    SELECT histogram(v, ['2024-01-02'::${type}]) AS h
+    FROM (VALUES ('2024-01-02'::${type}), ('2024-01-03'::${type})) t(v)
+);
+----
+infinite	other	counts
+t	t	{1,1}
+
+endloop
+
+statement error
+SELECT histogram(v, NULL) FROM (VALUES (NULL), (5)) t(v);
+----
+<REGEX>:^(db error: ERROR|Binder Error): Histogram bin list cannot be NULL\n$

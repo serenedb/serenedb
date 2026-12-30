@@ -11,6 +11,8 @@
 
 #include "server/execution/join/join.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
@@ -18,25 +20,9 @@
 
 namespace duckdb {
 
-PhysicalJoin::PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
-                           PhysicalOperatorType type, JoinType join_type,
-                           idx_t estimated_cardinality)
-  : CachingPhysicalOperator(physical_plan, type, op.types,
-                            estimated_cardinality),
-    join_type(join_type) {}
-
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
-  // empty RHS with INNER, RIGHT or SEMI join means empty result set
-  switch (join_type) {
-    case JoinType::INNER:
-    case JoinType::RIGHT:
-    case JoinType::SEMI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return true;
-    default:
-      return false;
-  }
+  // then no row of the LHS has a match
+  return DropsUnmatched(join_type, 0);
 }
 
 //===--------------------------------------------------------------------===//
@@ -101,16 +87,11 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   }
 }
 
-void PhysicalJoin::BuildPipelines(Pipeline& current,
-                                  MetaPipeline& meta_pipeline) {
-  PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
-}
-
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalJoin::GetSources() const {
   auto result = children[0].get().GetSources();
   if (IsSource()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
   }
   return result;
 }
@@ -130,7 +111,9 @@ std::vector<idx_t> PhysicalJoin::FillProjectionMap(
   } else {
     for (auto& entry : projection_map) {
       if (entry >= child_count) {
-        throw InternalException("Projection map entry %d out of range", entry);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map entry ", entry.GetIndex(), " out of range"));
       }
       result.emplace_back(entry);
     }

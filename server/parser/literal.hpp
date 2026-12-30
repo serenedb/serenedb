@@ -58,8 +58,9 @@ enum class LiteralKind : uint8_t {
 //! binder turns it into a Value.
 struct Literal {
  public:
-  Literal();
-  Literal(LiteralKind kind, std::string text);
+  Literal() : text() {}
+  Literal(LiteralKind kind_p, std::string text_p)
+    : kind(kind_p), text(std::move(text_p)) {}
   Literal(const Literal& other);
   Literal(Literal&& other) noexcept;
   ~Literal();
@@ -67,22 +68,28 @@ struct Literal {
   Literal& operator=(Literal&& other) noexcept;
 
   static Literal Null();
-  static Literal Boolean(bool value);
+  static Literal Boolean(bool value) {
+    return Literal(LiteralKind::BOOLEAN, value ? "true" : "false");
+  }
   static Literal Integer(int64_t value);
   static Literal Integer(bool negative, uint64_t magnitude);
   //! Classifies the number text as INTEGER or NUMERIC
   static Literal Number(std::string_view text);
-  static Literal String(std::string text);
-  //! Validates the hex digits (throws ParserException)
+  static Literal String(std::string text) {
+    return Literal(LiteralKind::STRING, std::move(text));
+  }
+  //! Validates the hex digits (throws irs::InvalidTextRepresentation)
   static Literal Hex(std::string text);
-  //! Validates the bit digits (throws ParserException)
+  //! Validates the bit digits (throws irs::InvalidTextRepresentation)
   static Literal Bit(std::string text);
   //! Wraps a host-program address; only reachable programmatically
   static Literal Pointer(uintptr_t address);
 
  public:
-  bool IsNumeric() const;
-  bool IsNull() const;
+  bool IsNumeric() const {
+    return kind == LiteralKind::INTEGER || kind == LiteralKind::NUMERIC;
+  }
+  bool IsNull() const { return kind == LiteralKind::NULL_LITERAL; }
   //! Whether this is an INTEGER literal that fits in an int64_t
   bool TryGetInt64(int64_t& result) const;
   //! Negates a numeric literal
@@ -117,8 +124,6 @@ struct Literal {
   static Literal SpelledNumber(std::string_view text, idx_t pos,
                                uint64_t value);
 };
-
-inline Literal::Literal() : text() {}
 
 inline Literal::Literal(bool negative_p, uint64_t magnitude_p)
   : kind(LiteralKind::INTEGER),

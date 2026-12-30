@@ -23,8 +23,12 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
@@ -55,21 +59,6 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
   : GroupedAggregateHashTable(context, allocator, std::move(group_types), {},
                               std::vector<AggregateObject>(), InitialCapacity(),
                               0, group_validity) {}
-
-GroupedAggregateHashTable::AggregateHTAppendState::AggregateHTAppendState(
-  ArenaAllocator& allocator)
-  : new_groups(STANDARD_VECTOR_SIZE), row_state(allocator) {}
-
-AggregateHTProbeState::AggregateHTProbeState()
-  : hashes(LogicalType::HASH),
-    ht_offsets(LogicalType::UBIGINT),
-    hash_salts(LogicalType::HASH),
-    addresses(LogicalType::POINTER),
-    group_compare_vector(STANDARD_VECTOR_SIZE),
-    no_match_vector(STANDARD_VECTOR_SIZE) {}
-
-AggregateHTLookupState::AggregateHTLookupState()
-  : missing_vector(STANDARD_VECTOR_SIZE) {}
 
 GroupedAggregateHashTable::GroupedAggregateHashTable(
   ClientContext& context_p, Allocator& allocator,
@@ -154,11 +143,6 @@ void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,
   ZeroTrailingRegion(partitioned_append.chunk_state.row_locations, count);
 }
 
-const PartitionedTupleData& GroupedAggregateHashTable::GetPartitionedData()
-  const {
-  return *partitioned_data;
-}
-
 std::unique_ptr<PartitionedTupleData>
 GroupedAggregateHashTable::AcquirePartitionedData(
   std::unique_ptr<PartitionedTupleData> replacement) {
@@ -204,19 +188,15 @@ void GroupedAggregateHashTable::Abandon(const idx_t new_capacity) {
   Resize(new_capacity);
 }
 
-void GroupedAggregateHashTable::Repartition() {
+void GroupedAggregateHashTable::Repartition(
+  const TupleDataPinProperties properties) {
   D_ASSERT(!adopted_rows);
   auto old = AcquirePartitionedData();
   D_ASSERT(old->GetPartitions().size() !=
            partitioned_data->GetPartitions().size());
   absl::Cleanup destroy = [&] { DestroyStates(*old); };
-  old->Repartition(context, *partitioned_data);
+  old->Repartition(context, *partitioned_data, nullptr, properties);
   std::move(destroy).Cancel();
-}
-
-std::shared_ptr<ArenaAllocator>
-GroupedAggregateHashTable::GetAggregateAllocator() {
-  return aggregate_allocator;
 }
 
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
@@ -278,8 +258,7 @@ void GroupedAggregateHashTable::DestroyStates(
           RowOperations::DestroyStates(row_state, layout, alive_row_locations);
         } while (iterator.Next());
       }
-    } catch (const OutOfMemoryException&) {
-    } catch (const IOException&) {
+    } catch (const irs::SqlException&) {
     }
   }
   data.Reset();
@@ -315,14 +294,6 @@ void GroupedAggregateHashTable::DestroyStates(PartitionedTupleData& data) {
   }
 }
 
-std::shared_ptr<TupleDataLayout> GroupedAggregateHashTable::GetLayoutPtr() {
-  return partitioned_data->GetLayoutPtr();
-}
-
-idx_t GroupedAggregateHashTable::InitialCapacity() {
-  return STANDARD_VECTOR_SIZE * 2ULL;
-}
-
 static idx_t MinimumCapacityForCount(idx_t count) {
   return std::bit_ceil(
     LossyNumericCast<uint64_t>(static_cast<double>(count) *
@@ -353,20 +324,8 @@ idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
   return capacity;
 }
 
-idx_t GroupedAggregateHashTable::ResizeThreshold() const {
-  return ResizeThreshold(Capacity());
-}
-
-idx_t GroupedAggregateHashTable::ResizeThreshold(const idx_t capacity) {
-  return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
-}
-
-idx_t GroupedAggregateHashTable::ApplyBitMask(hash_t hash) const {
-  return hash & bitmask;
-}
-
 void GroupedAggregateHashTable::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (skip_lookups) {
     return;
@@ -385,18 +344,6 @@ void GroupedAggregateHashTable::Verify() {
 #endif
 }
 
-void GroupedAggregateHashTable::ClearPointerTable() {
-  std::fill_n(entries, capacity, ht_entry_t());
-}
-
-void GroupedAggregateHashTable::SetRadixBits(idx_t radix_bits_p) {
-  radix_bits = radix_bits_p;
-}
-
-idx_t GroupedAggregateHashTable::GetRadixBits() const { return radix_bits; }
-
-void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
-
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
   idx_t found = 0;
@@ -407,8 +354,6 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
   return found;
 }
 
-void GroupedAggregateHashTable::EnableHLL(bool enable) { enable_hll = enable; }
-
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
   D_ASSERT(enable_hll);
   return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
@@ -418,7 +363,8 @@ idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 void GroupedAggregateHashTable::Resize(idx_t size) {
   D_ASSERT(std::has_single_bit(size));
   if (Count() != 0 && size < capacity) {
-    throw InternalException("Cannot downsize a non-empty hash table!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot downsize a non-empty hash table!"));
   }
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
@@ -480,7 +426,8 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData& data) {
       *data_collection, TupleDataPinProperties::ALREADY_PINNED, false);
     const auto row_locations = iterator.GetRowLocations();
     do {
-      for (idx_t i = 0; i < iterator.GetCurrentChunkCount(); i++) {
+      const auto count = iterator.GetCurrentChunkCount();
+      for (idx_t i = 0; i < count; i++) {
         InsertRow(row_locations[i]);
       }
     } while (iterator.Next());
@@ -673,11 +620,6 @@ idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(
   return new_group_count;
 }
 
-GroupedAggregateHashTable::AggregateDictionaryState::AggregateDictionaryState()
-  : hashes(LogicalType::HASH),
-    new_dictionary_pointers(LogicalType::POINTER),
-    unique_entries(STANDARD_VECTOR_SIZE) {}
-
 namespace {
 
 idx_t SetDictionaryAddresses(const uintptr_t entries[],
@@ -740,11 +682,12 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
       (sizeof(uintptr_t) ==
        sizeof(uint64_t));  // only relevant on 64-bits systems
   } else if (dict_size > dict_state.capacity) {
-    throw InternalException(
-      "AggregateHT - using cached dictionary data but dictionary has changed "
-      "(dictionary id "
-      "%s - dict size %d, current capacity %d)",
-      dict_state.dictionary_id, dict_size, dict_state.capacity);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("AggregateHT - using cached dictionary data but dictionary has "
+              "changed (dictionary id ",
+              dict_state.dictionary_id, " - dict size ", dict_size,
+              ", current capacity ", dict_state.capacity, ")"));
   }
 
   auto& found_entry = dict_state.found_entry;
@@ -1039,9 +982,6 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
   if (skip_lookups) {
     return false;
   }
-  if (sizeof(uintptr_t) < sizeof(uint64_t)) {
-    return false;
-  }
   ClusteredAggr clustered;
   if (ht_offsets_valid) {
     if (capacity >= ClusteredAggr::MAX_GID_COUNT) {
@@ -1194,7 +1134,7 @@ static void GroupedAggregateHashTableInnerLoop(
          inner_iteration_count++) {
       auto& entry = entries[ht_offset];
       if (!entry.IsOccupied()) {
-        if (CREATE_MISSING) {
+        if constexpr (CREATE_MISSING) {
           entry.SetSalt(salt);
         }
         empty_vector.set_index(empty_count++, index);
@@ -1211,8 +1151,9 @@ static void GroupedAggregateHashTableInnerLoop(
       SaltIncrementAndWrap(ht_offset, salt, bitmask);
     }
     if (inner_iteration_count == capacity) [[unlikely]] {
-      throw InternalException(
-        "Maximum inner iteration count reached in GroupedAggregateHashTable");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Maximum inner iteration count reached in "
+                              "GroupedAggregateHashTable"));
     }
   }
 }
@@ -1334,8 +1275,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
       // We use the useless occupied_count we summed above here so the variable
       // is used, and the compiler cannot optimize away the vectorized lookups
       // above. This should never be triggered.
-      throw InternalException(
-        "Internal validation failed in GroupedAggregateHashTable");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Internal validation failed in GroupedAggregateHashTable"));
     }
     occupied_count = 0;  // Have to set to 0 for next iterations
 
@@ -1351,8 +1293,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
         static constexpr idx_t TRIES_PER_FAILURE = 1024;
         if (ht_offsets[empty_vector.get_index_unsafe(0)] % TRIES_PER_FAILURE ==
             0) {
-          throw OutOfMemoryException(
-            "failed to add groups to a table of %llu slots", capacity);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+            ERR_MSG("failed to add groups to a table of ", capacity, " slots",
+                    irs::pg::kOutOfMemoryAdvice));
         }
       }
       // Append everything that belongs to an empty group
@@ -1404,8 +1348,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     remaining_entries = no_match_count;
   }
   if (iteration_count == capacity) {
-    throw InternalException(
-      "Maximum outer iteration count reached in GroupedAggregateHashTable");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Maximum outer iteration count reached in GroupedAggregateHashTable"));
   }
 
   FlatVector::SetSize(addresses_v, chunk_size);
@@ -1430,9 +1376,9 @@ void GroupedAggregateHashTable::InitializeLookupState(
   AggregateHTLookupState& lookup_state) const {
   if (lookup_state.initialized) {
     if (lookup_state.owner.get() != this) {
-      throw InternalException(
-        "Aggregate hash-table lookup state cannot be reused across hash "
-        "tables");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Aggregate hash-table lookup state cannot be "
+                              "reused across hash tables"));
     }
     return;
   }
@@ -1536,9 +1482,9 @@ idx_t GroupedAggregateHashTable::LookupGroups(
     remaining_count = no_match_count;
   }
   if (iteration_count == capacity && remaining_count > 0) {
-    throw InternalException(
-      "Maximum outer iteration count reached in GroupedAggregateHashTable "
-      "lookup");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Maximum outer iteration count reached in "
+                            "GroupedAggregateHashTable lookup"));
   }
   absl::c_sort(std::span{found_groups_out.data(), found_count});
   return found_count;
@@ -1645,9 +1591,7 @@ void GroupedAggregateHashTable::Combine(GroupedAggregateHashTable& other) {
 void GroupedAggregateHashTable::AdoptAllocators(
   GroupedAggregateHashTable& other) {
   stored_allocators.emplace_back(other.aggregate_allocator);
-  for (const auto& stored_allocator : other.stored_allocators) {
-    stored_allocators.emplace_back(stored_allocator);
-  }
+  stored_allocators.append_range(other.stored_allocators);
 }
 
 void GroupedAggregateHashTable::Combine(
@@ -1673,8 +1617,7 @@ void GroupedAggregateHashTable::Combine(
             state.row_state, *layout_ptr,
             fm_state.scan_state.chunk_state.row_locations);
         }
-      } catch (const OutOfMemoryException&) {
-      } catch (const IOException&) {
+      } catch (const irs::SqlException&) {
       }
     }
     other_data.Reset();
@@ -1817,7 +1760,9 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
       }
       SDB_IF_FAILURE("in_place_combine_slice_copy") {
         if (moved_chunks >= 2) {
-          throw OutOfMemoryException("in_place_combine_slice_copy");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                          ERR_MSG("in_place_combine_slice_copy",
+                                  irs::pg::kOutOfMemoryAdvice));
         }
       }
       slices->AppendRows(append_state, iterator.GetChunkState(), kept_count);
@@ -1955,7 +1900,9 @@ bool GroupedAggregateHashTable::PartitionChunks::StartSlice() {
     }
     SDB_IF_FAILURE("in_place_combine_third_slice") {
       if (slice_idx >= 2) {
-        throw OutOfMemoryException("in_place_combine_third_slice");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+          ERR_MSG("in_place_combine_third_slice", irs::pg::kOutOfMemoryAdvice));
       }
     }
     ClearTable();

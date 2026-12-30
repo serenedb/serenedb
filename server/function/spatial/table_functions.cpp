@@ -13,6 +13,8 @@
 
 #include <functional>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/map.hpp"
@@ -49,7 +51,7 @@ struct ST_GeneratePoints {
     auto result = std::make_unique<GeneratePointsBindData>();
 
     return_types.push_back(GeoTypes::POINT_2D());
-    names.push_back("point");
+    names.emplace_back("point");
 
     if (absl::c_any_of(input.inputs, std::mem_fn(&Value::IsNull))) {
       return std::move(result);
@@ -70,7 +72,8 @@ struct ST_GeneratePoints {
     const auto& count_value = input.inputs[1];
     const auto count = count_value.GetValue<int64_t>();
     if (count < 0) {
-      throw BinderException("Count must be a non-negative integer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Count must be a non-negative integer"));
     }
     result->count = UnsafeNumericCast<idx_t>(count);
 
@@ -87,10 +90,9 @@ struct ST_GeneratePoints {
   //------------------------------------------------------------------------------------------------------------------
   struct GeneratePointsState final : GlobalTableFunctionState {
     RandomEngine rng;
-    idx_t current_idx;
+    idx_t current_idx{0};
 
-    explicit GeneratePointsState(const int64_t seed)
-      : rng(seed), current_idx(0) {}
+    explicit GeneratePointsState(const int64_t seed) : rng(seed) {}
   };
 
   static std::unique_ptr<GlobalTableFunctionState> Init(

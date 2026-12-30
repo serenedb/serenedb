@@ -206,8 +206,6 @@ const TableDefinition* WriteTarget::Definition() const {
   return local ? &local->object->As<TableDefinition>() : nullptr;
 }
 
-bool WriteTarget::ServerFills() const { return source && !source->fill; }
-
 bool WriteTarget::HasUnknownDefault(uint32_t column) const {
   if (!ServerFills()) {
     return false;
@@ -431,7 +429,8 @@ std::unique_ptr<Expression> Binder::BindDefault(const Object& holder,
   auto expression = value.Copy();
   const auto binder = CreateBinder(context, this);
   binder->Enter(RunsIn(*binder, View().PlaceOf(holder)));
-  ConstantBinder constant{*binder, context, "DEFAULT value"};
+  ConstantBinder constant{*binder, context, "DEFAULT value",
+                          ERRCODE_FEATURE_NOT_SUPPORTED};
   constant.target_type = type;
   return InBody(holder, [&] { return constant.Bind(expression); });
 }

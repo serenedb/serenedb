@@ -88,3 +88,143 @@ statement error
 SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/deletes.metadata.json');
 ----
 db error: ERROR: Equality-delete file '<slt:ignore>/row.parquet' has no 'equality_ids'
+
+
+foreach missing nothing status content partition column_sizes split_offsets added_files_count contains_null partitions
+
+statement ok
+COPY (
+  SELECT CASE WHEN '${missing}' <> 'status' THEN 1 END::INTEGER AS status,
+         {file_path: '${__TEST_DIR__}/row.parquet', file_format: 'PARQUET',
+          partition: CASE WHEN '${missing}' <> 'partition' THEN {x: -5::DECIMAL(4, 2)} END,
+          record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT,
+          column_sizes: MAP {7: CASE WHEN '${missing}' <> 'column_sizes' THEN 80 END::BIGINT},
+          lower_bounds: MAP {1: NULL::BLOB},
+          split_offsets: [CASE WHEN '${missing}' <> 'split_offsets' THEN 4 END::BIGINT],
+          content: CASE WHEN '${missing}' <> 'content' THEN 0 END::INTEGER} AS data_file
+) TO '${__TEST_DIR__}/without_${missing}.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+  FIELD_IDS {status: 0,
+             data_file: {__duckdb_field_id: 2, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104,
+                         column_sizes: {__duckdb_field_id: 108, key: 117, value: 118},
+                         lower_bounds: {__duckdb_field_id: 125, key: 126, value: 127},
+                         split_offsets: {__duckdb_field_id: 132, list: 133}, content: 134}}
+);
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/without_${missing}.avro' AS manifest_path, 1000::BIGINT AS manifest_length,
+         0::INTEGER AS partition_spec_id, 1::BIGINT AS added_snapshot_id,
+         CASE WHEN '${missing}' <> 'added_files_count' THEN 1 ELSE -1 END::INTEGER AS added_files_count,
+         CASE WHEN '${missing}' = 'partitions' THEN []
+              ELSE [{contains_null: CASE WHEN '${missing}' <> 'contains_null' THEN false END}] END AS partitions
+) TO '${__TEST_DIR__}/list_without_${missing}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, added_snapshot_id: 503,
+             added_files_count: 504,
+             partitions: {__duckdb_field_id: 507, list: {__duckdb_field_id: 508, contains_null: 509}}}
+);
+
+endloop
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/without_nothing.avro' AS manifest_path, 0::INTEGER AS partition_spec_id, 1::BIGINT AS added_snapshot_id
+) TO '${__TEST_DIR__}/list_without_manifest_length.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, partition_spec_id: 502, added_snapshot_id: 503}
+);
+
+foreach missing nothing status content partition column_sizes split_offsets added_files_count contains_null partitions manifest_length
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 2, 'current-schema-id': 0,
+    'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+      {'id': 1, 'name': 'x', 'required': false, 'type': 'decimal(4, 2)'},
+      {'id': 2, 'name': 'id', 'required': false, 'type': 'int'}]}],
+    'default-spec-id': 0,
+    'partition-specs': [{'spec-id': 0, 'fields': [{'source-id': 1, 'field-id': 1000, 'name': 'x', 'transform': 'identity'}]}],
+    'last-partition-id': 1000, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': 1,
+    'snapshots': [{'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'schema-id': 0,
+                   'manifest-list': '${__TEST_DIR__}/list_without_${missing}.avro', 'summary': {'operation': 'append'}}]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/without_${missing}.metadata.json' (FORMAT blob);
+
+endloop
+
+foreach missing nothing partitions
+
+query
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/without_${missing}.metadata.json') WHERE x = -5;
+----
+id	x
+1	-5.00
+
+query
+SELECT data_sequence_number, file_sequence_number FROM iceberg_metadata('${__TEST_DIR__}/without_${missing}.metadata.json');
+----
+data_sequence_number	file_sequence_number
+0	0
+
+endloop
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_status.metadata.json');
+----
+db error: ERROR: required field 'status' is NULL!
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_content.metadata.json');
+----
+db error: ERROR: required field 'content' is NULL!
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_partition.metadata.json') WHERE x = -5;
+----
+db error: ERROR: required field 'partition' is NULL!
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_manifest_length.metadata.json');
+----
+db error: ERROR: required field 'manifest_length' is NULL!
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_column_sizes.metadata.json');
+----
+db error: ERROR: 'column_sizes' map's value for key '7' is NULL
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_split_offsets.metadata.json');
+----
+db error: ERROR: 'split_offsets' list contains NULL
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_added_files_count.metadata.json');
+----
+db error: ERROR: manifest_file field 'added_files_count' cannot be negative
+
+
+statement error
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_contains_null.metadata.json');
+----
+db error: ERROR: required field 'contains_null' is NULL!
+
+
+foreach missing status content partition manifest_length column_sizes split_offsets added_files_count contains_null
+
+statement error (22P04)
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/without_${missing}.metadata.json') WHERE x = -5;
+
+endloop

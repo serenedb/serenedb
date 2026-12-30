@@ -26,7 +26,9 @@
 
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -466,8 +468,9 @@ bool SqlTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
   if (!rows.Valid(0)) {
     return false;
   }
-  Resolve(ctx.layout, [&]<TokenLayout Layout>()
-                        IRS_FORCE_INLINE { rows.Emit<Layout>(0, sink); });
+  Resolve(ctx.layout, [&]<TokenLayout Layout> IRS_FORCE_INLINE {
+    rows.Emit<Layout>(0, sink);
+  });
   return true;
 }
 
@@ -478,7 +481,7 @@ void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
   auto& call = *_call;
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
-  Resolve(ctx.layout, [&]<TokenLayout Layout>() IRS_FORCE_INLINE {
+  Resolve(ctx.layout, [&]<TokenLayout Layout> IRS_FORCE_INLINE {
     for (uint32_t base = 0; base < count; base += kBatch) {
       uint32_t staged = 0;
       ForEachValidRow(fmt, duckdb::idx_t{base}, std::min(kBatch, count - base),

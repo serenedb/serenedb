@@ -28,6 +28,8 @@
 #include <cstring>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
@@ -43,7 +45,7 @@ class BackslashLine {
       return false;
     }
     auto start = ++position;
-    while (position < line.size() && !ShellState::IsSpace(line[position]) &&
+    while (position < line.size() && !absl::ascii_isspace(line[position]) &&
            line[position] != '\\') {
       position++;
     }
@@ -58,7 +60,7 @@ class BackslashLine {
     }
     argument.clear();
     quoted = false;
-    while (position < line.size() && !ShellState::IsSpace(line[position]) &&
+    while (position < line.size() && !absl::ascii_isspace(line[position]) &&
            line[position] != '\\') {
       auto c = line[position];
       if (c == '\'') {
@@ -85,7 +87,7 @@ class BackslashLine {
   std::string RestOfLine() {
     SkipSpaces();
     auto end = line.size();
-    while (end > position && ShellState::IsSpace(line[end - 1])) {
+    while (end > position && absl::ascii_isspace(line[end - 1])) {
       end--;
     }
     std::string rest(line.substr(position, end - position));
@@ -96,11 +98,7 @@ class BackslashLine {
   bool LastArgumentQuoted() const { return quoted; }
 
  private:
-  void SkipSpaces() {
-    while (position < line.size() && ShellState::IsSpace(line[position])) {
-      position++;
-    }
-  }
+  void SkipSpaces() { position = irs::SkipSpaces(line, position); }
 
   static bool IsOctalDigit(char c) { return c >= '0' && c <= '7'; }
 
@@ -133,9 +131,9 @@ class BackslashLine {
       } else if (c == 'f') {
         argument += '\f';
       } else if (c == 'x' && position < line.size() &&
-                 absl::ascii_isxdigit(line[position])) {
+                 absl::IsHexDigit(line[position])) {
         int value = absl::HexDigitValue(line[position++]);
-        if (position < line.size() && absl::ascii_isxdigit(line[position])) {
+        if (position < line.size() && absl::IsHexDigit(line[position])) {
           value = value * 16 + absl::HexDigitValue(line[position++]);
         }
         argument += static_cast<char>(value);
@@ -172,33 +170,6 @@ class BackslashLine {
 
 void PrintInfo(std::string_view text) {
   fwrite(text.data(), 1, text.size(), stdout);
-}
-
-bool IsPrefixOf(const char* value, const char* word, idx_t min_length) {
-  auto length = strlen(value);
-  if (length < min_length || length > strlen(word)) {
-    return false;
-  }
-  for (idx_t i = 0; i < length; i++) {
-    if (absl::ascii_tolower(value[i]) != word[i]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool ParsePsqlBoolean(const char* value, bool& result) {
-  if (IsPrefixOf(value, "true", 1) || IsPrefixOf(value, "yes", 1) ||
-      IsPrefixOf(value, "on", 2) || strcmp(value, "1") == 0) {
-    result = true;
-    return true;
-  }
-  if (IsPrefixOf(value, "false", 1) || IsPrefixOf(value, "no", 1) ||
-      IsPrefixOf(value, "off", 2) || strcmp(value, "0") == 0) {
-    result = false;
-    return true;
-  }
-  return false;
 }
 
 bool IsDuckDBMode(const std::string& name) {
@@ -260,7 +231,7 @@ std::string QuoteSetting(std::string_view value) {
       result += c;
     }
   }
-  result += "'";
+  result += '\'';
   return result;
 }
 
@@ -300,21 +271,9 @@ void SkipQuoted(const std::string& text, idx_t& position) {
   }
 }
 
-std::string Trim(const std::string& text) {
-  idx_t start = 0;
-  auto end = text.size();
-  while (start < end && ShellState::IsSpace(text[start])) {
-    start++;
-  }
-  while (end > start && ShellState::IsSpace(text[end - 1])) {
-    end--;
-  }
-  return text.substr(start, end - start);
-}
-
 bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
                      std::string& error) {
-  if (Trim(arguments).empty()) {
+  if (irs::SkipSpaces(arguments, 0) == arguments.size()) {
     error = "arguments required";
     return false;
   }
@@ -325,7 +284,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
   idx_t direction_start = std::string::npos;
   while (position < size) {
     auto c = arguments[position];
-    if (ShellState::IsSpace(c)) {
+    if (absl::ascii_isspace(c)) {
       position++;
       continue;
     }
@@ -346,7 +305,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
       continue;
     }
     auto start = position;
-    while (position < size && !ShellState::IsSpace(arguments[position]) &&
+    while (position < size && !absl::ascii_isspace(arguments[position]) &&
            arguments[position] != '(' && arguments[position] != ')' &&
            arguments[position] != '\'' && arguments[position] != '"') {
       position++;
@@ -365,10 +324,9 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
     error = "parse error at end of line";
     return false;
   }
-  copy.before = Trim(arguments.substr(0, direction_start));
-  while (position < size && ShellState::IsSpace(arguments[position])) {
-    position++;
-  }
+  copy.before = absl::StripAsciiWhitespace(
+    std::string_view(arguments).substr(0, direction_start));
+  position = irs::SkipSpaces(arguments, position);
   if (position >= size) {
     error = "parse error at end of line";
     return false;
@@ -396,7 +354,7 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
     copy.target = ClientCopyTarget::FILE;
   } else {
     auto start = position;
-    while (position < size && !ShellState::IsSpace(arguments[position]) &&
+    while (position < size && !absl::ascii_isspace(arguments[position]) &&
            arguments[position] != ';') {
       position++;
     }
@@ -415,7 +373,8 @@ bool ParseClientCopy(const std::string& arguments, ClientCopy& copy,
       copy.file = word;
     }
   }
-  copy.after = Trim(arguments.substr(position));
+  copy.after =
+    absl::StripAsciiWhitespace(std::string_view(arguments).substr(position));
   return true;
 }
 
@@ -522,15 +481,13 @@ MetadataResult RunBackslashCommand(ShellState& state,
   if (command == "timing") {
     auto enable = !ShellState::TimerEnabled();
     if (line.NextArgument(argument) &&
-        !ParsePsqlBoolean(argument.c_str(), enable)) {
+        !duckdb::TryCastStringBool(argument, enable, false)) {
       state.Print(PrintOutput::STDERR,
                   absl::StrCat("unrecognized value \"", argument, "\" for \"",
                                context, "\": Boolean expected\n"));
       return MetadataResult::FAIL;
     }
-    if (!state.SetTimer(enable)) {
-      return MetadataResult::FAIL;
-    }
+    state.SetTimer(enable);
     if (!state.quiet) {
       PrintInfo(enable ? "Timing is on.\n" : "Timing is off.\n");
     }
@@ -572,7 +529,7 @@ int ShellState::DoBackslashCommand(std::string_view text,
       result =
         RunBackslashCommand(*this, command, line, query_buffer, query_consumed);
     } catch (const std::exception& ex) {
-      PrintDatabaseError(ErrorData(ex));
+      PrintDatabaseError(irs::pg::ToSqlError(ex));
     }
     if (result == MetadataResult::EXIT) {
       return 2;
@@ -591,10 +548,6 @@ int ShellState::DoBackslashCommand(std::string_view text,
     }
   }
   return 0;
-}
-
-const char* ShellState::PsqlNullValue() const {
-  return null_value_set ? nullValue.c_str() : "";
 }
 
 bool ShellState::SetPrintOption(const std::string& name, const char* value,
@@ -645,7 +598,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
       bool on = false;
       if (value && absl::EqualsIgnoreCase(value, "auto")) {
         expanded = PsqlExpanded::AUTO;
-      } else if (value && ParsePsqlBoolean(value, on)) {
+      } else if (value && duckdb::TryCastStringBool(value, on, false)) {
         expanded = on ? PsqlExpanded::ON : PsqlExpanded::OFF;
       } else if (value) {
         return fail(absl::StrCat(
@@ -657,7 +610,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
       auto on = mode != RenderMode::LINE;
       if (value && absl::EqualsIgnoreCase(value, "auto")) {
         on = false;
-      } else if (value && !ParsePsqlBoolean(value, on)) {
+      } else if (value && !duckdb::TryCastStringBool(value, on, false)) {
         return fail(absl::StrCat(
           "unrecognized value \"", value,
           "\" for \"expanded\"; available values are: on, off, auto"));
@@ -677,7 +630,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
   }
   if (option == "tuples_only" || option == "t") {
     auto on = showHeader;
-    if (value && !ParsePsqlBoolean(value, on)) {
+    if (value && !duckdb::TryCastStringBool(value, on, false)) {
       return boolean_expected();
     }
     if (mode == RenderMode::PSQL) {
@@ -753,7 +706,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
   }
   if (option == "footer") {
     auto on = !psql_footer;
-    if (value && !ParsePsqlBoolean(value, on)) {
+    if (value && !duckdb::TryCastStringBool(value, on, false)) {
       return boolean_expected();
     }
     psql_footer = on;
@@ -766,7 +719,7 @@ bool ShellState::SetPrintOption(const std::string& name, const char* value,
     bool on = false;
     if (value && absl::EqualsIgnoreCase(value, "always")) {
       pager = PagerMode::PAGER_ON;
-    } else if (value && ParsePsqlBoolean(value, on)) {
+    } else if (value && duckdb::TryCastStringBool(value, on, false)) {
       pager = on ? PagerMode::PAGER_AUTOMATIC : PagerMode::PAGER_OFF;
     } else if (value) {
       return fail(absl::StrCat(

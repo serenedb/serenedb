@@ -15,29 +15,21 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/encoding/decode.hpp"
 
 namespace duckdb {
 
 void CSVEncoderBuffer::Initialize(idx_t encoded_size) {
   encoded_buffer_size = encoded_size;
-  encoded_buffer = std::unique_ptr<char[]>(new char[encoded_size]);
+  encoded_buffer = std::make_unique_for_overwrite<char[]>(encoded_size);
 }
-
-char* CSVEncoderBuffer::Ptr() const { return encoded_buffer.get(); }
-
-idx_t CSVEncoderBuffer::GetCapacity() const { return encoded_buffer_size; }
-
-idx_t CSVEncoderBuffer::GetSize() const { return actual_encoded_buffer_size; }
 
 void CSVEncoderBuffer::SetSize(const idx_t buffer_size) {
   D_ASSERT(buffer_size <= encoded_buffer_size);
   actual_encoded_buffer_size = buffer_size;
-}
-
-bool CSVEncoderBuffer::HasDataToRead() const {
-  return cur_pos < actual_encoded_buffer_size;
 }
 
 void CSVEncoderBuffer::Reset() {
@@ -52,14 +44,16 @@ CSVEncoder::CSVEncoder(ClientContext& context_p,
   encoding_name = encoding_name_to_find;
   auto function = FindEncodingFunction(encoding_name);
   if (!function) {
-    throw InvalidInputException(absl::StrCat(
-      "The CSV Reader does not support the encoding: \"", encoding_name_to_find,
-      "\"\nThe currently supported encodings are: \n",
-      absl::StrJoin(
-        EncodingFunctions(), "",
-        [](std::string* out, const EncodingFunction& encoding_function) {
-          absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
-        })));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "The CSV Reader does not support the encoding: \"",
+        encoding_name_to_find, "\"\nThe currently supported encodings are: \n",
+        absl::StrJoin(
+          EncodingFunctions(), "",
+          [](std::string* out, const EncodingFunction& encoding_function) {
+            absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
+          })));
   }
 
   const idx_t lookup_bytes = function->GetLookupBytes();

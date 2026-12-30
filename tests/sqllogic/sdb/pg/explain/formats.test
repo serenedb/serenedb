@@ -92,3 +92,23 @@ EXPLAIN (SQL) SELECT ROW(x, 1) = r AS e FROM (SELECT 1 AS x, ROW(1, 1) AS r) t
 ----
 QUERY PLAN
 SELECT (CAST(ROW(r1.c0, CAST(1 AS integer)) AS tuple(integer, integer)) = r1.c1) AS e FROM (SELECT CAST(1 AS integer) AS c0, CAST(ROW(1, 1) AS tuple(integer, integer)) AS c1) AS r1(c0, c1)
+
+
+# The formats of the shell, one of which starts a browser, are for the shell's own session.
+
+statement error
+EXPLAIN (FORMAT WEB) SELECT 1;
+----
+<REGEX>:.*"web" is not a valid FORMAT argument, valid options are:.*
+
+
+statement error
+EXPLAIN (ANALYZE, FORMAT WEB) SELECT 1;
+----
+<REGEX>:.*"web" is not a valid FORMAT argument, valid options are:.*
+
+
+statement error
+EXPLAIN (FORMAT shell_explain_printer) SELECT 1;
+----
+<REGEX>:.*"shell_explain_printer" is not a valid FORMAT argument, valid options are:.*

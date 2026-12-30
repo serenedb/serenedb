@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -22,9 +24,15 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cross_product.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/limit.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
@@ -32,8 +40,10 @@ namespace duckdb {
 std::unique_ptr<LogicalOperator> Binder::PlanFilter(
   std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> root) {
-  PlanSubqueries(condition, root);
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+  for (auto& conjunct : filter->expressions) {
+    PlanSubqueries(conjunct, root);
+  }
   filter->AddChild(std::move(root));
   return std::move(filter);
 }
@@ -279,8 +289,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
       auto unnest_depth = i - 1;
       auto entry = unnests.find(unnest_depth);
       if (entry == unnests.end()) {
-        throw InternalException(
-          "unnests specified at level %d but none were found", unnest_depth);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unnests specified at level ", unnest_depth,
+                                " but none were found"));
       }
       auto& unnest_node = entry->second;
       auto unnest = std::make_unique<LogicalUnnest>(unnest_node.index);
@@ -341,11 +352,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.having) {
-    PlanSubqueries(statement.having, root);
-    auto having = std::make_unique<LogicalFilter>(std::move(statement.having));
-
-    having->AddChild(std::move(root));
-    root = std::move(having);
+    root = PlanFilter(std::move(statement.having), std::move(root));
   }
 
   if (!statement.windows.empty()) {
@@ -361,12 +368,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.qualify) {
-    PlanSubqueries(statement.qualify, root);
-    auto qualify =
-      std::make_unique<LogicalFilter>(std::move(statement.qualify));
-
-    qualify->AddChild(std::move(root));
-    root = std::move(qualify);
+    root = PlanFilter(std::move(statement.qualify), std::move(root));
   }
 
   plan_unnests(statement.unnests.SelectList());
@@ -391,11 +393,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   if (statement.need_prune) {
     D_ASSERT(root);
     std::vector<std::unique_ptr<Expression>> prune_expressions;
-    for (idx_t i = 0; i < statement.column_count; i++) {
-      prune_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        projection.expressions[i]->GetReturnType(),
-        ColumnBinding(statement.projection_index, ProjectionIndex(i))));
-    }
+    AppendColumnRefs(
+      prune_expressions, statement.projection_index,
+      std::span{projection.expressions}.first(statement.column_count));
     auto prune = std::make_unique<LogicalProjection>(
       statement.prune_index, std::move(prune_expressions));
     prune->AddChild(std::move(root));

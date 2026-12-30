@@ -12,7 +12,6 @@
 #include <string.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/fast_trim.hpp"
@@ -56,7 +55,7 @@ static void BinaryTrimFunction(DataChunk& input, ExpressionState& state,
 
       // Find the first character that is not left trimmed
       idx_t begin = 0;
-      if (LTRIM) {
+      if constexpr (LTRIM) {
         while (begin < size) {
           auto bytes = DecodeCodepoint(data + begin, size - begin, codepoint);
           if (ignored_codepoints.find(codepoint) == ignored_codepoints.end()) {
@@ -68,7 +67,7 @@ static void BinaryTrimFunction(DataChunk& input, ExpressionState& state,
 
       // Find the last character that is not right trimmed
       idx_t end;
-      if (RTRIM) {
+      if constexpr (RTRIM) {
         end = begin;
         for (auto next = begin; next < size;) {
           next += DecodeCodepoint(data + next, size - next, codepoint);

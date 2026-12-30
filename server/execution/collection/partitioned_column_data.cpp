@@ -12,6 +12,8 @@
 #include "server/execution/collection/partitioned_column_data.hpp"
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/formats/multi_file/hive_partitioning.hpp"
@@ -26,24 +28,17 @@ PartitionedColumnData::PartitionedColumnData(PartitionedColumnDataType type_p,
     types(std::move(types_p)),
     allocators(std::make_shared<PartitionColumnDataAllocators>()) {}
 
-PartitionedColumnData::PartitionedColumnData(const PartitionedColumnData& other)
-  : type(other.type),
-    context(other.context),
-    types(other.types),
-    allocators(other.allocators) {}
-
 std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
   switch (type) {
     case PartitionedColumnDataType::RADIX:
       return std::make_unique<RadixPartitionedColumnData>(
         downCast<RadixPartitionedColumnData>(*this));
     default:
-      throw NotImplementedException(
-        "CreateShared for this type of PartitionedColumnData");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("CreateShared for this type of PartitionedColumnData"));
   }
 }
-
-PartitionedColumnData::~PartitionedColumnData() = default;
 
 void PartitionedColumnData::InitializeAppendState(
   PartitionedColumnDataAppendState& state) const {
@@ -124,8 +119,9 @@ void PartitionedColumnData::BuildPartitionSel(
         state.partition_indices)] = list_entry_t(0, append_count);
       break;
     default:
-      throw InternalException(
-        "Unexpected VectorType in PartitionedTupleData::Append");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected VectorType in PartitionedTupleData::Append"));
   }
 
   // Early out: check if everything belongs to a single partition
@@ -241,11 +237,6 @@ void PartitionedColumnData::Combine(PartitionedColumnData& other) {
       }
     }
   }
-}
-
-std::vector<std::unique_ptr<ColumnDataCollection>>&
-PartitionedColumnData::GetPartitions() {
-  return partitions;
 }
 
 void PartitionedColumnData::CreateAllocator() {

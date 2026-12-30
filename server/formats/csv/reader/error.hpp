@@ -28,15 +28,12 @@
 
 namespace duckdb {
 
-class CSVFileScan;
-struct ReadCSVData;
-struct MultiFileBindData;
-
 //! Object that holds information on how many lines each csv batch read.
 class LinesPerBoundary {
  public:
-  LinesPerBoundary();
-  LinesPerBoundary(idx_t boundary_idx, idx_t lines_in_batch);
+  LinesPerBoundary() {}
+  LinesPerBoundary(idx_t boundary_idx_p, idx_t lines_in_batch_p)
+    : boundary_idx(boundary_idx_p), lines_in_batch(lines_in_batch_p) {}
 
   idx_t boundary_idx = 0;
   idx_t lines_in_batch = 0;
@@ -68,8 +65,11 @@ class CSVError {
            idx_t row_byte_position, optional_idx byte_position,
            const CSVReaderOptions& reader_options, const std::string& fixes,
            std::string_view current_path);
-  CSVError(std::string error_message, CSVErrorType type,
-           LinesPerBoundary error_info);
+  CSVError(std::string error_message_p, CSVErrorType type_p,
+           LinesPerBoundary error_info_p)
+    : error_message(std::move(error_message_p)),
+      type(type_p),
+      error_info(error_info_p) {}
   //! Produces error messages for column name -> type mismatch.
   static CSVError ColumnTypesError(
     const identifier_map_t<idx_t>& sql_types_per_column,
@@ -136,6 +136,7 @@ class CSVError {
   //! Error Type
   CSVErrorType type{};
   bool copy_has_value = false;
+  int errcode = 0;
   //! Column Index where error happened
   idx_t column_idx{};
   //! Original CSV row where error happened
@@ -146,7 +147,6 @@ class CSVError {
   idx_t row_byte_position{};
   //! Byte Position where error occurred.
   optional_idx byte_position;
-  std::string sqlstate;
   std::string detail;
   std::string hint;
   std::string copy_table;
@@ -162,8 +162,9 @@ struct RejectedRow {
 
 class CSVErrorHandler {
  public:
-  explicit CSVErrorHandler(bool ignore_errors = false,
-                           idx_t reject_tolerance = 0);
+  explicit CSVErrorHandler(bool ignore_errors_p = false,
+                           idx_t reject_tolerance_p = 0)
+    : ignore_errors(ignore_errors_p), reject_tolerance(reject_tolerance_p) {}
   //! Throws the error
   void Error(const CSVError& csv_error, bool force_error = false);
   void Absorb(CSVErrorHandler& other);
@@ -192,10 +193,12 @@ class CSVErrorHandler {
   //! Method that actually throws the error
   void ThrowError(const CSVError& csv_error);
   //! If we processed all boundaries before the one that error-ed
-  bool CanGetLine(idx_t boundary_index);
+  bool CanGetLine(idx_t boundary_index) { return lines.Known(boundary_index); }
   idx_t EarliestError() const;
   //! Return the 1-indexed line number
-  idx_t GetLineInternal(const LinesPerBoundary& error_info);
+  idx_t GetLineInternal(const LinesPerBoundary& error_info) {
+    return lines.Line(error_info.boundary_idx, error_info.lines_in_batch);
+  }
   void ThrowEarliestFailure(bool any);
   void ThrowOverRejectLimit();
   [[noreturn]] void ThrowCopyError(const CSVError& csv_error);

@@ -19,7 +19,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -29,16 +30,6 @@
 #include "server/session/result/batched_data_collection.hpp"
 
 namespace duckdb {
-
-PhysicalLimit::PhysicalLimit(PhysicalPlan& physical_plan,
-                             std::vector<LogicalType> types,
-                             BoundLimitNode limit_val_p,
-                             BoundLimitNode offset_val_p,
-                             idx_t estimated_cardinality)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMIT,
-                     std::move(types), estimated_cardinality),
-    limit_val(std::move(limit_val_p)),
-    offset_val(std::move(offset_val_p)) {}
 
 //===--------------------------------------------------------------------===//
 // Sink
@@ -87,12 +78,11 @@ class LimitGlobalState : public GlobalSinkState {
 class LimitLocalState : public LocalSinkState {
  public:
   explicit LimitLocalState(ClientContext& context, const PhysicalLimit& op)
-    : current_offset(0),
-      data(op.types, &BufferManager::GetBufferManager(context)) {
+    : data(op.types, &BufferManager::GetBufferManager(context)) {
     PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
   }
 
-  idx_t current_offset;
+  idx_t current_offset{0};
   optional_idx limit;
   optional_idx offset;
   BatchedDataCollection data;
@@ -141,8 +131,9 @@ idx_t PhysicalLimit::GetLimitValue(const Value& val, idx_t null_value) {
   auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
   if (!bigint || bigint->GetValue<int64_t>() < 0) {
     auto value = val.GetValue<idx_t>();
-    throw BinderException("Max value %llu for LIMIT/OFFSET is %llu", value,
-                          MAX_LIMIT_VALUE);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
   }
   return std::min<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()),
                          MAX_LIMIT_VALUE);
@@ -277,12 +268,8 @@ SourceResultType PhysicalLimit::GetDataInternal(
 ProgressData PhysicalLimit::GetProgress(ClientContext& context,
                                         GlobalSourceState& gstate_p) const {
   auto& state = downCast<LimitSourceState>(gstate_p);
-  idx_t total = state.total_rows;
-  ProgressData progress;
-  progress.total = static_cast<double>(std::max<idx_t>(total, 1));
-  progress.done =
-    static_cast<double>(std::min<idx_t>(state.scanned_rows, total));
-  return progress;
+  return ProgressData::OfRows(/*finished=*/false, state.scanned_rows,
+                              state.total_rows);
 }
 
 bool PhysicalLimit::HandleOffset(DataChunk& input, idx_t& current_offset,
@@ -336,20 +323,23 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext& context, DataChunk& input,
   return limit_value;
 }
 
+void PhysicalLimit::AddLimitParams(
+  InsertionOrderPreservingMap<std::string>& params, const BoundLimitNode& limit,
+  const BoundLimitNode& offset) {
+  if (limit.Type() == LimitNodeType::CONSTANT_VALUE) {
+    params["Limit"] = absl::StrCat(limit.GetConstantValue());
+  } else if (limit.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
+    params["Limit"] = absl::StrFormat("%f%%", limit.GetConstantPercentage());
+  }
+  if (offset.Type() == LimitNodeType::CONSTANT_VALUE &&
+      offset.GetConstantValue() > 0) {
+    params["Offset"] = absl::StrCat(offset.GetConstantValue());
+  }
+}
+
 InsertionOrderPreservingMap<std::string> PhysicalLimit::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
-  if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
-  } else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-    result["Limit"] =
-      absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
-  }
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto offset = offset_val.GetConstantValue();
-    if (offset > 0) {
-      result["Offset"] = absl::StrCat(offset);
-    }
-  }
+  AddLimitParams(result, limit_val, offset_val);
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

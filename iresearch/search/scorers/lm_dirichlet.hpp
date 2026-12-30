@@ -50,6 +50,7 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
   static std::unique_ptr<LMDirichlet> Make(const Options& opts) {
     if (opts.mu < 0.f || !std::isfinite(opts.mu)) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("lm_dirichlet: mu must be a non-negative finite value"));
     }
     return std::make_unique<LMDirichlet>(opts.mu);
@@ -79,7 +80,9 @@ class LMDirichlet final : public irs::ScorerBase<LMDirichlet, LMStats> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("lm_dirichlet(mu=", _mu, ")");
+  }
 
   score_t mu() const noexcept { return _mu; }
 

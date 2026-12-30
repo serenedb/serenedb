@@ -19,6 +19,8 @@
 
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -149,8 +151,9 @@ void CSVSchema::Initialize(std::span<const Identifier> names,
                            std::span<const LogicalType> types,
                            const std::string& file_path_p) {
   if (!columns.empty()) {
-    throw InternalException(
-      "CSV Schema is already populated, this should not happen.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("CSV Schema is already populated, this should not happen."));
   }
   file_path = file_path_p;
   D_ASSERT(names.size() == types.size() && !names.empty());
@@ -158,7 +161,7 @@ void CSVSchema::Initialize(std::span<const Identifier> names,
     // Populate our little schema
     const auto& name = names.at(i);
     const auto& type = types.at(i);
-    columns.push_back({name, type});
+    columns.emplace_back(name, type);
     name_idx_map[names[i]] = i;
   }
 }
@@ -186,10 +189,6 @@ void CSVSchema::ReplaceNullWithVarchar() {
     }
   }
 }
-
-bool CSVSchema::Empty() const { return columns.empty(); }
-
-idx_t CSVSchema::GetRowsRead() const { return rows_read; }
 
 bool CSVSchema::SchemasMatch(std::string& error_message,
                              SnifferResult& sniffer_result,

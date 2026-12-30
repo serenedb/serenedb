@@ -16,11 +16,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -138,8 +140,9 @@ LogicalType ListReduceBindLambdaOverride(
     } else if (list_child_type.id() == LogicalTypeId::LIST) {
       list_child_type = ListType::GetChildType(list_child_type);
     } else {
-      throw InternalException(
-        "The first argument must be a list or array type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("The first argument must be a list or array type"));
     }
   }
   switch (parameter_idx) {
@@ -150,8 +153,10 @@ LogicalType ListReduceBindLambdaOverride(
     case 2:
       return LogicalType::BIGINT;
     default:
-      throw BinderException(
-        "This lambda function only supports up to three lambda parameters!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "This lambda function only supports up to three lambda parameters!"));
   }
 }
 
@@ -191,7 +196,9 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     } else if (list_child_type.id() == LogicalTypeId::LIST) {
       list_child_type = ListType::GetChildType(list_child_type);
     } else {
-      throw BinderException("The first argument must be a list or array type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("The first argument must be a list or array type"));
     }
   }
 
@@ -200,18 +207,20 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     const auto& initial_type = function_child_types[2];
     if (!LogicalType::TryGetMaxLogicalType(
           context, initial_type, lambda_return_type, accumulator_type)) {
-      throw BinderException(
-        "No common super type between initial value type %s and lambda return "
-        "type %s",
-        initial_type.ToString(), lambda_return_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("No common super type between initial value type ",
+                initial_type.ToString(), " and lambda return type ",
+                lambda_return_type.ToString()));
     }
   } else {
     if (!LogicalType::TryGetMaxLogicalType(
           context, list_child_type, lambda_return_type, accumulator_type)) {
-      throw BinderException(
-        "No common super type between list element type %s and lambda return "
-        "type %s",
-        list_child_type.ToString(), lambda_return_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("No common super type between list element type ",
+                list_child_type.ToString(), " and lambda return type ",
+                lambda_return_type.ToString()));
     }
   }
 
@@ -232,7 +241,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
         bind_lambda_expression(lambda_expr_rebind, depth, rebind_child_types,
                                &bind_lambda_function, bind_lambda_context);
       if (bind_lambda_result.HasError()) {
-        bind_lambda_result.error.Throw();
+        irs::ThrowSqlError(std::move(*bind_lambda_result.error));
       }
     }
 
@@ -240,7 +249,8 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     result.capture_child_types = std::move(rebind_child_types);
   } else if (accumulator_type != list_child_type) {
     if (!lambda_expr_copy) {
-      throw InternalException("list_reduce lambda copy is missing for rebind");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("list_reduce lambda copy is missing for rebind"));
     }
     auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
     result.override_bind_lambda = &ListReduceBindLambdaOverride;
@@ -250,7 +260,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       lambda_expr_rebind, depth, function_child_types,
       &result.override_bind_lambda, *result.override_bind_lambda_context);
     if (bind_lambda_result.HasError()) {
-      bind_lambda_result.error.Throw();
+      irs::ThrowSqlError(std::move(*bind_lambda_result.error));
     }
     result.did_rebind = true;
   }
@@ -349,7 +359,7 @@ IRS_NO_INLINE bool TakesLambdaSource(const FunctionExpression& function,
   for (auto& arg : args) {
     types.push_back({.name = arg.GetName(), .type = &unknown});
   }
-  const auto source_type = FunctionSignature::LambdaSourceType();
+  const auto& source_type = FunctionSignature::LambdaSourceType();
   bool source = false;
   for (idx_t i = 0; i < args.size(); i++) {
     if (!IsLambdaArgument(args[i])) {
@@ -411,10 +421,10 @@ void ExpressionBinder::RejectArrowLambda(const ParsedExpression& expr,
       ReadsAsParameterNames(
         *downCast<OperatorExpression>(expr).GetChildren().front(),
         takes_value)) {
-    auto extra_info = Exception::InitializeExtraInfo(expr);
-    extra_info["hint"] = LAMBDA_SYNTAX_HINT;
-    throw BinderException(extra_info,
-                          "\"->\" is the JSON operator, not a lambda");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("\"->\" is the JSON operator, not a lambda"),
+                    ERR_HINT(LAMBDA_SYNTAX_HINT),
+                    CURSOR_POS(expr.GetQueryLocation()));
   }
   if (expr.GetExpressionClass() != ExpressionClass::LAMBDA) {
     ParsedExpressionIterator::EnumerateChildren(
@@ -440,7 +450,8 @@ bool ExpressionBinder::HoldsLambda(const ParsedExpression& expr) {
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(
-  std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error) {
+  std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
     return std::make_unique<BoundConstantExpression>(
       Value(SourceOf(binder, *expr))
@@ -546,7 +557,7 @@ void ExpressionBinder::ThrowNoModifiers(const sdb::catalog::Header& function,
                           ". \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are "
                           "only applicable to window and aggregate "
                           "functions."),
-                  CURSOR_POS(location.CursorPosition()));
+                  CURSOR_POS(location));
 }
 
 //! Runs `fun` with the select-list set-returning rewrite disabled, so a nested
@@ -618,11 +629,10 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
   if (row.HasError()) {
     return;
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto is_there = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
-  if (error.HasError()) {
+    ExpressionType::OPERATOR_IS_NOT_NULL, BindChild(presence, depth, error));
+  if (error) {
     row = BindResult(std::move(error));
     return;
   }
@@ -635,7 +645,7 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
 IRS_NO_INLINE BindResult ExpressionBinder::BindOverLambdaSource(
   FunctionExpression& function, const Object& func, idx_t depth) {
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   for (auto& arg : function.GetArgumentsMutable()) {
     auto child = IsLambdaArgument(arg)
                    ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
@@ -741,7 +751,7 @@ BindResult ExpressionBinder::BindAggregateInEnclosingScope(
   // Moving the original aside also keeps `aggregate` valid throughout, since it
   // aliases the node `expr_ptr` held on entry.
   auto original = std::move(expr_ptr);
-  ErrorData bind_error;
+  std::unique_ptr<irs::pg::SqlErrorData> bind_error;
   for (optional_idx scope = owner; scope.IsValid();
        scope = ResolveAggregateOwner(aggregate, scope.GetIndex() + 1)) {
     expr_ptr = original->Copy();
@@ -749,7 +759,7 @@ BindResult ExpressionBinder::BindAggregateInEnclosingScope(
     if (!result.HasError()) {
       return result;
     }
-    if (!bind_error.HasError()) {
+    if (!bind_error) {
       // report the innermost owner's error: that is the level the arguments
       // actually name
       bind_error = std::move(result.error);
@@ -763,12 +773,12 @@ BindResult ExpressionBinder::BindCall(
   const Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
   bool is_operator, QueryLocation location) {
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto result = FunctionBinder{binder}.BindScalarFunction(
     function, std::move(arguments), error, is_operator);
   if (!result) {
-    error.AddQueryLocation(location);
-    error.Throw();
+    SetLocation(*error, location);
+    irs::ThrowSqlError(std::move(*error));
   }
   return BindResult(std::move(result));
 }
@@ -776,7 +786,7 @@ BindResult ExpressionBinder::BindCall(
 BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
                                           const Object& func, idx_t depth) {
   // bind the children of the function expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   // bind each child
   std::vector<std::unique_ptr<Expression>> bound_children;
@@ -785,7 +795,7 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
       function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error));
   }
 
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
 
@@ -793,20 +803,8 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
   // if any) into the full argument list. The positional/named split (and, for
   // capturing functions, the alias capture) is resolved later per candidate
   // overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(function.GetArguments().size());
-  for (idx_t i = 0; i < function.GetArgumentsMutable().size(); i++) {
-    auto& arg = function.GetArgumentsMutable()[i];
-    auto bound_arg = std::move(bound_children[i]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments = FunctionBinder::WithNames(function.GetArguments(),
+                                             std::move(bound_children));
   return BindCall(func, std::move(arguments), function.IsOperator(),
                   function.GetQueryLocation());
 }
@@ -815,7 +813,9 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
                                                 const Object& func,
                                                 idx_t depth) {
   if (!ScalarsOf(func).functions.front()->GetBindLambdaCallback()) {
-    return BindResult("This scalar function does not support lambdas!");
+    return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("This scalar function does not support lambdas!"),
+                      CURSOR_POS(function));
   }
 
   auto& args = function.GetArgumentsMutable();
@@ -827,32 +827,38 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
   if (args.size() <= lambda_expr_idx ||
       args[lambda_expr_idx].GetExpression().GetExpressionClass() !=
         ExpressionClass::LAMBDA) {
-    return BindResult("This scalar function requires a lambda expression!");
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("This scalar function requires a lambda expression!"),
+      CURSOR_POS(function));
   }
 
   for (idx_t i = 0; i < args.size(); i++) {
     if (i != lambda_expr_idx && args[i].GetExpression().GetExpressionClass() ==
                                   ExpressionClass::LAMBDA) {
-      return BindResult(absl::StrCat(
-        "No function matches the given name and argument types: '",
-        function.ToString(), "'. You might need to add explicit type casts."));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("No function matches the given name and argument types: '",
+                function.ToString(),
+                "'. You might need to add explicit type casts."),
+        CURSOR_POS(function));
     }
   }
 
   std::vector<LogicalType> function_child_types;
   std::vector<std::unique_ptr<Expression>> bound_children(
     function.GetArguments().size());
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   for (idx_t i = 0; i < function.GetArguments().size(); i++) {
     if (i == lambda_expr_idx) {
-      function_child_types.push_back(LogicalType::LAMBDA);
+      function_child_types.emplace_back(LogicalType::LAMBDA);
       continue;
     }
 
     bound_children[i] = BindChild(
       function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);
-    if (error.HasError()) {
+    if (error) {
       return BindResult(std::move(error));
     }
 
@@ -866,8 +872,10 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
         list_child.GetReturnType().id() != LogicalTypeId::ARRAY &&
         list_child.GetReturnType().id() != LogicalTypeId::SQLNULL &&
         list_child.GetReturnType().id() != LogicalTypeId::UNKNOWN) {
-      return BindResult(
-        "Invalid LIST argument during lambda function binding!");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("Invalid LIST argument during lambda function binding!"),
+        CURSOR_POS(list_child));
     }
   }
 
@@ -882,10 +890,10 @@ BindResult ExpressionBinder::BindLambdaFunction(
   const FunctionExpression& function, const Object& func,
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
   std::vector<std::unique_ptr<Expression>> bound_children,
-  std::vector<LogicalType> function_child_types, idx_t depth) {
+  const std::vector<LogicalType>& function_child_types, idx_t depth) {
   const auto& overload = *ScalarsOf(func).functions.front();
   auto bind_lambda_function = overload.GetBindLambdaCallback();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   std::unique_ptr<ParsedExpression> lambda_expr_copy;
   constexpr std::string_view kListReduce = "list_reduce";
@@ -905,7 +913,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   auto capture_child_types = function_child_types;
 
   if (bind_lambda_result.HasError()) {
-    return BindResult(bind_lambda_result.error);
+    return bind_lambda_result;
   }
   auto bind_lambda_expression =
     [&](LambdaExpression& expr, idx_t lambda_depth,
@@ -1007,8 +1015,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   auto result = FunctionBinder{binder}.BindScalarFunction(
     func, std::move(children), error, function.IsOperator());
   if (!result) {
-    error.AddQueryLocation(function);
-    error.Throw();
+    SetLocation(*error, function);
+    irs::ThrowSqlError(std::move(*error));
   }
   if (result->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
     return BindResult(std::move(result));
@@ -1050,9 +1058,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
 
   // push back the captures into the children vector
-  for (auto& capture : bound_lambda.CapturesMutable()) {
-    bound_function_expr.GetChildrenMutable().push_back(std::move(capture));
-  }
+  bound_function_expr.GetChildrenMutable().append_range(
+    std::views::as_rvalue(bound_lambda.CapturesMutable()));
   // the lambda stays in the children, so it must not hold on to the moved-from
   // capture slots
   bound_lambda.CapturesMutable().clear();
@@ -1063,43 +1070,24 @@ BindResult ExpressionBinder::BindLambdaFunction(
 BindResult ExpressionBinder::BindAggregate(FunctionExpression& expr,
                                            const Object& function,
                                            idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage());
+  return BindUnsupportedExpression(expr, depth, ERRCODE_GROUPING_ERROR,
+                                   UnsupportedAggregateMessage());
 }
 
 IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
                                                       const Object& function,
                                                       idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
-}
-
-BindResult ExpressionBinder::BindUnnest(FunctionExpression& expr, idx_t depth,
-                                        bool root_expression) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
-}
-
-BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
-  return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
+  return BindUnsupportedExpression(
+    expr, depth, ERRCODE_WRONG_OBJECT_TYPE,
+    absl::StrCat("window function ", expr.FunctionName().GetIdentifierName(),
+                 " requires an OVER clause"));
 }
 
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
-  return BindResult(BinderException::Unsupported(
-    expr, "STAR expression is not supported here"));
-}
-
-void ExpressionBinder::ThrowIfUnnestInLambda(
-  const ColumnBinding& column_binding) {}
-
-std::string ExpressionBinder::UnsupportedAggregateMessage() {
-  return "Aggregate functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedWindowMessage() {
-  return "Window functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedUnnestMessage() {
-  return "UNNEST not supported here";
+  return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("STAR expression is not supported here"),
+                    CURSOR_POS(expr));
 }
 
 }  // namespace duckdb

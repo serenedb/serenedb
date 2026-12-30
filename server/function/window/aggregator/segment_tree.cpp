@@ -45,10 +45,6 @@ bool WindowSegmentTree::CanAggregate(const BoundWindowExpression& wexpr) {
          !wexpr.GetChildren().empty();
 }
 
-WindowSegmentTree::WindowSegmentTree(const BoundWindowExpression& wexpr,
-                                     WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr, shared) {}
-
 class WindowSegmentTreeGlobalState : public WindowAggregatorGlobalState {
  public:
   WindowSegmentTreeGlobalState(ClientContext& context,
@@ -122,14 +118,12 @@ class WindowSegmentTreePart {
                       const idx_t* bounds, idx_t count, idx_t row_idx,
                       FramePart frame_part, LeafPart leaf_part);
 
-  static inline const idx_t* FrameBegins(const idx_t* begins, const idx_t* ends,
-                                         const idx_t* bounds,
-                                         FramePart frame_part) {
+  static const idx_t* FrameBegins(const idx_t* begins, const idx_t* ends,
+                                  const idx_t* bounds, FramePart frame_part) {
     return frame_part == FramePart::RIGHT ? bounds : begins;
   }
-  static inline const idx_t* FrameEnds(const idx_t* begins, const idx_t* ends,
-                                       const idx_t* bounds,
-                                       FramePart frame_part) {
+  static const idx_t* FrameEnds(const idx_t* begins, const idx_t* ends,
+                                const idx_t* bounds, FramePart frame_part) {
     return frame_part == FramePart::LEFT ? bounds : ends;
   }
 
@@ -163,7 +157,7 @@ class WindowSegmentTreePart {
   Vector statef;
   std::optional<AggregateStates> live_states;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! Cache of right side tree ranges for ordered aggregates
   std::vector<RightEntry> right_stack;
 };
@@ -211,8 +205,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(
     cursor(std::move(cursor_p)),
     statep(LogicalType::POINTER),
     statel(LogicalType::POINTER),
-    statef(LogicalType::POINTER),
-    flush_count(0) {
+    statef(LogicalType::POINTER) {
   auto& inputs = cursor->chunk;
   if (inputs.ColumnCount() > 0) {
     leaves.Initialize(Allocator::DefaultAllocator(), inputs.GetTypes());
@@ -249,7 +242,7 @@ void WindowSegmentTreePart::FlushStates(bool combining) {
   } else {
     auto& scanned = cursor->chunk;
     leaves.Slice(scanned, filter_sel, flush_count);
-    aggr.function.GetStateUpdateCallback()(&leaves.data[0], aggr_input_data,
+    aggr.function.GetStateUpdateCallback()(leaves.data.data(), aggr_input_data,
                                            leaves.ColumnCount(), statep,
                                            flush_count);
   }

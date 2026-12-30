@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -61,7 +63,9 @@ class LocalFileSystem : public FileSystem {
   //! with zero on all attributes on error
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
   //! Returns a tag that uniquely identifies the version of the file
-  std::string GetVersionTag(FileHandle& handle) override;
+  std::string GetVersionTag(FileHandle& handle) override {
+    return handle.Stats().version_tag;
+  }
   //! Returns the file last modified time of a file handle, returns timespec
   //! with zero on all attributes on error
   FileType GetFileType(FileHandle& handle) override;
@@ -77,7 +81,7 @@ class LocalFileSystem : public FileSystem {
   //! Check if a directory exists
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override;
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   //! Create a directory if it does not exist
   void CreateDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override;
@@ -97,9 +101,9 @@ class LocalFileSystem : public FileSystem {
   void MoveFile(const std::string& source, const std::string& target,
                 optional_ptr<FileOpener> opener = nullptr) override;
   //! Check if a file exists
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener = nullptr,
-                              optional_ptr<ErrorData> error = nullptr) override;
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
 
   //! Check if path is a pipe or character device
   bool IsPipe(const std::string& filename,
@@ -111,7 +115,6 @@ class LocalFileSystem : public FileSystem {
                      optional_ptr<FileOpener> opener = nullptr) override;
   //! Sync a file handle to disk
   void FileSync(FileHandle& handle) override;
-  FileSyncParallelism SyncParallelism(FileHandle& handle) override;
   void HintWriteback(FileHandle& handle, idx_t location,
                      idx_t nr_bytes) override;
   void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) override;
@@ -138,11 +141,11 @@ class LocalFileSystem : public FileSystem {
   idx_t SeekPosition(FileHandle& handle) override;
 
   //! Whether or not we can seek into the file
-  bool CanSeek() override;
+  bool CanSeek() override { return true; }
   //! Whether or not the FS handles plain files on disk. This is relevant for
   //! certain optimizations, as random reads in a file on-disk are much cheaper
   //! than e.g. random reads in a file over the network
-  bool OnDiskFile(FileHandle& handle) override;
+  bool OnDiskFile(FileHandle& handle) override { return true; }
 
   bool IsLocalFileSystem() const override { return true; }
 
@@ -151,10 +154,6 @@ class LocalFileSystem : public FileSystem {
   //! Returns the last Win32 error, in string format. Returns an empty string if
   //! there is no error, or on non-Windows systems.
   static std::string GetLastErrorAsString();
-
-  //! Checks a file is private (checks for 600 on linux/macos, TODO: currently
-  //! always returns true on windows)
-  static bool IsPrivateFile(const std::string& path_p, FileOpener* opener);
 
   std::vector<OpenFileInfo> FetchFileWithoutGlob(
     const std::string& path, optional_ptr<FileOpener> opener,
@@ -166,10 +165,10 @@ class LocalFileSystem : public FileSystem {
                                optional_ptr<FileOpener> opener) override;
 
  protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override;
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override;
 
   bool SupportsListFilesExtended() const override { return true; }
 

@@ -18,6 +18,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
@@ -55,11 +56,7 @@ static idx_t GetColumnDataScanBatchSize(
 
 static std::vector<column_t> GenerateColumnDataColumnIds(
   std::span<const LogicalType> types) {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(types.size());
   return column_ids;
 }
 
@@ -241,18 +238,12 @@ OperatorPartitionData PhysicalColumnDataScan::GetPartitionData(
 ProgressData PhysicalColumnDataScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   if (!collection) {
-    ProgressData progress;
-    progress.SetInvalid();
-    return progress;
+    return ProgressData::Unknown();
   }
   auto& state = downCast<PhysicalColumnDataGlobalScanState>(gstate);
   absl::MutexLock guard(state.global_scan_state.lock);
-  auto total = std::max<idx_t>(collection->Count(), 1);
-  ProgressData progress;
-  progress.done = double(
-    std::min<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
-  progress.total = double(total);
-  return progress;
+  return ProgressData::Of(state.global_scan_state.scan_state.next_row_index,
+                          collection->Count());
 }
 
 //===--------------------------------------------------------------------===//
@@ -323,8 +314,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
       // this chunk scan introduces a dependency to the current pipeline
       // namely a dependency on the CTE pipeline to finish
       auto cte_dependency = entry->second.get().shared_from_this();
-      auto cte_sink = state.GetPipelineSink(*cte_dependency);
-      (void)cte_sink;
+      [[maybe_unused]] auto cte_sink = state.GetPipelineSink(*cte_dependency);
       D_ASSERT(cte_sink);
       D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
       current.AddDependency(cte_dependency);
@@ -334,8 +324,9 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
     case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
     case PhysicalOperatorType::RECURSIVE_CTE_SCAN:
       if (!meta_pipeline.HasRecursiveCTE()) {
-        throw InternalException(
-          "Recursive CTE scan found without recursive CTE node");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Recursive CTE scan found without recursive CTE node"));
       }
       break;
     default:

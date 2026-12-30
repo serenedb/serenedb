@@ -26,7 +26,7 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
   for (auto d = 0; d < VERT_TYPES; d++) {
     for (auto i = 0; i < PART_TYPES; i++) {
       if (sets[d] & (1 << i)) {
-        const auto part_name = [&]() -> std::string_view {
+        const auto part_name = [&] -> std::string_view {
           switch (i) {
             case 1:
               return snake_case ? "point" : "Point";
@@ -46,7 +46,7 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
               return snake_case ? "unknown" : "Unknown";
           }
         }();
-        const auto vertex_suffix = [&]() -> std::string_view {
+        const auto vertex_suffix = [&] -> std::string_view {
           switch (d) {
             case 1:
               return snake_case ? "_z" : " Z";
@@ -184,11 +184,6 @@ void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
   target.Merge(source);
 }
 
-void GeometryStats::Verify(const BaseStatistics& stats, const Vector& vector,
-                           const SelectionVector& sel, idx_t count) {
-  // TODO: Verify stats
-}
-
 const GeometryStatsData& GeometryStats::GetDataUnsafe(
   const BaseStatistics& stats) {
   D_ASSERT(stats.GetStatsType() == StatisticsType::GEOMETRY_STATS);
@@ -198,26 +193,6 @@ const GeometryStatsData& GeometryStats::GetDataUnsafe(
 GeometryStatsData& GeometryStats::GetDataUnsafe(BaseStatistics& stats) {
   D_ASSERT(stats.GetStatsType() == StatisticsType::GEOMETRY_STATS);
   return stats.stats_union.geometry_data;
-}
-
-GeometryExtent& GeometryStats::GetExtent(BaseStatistics& stats) {
-  return GetDataUnsafe(stats).extent;
-}
-
-GeometryTypeSet& GeometryStats::GetTypes(BaseStatistics& stats) {
-  return GetDataUnsafe(stats).types;
-}
-
-const GeometryExtent& GeometryStats::GetExtent(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).extent;
-}
-
-const GeometryTypeSet& GeometryStats::GetTypes(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).types;
-}
-
-const GeometryStatsFlags& GeometryStats::GetFlags(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).flags;
 }
 
 }  // namespace duckdb

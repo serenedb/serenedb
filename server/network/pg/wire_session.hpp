@@ -32,7 +32,6 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,9 +51,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/session.hpp"
@@ -175,7 +173,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                                  std::string_view password);
   yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
                             std::string_view user, std::string_view password);
-  yaclib::Task<std::string> Ident();
+  yaclib::Task<std::string> Ident() {
+    return this->QueryClientIdent(_auth_timeout);
+  }
 
  protected:
   friend class StreamTransport<PgWireSession>;
@@ -215,7 +215,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   void CommitAndReportReady();
 
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
-  catalog::Session& Session() const noexcept;
+  catalog::Session& Session() const noexcept {
+    return _conn->context->Session();
+  }
   void RequireNotAborted(const duckdb::SQLStatement* statement) const;
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
@@ -279,7 +281,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> ExecutePrepared(Portal& portal, uint64_t max_rows);
   void HandleClose(std::string_view payload);
   void RevalidatePlan(Statement& stmt);
-  bool IsForgotten(std::string_view name, const Statement& stmt) const;
+  bool IsForgotten(std::string_view name, const Statement& stmt) const {
+    return stmt.Entry() && !_conn->context->prepared_statements.contains(name);
+  }
   void DropForgotten(std::string_view name);
   void ReleaseForgotten();
   StatementPtr& FindStatement(std::string_view name);

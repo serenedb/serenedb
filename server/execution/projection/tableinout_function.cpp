@@ -11,6 +11,10 @@
 
 #include "server/execution/projection/tableinout_function.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -19,11 +23,11 @@ namespace duckdb {
 
 class TableInOutLocalState : public OperatorState {
  public:
-  TableInOutLocalState() : row_index(0), new_row(true) {}
+  TableInOutLocalState() {}
 
   std::unique_ptr<LocalTableFunctionState> local_state;
-  idx_t row_index;
-  bool new_row;
+  idx_t row_index{0};
+  bool new_row{true};
   DataChunk input_chunk;
   idx_t current_ordinality_idx = 1;
 };
@@ -43,21 +47,6 @@ class TableInOutGlobalState : public GlobalOperatorState {
   std::unique_ptr<GlobalTableFunctionState> global_state;
 };
 
-PhysicalTableInOutFunction::PhysicalTableInOutFunction(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  BoundTableFunction function_p, std::unique_ptr<FunctionData> bind_data_p,
-  std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
-  std::unique_ptr<TableFilterSet> table_filters_p, idx_t estimated_cardinality,
-  std::vector<column_t> project_input_p)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::INOUT_FUNCTION,
-                     std::move(types), estimated_cardinality),
-    function(std::move(function_p)),
-    bind_data(std::move(bind_data_p)),
-    column_ids(std::move(column_ids_p)),
-    projection_ids(std::move(projection_ids_p)),
-    table_filters(std::move(table_filters_p)),
-    projected_input(std::move(project_input_p)) {}
-
 std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
   ExecutionContext& context) const {
   auto& gstate = downCast<TableInOutGlobalState>(*op_state);
@@ -70,16 +59,13 @@ std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
       function.init_local(context, input, gstate.global_state.get());
   }
   if (!projected_input.empty()) {
-    std::vector<LogicalType> input_types;
-    auto& child_types = children[0].get().GetTypes();
-    idx_t input_length = child_types.size() - projected_input.size();
-    for (idx_t k = 0; k < input_length; k++) {
-      input_types.push_back(child_types[k]);
-    }
-    for (idx_t k = 0; k < projected_input.size(); k++) {
-      D_ASSERT(projected_input[k] >= input_length);
-    }
-    result->input_chunk.Initialize(context.client, input_types);
+    const std::span child_types = children[0].get().GetTypes();
+    const auto input_length = child_types.size() - projected_input.size();
+    D_ASSERT(absl::c_all_of(projected_input, [&](const column_t column) {
+      return column >= input_length;
+    }));
+    result->input_chunk.Initialize(context.client,
+                                   child_types.first(input_length));
   }
   return std::move(result);
 }
@@ -212,7 +198,8 @@ OperatorFinalizeResultType PhysicalTableInOutFunction::FinalExecute(
   auto& gstate = downCast<TableInOutGlobalState>(gstate_p);
   auto& state = downCast<TableInOutLocalState>(state_p);
   if (!projected_input.empty()) {
-    throw InternalException("FinalExecute not supported for project_input");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FinalExecute not supported for project_input"));
   }
   TableFunctionInput data(bind_data.get(), state.local_state.get(),
                           gstate.global_state.get());

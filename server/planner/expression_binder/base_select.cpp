@@ -15,6 +15,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -32,12 +35,9 @@
 
 namespace duckdb {
 
-BaseSelectBinder::BaseSelectBinder(Binder& binder, ClientContext& context,
-                                   BoundSelectNode& node)
-  : ExpressionBinder(binder, context), node(node) {}
-
 std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
-  const ParsedExpression& input, idx_t depth, ErrorData& error) {
+  const ParsedExpression& input, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   const bool aggregate = inside_aggregate;
   const auto bound_columns = GetBoundColumns().size();
   inside_aggregate = true;
@@ -65,8 +65,9 @@ BindResult BaseSelectBinder::BindExpression(
       }
       return BindColumnRef(expr_ptr, depth, root_expression);
     case ExpressionClass::DEFAULT:
-      return BindResult(BinderException::Unsupported(
-        expr, "SELECT clause cannot contain DEFAULT clause"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("SELECT clause cannot contain DEFAULT clause"),
+                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BindWindowExpression(downCast<WindowExpression>(expr), depth);
     default:
@@ -128,38 +129,40 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
   return entry->second;
 }
 
-BindResult BaseSelectBinder::BindColumnRef(
-  std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
-  bool root_expression) {
-  return ExpressionBinder::BindExpression(expr_ptr, depth);
-}
-
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
                                                   idx_t depth) {
   if (node.groups.group_expressions.empty()) {
-    return BindResult(
-      BinderException(op, "GROUPING statement cannot be used without groups"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
+      ERR_MSG("GROUPING statement cannot be used without groups"),
+      CURSOR_POS(op));
   }
   std::vector<ProjectionIndex> group_indexes;
   if (op.GetChildren().empty()) {
     // No arguments provided - use all group columns
     for (idx_t i = 0; i < node.groups.group_expressions.size(); i++) {
-      group_indexes.push_back(ProjectionIndex(i));
+      group_indexes.emplace_back(i);
     }
   } else {
     for (auto& child : op.GetChildrenMutable()) {
       ExpressionBinder::QualifyColumnNames(binder, child);
       auto idx = TryBindGroup(*child);
       if (!idx.IsValid()) {
-        return BindResult(BinderException(
-          op, "GROUPING child %s must be a grouping column", child->GetName()));
+        return BIND_ERROR(
+          ERR_CODE(ERRCODE_GROUPING_ERROR),
+          ERR_MSG("GROUPING child ",
+                  SQLQuotedIdentifier::ToString(child->GetName()),
+                  " must be a grouping column"),
+          CURSOR_POS(op));
       }
       group_indexes.push_back(idx);
     }
   }
   if (group_indexes.size() >= 64) {
-    return BindResult(BinderException(
-      op, "GROUPING statement cannot have more than 64 groups"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
+      ERR_MSG("GROUPING statement cannot have more than 64 groups"),
+      CURSOR_POS(op));
   }
   auto name = op.HasAlias()
                 ? op.GetAlias()
@@ -216,9 +219,7 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression& expr, idx_t depth,
     auto sql_null =
       std::make_unique<BoundConstantExpression>(Value(return_type));
     auto when_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-    when_expr->GetChildrenMutable().push_back(
-      std::move(collated_group_expression));
+      ExpressionType::OPERATOR_IS_NULL, std::move(collated_group_expression));
     auto then_expr =
       std::make_unique<BoundConstantExpression>(Value(return_type));
     auto else_expr = std::move(uncollated_first_expression);

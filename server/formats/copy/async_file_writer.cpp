@@ -12,10 +12,13 @@
 #include "server/formats/copy/async_file_writer.hpp"
 
 #include <cstring>
+#include <exception>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -50,7 +53,8 @@ class CopiedAsyncWriteBuffer : public AsyncWriteBuffer {
 static ClientContext& RequireClientContext(QueryContext context) {
   auto client_context = context.GetClientContext();
   if (!client_context) {
-    throw InvalidInputException("AsyncFileWriter requires a ClientContext");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("AsyncFileWriter requires a ClientContext"));
   }
   return *client_context;
 }
@@ -103,7 +107,7 @@ AsyncFileWriter::BatchGuard::BatchGuard(BatchGuard&& other) noexcept
 AsyncFileWriter::BatchGuard::~BatchGuard() {
   // We would call Finish() here, but that can throw, instead we assert it has
   // been called.
-  D_ASSERT(Exception::UncaughtException() || !writer);
+  D_ASSERT(std::uncaught_exceptions() || !writer);
   if (writer) {
     writer->LeaveBatch();
   }
@@ -153,7 +157,8 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer,
   }
   RethrowTaskError();
   if (finished) {
-    throw IOException("Cannot write to closed file \"%s\"", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   if (!write_queue->IsAsync()) {
     WriteDataSynchronously(const_cast<data_ptr_t>(buffer), write_size);
@@ -212,7 +217,8 @@ void AsyncFileWriter::WriteDataInternal(
   }
   RethrowTaskError();
   if (finished) {
-    throw IOException("Cannot write to closed file \"%s\"", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   if (!write_queue->IsAsync()) {
     // Keep the no-async path buffered like BufferedFileWriter instead of
@@ -228,7 +234,8 @@ void AsyncFileWriter::RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
                                     ScheduleMode schedule_mode) {
   RethrowTaskError();
   if (finished) {
-    throw IOException("Cannot write to closed file \"%s\"", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
 
   auto write_size = buffer->Size();
@@ -242,15 +249,10 @@ void AsyncFileWriter::RegisterStagedWrite(
   ScheduleMode schedule_mode) {
   RethrowTaskError();
   if (finished) {
-    throw IOException("Cannot write to closed file \"%s\"", path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
-}
-
-void AsyncFileWriter::RegisterWriteInternal(
-  std::unique_ptr<AsyncWriteBuffer> buffer, idx_t offset,
-  ScheduleMode schedule_mode) {
-  write_queue->RegisterWrite(std::move(buffer), offset, schedule_mode);
 }
 
 void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer,
@@ -314,20 +316,6 @@ void AsyncFileWriter::SealCopiedBuffer(ScheduleMode schedule_mode) {
                       schedule_mode);
 }
 
-AsyncFileWriter::BatchGuard AsyncFileWriter::StartBatch() {
-  return BatchGuard(*this);
-}
-
-void AsyncFileWriter::BeginBatch() { write_queue->BeginBatch(); }
-
-void AsyncFileWriter::LeaveBatch() noexcept { write_queue->LeaveBatch(); }
-
-FileWriteMode AsyncFileWriter::GetWriteMode() { return handle->GetWriteMode(); }
-
-bool AsyncFileWriter::WritesMayBlock() {
-  return !(local_in_place && IsLocalFile()) && handle->WritesMayBlock();
-}
-
 bool AsyncFileWriter::IsLocalFile() {
   auto local_file = fs.IsLocalFileSystem();
   if (!local_file && handle) {
@@ -351,12 +339,14 @@ void AsyncFileWriter::Write(data_ptr_t buffer, idx_t size) {
   while (size > 0) {
     auto written = handle->Write(context, buffer, size);
     if (written <= 0) {
-      throw IOException("Failed to write to file \"%s\"", path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Failed to write to file \"", path, "\""));
     }
     auto written_size = NumericCast<idx_t>(written);
     if (written_size > size) {
-      throw IOException("File write exceeded the requested size for \"%s\"",
-                        path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("File write exceeded the requested size for \"", path, "\""));
     }
     buffer += written_size;
     size -= written_size;
@@ -385,10 +375,6 @@ void AsyncFileWriter::ApplyBackpressure() {
   }
   SealCopiedBuffer(ScheduleMode::DEFER);
   write_queue->ApplyBackpressure();
-}
-
-void AsyncFileWriter::WaitAll() {
-  WaitAllInternal(BatchDrainMode::PRESERVE_BATCH);
 }
 
 void AsyncFileWriter::WaitAllInternal(BatchDrainMode batch_drain_mode) {
@@ -427,10 +413,11 @@ void AsyncFileWriter::Close() {
       auto metadata = handle->Stats();
       if (metadata.file_type == FileType::FILE_TYPE_REGULAR &&
           metadata.file_size != NumericCast<int64_t>(total_written)) {
-        throw IOException(
-          "File size mismatch for file \"%s\": expected %llu bytes, found %lld "
-          "bytes",
-          path, total_written, metadata.file_size);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_MSG("File size mismatch for file \"", path, "\": expected ",
+                  total_written, " bytes, found ", metadata.file_size,
+                  " bytes"));
       }
     }
   } catch (...) {

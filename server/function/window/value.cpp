@@ -14,6 +14,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -33,7 +34,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 class WindowValueGlobalState : public WindowExecutorGlobalState {
  public:
-  using WindowCollectionPtr = std::unique_ptr<WindowCollection>;
   WindowValueGlobalState(
     ClientContext& client, const WindowExecutor& executor,
     const idx_t payload_count, const ValidityMask& partition_mask,
@@ -766,12 +766,16 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     if (val_idx < (int64_t)row_idx) {
       // Count backwards
       delta = idx_t(row_idx - idx_t(val_idx));
+      const auto end =
+        std::max(partition_begin[i], std::min(row_idx, partition_end[i]));
       val_idx = int64_t(WindowBoundariesState::FindPrevStart(
-        *ignore_nulls, partition_begin[i], row_idx, delta));
+        *ignore_nulls, partition_begin[i], end, delta));
     } else if (val_idx > (int64_t)row_idx) {
       delta = idx_t(idx_t(val_idx) - row_idx);
+      const auto begin =
+        std::min(std::max(row_idx + 1, partition_begin[i]), partition_end[i]);
       val_idx = int64_t(WindowBoundariesState::FindNextStart(
-        *ignore_nulls, row_idx + 1, partition_end[i], delta));
+        *ignore_nulls, begin, partition_end[i], delta));
     }
     // else offset is zero, so don't move.
 
@@ -803,10 +807,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         i += width;
         row_idx += width;
       } else {
-        for (idx_t nulls = std::min(delta, target_limit); nulls--;
-             ++i, ++row_idx) {
-          FlatVector::SetNull(result, i, true);
-        }
+        const auto width = std::min(delta, target_limit);
+        FlatVector::SetNulls(result, i, i + width);
+        i += width;
+        row_idx += width;
       }
     } else {
       if (!delta) {
@@ -1383,38 +1387,12 @@ static double FillSlopeFunc(WindowCursor& cursor, idx_t row_idx,
   return num / den;
 }
 
-typedef double (*fill_slope_t)(WindowCursor& cursor, idx_t row_idx,
-                               idx_t prev_valid, idx_t next_valid);
+using fill_slope_t = double (*)(WindowCursor& cursor, idx_t row_idx,
+                                idx_t prev_valid, idx_t next_valid);
 
 static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillSlopeFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillSlopeFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillSlopeFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillSlopeFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillSlopeFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillSlopeFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillSlopeFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillSlopeFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillSlopeFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillSlopeFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillSlopeFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillSlopeFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL slope type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillSlopeFunc<T>; });
 }
 
 struct TryExtrapolateOperator {
@@ -1477,9 +1455,9 @@ bool TryExtrapolateOperator::Operation(const uhugeint_t& lo, const double d,
          Uhugeint::TryConvert(temp, result);
 }
 
-typedef void (*fill_interpolate_t)(Vector& result, idx_t i,
-                                   WindowCursor& cursor, idx_t lo, idx_t hi,
-                                   double slope);
+using fill_interpolate_t = void (*)(Vector& result, idx_t i,
+                                    WindowCursor& cursor, idx_t lo, idx_t hi,
+                                    double slope);
 
 template<typename T>
 static void FillInterpolateFunc(Vector& result, idx_t i, WindowCursor& cursor,
@@ -1499,37 +1477,11 @@ static void FillInterpolateFunc(Vector& result, idx_t i, WindowCursor& cursor,
 }
 
 static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillInterpolateFunc<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillInterpolateFunc<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillInterpolateFunc<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillInterpolateFunc<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillInterpolateFunc<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillInterpolateFunc<int8_t>;
-    case PhysicalType::INT16:
-      return FillInterpolateFunc<int16_t>;
-    case PhysicalType::INT32:
-      return FillInterpolateFunc<int32_t>;
-    case PhysicalType::INT64:
-      return FillInterpolateFunc<int64_t>;
-    case PhysicalType::INT128:
-      return FillInterpolateFunc<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillInterpolateFunc<float>;
-    case PhysicalType::DOUBLE:
-      return FillInterpolateFunc<double>;
-    default:
-      throw InternalException("Unsupported FILL interpolation type.");
-  }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillInterpolateFunc<T>; });
 }
 
-typedef bool (*fill_value_t)(idx_t i, WindowCursor& cursor);
+using fill_value_t = bool (*)(idx_t i, WindowCursor& cursor);
 
 template<typename T>
 static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
@@ -1539,48 +1491,14 @@ static bool FillValueFunction(idx_t row_idx, WindowCursor& cursor) {
 
 static fill_value_t GetFillValueFunction(const LogicalType& type) {
   // Special cases temporal values because they can have infinities
-  switch (type.id()) {
-    case LogicalTypeId::DATE:
-      return FillValueFunction<date_t>;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return FillValueFunction<timestamp_t>;
-    default:
-      break;
+  if (type.id() == LogicalTypeId::DATE) {
+    return FillValueFunction<date_t>;
   }
-
-  switch (type.InternalType()) {
-    case PhysicalType::UINT8:
-      return FillValueFunction<uint8_t>;
-    case PhysicalType::UINT16:
-      return FillValueFunction<uint16_t>;
-    case PhysicalType::UINT32:
-      return FillValueFunction<uint32_t>;
-    case PhysicalType::UINT64:
-      return FillValueFunction<uint64_t>;
-    case PhysicalType::UINT128:
-      return FillValueFunction<uhugeint_t>;
-    case PhysicalType::INT8:
-      return FillValueFunction<int8_t>;
-    case PhysicalType::INT16:
-      return FillValueFunction<int16_t>;
-    case PhysicalType::INT32:
-      return FillValueFunction<int32_t>;
-    case PhysicalType::INT64:
-      return FillValueFunction<int64_t>;
-    case PhysicalType::INT128:
-      return FillValueFunction<hugeint_t>;
-    case PhysicalType::FLOAT:
-      return FillValueFunction<float>;
-    case PhysicalType::DOUBLE:
-      return FillValueFunction<double>;
-    default:
-      throw InternalException("Unsupported FILL value type.");
+  if (type.IsTimestamp()) {
+    return FillValueFunction<timestamp_t>;
   }
+  return irs::Resolve<NumericTypes>(
+    type.InternalType(), [&]<typename T> { return FillValueFunction<T>; });
 }
 
 static bool IsFillType(const LogicalType& type) {
@@ -1597,7 +1515,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    throw BinderException("FILL argument must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL argument must support subtraction"));
   }
 
   auto& order_types = input.GetOrderTypes();
@@ -1605,8 +1524,9 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
-    throw BinderException(
-      "FILL functions must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
   LogicalType order_type;
@@ -1617,7 +1537,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    throw BinderException("FILL ordering must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL ordering must support subtraction"));
   }
 
   return nullptr;

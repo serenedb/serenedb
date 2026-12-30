@@ -63,12 +63,10 @@ class IndexVector {
   typename std::vector<T>::const_iterator cend() {  // NOLINT: match stl API
     return internal_vector.cend();
   }
-  typename std::vector<T>::const_iterator begin()
-    const {  // NOLINT: match stl API
+  std::vector<T>::const_iterator begin() const {  // NOLINT: match stl API
     return internal_vector.begin();
   }
-  typename std::vector<T>::const_iterator end()
-    const {  // NOLINT: match stl API
+  std::vector<T>::const_iterator end() const {  // NOLINT: match stl API
     return internal_vector.end();
   }
 
@@ -85,11 +83,5 @@ class IndexVector {
  private:
   std::vector<T> internal_vector;
 };
-
-template<typename T>
-using physical_index_vector_t = IndexVector<T, PhysicalIndex>;
-
-template<typename T>
-using logical_index_vector_t = IndexVector<T, LogicalIndex>;
 
 }  // namespace duckdb

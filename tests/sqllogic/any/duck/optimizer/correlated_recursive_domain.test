@@ -1,0 +1,16 @@
+query
+SELECT c.v, (
+    SELECT count(*) FROM (
+        WITH RECURSIVE t(i) AS (
+            SELECT i FROM (VALUES (0)) a(i), range(1000) b(j)
+            UNION ALL
+            SELECT i + 1 FROM t WHERE i < c.v
+        )
+        SELECT * FROM t
+    ) expanded
+) AS n
+FROM (VALUES (2), (3)) c(v) ORDER BY c.v;
+----
+v	n
+2	3000
+3	4000

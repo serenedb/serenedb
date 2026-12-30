@@ -12,6 +12,8 @@
 #include "server/planner/operator/set_operation.hpp"
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -56,7 +58,7 @@ static bool ComparesArguments(const Expression& expr) {
   }
 }
 
-static bool AgreesOnEqualValues(const Expression& expr) {
+bool FilterPushdown::AgreesOnEqualValues(const Expression& expr) {
   const bool compares = ComparesArguments(expr);
   return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
     if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
@@ -85,7 +87,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   auto& setop = downCast<LogicalSetOperation>(*op);
 
   for (auto& child : op->children) {
-    const bool only_compared = compares_sides && &child != &op->children[0];
+    const bool only_compared = compares_sides && &child != op->children.data();
     auto child_bindings = child->GetColumnBindings();
 
     FilterPushdown child_pushdown(optimizer, options);
@@ -144,7 +146,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   } else if (right_empty && setop.setop_all) {
     // right child is empty result
@@ -161,7 +164,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   }
   return op;

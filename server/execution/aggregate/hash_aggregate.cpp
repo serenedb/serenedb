@@ -17,6 +17,8 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -56,10 +58,6 @@ HashAggregateGroupingData::HashAggregateGroupingData(
   }
 }
 
-bool HashAggregateGroupingData::HasDistinct() const {
-  return distinct_data != nullptr;
-}
-
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(
   const HashAggregateGroupingData& data, ClientContext& context,
   const AggregateInput& input) {
@@ -91,7 +89,7 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
   for (auto& idx : distinct_indices) {
     idx_t table_idx = table_map[idx];
     auto& radix_table = distinct_data.radix_tables[table_idx];
-    if (radix_table == nullptr) {
+    if (!radix_table) {
       // This aggregate has identical input as another aggregate, so no table is
       // created for it
       continue;
@@ -144,26 +142,6 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   PhysicalPlan& physical_plan, ClientContext& context,
   std::vector<LogicalType> types,
   std::vector<std::unique_ptr<Expression>> expressions,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), {}, estimated_cardinality) {}
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
-  std::vector<std::unique_ptr<Expression>> groups_p,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), std::move(groups_p), {}, {},
-                          estimated_cardinality,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
   std::vector<std::unique_ptr<Expression>> groups_p,
   std::vector<GroupingSet> grouping_sets_p,
   std::vector<std::vector<ProjectionIndex>> grouping_functions_p,
@@ -201,13 +179,13 @@ PhysicalHashAggregate::PhysicalHashAggregate(
     } else if (aggr.GetAggregateType() == AggregateType::NON_DISTINCT) {
       non_distinct_filter.push_back(i);
     } else {  // LCOV_EXCL_START
-      throw NotImplementedException(
-        "AggregateType not implemented in PhysicalHashAggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
     }  // LCOV_EXCL_STOP
   }
 
-  for (idx_t i = 0; i < aggregates.size(); i++) {
-    auto& aggregate = aggregates[i];
+  for (auto& aggregate : aggregates) {
     auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetFilter()) {
       auto& filter_ref = *aggr.GetFilter();
@@ -225,8 +203,8 @@ PhysicalHashAggregate::PhysicalHashAggregate(
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(grouped_aggregate_data.aggregates);
 
-  for (idx_t i = 0; i < grouping_sets.size(); i++) {
-    groupings.emplace_back(grouping_sets[i], grouped_aggregate_data,
+  for (auto& grouping_set : grouping_sets) {
+    groupings.emplace_back(grouping_set, grouped_aggregate_data,
                            distinct_collection_info, group_validity,
                            distinct_validity);
   }
@@ -279,8 +257,7 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
       }
     }
     payload_types.reserve(payload_types.size() + filter_types.size());
-    payload_types.insert(payload_types.end(), filter_types.begin(),
-                         filter_types.end());
+    payload_types.append_range(filter_types);
   }
 
   //! Whether or not the aggregate is finished
@@ -562,17 +539,13 @@ void PhysicalHashAggregate::SinkDistinctGrouping(ExecutionContext& context,
       DataChunk filtered_input;
       filtered_input.InitializeEmpty(chunk.GetTypes());
 
-      for (idx_t group_idx = 0;
-           group_idx < grouped_aggregate_data.groups.size(); group_idx++) {
-        auto& group = grouped_aggregate_data.groups[group_idx];
+      for (const auto& group : grouped_aggregate_data.groups) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*group);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
         col.Slice(sel_vec, count);
       }
-      for (idx_t child_idx = 0; child_idx < aggregate.GetChildren().size();
-           child_idx++) {
-        auto& child = aggregate.GetChildren()[child_idx];
+      for (const auto& child : aggregate.GetChildren()) {
         auto& bound_ref = downCast<BoundReferenceExpression>(*child);
         auto& col = filtered_input.data[bound_ref.Index()];
         col.Reference(chunk.data[bound_ref.Index()]);
@@ -1127,12 +1100,6 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
     });
   }
   return SinkFinalizeType::READY;
-}
-
-SinkFinalizeType PhysicalHashAggregate::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return FinalizeInternal(pipeline, event, context, input.global_state, true);
 }
 
 //===--------------------------------------------------------------------===//

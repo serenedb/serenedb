@@ -21,6 +21,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
 #include "server/execution/cte/recursive_state.hpp"
@@ -36,8 +38,9 @@ RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(
       !absl::c_is_sorted(indices) ||
       absl::c_adjacent_find(indices) != indices.end() ||
       indices.back() >= full_key_count) {
-    throw InternalException(
-      "Invalid USING KEY partial-key index specification");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Invalid USING KEY partial-key index specification"));
   }
 }
 
@@ -56,10 +59,6 @@ PhysicalRecursiveCTE::PhysicalRecursiveCTE(
 }
 
 PhysicalRecursiveCTE::~PhysicalRecursiveCTE() = default;
-
-idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
-  return metrics_invocations.fetch_add(1) + 1;
-}
 
 //===--------------------------------------------------------------------===//
 // Sink State
@@ -85,11 +84,6 @@ void RecursiveCTEState::LogMetrics(
   if (epoch_metrics) {
     metrics.LogEpochSummary(*epoch_metrics);
   }
-}
-
-void RecursiveCTEState::RecordSinkMetrics(idx_t wait_ns, idx_t work_ns,
-                                          idx_t rows) {
-  metrics.RecordSink(wait_ns, work_ns, rows);
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalRecursiveCTE::GetGlobalSinkState(
@@ -172,7 +166,7 @@ void RecursiveCTEGlobalSourceState::StartFinalDrain(idx_t row_count) {
 
 ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
   if (finished.load(std::memory_order_relaxed)) {
-    return ProgressData{1.0, 1.0, false};
+    return ProgressData::Of(1, 1);
   }
   auto emitted =
     static_cast<double>(emitted_rows.load(std::memory_order_relaxed));

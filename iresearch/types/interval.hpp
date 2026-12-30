@@ -77,17 +77,13 @@ struct interval_t {  // NOLINT
     return lmicros > rmicros;
   }
 
-  inline bool operator<(const interval_t& right) const { return right > *this; }
+  bool operator<(const interval_t& right) const { return right > *this; }
 
-  inline bool operator<=(const interval_t& right) const {
-    return !(*this > right);
-  }
+  bool operator<=(const interval_t& right) const { return !(*this > right); }
 
-  inline bool operator>=(const interval_t& right) const {
-    return !(*this < right);
-  }
+  bool operator>=(const interval_t& right) const { return !(*this < right); }
 
-  inline bool IsFinite() const { return true; }
+  bool IsFinite() const { return true; }
 
   // Serialization
   void Serialize(Serializer& serializer) const;
@@ -129,7 +125,6 @@ class Interval {
   static constexpr const int32_t SECS_PER_HOUR =
     SECS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int32_t SECS_PER_DAY = SECS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int32_t SECS_PER_WEEK = SECS_PER_DAY * DAYS_PER_WEEK;
 
   static constexpr const int64_t MICROS_PER_MSEC = 1000;
   static constexpr const int64_t MICROS_PER_SEC =
@@ -154,7 +149,6 @@ class Interval {
   static constexpr const int64_t NANOS_PER_HOUR =
     NANOS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int64_t NANOS_PER_DAY = NANOS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int64_t NANOS_PER_WEEK = NANOS_PER_DAY * DAYS_PER_WEEK;
 
  public:
   //! Convert a string to an interval object
@@ -194,7 +188,15 @@ class Interval {
   static int64_t GetMilli(const interval_t& val);
 
   //! Get Interval in microseconds
-  static bool TryGetMicro(const interval_t& val, int64_t& micros);
+  static bool TryGetMicro(const interval_t& val, int64_t& micros) {
+    int64_t months = 0;
+    int64_t days = 0;
+    return !__builtin_mul_overflow(int64_t{val.months}, MICROS_PER_MONTH,
+                                   &months) &&
+           !__builtin_mul_overflow(int64_t{val.days}, MICROS_PER_DAY, &days) &&
+           !__builtin_add_overflow(val.micros, months, &micros) &&
+           !__builtin_add_overflow(micros, days, &micros);
+  }
   static int64_t GetMicro(const interval_t& val);
 
   //! Get Interval in Nanoseconds
@@ -215,12 +217,12 @@ class Interval {
     int64_t delta_us = 0;
     if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value,
                                &delta_us)) {
-      ThrowDifferenceRange();
+      ThrowOutOfRange();
     }
     return FromMicro(delta_us);
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteDifference();
-  [[noreturn, gnu::noinline]] static void ThrowDifferenceRange();
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
 
   //! Returns the inverted interval
   static interval_t Invert(interval_t interval) {
@@ -258,14 +260,15 @@ class Interval {
   //! modify the date by the overflow. For example if we go from 23:00 to 02:00,
   //! we add a day to the date
   static dtime_t Add(dtime_t left, interval_t right, date_t& date);
-  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date);
+  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date) {
+    return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
+  }
 
   //! Comparison operators
-  inline static bool Equals(const interval_t& left, const interval_t& right) {
+  static bool Equals(const interval_t& left, const interval_t& right) {
     return left == right;
   }
-  inline static bool GreaterThan(const interval_t& left,
-                                 const interval_t& right) {
+  static bool GreaterThan(const interval_t& left, const interval_t& right) {
     return left > right;
   }
 };

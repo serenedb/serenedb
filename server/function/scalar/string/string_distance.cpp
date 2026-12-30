@@ -40,8 +40,11 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/bits/simd.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/selection_mask.hpp"
@@ -90,7 +93,7 @@ using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
 using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
-  throw InvalidInputException(std::string{message});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message));
 }
 
 template<typename OnNull, typename F>
@@ -531,7 +534,7 @@ template<bool kRefusesEmpty>
 void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(args, state, result, kStrings,
             [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-              if (kRefusesEmpty) {
+              if constexpr (kRefusesEmpty) {
                 ForEachRow(batch, [&](idx_t row) {
                   if (batch.a[row].Empty() || batch.b[row].Empty()) {
                     ThrowInvalidInput(kJaccardEmpty);
@@ -728,8 +731,7 @@ void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
                        [&](double bound) { return condition.Reach(bound); });
     return;
   }
-  const uint64_t unit =
-    Hugeint::POWERS_OF_TEN[DecimalType::GetScale(type)].lower;
+  const uint64_t unit = kPowersOfTen<uint64_t>[DecimalType::GetScale(type)];
   const auto reach = [&](auto scaled) {
     const auto floor = scaled / unit;
     return floor < static_cast<uint64_t>(Condition::kUnreached)
@@ -852,7 +854,8 @@ std::unique_ptr<ParsedExpression> UnbindCheck(FunctionUnbindInput& input) {
 }
 
 std::unique_ptr<FunctionData> BindCheck(BindScalarFunctionInput&) {
-  throw BinderException("%s is for internal use only", DistanceCheckFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(DistanceCheckFun::Name, " is for internal use only"));
 }
 
 void SerializeCheck(Serializer& serializer,
@@ -909,10 +912,8 @@ CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
     return function;
   }
   const auto& limit = *children[kStrings];
-  return IsConstant(limit) &&
-             downCast<BoundConstantExpression>(limit).GetValue().IsNull()
-           ? function
-           : CheckedFunction{};
+  const auto* value = BoundConstantExpression::TryGet(limit);
+  return value && value->IsNull() ? function : CheckedFunction{};
 }
 
 bool HoldsEveryDistance(const LogicalType& type) {
@@ -946,7 +947,7 @@ std::unique_ptr<Expression> TryCheck(ExpressionType comparison,
   }
   std::vector<std::unique_ptr<Expression>> children;
   std::vector<LogicalType> types;
-  for (auto* child : {&strings[0], &strings[1], &bound}) {
+  for (auto* child : {strings.data(), &strings[1], &bound}) {
     types.push_back((*child)->GetReturnType());
     children.push_back(std::move(*child));
   }

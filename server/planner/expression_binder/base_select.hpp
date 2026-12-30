@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class BoundColumnRefExpression;
 class WindowExpression;
 
 class BoundSelectNode;
@@ -53,7 +52,8 @@ class BaseSelectBinder : public ExpressionBinder {
 
  public:
   BaseSelectBinder(Binder& binder, ClientContext& context,
-                   BoundSelectNode& node);
+                   BoundSelectNode& node)
+    : ExpressionBinder(binder, context), node(node) {}
 
   bool BoundAggregates() { return bound_aggregate; }
   void ResetBindings() {
@@ -72,16 +72,18 @@ class BaseSelectBinder : public ExpressionBinder {
   BindResult BindAggregate(FunctionExpression& expr,
                            const sdb::catalog::Object& function,
                            idx_t depth) override;
-  std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression& input,
-                                                 idx_t depth,
-                                                 ErrorData& error) override;
+  std::unique_ptr<Expression> BindAggregateInput(
+    const ParsedExpression& input, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error) override;
 
   BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth) override;
 
   //! Binds a WINDOW expression and returns the result.
   virtual BindResult BindWindowExpression(WindowExpression& expr, idx_t depth);
   virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
-                                   idx_t depth, bool root_expression);
+                                   idx_t depth, bool root_expression) {
+    return ExpressionBinder::BindExpression(expr_ptr, depth);
+  }
 
   ProjectionIndex TryBindGroup(ParsedExpression& expr);
   bool MatchesGroup(ParsedExpression& expr) override;

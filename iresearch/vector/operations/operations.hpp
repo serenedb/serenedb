@@ -25,7 +25,7 @@ struct GetCastFunctionInput;
 // exception is thrown. Note that the functions underneath use restrict
 // pointers, hence the data that the vectors point to (and hence the vector
 // themselves) should not be equal! For example, if you call the function Add(A,
-// B, A) then ASSERT_RESTRICT will be triggered. Instead call AddInPlace(A, B)
+// B, A) then an assertion will be triggered. Instead call AddInPlace(A, B)
 // or Add(A, B, C)
 struct VectorOperations {
   //===--------------------------------------------------------------------===//
@@ -193,7 +193,9 @@ struct VectorOperations {
                    const SelectionVector& rsel, idx_t count);
   //! Convenience overload without explicit count - count is derived from
   //! input.size()
-  static void Hash(const Vector& input, Vector& hashes);
+  static void Hash(const Vector& input, Vector& result) {
+    Hash(input, result, input.size());
+  }
   // hashes ^= HASH(input)
   // FIXME: this "count" needs to go
   static void CombineHash(Vector& hashes, const Vector& input, idx_t count);
@@ -225,9 +227,13 @@ struct VectorOperations {
   //! Cast the data from the source type to the target type. Throws an exception
   //! if the cast fails.
   static void Cast(ClientContext& context, Vector& source, Vector& result,
-                   idx_t count, bool strict = false);
+                   idx_t count, bool strict = false) {
+    VectorOperations::TryCast(context, source, result, count, nullptr, strict);
+  }
   static void DefaultCast(Vector& source, Vector& result, idx_t count,
-                          bool strict = false);
+                          bool strict = false) {
+    VectorOperations::DefaultTryCast(source, result, count, nullptr, strict);
+  }
 
   // Copy the data of <source> to the target vector
   static void Copy(const Vector& source, Vector& target, idx_t source_count,

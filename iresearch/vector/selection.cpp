@@ -20,6 +20,8 @@
 #include "iresearch/utils/bits/count_zeros.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -36,8 +38,6 @@ SelectionData::SelectionData(idx_t count) {
   }
 #endif
 }
-
-SelectionData::~SelectionData() = default;
 
 namespace {
 
@@ -207,17 +207,17 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(vector_size >= 1);
   for (idx_t i = 0; i < count; i++) {
     auto index = get_index(i);
     if (index >= vector_size) {
-      throw InternalException(
-        "Provided SelectionVector is invalid, index %d points to %d, which is "
-        "out of range. "
-        "the valid range (0-%d)",
-        i, index, vector_size - 1);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Provided SelectionVector is invalid, index ", i, " points to ",
+                index, ", which is out of range. the valid range (0-",
+                vector_size - 1, ")"));
     }
   }
 #endif

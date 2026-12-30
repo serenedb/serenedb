@@ -11,6 +11,8 @@
 
 #include "server/optimizer/join_order/query_graph.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -20,13 +22,6 @@ namespace duckdb {
 
 using QueryEdge = QueryGraphEdges::QueryEdge;
 
-NeighborInfo::NeighborInfo(optional_ptr<JoinRelationSet> neighbor,
-                           optional_ptr<JoinOrderOperator> join_operator,
-                           bool generated_cross_product)
-  : neighbor(neighbor),
-    join_operator(join_operator),
-    generated_cross_product(generated_cross_product) {}
-
 // LCOV_EXCL_STOP
 
 optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
@@ -34,11 +29,7 @@ optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
   // find the EdgeInfo corresponding to the left set
   optional_ptr<QueryEdge> info(&root);
   for (idx_t i = 0; i < left.count; i++) {
-    auto [entry, inserted] = info->children.try_emplace(left.relations[i]);
-    if (inserted) {
-      entry->second = std::make_unique<QueryEdge>();
-    }
-    info = entry->second;
+    info = &info->children[left.relations[i]];
   }
   return info;
 }
@@ -51,14 +42,13 @@ void QueryGraphEdges::CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
   // find the EdgeInfo corresponding to the left set
   auto info = GetQueryEdge(left);
   // now insert the edge to the right relation, if it does not exist
-  for (idx_t i = 0; i < info->neighbors.size(); i++) {
-    if (info->neighbors[i]->neighbor == right &&
-        info->neighbors[i]->join_operator == join_operator &&
-        info->neighbors[i]->generated_cross_product ==
-          generated_cross_product) {
+  for (const auto& neighbor : info->neighbors) {
+    if (neighbor->neighbor == right &&
+        neighbor->join_operator == join_operator &&
+        neighbor->generated_cross_product == generated_cross_product) {
       if (predicate) {
         // neighbor already exists, just add the predicate if we have one
-        info->neighbors[i]->predicates.push_back(*predicate);
+        neighbor->predicates.emplace_back(*predicate);
       }
       return;
     }
@@ -67,14 +57,14 @@ void QueryGraphEdges::CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
   auto n = std::make_unique<NeighborInfo>(&right, join_operator,
                                           generated_cross_product);
   if (info && predicate) {
-    n->predicates.push_back(*predicate);
+    n->predicates.emplace_back(*predicate);
   }
   info->neighbors.push_back(std::move(n));
 }
 
 void QueryGraphEdges::EnumerateNeighborsDFS(
-  JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-  const std::function<bool(NeighborInfo&)>& callback) const {
+  JoinRelationSet& node, std::reference_wrapper<const QueryEdge> info,
+  idx_t index, absl::FunctionRef<bool(NeighborInfo&)> callback) const {
   for (auto& neighbor : info.get().neighbors) {
     if (callback(*neighbor)) {
       return;
@@ -84,7 +74,7 @@ void QueryGraphEdges::EnumerateNeighborsDFS(
   for (idx_t node_index = index; node_index < node.count; ++node_index) {
     auto iter = info.get().children.find(node.relations[node_index]);
     if (iter != info.get().children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
+      std::reference_wrapper<const QueryEdge> new_info = iter->second;
       EnumerateNeighborsDFS(node, new_info, node_index + 1, callback);
     }
   }
@@ -92,11 +82,11 @@ void QueryGraphEdges::EnumerateNeighborsDFS(
 
 void QueryGraphEdges::EnumerateNeighbors(
   JoinRelationSet& node,
-  const std::function<bool(NeighborInfo&)>& callback) const {
+  absl::FunctionRef<bool(NeighborInfo&)> callback) const {
   for (idx_t j = 0; j < node.count; j++) {
     auto iter = root.children.find(node.relations[j]);
     if (iter != root.children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
+      std::reference_wrapper<const QueryEdge> new_info = iter->second;
       EnumerateNeighborsDFS(node, new_info, j + 1, callback);
     }
   }
@@ -122,7 +112,7 @@ QueryGraphEdges::GetConnections(JoinRelationSet& node,
   std::vector<std::reference_wrapper<NeighborInfo>> connections;
   EnumerateNeighbors(node, [&](NeighborInfo& info) -> bool {
     if (JoinRelationSet::IsSubset(other, *info.neighbor)) {
-      connections.push_back(info);
+      connections.emplace_back(info);
     }
     return false;
   });

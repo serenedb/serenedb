@@ -11,29 +11,22 @@
 
 #include "server/parser/peg/matcher/factory.hpp"
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
-#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/keyword.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 #include "server/parser/peg/parser.hpp"
 
 namespace duckdb {
-
-void MatcherFactory::MatcherConstructionState::Register(string_t rule_name) {
-  unconstructed.insert(rule_name);
-}
 
 void MatcherFactory::MatcherConstructionState::Schedule(string_t rule_name) {
   if (unconstructed.count(rule_name) && scheduled.insert(rule_name).second) {
     pending.push(rule_name);
   }
-}
-
-bool MatcherFactory::MatcherConstructionState::Begin(string_t rule_name) {
-  return unconstructed.erase(rule_name);
-}
-
-bool MatcherFactory::MatcherConstructionState::HasScheduled() const {
-  return !pending.empty();
 }
 
 string_t MatcherFactory::MatcherConstructionState::TakeNext() {
@@ -63,25 +56,26 @@ Matcher& MatcherFactory::CreateMatcher(
     }
     case PEGExpression::Type::FUNCTION_CALL: {
       if (expression.children.size() != 1) {
-        throw InternalException("Function call '%s' expected a single argument",
-                                expression.text.AsView());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Function call '", expression.text.AsView(),
+                                "' expected a single argument"));
       }
       std::vector<std::reference_wrapper<Matcher>> function_parameters;
-      function_parameters.push_back(
+      function_parameters.emplace_back(
         CreateMatcher(expression.children[0], parameter_map, parameters));
       return CreateMatcher(expression.text, function_parameters);
     }
     case PEGExpression::Type::SEQUENCE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return List(std::move(children));
     }
     case PEGExpression::Type::CHOICE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return Choice(std::move(children));
     }
@@ -89,8 +83,9 @@ Matcher& MatcherFactory::CreateMatcher(
     case PEGExpression::Type::REPEAT:
     case PEGExpression::Type::OPTIONAL_REPEAT: {
       if (expression.children.size() != 1) {
-        throw InternalException(
-          "PEG postfix expression expected a single child");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("PEG postfix expression expected a single child"));
       }
       auto& child =
         CreateMatcher(expression.children[0], parameter_map, parameters);
@@ -104,19 +99,17 @@ Matcher& MatcherFactory::CreateMatcher(
       return repeat;
     }
     case PEGExpression::Type::REGEX:
-      throw InternalException("REGEX operator not supported in PEG grammar");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("REGEX operator not supported in PEG grammar"));
     default:
-      throw InternalException("Unrecognized PEG expression type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized PEG expression type"));
   }
 }
 
 optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(
   std::string_view rule_name) const {
-  auto entry = rules.find(rule_name);
-  if (entry == rules.end()) {
-    return nullptr;
-  }
-  return *entry->second;
+  return irs::FindIn(rules, rule_name);
 }
 
 Matcher& MatcherFactory::CreateMatcher(
@@ -126,9 +119,9 @@ Matcher& MatcherFactory::CreateMatcher(
   auto matcher_entry = matchers.find(rule_name);
   if (!is_function_call) {
     if (matcher_entry == matchers.end()) {
-      throw InvalidConfigurationException(
-        "Recipe references rule %s, which doesn't exist in the grammar",
-        rule_name.AsView());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Recipe references rule ", rule_name.AsView(),
+                              ", which doesn't exist in the grammar"));
     }
     if (!construction_state.Begin(rule_name)) {
       //! Already constructed, return the cached matcher
@@ -147,19 +140,22 @@ Matcher& MatcherFactory::CreateMatcher(
   // look up the rule
   auto entry = grammar.rules.find(rule_name.AsView());
   if (entry == grammar.rules.end()) {
-    throw InvalidConfigurationException(
-      "Failed to create matcher for rule %s - rule is missing",
-      rule_name.AsView());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to create matcher for rule ",
+                            rule_name.AsView(), " - rule is missing"));
   }
   auto& rule = entry->second->recipe;
   if (rule.parameters.size() > 1) {
-    throw InvalidConfigurationException(
-      "Only functions with a single parameter are supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Only functions with a single parameter are supported"));
   }
   if (parameters.size() != rule.parameters.size()) {
-    throw InvalidConfigurationException(
-      "Parameter count mismatch (rule %s expected %d parameters but got %d)",
-      rule_name.AsView(), rule.parameters.size(), parameters.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Parameter count mismatch (rule ", rule_name.AsView(),
+              " expected ", rule.parameters.size(), " parameters but got ",
+              parameters.size(), ")"));
   }
   auto& expression_matcher =
     CreateMatcher(rule.expression, rule.parameters, parameters);
@@ -167,14 +163,14 @@ Matcher& MatcherFactory::CreateMatcher(
     matcher.matchers =
       std::move(downCast<ListMatcher>(expression_matcher).matchers);
   } else {
-    matcher.matchers.push_back(expression_matcher);
+    matcher.matchers.emplace_back(expression_matcher);
   }
 
   auto rule_p = GetRule(rule_name.AsView());
   if (!rule_p) {
-    throw InvalidInputException(
-      "Failed to compile rule '%s', no registered data exists for it",
-      rule_name.AsView());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to compile rule '", rule_name.AsView(),
+                            "', no registered data exists for it"));
   }
   auto& compiled_rule = *rule_p;
 
@@ -193,10 +189,6 @@ Matcher& MatcherFactory::CreateMatcher(
   return matcher;
 }
 
-void MatcherFactory::AddKeywordOverride(const char* name, KeywordInfo info) {
-  keyword_overrides.insert(std::make_pair(name, info));
-}
-
 void MatcherFactory::AddRuleOverride(const char* name,
                                      std::unique_ptr<Matcher>&& matcher_p) {
   auto& matcher = allocator.Allocate(std::move(matcher_p));
@@ -206,33 +198,15 @@ void MatcherFactory::AddRuleOverride(const char* name,
   if (grammar.GetRule(name)) {
     auto rule_p = GetRule(name);
     if (!rule_p) {
-      throw InvalidInputException(
-        "No registered data exists for rule '%s', failed to set RuleOverride",
-        name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No registered data exists for rule '", name,
+                              "', failed to set RuleOverride"));
     }
     auto& rule = *rule_p;
     matcher.SetRule(rule);
   }
   matchers.emplace(name, std::reference_wrapper<Matcher>(matcher));
 }
-
-void MatcherFactory::AddPackratMemoizedRule(const char* name) {
-  packrat_memoized_rules.insert(name);
-}
-
-void MatcherFactory::SuppressSuggestions(const char* name) {
-  no_suggestion_rules.insert(name);
-}
-
-MatcherFactory::MatcherFactory(
-  MatcherAllocator& allocator, const ParsedGrammar& grammar_p,
-  const compiled_rules_map_t& rules, const PEGKeywordHelper& keyword_helper_p,
-  terminal_rule_overrides_t terminal_rule_overrides_p)
-  : allocator(allocator),
-    grammar(grammar_p),
-    rules(rules),
-    keyword_helper(keyword_helper_p),
-    terminal_rule_overrides(std::move(terminal_rule_overrides_p)) {}
 
 Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
   // keyword overrides
@@ -287,8 +261,9 @@ KeywordMatcher& MatcherFactory::Keyword(std::string_view keyword) const {
   const auto literal_id =
     keyword_helper.GetLiteralTable().Lookup(keyword).LiteralId();
   if (!literal_id) {
-    throw InvalidInputException("Grammar literal '%s' can't be matched",
-                                keyword);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Grammar literal '", keyword, "' can't be matched"));
   }
   auto entry = keyword_overrides.find(keyword);
   const auto info =

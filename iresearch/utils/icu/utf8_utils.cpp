@@ -22,7 +22,8 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::utf8_utils {
 namespace {
@@ -154,6 +155,17 @@ UnicodeType Analyze(const char* s, size_t len,
   return AnalyzeScalar(s, len, i, invalid_reason, invalid_pos);
 }
 
+void ThrowInvalid(std::string_view text, std::string_view what) {
+  auto reason = UnicodeInvalidReason::InvalidUnicode;
+  Analyze(text.data(), text.size(), &reason);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                  ERR_MSG("Invalid unicode",
+                          reason == UnicodeInvalidReason::ByteMismatch
+                            ? " (byte sequence mismatch)"
+                            : "",
+                          " detected in ", what));
+}
+
 size_t MakeValid(char* s, size_t len, char special_flag) {
   size_t out = 0;
   ForEachValidRun(
@@ -164,15 +176,6 @@ size_t MakeValid(char* s, size_t len, char special_flag) {
     },
     [&] { s[out++] = special_flag; });
   return out;
-}
-
-std::string RemoveInvalid(const char* s, size_t len) {
-  std::string result;
-  result.reserve(len);
-  ForEachValidRun(
-    s, len, [&](const char* run, size_t length) { result.append(run, length); },
-    [] {});
-  return result;
 }
 
 size_t InvalidSequenceLength(const char* s, size_t len) noexcept {
@@ -223,18 +226,19 @@ int32_t Utf8ToCodepoint(const char* c, int32_t& sz, size_t length) {
     return u0 >= 0xC0 ? 2 : 0;
   }();
   if (needed == 0) {
-    throw duckdb::InvalidInputException(
-      "invalid lead byte detected in Utf8ToCodepoint, likely due to invalid "
-      "UTF-8");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("invalid lead byte detected in Utf8ToCodepoint, "
+                            "likely due to invalid UTF-8"));
   }
   if (length < needed) {
-    throw duckdb::InvalidInputException(
-      "truncated UTF-8 sequence detected in Utf8ToCodepoint");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("truncated UTF-8 sequence detected in Utf8ToCodepoint"));
   }
   if (needed == 3 && u0 == 0xED && (u[1] & 0xA0) == 0xA0) {
-    throw duckdb::InvalidInputException(
-      "invalid code point detected in Utf8ToCodepoint (0xd800 to 0xdfff), "
-      "likely due to invalid UTF-8");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("invalid code point detected in Utf8ToCodepoint "
+                            "(0xd800 to 0xdfff), likely due to invalid UTF-8"));
   }
   const auto* it = u;
   sz = static_cast<int32_t>(needed);
@@ -248,8 +252,8 @@ bool FindNextLegalUtf8(std::string& str) {
       last_start--;
     }
     if (last_start == 0) {
-      throw duckdb::InvalidInputException("Invalid UTF8 found in string \"%s\"",
-                                          str);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG("Invalid UTF8 found in string \"", str, "\""));
     }
     last_start--;
     const auto* seq =
@@ -266,9 +270,7 @@ bool FindNextLegalUtf8(std::string& str) {
     }();
     str.resize(last_start);
     if (codepoint <= static_cast<int32_t>(kMaxChar32)) {
-      char encoded[kMaxCharSize];
-      str.append(encoded,
-                 FromChar32(static_cast<uint32_t>(codepoint), encoded));
+      AppendChar32(str, static_cast<uint32_t>(codepoint));
       return true;
     }
   }

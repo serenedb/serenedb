@@ -28,6 +28,7 @@
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -174,6 +175,7 @@ SearchSinkInsertBaseImpl::DictionaryOf(const duckdb::Vector& vec) {
 
 void SearchSinkInsertBaseImpl::FieldFailed(irs::field_id id) const {
   THROW_SQL_ERROR(
+    ERR_CODE(_document->ErrorCode()),
     ERR_MSG("could not index field ", id, ": ", _document->Error()));
 }
 
@@ -565,10 +567,9 @@ void SearchSinkInsertBaseImpl::WriteListBatch(const Field& field,
 bool SearchSinkInsertBaseImpl::DispatchListBatch(
   duckdb::LogicalTypeId child_kind, const Field& field, duckdb::idx_t count,
   duckdb::idx_t array_size) {
-  return term_dict::DispatchValueKind(
-    child_kind, [&]<duckdb::LogicalTypeId K>() {
-      WriteListBatch<K>(field, count, array_size);
-    });
+  return term_dict::DispatchValueKind(child_kind, [&]<duckdb::LogicalTypeId K> {
+    WriteListBatch<K>(field, count, array_size);
+  });
 }
 
 bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
@@ -882,9 +883,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       _field.PrepareForNumericValue(irs::NumericLayout::kNumbers);
       append_stored();
       [[maybe_unused]] const bool matched = term_dict::DispatchNumericKind(
-        term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId K>() {
-          WriteNumericColumn<K>(_field, count);
-        });
+        term_dict::IndexedKind(type),
+        [&]<duckdb::LogicalTypeId K> { WriteNumericColumn<K>(_field, count); });
       SDB_ASSERT(matched);
       return;
     }
@@ -978,14 +978,6 @@ void SearchSinkInsertBaseImpl::ForgetSlots() noexcept {
   for (auto& key : _constraint_keys) {
     key.ForgetSlots();
   }
-}
-
-void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
-  string_analyzer = nullptr;
-  store_column = irs::field_limits::invalid();
-  index_features = irs::IndexFeatures::None;
-  dict = irs::StringLayout::kStrings;
-  keyword = true;
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForStringValue(

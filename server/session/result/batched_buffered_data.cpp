@@ -13,22 +13,14 @@
 
 #include <stack>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
 
 namespace duckdb {
-
-BatchedBufferedData::BatchedBufferedData(sdb::ConnectionContext& context,
-                                         ResultLifetime lifetime,
-                                         ResultFormatContext format_context,
-                                         std::shared_ptr<ResultFormat> format)
-  : BufferedData(BufferedData::Type::BATCHED, context, lifetime,
-                 std::move(format_context), std::move(format)),
-    buffer_byte_count(0),
-    read_queue_byte_count(0),
-    min_batch(0) {}
 
 bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
                                         idx_t batch,
@@ -45,9 +37,8 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
     peak_streaming_bytes =
       std::max<idx_t>(peak_streaming_bytes,
                       read_queue_byte_count + buffer_byte_count + parked_bytes);
-    auto entry =
+    [[maybe_unused]] auto entry =
       blocked_sinks.emplace(batch, BlockedSink{blocked_sink, std::move(unit)});
-    (void)entry;
     D_ASSERT(entry.second);
     return true;
   }
@@ -60,7 +51,8 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
       }
       // There should not be any batches in the buffer that are lower or equal
       // to the minimum batch index
-      throw InternalException("Batches remaining in buffer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Batches remaining in buffer"));
     }
     read_queue.push(std::move(unit));
     read_queue_byte_count += unit_data_size;
@@ -195,12 +187,14 @@ void BatchedBufferedData::MoveCompletedBatches(absl::MutexLock& lock) {
     // Verification to make sure we're not breaking the order by moving batches
     // before the previous ones have finished
     if (lowest_moved_batch > batch_index) {
-      throw InternalException(
-        "Lowest moved batch is %d, attempted to move %d afterwards\nAttempted "
-        "to move %d "
-        "units, of %d bytes in total\nmin_batch is %d",
-        lowest_moved_batch, batch_index, in_progress_batch.units.size(),
-        batch_data_size, min_batch);
+      const auto moved = lowest_moved_batch;
+      const auto oldest = min_batch;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Lowest moved batch is ", moved, ", attempted to move ",
+                batch_index, " afterwards\nAttempted to move ",
+                in_progress_batch.units.size(), " units, of ", batch_data_size,
+                " bytes in total\nmin_batch is ", oldest));
     }
     D_ASSERT(lowest_moved_batch <= batch_index);
     lowest_moved_batch = batch_index;
@@ -254,7 +248,7 @@ void BatchedBufferedData::CompleteBatch(idx_t batch) {
 }
 
 void BatchedBufferedData::AssertNoBlockedSinks() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   absl::MutexLock lock(glock);
   D_ASSERT(blocked_sinks.empty());
 #endif

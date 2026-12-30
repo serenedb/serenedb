@@ -20,7 +20,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -51,7 +52,6 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   return std::move(result);
 }
 
-bool ListColumnWriter::HasAnalyze() { return GetChildWriter().HasAnalyze(); }
 void ListColumnWriter::Analyze(ColumnWriterState& state_p,
                                ColumnWriterState* parent, Vector& vector,
                                idx_t count) {
@@ -158,10 +158,10 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
       level_index += length;
     } else {
       if (!can_have_nulls) {
-        throw IOException(
-          "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-          "marks as not "
-          "nullable) is not allowed to contain NULL values");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+                        ERR_MSG("Parquet writer: a REQUIRED column (a map key, "
+                                "or a field FIELD_IDS marks as not nullable) "
+                                "is not allowed to contain NULL values"));
       }
       state.own_null_count++;
       state.num_values++;
@@ -242,7 +242,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     optional_element.__isset.field_id = true;
     optional_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
   }
-  schemas.push_back(std::move(optional_element));
+  schemas.push_back(optional_element);
 
   if (type.id() != LogicalTypeId::MAP) {
     duckdb_parquet::SchemaElement repeated_element;
@@ -252,7 +252,7 @@ idx_t ListColumnWriter::FinalizeSchema(
     repeated_element.__isset.repetition_type = true;
     repeated_element.num_children = 1;
     repeated_element.name = "list";
-    schemas.push_back(std::move(repeated_element));
+    schemas.push_back(repeated_element);
   } else {
     //! When we're describing a MAP, we skip the dummy "list" element
     //! Instead, the "key_value" struct will be marked as REPEATED

@@ -46,7 +46,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -867,7 +867,7 @@ constexpr Codec kCodec{
 }  // namespace
 
 const Codec* AlpRdCodec(duckdb::PhysicalType physical) {
-  return Resolve<NumericAxis>(physical, [&]<typename T>() -> const Codec* {
+  return Resolve<NumericAxis>(physical, [&]<typename T> -> const Codec* {
     if constexpr (std::is_floating_point_v<T>) {
       return &kCodec<T>;
     } else {

@@ -17,7 +17,6 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -36,10 +35,6 @@ std::string Sorted(const auto& list, const auto& text) {
 }
 
 }  // namespace
-
-StarExpression::StarExpression(Identifier relation_name_p)
-  : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR),
-    relation_name(std::move(relation_name_p)) {}
 
 std::string StarExpression::ToString() const {
   if (expr) {

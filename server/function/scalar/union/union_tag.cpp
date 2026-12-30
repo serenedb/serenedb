@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/union.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -23,27 +26,32 @@ std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    throw BinderException("Missing required arguments for union_tag function.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("Missing required arguments for union_tag function."));
   }
 
   if (LogicalTypeId::UNKNOWN == arguments[0]->GetReturnType().id()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   if (LogicalTypeId::UNION != arguments[0]->GetReturnType().id()) {
-    throw BinderException(
-      "First argument to union_tag function must be a union type.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("First argument to union_tag function must be a union type."));
   }
 
   if (arguments.size() > 1) {
-    throw BinderException(
-      "Too many arguments, union_tag takes at most one argument.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("Too many arguments, union_tag takes at most one argument."));
   }
 
   auto member_count = UnionType::GetMemberCount(arguments[0]->GetReturnType());
   if (member_count == 0) {
     // this should never happen, empty unions are not allowed
-    throw InternalException("Can't get tags from an empty union");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Can't get tags from an empty union"));
   }
 
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();

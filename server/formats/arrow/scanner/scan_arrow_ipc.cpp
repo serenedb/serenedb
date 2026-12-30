@@ -12,6 +12,8 @@
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 #include "server/formats/arrow/scan.hpp"
@@ -21,8 +23,7 @@
 #include "server/function/function.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ScanArrowIPCFunction : ArrowTableFunction {
   static std::unique_ptr<FunctionData> ScanArrowIPCBind(
@@ -45,14 +46,14 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
     res->IPCFactory().InitReader();
     res->IPCFactory().GetFileSchema(res->schema_root);
 
-    PopulateArrowTableSchema(context, res->arrow_table,
-                             res->schema_root.arrow_schema);
+    PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
     names = StringsToIdentifiers(res->arrow_table.GetNames());
     return_types = res->arrow_table.GetTypes();
     res->all_types = return_types;
     if (return_types.empty()) {
-      throw InvalidInputException(
-        "Provided table/dataframe must have at least one column");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Provided table/dataframe must have at least one column"));
     }
 
     return std::move(res);
@@ -81,5 +82,4 @@ void ScanArrowIPC::RegisterReadArrowStream(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

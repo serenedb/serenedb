@@ -13,6 +13,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/hash.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
@@ -176,10 +178,8 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(
   key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
   std::vector<LogicalType> comparison_types;
   comparison_types.reserve(op.payload_types.size() * 2);
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
+  comparison_types.append_range(op.payload_types);
+  comparison_types.append_range(op.payload_types);
   for (auto& comparison : op.payload_comparisons) {
     if (comparison) {
       comparison_rows.InitializeEmpty(comparison_types);
@@ -609,8 +609,10 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(
       if (!delta.pending_finalized.Scan(finalized_scan_state,
                                         delta.aggregate_rows) ||
           delta.aggregate_rows.size() != delta.previous_scan_rows.size()) {
-        throw InternalException(
-          "USING KEY candidate reuse buffered a mismatched finalized chunk");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "USING KEY candidate reuse buffered a mismatched finalized chunk"));
       }
       const auto row_count = delta.previous_scan_rows.size();
       CopySelectedAddresses(delta.previous_scan_rows.data[0],
@@ -624,8 +626,8 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(
   return true;
 }
 
-idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(bool update_partial_indexes,
-                                                    bool collect_metrics) {
+idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(
+  bool update_partial_indexes) {
   D_ASSERT(key_delta);
   auto& delta = *key_delta;
   ColumnDataScanState previous_scan_state;
@@ -714,22 +716,9 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(bool update_partial_indexes,
                      *FlatVector::IncrementalSelectionVector(), row_count,
                      delta.key_scan_rows);
     if (update_partial_indexes) {
-      const auto index_start =
-        collect_metrics ? TimePoint::Tick() : TimePoint();
-      for (auto& index : partial_key_indexes) {
-        index->AddGroups(delta.key_scan_rows,
-                         *FlatVector::IncrementalSelectionVector(),
-                         group_addresses,
-                         *FlatVector::IncrementalSelectionVector(), row_count);
-      }
-      if (collect_metrics) {
-        const auto index_end = TimePoint::Tick();
-        const auto elapsed_ns =
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(index_start, index_end));
-        index_work_ns += elapsed_ns;
-        GetEpochMetrics().RecordPartialIndexMaintenance(elapsed_ns);
-        metrics.RecordPartialIndexBuild(NumericCast<idx_t>(elapsed_ns / 1000));
-      }
+      index_work_ns += AddToPartialIndexes(
+        delta.key_scan_rows, *FlatVector::IncrementalSelectionVector(),
+        group_addresses, row_count);
     }
     CopySelectedAddresses(group_addresses,
                           *FlatVector::IncrementalSelectionVector(), row_count,
@@ -763,9 +752,10 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(bool update_partial_indexes,
     const auto found_count = ht->LookupGroups(
       delta.key_scan_rows, delta.lookup_state, delta.found_groups);
     if (found_count != row_count) {
-      throw InternalException(
-        "USING KEY delta finalization could not find %d of %d new groups",
-        row_count - found_count, row_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("USING KEY delta finalization could not find ",
+                row_count - found_count, " of ", row_count, " new groups"));
     }
     finalize_new_groups(delta.lookup_state.addresses, row_count);
   }

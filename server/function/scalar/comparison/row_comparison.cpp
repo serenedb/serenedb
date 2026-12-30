@@ -27,6 +27,8 @@
 #include <bit>
 
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -432,7 +434,8 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
 
 std::unique_ptr<FunctionData> RowComparisonBind(
   BindScalarFunctionInput& input) {
-  throw BinderException("%s is for internal use only", RowCompareFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 
 void RowComparisonSerialize(Serializer& serializer,
@@ -483,14 +486,10 @@ std::unique_ptr<Expression> RowComparison::Create(
       comparisons.push_back(BoundComparisonExpression::Create(
         type, std::move(left[i]), std::move(right[i])));
     }
-    if (comparisons.size() == 1) {
-      return std::move(comparisons[0]);
-    }
-    auto conjunction = std::make_unique<BoundConjunctionExpression>(
+    return BoundConjunctionExpression::Create(
       type == ExpressionType::COMPARE_EQUAL ? ExpressionType::CONJUNCTION_AND
-                                            : ExpressionType::CONJUNCTION_OR);
-    conjunction->GetChildrenMutable() = std::move(comparisons);
-    return std::move(conjunction);
+                                            : ExpressionType::CONJUNCTION_OR,
+      std::move(comparisons));
   }
   std::vector<LogicalType> arguments;
   std::vector<std::unique_ptr<Expression>> children;

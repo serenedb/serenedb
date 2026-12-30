@@ -13,8 +13,9 @@
 
 #include <absl/strings/ascii.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/formats/values/postgres_bool.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -23,21 +24,13 @@ namespace duckdb {
 
 ProfilerPrintFormat ParseProfilerPrintFormat(const Value& val) {
   if (val.type().id() != LogicalTypeId::VARCHAR) {
-    throw InvalidInputException("Expected a string as argument to FORMAT");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Expected a string as argument to FORMAT"));
   }
   // the format name is validated when the renderer is created (needs a
   // ClientContext); only normalize it here
   return ProfilerPrintFormat(
     absl::AsciiStrToLower(val.GetValue<std::string>()));
-}
-
-static bool ParseExplainBoolean(const GenericCopyOption& option) {
-  if (option.expression) {
-    return ParsePostgresBoolOption({Value(option.expression->ToString())},
-                                   option.name.GetIdentifierName());
-  }
-  return ParsePostgresBoolOption(option.children,
-                                 option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -54,8 +47,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
       const auto& option_name = option.name.GetIdentifierName();
       if (option_name == "format") {
         if (format_is_set) {
-          throw InvalidInputException(
-            "FORMAT can not be provided more than once");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                          ERR_MSG("FORMAT can not be provided more than once"));
         }
         if (option.children.empty()) {
           // no constant/identifier argument: either FORMAT was given nothing at
@@ -65,8 +58,10 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
                                      ExpressionType::VALUE_DEFAULT) {
             format = ProfilerPrintFormat::Default();
           } else {
-            throw InvalidInputException(
-              "FORMAT requires a single format name, e.g. FORMAT json");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_SYNTAX_ERROR),
+              ERR_MSG(
+                "FORMAT requires a single format name, e.g. FORMAT json"));
           }
         } else {
           format = ParseProfilerPrintFormat(option.children[0]);
@@ -74,24 +69,25 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
         format_is_set = true;
       } else if (option_name == "sql") {
         if (sql_is_set || !option.children.empty() || option.expression) {
-          throw InvalidInputException(
-            "SQL must be provided once without arguments");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("SQL must be provided once without arguments"));
         }
         sql_is_set = true;
       } else if (option_name == "analyze") {
-        explain_type = ParseExplainBoolean(option)
-                         ? ExplainType::EXPLAIN_ANALYZE
-                         : ExplainType::EXPLAIN_STANDARD;
+        explain_type = option.IsOn() ? ExplainType::EXPLAIN_ANALYZE
+                                     : ExplainType::EXPLAIN_STANDARD;
       } else {
-        throw NotImplementedException("Unimplemented explain type: %s",
-                                      option_name);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Unimplemented explain type: ", option_name));
       }
     }
   }
   if (sql_is_set) {
     if (format_is_set || explain_type == ExplainType::EXPLAIN_ANALYZE) {
-      throw InvalidInputException(
-        "EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT"));
     }
     transformer.PivotEntryCheck("EXPLAIN (SQL) statement");
     explain_type = ExplainType::EXPLAIN_SQL;
@@ -127,8 +123,8 @@ GenericCopyOption PEGTransformerFactory::TransformExplainOption(
     copy_option.children.push_back(
       downCast<ConstantExpression>(*expr).GetLiteral().ToValue());
   } else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    copy_option.children.push_back(
-      Value(downCast<ColumnRefExpression>(*expr).GetColumnName()));
+    copy_option.children.emplace_back(
+      downCast<ColumnRefExpression>(*expr).GetColumnName());
   } else {
     copy_option.expression = std::move(expr);
   }

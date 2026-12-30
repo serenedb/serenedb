@@ -11,12 +11,7 @@
 
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
-
-IPCBufferStreamReader::IPCBufferStreamReader(
-  std::vector<ArrowIPCBuffer> buffers, Allocator& allocator)
-  : IPCStreamReader(allocator), buffers(std::move(buffers)) {}
+namespace duckdb::ext_arrow {
 
 ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {
   if ((!initialized && cur_idx == buffers.size()) || finished) {
@@ -44,8 +39,9 @@ ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {
 data_ptr_t IPCBufferStreamReader::ReadData(data_ptr_t ptr, idx_t size) {
   if (cur_buffer.pos > static_cast<idx_t>(cur_buffer.size) ||
       size > static_cast<idx_t>(cur_buffer.size) - cur_buffer.pos) {
-    throw IOException(
-      "Arrow IPC buffer is truncated, it ends inside a message");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC buffer is truncated, it ends inside a message"));
   }
   data_ptr_t cur_ptr = cur_buffer.ptr + cur_buffer.pos;
   cur_buffer.pos += size;
@@ -83,5 +79,4 @@ ArrowIpcBody IPCBufferStreamReader::GetBody() {
   return result;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

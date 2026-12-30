@@ -44,7 +44,7 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/published.hpp"
@@ -900,7 +900,7 @@ TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
   };
   add_rows();
   table.SetRadixBits(3);
-  table.Repartition();
+  table.Repartition(duckdb::TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   table.Resize(table.Capacity());
   add_rows();
   EXPECT_EQ(kEntries, table.Count());
@@ -1251,8 +1251,8 @@ TEST(KnownGroupsTest, AFailedAllocationFailsEveryThreadThatNeedsIt) {
                        refused);
       }
     };
-    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
-    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
+    EXPECT_THROW(count_until_full(), irs::OutOfMemory);
+    EXPECT_THROW(count_until_full(), irs::OutOfMemory);
   });
 }
 

@@ -15,7 +15,9 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -30,14 +32,14 @@ namespace {
 // length returns the number of unicode codepoints
 struct StringLengthOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return Length<TA, TR>(input);
   }
 };
 
 struct GraphemeCountOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return GraphemeCount<TA, TR>(input);
   }
 };
@@ -45,14 +47,14 @@ struct GraphemeCountOperator {
 // strlen returns the size in bytes
 struct StrLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(input.GetSize());
   }
 };
 
 struct OctetLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(Bit::OctetLength(input));
   }
 };
@@ -60,7 +62,7 @@ struct OctetLenOperator {
 // bitlen returns the size in bits
 struct BitLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(8 * input.GetSize());
   }
 };
@@ -68,7 +70,7 @@ struct BitLenOperator {
 // bitstringlen returns the amount of bits in a bitstring
 struct BitStringLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(Bit::BitLength(input));
   }
 };
@@ -85,7 +87,7 @@ std::unique_ptr<BaseStatistics> LengthPropagateStats(
   }
   auto result = NumericStats::CreateUnknown(expr.GetReturnType());
   if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
-    if (!COUNTS_CODEPOINTS) {
+    if constexpr (!COUNTS_CODEPOINTS) {
       range->min = std::min<idx_t>(range->min, 1);
     }
     NumericStats::SetMin(result,
@@ -166,7 +168,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter() ||
       arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   const auto& arg_type = arguments[0]->GetReturnType().id();
@@ -176,7 +178,8 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
     bound_function.SetFunctionCallback(ListLengthFunction);
   } else {
     // Unreachable
-    throw BinderException("length can only be used on arrays or lists");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("length can only be used on arrays or lists"));
   }
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
   return nullptr;
@@ -257,7 +260,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter() ||
       arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   const auto list_type =
     ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());

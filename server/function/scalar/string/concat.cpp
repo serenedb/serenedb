@@ -21,7 +21,9 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/statistics/list.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -368,7 +370,7 @@ std::unique_ptr<FunctionData> BindListConcat(
     }
     all_null = false;
     if (return_type.id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     const bool is_element = roles[i] != ListConcatRole::List;
     if (is_element ||
@@ -381,11 +383,12 @@ std::unique_ptr<FunctionData> BindListConcat(
       }
       if (absl::c_all_of(
             roles, [](auto role) { return role == ListConcatRole::List; })) {
-        throw BinderException(
-          *arg,
-          "Cannot concatenate lists of types %s[] and %s[] - "
-          "an explicit cast is required",
-          child_type.ToString(), next_type.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+          ERR_MSG("Cannot concatenate lists of types ", child_type.ToString(),
+                  "[] and ", next_type.ToString(),
+                  "[] - an explicit cast is required"),
+          CURSOR_POS(*arg));
       }
     }
     std::string type_list;
@@ -396,9 +399,10 @@ std::unique_ptr<FunctionData> BindListConcat(
                                                         : ", ",
                       arguments[arg_idx]->GetReturnType().ToString());
     }
-    throw BinderException(
-      *arg, "Cannot concatenate types %s - an explicit cast is required",
-      type_list);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Cannot concatenate types ", type_list,
+                            " - an explicit cast is required"),
+                    CURSOR_POS(*arg));
   }
   if (all_null) {
     // all arguments are NULL
@@ -423,9 +427,8 @@ std::unique_ptr<FunctionData> BindListConcat(
 }
 
 bool IsBitStringLiteral(const Expression& literal) {
-  return literal.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-         downCast<BoundConstantExpression>(literal).GetValue().DefaultTryCastAs(
-           LogicalType::BIT);
+  const auto* value = BoundConstantExpression::TryGet(literal);
+  return value && value->DefaultTryCastAs(LogicalType::BIT);
 }
 
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
@@ -467,7 +470,7 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   }
   if (list_concat) {
     if (has_unknown) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     return BindListConcat(context, bound_function, arguments, is_operator);
   }

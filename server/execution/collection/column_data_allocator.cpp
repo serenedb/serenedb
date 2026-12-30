@@ -20,6 +20,8 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 
@@ -47,7 +49,8 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext& context,
       alloc.allocator = &Allocator::Get(context);
       break;
     default:
-      throw InternalException("Unrecognized column data allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized column data allocator type"));
   }
 }
 
@@ -62,7 +65,8 @@ ColumnDataAllocator::ColumnDataAllocator(ColumnDataAllocator& other) {
       alloc.allocator = other.alloc.allocator;
       break;
     default:
-      throw InternalException("Unrecognized column data allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized column data allocator type"));
   }
 }
 
@@ -131,15 +135,8 @@ void ColumnDataAllocator::AllocateEmptyBlock(idx_t size) {
 void ColumnDataAllocator::AssignPointer(uint32_t& block_id, uint32_t& offset,
                                         data_ptr_t pointer) {
   auto pointer_value = uintptr_t(pointer);
-  if (sizeof(uintptr_t) == sizeof(uint32_t)) {
-    block_id = uint32_t(pointer_value);
-  } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
-    block_id = uint32_t(pointer_value & 0xFFFFFFFF);
-    offset = uint32_t(pointer_value >> 32);
-  } else {
-    throw InternalException(
-      "ColumnDataCollection: Architecture not supported!?");
-  }
+  block_id = uint32_t(pointer_value & 0xFFFFFFFF);
+  offset = uint32_t(pointer_value >> 32);
 }
 
 void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t& block_id,
@@ -206,7 +203,8 @@ void ColumnDataAllocator::AllocateData(idx_t size, uint32_t& block_id,
       AllocateMemory(size, block_id, offset, chunk_state);
       break;
     default:
-      throw InternalException("Unrecognized allocator type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized allocator type"));
   }
 }
 
@@ -249,18 +247,9 @@ data_ptr_t ColumnDataAllocator::GetDataPointer(ChunkManagementState& state,
                                                uint32_t offset) {
   if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
     // in-memory allocator: construct pointer from block_id and offset
-    if (sizeof(uintptr_t) == sizeof(uint32_t)) {
-      uintptr_t pointer_value = uintptr_t(block_id);
-      return (data_ptr_t)
-        pointer_value;  // NOLINT - convert from pointer value back to pointer
-    } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
-      uintptr_t pointer_value = (uintptr_t(offset) << 32) | uintptr_t(block_id);
-      return (data_ptr_t)
-        pointer_value;  // NOLINT - convert from pointer value back to pointer
-    } else {
-      throw InternalException(
-        "ColumnDataCollection: Architecture not supported!?");
-    }
+    uintptr_t pointer_value = (uintptr_t(offset) << 32) | uintptr_t(block_id);
+    return (data_ptr_t)
+      pointer_value;  // NOLINT - convert from pointer value back to pointer
   }
   D_ASSERT(state.handles.find(block_id) != state.handles.end());
   return state.handles[block_id].GetDataMutable() + offset;
@@ -293,7 +282,7 @@ void ColumnDataAllocator::UnswizzlePointers(
     const auto str_offset = str.GetPointer() - old_base_ptr;
     D_ASSERT(str_offset >= 0);
     str.SetPointer(new_base_ptr + str_offset);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (result.GetType() == LogicalType::VARCHAR) {
       str.Verify();
     }
@@ -321,8 +310,9 @@ Allocator& ColumnDataAllocator::GetAllocator() {
 
 BufferManager& ColumnDataAllocator::GetBufferManager() {
   if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
-    throw InternalException(
-      "cannot obtain the buffer manager for in memory allocations");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("cannot obtain the buffer manager for in memory allocations"));
   }
   return *alloc.buffer_manager;
 }

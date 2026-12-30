@@ -38,6 +38,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
@@ -630,6 +631,37 @@ INSTANTIATE_TEST_SUITE_P(metrics, panorama_quantizer_test,
                          ::testing::Values(VectorMetric::L2Sqr,
                                            VectorMetric::InnerProduct,
                                            VectorMetric::Cosine));
+
+TEST(panorama_writer_test, rotation_outlives_the_cache_reader) {
+  constexpr uint32_t kDim = 192;
+  constexpr auto kMetric = VectorMetric::L2Sqr;
+  PanoramaIndex index;
+  BuildPanorama(index, kDim, kMetric, MakeSpread(kDim, 384, 19));
+  ASSERT_FALSE(::testing::Test::HasFatalFailure());
+  duckdb::MemoryStream bytes;
+  index.writer->Serialize(bytes);
+  duckdb::ExternalFileCache cache;
+  const auto before = cache.GetStatistics().used;
+  const auto file = cache.CreateUnbackedFile("memory://ivf/rotation");
+  ASSERT_GT(bytes.GetPosition(), file->BlockSize());
+  duckdb::ExternalFileCacheAppender appender{file};
+  appender.Append(bytes.GetData(), bytes.GetPosition());
+  appender.Finish();
+  {
+    const auto stats = [&] {
+      duckdb::InputFileReader in{*file};
+      return ReadQuantizerStats(in, VectorQuantization::None, kDim, kMetric);
+    }();
+    ASSERT_NE(nullptr, stats);
+    cache.ForbidReuse(*file);
+    ASSERT_GE(cache.GetStatistics().used, before + index.blob.size());
+    const auto query = MakeSpread(kDim, 1, 21);
+    ClusterScorer scorer{stats->MakeCodebook(query), index.file,
+                         index.pay_start, index.n, nullptr};
+    EXPECT_EQ(OpenPanorama(index, kDim, kMetric, query).All(), scorer.All());
+  }
+  EXPECT_EQ(cache.GetStatistics().used, before);
+}
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t d = 64;

@@ -33,6 +33,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -293,6 +294,30 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   EXPECT_EQ(0, empty_tree.Root().size);
   EXPECT_EQ(1, empty_tree.Levels());
   EXPECT_EQ(d, empty_tree.Dim());
+}
+
+TEST(centroids_builder_test, readers_share_the_quantizer_statistics) {
+  constexpr auto kQuant = VectorQuantization::TQ;
+  constexpr uint32_t kDim = 16;
+  duckdb::MemoryStream file;
+  auto meta =
+    CentroidsBuilder::CreateFromSample(MakeClusters(kDim, 4, 3), kDim,
+                                       VectorMetric::Cosine, DeepParams())
+      .Serialize(file);
+  meta.stats = file.Position();
+  auto writer =
+    MakeQuantizerWriter({.kind = kQuant, .nb_bits = 3}, kDim, meta.metric);
+  writer->Serialize(file);
+  const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
+  const CentroidsTree tree{meta, 0, *input};
+  duckdb::InputFileReader first{*input};
+  const auto* stats = tree.Stats(first, kQuant);
+  ASSERT_NE(nullptr, stats);
+  EXPECT_EQ(kQuant, stats->Kind());
+  EXPECT_EQ(file.Position(), first.Position());
+  duckdb::InputFileReader second{*input};
+  EXPECT_EQ(stats, tree.Stats(second, kQuant));
+  EXPECT_EQ(0U, second.Position());
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {

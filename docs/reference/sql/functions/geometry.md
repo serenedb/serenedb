@@ -1649,7 +1649,7 @@ Returns the great-circle distance between two geometries in meters, treating the
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_distancesphere" />
 
-`ST_DistanceSpheroid(geom1, geom2[, spheroid])` measures on an ellipsoid, WGS 84 or one written as `SPHEROID["GRS 80",6378137,298.257222101]`. `ST_LengthSpheroid(geom, spheroid)` returns the length of lines on one, and `ST_Length2DSpheroid` leaves out their heights.
+`ST_DistanceSpheroid(geom1, geom2[, spheroid])` measures on an ellipsoid, WGS 84 or one written as `SPHEROID["GRS 80",6378137,298.257222101]` with its name, equatorial radius and inverse flattening. The type `spheroid` holds such a text and checks it. `ST_LengthSpheroid(geom, spheroid)` returns the length of lines on one, and `ST_Length2DSpheroid` leaves out their heights.
 
 <a id="st_length_spheroid-function"></a>
 

@@ -12,10 +12,17 @@
 
 #include "iresearch/utils/geo/spheroid.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
 #include <algorithm>
 #include <limits>
 #include <numbers>
 #include <utility>
+#include <vector>
 
 #include "iresearch/utils/geo/longitudes.hpp"
 
@@ -256,6 +263,27 @@ double Direction::Degrees() const noexcept {
     return std::signbit(x) ? -90 + angle : 90 - angle;
   }
   return std::signbit(x) ? std::copysign(kEastmost, y) - angle : angle;
+}
+
+std::optional<Spheroid> Spheroid::Read(std::string_view text) {
+  constexpr std::string_view kName = "SPHEROID";
+  text = absl::StripAsciiWhitespace(text);
+  if (!absl::StartsWithIgnoreCase(text, kName)) {
+    return std::nullopt;
+  }
+  text.remove_prefix(kName.size());
+  const bool is_closed =
+    (absl::ConsumePrefix(&text, "[") && absl::ConsumeSuffix(&text, "]")) ||
+    (absl::ConsumePrefix(&text, "(") && absl::ConsumeSuffix(&text, ")"));
+  const std::vector<std::string_view> parts = absl::StrSplit(text, ',');
+  double radius = 0;
+  double inverse = 0;
+  if (!is_closed || parts.size() < 3 || !absl::SimpleAtod(parts[1], &radius) ||
+      !absl::SimpleAtod(parts[2], &inverse) || !(radius > 0) ||
+      !std::isfinite(radius) || !(inverse == 0 || inverse > 1)) {
+    return std::nullopt;
+  }
+  return Spheroid{radius, inverse == 0 ? 0 : 1 / inverse};
 }
 
 Spheroid::Spheroid(double equatorial_radius, double flattening) noexcept

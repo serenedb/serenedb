@@ -1,0 +1,56 @@
+control substitution on
+
+query
+SELECT 'SPHEROID["GRS_1980",6378137,298.257222101]'::spheroid::text AS brackets, 'spheroid("a ball", 6371000, 0)'::spheroid::text AS parentheses, pg_typeof('SPHEROID["GRS_1980",6378137,298.257222101]'::spheroid) AS type;
+----
+brackets	parentheses	type
+SPHEROID["GRS_1980",6378137,298.257222101]	spheroid("a ball", 6371000, 0)	spheroid
+
+
+statement ok
+CREATE TABLE spheroids (id INT, s spheroid);
+
+
+statement ok
+INSERT INTO spheroids VALUES (1, 'SPHEROID["GRS_1980",6378137,298.257222101]'), (2, 'SPHEROID["ball",6371000,0]'), (3, NULL);
+
+
+query
+SELECT id, s::text, round(ST_LengthSpheroid('LINESTRING(-118.584 38.374, -118.583 38.5)'::geometry, s)::numeric, 6) AS length, round(ST_DistanceSpheroid('POINT(-118 38)'::geometry, 'POINT(-117 38)'::geometry, s)::numeric, 6) AS distance FROM spheroids ORDER BY id;
+----
+id	s	length	distance
+1	SPHEROID["GRS_1980",6378137,298.257222101]	13986.872528	87832.038473
+2	SPHEROID["ball",6371000,0]	14010.831482	87622.376389
+3	NULL	NULL	NULL
+
+
+query
+SELECT ST_LengthSpheroid(g, s) = ST_LengthSpheroid(g, s::text) AS same_as_text FROM (SELECT 'LINESTRING(-118.584 38.374, -118.583 38.5)'::geometry AS g, CAST('SPHEROID["GRS_1980",6378137,298.257222101]' AS spheroid) AS s) x;
+----
+same_as_text
+t
+
+
+foreach text nonsense SPHEROID SPHEROID["x",1] SPHEROID["x",-1,2] SPHEROID["x",1,0.5] SPHEROID["x",a,2] SPHEROID["x",1,2) SPHEROID["x",inf,2]
+
+
+query
+SELECT TRY_CAST('${text}' AS spheroid) IS NULL AS refused;
+----
+refused
+t
+
+
+endloop
+
+
+statement error db error: ERROR: Invalid spheroid "nonsense": expected SPHEROID\["name",equatorial radius,inverse flattening\]
+SELECT 'nonsense'::spheroid;
+
+
+statement error db error: ERROR: Invalid spheroid "nonsense": expected SPHEROID\["name",equatorial radius,inverse flattening\]
+SELECT ST_LengthSpheroid('LINESTRING(0 0, 1 1)'::geometry, 'nonsense');
+
+
+statement ok
+DROP TABLE spheroids;

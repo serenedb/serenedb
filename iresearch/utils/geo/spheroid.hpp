@@ -14,6 +14,8 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
+#include <string_view>
 
 namespace irs::geo {
 
@@ -49,6 +51,7 @@ class Spheroid {
   Spheroid(double equatorial_radius, double flattening) noexcept;
 
   static const Spheroid& Wgs84();
+  static std::optional<Spheroid> Read(std::string_view text);
 
   double EquatorialRadius() const noexcept { return _a; }
   double Flattening() const noexcept { return _f; }

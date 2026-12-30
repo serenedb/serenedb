@@ -49,7 +49,8 @@ skipif postgres
 statement error
 SELECT ST_FindExtent('My Schema', 'My Table', 'nothing');
 ----
-db error: ERROR: Star expression "COLUMNS(list_filter(list_value('id', 'My Shape', 'place'), (lambda c: (c = column_name))))" resulted in an empty set of columns
+db error: ERROR: Referenced column "nothing" not found in FROM clause!
+Candidate bindings: "My Shape"
 
 
 

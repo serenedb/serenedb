@@ -163,8 +163,8 @@ constexpr BuiltinMacro kMacros[] = {
   {.name = "st_findextent",
    .parameters = {{"schema_name"}, {"table_name"}, {"column_name"}},
    .expression =
-     "(SELECT st_extent(COLUMNS(lambda c: c = column_name)::geometry) "
-     "FROM query_table(concat_ws('.', quote_ident(schema_name), "
+     "(SELECT e FROM query('SELECT st_extent(' || quote_ident(column_name) || "
+     "'::geometry) AS e FROM ' || concat_ws('.', quote_ident(schema_name), "
      "quote_ident(table_name))))"},
   {"st_findextent",
    {{"table_name"}, {"column_name"}},
@@ -180,10 +180,10 @@ constexpr BuiltinMacro kMacros[] = {
      "st_makebox2d(st_point(CASE WHEN e.x_min > e.x_max THEN -180 "
      "ELSE e.x_min END, e.y_min), st_point(CASE WHEN e.x_min > e.x_max "
      "THEN 180 ELSE e.x_max END, e.y_max)) END FROM (SELECT "
-     "stats(COLUMNS(lambda c: c = column_name)).extent::STRUCT(x_min DOUBLE, "
-     "y_min DOUBLE, x_max DOUBLE, y_max DOUBLE) AS e "
-     "FROM query_table(concat_ws('.', quote_ident(schema_name), "
-     "quote_ident(table_name))) LIMIT 1))"},
+     "s.extent::STRUCT(x_min DOUBLE, y_min DOUBLE, x_max DOUBLE, y_max DOUBLE) "
+     "AS e FROM query('SELECT stats(' || quote_ident(column_name) || ') AS s "
+     "FROM ' || concat_ws('.', quote_ident(schema_name), "
+     "quote_ident(table_name)) || ' LIMIT 1')))"},
   {"st_estimatedextent",
    {{"table_name"}, {"column_name"}},
    "st_estimatedextent(NULL, table_name, column_name)"},

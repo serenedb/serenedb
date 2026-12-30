@@ -123,6 +123,7 @@ constexpr PgTypeMapping kMappings[] = {
   {kGeography, []() -> duckdb::LogicalType { return duckdb::LogicalType::GEOGRAPHY(); }, false},
   {kBox2d, &BOX2D, true},
   {kBox3d, &BOX3D, true},
+  {kSpheroid, &SPHEROID, true},
 };
 // clang-format on
 

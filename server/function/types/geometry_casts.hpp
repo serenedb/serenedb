@@ -20,9 +20,14 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace irs::pg {
+
+SqlErrorData InvalidSpheroid(std::string_view text);
 
 void RegisterGeometryCasts(duckdb::CastFunctionSet& casts);
 

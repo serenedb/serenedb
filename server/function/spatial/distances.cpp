@@ -18,12 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/strip.h>
-
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -39,6 +33,7 @@
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/function/types/geometry_casts.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -330,25 +325,10 @@ void GlobeEnds(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 irs::geo::Spheroid ParseSpheroid(std::string_view text) {
-  auto rest = absl::StripAsciiWhitespace(text);
-  if (absl::StartsWithIgnoreCase(rest, "SPHEROID[") &&
-      absl::EndsWith(rest, "]")) {
-    rest.remove_prefix(std::string_view{"SPHEROID["}.size());
-    rest.remove_suffix(1);
-    const std::vector<std::string_view> parts = absl::StrSplit(rest, ',');
-    double radius = 0;
-    double inverse = 0;
-    if (parts.size() >= 3 && absl::SimpleAtod(parts[1], &radius) &&
-        absl::SimpleAtod(parts[2], &inverse) && radius > 0 &&
-        (inverse == 0 || inverse > 1)) {
-      return {radius, inverse == 0 ? 0 : 1 / inverse};
-    }
+  if (const auto spheroid = irs::geo::Spheroid::Read(text)) {
+    return *spheroid;
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG(
-      "Invalid spheroid \"", text,
-      "\": expected SPHEROID[\"name\",equatorial radius,inverse flattening]"));
+  THROW_SQL_ERROR_FROM_DATA(irs::pg::InvalidSpheroid(text));
 }
 
 void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {

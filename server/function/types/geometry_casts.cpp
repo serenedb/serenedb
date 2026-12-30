@@ -23,19 +23,26 @@
 #include <absl/strings/str_cat.h>
 
 #include <optional>
+#include <string_view>
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/box_shape.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
+#include "iresearch/utils/geo/spheroid.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/catalog/types/logical.hpp"
+#include "server/function/types/cast.hpp"
 #include "server/function/types/geometric.hpp"
 
 namespace irs::pg {
@@ -261,7 +268,31 @@ bool PointsToGeometry(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
+bool TextToSpheroid(Vector& source, Vector& result, idx_t count,
+                    CastParameters& parameters) {
+  bool converted = true;
+  duckdb::UnaryExecutor::Execute<string_t, string_t>(
+    source, result, count, [&](string_t text) -> std::optional<string_t> {
+      if (irs::geo::Spheroid::Read(text.AsView())) {
+        return text;
+      }
+      InputError(InvalidSpheroid(text.AsView()), parameters);
+      converted = false;
+      return std::nullopt;
+    });
+  duckdb::StringVector::AddHeapReference(result, source);
+  return converted;
+}
+
 }  // namespace
+
+SqlErrorData InvalidSpheroid(std::string_view text) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG(
+      "Invalid spheroid \"", text,
+      "\": expected SPHEROID[\"name\",equatorial radius,inverse flattening]"));
+}
 
 void RegisterGeometryCasts(duckdb::CastFunctionSet& casts) {
   constexpr int64_t kImplicit = 10;
@@ -281,6 +312,7 @@ void RegisterGeometryCasts(duckdb::CastFunctionSet& casts) {
                              PointsToGeometry<GeometryType::LINESTRING>);
   casts.RegisterCastFunction(POLYGON(), geometry,
                              PointsToGeometry<GeometryType::POLYGON>);
+  RegisterTextInput(casts, SPHEROID(), TextToSpheroid, InitInput);
 }
 
 }  // namespace irs::pg

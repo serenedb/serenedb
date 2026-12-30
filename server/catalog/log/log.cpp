@@ -47,7 +47,6 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -831,7 +830,7 @@ void Log::PrepareNext() {
         _fs.TryRemoveFile(ChunkPath(number));
       } catch (const std::exception& e) {
         SDB_WARN(GENERAL, "could not remove '", ChunkPath(number),
-                 "': ", duckdb::ErrorData{e}.RawMessage());
+                 "': ", e.what());
       }
     }
     absl::MutexLock lock{&_mutex};
@@ -880,8 +879,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
     }
   } catch (const std::exception& e) {
     SDB_FATAL(GENERAL, "WAL '", _dir,
-              "': a committed record could not be written: ",
-              duckdb::ErrorData{e}.RawMessage());
+              "': a committed record could not be written: ", e.what());
   }
   auto& slot = _written_ring[range.seq % kWrittenRing];
   slot.end.store(range.end, std::memory_order_relaxed);
@@ -958,8 +956,7 @@ void Log::SyncTo(Lsn target) {
     }
   } catch (const std::exception& e) {
     SDB_FATAL(GENERAL, "WAL '", _dir,
-              "': committed records could not be synced: ",
-              duckdb::ErrorData{e}.RawMessage());
+              "': committed records could not be synced: ", e.what());
   }
   {
     absl::MutexLock lock{&_mutex};

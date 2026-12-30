@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Hebrew calendar: a lunisolar calendar in which seven years of every
 //! nineteen gain a leap month, and in which the length of two of the months
@@ -45,6 +44,18 @@ class HebrewCalendar : public FieldCalendar {
   static bool IsLeapYear(int32_t year);
 
  protected:
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 0, 0},
+    .year = {-5000000, -5000000, 5000000, 5000000},
+    .month = {0, 0, 12, 12},
+    .week_of_year = {1, 1, 51, 56},
+    .date = {1, 1, 29, 30},
+    .day_of_year = {1, 1, 353, 385},
+    .day_of_week_in_month = {-1, -1, 5, 5},
+    .extended_year = {-5000000, -5000000, 5000000, 5000000},
+    .ordinal_month = {0, 0, 11, 12},
+  });
+
   HebrewCalendar(const HebrewCalendar& other) = default;
 
   //! Adding months has to step over the leap month in the years that do not
@@ -56,9 +67,7 @@ class HebrewCalendar : public FieldCalendar {
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
   int32_t HandleGetYearLength(int32_t eyear) const override;
   void HandleComputeFields(int32_t julian_day) override;
-  int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

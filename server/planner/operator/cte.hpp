@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/operator.hpp"
 
@@ -38,6 +40,17 @@ class LogicalCTE : public LogicalOperator {
       column_count(column_count) {
     children.push_back(std::move(top));
     children.push_back(std::move(bottom));
+  }
+
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override {
+    InsertionOrderPreservingMap<std::string> result;
+    result["CTE Name"] = ctename.GetIdentifierName();
+    result["Table Index"] = absl::StrCat(table_index.index);
+    SetParamsEstimatedCardinality(result);
+    return result;
+  }
+  std::vector<TableIndex> GetTableIndex() const override {
+    return {table_index};
   }
 
   Identifier ctename;

@@ -42,8 +42,7 @@ class ReadContext;
 
 class HnswWriter final {
  public:
-  HnswWriter(AnnInfo info, HnswBases& bases);
-  ~HnswWriter();
+  HnswWriter(AnnInfo info, HnswBases& bases) : _info{info}, _bases{bases} {}
 
   void Compute(const ColumnReader& col, ReadContext& ctx,
                std::span<const MergeSource> donors, const Workers& workers);

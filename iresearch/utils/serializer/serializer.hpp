@@ -25,6 +25,7 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/utils/meta/std.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
@@ -122,7 +123,7 @@ class Serializer {
                                 const T& default_value) {
     // If current value is default, don't write it
     bool is_default;
-    if constexpr (std::is_same<T, Value>::value) {
+    if constexpr (std::is_same_v<T, Value>) {
       // Value comparison throws when comparing nulls
       is_default = ValueOperations::NotDistinctFrom(value, default_value);
     } else {
@@ -229,8 +230,8 @@ class Serializer {
 
  protected:
   template<typename T>
-  typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(
-    this auto& self, const T value) {
+    requires(std::is_enum_v<T>)
+  void WriteValue(this auto& self, const T value) {
     if (self.serialize_enum_as_string) {
       const auto name = magic_enum::enum_name(value);
       if (name.empty()) {
@@ -241,8 +242,7 @@ class Serializer {
       self.WriteValue(name);
     } else {
       // Use the underlying type
-      self.WriteValue(
-        static_cast<typename std::underlying_type<T>::type>(value));
+      self.WriteValue(static_cast<std::underlying_type_t<T>>(value));
     }
   }
 
@@ -273,7 +273,7 @@ class Serializer {
   // Pointer
   template<typename T>
   void WriteValue(this auto& self, const T* ptr) {
-    if (ptr == nullptr) {
+    if (!ptr) {
       self.OnNullableBegin(false);
       self.OnNullableEnd();
     } else {
@@ -291,7 +291,7 @@ class Serializer {
       self.OnNullableEnd();
     } else {
       self.OnNullableBegin(true);
-      self.WriteValue(opt.value());
+      self.WriteValue(*opt);
       self.OnNullableEnd();
     }
   }
@@ -325,7 +325,7 @@ class Serializer {
   // Set
   // Serialized the same way as a list/vector
   template<typename T>
-    requires(is_set<T>::value)
+    requires(irs::utils::kIsSet<T>)
   void WriteValue(this auto& self, const T& set) {
     self.OnListBegin(set.size());
     for (const auto& item : set) {
@@ -337,7 +337,7 @@ class Serializer {
   // Map
   // serialized as a list of pairs
   template<typename T>
-    requires(is_map<T>::value)
+    requires(irs::utils::kIsMap<T>)
   void WriteValue(this auto& self, const T& map) {
     self.OnListBegin(map.size());
     for (const auto& item : map) {
@@ -363,8 +363,8 @@ class Serializer {
 
   // class or struct implementing `Serialize(Serializer& Serializer)`;
   template<typename T>
-  typename std::enable_if<has_serialize<T>::value>::type WriteValue(
-    this auto& self, const T& value) {
+    requires(kHasSerialize<T>)
+  void WriteValue(this auto& self, const T& value) {
     self.OnObjectBegin();
     value.Serialize(self);
     self.OnObjectEnd();

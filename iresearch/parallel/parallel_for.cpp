@@ -26,6 +26,9 @@
 namespace irs {
 
 Workers QueryWorkers(duckdb::ClientContext& context) {
+  if (auto* reads = context.ReadsOfPlan()) {
+    reads->elsewhere = true;
+  }
   return {
     .scheduler = irs::Runtime::Get().Scheduler(),
     .account = context.GetSchedulerAccount(),

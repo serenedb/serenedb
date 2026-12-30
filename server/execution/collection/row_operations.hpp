@@ -30,8 +30,6 @@ struct AggregateFilterDataSet;
 class DataChunk;
 class TupleDataLayout;
 struct SelectionVector;
-class StringHeap;
-struct UnifiedVectorFormat;
 
 struct RowOperationsState {
   explicit RowOperationsState(ArenaAllocator& allocator)

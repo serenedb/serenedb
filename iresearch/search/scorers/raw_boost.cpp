@@ -27,7 +27,6 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/explain/factors.hpp"
 #include "iresearch/search/scorers/scale_score.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 

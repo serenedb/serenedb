@@ -32,7 +32,6 @@
 namespace duckdb {
 
 // Forward declarations.
-class Task;
 class TaskScheduler;
 class TaskSchedulerQueue;
 struct ProducerToken;

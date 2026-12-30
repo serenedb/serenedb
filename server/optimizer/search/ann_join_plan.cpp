@@ -48,18 +48,9 @@ namespace sdb::optimizer {
 namespace {
 
 bool AlwaysTrue(const duckdb::Expression* condition) {
-  if (!condition) {
-    return true;
-  }
-  if (condition->GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(*condition)
-      .GetValue();
-  return value.type() == duckdb::LogicalType::BOOLEAN && !value.IsNull() &&
-         value.GetValue<bool>();
+  return !condition ||
+         duckdb::BoundConstantExpression::TryGetBoolean(*condition)
+           .value_or(false);
 }
 
 bool IsCorrelated(const duckdb::Expression& expr) {
@@ -226,13 +217,13 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   }
 
   std::vector<std::unique_ptr<duckdb::Expression>*> conjuncts;
-  auto* below = &select.children[0];
+  auto* below = select.children.data();
   while ((*below)->type == duckdb::LogicalOperatorType::LOGICAL_FILTER &&
          (*below)->children.size() == 1) {
     for (auto& conjunct : (*below)->expressions) {
       conjuncts.push_back(&conjunct);
     }
-    below = &(*below)->children[0];
+    below = (*below)->children.data();
   }
   if ((*below)->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
     return nullptr;

@@ -68,8 +68,7 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
 
   auto compound = std::make_unique<CompoundCollector>(scorer);
   const auto* const order = GetOrder(match, scorer);
-  compound->Add(order != nullptr ? child->MakeCollector(*order, stats, threads)
-                                 : nullptr);
+  compound->Add(order ? child->MakeCollector(*order, stats, threads) : nullptr);
   return compound;
 }
 
@@ -81,9 +80,8 @@ QueryBuilder::ptr ByNestedFilter::PrepareSegment(
     return QueryBuilder::Empty();
   }
 
-  auto* compound =
-    ctx.collector != nullptr ? ctx.collector->AsCompound() : nullptr;
-  SDB_ASSERT(ctx.collector == nullptr || compound != nullptr);
+  auto* compound = ctx.collector ? ctx.collector->AsCompound() : nullptr;
+  SDB_ASSERT(!ctx.collector || compound);
 
   const auto sub_boost = ctx.boost * GetBoost();
 

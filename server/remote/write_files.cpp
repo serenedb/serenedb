@@ -185,10 +185,6 @@ duckdb::SourceResultType WriteSink::GetDataInternal(
   return duckdb::SourceResultType::FINISHED;
 }
 
-void WriteSink::Answer(duckdb::DataChunk& chunk, uint64_t done) const {
-  chunk.data[0].Append(duckdb::Value::BIGINT(static_cast<int64_t>(done)));
-}
-
 void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,
           duckdb::DataChunk& to) {
   if (to.ColumnCount() == 0) {

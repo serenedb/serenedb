@@ -13,15 +13,6 @@
 
 namespace duckdb {
 
-LogicalTopN::LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit,
-                         idx_t offset)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_TOP_N),
-    orders(std::move(orders)),
-    limit(limit),
-    offset(offset) {}
-
-LogicalTopN::~LogicalTopN() = default;
-
 idx_t LogicalTopN::EstimateCardinality(ClientContext& context) {
   auto child_cardinality = LogicalOperator::EstimateCardinality(context);
   if (child_cardinality < limit) {

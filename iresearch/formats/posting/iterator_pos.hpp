@@ -24,6 +24,7 @@
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs {
@@ -115,7 +116,7 @@ class PositionImpl final : public PosAttr {
       std::copy_n(_pos_deltas + _buf_pos, take, pos);
       pos += take;
       if constexpr (IteratorTraits::Offset()) {
-        if (offs_start != nullptr) {
+        if (offs_start) {
           std::copy_n(_offs_start_deltas + _buf_pos, take, offs_start);
           std::copy_n(_offs_lengths + _buf_pos, take, offs_len);
           offs_start += take;
@@ -277,7 +278,7 @@ class PositionImpl final : public PosAttr {
   }
 
   void Enter(uint64_t block) {
-    if (_pos.header == nullptr) {
+    if (!_pos.header) {
       _pos.Load();
       if constexpr (IteratorTraits::Offset()) {
         _pay.Load();
@@ -329,7 +330,7 @@ class PositionImpl final : public PosAttr {
   }
 
   IRS_NO_INLINE void ReadBlock() {
-    if (_pos.header == nullptr) [[unlikely]] {
+    if (!_pos.header) [[unlikely]] {
       Enter(_next);
     } else if (_next == PosGroup::kBlocks) [[unlikely]] {
       _pos.Step();

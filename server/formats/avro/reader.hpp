@@ -38,7 +38,7 @@ namespace duckdb {
 
 class AvroSource : public ScanFile {
  public:
-  AvroSource(ClientContext& context, OpenFileInfo file);
+  AvroSource(ClientContext& context, const OpenFileInfo& file);
 
  public:
   AvroHeader header;
@@ -148,7 +148,7 @@ class AvroReaderGlobal {
   AvroReaderGlobal(ClientContext& context, std::shared_ptr<AvroSource> source,
                    const AvroType& root, AvroReaderColumns columns);
 
-  idx_t MaxThreads() const;
+  idx_t MaxThreads() const { return ranges->MaxThreads(context); }
   bool Claim(idx_t& range) { return ranges->Claim(range); }
   void Finish(idx_t range) { ranges->Finish(range); }
   idx_t FinishBlocks(idx_t range, idx_t first_block, idx_t blocks_end);
@@ -207,7 +207,9 @@ class AvroReader {
     return window.bytes->data + (position - window.bytes->offset);
   }
   bool ParseBlock(idx_t start, int64_t& count, idx_t& data_start, idx_t& size);
-  void OpenBlock(idx_t data_start, idx_t size);
+  void OpenBlock(idx_t data_start, idx_t size) {
+    InstallBlock(At(data_start), size, window.bytes);
+  }
   void InstallBlock(const char* data, idx_t size,
                     std::shared_ptr<RowBytes> source);
   std::shared_ptr<RowBytes> PoolBuffer();

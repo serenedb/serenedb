@@ -28,7 +28,6 @@
 
 namespace duckdb {
 
-struct GeometryStatsData;
 class StringHeap;
 
 enum class GeometryType : uint8_t {
@@ -200,13 +199,6 @@ class GeometryExtent {
              y_min > other.y_max || y_max < other.y_min);
   }
 
-  bool IntersectsXYZM(const GeometryExtent& other) const {
-    return !(x_min > other.x_max || x_max < other.x_min ||
-             y_min > other.y_max || y_max < other.y_min ||
-             z_min > other.z_max || z_max < other.z_min ||
-             m_min > other.m_max || m_max < other.m_min);
-  }
-
   bool ContainsXY(const GeometryExtent& other) const {
     return x_min <= other.x_min && x_max >= other.x_max &&
            y_min <= other.y_min && y_max >= other.y_max;
@@ -300,8 +292,7 @@ struct WKBTypeCode {
            1000 * static_cast<uint32_t>(vertex_type);
   }
 
-  explicit constexpr WKBTypeCode(uint32_t code)
-    : type_id(code), vertex_type_id(0), has_srid(false) {
+  explicit constexpr WKBTypeCode(uint32_t code) : type_id(code) {
     if (code >= 1000) {
       type_id = (code & 0xFFFF) % 1000;
       vertex_type_id = (code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) |
@@ -320,8 +311,8 @@ struct WKBTypeCode {
   }
 
   uint32_t type_id;
-  uint32_t vertex_type_id;
-  bool has_srid;
+  uint32_t vertex_type_id{0};
+  bool has_srid{false};
 };
 
 class WKBWriter {

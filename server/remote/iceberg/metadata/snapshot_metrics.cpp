@@ -33,7 +33,7 @@ struct IcebergSnapshotMetricItem {
   const char* name;
 };
 
-static const IcebergSnapshotMetricItem SNAPSHOT_METRIC_KEYS[] = {
+const IcebergSnapshotMetricItem SNAPSHOT_METRIC_KEYS[] = {
   {IcebergSnapshotMetricType::ADDED_DATA_FILES, "added-data-files"},
   {IcebergSnapshotMetricType::DELETED_DATA_FILES, "deleted-data-files"},
   {IcebergSnapshotMetricType::TOTAL_DATA_FILES, "total-data-files"},
@@ -74,12 +74,8 @@ static const IcebergSnapshotMetricItem SNAPSHOT_METRIC_KEYS[] = {
   {IcebergSnapshotMetricType::ENTRIES_PROCESSED, "entries-processed"},
 };
 
-static const idx_t SNAPSHOT_METRIC_KEYS_SIZE =
-  sizeof(SNAPSHOT_METRIC_KEYS) / sizeof(IcebergSnapshotMetricItem);
-
-static std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
-  for (idx_t i = 0; i < SNAPSHOT_METRIC_KEYS_SIZE; i++) {
-    auto& item = SNAPSHOT_METRIC_KEYS[i];
+std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
+  for (const auto& item : SNAPSHOT_METRIC_KEYS) {
     if (item.type == type) {
       return item.name;
     }
@@ -88,7 +84,7 @@ static std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
                                       static_cast<uint8_t>(type));
 }
 
-static bool TryParseMetricValue(std::string_view raw_value, int64_t& value) {
+bool TryParseMetricValue(std::string_view raw_value, int64_t& value) {
   if (raw_value.empty() || !absl::c_all_of(raw_value, absl::ascii_isdigit)) {
     return false;
   }
@@ -143,8 +139,7 @@ IcebergSnapshotMetrics::IcebergSnapshotMetrics(
   const irs::containers::FlatHashMap<std::string, std::string>&
     snapshot_summary) {
   bool file_size_metrics_are_valid = true;
-  for (idx_t i = 0; i < SNAPSHOT_METRIC_KEYS_SIZE; i++) {
-    auto& item = SNAPSHOT_METRIC_KEYS[i];
+  for (const auto& item : SNAPSHOT_METRIC_KEYS) {
     const bool is_file_size_metric =
       item.type == IcebergSnapshotMetricType::ADDED_FILES_SIZE ||
       item.type == IcebergSnapshotMetricType::REMOVED_FILES_SIZE ||
@@ -366,10 +361,6 @@ void IcebergSnapshotMetrics::RemoveManifestEntry(
       throw InvalidConfigurationException(
         "Unsupported Iceberg manifest entry content type");
   }
-}
-
-bool IcebergSnapshotMetrics::HasTotalFilesSize() const {
-  return metrics.count(IcebergSnapshotMetricType::TOTAL_FILES_SIZE) != 0;
 }
 
 void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {

@@ -13,6 +13,7 @@
 #include <limits>
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -449,28 +450,11 @@ AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
   if (type == LogicalType::TIME_TZ) {
     return make.template operator()<dtime_tz_t>();
   }
-  if (LogicalType::TypeIsTimestamp(type) ||
-      type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+  if (type.IsTimestamp()) {
     return make.template operator()<timestamp_t>();
   }
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return make.template operator()<int8_t>();
-    case PhysicalType::INT16:
-      return make.template operator()<int16_t>();
-    case PhysicalType::INT32:
-      return make.template operator()<int32_t>();
-    case PhysicalType::INT64:
-      return make.template operator()<int64_t>();
-    case PhysicalType::INT128:
-      return make.template operator()<hugeint_t>();
-    case PhysicalType::FLOAT:
-      return make.template operator()<float>();
-    case PhysicalType::DOUBLE:
-      return make.template operator()<double>();
-    default:
-      throw InternalException("Unimplemented quantile aggregate");
-  }
+  return irs::Resolve<DecimalTypes::With<int8_t, float, double>>(
+    type.InternalType(), make);
 }
 
 float CheckApproxQuantile(const Value& quantile_val) {

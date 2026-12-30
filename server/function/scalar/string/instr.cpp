@@ -30,7 +30,7 @@ struct InstrOperator {
 
 struct InstrAsciiOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& haystack, const TB& needle) {
+  static TR Operation(const TA& haystack, const TB& needle) {
     auto location = FindStrInStr(haystack, needle);
     return UnsafeNumericCast<TR>(
       location == DConstants::INVALID_INDEX ? 0U : location + 1U);

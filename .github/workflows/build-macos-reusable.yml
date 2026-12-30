@@ -61,7 +61,7 @@ jobs:
       - name: Install toolchain
         run: |
           set -euo pipefail
-          brew install bison flex bash ninja ccache pkg-config cmake zstd flock
+          brew install bison flex bash ninja ccache pkg-config cmake zstd flock libpq coreutils
           dir="$RUNNER_TOOL_CACHE/llvm-$LLVM_VERSION"
           if [[ ! -x "$dir/bin/clang++" ]]; then
             mkdir -p "$dir"
@@ -78,6 +78,7 @@ jobs:
             echo "$LLVM_DIR/bin"
             echo "/opt/homebrew/opt/bison/bin"
             echo "/opt/homebrew/opt/flex/bin"
+            echo "/opt/homebrew/opt/libpq/bin"
             echo "/opt/homebrew/bin"
           } >> "$GITHUB_PATH"
 

@@ -84,7 +84,6 @@ using sdb::catalog::CatalogView;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
-using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;

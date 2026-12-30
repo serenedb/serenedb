@@ -304,7 +304,7 @@ class IndexUnderTest {
   tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::IndexOptions _options{
     .fields = tests::FieldOptions(
-      {}, DEFAULT_ROW_GROUP_SIZE, {},
+      {}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
       [](field_id id) -> field_id { return static_cast<field_id>(id + 1000); }),
   };
 };

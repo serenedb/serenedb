@@ -152,7 +152,7 @@ struct ExemplarJson {
 template<JsonWriteContext Context>
 void SerdeWrite(Context ctx, const AnyValue* value) {
   auto& sink = ctx.io();
-  if (value == nullptr) {
+  if (!value) {
     sink.WriteNull();
     return;
   }
@@ -180,7 +180,7 @@ std::string AttributesToJson(const KeyValueList& attributes) {
 }
 
 std::string BodyToText(const AnyValue* body) {
-  if (body == nullptr) {
+  if (!body) {
     return {};
   }
   if (const auto* text = std::get_if<std::string_view>(&body->value)) {
@@ -203,48 +203,6 @@ const AnyValue* FindAttribute(const KeyValueList& attributes,
     }
   }
   return nullptr;
-}
-
-std::string_view SpanKindName(SpanKind kind) {
-  switch (kind) {
-    case SpanKind::Internal:
-      return "Internal";
-    case SpanKind::Server:
-      return "Server";
-    case SpanKind::Client:
-      return "Client";
-    case SpanKind::Producer:
-      return "Producer";
-    case SpanKind::Consumer:
-      return "Consumer";
-    case SpanKind::Unspecified:
-      break;
-  }
-  return "Unspecified";
-}
-
-std::string_view StatusCodeName(StatusCode code) {
-  switch (code) {
-    case StatusCode::Ok:
-      return "Ok";
-    case StatusCode::Error:
-      return "Error";
-    case StatusCode::Unset:
-      break;
-  }
-  return "Unset";
-}
-
-std::string_view TemporalityName(AggregationTemporality temporality) {
-  switch (temporality) {
-    case AggregationTemporality::Delta:
-      return "Delta";
-    case AggregationTemporality::Cumulative:
-      return "Cumulative";
-    case AggregationTemporality::Unspecified:
-      break;
-  }
-  return "Unspecified";
 }
 
 std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events) {

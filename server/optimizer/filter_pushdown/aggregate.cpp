@@ -62,13 +62,10 @@ void FilterPushdown::ExtractFilterBindings(
 
 static bool ReadsAggregates(const LogicalAggregate& aggr,
                             const Expression& expr) {
-  bool reads_aggregates = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& column) {
-      reads_aggregates = reads_aggregates ||
-                         column.Binding().table_index == aggr.aggregate_index;
+      return column.Binding().table_index == aggr.aggregate_index;
     });
-  return reads_aggregates;
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(
@@ -161,7 +158,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
       // check for each of the grouping sets if they contain all groups
       for (auto& binding : bindings) {
         if (binding.table_index == aggr.group_index &&
-            grp.find(binding.column_index) == grp.end()) {
+            !grp.contains(binding.column_index)) {
           can_pushdown_filter = false;
           break;
         }

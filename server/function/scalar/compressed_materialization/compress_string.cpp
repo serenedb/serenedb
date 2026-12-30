@@ -13,6 +13,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -31,8 +32,8 @@ std::string StringCompressFunctionName(const LogicalType& result_type) {
 }
 
 template<idx_t LENGTH>
-inline void TemplatedReverseMemCpy(const data_ptr_t& __restrict dest,
-                                   const const_data_ptr_t& __restrict src) {
+inline void TemplatedReverseMemCpy(const data_ptr_t& IRS_RESTRICT dest,
+                                   const const_data_ptr_t& IRS_RESTRICT src) {
   for (idx_t i = 0; i < LENGTH; i++) {
     dest[i] = src[LENGTH - 1 - i];
   }

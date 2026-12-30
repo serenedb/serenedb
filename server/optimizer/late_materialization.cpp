@@ -24,7 +24,6 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
@@ -565,7 +564,7 @@ bool LateMaterialization::TryLateMaterialization(
       (lookup_info.row_storage && !lookup_info.remote)) {
     return false;
   }
-  if (lookups && supports_lookup && row_count <= lookup_max_row_count &&
+  if (supports_lookup && row_count <= lookup_max_row_count &&
       (unfiltered_lookup || filters_rows || lookup_info.filters_rows) &&
       TryLookupJoin(op, get, source_operators, required_columns, lookup_info)) {
     return true;
@@ -811,10 +810,6 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
       }
       break;
     }
-    case LogicalOperatorType::LOGICAL_EXPLAIN:
-      lookups =
-        downCast<LogicalExplain>(*op).explain_type != ExplainType::EXPLAIN_SQL;
-      break;
     default:
       break;
   }

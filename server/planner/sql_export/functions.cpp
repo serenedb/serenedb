@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -80,64 +79,6 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportLambda(
 }
 
 BoundExpressionSQLExportResult
-BoundExpressionSQLExportState::CompressedMaterializationFailure(
-  const BoundFunctionExpression& expression,
-  const LogicalPlanVerificationPath& path, std::string message) {
-  auto& function = expression.Function();
-  auto& definition = function.GetDefinition();
-  D_ASSERT(definition);
-  return BoundExpressionSQLExportResult::Failure(
-    {BoundExpressionSQLExportState::UnsupportedFunction(
-      path,
-      BoundExpressionSQLExportState::DefinitionFunctionIdentity(
-        *definition, function.GetLogicalArguments(),
-        function.GetLogicalReturnType()),
-      std::move(message))});
-}
-
-std::optional<BoundExpressionSQLExportResult>
-BoundExpressionSQLExportState::TryExportCompressedMaterialization(
-  const BoundFunctionExpression& expression,
-  const LogicalPlanVerificationPath& path) {
-  auto& function = expression.Function();
-  auto& definition = function.GetDefinition();
-  if (!definition) {
-    return {};
-  }
-  auto compress =
-    CMUtils::GetExpressionType(expression) == CMExpressionType::COMPRESS;
-  auto decompress =
-    CMUtils::GetExpressionType(expression) == CMExpressionType::DECOMPRESS;
-  if (!compress && !decompress) {
-    return {};
-  }
-  if (expression.GetChildren().empty()) {
-    return CompressedMaterializationFailure(
-      expression, path,
-      "The compressed materialization expression is malformed");
-  }
-  if (!context.discard_optimizer_metadata) {
-    return CompressedMaterializationFailure(
-      expression, path,
-      "Compressed materialization requires its complete logical plan");
-  }
-  if (decompress && expression.GetChildren()[0]->GetExpressionClass() ==
-                      ExpressionClass::BOUND_COLUMN_REF) {
-    auto& column =
-      downCast<BoundColumnRefExpression>(*expression.GetChildren()[0]);
-    auto resolved = context.resolve_binding
-                      ? context.resolve_binding(column.Binding())
-                      : std::optional<ResolvedSQLColumnReference>();
-    if (!resolved || resolved->type != expression.GetReturnType()) {
-      return CompressedMaterializationFailure(
-        expression, path,
-        "The decompression input has no equivalent SQL representation");
-    }
-  }
-  return ExportChild(*expression.GetChildren()[0], path, 0);
-}
-
-BoundExpressionSQLExportResult
 BoundExpressionSQLExportState::ExportScalarFunction(
   const BoundFunctionExpression& expression,
   const LogicalPlanVerificationPath& path) {
@@ -159,10 +100,6 @@ BoundExpressionSQLExportState::ExportScalarFunction(
              expression.GetChildren().size() == 1);
     return BoundExpressionSQLExportResult::Success(
       ConstantExpression::FromValue(Value::BOOLEAN(true)));
-  }
-  auto compressed = TryExportCompressedMaterialization(expression, path);
-  if (compressed) {
-    return std::move(*compressed);
   }
   auto identity = BoundExpressionSQLExportState::DefinitionFunctionIdentity(
     *definition, function.GetLogicalArguments(),

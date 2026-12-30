@@ -546,7 +546,6 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
     }
     auto topn = std::make_unique<LogicalTopN>(std::move(order_by.orders),
                                               limit_val, offset_val);
-    topn->unpruned_offset = limit.unpruned_offset;
     topn->projection_map = std::move(order_by.projection_map);
     topn->AddChild(std::move(order_by.children[0]));
     topn->SetEstimatedCardinality(std::min<idx_t>(

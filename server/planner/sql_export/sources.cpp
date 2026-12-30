@@ -52,37 +52,6 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   if (fields.HasError()) {
     return LogicalPlanSQLExportResult::Failure(fields);
   }
-  if ((!get.extra_info.file_filters.empty() ||
-       get.extra_info.total_files.IsValid()) &&
-      !get.extra_info.file_filter_expressions) {
-    return LogicalPlanSQLExportResult::Failure(
-      {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-        path, "file_filter_residual",
-        "The source does not retain the SQL predicate used for file pruning")});
-  }
-  if (get.row_group_order_options &&
-      (get.row_group_order_options->row_group_offset ||
-       get.row_group_order_options->leading_null_group_offset)) {
-    bool has_unpruned_offset = false;
-    for (idx_t i = export_context.Ancestors().size(); i > 0; i--) {
-      auto& ancestor = export_context.Ancestors()[i - 1].get();
-      if (ancestor.type == LogicalOperatorType::LOGICAL_LIMIT) {
-        has_unpruned_offset =
-          downCast<LogicalLimit>(ancestor).unpruned_offset.IsValid();
-        break;
-      } else if (ancestor.type == LogicalOperatorType::LOGICAL_TOP_N) {
-        has_unpruned_offset =
-          downCast<LogicalTopN>(ancestor).unpruned_offset.IsValid();
-        break;
-      }
-    }
-    if (!has_unpruned_offset) {
-      return LogicalPlanSQLExportResult::Failure(
-        {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-          path, "pruned_offset",
-          "The row group pruning does not retain its original SQL offset")});
-    }
-  }
 
   std::vector<LogicalPlanSQLExportField> scan_fields;
   for (idx_t i = 0; i < get.GetColumnIds().size(); i++) {

@@ -1420,7 +1420,6 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
     return *this;
   }
   auto new_info = CopyTypeInfo(info);
-  new_info->numbers_objects = info.numbers_objects && info.oid == oid;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1429,10 +1428,8 @@ LogicalType LogicalType::WithOid(sdb::catalog::Oid oid, std::string name,
 }
 
 LogicalType LogicalType::Builtin(const LogicalType& structure,
-                                 sdb::catalog::Oid oid, std::string name,
-                                 bool numbers_objects) {
+                                 sdb::catalog::Oid oid, std::string name) {
   auto info = CopyTypeInfo(structure.type_info_.get());
-  info->numbers_objects = numbers_objects;
   info->oid = oid;
   info->name = std::move(name);
   return CreateImmortal(structure.id(), std::move(info));
@@ -1441,7 +1438,6 @@ LogicalType LogicalType::Builtin(const LogicalType& structure,
 LogicalType LogicalType::WithServer(sdb::catalog::Oid server,
                                     std::string name) const {
   auto new_info = CopyTypeInfo(type_info_.get());
-  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = server;
@@ -1455,7 +1451,6 @@ LogicalType LogicalType::Derive(sdb::catalog::Oid oid, std::string name,
   auto new_info = CopyTypeInfo(type_info_.get());
   new_info->base = std::make_unique<const LogicalType>(Base());
   new_info->is_domain = is_domain;
-  new_info->numbers_objects = false;
   new_info->oid = oid;
   new_info->array_oid = array_oid;
   new_info->server = 0;
@@ -1489,7 +1484,6 @@ LogicalType LogicalType::WithoutName() const {
     return id();
   }
   auto new_info = info.Copy();
-  new_info->numbers_objects = false;
   new_info->oid = 0;
   new_info->array_oid = 0;
   new_info->server = 0;

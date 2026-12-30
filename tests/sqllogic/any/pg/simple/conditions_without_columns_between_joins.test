@@ -1,0 +1,123 @@
+# A condition that reads no column stays where the subquery has it when the subquery is joined to another table
+
+statement ok
+CREATE SEQUENCE cwc_seq;
+
+
+statement ok
+CREATE TABLE cwc_b AS SELECT g AS k FROM generate_series(1, 50) g;
+
+
+statement ok
+CREATE TABLE cwc_c AS SELECT g AS k FROM generate_series(1, 40) g;
+
+
+statement ok
+CREATE TABLE cwc_x AS SELECT g AS k FROM generate_series(1, 20) g;
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s ON x.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT CASE WHEN nextval('cwc_seq') > 20 THEN 'yes' ELSE 'no' END AS every_match_was_asked;
+----
+every_match_was_asked
+yes
+
+
+query
+SELECT count(*) AS rows FROM (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s JOIN cwc_x x ON x.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s LEFT JOIN cwc_x x ON x.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows, count(s.k) AS matched FROM cwc_x x LEFT JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s ON x.k = s.k;
+----
+rows	matched
+20	0
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b FULL JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s ON x.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') > 0 AND c.k IS NOT NULL) s ON x.k = s.k JOIN cwc_c c ON c.k = s.k;
+----
+rows
+20
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0 AND c.k IS NOT NULL) s ON x.k = s.k JOIN cwc_c c ON c.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT s.k FROM (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') < 0) s LEFT JOIN cwc_c c ON s.k = c.k WHERE nextval('cwc_seq') > 0) t ON x.k = t.k;
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b WHERE NOT EXISTS (SELECT 1 FROM cwc_c c WHERE c.k = b.k + 100) AND nextval('cwc_seq') < 0) s ON x.k = s.k;
+----
+rows
+0
+
+
+query
+SELECT CASE WHEN count(*) BETWEEN 1 AND 19 THEN 'yes' ELSE 'no' END AS a_share_of_the_rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') % 2 = 0) s ON x.k = s.k;
+----
+a_share_of_the_rows
+yes
+
+
+statement ok
+PREPARE cwc_p AS SELECT count(*) AS rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE $1 > 5) s ON x.k = s.k;
+
+
+query
+EXECUTE cwc_p(1);
+----
+rows
+0
+
+
+query
+EXECUTE cwc_p(6);
+----
+rows
+20
+
+
+statement ok
+DEALLOCATE cwc_p;
+
+
+statement ok
+DROP TABLE cwc_b, cwc_c, cwc_x;
+
+
+statement ok
+DROP SEQUENCE cwc_seq;

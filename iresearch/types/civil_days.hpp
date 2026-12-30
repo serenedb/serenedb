@@ -34,8 +34,9 @@ namespace irs::civil {
 
 inline constexpr size_t kMaxRows = 256;
 
-template<typename T>
-struct ABSL_CACHELINE_ALIGNED Column : std::array<T, kMaxRows> {};
+template<typename T, size_t kRows = kMaxRows>
+struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
+  : std::array<T, kRows> {};
 
 using Words = Column<uint32_t>;
 

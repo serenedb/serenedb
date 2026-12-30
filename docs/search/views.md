@@ -171,6 +171,8 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 Because the read is live, if a PostgreSQL or ClickHouse table under the view changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. Edited content shows its new value. Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
+The files under a view are read with the rights of the view's owner, as they are when the view itself is queried ([Server files and URLs](../operate/security/privileges.md#server-files-and-urls)).
+
 A column the index uses keeps the type it had when the index was built or last refreshed, whatever type the source gives it since then: searches, filters and stored columns go on with that type.
 
 A row of a file is found by its position or its byte offset in the file, so its columns can be read only from the file the index was built from. When the file was replaced since, the same position may hold another row, so a query with rows in it fails and asks for a [refresh](#refreshing-the-index). Here the last row of the file is removed after the index was built: the count still sees two matches, the query that reads the file fails, and after a `REINDEX` the removed row is gone:

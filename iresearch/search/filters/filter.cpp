@@ -45,7 +45,7 @@ QueryBuilder::ptr QueryBuilder::Empty() {
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
 TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
-  auto predicate = CompileTermPredicate();
+  auto predicate = CompileTermPredicateOver(reader);
   if (!predicate) {
     return nullptr;
   }

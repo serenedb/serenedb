@@ -1,0 +1,191 @@
+# A search on the index of a view reads the files of the view with the rights of the view's owner, as a query of the view does.
+
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/evis_files
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'first file' AS body, 10 AS size) TO '${__TEST_DIR__}/evis_files/f1.parquet' (FORMAT PARQUET);
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'second file' AS body, 20 AS size) TO '${__TEST_DIR__}/evis_files/f2.parquet' (FORMAT PARQUET);
+
+
+statement count 1
+COPY (SELECT 3 AS id, 'other file' AS body, 30 AS size) TO '${__TEST_DIR__}/evis_files/other.parquet' (FORMAT PARQUET);
+
+
+statement ok
+CREATE ROLE evis_owner_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE evis_reader_${__DATABASE__};
+
+
+statement ok
+GRANT pg_read_server_files TO evis_owner_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA evis_s;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA evis_s TO evis_owner_${__DATABASE__}, evis_reader_${__DATABASE__};
+
+
+statement ok
+CREATE VIEW evis_s.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/evis_files/f*.parquet');
+
+
+statement ok
+CREATE INDEX evis_i ON evis_s.v USING inverted (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+CREATE VIEW evis_s.of_reader WITH (security_invoker = true) AS SELECT * FROM read_parquet('${__TEST_DIR__}/evis_files/f*.parquet');
+
+
+statement ok
+CREATE INDEX evis_ri ON evis_s.of_reader USING inverted (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+CREATE VIEW evis_s.of_index AS SELECT id, size FROM evis_s.evis_i WHERE body @@ 'second file';
+
+
+statement ok
+GRANT SELECT ON evis_s.v, evis_s.of_reader, evis_s.of_index TO evis_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE evis_reader_${__DATABASE__};
+
+
+query
+SELECT id, body, size FROM evis_s.v WHERE body = 'second file';
+----
+id	body	size
+2	second file	20
+
+
+query
+SELECT id, body, size FROM evis_s.evis_i WHERE body @@ 'second file';
+----
+id	body	size
+2	second file	20
+
+
+query
+SELECT id, size FROM evis_s.of_index;
+----
+id	size
+2	20
+
+
+statement error permission denied to access
+SELECT i.id, f.body FROM evis_s.evis_i i JOIN read_parquet('${__TEST_DIR__}/evis_files/f1.parquet') f ON i.id = f.id WHERE i.size > 0;
+
+
+statement error permission denied to access
+SELECT i.id, f.body FROM evis_s.evis_i i, read_parquet('${__TEST_DIR__}/evis_files/other.parquet') f WHERE i.size > 0;
+
+
+query
+SELECT count(*) AS found FROM evis_s.evis_ri WHERE body @@ 'second file';
+----
+found
+1
+
+
+statement error permission denied to access
+SELECT size FROM evis_s.evis_ri WHERE body @@ 'second file';
+
+
+statement ok
+PREPARE evis_p AS SELECT size FROM evis_s.evis_i WHERE body @@ 'first file';
+
+
+query
+EXECUTE evis_p;
+----
+size
+10
+
+
+statement ok
+RESET ROLE;
+
+
+# A superuser reads the files with its own rights
+statement ok
+ALTER VIEW evis_s.v OWNER TO evis_owner_${__DATABASE__};
+
+
+statement ok
+SET ROLE evis_reader_${__DATABASE__};
+
+
+query
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2 ORDER BY size;
+----
+size
+10
+20
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE pg_read_server_files FROM evis_owner_${__DATABASE__};
+
+
+query
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2 ORDER BY size;
+----
+size
+10
+20
+
+
+statement ok
+SET ROLE evis_reader_${__DATABASE__};
+
+
+statement error permission denied to access
+SELECT size FROM evis_s.v;
+
+
+statement error permission denied to access
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2;
+
+
+statement error permission denied to access
+EXECUTE evis_p;
+
+
+query
+SELECT count(*) AS found FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2;
+----
+found
+2
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP SCHEMA evis_s CASCADE;
+
+
+statement ok
+DROP ROLE evis_owner_${__DATABASE__}, evis_reader_${__DATABASE__};

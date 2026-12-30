@@ -183,7 +183,8 @@ void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
 }
 
 optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
-  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key) const {
+  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key,
+  const JSONKeyImage& image) const {
   if (position == hints.size()) {
     hints.emplace_back();
   }
@@ -192,8 +193,7 @@ optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
     return nullptr;
   }
   hint.key.assign(key.data(), key.size());
-  hint.size = key.size();
-  KeyWords(key, hint.words);
+  hint.image = image;
   Classify(key, hint);
   return hint;
 }

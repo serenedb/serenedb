@@ -132,8 +132,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     result->feature_columns = source.feature_columns;
     // the date/timestamp formats that auto-detection settled on are part of how
     // the scan is read
-    result->date_format_map =
-      std::make_unique<DateFormatMap>(*source.date_format_map);
+    result->date_format_map = source.date_format_map;
     JSONScan::FinalizeBind(*result, result->options.name_list);
     names = result->options.name_list;
     return_types = result->options.sql_type_list;
@@ -305,8 +304,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     result->parsed_options = first.parsed_options;
     result->key_names = first.key_names;
     result->feature_columns = first.feature_columns;
-    result->date_format_map =
-      std::make_unique<DateFormatMap>(*first.date_format_map);
+    result->date_format_map = first.date_format_map;
     JSONScan::FinalizeBind(*result, names);
     result->types = return_types;
     return std::move(result);
@@ -340,11 +338,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     // the record type is re-detected on the combined structure
     result->options.record_type = JSONRecordType::AUTO_DETECT;
   }
-  // the date/timestamp formats that were settled on while detecting the
-  // structure are carried over
-  result->date_format_map =
-    std::make_unique<DateFormatMap>(*first_file->date_format_map);
-  JSONStructure::PreferFittingFormats(merged, *result->date_format_map);
+  result->InitializeFormats();
+  JSONStructure::PreferFittingFormats(merged, result->date_format_map);
   // the merged structure describes the schema of the scan by itself
   return_types.clear();
   names.clear();

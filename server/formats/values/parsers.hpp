@@ -195,7 +195,6 @@ bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
     });
 }
 
-bool HasValueParser(const LogicalType& type);
 bool ParsesTextDirectly(const LogicalType& type, char thousands_separator,
                         bool zone_names);
 bool ValueParses(const LogicalType& type, const char* value, idx_t size,

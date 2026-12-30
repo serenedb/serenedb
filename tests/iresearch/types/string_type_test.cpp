@@ -28,7 +28,7 @@
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -121,7 +121,7 @@ TEST(string_type_test, empty_strings_reserve_only_long_values) {
   duckdb::StringHeap heap;
   ExpectHolds(heap.EmptyString(0), kText.substr(0, 0));
   EXPECT_THROW(heap.EmptyString(duckdb::string_t::MAX_STRING_SIZE + 1),
-               duckdb::ObjectSizeException);
+               irs::ProgramLimitExceeded);
 }
 
 TEST(string_type_test, vector_copies_binary_data) {
@@ -141,13 +141,13 @@ TEST(string_type_test, vector_copies_binary_data) {
 TEST(string_type_test, rejects_non_string_buffers) {
   duckdb::Vector numbers{duckdb::LogicalType::INTEGER, 1};
   EXPECT_THROW(duckdb::StringVector::AddStringOrBlob(numbers, "x"),
-               duckdb::InternalException);
+               irs::InternalError);
   duckdb::Vector strings{duckdb::LogicalType::VARCHAR, 2};
   duckdb::FlatVector::SetSize(strings, 2);
   duckdb::sel_t rows[] = {1, 0};
   duckdb::Vector slice{strings, duckdb::SelectionVector{rows, 2}, 2};
   EXPECT_THROW(duckdb::StringVector::CopyBlob(slice, duckdb::string_t{"x"}),
-               duckdb::InternalException);
+               irs::InternalError);
 }
 
 TEST(string_type_test, vector_writers_copy_blobs) {

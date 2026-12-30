@@ -68,12 +68,14 @@ BindResult RowBinder::BindExpression(
   bool root_expression) {
   switch (expression->GetExpressionClass()) {
     case ExpressionClass::WINDOW:
-      return BindResult(BinderException::Unsupported(
-        *expression,
-        absl::StrCat("window functions are not allowed in ", _clause.all)));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
+        ERR_MSG("window functions are not allowed in ", _clause.all),
+        CURSOR_POS(*expression));
     case ExpressionClass::SUBQUERY:
-      return BindResult(BinderException::Unsupported(
-        *expression, absl::StrCat("cannot use subquery in ", _clause.one)));
+      return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("cannot use subquery in ", _clause.one),
+                        CURSOR_POS(*expression));
     default:
       return ExpressionBinder::BindExpression(expression, depth,
                                               root_expression);

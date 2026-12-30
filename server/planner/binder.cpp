@@ -116,7 +116,7 @@ constexpr std::string_view kBuiltinSchema = "pg_catalog";
                                        : ERRCODE_UNDEFINED_OBJECT),
     ERR_MSG(set == NameSet::Functions ? "function " : "", name.ToString(),
             " does not exist"),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,

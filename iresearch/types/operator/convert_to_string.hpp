@@ -17,7 +17,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {

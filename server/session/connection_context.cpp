@@ -32,9 +32,9 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -453,10 +453,9 @@ void ConnectionContext::Restore(std::string_view name,
   SessionSettings::Restore(*this, name, saved.own);
   Session().SettingChanged();
 } catch (const std::exception& e) {
-  WarnUserNoThrow(
-    SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
-                   ERR_MSG("could not restore setting \"", name,
-                           "\": ", duckdb::ErrorData{e}.RawMessage())));
+  WarnUserNoThrow(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_WARNING),
+    ERR_MSG("could not restore setting \"", name, "\": ", e.what())));
 }
 
 void ConnectionContext::OnTransactionEnd(bool committed) noexcept {
@@ -567,22 +566,21 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
   return _send_gate;
 }
 
-void ConnectionContext::NameTimeout(duckdb::ErrorData& error) const {
-  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
+void ConnectionContext::NameTimeout(irs::pg::SqlErrorData& error) const {
+  if (error.errcode == ERRCODE_QUERY_CANCELED && !error.remote &&
       TimeLeft() <= absl::ZeroDuration()) {
-    error = duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                              duckdb::InterruptException::TIMEOUT_MESSAGE};
+    error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                           ERR_MSG(irs::pg::kStatementTimeout));
   }
 }
 
-void ConnectionContext::ProcessError(duckdb::ErrorData& error,
+void ConnectionContext::ProcessError(irs::pg::SqlErrorData& error,
                                      std::string_view query) const {
   NameTimeout(error);
-  error.FinalizeError();
-  if (duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*this)) {
-    error.ConvertErrorToJSON();
-  } else {
-    error.AddErrorLocation(query);
+  if (ERRCODE_TO_CATEGORY(error.errcode) == ERRCODE_INTERNAL_ERROR &&
+      !error.remote) {
+    DUCKDB_LOG_ERROR(*this, absl::StrCat(irs::pg::FullMessage(error, query),
+                                         "\nSTATEMENT: ", query));
   }
 }
 

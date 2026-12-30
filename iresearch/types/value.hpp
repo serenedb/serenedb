@@ -31,7 +31,8 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -463,8 +464,9 @@ struct FixedValue {
 
  private:
   [[noreturn, gnu::noinline]] static void ThrowNull(const LogicalType& type) {
-    throw InternalException("Calling a getter of type %s on a NULL value",
-                            type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling a getter of type ", type.ToString(),
+                            " on a NULL value"));
   }
 };
 

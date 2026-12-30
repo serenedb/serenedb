@@ -61,7 +61,7 @@ class AzureStore final : public Store {
             uint32_t max_keys, ListPage& page) final;
   void Delete(std::string_view key) final;
   bool MakeDirectory(std::string_view key) final;
-  bool DeleteTree(std::string_view key);
+  bool TryDelete(std::string_view key, bool recursive);
 
   UploadPolicy Policy() const final;
   std::string UploadBegin(std::string_view key, bool checksum,

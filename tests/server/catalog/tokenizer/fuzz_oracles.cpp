@@ -47,7 +47,7 @@ struct SqlOracle::Impl {
   }
 
   duckdb::PreparedStatement* Statement(const std::string& expression,
-                                       std::string& error) {
+                                       irs::pg::SqlErrorData& error) {
     auto it = prepared.find(expression);
     if (it == prepared.end()) {
       auto stmt = con.Prepare(std::format(
@@ -56,7 +56,7 @@ struct SqlOracle::Impl {
       it = prepared.emplace(expression, std::move(stmt)).first;
     }
     if (it->second->HasError()) {
-      error = it->second->GetError();
+      error = it->second->GetErrorObject();
       return nullptr;
     }
     return it->second.get();
@@ -91,19 +91,19 @@ SqlOracle& SqlOracle::Shared() {
   return *gSharedOracle;
 }
 
-std::optional<std::string> SqlOracle::Prepare(const std::string& expression) {
-  std::string error;
-  if (_impl->Statement(expression, error) == nullptr) {
-    return error;
-  }
-  return std::nullopt;
+irs::pg::SqlErrorData SqlOracle::Prepare(const std::string& expression) {
+  irs::pg::SqlErrorData error;
+  _impl->Statement(expression, error);
+  return error;
 }
 
 SqlVerdict SqlOracle::Evaluate(const std::string& expression,
                                std::string_view value) {
   SqlVerdict out;
-  auto* stmt = _impl->Statement(expression, out.error);
+  irs::pg::SqlErrorData error;
+  auto* stmt = _impl->Statement(expression, error);
   if (stmt == nullptr) {
+    out.error = irs::pg::FullMessage(error);
     return out;
   }
   try {

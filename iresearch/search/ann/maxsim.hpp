@@ -24,6 +24,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
@@ -34,7 +35,12 @@ namespace irs::ann {
 struct MaxSimBound {
   doc_id_t doc;
   score_t upper;
+  bool found_by_all;
 };
+
+std::vector<doc_id_t> NullVectors(const AnnEntries& entries,
+                                  std::span<const doc_id_t> docs,
+                                  const score_t* scores);
 
 class MaxSimCandidates {
  public:
@@ -48,10 +54,15 @@ class MaxSimCandidates {
       _group_first[group], _group_first[group + 1] - _group_first[group]);
   }
 
+  std::span<const doc_id_t> NullVectors() const noexcept {
+    return _null_vectors;
+  }
+
  private:
   struct Reached {
     score_t excess = 0;
-    uint32_t unbounded = 0;
+    uint32_t found = 0;
+    uint32_t incomplete = 0;
   };
 
   BatchCollectors _tokens;
@@ -59,6 +70,7 @@ class MaxSimCandidates {
   irs::containers::FlatHashMap<doc_id_t, Reached> _reached;
   std::vector<MaxSimBound> _bounds;
   std::vector<size_t> _group_first;
+  std::vector<doc_id_t> _null_vectors;
 };
 
 }  // namespace irs::ann

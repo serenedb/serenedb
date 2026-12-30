@@ -57,6 +57,11 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final;
 
+  uint32_t NarrowByColumns(irs::doc_id_t* docs, irs::score_t* scores,
+                           uint32_t n) {
+    return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, n));
+  }
+
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
 

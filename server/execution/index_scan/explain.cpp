@@ -493,7 +493,7 @@ void ScanBindData::AppendSummary(
         vector->maxsim ? kMaxSim : VectorMetricFunctionName(vector->metric),
         "(", name_of(col_id, irs::StringLayout::kStrings), ", ",
         ctype.ToString(), ")"));
-    if (vector->exact || score.rank_exactly || !score.HasTopK()) {
+    if (vector->exact || !score.HasTopK()) {
       out.insert("Exact", "brute force over the stored vectors");
     }
   }

@@ -96,7 +96,7 @@ query
 SELECT variant_typeof(v), v
 FROM (SELECT variant_bytes_to_variant(from_hex('010000200000000080')::BLOB) AS v);
 ----
-DECIMAL(10, 0)	-2147483648.0
+DECIMAL(10, 0)	-2147483648
 
 query
 SELECT variant_typeof(v), v

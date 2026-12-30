@@ -239,7 +239,6 @@ class ProtobufReader {
     return value;
   }
 
-  using PackedUint64 = Packed<uint64_t, DecodeVarint>;
   using PackedUint32 = Packed<uint32_t, DecodeUint32>;
   using PackedInt32 = Packed<int32_t, DecodeInt32>;
   using PackedSint64 = Packed<int64_t, DecodeSint64>;

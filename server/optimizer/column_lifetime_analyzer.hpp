@@ -55,7 +55,6 @@ class ColumnLifetimeAnalyzer : public LogicalOperatorVisitor {
   column_binding_set_t column_references;
 
  private:
-  void VisitOperatorInternal(LogicalOperator& op);
   void StandardVisitOperator(LogicalOperator& op);
   void ExtractUnusedColumnBindings(const std::vector<ColumnBinding>& bindings,
                                    column_binding_set_t& unused_bindings);

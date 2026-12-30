@@ -38,6 +38,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/parser/info/alter_table.hpp"
@@ -647,7 +648,7 @@ void IcebergSession::CreateTable(RemoteCall& call,
     if (const auto it = properties.find(kIcebergLocation);
         it != properties.end() && !it->second.empty()) {
       draft->location =
-        absl::StrCat(WithoutSlashes(it->second), "/", target.back());
+        absl::StrCat(irs::url::WithoutSlashes(it->second), "/", target.back());
     }
   }
   auto created = _rest.Create(call, target.front(),

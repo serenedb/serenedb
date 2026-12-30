@@ -26,6 +26,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "server/formats/field_ids.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
@@ -397,6 +398,21 @@ IcebergColumnDefinition::GetMultiFileColumnDefinition() const {
   return column;
 }
 
+Value IcebergColumnDefinition::GetFieldIds(bool with_nullability) const {
+  child_list_t<Value> ids;
+  ids.reserve(children.size() + 2);
+  ids.emplace_back(FieldID::DUCKDB_FIELD_ID, Value::INTEGER(id));
+  if (with_nullability) {
+    ids.emplace_back(FieldID::DUCKDB_NULLABLE, Value::BOOLEAN(!required));
+  }
+  for (const auto& child : children) {
+    if (child->type.id() != LogicalTypeId::SQLNULL) {
+      ids.emplace_back(child->name, child->GetFieldIds(with_nullability));
+    }
+  }
+  return Value::STRUCT(std::move(ids));
+}
+
 static bool ReadsNullStructAsEmpty() {
   return !Settings::Find(
             irs::Runtime::Get().Config(),
@@ -560,8 +576,6 @@ void IcebergColumnDefinition::AddChild(
   RewriteType();
 }
 
-idx_t IcebergColumnDefinition::GetChildCount() const { return children.size(); }
-
 void IcebergColumnDefinition::RewriteType() {
   switch (type.id()) {
     case LogicalTypeId::STRUCT: {
@@ -616,11 +630,6 @@ optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(
     return nullptr;
   }
   return children[index].get();
-}
-
-const std::vector<std::unique_ptr<IcebergColumnDefinition>>&
-IcebergColumnDefinition::GetChildren() const {
-  return children;
 }
 
 bool IcebergColumnDefinition::Equals(

@@ -116,10 +116,8 @@ std::vector<std::unique_ptr<ParsedExpression>> AsWritten(
 }
 
 bool Contains(const LogicalOperator& plan, const LogicalOperator& searched) {
-  return &plan == &searched ||
-         absl::c_any_of(plan.children, [&](const auto& child) {
-           return Contains(*child, searched);
-         });
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) { return &op == &searched; });
 }
 
 struct MergeJoin {

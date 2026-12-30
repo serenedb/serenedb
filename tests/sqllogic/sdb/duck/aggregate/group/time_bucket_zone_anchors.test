@@ -1,0 +1,68 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+
+statement ok
+CREATE TEMP TABLE clocks(id INTEGER, instant TIMESTAMPTZ, zone_name TEXT, anchor TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO clocks VALUES
+    (1, '2024-03-10 04:59:59.999999+00', 'America/New_York', '2024-03-10 05:00:00+00'),
+    (2, '2024-03-10 05:00:00+00', 'America/New_York', '2024-03-10 05:00:00+00'),
+    (3, '2024-03-11 03:59:59.999999+00', 'America/New_York', '2024-03-10 05:00:00+00'),
+    (4, '2024-03-11 04:00:00+00', 'America/New_York', '2024-03-10 05:00:00+00'),
+    (5, '2024-03-11 04:00:00+00', 'UTC', '2024-03-10 05:00:00+00'),
+    (6, '2024-03-11 04:00:00+00', NULL, '2024-03-10 05:00:00+00'),
+    (7, '2024-03-11 04:00:00+00', 'UTC', 'infinity'),
+    (8, '2024-03-11 04:00:00+00', 'UTC', NULL),
+    (9, NULL, 'UTC', '2024-03-10 05:00:00+00');
+
+
+query
+SELECT time_bucket(INTERVAL '1 day', instant, 'America/New_York',
+                   TIMESTAMPTZ '2024-03-10 05:00:00+00') AS bucket,
+       count(*) AS n, sum(id) AS ids
+FROM clocks GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bucket	n	ids
+2024-03-09 05:00:00+00	1	1
+2024-03-10 05:00:00+00	2	5
+2024-03-11 04:00:00+00	5	30
+NULL	1	9
+
+
+query
+SELECT time_bucket(INTERVAL '1 day', instant, zone_name, anchor) AS bucket,
+       count(*) AS n, sum(id) AS ids
+FROM clocks GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bucket	n	ids
+2024-03-09 05:00:00+00	1	1
+2024-03-10 05:00:00+00	3	10
+2024-03-11 04:00:00+00	1	4
+NULL	4	30
+
+
+query
+SELECT time_bucket(INTERVAL '3 hours', instant, 'UTC', TIMESTAMPTZ 'infinity') AS bucket,
+       count(*) AS n
+FROM clocks GROUP BY 1;
+----
+bucket	n
+NULL	9
+
+
+query
+SELECT time_bucket(INTERVAL '3 months', instant, 'America/New_York',
+                   TIMESTAMPTZ '10001-03-01 05:00:00+00') AS bucket,
+       count(*) AS n
+FROM clocks GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bucket	n
+2024-03-01 05:00:00+00	8
+NULL	1
+
+
+statement ok
+RESET TimeZone;

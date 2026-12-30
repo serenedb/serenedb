@@ -18,14 +18,6 @@
 
 namespace duckdb {
 
-ParserException::ParserException(std::string_view msg)
-  : Exception(ExceptionType::PARSER, msg) {}
-
-ParserException::ParserException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::PARSER, msg) {}
-
 ParserException ParserException::SyntaxError(std::string_view query,
                                              std::string_view error_message,
                                              QueryLocation error_location) {

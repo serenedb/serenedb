@@ -139,10 +139,6 @@ void SharedBudget::Overdraw(idx_t bytes) noexcept {
   }
 }
 
-void SharedBudget::Free(idx_t bytes, idx_t slot) noexcept {
-  Release(bytes, slot, nullptr);
-}
-
 void SharedBudget::Release(idx_t bytes, idx_t slot,
                            const SharedBudget* stop) noexcept {
   for (auto* budget = this; budget != stop; budget = budget->_parent) {

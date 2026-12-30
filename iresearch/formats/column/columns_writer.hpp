@@ -52,7 +52,6 @@ namespace irs {
 class ColWriter final {
  public:
   ColWriter(FileTracker& tracker, WriteTier tier = WriteTier::Flush);
-  ~ColWriter();
 
   ColWriter(const ColWriter&) = delete;
   ColWriter& operator=(const ColWriter&) = delete;
@@ -109,17 +108,15 @@ class ColWriter final {
                                duckdb::LogicalType type,
                                const ColumnWriterOptions& options);
 
-  void CloseColumnPart(field_id id, uint32_t part);
+  void CloseColumnPart(field_id id, uint32_t part) { Close(PartOf(id, part)); }
 
   std::shared_ptr<SegmentReader> TakeReader() noexcept {
     return std::move(_reader);
   }
 
-  bool Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
-  bool Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-              std::span<const uint32_t> new2old = {});
+  void Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
 
-  void Rollback() noexcept;
+  void Rollback() noexcept { _reader.reset(); }
 
   WriteContext& WriteCtx() noexcept { return _write_ctx; }
 

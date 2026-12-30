@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpack.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/guarded_memory.hpp"

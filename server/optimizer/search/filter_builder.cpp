@@ -64,6 +64,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -505,11 +506,6 @@ void CollectNullableMarkers(const FilterContext& ctx,
     });
 }
 
-void UniqueMarkers(std::vector<NullMarker>& markers) {
-  absl::c_sort(markers);
-  markers.erase(std::ranges::unique(markers).begin(), markers.end());
-}
-
 irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
@@ -525,28 +521,13 @@ irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   return wrapper;
 }
 
-template<typename Pred>
-bool AnyExprNode(const duckdb::Expression& expr, const Pred& pred) {
-  if (pred(expr)) {
-    return true;
-  }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || AnyExprNode(child, pred);
-    });
-  return found;
-}
-
 bool IsNullConstant(const duckdb::Expression& expr) {
-  return expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT &&
-         irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
-           .GetValue()
-           .IsNull();
+  const auto* value = duckdb::BoundConstantExpression::TryGet(expr);
+  return value && value->IsNull();
 }
 
 bool ContainsNullConstant(const duckdb::Expression& expr) {
-  return AnyExprNode(expr, IsNullConstant);
+  return duckdb::ExpressionIterator::AnyNode(expr, IsNullConstant);
 }
 
 }  // namespace
@@ -558,15 +539,16 @@ bool IsIndexOnlyPredicateName(std::string_view name) {
 }
 
 bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
-  return AnyExprNode(expr, [](const duckdb::Expression& node) {
-    return node.GetExpressionClass() ==
-             duckdb::ExpressionClass::BOUND_FUNCTION &&
-           IsIndexOnlyPredicateName(
-             irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
-               .Function()
-               .GetName()
-               .GetIdentifierName());
-  });
+  return duckdb::ExpressionIterator::AnyNode(
+    expr, [](const duckdb::Expression& node) {
+      return node.GetExpressionClass() ==
+               duckdb::ExpressionClass::BOUND_FUNCTION &&
+             IsIndexOnlyPredicateName(
+               irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
+                 .Function()
+                 .GetName()
+                 .GetIdentifierName());
+    });
 }
 
 // Term-surface comparison shapes: comparisons plus the scalar pattern
@@ -609,21 +591,17 @@ bool ReachesNullableKey(const FilterContext& ctx,
   if (const auto* info = FindKeyColumnInfo(ctx, expr)) {
     return info->nullable;
   }
-  bool reaches = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
+  return duckdb::ExpressionIterator::AnyChild(
     expr, [&](const duckdb::Expression& child) {
-      reaches = reaches || ReachesNullableKey(ctx, child);
+      return ReachesNullableKey(ctx, child);
     });
-  return reaches;
 }
 
 bool ComparesGeoDistance(const duckdb::Expression& expr) {
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || TryGetGeoDistanceCall(child);
+  return duckdb::ExpressionIterator::AnyChild(
+    expr, [](const duckdb::Expression& child) -> bool {
+      return TryGetGeoDistanceCall(child);
     });
-  return found;
 }
 
 bool ContainsGeoDistance(const duckdb::Expression& expr) {
@@ -765,7 +743,7 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
     }
     std::vector<NullMarker> markers;
     CollectNullableMarkers(ctx, *branch, markers);
-    UniqueMarkers(markers);
+    irs::containers::SortUnique(markers);
     for (const auto& marker : markers) {
       AddNullMarkers(alternative, marker);
     }
@@ -811,7 +789,7 @@ absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
   if (markers.empty()) {
     return FromExpression(group, ctx, expr);
   }
-  UniqueMarkers(markers);
+  irs::containers::SortUnique(markers);
   const auto either = AddGroup(group, irs::Occur::Should);
   if (auto s = FromExpression(either, ctx, expr); !s.ok()) {
     return s;
@@ -871,7 +849,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       }
       CollectNullableMarkers(ctx, *child, markers);
     }
-    UniqueMarkers(markers);
+    irs::containers::SortUnique(markers);
     const bool has_nullable_group =
       null_aware_groups &&
       absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
@@ -1400,8 +1378,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
 std::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryCall(
   std::string_view ts_name, duckdb::LogicalType return_type,
   std::vector<std::unique_ptr<duckdb::Expression>> children) {
-  duckdb::ScalarFunction fn(duckdb::Identifier{ts_name}, {}, return_type,
-                            nullptr);
+  duckdb::ScalarFunction fn(duckdb::Identifier{ts_name}, {},
+                            std::move(return_type), nullptr);
   duckdb::BoundScalarFunction bound_fn(fn);
   bound_fn.SetName(duckdb::Identifier{ts_name});
   return std::make_unique<duckdb::BoundFunctionExpression>(
@@ -1798,14 +1776,12 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
 
 std::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
   duckdb::ClientContext& context, const duckdb::Expression& expr) {
-  const auto& unwrapped = UnwrapTSQueryCast(expr);
-  if (unwrapped.GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
+  const auto* value =
+    duckdb::BoundConstantExpression::TryGet(UnwrapTSQueryCast(expr));
+  if (!value) {
     return nullptr;
   }
-  const auto parts = TryGetTSQueryParts(
-    irs::utils::downCast<duckdb::BoundConstantExpression>(unwrapped)
-      .GetValue());
+  const auto parts = TryGetTSQueryParts(*value);
   if (!parts || HasModifiers(*parts)) {
     return nullptr;
   }
@@ -2061,11 +2037,7 @@ bool HasScorableLeaf(const irs::Filter& filter) {
   return false;
 }
 
-void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
-                        const irs::Scorer* scorer) {
-  if (ctx.negated) {
-    return;
-  }
+void ApplyScoreOverride(irs::BooleanFilter& scope, const irs::Scorer* scorer) {
   const auto scored_clauses =
     scope.Size(irs::Occur::Must) + scope.Size(irs::Occur::Should);
   if (auto* leaf = ClaimOf(scope).leaf;
@@ -2087,17 +2059,19 @@ void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
 
 // A modifier claims exactly the clauses the inner build produced, and a
 // bucket gives no way to name them afterwards -- the term side is sorted
-// rather than appended -- so the build gets a node of its own.
-std::unique_ptr<irs::BooleanFilter> OpenScope() {
-  return std::make_unique<irs::BooleanFilter>();
+// rather than appended -- so the build gets a node of its own. A match under
+// NOT adds no score, so its modifiers claim nothing.
+std::unique_ptr<irs::BooleanFilter> OpenScope(const FilterContext& ctx) {
+  return ctx.negated ? nullptr : std::make_unique<irs::BooleanFilter>();
 }
 
-BoolTarget ScopeTarget(const std::unique_ptr<irs::BooleanFilter>& scope) {
-  return {scope.get(), irs::Occur::Must};
+BoolTarget ScopeTarget(BoolTarget parent,
+                       const std::unique_ptr<irs::BooleanFilter>& scope) {
+  return scope ? BoolTarget{scope.get(), irs::Occur::Must} : parent;
 }
 
 void CloseScope(BoolTarget parent, std::unique_ptr<irs::BooleanFilter> scope) {
-  if (!scope->Empty()) {
+  if (scope && !scope->Empty()) {
     parent.Add(std::move(scope));
   }
 }
@@ -2179,10 +2153,12 @@ bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
     return false;
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
-  auto scope = OpenScope();
-  BuildTSQuery(ScopeTarget(scope), ctx, column_info,
+  auto scope = OpenScope(ctx);
+  BuildTSQuery(ScopeTarget(parent, scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
-  ApplyScoreOverride(ctx, *scope, scorer);
+  if (scope) {
+    ApplyScoreOverride(*scope, scorer);
+  }
   CloseScope(parent, std::move(scope));
   return true;
 }
@@ -2199,10 +2175,12 @@ bool TryDispatchMergeCast(BoolTarget parent, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
-  auto scope = OpenScope();
-  BuildTSQuery(ScopeTarget(scope), ctx, column_info,
+  auto scope = OpenScope(ctx);
+  BuildTSQuery(ScopeTarget(parent, scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
-  ApplyMerge(*scope, *merge);
+  if (scope) {
+    ApplyMerge(*scope, *merge);
+  }
   CloseScope(parent, std::move(scope));
   return true;
 }
@@ -2246,10 +2224,11 @@ bool TryDispatchMinMatchCast(BoolTarget parent, const FilterContext& ctx,
 }
 
 std::unique_ptr<irs::BooleanFilter> BuildSqlModifierScope(
-  const FilterContext& ctx, const duckdb::Expression& child,
+  BoolTarget parent, const FilterContext& ctx, const duckdb::Expression& child,
   std::string_view modifier, std::string_view hint) {
-  auto scope = OpenScope();
-  if (auto s = FromExpression(ScopeTarget(scope), ctx, child); !s.ok()) {
+  auto scope = OpenScope(ctx);
+  if (auto s = FromExpression(ScopeTarget(parent, scope), ctx, child);
+      !s.ok()) {
     ThrowUnclaimedModifier(modifier, s, hint);
   }
   return scope;
@@ -2268,10 +2247,12 @@ bool TryDispatchSqlScoreCast(BoolTarget filter, const FilterContext& ctx,
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
   auto scope = BuildSqlModifierScope(
-    ctx, duckdb::BoundCastExpression::Child(cast_expr), "::score(...)",
+    filter, ctx, duckdb::BoundCastExpression::Child(cast_expr), "::score(...)",
     "score is only meaningful inside an inverted-index match. Move it into an "
     "`@@` match or remove it.");
-  ApplyScoreOverride(ctx, *scope, scorer);
+  if (scope) {
+    ApplyScoreOverride(*scope, scorer);
+  }
   CloseScope(filter, std::move(scope));
   return true;
 }
@@ -2289,9 +2270,10 @@ bool TryDispatchSqlMergeCast(BoolTarget filter, const FilterContext& ctx,
   }
   const auto& child = duckdb::BoundCastExpression::Child(cast_expr);
   auto scope = BuildSqlModifierScope(
-    ctx, child, "::merge",
+    filter, ctx, child, "::merge",
     "merge is only meaningful on an inverted-index boolean group.");
-  if (child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+  if (scope &&
+      child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     ApplyMerge(*scope, *merge);
   }
   CloseScope(filter, std::move(scope));
@@ -2345,8 +2327,8 @@ bool TryDispatchSqlMinMatchCast(BoolTarget filter, const FilterContext& ctx,
   const auto& operand = duckdb::BoundCastExpression::Child(cast_expr);
   const auto branches = CountMinMatchBranches(operand);
   CheckMinMatchGroup(cast_expr, *min_match, branches);
-  auto scope =
-    BuildSqlModifierScope(ctx, operand, "::min_match", kMinMatchUnclaimedHint);
+  auto scope = BuildSqlModifierScope(filter, ctx, operand, "::min_match",
+                                     kMinMatchUnclaimedHint);
   auto* group = ClaimOf(*scope).group;
   SDB_ASSERT(group && group->Size(irs::Occur::Should) == branches);
   SetMinMatch(*group, *min_match);
@@ -2360,19 +2342,11 @@ bool HasQueryModifier(const duckdb::LogicalType& type) {
 }
 
 const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr) {
-  const auto* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    if (HasQueryModifier(cur->GetReturnType())) {
-      return nullptr;
-    }
-    cur = &duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
-  }
-  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(*cur)
-            .GetValue();
+  return duckdb::BoundConstantExpression::TryGet(
+    duckdb::BoundCastExpression::BelowCasts(
+      expr, [](const auto& cast, const auto&) {
+        return !HasQueryModifier(cast.GetReturnType());
+      }));
 }
 
 bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
@@ -2483,15 +2457,9 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
 absl::Status FromComparisonExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& cmp) {
-  const auto* left = &duckdb::BoundComparisonExpression::Left(cmp);
-  const auto* right = &duckdb::BoundComparisonExpression::Right(cmp);
-  auto cmp_type = cmp.GetExpressionType();
-  if (TryGetConstant(*left)) {
-    if (!TryGetConstant(*right)) {
-      std::swap(left, right);
-      cmp_type = duckdb::FlipComparisonExpression(cmp_type);
-    }
-  } else if (ctx.expr_getter && !TryGetConstant(*right)) {
+  const auto [left, right, cmp_type] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(cmp);
+  if (ctx.expr_getter && !TryGetConstant(right)) {
     if (FindColumnInfoForExpr(ctx, cmp)) {
       const duckdb::BoundConstantExpression value{duckdb::Value::BOOLEAN(true)};
       return FromBinaryEq<true>(filter, ctx, cmp, value, false);
@@ -2505,15 +2473,15 @@ absl::Status FromComparisonExpression(
   }
   switch (cmp_type) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
-      return FromBinaryEq<true>(filter, ctx, *left, *right, false);
+      return FromBinaryEq<true>(filter, ctx, left, right, false);
     case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return FromBinaryEq<true>(filter, ctx, *left, *right, true);
+      return FromBinaryEq<true>(filter, ctx, left, right, true);
     case duckdb::ExpressionType::COMPARE_LESSTHAN:
     case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
     case duckdb::ExpressionType::COMPARE_GREATERTHAN:
     case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO: {
       auto op = GetComparisonOp(cmp_type);
-      return FromComparison<true>(filter, ctx, *left, *right, op);
+      return FromComparison<true>(filter, ctx, left, right, op);
     }
     default:
       return absl::UnimplementedError(absl::StrCat(
@@ -2639,20 +2607,11 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  const auto* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
-    if (!HoldsEveryValue(cur->GetReturnType(), child.GetReturnType())) {
-      return nullptr;
-    }
-    cur = &child;
-  }
-  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(*cur)
-            .GetValue();
+  return duckdb::BoundConstantExpression::TryGet(
+    duckdb::BoundCastExpression::BelowCasts(
+      expr, [](const auto& cast, const auto& child) {
+        return HoldsEveryValue(cast.GetReturnType(), child.GetReturnType());
+      }));
 }
 
 namespace {
@@ -2671,7 +2630,7 @@ const SearchColumnInfo* LookupColumnRef(
     return nullptr;
   }
   info->logical_type = irs::analysis::ElementType(info->logical_type);
-  return &ctx.column_cache.emplace(ref.Binding(), std::move(info.value()))
+  return &ctx.column_cache.emplace(ref.Binding(), *std::move(info))
             .first->second;
 }
 
@@ -2861,7 +2820,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
       }
       if (cast_type.id() == duckdb::LogicalTypeId::DOUBLE ||
           cast_type.id() == duckdb::LogicalTypeId::BOOLEAN) {
-        info->logical_type = cast_type;
+        info->logical_type = std::move(cast_type);
       } else if (cast_type.id() != duckdb::LogicalTypeId::BLOB) {
         return nullptr;
       }
@@ -3003,9 +2962,9 @@ void WithNumericValue(const duckdb::LogicalType& type,
                       const duckdb::Value& value, F&& f) {
   SDB_ASSERT(value.type() == type);
   const bool numeric = term_dict::DispatchNumericKind(
-    term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind>() {
+    term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind> {
       f(term_dict::PromoteNumericValue(term_dict::NumericValueOf<Kind>(
-        [&]<typename T>() { return value.GetValueUnsafe<T>(); })));
+        [&]<typename T> { return value.GetValueUnsafe<T>(); })));
     });
   SDB_ASSERT(numeric);
 }
@@ -3173,29 +3132,20 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
            type.id() == duckdb::LogicalTypeId::BLOB ||
            type.id() == duckdb::LogicalTypeId::STRING_LITERAL;
   };
-  const duckdb::Expression* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    const auto& cast =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur);
+  return duckdb::BoundCastExpression::BelowCasts(expr, [&](const auto& cast,
+                                                           const auto& child) {
     const auto& target = cast.GetReturnType();
-    const auto& source =
-      duckdb::BoundCastExpression::Child(cast).GetReturnType();
+    const auto& source = child.GetReturnType();
     // Modifier-bearing casts must be preserved so the walker sees them.
     if (!TryGetTokenizerModifier(target).empty() || HasQueryModifier(target)) {
-      break;
+      return false;
     }
     // Peel transit casts between string-ish types and the TSQUERY
     // struct family only -- a plain VARCHAR->VARCHAR cast must stay.
-    const auto in_family = [&](const duckdb::LogicalType& type) {
-      return irs::pg::IsTsquery(type) || is_stringish(type);
-    };
-    if ((!irs::pg::IsTsquery(target) && !irs::pg::IsTsquery(source)) ||
-        !in_family(target) || !in_family(source)) {
-      break;
-    }
-    cur = &duckdb::BoundCastExpression::Child(cast);
-  }
-  return *cur;
+    return irs::pg::IsTsquery(target)
+             ? irs::pg::IsTsquery(source) || is_stringish(source)
+             : is_stringish(target) && irs::pg::IsTsquery(source);
+  });
 }
 
 template<typename T>
@@ -3376,8 +3326,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   // pays for the node that names them.
   const bool scoped =
     !parts->scorer.empty() || parts->merge != TSQueryMerge::Default;
-  auto scope = scoped ? OpenScope() : nullptr;
-  const auto into = scoped ? ScopeTarget(scope) : parent;
+  auto scope = scoped ? OpenScope(ctx) : nullptr;
+  const auto into = ScopeTarget(parent, scope);
   const auto emit = [&](const FilterContext& sub_ctx) {
     if (structured) {
       BuildTSQuery(into, sub_ctx, column_info, *structured);
@@ -3413,11 +3363,11 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   } else {
     build(boosted);
   }
-  if (!scoped) {
+  if (!scope) {
     return;
   }
   if (scorer) {
-    ApplyScoreOverride(ctx, *scope, scorer);
+    ApplyScoreOverride(*scope, scorer);
   }
   ApplyMerge(*scope, parts->merge);
   CloseScope(parent, std::move(scope));
@@ -3483,11 +3433,9 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     return;
   }
 
-  if (unwrapped.GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    const auto& val =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(unwrapped)
-        .GetValue();
+  if (const auto* constant =
+        duckdb::BoundConstantExpression::TryGet(unwrapped)) {
+    const auto& val = *constant;
     if (val.IsNull()) {
       RejectSlopOnNonPhrase(ctx);
       AddFilter<irs::Empty>(parent);
@@ -3637,11 +3585,12 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
     return FromExpression(filter, ctx, conjunct);
   }
-  auto scope = OpenScope();
-  if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
+  auto scope = OpenScope(ctx);
+  if (auto s = FromExpression(ScopeTarget(filter, scope), ctx, conjunct);
+      !s.ok()) {
     return s;
   }
-  ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());
+  ApplyScoreOverride(*scope, &irs::Unscored::Instance());
   CloseScope(filter, std::move(scope));
   return absl::OkStatus();
 }

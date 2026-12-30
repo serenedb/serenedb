@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE clock_values(id INTEGER, d DATE, t TIME, ns TIME_NS);
+
+statement ok
+INSERT INTO clock_values VALUES (1, '1992-09-20', '12:00:30.1234', '12:34:56.789123456'),
+                                (2, NULL, NULL, NULL),
+                                (3, '30000-09-20', '02:30:01', '12:34:56');
+
+query
+SELECT id, d::VARCHAR AS d, t::VARCHAR AS t, ns::VARCHAR AS ns FROM clock_values ORDER BY id;
+----
+id	d	t	ns
+1	1992-09-20	12:00:30.1234	12:34:56.789123456
+2	NULL	NULL	NULL
+3	30000-09-20	02:30:01	12:34:56
+
+query
+SELECT '2024-03-15 12:34:56'::TIMESTAMP_S::VARCHAR AS sec,
+       '2024-03-15 12:34:56.123'::TIMESTAMP_MS::VARCHAR AS ms,
+       '2024-03-15 12:34:56.123456789'::TIMESTAMP_NS::VARCHAR AS ns,
+       '47183823-2574-4bfd-b411-99ed177d3e43'::UUID::VARCHAR AS id;
+----
+sec	ms	ns	id
+2024-03-15 12:34:56	2024-03-15 12:34:56.123	2024-03-15 12:34:56.123456789	47183823-2574-4bfd-b411-99ed177d3e43
+
+query
+SELECT s, isfinite(s::DATE) AS day_, isfinite(s::TIMESTAMP_S) AS sec,
+       isfinite(s::TIMESTAMP_MS) AS ms, isfinite(s::TIMESTAMP) AS us,
+       isfinite(s::TIMESTAMP_NS) AS ns, isfinite(s::TIMESTAMPTZ) AS tz,
+       isfinite(s::TIMESTAMPTZ_NS::DATE) AS tz_ns
+FROM (VALUES ('-infinity'), ('epoch'), ('infinity')) t(s) ORDER BY s;
+----
+s	day_	sec	ms	us	ns	tz	tz_ns
+-infinity	f	f	f	f	f	f	f
+epoch	t	t	t	t	t	t	t
+infinity	f	f	f	f	f	f	f

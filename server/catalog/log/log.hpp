@@ -138,7 +138,9 @@ class Log {
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
   static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
-  static std::string ChunkName(uint64_t number);
+  static std::string ChunkName(uint64_t number) {
+    return absl::StrFormat("%016x", number);
+  }
   static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
                                       const std::string& snapshot);
   static bool HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
@@ -227,13 +229,12 @@ class Log {
 
   static constexpr uint64_t kWrittenRing = uint64_t{1} << 16;
 
-  std::string ChunkPath(uint64_t number) const;
+  std::string ChunkPath(uint64_t number) const {
+    return _fs.JoinPath(_dir, ChunkName(number));
+  }
   std::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
   void StartChunk() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool NotPreparing() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    return !_preparing;
-  }
-  void SyncDirectory() const;
+  void SyncDirectory() const { _fs.SyncDirectory(_dir); }
   void AdvanceWritten() noexcept;
   void SyncTo(Lsn target);
 

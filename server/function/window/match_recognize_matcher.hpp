@@ -65,7 +65,7 @@ struct PatternProgram {
   //! reachable at most `limit / n` times
   void Compile(const MatchRecognizePattern& node, idx_t limit,
                bool excluded = false);
-  void Finish();
+  void Finish() { Emit(PatternOp::MATCH); }
 
  private:
   idx_t Emit(PatternOp op);
@@ -141,11 +141,16 @@ struct PatternMatcher {
   bool Visit(idx_t pc, idx_t offset, idx_t walk);
   //! Retire every record taken so far
   void NextEpoch();
+  //! Open the stretch of the walk that starts where the last row was matched.
+  //! Scope 0 is the one no mark was ever taken in, and a 64 bit counter never
+  //! comes back round to a scope still in use.
   //! Open the stretch of the walk that starts where the last row was matched
-  idx_t NextScope();
+  idx_t NextScope() {
+    return memo == PatternMemo::HISTORY ? ++history_scope : 0;
+  }
   //! Put the marks back the way the path being resumed left them
   void UnwindHistory(idx_t trail_size);
-  void ClearExplored();
+  void ClearExplored() { memset(explored.get(), 0, explored_size); }
 
   //! How many instructions the walk takes between two checks for a cancelled
   //! query

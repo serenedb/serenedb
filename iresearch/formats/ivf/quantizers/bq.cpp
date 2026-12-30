@@ -588,8 +588,9 @@ class BinaryQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class BinaryQuantizerCodebook final : public QuantizerCodebook {
  public:
-  BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
-                          std::span<const float> query)
+  BinaryQuantizerCodebook(
+    const std::shared_ptr<const BinaryQuantizerStats<M>>& stats,
+    std::span<const float> query)
     : BinaryQuantizerCodebook{stats, query, stats->QueryBits(), false} {}
 
   BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,

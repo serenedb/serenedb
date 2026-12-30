@@ -303,19 +303,20 @@ void WriteFixedRows(const WordColumns& words, size_t rows,
       if constexpr (kInlined) {
         Store(out + i + 2 * pair, first);
         continue;
+      } else {
+        const auto starts = Halves(first);
+        Store(heap, starts[0]);
+        for (size_t at = 1; at < segments.size(); ++at) {
+          const auto next = Halves(piece(segments[at], low[pair], high[pair]));
+          Store(heap + at * kSegmentBytes, next[0]);
+          Store(heap + size + at * kSegmentBytes, next[1]);
+        }
+        Store(heap + size, starts[1]);
+        heap += 2 * size_t{size};
+        Store(out + i + 2 * pair,
+              std::bit_cast<U64x4>(Lookup16PerHalf(first, prefix)) | headers);
+        headers += step;
       }
-      const auto starts = Halves(first);
-      Store(heap, starts[0]);
-      for (size_t at = 1; at < segments.size(); ++at) {
-        const auto next = Halves(piece(segments[at], low[pair], high[pair]));
-        Store(heap + at * kSegmentBytes, next[0]);
-        Store(heap + size + at * kSegmentBytes, next[1]);
-      }
-      Store(heap + size, starts[1]);
-      heap += 2 * size_t{size};
-      Store(out + i + 2 * pair,
-            std::bit_cast<U64x4>(Lookup16PerHalf(first, prefix)) | headers);
-      headers += step;
     }
   }
 }

@@ -13,9 +13,12 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <string_view>
+
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/string/fixed_string.hpp"
 
 namespace duckdb {
 
@@ -34,7 +37,7 @@ class Bit {
   static idx_t CountDifferent(bitstring_t left, bitstring_t right);
   static idx_t CountCommon(bitstring_t left, bitstring_t right);
   //! Returns the number of bytes in the bit string
-  static idx_t OctetLength(bitstring_t bits);
+  static idx_t OctetLength(bitstring_t bits) { return bits.GetSize() - 1; }
   //! Extracts the nth bit from bit string; the first (leftmost) bit is indexed
   //! 0
   static idx_t GetBit(bitstring_t bit_string, idx_t n);
@@ -52,14 +55,10 @@ class Bit {
   //! bytes.
   static void ToString(bitstring_t bits, char* output);
   //! Returns the bit size of a string -> bit conversion
-  static bool TryGetBitStringSize(string_t str, idx_t& result_size,
-                                  std::string* error_message);
+  static idx_t BitStringSize(string_t str);
   //! Convert a string to a bit
   static bool ToBit(string_t str, bitstring_t& output,
                     std::string* error_message);
-  //! Convert a hexadecimal string, e.g., 'x2F', to a bit string
-  static bool HexToBit(string_t str, bitstring_t& output,
-                       std::string* error_message);
 
   static std::string ToBit(string_t str);
 
@@ -91,8 +90,9 @@ class Bit {
   static void CopyBits(const bitstring_t& source, idx_t from, idx_t count,
                        bitstring_t& target, idx_t to);
   static idx_t ComputeBitstringLen(idx_t len);
-  static bool ValidateInputBitString(const string_t& input,
-                                     std::string* error_message);
+  static void ToLeftAligned(const bitstring_t& bits, uint8_t* output);
+  static void FromLeftAligned(const uint8_t* bytes, idx_t bit_length,
+                              bitstring_t& result);
 
   static void Concat(const bitstring_t& lhs, const bitstring_t& rhs,
                      bitstring_t& result);
@@ -100,21 +100,32 @@ class Bit {
                          bitstring_t& result);
   static void LeftShift(const bitstring_t& bit_string, idx_t shift,
                         bitstring_t& result);
-  static void BitwiseAnd(const bitstring_t& rhs, const bitstring_t& lhs,
-                         bitstring_t& result);
-  static void BitwiseOr(const bitstring_t& rhs, const bitstring_t& lhs,
-                        bitstring_t& result);
-  static void BitwiseXor(const bitstring_t& rhs, const bitstring_t& lhs,
-                         bitstring_t& result);
+  template<typename OP, irs::utils::detail::FixedString VERB>
+  static void Bitwise(const bitstring_t& rhs, const bitstring_t& lhs,
+                      bitstring_t& result) {
+    if (BitLength(lhs) != BitLength(rhs)) {
+      ThrowDifferentSizes(VERB);
+    }
+    auto* const output = data_ptr_cast(result.GetDataWriteable());
+    const auto* const right = const_data_ptr_cast(rhs.GetData());
+    const auto* const left = const_data_ptr_cast(lhs.GetData());
+    const idx_t size = lhs.GetSize();
+    output[0] = left[0];
+    for (idx_t i = 1; i < size; i++) {
+      output[i] = static_cast<uint8_t>(OP{}(left[i], right[i]));
+    }
+    Finalize(result);
+  }
   static void BitwiseNot(const bitstring_t& rhs, bitstring_t& result);
 
   static void Verify(const bitstring_t& input);
 
  private:
+  [[noreturn]] static void ThrowDifferentSizes(std::string_view verb);
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
   static void SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value);
-  static idx_t GetBitIndex(idx_t n);
+  static idx_t GetBitIndex(idx_t n) { return n / 8 + 1; }
   static uint8_t GetFirstByte(const bitstring_t& str);
 };
 

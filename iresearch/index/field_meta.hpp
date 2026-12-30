@@ -30,7 +30,6 @@
 #include <utility>
 
 #include "iresearch/index/features.hpp"
-#include "iresearch/utils/meta/attributes.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/string/string.hpp"
 

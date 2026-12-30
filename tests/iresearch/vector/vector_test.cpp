@@ -32,12 +32,14 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -198,6 +200,26 @@ TEST(vector_test, array_copies_with_and_without_selection) {
       },
       nulls);
   }
+}
+
+TEST(vector_test, copying_lists_reuses_the_child_capacity) {
+  const auto list = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
+  const auto type = duckdb::LogicalType::ARRAY(list, 3);
+  duckdb::DataChunk source;
+  duckdb::DataChunk target;
+  source.InitializeEmpty({type});
+  source.data.front().Reserve(1);
+  source.SetChildCardinality(1);
+  source.data.front().SetValue(
+    0, duckdb::Value::ARRAY(list,
+                            {duckdb::Value::LIST({1}), duckdb::Value::LIST({2}),
+                             duckdb::Value::LIST({3})}));
+  target.Initialize(duckdb::Allocator::DefaultAllocator(), {type}, 1);
+  const auto& lists = duckdb::ArrayVector::GetChild(target.data.front());
+  const auto capacity = duckdb::ListVector::GetListCapacity(lists);
+  source.Copy(target);
+  EXPECT_EQ(target.GetValue(0, 0), source.GetValue(0, 0));
+  EXPECT_EQ(duckdb::ListVector::GetListCapacity(lists), capacity);
 }
 
 TEST(vector_test, array_copies_of_dictionary_elements) {

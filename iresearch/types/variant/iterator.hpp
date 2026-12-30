@@ -288,9 +288,13 @@ class VariantObjectIterator {
     return Iterator(*this, EndPos());
   }
 
-  const std::vector<VariantObjectEntry>& OrderedEntries() const {
+  const std::vector<VariantObjectEntry>& OrderedEntries() const& {
     D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
     return ordered_entries;
+  }
+  std::vector<VariantObjectEntry> OrderedEntries() && {
+    D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
+    return std::move(ordered_entries);
   }
 
  private:

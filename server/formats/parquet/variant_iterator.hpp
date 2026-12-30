@@ -157,11 +157,8 @@ class ParquetObjectIterator {
                         const_data_ptr_t data, const_data_ptr_t end);
 
  public:
-  const ParquetObjectEntry* begin() const {  // NOLINT: match stl API
-    return ordered_entries.data();
-  }
-  const ParquetObjectEntry* end() const {  // NOLINT: match stl API
-    return ordered_entries.data() + ordered_entries.size();
+  std::vector<ParquetObjectEntry> OrderedEntries() && {
+    return std::move(ordered_entries);
   }
 
  private:

@@ -17,16 +17,21 @@
 
 #include <algorithm>
 #include <cstring>
-#include <stdexcept>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/session/result/box_renderer.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
@@ -1628,7 +1633,7 @@ class ModeDuckBoxRenderer : public ShellRenderer {
   std::unique_ptr<duckdb::ClientBoxRendererContext> render_context;
   std::unique_ptr<duckdb::BoxRendererState> render_state;
   std::unique_ptr<duckdb::ColumnDataCollectionWrapper> wrapper;
-  std::string error_str;
+  std::exception_ptr analyze_error;
 };
 
 ModeDuckBoxRenderer::ModeDuckBoxRenderer(ShellState& state)
@@ -1689,9 +1694,9 @@ void ModeDuckBoxRenderer::Analyze(RenderingQueryResult& result) {
       std::make_unique<duckdb::ClientBoxRendererContext>(*con.context);
     render_state =
       renderer.Prepare(*render_context, result.metadata.column_names, *wrapper);
-  } catch (std::exception& ex) {
+  } catch (...) {
     // store the error - throw on render
-    error_str = ex.what();
+    analyze_error = std::current_exception();
   }
 }
 
@@ -1726,14 +1731,14 @@ SuccessState ModeDuckBoxRenderer::RenderQueryResult(
   DuckBoxRenderer result_renderer(
     out, state, state.HighlightResults() && out.SupportsHighlight());
   try {
-    if (!error_str.empty()) {
-      throw std::runtime_error(error_str);
+    if (analyze_error) {
+      std::rethrow_exception(analyze_error);
     }
     render_state->Render(result_renderer);
     return SuccessState::SUCCESS;
   } catch (std::exception& ex) {
     result_renderer.RenderLayout(
-      absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
+      absl::StrCat(irs::pg::FullMessage(irs::pg::ToSqlError(ex)), "\n"));
     return SuccessState::FAILURE;
   }
 }
@@ -1858,7 +1863,8 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
     case RenderMode::PSQL:
       return CreatePsqlRenderer(*this);
     default:
-      throw std::runtime_error("Unsupported mode for GetRenderer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported mode for GetRenderer"));
   }
 }
 

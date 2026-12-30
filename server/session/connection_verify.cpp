@@ -26,7 +26,6 @@
 #include <utility>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -173,8 +172,8 @@ std::unique_ptr<duckdb::SQLStatement> ConnectionContext::VerifyPrepared(
   const auto prepared =
     RunStatement(lock, std::move(prepare), parameters, false);
   if (prepared->HasError()) {
-    if (prepared->GetErrorType() == duckdb::ExceptionType::INTERNAL) {
-      prepared->ThrowError("Failed prepare during verify: ");
+    if (prepared->GetErrorObject().errcode == ERRCODE_INTERNAL_ERROR) {
+      prepared->ThrowIfError("Failed prepare during verify: ");
     }
     return nullptr;
   }

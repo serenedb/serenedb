@@ -137,3 +137,43 @@ query
 SELECT lpf_function(5, [1, 2]);
 ----
 [{'y': 5, 'x': 1}, {'y': 5, 'x': 2}]
+
+# in a constant: a default, a domain and a setting
+statement ok
+CREATE TABLE lpf_defaults (k INT, a INT[] DEFAULT list_transform([{'a': 1}, {'a': 2}], lambda x: x.a),
+	b INT[] DEFAULT list_transform([{'a': {'b': 7}}], lambda x: x.a.b));
+
+query
+INSERT INTO lpf_defaults (k) VALUES (1) RETURNING a, b;
+----
+{1,2}	{7}
+
+statement ok
+CREATE DOMAIN lpf_domain AS INT[] DEFAULT list_transform([{'a': 5}], lambda x: x.a);
+
+statement error
+CREATE TABLE lpf_refused (k INT, l INT[] DEFAULT list_transform([{'a': 1}], lambda x: y.a));
+----
+<REGEX>:.*DEFAULT value cannot contain column names.*
+
+
+# in the conditions and values of MERGE and ON CONFLICT
+statement ok
+CREATE TABLE lpf_target (k INT PRIMARY KEY, v INT, s STRUCT(a INT));
+
+statement ok
+INSERT INTO lpf_target VALUES (1, 1, {'a': 5}), (2, 2, {'a': 6});
+
+query
+MERGE INTO lpf_target t USING (VALUES (1, {'a': 5}), (2, {'a': 5})) s(k, w) ON t.k = s.k
+WHEN MATCHED AND list_transform([t.s, s.w], lambda x: x.a) = [5, 5] THEN UPDATE SET v = list_transform([{'a': t.v}], lambda x: x.a + 10)[1]
+WHEN MATCHED THEN DO NOTHING
+RETURNING t.k, v;
+----
+1	11
+
+query
+INSERT INTO lpf_target VALUES (1, 0, NULL), (2, 0, NULL) ON CONFLICT (k) DO UPDATE SET v = 100
+WHERE list_filter([lpf_target.s], lambda x: x.a = 6) <> [] RETURNING k, v;
+----
+2	100

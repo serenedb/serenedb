@@ -21,6 +21,8 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -207,9 +209,11 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
                 ? value.DefaultTryCastAs(type)
                 : value.TryCastAs(context, type);
   if (!cast) {
-    throw InvalidInputException(
-      "Unable to cast '%s' (from hive partition column '%s') to: '%s'",
-      value.ToString(), absl::AsciiStrToUpper(key), type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Unable to cast '", value.ToString(),
+              "' (from hive partition column '", absl::AsciiStrToUpper(key),
+              "') to: '", type.ToString(), "'"));
   }
   return std::move(*cast);
 }
@@ -231,11 +235,6 @@ void HivePartitioning::ApplyFiltersToFileList(
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
       filters.empty()) {
     return;
-  }
-
-  if (!info.extra_info.total_files.IsValid()) {
-    info.extra_info.file_filter_expressions =
-      std::vector<std::unique_ptr<Expression>>();
   }
 
   for (auto& file : files) {
@@ -278,38 +277,6 @@ void HivePartitioning::ApplyFiltersToFileList(
   }
 
   D_ASSERT(filters.size() >= pruned_filters.size());
-
-  for (idx_t i = 0;
-       i < filters.size() && info.extra_info.file_filter_expressions; i++) {
-    if (have_preserved_filter[i]) {
-      continue;
-    }
-    auto retained = filters[i]->Copy();
-    bool representable = true;
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      retained, [&](auto& column, std::unique_ptr<Expression>&) {
-        auto binding = column.Binding();
-        if (column.Depth() != 0 || binding.table_index != table_index ||
-            binding.column_index.GetIndex() >= info.column_indexes.size()) {
-          representable = false;
-          return;
-        }
-        auto& index = info.column_indexes[binding.column_index.GetIndex()];
-        if (index.IsVirtualColumn() || index.IsPushdownExtract() ||
-            index.HasType()) {
-          representable = false;
-          return;
-        }
-        column.BindingMutable() =
-          ColumnBinding(TableIndex(ExtraOperatorInfo::FILE_FILTER_TABLE_INDEX),
-                        ProjectionIndex(index.GetPrimaryIndex()));
-      });
-    if (!representable) {
-      info.extra_info.file_filter_expressions.reset();
-      break;
-    }
-    info.extra_info.file_filter_expressions->push_back(std::move(retained));
-  }
 
   info.extra_info.total_files = files.size();
   info.extra_info.filtered_files = pruned_files.size();

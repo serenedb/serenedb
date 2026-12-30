@@ -17,6 +17,9 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
 
@@ -118,9 +121,11 @@ void GroupedAggregateData::InitializeGroupby(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
     if (!aggr.Function().HasStateCombineCallback()) {
-      throw InternalException(
-        "Aggregate function %s is missing a combine method",
-        aggr.Function().GetName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aggregate function ",
+                SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+                " is missing a combine method"));
     }
     aggregates.push_back(std::move(expr));
   }
@@ -149,8 +154,11 @@ void GroupedAggregateData::InitializeDistinct(
     }
   }
   if (!aggr.Function().HasStateCombineCallback()) {
-    throw InternalException("Aggregate function %s is missing a combine method",
-                            aggr.Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Aggregate function ",
+              SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+              " is missing a combine method"));
   }
 }
 

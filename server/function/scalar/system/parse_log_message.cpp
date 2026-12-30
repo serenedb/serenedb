@@ -14,6 +14,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/map.hpp"
@@ -45,15 +47,16 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
   auto& arguments = input.GetArguments();
 
   if (arguments.size() != 2) {
-    throw BinderException("structured_log_schema: expects 1 argument",
-                          arguments[0]->GetAlias());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("structured_log_schema: expects 1 argument"));
   }
 
   auto type_val = input.GetConstant(0);
 
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-    throw BinderException(
-      "structured_log_schema: 'log_type' argument must be a string");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("structured_log_schema: 'log_type' argument must be a string"));
   }
 
   auto type = StringValue::Get(type_val);
@@ -61,7 +64,8 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
   const auto* lookup = irs::Runtime::Get().Logs().LookupLogType(type);
 
   if (!lookup) {
-    throw InvalidInputException("structured_log_schema: '%s' not found", type);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("structured_log_schema: '", type, "' not found"));
   }
 
   bound_function.SetReturnType(

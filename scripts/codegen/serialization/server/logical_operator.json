@@ -219,12 +219,6 @@
         "id": 201,
         "name": "offset_val",
         "type": "BoundLimitNode"
-      },
-      {
-        "id": 202,
-        "name": "unpruned_offset",
-        "type": "optional_idx",
-        "default": "optional_idx()"
       }
     ],
     "constructor": [
@@ -272,12 +266,6 @@
         "id": 202,
         "name": "offset",
         "type": "idx_t"
-      },
-      {
-        "id": 203,
-        "name": "unpruned_offset",
-        "type": "optional_idx",
-        "default": "optional_idx()"
       },
       {
         "name": "projection_map",

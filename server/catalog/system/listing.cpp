@@ -186,11 +186,6 @@ std::optional<std::string> CreateRemoteText(
 
 }  // namespace
 
-std::unique_ptr<FunctionData> CatalogListingBindData::Bind(
-  ClientContext&, TableFunctionBindInput&) {
-  return std::make_unique<CatalogListingBindData>();
-}
-
 std::unique_ptr<FunctionData> CatalogListingBindData::Copy() const {
   auto copy = std::make_unique<CatalogListingBindData>();
   copy->database_filters.reserve(database_filters.size());

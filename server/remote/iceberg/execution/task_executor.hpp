@@ -41,7 +41,6 @@ class IcebergTaskExecutor {
                       IcebergFileScanTask task,
                       std::vector<ColumnIndex> column_indexes,
                       std::unique_ptr<Expression> row_filter);
-  ~IcebergTaskExecutor();
 
   //! Creates a private scanner that claims work from the shared Parquet scan.
   std::unique_ptr<LocalTableFunctionState> InitializeLocal(

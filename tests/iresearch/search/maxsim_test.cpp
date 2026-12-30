@@ -127,8 +127,8 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
       return col;
     };
     const tests::IndexOptions opts{
-      .fields = tests::FieldOptions(std::move(columns), DEFAULT_ROW_GROUP_SIZE,
-                                    std::move(anns)),
+      .fields = tests::FieldOptions(
+        std::move(columns), duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns)),
     };
     uint32_t total = 0;
     for (uint32_t list = 0; list < GetParam().lists; ++list) {

@@ -34,12 +34,18 @@ enum class ExceptionFormatValueType : uint8_t {
 };
 
 struct ExceptionFormatValue {
-  ExceptionFormatValue(double dbl_val);       // NOLINT
-  ExceptionFormatValue(int64_t int_val);      // NOLINT
-  ExceptionFormatValue(idx_t uint_val);       // NOLINT
-  ExceptionFormatValue(std::string str_val);  // NOLINT
-  ExceptionFormatValue(hugeint_t hg_val);     // NOLINT
-  ExceptionFormatValue(uhugeint_t uhg_val);   // NOLINT
+  ExceptionFormatValue(double dbl_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_DOUBLE),
+      dbl_val(dbl_val) {}  // NOLINT
+  ExceptionFormatValue(int64_t int_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_INTEGER),
+      int_val(int_val) {}                // NOLINT
+  ExceptionFormatValue(idx_t uint_val);  // NOLINT
+  ExceptionFormatValue(std::string str_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
+      str_val(std::move(str_val)) {}         // NOLINT
+  ExceptionFormatValue(hugeint_t hg_val);    // NOLINT
+  ExceptionFormatValue(uhugeint_t uhg_val);  // NOLINT
 
   ExceptionFormatValueType type;
 

@@ -72,7 +72,7 @@ class JsonLeafReader {
 
  private:
   JsonLeaf StringOf(std::string_view body) {
-    if (body.find('\\') == std::string_view::npos) {
+    if (!body.contains('\\')) {
       return {.kind = JsonLeafKind::String, .string = body};
     }
     if (_parser.capacity() == 0 &&

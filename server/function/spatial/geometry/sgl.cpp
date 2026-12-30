@@ -372,11 +372,7 @@ namespace {
 class vertex_vec {
  public:
   vertex_vec(allocator& alloc, uint32_t vertex_width)
-    : alloc(alloc),
-      vertex_width(vertex_width),
-      vertex_count(0),
-      vertex_total(0),
-      vertex_array(nullptr) {}
+    : alloc(alloc), vertex_width(vertex_width) {}
 
   void push_back(const vertex_xyzm& vertex) {
     reserve(vertex_count + 1);
@@ -387,7 +383,7 @@ class vertex_vec {
 
   void reserve(uint32_t new_size) {
     if (new_size > vertex_total) {
-      if (vertex_array == nullptr) {
+      if (!vertex_array) {
         const auto new_total = std::max(new_size, static_cast<uint32_t>(4));
         vertex_array =
           static_cast<char*>(alloc.alloc(new_total * vertex_width));
@@ -418,9 +414,9 @@ class vertex_vec {
  private:
   allocator& alloc;
   uint32_t vertex_width;
-  uint32_t vertex_count;
-  uint32_t vertex_total;
-  char* vertex_array;
+  uint32_t vertex_count{0};
+  uint32_t vertex_total{0};
+  char* vertex_array{nullptr};
 };
 
 }  // namespace

@@ -28,9 +28,7 @@ LogicalLookupJoin::LogicalLookupJoin(
   : LogicalUnconditionalJoin(LogicalOperatorType::LOGICAL_LOOKUP_JOIN,
                              std::move(ids), std::move(source)) {
   expressions = std::move(row_ids);
-  if (children[0]->has_estimated_cardinality) {
-    SetEstimatedCardinality(children[0]->estimated_cardinality);
-  }
+  CopyEstimateFrom(*children[0]);
 }
 
 idx_t LogicalLookupJoin::EstimateCardinality(ClientContext& context) {

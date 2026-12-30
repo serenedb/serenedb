@@ -65,11 +65,6 @@ const sdb::catalog::RoleAccess& BindScalarFunctionInput::Role() const {
                  : sdb::ConnectionContext::Get(GetClientContext()).Role();
 }
 
-std::unique_ptr<Expression> BucketRewrite::UnbucketCore(
-  std::unique_ptr<Expression> bucket) const {
-  return Unbucket(std::move(bucket));
-}
-
 void ThrowNonFallibleFunctionError(const Identifier& name,
                                    const std::exception& ex) {
   const ErrorData error{ex};
@@ -123,24 +118,6 @@ ScalarFunction::ScalarFunction(
 }
 
 ScalarFunction::ScalarFunction(
-  std::vector<LogicalType> arguments, LogicalType return_type,
-  scalar_function_t function, bind_scalar_function_t bind,
-  function_statistics_t statistics, init_local_state_t init_local_state,
-  LogicalType varargs, FunctionStability stability,
-  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
-  : ScalarFunction{Identifier{},
-                   std::move(arguments),
-                   std::move(return_type),
-                   std::move(function),
-                   bind,
-                   statistics,
-                   init_local_state,
-                   std::move(varargs),
-                   stability,
-                   null_handling,
-                   bind_lambda} {}
-
-ScalarFunction::ScalarFunction(
   Identifier name, std::initializer_list<FunctionParameter> parameters,
   LogicalType return_type, scalar_function_t function,
   bind_scalar_function_t bind, function_statistics_t statistics,
@@ -164,24 +141,6 @@ ScalarFunction::ScalarFunction(
     signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
   }
 }
-
-ScalarFunction::ScalarFunction(
-  std::initializer_list<FunctionParameter> parameters, LogicalType return_type,
-  scalar_function_t function, bind_scalar_function_t bind,
-  function_statistics_t statistics, init_local_state_t init_local_state,
-  LogicalType varargs, FunctionStability stability,
-  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
-  : ScalarFunction{Identifier{},
-                   parameters,
-                   std::move(return_type),
-                   std::move(function),
-                   bind,
-                   statistics,
-                   init_local_state,
-                   std::move(varargs),
-                   stability,
-                   null_handling,
-                   bind_lambda} {}
 
 void ScalarFunction::NopFunction(DataChunk& input, ExpressionState&,
                                  Vector& result) {

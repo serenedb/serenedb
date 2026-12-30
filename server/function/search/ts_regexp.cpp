@@ -54,7 +54,7 @@ RegexpArgs ParseRegexpArgs(const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
     "Example: ts_regexp('abc.*') or ts_regexp('foo', 'posix'). "
     "Syntax is 'perl' (default) or 'posix'.";
-  SDB_ASSERT(func.GetChildren().size() >= 1 && func.GetChildren().size() <= 2);
+  SDB_ASSERT(!func.GetChildren().empty() && func.GetChildren().size() <= 2);
   RegexpArgs args;
   GetVarcharArg(*func.GetChildren()[0], args.pattern,
                 {"ts_regexp pattern", kSyntaxHint});

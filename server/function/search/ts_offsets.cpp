@@ -94,7 +94,7 @@ class SortingOffsetTokenizer final
     const auto starts = _tokens.offs_start();
     const auto ends = _tokens.offs_end();
     _order.resize(terms.size());
-    std::iota(_order.begin(), _order.end(), uint32_t{0});
+    absl::c_iota(_order, 0);
     absl::c_sort(_order, [&](uint32_t l, uint32_t r) {
       if (starts[l] != starts[r]) {
         return starts[l] < starts[r];

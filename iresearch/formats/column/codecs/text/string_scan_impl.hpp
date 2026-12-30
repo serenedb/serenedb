@@ -547,7 +547,7 @@ struct FetchFrames {
   ScratchVector<EntryAt> order;
   std::shared_ptr<DecodedDictionary> decoded;
   HeapReference heap_reference;
-  typename Leaf::Fetch leaf;
+  Leaf::Fetch leaf;
 };
 
 template<typename Scan>
@@ -765,7 +765,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
 
 template<typename Scan, ColumnOutput O>
 inline constexpr DecompressionFunction kCommonOutput = [] consteval {
-  using Leaf = typename Scan::Leaf;
+  using Leaf = Scan::Leaf;
   auto f = kViaStrings<kStringDecompression<Scan>>;
   if constexpr (!kReadsText<O>) {
     f.fetch_rows = FetchLengths<Scan, O>;

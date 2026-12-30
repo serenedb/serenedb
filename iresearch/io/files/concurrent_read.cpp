@@ -28,23 +28,6 @@ namespace {
 
 constexpr idx_t MAX_READ_BYTES = idx_t(1) << 30;
 
-class FileReadTask : public BaseExecutorTask {
- public:
-  FileReadTask(TaskExecutor& executor, FileHandle& handle_p,
-               const FileRead& read_p, QueryContext context_p)
-    : BaseExecutorTask(executor),
-      handle(handle_p),
-      read(read_p),
-      context(context_p) {}
-
-  void ExecuteTask() override { ReadFileAt(handle, read, context); }
-
- private:
-  FileHandle& handle;
-  FileRead read;
-  QueryContext context;
-};
-
 }  // namespace
 
 void ReadFileAt(FileHandle& handle, const FileRead& read,
@@ -59,7 +42,8 @@ void ScheduleFileReads(TaskExecutor& executor, FileHandle& handle,
                        std::span<const FileRead> reads, QueryContext context) {
   for (const auto& read : reads) {
     executor.ScheduleTask(
-      std::make_unique<FileReadTask>(executor, handle, read, context));
+      [&handle, read, context] { ReadFileAt(handle, read, context); },
+      "FileReadTask");
   }
 }
 

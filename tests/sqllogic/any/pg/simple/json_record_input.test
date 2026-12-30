@@ -1,0 +1,31 @@
+statement ok
+CREATE TYPE json_input_pair AS (id integer, label text);
+
+
+query
+SELECT id, label FROM json_populate_recordset(
+  ROW(0, 'fallback')::json_input_pair,
+  '[{"id":1},{"id":2,"label":null},{"id":3,"label":"last"}]'
+) ORDER BY id;
+----
+id	label
+1	fallback
+2	NULL
+3	last
+
+
+statement error
+SELECT * FROM json_populate_recordset(NULL::json_input_pair, 'null');
+----
+db error: ERROR: cannot call json_populate_recordset on a scalar
+
+
+statement error
+SELECT json_populate_record(NULL::json_input_pair, '{"id":1,"label":"a\u0000b"}');
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement ok
+DROP TYPE json_input_pair;

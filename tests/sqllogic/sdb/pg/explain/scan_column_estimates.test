@@ -1,0 +1,35 @@
+statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
+CREATE TEMP TABLE stats_scan AS SELECT i % 10 AS k, i AS v FROM range(100) t(i);
+
+statement ok
+ANALYZE stats_scan;
+
+query
+EXPLAIN (FORMAT compact) SELECT v, k FROM stats_scan WHERE k = 3;
+----
+QUERY PLAN
+PROJECTION (est=10) Expressions: v, k
+  IRESEARCH_SCAN (est=10) Column Filter: (k = 3); Table: pg_temp.stats_scan
+
+query
+EXPLAIN (FORMAT compact) SELECT k, v FROM stats_scan;
+----
+QUERY PLAN
+PROJECTION (est=100) Expressions: k, v
+  IRESEARCH_SCAN (est=100) Table: pg_temp.stats_scan
+
+query
+EXPLAIN (FORMAT compact)
+SELECT * FROM range(40) t(i)
+WHERE i IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+            18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33);
+----
+QUERY PLAN
+PROJECTION (est=8) Expressions: i
+  FILTER (est=8) Expressions: IN (...)
+    COMPARISON_JOIN (est=40) Join Type: MARK; Conditions: (i = #0)
+      RANGE (est=40)
+      CHUNK_GET (est=33)

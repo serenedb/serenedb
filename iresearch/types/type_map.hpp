@@ -28,9 +28,6 @@ template<typename T>
 using type_map_t =
   irs::containers::FlatHashMap<LogicalType, T, LogicalTypeHashFunction>;
 
-using type_set_t =
-  irs::containers::FlatHashSet<LogicalType, LogicalTypeHashFunction>;
-
 struct LogicalTypeIdHashFunction {
   uint64_t operator()(const LogicalTypeId& type_id) const {
     return duckdb::Hash<uint8_t>((uint8_t)type_id);
@@ -40,8 +37,5 @@ struct LogicalTypeIdHashFunction {
 template<typename T>
 using type_id_map_t =
   irs::containers::FlatHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction>;
-
-using type_id_set_t =
-  irs::containers::FlatHashSet<LogicalTypeId, LogicalTypeIdHashFunction>;
 
 }  // namespace duckdb

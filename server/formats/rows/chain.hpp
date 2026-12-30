@@ -25,6 +25,7 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/synchronization/mutex.h"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -87,10 +88,10 @@ class RowChain {
       START from;
       {
         const absl::MutexLock guard(&lock);
-        const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+        const auto ready = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
           return resolved >= range || computing[resolved] == 0;
         };
-        lock.Await(absl::Condition(&ready));
+        TaskScheduler::Await(lock, ready);
         if (resolved >= range) {
           return starts[range];
         }

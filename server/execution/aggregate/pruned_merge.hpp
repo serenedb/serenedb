@@ -85,7 +85,9 @@ class PrunedMerge {
   bool NextChunk();
   size_t MergeChunk();
   void CombineRows(const duckdb::SelectionVector& sel, size_t count);
-  bool IsTableFull() const;
+  bool IsTableFull() const {
+    return _table.Count() + STANDARD_VECTOR_SIZE > _table.ResizeThreshold();
+  }
   void TryStartFilter();
   void ClosePlan();
   void Slice(size_t bits);

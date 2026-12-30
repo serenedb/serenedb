@@ -82,10 +82,10 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
 
 }  // namespace
 
-std::exception_ptr SqlError(int code, std::string message) {
-  return std::make_exception_ptr(irs::SqlException{
-    SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(std::move(message))),
-    std::source_location::current()});
+std::exception_ptr SqlError(int code, std::string_view message) {
+  return std::make_exception_ptr(
+    irs::SqlException{SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)),
+                      std::source_location::current()});
 }
 
 std::exception_ptr InvalidUtf8Error(std::string_view field) {

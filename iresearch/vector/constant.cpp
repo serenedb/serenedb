@@ -123,9 +123,7 @@ void ConstantVector::SetNull(Vector& vector, bool is_null) {
         D_ASSERT(array_size == 1);
         ConstantVector::SetNull(child, is_null);
       } else {
-        for (idx_t i = 0; i < array_size; i++) {
-          FlatVector::SetNull(child, i, is_null);
-        }
+        FlatVector::SetNulls(child, 0, array_size);
       }
     }
   }

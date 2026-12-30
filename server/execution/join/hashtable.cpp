@@ -18,10 +18,13 @@
 
 #include <bit>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -94,13 +97,8 @@ void DictionaryOwnershipCache::Reset() {
   }
 }
 
-JoinHashTable::SharedState::SharedState()
-  : keys_to_compare_sel(STANDARD_VECTOR_SIZE),
-    keys_no_match_sel(STANDARD_VECTOR_SIZE) {}
-
 JoinHashTable::ProbeState::ProbeState()
-  : SharedState(),
-    hashes(LogicalType::HASH),
+  : hashes(LogicalType::HASH),
     ht_offsets_and_salts_v(LogicalType::UBIGINT),
     hashes_dense_v(LogicalType::HASH),
     rows_to_probe_sel(STANDARD_VECTOR_SIZE),
@@ -115,12 +113,8 @@ void JoinHashTable::ProbeState::Reset() {
   dict_state.reset();
 }
 
-JoinHashTable::ProbeDictionaryState::ProbeDictionaryState()
-  : unique_entries(STANDARD_VECTOR_SIZE) {}
-
 JoinHashTable::InsertState::InsertState(const JoinHashTable& ht)
-  : SharedState(),
-    salt_v(LogicalType::UBIGINT),
+  : salt_v(LogicalType::UBIGINT),
     remaining_sel(STANDARD_VECTOR_SIZE),
     key_match_sel(STANDARD_VECTOR_SIZE),
     rhs_row_locations(LogicalType::POINTER) {
@@ -144,11 +138,8 @@ JoinHashTable::JoinHashTable(ClientContext& context_p,
     conditions(conditions_p),
     build_types(std::move(btypes)),
     output_columns(output_columns_p),
-    tuple_size(0),
     vfound(Value::BOOLEAN(false), count_t(STANDARD_VECTOR_SIZE)),
     join_type(type_p),
-    finalized(false),
-    has_null(false),
     residual_predicate(predicate_ptr),
     radix_bits(initial_radix_bits) {
   // store residual predicate information
@@ -219,9 +210,8 @@ void JoinHashTable::FinishInitWithLayout(
   // Initialize the row matcher that are used for filtering during the probing
   // only if there are non-equality preds
   if (!non_equality_predicates.empty()) {
-    row_matcher_probe = std::unique_ptr<RowMatcher>(new RowMatcher());
-    row_matcher_probe_no_match_sel =
-      std::unique_ptr<RowMatcher>(new RowMatcher());
+    row_matcher_probe = std::make_unique<RowMatcher>();
+    row_matcher_probe_no_match_sel = std::make_unique<RowMatcher>();
 
     row_matcher_probe->Initialize(false, *layout_ptr, non_equality_predicates,
                                   non_equality_predicate_columns);
@@ -266,10 +256,6 @@ void JoinHashTable::InitializeUncorrelatedMarkJoin() {
   mark_join_info.uncorrelated_has_null = false;
   mark_join_info.uncorrelated_condition_rows =
     std::make_unique<ColumnDataCollection>(context, condition_types);
-}
-
-bool JoinHashTable::HasUncorrelatedMarkJoin() const {
-  return bool(mark_join_info.uncorrelated_condition_rows);
 }
 
 void JoinHashTable::InitializeCorrelatedMarkJoin() {
@@ -631,7 +617,7 @@ static idx_t ProbeForPointersBranchless(
   const idx_t compare_count = SelectionVector::SelectFromBoolean(
     is_match, nullptr, count,
     {state.keys_to_compare_sel.data(), STANDARD_VECTOR_SIZE});
-  if (HAS_SEL) {
+  if constexpr (HAS_SEL) {
     for (idx_t i = 0; i < compare_count; i++) {
       const auto dense_index = state.keys_to_compare_sel.get_index(i);
       state.keys_to_compare_sel.set_index(i, row_sel->get_index(dense_index));
@@ -1320,8 +1306,8 @@ static inline data_ptr_t InsertRowToEntry(std::atomic<ht_entry_t>& entry,
                                           const hash_t& salt,
                                           const idx_t& pointer_offset) {
   const ht_entry_t desired_entry(salt, row_ptr_to_insert);
-  if (PARALLEL) {
-    if (EXPECT_EMPTY) {
+  if constexpr (PARALLEL) {
+    if constexpr (EXPECT_EMPTY) {
       // Add nullptr to the end of the list to mark the end
       StorePointer(nullptr, row_ptr_to_insert + pointer_offset);
 
@@ -1537,11 +1523,11 @@ static void InsertHashesLoop(
         const auto potential_collided_ptr = InsertRowToEntry<PARALLEL, true>(
           atomic_entry, row_ptr_to_insert, salt, pointer_offset);
 
-        if (PARALLEL) {
+        if constexpr (PARALLEL) {
           // if the insertion was not successful, the entry was occupied in the
           // meantime, so we have to compare the keys and insert the row to the
           // next entry
-          if (potential_collided_ptr != nullptr) [[unlikely]] {
+          if (potential_collided_ptr) [[unlikely]] {
             // if the entry was occupied, we need to compare the keys and insert
             // the row to the next entry we need to compare the keys and insert
             // the row to the next entry
@@ -1748,11 +1734,6 @@ void JoinHashTable::InitializeBloomFilters(std::span<const idx_t> key_idxs,
     filter = std::make_shared<BloomFilter>();
     filter->Initialize(context, build_estimate, key_budget);
   }
-}
-
-std::shared_ptr<BloomFilter> JoinHashTable::GetBloomFilter(
-  idx_t key_idx) const {
-  return key_idx < bloom_filters.size() ? bloom_filters[key_idx] : nullptr;
 }
 
 void JoinHashTable::SealBloomFilters() {
@@ -2374,17 +2355,13 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
                              TupleDataChunkState& key_state_p)
   : key_state(key_state_p),
     pointers(LogicalType::POINTER),
-    count(0),
     sel_vector(STANDARD_VECTOR_SIZE),
     chain_match_sel_vector(STANDARD_VECTOR_SIZE),
     chain_no_match_sel_vector(STANDARD_VECTOR_SIZE),
     found_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
     ht(ht_p),
-    finished(false),
-    is_null(true),
     rhs_pointers(LogicalType::POINTER),
     lhs_sel_vector(STANDARD_VECTOR_SIZE),
-    last_match_count(0),
     last_sel_vector(STANDARD_VECTOR_SIZE),
     dictionary_gather_state(ht.output_columns.size()) {
   if (ht.residual_predicate) {
@@ -2673,15 +2650,6 @@ void JoinHashTable::FindDecidingRows(
       });
     });
   });
-}
-
-void ScanStructure::AdvancePointers(const SelectionVector& sel,
-                                    idx_t sel_count) {
-  count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
-}
-
-void ScanStructure::AdvancePointers() {
-  AdvancePointers(this->sel_vector, this->count);
 }
 
 void ScanStructure::GatherResult(Vector& result,
@@ -3335,7 +3303,7 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
   }
 
   // extract OUTPUT columns from probe_data
-  D_ASSERT(ht.lhs_output_in_probe.size() > 0);
+  D_ASSERT(!ht.lhs_output_in_probe.empty());
   for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
     idx_t probe_col_idx = ht.lhs_output_in_probe[i];
     result.data[i].Reference(probe_data.data[probe_col_idx]);
@@ -3392,7 +3360,7 @@ void ScanStructure::NextUniqueLeftJoin(DataChunk& keys, DataChunk& probe_data,
     {result_sel.data(), result_sel.Capacity()});
 
   // Reference the columns of the left side from the result (zero-copy).
-  D_ASSERT(ht.lhs_output_in_probe.size() > 0);
+  D_ASSERT(!ht.lhs_output_in_probe.empty());
   for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
     idx_t probe_col_idx = ht.lhs_output_in_probe[i];
     result.data[i].Reference(probe_data.data[probe_col_idx]);
@@ -3615,10 +3583,6 @@ idx_t JoinHashTable::GetRemainingSize() const {
          GetRetainedDictionarySize();
 }
 
-void JoinHashTable::Unpartition() {
-  data_collection = sink_collection->GetUnpartitioned();
-}
-
 void JoinHashTable::SetRepartitionRadixBits(const idx_t max_ht_size,
                                             const idx_t max_partition_size,
                                             const idx_t max_partition_count) {
@@ -3664,18 +3628,6 @@ void JoinHashTable::InitializePartitionMasks() {
 
   current_partition_count.store(0, std::memory_order_relaxed);
   finished_partition_count.store(0, std::memory_order_relaxed);
-}
-
-idx_t JoinHashTable::CurrentPartitionCount() const {
-  return current_partition_count.load(std::memory_order_relaxed);
-}
-
-const ValidityMask& JoinHashTable::GetCurrentPartitions() const {
-  return current_partitions;
-}
-
-idx_t JoinHashTable::FinishedPartitionCount() const {
-  return finished_partition_count.load(std::memory_order_relaxed);
 }
 
 void JoinHashTable::Repartition(JoinHashTable& global_ht) {
@@ -3894,10 +3846,7 @@ ProbeSpill::ProbeSpill(JoinHashTable& ht, ClientContext& context,
   : ht(ht), context(context), probe_types(probe_types) {
   global_partitions = std::make_unique<RadixPartitionedColumnData>(
     context, probe_types, ht.radix_bits, probe_types.size() - 1);
-  column_ids.reserve(probe_types.size());
-  for (column_t column_id = 0; column_id < probe_types.size(); column_id++) {
-    column_ids.emplace_back(column_id);
-  }
+  column_ids = irs::Indexes<column_t>(probe_types.size());
 }
 
 ProbeSpillLocalState ProbeSpill::RegisterThread() {

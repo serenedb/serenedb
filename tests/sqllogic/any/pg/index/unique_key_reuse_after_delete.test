@@ -1,0 +1,72 @@
+statement ok
+CREATE TABLE ukr_orders (id int PRIMARY KEY, tenant int, code text, active bool);
+
+statement count 6
+INSERT INTO ukr_orders VALUES
+    (1, 1, 'north', true), (2, 1, 'north', true), (3, 1, 'north', true),
+    (4, 1, 'north', false), (5, 2, 'north', true), (6, 1, NULL, true);
+
+statement count 1
+DELETE FROM ukr_orders WHERE id = 1;
+
+statement error
+CREATE UNIQUE INDEX ukr_live ON ukr_orders (tenant, code) WHERE active;
+----
+db error: ERROR: could not create unique index "ukr_live"
+DETAIL: Key (tenant, code)=(1, north) is duplicated.
+
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM ukr_orders WHERE id = 2;
+
+statement ok
+CREATE UNIQUE INDEX ukr_live ON ukr_orders (tenant, code) WHERE active;
+
+statement ok
+COMMIT;
+
+statement error
+UPDATE ukr_orders SET active = true WHERE id = 4;
+----
+db error: ERROR: duplicate key value violates unique constraint "ukr_live"
+DETAIL: Key (tenant, code)=(1, north) already exists.
+
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM ukr_orders WHERE id = 3;
+
+query
+UPDATE ukr_orders SET active = true WHERE id = 4 RETURNING id, tenant, code;
+----
+id	tenant	code
+4	1	north
+
+statement ok
+ROLLBACK;
+
+query rowsort
+INSERT INTO ukr_orders VALUES (7, 1, 'north', true), (8, 1, NULL, true), (9, 2, 'north', false)
+ON CONFLICT (tenant, code) WHERE active DO NOTHING
+RETURNING id, tenant, code;
+----
+id	tenant	code
+8	1	NULL
+9	2	north
+
+query
+SELECT id, tenant, code FROM ukr_orders WHERE active ORDER BY id;
+----
+id	tenant	code
+3	1	north
+5	2	north
+6	1	NULL
+8	1	NULL
+
+statement ok
+DROP TABLE ukr_orders;

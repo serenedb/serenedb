@@ -695,7 +695,7 @@ idx_t GroupMerger::MergePart(const idx_t part) {
   idx_t run_count = 0;
   for (const auto& run : sink.runs) {
     const auto added = run->RowsOf(part, sink.parts.size());
-    merged.insert(merged.end(), added.begin(), added.end());
+    merged.append_range(added);
     run_count += !added.empty();
   }
   const auto row_count = merged.size();
@@ -1033,7 +1033,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext& context,
   std::optional<GroupMerger> merger;
   collected.Add(std::move(rows), [&](std::vector<data_ptr_t>& best,
                                      const std::vector<data_ptr_t>& other) {
-    best.insert(best.end(), other.begin(), other.end());
+    best.append_range(other);
     if (!merger) {
       merger.emplace(context, top_n, *this);
     }
@@ -1100,7 +1100,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext& context,
         }
       });
     for (const auto& part : parts) {
-      rows.insert(rows.end(), part.rows.begin(), part.rows.end());
+      rows.append_range(part.rows);
     }
   }
   rows = irs::FirstRows(context, bound, runs[0]->Groups(), rows);
@@ -1426,16 +1426,6 @@ class GroupTopNLocalSourceState : public LocalSourceState {
 
 }  // namespace
 
-GroupTopNTable::GroupTopNTable(GroupingSet& grouping_set_p,
-                               const GroupedAggregateData& op_p,
-                               TupleDataValidityType group_validity_p,
-                               GroupLimit group_limit_p, bool is_sorted_p,
-                               idx_t offset_p)
-  : GroupingSetTable(grouping_set_p, op_p, group_validity_p),
-    group_limit(std::move(group_limit_p)),
-    is_sorted(is_sorted_p),
-    offset(offset_p) {}
-
 static bool RunsOnFewThreads(ClientContext& context) {
   static constexpr idx_t FEW_THREADS = 2;
   return TaskScheduler::QueryThreads(context) <= FEW_THREADS;
@@ -1520,12 +1510,6 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext& context,
                                           idx_t thread_count) const {
   downCast<GroupTopNGlobalSinkState>(gstate).Clear(context, *this,
                                                    thread_count);
-}
-
-void GroupTopNTable::AdjustScheduledWorkers(ClientContext& context,
-                                            GlobalSinkState& gstate,
-                                            idx_t scheduled_workers) const {
-  ResetGlobalSinkState(context, gstate, scheduled_workers);
 }
 
 void GroupTopNTable::ResetLocalSinkState(ExecutionContext&, GlobalSinkState&,
@@ -1712,9 +1696,8 @@ ProgressData GroupTopNTable::GetProgress(ClientContext& context,
       context, *sink.partitioned->sink,
       gstate.Partitioned(context, *sink.partitioned));
   }
-  const auto rows = sink.row_count;
-  const auto done = gstate.done_rows.load(std::memory_order_relaxed);
-  return ProgressData{double(done), double(std::max<idx_t>(rows, 1)), false};
+  return ProgressData::Of(gstate.done_rows.load(std::memory_order_relaxed),
+                          sink.row_count);
 }
 
 idx_t GroupTopNTable::MaxThreads(GlobalSinkState& sink_p) const {

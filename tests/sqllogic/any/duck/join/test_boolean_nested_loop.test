@@ -1,0 +1,55 @@
+statement ok
+SET nested_loop_join_threshold = 8192;
+
+statement ok
+CREATE VIEW flags AS
+SELECT * FROM (VALUES (1, false), (2, true), (3, NULL)) t(id, flag);
+
+query
+SELECT p.id AS probe, b.id AS candidate
+FROM flags p FULL JOIN flags b ON p.flag < b.flag
+ORDER BY p.id NULLS LAST, b.id;
+----
+probe	candidate
+1	2
+2	NULL
+3	NULL
+NULL	1
+NULL	3
+
+query
+SELECT p.id AS probe, b.id AS candidate
+FROM flags p LEFT JOIN flags b ON p.flag IS DISTINCT FROM b.flag AND p.id < b.id
+ORDER BY p.id, b.id;
+----
+probe	candidate
+1	2
+1	3
+2	3
+3	NULL
+
+query
+SELECT p.id, count(b.i) AS matches, min(b.i) AS first_match, max(b.i) AS last_match
+FROM flags p LEFT JOIN range(4097) b(i)
+  ON p.flag <> (b.i % 2 = 0)
+GROUP BY p.id ORDER BY p.id;
+----
+id	matches	first_match	last_match
+1	2049	0	4096
+2	2048	1	4095
+3	0	NULL	NULL
+
+query
+SELECT p.id, count(b.i) AS matches
+FROM flags p LEFT JOIN range(4097) b(i)
+  ON p.flag IS DISTINCT FROM (b.i % 2 = 0)
+ AND (p.id + b.i) % 2 = 1
+GROUP BY p.id ORDER BY p.id;
+----
+id	matches
+1	2049
+2	2048
+3	2049
+
+statement ok
+RESET nested_loop_join_threshold;

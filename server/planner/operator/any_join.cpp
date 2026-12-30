@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-LogicalAnyJoin::LogicalAnyJoin(JoinType type)
-  : LogicalJoin(type, LogicalOperatorType::LOGICAL_ANY_JOIN) {}
-
 void LogicalAnyJoin::TrySpecialize(std::unique_ptr<LogicalOperator>& op) {
   if (op->type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
     return;

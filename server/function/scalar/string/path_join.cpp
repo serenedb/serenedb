@@ -9,8 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/container/fixed_array.h>
+
 #include <span>
-#include <vector>
 
 #include "iresearch/io/files/path.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -22,35 +23,35 @@ namespace duckdb {
 namespace {
 
 void JoinRow(std::span<const VectorIterator<string_t>> inputs, idx_t row,
-             VectorWriter<string_t>& writer) {
+             Path::JoinedView& path, VectorWriter<string_t>& writer) {
   const auto first = inputs.front()[row];
   if (!first.IsValid()) {
     writer.WriteNull();
     return;
   }
-  auto path = Path::FromString(first.GetValue().AsView());
+  path.Reset(first.GetValue().AsView());
   for (const auto& input : inputs.subspan(1)) {
     const auto part = input[row];
     if (!part.IsValid()) {
       writer.WriteNull();
       return;
     }
-    path = path.Join(Path::FromString(part.GetValue().AsView()));
+    path.Append(part.GetValue().AsView());
   }
-  writer.WriteValue(string_t{path.ToString()});
+  auto& value = writer.WriteEmptyString(path.Size());
+  path.Write({value.GetDataWriteable(), value.GetSize()});
+  value.Finalize();
 }
 
 void PathJoinFunction(DataChunk& args, ExpressionState&, Vector& result) {
   const auto count = args.size();
-  std::vector<VectorIterator<string_t>> inputs;
-  inputs.reserve(args.ColumnCount());
-  for (const auto& column : args.data) {
-    inputs.emplace_back(column);
-  }
+  const absl::FixedArray<VectorIterator<string_t>, 4> inputs{args.data.begin(),
+                                                             args.data.end()};
 
+  Path::JoinedView path;
   auto writer = FlatVector::Writer<string_t>(result, count);
   for (idx_t row = 0; row < count; ++row) {
-    JoinRow(inputs, row, writer);
+    JoinRow(inputs, row, path, writer);
   }
 }
 

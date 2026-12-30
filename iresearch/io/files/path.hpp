@@ -11,9 +11,13 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/match.h>
 
+#include <cstddef>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/string/util.hpp"
@@ -64,6 +68,8 @@ namespace duckdb {
 //
 class Path {
  public:
+  class JoinedView;
+
   // Primary Constructor
   static Path FromString(std::string_view raw);
 
@@ -158,7 +164,10 @@ class Path {
   bool has_trailing_separator = false;
   bool is_absolute = false;
 
-  void NormalizeSegments(std::string_view raw, size_t path_offset);
+  static void Parse(std::string_view raw, Path& parsed, auto& parts);
+  static void JoinParts(Path& lhs, auto& parts, const Path& rhs,
+                        const auto& rhs_parts);
+  void NormalizeBase();
 
   static size_t ParseURIScheme(std::string_view input, Path& parsed);
   static size_t ParseFilePathTail(std::string_view input, size_t start,
@@ -167,6 +176,20 @@ class Path {
 #if defined(_WIN32)
   static size_t ParseUNCScheme(std::string_view input, Path& parsed);
 #endif
+};
+
+class Path::JoinedView {
+ public:
+  void Reset(std::string_view raw);
+  void Append(std::string_view raw);
+  size_t Size() const;
+  void Write(std::span<char> out) const;
+
+ private:
+  Path _base;
+  Path _input;
+  absl::InlinedVector<std::string_view, 8> _parts;
+  absl::InlinedVector<std::string_view, 8> _input_parts;
 };
 
 }  // namespace duckdb

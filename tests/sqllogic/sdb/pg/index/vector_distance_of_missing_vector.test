@@ -1,0 +1,111 @@
+control substitution on
+
+# A row without a vector has no distance, so a condition on the distance treats
+# it as NULL: with an index as without one.
+
+statement ok
+CREATE TABLE vdmv_plain (id INTEGER PRIMARY KEY, l2 FLOAT[2], l1 FLOAT[2], cosine FLOAT[2], ip FLOAT[2]);
+
+
+statement ok
+CREATE TABLE vdmv_hnsw (id INTEGER PRIMARY KEY, l2 FLOAT[2], l1 FLOAT[2], cosine FLOAT[2], ip FLOAT[2]) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX vdmv_hnsw_idx ON vdmv_hnsw USING inverted (id, l2 hnsw (metric = 'l2'), l1 hnsw (metric = 'l1'), cosine hnsw (metric = 'cosine'), ip hnsw (metric = 'ip'));
+
+
+statement ok
+CREATE TABLE vdmv_ivf (id INTEGER PRIMARY KEY, l2 FLOAT[2], l1 FLOAT[2], cosine FLOAT[2], ip FLOAT[2]) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX vdmv_ivf_idx ON vdmv_ivf USING inverted (id, l2 ivf (metric = 'l2'), l1 ivf (metric = 'l1'), cosine ivf (metric = 'cosine'), ip ivf (metric = 'ip'));
+
+
+statement ok
+CREATE VIEW vdmv_view AS SELECT * FROM vdmv_hnsw;
+
+
+foreach target vdmv_plain vdmv_hnsw vdmv_ivf
+
+
+statement ok
+INSERT INTO ${target} SELECT i, v, v, v, v FROM (SELECT i, CASE WHEN i % 2 = 0 THEN [i % 7, i % 5 - 2]::FLOAT[2] END AS v FROM range(1, 41) t(i)) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ${target};
+
+
+statement ok
+INSERT INTO ${target} SELECT i, v, v, v, v FROM (SELECT i, [i % 7, i % 5 - 2]::FLOAT[2] AS v FROM range(41, 61) t(i)) s;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ${target};
+
+
+statement ok
+INSERT INTO ${target} (id) SELECT i FROM range(61, 71) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ${target};
+
+
+statement ok
+INSERT INTO ${target} SELECT i, v, v, v, v FROM (SELECT i, CASE WHEN i % 2 = 0 THEN [i % 7, i % 5 - 2]::FLOAT[2] END AS v FROM range(71, 81) t(i)) s;
+
+
+endloop
+
+
+foreach source vdmv_plain vdmv_hnsw vdmv_hnsw_idx vdmv_ivf vdmv_ivf_idx vdmv_view
+
+
+foreach distance l2_distance(l2,[3,1]::FLOAT[2]) l2_sqr_distance(l2,[3,1]::FLOAT[2]) l1_distance(l1,[3,1]::FLOAT[2]) cosine_distance(cosine,[3,1]::FLOAT[2]) cosine_similarity(cosine,[3,1]::FLOAT[2]) inner_product(ip,[3,1]::FLOAT[2]) (ip<#>[3,1]::FLOAT[2])
+
+
+query
+SELECT (SELECT count(*) FROM ${source} WHERE ${distance} IS NULL) AS missing,
+       (SELECT count(*) FROM ${source} WHERE coalesce(${distance}, 1000) = 1000) AS replaced,
+       (SELECT count(*) FROM ${source} WHERE ${distance} IS NOT NULL) AS present,
+       (SELECT count(*) FROM ${source} WHERE ${distance} > 0.5) + (SELECT count(*) FROM ${source} WHERE ${distance} <= 0.5) AS above_or_below,
+       (SELECT count(*) FROM ${source} WHERE ${distance} >= 1) + (SELECT count(*) FROM ${source} WHERE NOT ${distance} >= 1) AS at_least_or_not,
+       (SELECT count(*) FROM ${source} WHERE ${distance} <> 1) + (SELECT count(*) FROM ${source} WHERE ${distance} = 1) AS other_or_equal,
+       (SELECT count(*) FROM ${source} WHERE ${distance} > 0.5 AND ${distance} <> 1) + (SELECT count(*) FROM ${source} WHERE ${distance} <= 0.5 OR ${distance} = 1) AS both_or_one;
+----
+missing	replaced	present	above_or_below	at_least_or_not	other_or_equal	both_or_one
+35	35	45	45	45	45	45
+
+
+endloop
+
+
+endloop
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM vdmv_view WHERE l2_distance(l2, [3, 1]::FLOAT[2]) > 0.5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=16) Table: vdmv_hnsw; Score: l2_distance(l2, FLOAT[2]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score > 0.5)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM vdmv_ivf WHERE inner_product(ip, [3, 1]::FLOAT[2]) IS NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=16) Table: vdmv_ivf; Score: inner_product(ip, FLOAT[2]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score IS NULL)
+
+
+statement ok
+PREPARE vdmv_farther(FLOAT[2], FLOAT) AS SELECT count(*) AS n FROM vdmv_view WHERE l2 <-> $1 > $2;
+
+
+query
+EXECUTE vdmv_farther([3, 1], -1);
+----
+n
+45

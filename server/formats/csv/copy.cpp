@@ -167,17 +167,12 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
 void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns) {
   if (options.format == duckdb::CopyFormat::CSV) {
-    irs::pg::SetCopyCsv(context, {
-                                   .delimiter = options.delimiter,
-                                   .quote = options.quote,
-                                   .escape = options.escape,
-                                   .comment = options.comment,
-                                   .single_column = columns == 1,
-                                   .null_str = options.null_str,
-                                   .new_line = options.new_line,
-                                 });
+    irs::pg::SetCopyCsv(context, options.delimiter, options.quote,
+                        options.escape, options.nulls[0], options.new_line,
+                        columns == 1, options.comment);
   } else {
-    irs::pg::SetCopyText(context, options.delimiter[0], options.null_str);
+    irs::pg::SetCopyText(context, options.delimiter, options.nulls[0],
+                         options.new_line, options.comment);
   }
 }
 

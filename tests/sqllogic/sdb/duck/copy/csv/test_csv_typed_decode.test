@@ -41,7 +41,7 @@ statement ok
 COPY (SELECT * REPLACE (replace(d1::VARCHAR, '.', ',') AS d1, replace(d2::VARCHAR, '.', ',') AS d2, replace(d3::VARCHAR, '.', ',') AS d3, replace(d4::VARCHAR, '.', ',') AS d4, replace(fd::VARCHAR, '.', ',') AS fd, replace(ff::VARCHAR, '.', ',') AS ff) FROM typed) TO '${__TEST_DIR__}/typed_comma.csv' (HEADER false, DELIMITER ';');
 
 statement ok
-COPY (SELECT line FROM (SELECT id, concat_ws(',', id, t, s, n, b, h, ut, us, ui, ub, uh, d1, d2, d3, d4, fd, ff, dt, tm, ts, bo, v) AS line FROM typed UNION ALL SELECT i * 500 + 1, 'bad,row,' || i FROM range(6) r(i)) ORDER BY id, line) TO '${__TEST_DIR__}/typed_bad.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT line FROM (SELECT id, concat_ws(',', id, t, s, n, b, h, ut, us, ui, ub, uh, d1, d2, d3, d4, fd, ff, dt, tm, ts, bo, v) AS line FROM typed UNION ALL SELECT i * 500 + 1, 'bad,row,' || i FROM range(6) r(i)) ORDER BY id, line) TO '${__TEST_DIR__}/typed_bad.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 statement ok
 CREATE MACRO typed_columns() AS {'id': 'INTEGER', 't': 'TINYINT', 's': 'SMALLINT', 'n': 'INTEGER', 'b': 'BIGINT', 'h': 'HUGEINT', 'ut': 'UTINYINT', 'us': 'USMALLINT', 'ui': 'UINTEGER', 'ub': 'UBIGINT', 'uh': 'UHUGEINT', 'd1': 'DECIMAL(4,1)', 'd2': 'DECIMAL(9,2)', 'd3': 'DECIMAL(18,3)', 'd4': 'DECIMAL(30,4)', 'fd': 'DOUBLE', 'ff': 'FLOAT', 'dt': 'DATE', 'tm': 'TIME', 'ts': 'TIMESTAMP', 'bo': 'BOOLEAN', 'v': 'VARCHAR'};

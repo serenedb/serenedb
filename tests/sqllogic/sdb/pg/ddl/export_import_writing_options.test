@@ -54,30 +54,6 @@ EXPORT DATABASE '${__TEST_DIR__}/eiw_quoted' (FORMAT csv, FORCE_QUOTE *);
 
 
 statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_commented' (FORMAT csv, COMMENT 'x', STRICT_MODE false);
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_mac_lines' (FORMAT csv, NEW_LINE '\r');
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_dos_lines' (FORMAT csv, NEW_LINE E'\r\n');
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_pipes' (FORMAT csv, DELIMITER '||');
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_tabs' (FORMAT csv, SEPARATOR '\t');
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_semicolons' (FORMAT csv, SEP ';');
-
-
-statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eiw_encoded' (FORMAT json, ENCODING 'utf-8');
 
 
@@ -85,16 +61,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eiw_packed' (FORMAT arrow, COMPRESSION 'zstd', COMPRESSION_LEVEL 3);
 
 
-# An export replaces the files that an older one left in its directory.
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_replaced' (FORMAT csv, DELIMITER '||');
-
-
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eiw_replaced' (FORMAT csv, DELIM '^');
-
-
-foreach export quoted commented mac_lines dos_lines pipes tabs semicolons encoded packed replaced
+foreach export quoted encoded packed
 
 statement ok
 CREATE DATABASE eiw_${export}_${__DATABASE__};
@@ -119,69 +86,6 @@ statement ok
 DROP DATABASE eiw_${export}_${__DATABASE__};
 
 endloop
-
-
-# Files that no import could read aren't written.
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, DELIMITER '');
-----
-db error: ERROR: cannot export with an empty DELIMITER
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, QUOTE '');
-----
-db error: ERROR: cannot export with an empty QUOTE
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, ESCAPE '');
-----
-db error: ERROR: cannot export with an empty ESCAPE
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, HEADER false, PREFIX '[', SUFFIX ']');
-----
-db error: ERROR: cannot export with PREFIX and SUFFIX
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, HEADER false, SUFFIX ']');
-----
-db error: ERROR: cannot export with PREFIX and SUFFIX
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, NEW_LINE '\n\n');
-----
-db error: ERROR: cannot export with a NEW_LINE that is no line break
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, DELIMITER E'\r');
-----
-db error: ERROR: cannot export with a line break in DELIMITER
-DETAIL: IMPORT DATABASE could not read the files back.
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT text, DELIMITER E'\r');
-----
-db error: ERROR: COPY delimiter cannot be newline or carriage return
-
-
-query
-SELECT count(*) AS files FROM glob('${__TEST_DIR__}/eiw_unreadable/*');
-----
-files
-0
 
 
 statement ok

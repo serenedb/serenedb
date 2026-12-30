@@ -36,8 +36,7 @@ struct BaseCSVData : public TableFunctionData {
   idx_t filename_col_idx{};
   idx_t hive_partition_col_idx{};
 
-  void Finalize() { Validate(options); }
-  static void Validate(CSVReaderOptions& options);
+  void Finalize() const { options.CheckMarks(); }
 };
 
 struct ReadCSVData : public BaseCSVData {

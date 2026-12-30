@@ -320,7 +320,7 @@ TEST_F(RowInputTest, RangesPrefetchAheadAndReleaseFinishedBytes) {
     data += kRow;
   }
   RecordingRowSource source{std::move(data)};
-  duckdb::RowLexer lexer{duckdb::RowDialect::PostgresCsv(",", '"', '"'), 2,
+  duckdb::RowLexer lexer{duckdb::RowDialect::PostgresCsv(',', '"', '"'), 2,
                          1 << 20, true};
   RowRanges ranges{Allocator::DefaultAllocator(), lexer, source, 0, kSize,
                    3 * 1024 * 1024 + 7,           true};

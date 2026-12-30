@@ -237,6 +237,62 @@ def test_copy_from_stdin_csv_reader_option_and_encoding(
         _drop(conn, table_name)
 
 
+@pytest.mark.parametrize(
+    "fmt,head,row",
+    [
+        ("csv", 'Title, "quoted\nx||label\n', '{0}||"a|b {0}"\n'),
+        ("text", "Title\\\\\nx||label\n", "{0}||a\\|b {0}\n"),
+    ],
+    ids=["csv", "text"],
+)
+def test_copy_from_stdin_takes_the_options_of_read_csv(
+        conn: psycopg.Connection, table_name: str, fmt: str, head: str,
+        row: str) -> None:
+    _create_int_varchar(conn, table_name)
+    conn.execute("SET threads = 8")
+    rows = 200_000
+    try:
+        payload = head + "".join(
+            row.format(i) + ('# it is "odd\n' if i % 7 == 0 else "")
+            for i in range(rows))
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                          f"(FORMAT {fmt}, SKIP 1, HEADER MATCH, COMMENT '#', "
+                          "DELIMITER '||')") as cp:
+                for at in range(0, len(payload), 50_000):
+                    cp.write(payload[at:at + 50_000].encode())
+            cur.execute("SELECT count(*), sum(x), "
+                        "count(*) FILTER (WHERE label = 'a|b ' || x) "
+                        f'FROM public."{table_name}"')
+            assert cur.fetchone() == (rows, rows * (rows - 1) // 2, rows)
+            with pytest.raises(psycopg.Error, match="column name mismatch"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"(FORMAT {fmt}, SKIP 2, HEADER MATCH, "
+                              "COMMENT '#', DELIMITER '||')") as cp:
+                    cp.write(payload[:100].encode())
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("fmt,separator", [("csv", b","), ("text", b"\t")])
+def test_copy_to_stdout_takes_every_option_of_the_format(
+        conn: psycopg.Connection, fmt: str, separator: bytes) -> None:
+    query = "SELECT 1 AS a, DATE '2024-01-02' AS b"
+    with conn.cursor() as cur:
+        with cur.copy(f"COPY ({query}) TO STDOUT (FORMAT {fmt}, PREFIX '<', "
+                      "SUFFIX '>', DATE_FORMAT '%d.%m.%Y')") as cp:
+            assert b"".join(bytes(chunk) for chunk in cp) == (
+                b"<1" + separator + b"02.01.2024>")
+        with cur.copy(f"COPY ({query}) TO STDOUT "
+                      f"(FORMAT {fmt}, NEW_LINE '\\r\\n')") as cp:
+            assert b"".join(bytes(chunk) for chunk in cp) == (
+                b"1" + separator + b"2024-01-02\r\n")
+        with cur.copy(f"COPY ({query}) TO STDOUT "
+                      f"(FORMAT {fmt}, COMPRESSION gzip)") as cp:
+            written = b"".join(bytes(chunk) for chunk in cp)
+    assert gzip.decompress(written) == b"1" + separator + b"2024-01-02\n"
+
+
 def test_copy_from_stdin_format_without_a_reader(conn: psycopg.Connection,
                                                  table_name: str) -> None:
     _create_int_varchar(conn, table_name)
@@ -271,7 +327,7 @@ def test_copy_from_stdin_csv_record_across_messages(conn: psycopg.Connection,
 
 _SPLIT_LABELS = ["plain", 'with "quotes"', "comma, inside", "multi\nline",
                  "tab\there", "back\\slash", "crlf\r\nlabel", "ünïcødé €",
-                 "", "trailing \\", "one | pipe", "two || pipes"]
+                 "", "trailing \\"]
 _SPLIT_ROWS = {1: 300, 13: 40_000, 8191: 120_000, 65539: 120_000}
 
 
@@ -286,10 +342,6 @@ def _split_payload(fmt: str, rows: list[tuple[int, str]], crlf: bool) -> bytes:
     elif fmt == "csv_escape":
         lines = [f'{x},"' + label.replace("\\", "\\\\").replace('"', '\\"') + '"'
                  for x, label in rows]
-    elif fmt == "csv_pipes":
-        lines = [f"{x}||" + ('"' + label.replace('"', '""') + '"'
-                             if any(c in label for c in ('"', "\n", "\r", "||"))
-                             else label) for x, label in rows]
     elif fmt == "text":
         lines = [f"{x}\t" + label.replace("\\", "\\\\").replace("\t", "\\t")
                  .replace("\n", "\\n").replace("\r", "\\r") for x, label in rows]
@@ -300,7 +352,6 @@ def _split_payload(fmt: str, rows: list[tuple[int, str]], crlf: bool) -> bytes:
 
 
 _SPLIT_OPTIONS = {"csv": "FORMAT csv", "csv_escape": "FORMAT csv, ESCAPE '\\'",
-                  "csv_pipes": "FORMAT csv, DELIMITER '||'",
                   "text": "FORMAT text", "json": "FORMAT json"}
 
 

@@ -41,7 +41,6 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
-#include "server/formats/copy/from.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "server/formats/csv/reader/option.hpp"
@@ -55,9 +54,9 @@
 namespace {
 
 using duckdb::CopyFieldKind;
+using duckdb::CopyFieldRules;
 using duckdb::CopyFormat;
-using duckdb::CopyFormatOptions;
-using duckdb::CopyFromRules;
+using duckdb::CsvNullMatcher;
 using duckdb::idx_t;
 using duckdb::ReadCopyField;
 using duckdb::RowDialect;
@@ -98,7 +97,7 @@ Lexed Lex(const RowDialect& dialect, idx_t columns, std::string_view input,
                            : fields.extras[anomaly->extras + column - columns];
         const auto end = (end_bits & duckdb::ROW_FIELD_MASK) + shift;
         row_fields.emplace_back(window.data + begin, end - begin);
-        begin = end + dialect.delimiter_size;
+        begin = end + 1;
       }
     }
     result.unfinished = reader.cursor.unfinished;
@@ -118,9 +117,8 @@ struct PostgresCsvReference {
 };
 
 // Keep record boundaries independent of field unquoting, as in PostgreSQL COPY.
-PostgresCsvReference ParseCsv(std::string_view input,
-                              std::string_view delimiter, char quote,
-                              char escape) {
+PostgresCsvReference ParseCsv(std::string_view input, char delimiter,
+                              char quote, char escape) {
   PostgresCsvReference result;
   const char quoted_escape = escape == quote ? '\0' : escape;
   size_t start = 0;
@@ -141,9 +139,8 @@ PostgresCsvReference ParseCsv(std::string_view input,
       } else if (c == quote) {
         quoted = !quoted;
         fields.back().quoted = true;
-      } else if (!quoted && text.substr(i - 1).starts_with(delimiter)) {
+      } else if (!quoted && c == delimiter) {
         fields.emplace_back();
-        i += delimiter.size() - 1;
       } else {
         fields.back().value.push_back(c);
       }
@@ -233,42 +230,27 @@ void RandomInput(std::mt19937_64& rng, size_t limit, std::string_view alphabet,
 }
 
 TEST(CopyFieldsTest, CsvFieldsMatchPostgres) {
-  constexpr std::string_view kDelimiters[] = {",",   ",",    ",",   "||",
-                                              "aab", "<,;>", "abab"};
   std::mt19937_64 rng{17};
   std::string input;
-  input.reserve(170);
-  char out[170];
-  CopyFromRules rules;
-  rules.options.format = CopyFormat::CSV;
-  rules.options.quote = '"';
-  rules.options.null_str = "\x01";
-  for (size_t iter = 0; iter < 200'000; ++iter) {
+  input.reserve(160);
+  char out[160];
+  CopyFieldRules rules;
+  const CsvNullMatcher nulls{{"\x01"}, false};
+  for (size_t iter = 0; iter < 100'000; ++iter) {
     const char escape = iter % 4 == 3 ? '\\' : '"';
     const auto columns = 1 + rng() % 3;
-    const auto delimiter = kDelimiters[rng() % std::size(kDelimiters)];
-    input.clear();
-    for (const auto size = rng() % 160; input.size() < size;) {
-      constexpr std::string_view kAlphabet = "a\"\n\r\\b ";
-      const auto at = rng() % (kAlphabet.size() + 2);
-      if (at < kAlphabet.size()) {
-        input += kAlphabet[at];
-      } else {
-        input += delimiter.substr(0, delimiter.size() - rng() % 2);
-      }
-    }
+    RandomInput(rng, 160, "a,\"\n\r\\b ", input);
     SCOPED_TRACE(absl::StrCat("iteration ", iter, ", columns ", columns,
-                              ", delimiter ", delimiter, ", input ",
-                              absl::CEscape(input)));
-    const auto expected = ParseCsv(input, delimiter, '"', escape);
-    const auto lexed = Lex(RowDialect::PostgresCsv(delimiter, '"', escape),
-                           columns, input, 1 + rng() % 6);
+                              ", input ", absl::CEscape(input)));
+    const auto expected = ParseCsv(input, ',', '"', escape);
+    const auto lexed = Lex(RowDialect::PostgresCsv(',', '"', escape), columns,
+                           input, 1 + rng() % 6);
     ASSERT_EQ(lexed.unfinished, expected.unterminated);
     if (expected.unterminated) {
       continue;
     }
     ASSERT_EQ(lexed.rows.size(), expected.rows.size());
-    rules.options.escape = escape;
+    rules.escape = escape;
     for (size_t row = 0; row < lexed.rows.size(); ++row) {
       const auto& fields = lexed.rows[row];
       const auto& reference = expected.rows[row];
@@ -276,7 +258,7 @@ TEST(CopyFieldsTest, CsvFieldsMatchPostgres) {
       const auto count = std::min<size_t>(fields.size(), columns);
       for (size_t column = 0; column < count; ++column) {
         std::string_view value;
-        ASSERT_EQ(ReadCopyField(rules, column, fields[column], out, value),
+        ASSERT_EQ(ReadCopyField(rules, nulls, fields[column], out, value),
                   CopyFieldKind::VALUE);
         ASSERT_EQ(fields[column].contains('"'), reference[column].quoted);
         ASSERT_EQ(value, reference[column].value);
@@ -325,9 +307,14 @@ TEST(CopyFieldsTest, UnescapesPostgresText) {
   ASSERT_ANY_THROW(UnescapePostgresText("a\\.b", out, escaped_high_or_nul));
 }
 
-char FirstLineBreak(const CopyFormatOptions& options,
+RowDialect DialectOf(CopyFormat format, char escape) {
+  return format == CopyFormat::TEXT ? RowDialect::PostgresText('\t')
+                                    : RowDialect::PostgresCsv(',', '"', escape);
+}
+
+char FirstLineBreak(const RowDialect& dialect,
                     std::span<const std::string_view> pieces) {
-  duckdb::RowLineBreakSearch search{RowDialect::Postgres(options), false};
+  duckdb::RowLineBreakSearch search{dialect, false};
   size_t total = 0;
   for (const auto piece : pieces) {
     total += piece.size();
@@ -362,26 +349,21 @@ TEST(CopyFieldsTest, FirstLineBreakAtEverySplit) {
     {.format = CopyFormat::CSV, .input = "\"a\"\"\r\"\r\n", .expected = '\n'},
     {.format = CopyFormat::CSV, .input = "a,b", .expected = '\n'},
   };
-  const auto check = [](const CopyFormatOptions& options,
-                        std::string_view input, char expected) {
+  const auto check = [](const RowDialect& dialect, std::string_view input,
+                        char expected) {
     for (size_t split = 0; split <= input.size(); ++split) {
       const std::string_view pieces[] = {input.substr(0, split),
                                          input.substr(split)};
-      ASSERT_EQ(FirstLineBreak(options, pieces), expected)
-        << input << " escape " << options.escape << " split " << split;
+      ASSERT_EQ(FirstLineBreak(dialect, pieces), expected)
+        << input << " escape " << dialect.escape << " split " << split;
     }
   };
-  CopyFormatOptions options;
   for (const auto& test : kCases) {
-    options.format = test.format;
     for (const char escape : {'"', '\\'}) {
-      options.escape = escape;
-      check(options, test.input, test.expected);
+      check(DialectOf(test.format, escape), test.input, test.expected);
     }
   }
-  options.format = CopyFormat::CSV;
-  options.escape = '\\';
-  check(options, "\"a\\\"\nb\"\r", '\r');
+  check(DialectOf(CopyFormat::CSV, '\\'), "\"a\\\"\nb\"\r", '\r');
 }
 
 TEST(CopyFieldsTest, LongFirstLinesAgreeWithByteAtATimeSearch) {
@@ -391,10 +373,9 @@ TEST(CopyFieldsTest, LongFirstLinesAgreeWithByteAtATimeSearch) {
   input.reserve(600);
   std::vector<std::string_view> bytes;
   bytes.reserve(600);
-  CopyFormatOptions options;
   for (size_t round = 0; round < 5000; ++round) {
-    options.format = rng() % 2 ? CopyFormat::CSV : CopyFormat::TEXT;
-    options.escape = rng() % 2 ? '"' : '\\';
+    const auto format = rng() % 2 ? CopyFormat::CSV : CopyFormat::TEXT;
+    const auto dialect = DialectOf(format, rng() % 2 ? '"' : '\\');
     const auto sparsity = size_t{1} << (2 + rng() % 8);
     input.resize_and_overwrite(rng() % 600, [&](char* out, size_t size) {
       for (size_t i = 0; i < size; ++i) {
@@ -407,9 +388,9 @@ TEST(CopyFieldsTest, LongFirstLinesAgreeWithByteAtATimeSearch) {
       bytes.emplace_back(input.data() + i, 1);
     }
     const std::string_view whole[] = {input};
-    ASSERT_EQ(FirstLineBreak(options, whole), FirstLineBreak(options, bytes))
+    ASSERT_EQ(FirstLineBreak(dialect, whole), FirstLineBreak(dialect, bytes))
       << "round " << round << " input " << absl::CEscape(input) << " csv "
-      << (options.format == CopyFormat::CSV) << " escape " << options.escape;
+      << (format == CopyFormat::CSV) << " escape " << dialect.escape;
   }
 }
 
@@ -512,29 +493,34 @@ TEST(CopyFieldsTest, StopsOnlyAtAnEndMarkerOnItsOwnLineAcrossSplits) {
 }
 
 TEST(CopyFieldsTest, ReadsNullAndDefaultMarkersLikePostgres) {
-  CopyFromRules rules;
-  rules.options.format = CopyFormat::CSV;
-  rules.options.null_str.clear();
-  rules.options.has_default = true;
-  rules.options.default_str = "D";
-  rules.force_not_null = {true, false};
-  rules.force_null = {false, true};
+  CopyFieldRules rules{.has_default = true, .default_str = "D"};
+  const CsvNullMatcher not_null{{""}, false, false};
+  const CsvNullMatcher force_null{{""}, true};
+  const CsvNullMatcher both{{""}, true, false};
   char out[16];
   std::string_view value;
-  ASSERT_EQ(ReadCopyField(rules, 0, "", out, value), CopyFieldKind::VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 1, "", out, value), CopyFieldKind::NULL_VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 0, "\"\"", out, value), CopyFieldKind::VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 1, "\"\"", out, value),
+  ASSERT_EQ(ReadCopyField(rules, not_null, "", out, value),
+            CopyFieldKind::VALUE);
+  ASSERT_EQ(ReadCopyField(rules, force_null, "", out, value),
             CopyFieldKind::NULL_VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 1, "D", out, value),
+  ASSERT_EQ(ReadCopyField(rules, both, "", out, value), CopyFieldKind::VALUE);
+  ASSERT_EQ(ReadCopyField(rules, not_null, "\"\"", out, value),
+            CopyFieldKind::VALUE);
+  ASSERT_EQ(ReadCopyField(rules, force_null, "\"\"", out, value),
+            CopyFieldKind::NULL_VALUE);
+  ASSERT_EQ(ReadCopyField(rules, both, "\"\"", out, value),
+            CopyFieldKind::NULL_VALUE);
+  ASSERT_EQ(ReadCopyField(rules, force_null, "D", out, value),
             CopyFieldKind::DEFAULT_VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 1, "\"D\"", out, value), CopyFieldKind::VALUE);
+  ASSERT_EQ(ReadCopyField(rules, force_null, "\"D\"", out, value),
+            CopyFieldKind::VALUE);
   ASSERT_EQ(value, "D");
-  rules.options.format = CopyFormat::TEXT;
-  rules.options.null_str = "\\N";
-  ASSERT_EQ(ReadCopyField(rules, 0, "\\N", out, value),
+  rules.text = true;
+  const CsvNullMatcher text_nulls{{"\\N"}, false};
+  ASSERT_EQ(ReadCopyField(rules, text_nulls, "\\N", out, value),
             CopyFieldKind::NULL_VALUE);
-  ASSERT_EQ(ReadCopyField(rules, 0, "\\\\N", out, value), CopyFieldKind::VALUE);
+  ASSERT_EQ(ReadCopyField(rules, text_nulls, "\\\\N", out, value),
+            CopyFieldKind::VALUE);
   ASSERT_EQ(value, "\\N");
 }
 
@@ -663,12 +649,10 @@ TEST(CopyFieldsTest, HexAndOctalEscapesStopAtNonDigits) {
 }
 
 TEST(CopyFieldsTest, LineBreakSearchHandlesEscapeAcrossPieces) {
-  CopyFormatOptions options;
-  options.format = CopyFormat::CSV;
-  options.escape = '\\';
+  const auto dialect = DialectOf(CopyFormat::CSV, '\\');
   for (const std::string_view second : {"\\b\"\r", "nb\"\r"}) {
     const std::string_view pieces[] = {"\"a\\", second};
-    ASSERT_EQ(FirstLineBreak(options, pieces), '\r') << absl::CEscape(second);
+    ASSERT_EQ(FirstLineBreak(dialect, pieces), '\r') << absl::CEscape(second);
   }
 }
 

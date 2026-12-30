@@ -73,14 +73,20 @@ statement error NULL is not supported
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL null);
 
 # delimiter must not appear in the NULL specification
-statement error DELIMITER must not appear in the NULL specification and vice versa
+statement error COPY delimiter character must not appear in the NULL specification
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null,', DELIMITER ',');
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error
 COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'null');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
 
-statement error It was not possible to automatically detect the CSV parsing dialect
-COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'nu');
+
+statement error
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'nu', NULL 'null');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
 
 # no parameter type
 # serened checks COPY's options as PostgreSQL does and words the error that way

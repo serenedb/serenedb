@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <string>
 
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/time.hpp"

@@ -40,6 +40,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -245,23 +246,16 @@ class ChunkSerializer {
 void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
                 duckdb::DataChunk& output);
 
-void SetCopyText(SerializationContext& context, char delim,
-                 std::string null_str);
+void SetCopyText(SerializationContext& context, std::string delim,
+                 std::string null_str, std::string new_line = "\n",
+                 char comment = '\0');
 
 void SerializeCopyTextHeader(SerializationContext& context,
                              std::span<const duckdb::Identifier> names);
 
-struct CopyCsvFormat {
-  std::string delimiter = ",";
-  char quote = '"';
-  char escape = '"';
-  char comment = '\0';
-  bool single_column = false;
-  std::string null_str;
-  std::string new_line = "\n";
-};
-
-void SetCopyCsv(SerializationContext& context, CopyCsvFormat format);
+void SetCopyCsv(SerializationContext& context, std::string delim, char quote,
+                char escape, std::string null_str, std::string new_line,
+                bool single_column, char comment = '\0');
 
 void SerializeCopyCsvHeader(SerializationContext& context,
                             std::span<const duckdb::Identifier> names);

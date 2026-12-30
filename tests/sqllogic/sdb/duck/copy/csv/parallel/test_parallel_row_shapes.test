@@ -9,13 +9,15 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-COPY (SELECT CASE WHEN i % 7 = 3 THEN '#note ' || i || ',x' ELSE i || ',' || (i * 3) || ',v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_comments.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT CASE WHEN i % 7 = 3 THEN '#note ' || i || ',x' ELSE i || ',' || (i * 3) || ',v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_comments.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+# as above
 statement ok
-COPY (SELECT CASE WHEN i % 7 = 3 THEN '#note ' || i || '||x' ELSE i || '||' || (i * 3) || '||v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_pipes.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT CASE WHEN i % 7 = 3 THEN '#note ' || i || '||x' ELSE i || '||' || (i * 3) || '||v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_pipes.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+# as above
 statement ok
-COPY (SELECT CASE WHEN i % 3 = 0 THEN i::VARCHAR WHEN i % 3 = 1 THEN i || ',' || (i * 3) WHEN i % 5 = 4 THEN i || ',' || (i * 3) || ',' ELSE i || ',' || (i * 3) || ',v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_ragged.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT CASE WHEN i % 3 = 0 THEN i::VARCHAR WHEN i % 3 = 1 THEN i || ',' || (i * 3) WHEN i % 5 = 4 THEN i || ',' || (i * 3) || ',' ELSE i || ',' || (i * 3) || ',v' || i END FROM range(2000) t(i)) TO '${__TEST_DIR__}/row_shapes_ragged.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 foreach buffer_size 64 100 333 100000
 

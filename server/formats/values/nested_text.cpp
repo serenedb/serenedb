@@ -26,7 +26,6 @@
 #include <cstring>
 
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -61,10 +60,11 @@ char* Put(char* out, std::string_view text) {
 }  // namespace
 
 TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
-                           char delimiter_p, bool controls_p)
+                           char delimiter_p, bool controls_p, char comment_p)
   : quote(std::move(quote_p)),
     backslashes(backslashes_p),
     delimiter(delimiter_p),
+    comment(comment_p),
     controls(controls_p) {
   if (quote != "\"") {
     specials.Add('"');
@@ -75,16 +75,18 @@ TextEscaping::TextEscaping(std::string quote_p, uint32_t backslashes_p,
   if (controls) {
     specials.AddRange('\b', '\r');
   }
-  if (delimiter != '\0') {
-    specials.Add(delimiter);
+  for (const char mark : {delimiter, comment}) {
+    if (mark != '\0') {
+      specials.Add(mark);
+    }
   }
-  identity =
-    quote == "\"" && backslashes == 1 && !controls && delimiter == '\0';
+  identity = quote == "\"" && backslashes == 1 && !controls &&
+             delimiter == '\0' && comment == '\0';
 }
 
 TextEscaping TextEscaping::InArray() const {
   return TextEscaping(absl::StrCat(std::string(backslashes, '\\'), quote),
-                      backslashes * 2, delimiter, controls);
+                      backslashes * 2, delimiter, controls, comment);
 }
 
 idx_t TextEscaping::EscapedLength(std::string_view raw) const {
@@ -165,25 +167,27 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
         column.size = SizePlain<RENDERED>;
         column.write = WritePlain<RENDERED>;
       } else {
-        column.size = Size<TextQuoting::None, RENDERED, false, false>;
+        column.size = Size<TextQuoting::None, RENDERED, false, 0>;
         column.write = Write<TextQuoting::None, RENDERED>;
       }
       break;
     case TextQuoting::Array:
-      column.size = Size<TextQuoting::Array, RENDERED, false, false>;
+      column.size = Size<TextQuoting::Array, RENDERED, false, 0>;
       column.write = Write<TextQuoting::Array, RENDERED>;
       break;
     case TextQuoting::Record:
-      column.size = Size<TextQuoting::Record, RENDERED, false, false>;
+      column.size = Size<TextQuoting::Record, RENDERED, false, 0>;
       column.write = Write<TextQuoting::Record, RENDERED>;
       break;
     case TextQuoting::Csv:
       if (config.csv->force && config.csv->quote != '\0') {
-        column.size = Size<TextQuoting::Csv, RENDERED, true, false>;
+        column.size = Size<TextQuoting::Csv, RENDERED, true, 0>;
       } else {
-        column.size = irs::Resolve(config.csv->end_marker, []<bool END_MARKER> {
-          return &Size<TextQuoting::Csv, RENDERED, false, END_MARKER>;
-        });
+        column.size = WithCsvQuoteChecks(
+          CsvQuoteChecks(*config.csv), [](auto checks) -> TextColumn::Size {
+            return Size<TextQuoting::Csv, RENDERED, false,
+                        decltype(checks)::value>;
+          });
       }
       column.write = Write<TextQuoting::Csv, RENDERED>;
       break;
@@ -267,7 +271,7 @@ void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
   }
 }
 
-template<TextQuoting QUOTING, bool RENDERED, bool FORCE, bool END_MARKER>
+template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
 void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
                             uint32_t* sizes) {
   auto& self = *static_cast<TextQuotedColumn*>(const_cast<void*>(column.state));
@@ -290,7 +294,7 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
     const auto text = self.View<RENDERED>(i, idx);
     if constexpr (QUOTING == TextQuoting::Csv) {
       self.classes[i] =
-        CsvClassify<FORCE, END_MARKER>(*framing.csv, quotes, text, sizes[i]);
+        CsvClassify<FORCE, CHECKS>(*framing.csv, quotes, text, sizes[i]);
     } else if constexpr (QUOTING == TextQuoting::None) {
       sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text));
     } else {

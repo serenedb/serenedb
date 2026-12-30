@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
@@ -35,11 +36,12 @@ class TextEscaping {
  public:
   TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
   TextEscaping(std::string quote, uint32_t backslashes, char delimiter,
-               bool controls);
+               bool controls, char comment = '\0');
 
   TextEscaping InArray() const;
   TextEscaping InRecord() const {
-    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls,
+                        comment);
   }
 
   const std::string& Quote() const { return quote; }
@@ -58,6 +60,7 @@ class TextEscaping {
   std::string quote;
   uint32_t backslashes;
   char delimiter;
+  char comment;
   bool controls;
   bool identity;
   ByteSet specials;
@@ -96,7 +99,7 @@ class TextQuotedColumn {
   template<bool RENDERED>
   std::string_view View(idx_t slot, idx_t idx) const;
   void Render(idx_t begin, idx_t count);
-  template<TextQuoting QUOTING, bool RENDERED, bool FORCE, bool END_MARKER>
+  template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
   template<TextQuoting QUOTING, bool RENDERED>

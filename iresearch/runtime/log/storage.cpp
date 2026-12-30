@@ -117,8 +117,7 @@ class CsvLine {
   void Put(std::string_view field) {
     Separate();
     uint32_t size = 0;
-    const auto flags =
-      CsvClassify<false, false>(_quoting, *_quoting.specials, field, size);
+    const auto flags = CsvClassify(_quoting, *_quoting.specials, field, size);
     const auto at = _out.size();
     _out.resize_and_overwrite(at + size, [&](char* data, size_t total) {
       CsvWriteClassified(_quoting, data + at, field, flags);
@@ -340,7 +339,7 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
   : _delimiter{options.delim.value_or(to_file ? ',' : '\t')},
     _limit{std::max<uint64_t>(
       options.buffer_size.value_or(to_file ? STANDARD_VECTOR_SIZE : 1), 1)},
-    _specials{CsvWriteSpecials({&_delimiter, 1}, '"', '#')} {
+    _specials{CsvWriteSpecials(_delimiter, '"', '#')} {
   if (!to_file) {
     return;
   }

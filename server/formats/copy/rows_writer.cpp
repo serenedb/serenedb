@@ -201,6 +201,11 @@ std::unique_ptr<GlobalFunctionData> InitGlobal(ClientContext& context,
   message::Buffer header{BUFFER_CHUNK_MIN, BUFFER_CHUNK_MAX};
   bind.WriteHeader(context, header);
   WriteFrame(*g, header);
+  bind.WriteHeaderRows(context, header);
+  CopyRowsBatch header_rows;
+  std::unique_ptr<PieceCompressor> compressor;
+  Prepare(*g, compressor, header.ReleaseChain(), 0, 0, header_rows);
+  Write(*g, header_rows);
   return std::move(g);
 }
 

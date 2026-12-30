@@ -12,13 +12,15 @@ statement ok
 CREATE TABLE spanning AS SELECT i AS id, 'a "q" ' || i || chr(10) || 'b\' || i AS v FROM range(3000) r(i);
 
 statement ok
-COPY (SELECT line FROM (SELECT id, id || ',"' || replace(replace(v, '\', '\\'), '"', '\"') || '"' AS line FROM spanning UNION ALL SELECT id + 0.25, '' FROM spanning WHERE id % 100 = 99 UNION ALL SELECT 1499.5, '1499,"x",extra') ORDER BY id) TO '${__TEST_DIR__}/error_lines_escape.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT line FROM (SELECT id, id || ',"' || replace(replace(v, '\', '\\'), '"', '\"') || '"' AS line FROM spanning UNION ALL SELECT id + 0.25, '' FROM spanning WHERE id % 100 = 99 UNION ALL SELECT 1499.5, '1499,"x",extra') ORDER BY id) TO '${__TEST_DIR__}/error_lines_escape.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
+# as above
 statement ok
-COPY (SELECT line FROM (SELECT id, id || ',"' || replace(replace(v, '"', '""'), chr(10), chr(13) || chr(10)) || '"' AS line FROM spanning UNION ALL SELECT id + 0.25, '' FROM spanning WHERE id % 100 = 99 UNION ALL SELECT 1499.5, '1499,"x",extra') ORDER BY id) TO '${__TEST_DIR__}/error_lines_crlf.csv' (HEADER false, DELIMITER '\t', QUOTE '', NEW_LINE '\r\n');
+COPY (SELECT line FROM (SELECT id, id || ',"' || replace(replace(v, '"', '""'), chr(10), chr(13) || chr(10)) || '"' AS line FROM spanning UNION ALL SELECT id + 0.25, '' FROM spanning WHERE id % 100 = 99 UNION ALL SELECT 1499.5, '1499,"x",extra') ORDER BY id) TO '${__TEST_DIR__}/error_lines_crlf.csv' (HEADER false, DELIMITER E'\t', QUOTE '', NEW_LINE '\r\n');
 
+# as above
 statement ok
-COPY (SELECT line FROM (SELECT i AS id, i || ',' || i AS line FROM range(3000) r(i) UNION ALL SELECT i + 0.5, 'x,y,z' FROM range(700, 3000, 700) r(i)) ORDER BY id) TO '${__TEST_DIR__}/error_lines_many.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+COPY (SELECT line FROM (SELECT i AS id, i || ',' || i AS line FROM range(3000) r(i) UNION ALL SELECT i + 0.5, 'x,y,z' FROM range(700, 3000, 700) r(i)) ORDER BY id) TO '${__TEST_DIR__}/error_lines_many.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 
 foreach buffer_size 128 1000 1000000
 

@@ -165,6 +165,7 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
+  sel_t best_rank;
   ArenaString buffer;
 
   void Assign(const string_t& input, AggregateInputData& input_data) {
@@ -323,9 +324,13 @@ IRS_FORCE_INLINE uint64_t BetterTexts(const string_t* __restrict texts,
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static sel_t Rank(sel_t entry) {
+    return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
+  }
+
   template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input,
-                      AggregateInputData& input_data) {
+  IRS_FORCE_INLINE static void Execute(STATE& state, INPUT_TYPE input,
+                                       AggregateInputData& input_data) {
     if (COMPARE::template Operation<INPUT_TYPE>(input, state.value)) {
       Assign(state, input, input_data);
     }
@@ -399,34 +404,6 @@ struct StringMinMaxOperation : public StringMinMaxBase {
         }
         skips_rows = compared < count / 2;
       });
-  }
-
-  template<typename Input, typename State>
-  static bool DictionaryOp(State& state, const Vector& vector,
-                           const UnifiedVectorFormat& format,
-                           AggregateInputData&, const sel_t*, idx_t rows) {
-    const auto entries = DictionaryVector::DictionarySize(vector);
-    if (!state.is_set || !entries.IsValid() || entries.GetIndex() > rows / 2) {
-      return false;
-    }
-    constexpr bool kFromEnd = std::is_same_v<COMPARE, GreaterThan>;
-    const auto* const texts = UnifiedVectorFormat::GetData<Input>(format);
-    const auto size = entries.GetIndex();
-    for (idx_t done = 0; done != size;) {
-      const auto count = std::min(size - done, kBlockTexts);
-      const auto first = kFromEnd ? size - done - count : done;
-      for (auto left =
-             BetterTexts<COMPARE>(texts, nullptr, first, count, state.value);
-           left != 0; left &= left - 1) {
-        const auto entry = first + std::countr_zero(left);
-        if (format.validity.RowIsValid(entry) &&
-            COMPARE::template Operation<Input>(texts[entry], state.value)) {
-          return false;
-        }
-      }
-      done += count;
-    }
-    return true;
   }
 };
 
@@ -515,9 +492,13 @@ template<typename OP, typename OP_STRING, typename OP_VECTOR>
 AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
-                                               string_t, OP_STRING>(type, type);
+    case PhysicalType::VARCHAR: {
+      auto function =
+        AggregateFunction::UnaryAggregate<MinMaxStringState, string_t, string_t,
+                                          OP_STRING>(type, type);
+      function.SetGathersRows(false);
+      return function;
+    }
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:

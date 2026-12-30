@@ -15,7 +15,7 @@ statement ok
 INSERT INTO people VALUES (1, 'Mark'), (2, 'Hannes');
 
 statement ok
-COPY people TO '${__TEST_DIR__}/test.tsv' WITH (DELIMITER '\t');
+COPY people TO '${__TEST_DIR__}/test.tsv' WITH (DELIMITER E'\t');
 
 query rowsort
 SELECT * FROM '${__TEST_DIR__}/test.tsv'

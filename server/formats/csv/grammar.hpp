@@ -47,6 +47,7 @@ struct CsvGrammar {
   bool empty_space = false;
   bool quoted_escape = false;
   bool unquoted_escape = false;
+  bool distinct_delimiter = true;
   idx_t delimiter_size = 1;
 };
 

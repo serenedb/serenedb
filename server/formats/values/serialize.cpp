@@ -691,6 +691,8 @@ struct MultirangeBinCore {
   }
 };
 
+struct ArrayBinCore {};
+
 template<Geometric kKind>
 struct GeometricBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
@@ -853,7 +855,12 @@ template<typename Core>
 IRS_FORCE_INLINE bool EmitArrayElems(SerializationContext& ctx, const RUVF& cv,
                                      duckdb::idx_t off, duckdb::idx_t count) {
   bool has_null = false;
-  if constexpr (SizedCore<Core>) {
+  if constexpr (std::is_same_v<Core, ArrayBinCore>) {
+    const auto write = GetSerialization(cv.logical_type, ctx);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      has_null |= write(ctx, cv, off + i);
+    }
+  } else if constexpr (SizedCore<Core>) {
     const auto render = SizedRenderer<Core>(ctx, cv);
     ctx.writer->Write(count * (4 + size_t{Core::kMaxBytes}), [&](uint8_t* out) {
       uint8_t* p = out;
@@ -954,14 +961,15 @@ void SetDimension(uint8_t* dimension, duckdb::idx_t size) {
 }
 
 template<typename Core>
-IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
+IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& element) {
   if constexpr (kListValued<Core>) {
-    return IsArrayDimension(type);
+    return IsInnerDimension(element);
   } else {
-    const auto id = type.id();
-    return id == duckdb::LogicalTypeId::ARRAY ||
-           id == duckdb::LogicalTypeId::LIST ||
-           id == duckdb::LogicalTypeId::MAP;
+    const auto id = element.id();
+    return (id == duckdb::LogicalTypeId::ARRAY ||
+            id == duckdb::LogicalTypeId::LIST ||
+            id == duckdb::LogicalTypeId::MAP) &&
+           !element.IsDomain();
   }
 }
 
@@ -1009,11 +1017,11 @@ struct MultiDimArrayCore {
     const auto* t = &vdata.logical_type;
     const auto* leaf = context.remote;
     int32_t ndim = 0;
-    while (IsDimensionOf<Core>(*t)) {
+    do {
       ++ndim;
       t = &duckdb::ListOrArrayChildType(*t);
       leaf = RemoteChild(leaf, 0);
-    }
+    } while (IsDimensionOf<Core>(*t));
     if (GetSliceResolved(vdata, row).size == 0) {
       // PG sends an empty array as ndim=0 with no dimension descriptors.
       uint64_t leaf_oid;
@@ -1169,6 +1177,9 @@ template<typename Visit>
 auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
   using enum duckdb::LogicalTypeId;
   using enum PgTypeOID;
+  if (type.IsDomain() && IsArrayDimension(type)) {
+    return visit.template operator()<ArrayBinCore, kDynamicOid>();
+  }
   switch (type.id()) {
     case BOOLEAN:
       return visit.template operator()<BoolBinCore, kBool>();
@@ -2141,12 +2152,12 @@ class TextBuilder {
                                         std::move(null_text), array_size);
     }
     const auto* leaf = &duckdb::ListOrArrayChildType(type);
-    while (IsArrayDimension(*leaf)) {
+    while (IsInnerDimension(*leaf)) {
       leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     const char separator = ArrayDelimiter(*leaf);
     const auto& child_type = duckdb::ListOrArrayChildType(type);
-    auto child = IsArrayDimension(child_type)
+    auto child = IsInnerDimension(child_type)
                    ? Inline(child_type, level, null_element)
                    : Element(child_type, level, TextQuoting::Array, separator,
                              null_element);
@@ -2380,12 +2391,14 @@ void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
   output.SetChildCardinality(rows);
 }
 
-void SetCopyText(SerializationContext& context, char delim,
-                 std::string null_str) {
+void SetCopyText(SerializationContext& context, std::string delim,
+                 std::string null_str, std::string new_line, char comment) {
   context.copy_escaping =
-    duckdb::TextEscaping{delim == '"' ? "\\\"" : "\"", 2, delim, true};
-  context.copy_delim.assign(1, delim);
+    duckdb::TextEscaping{delim[0] == '"' || comment == '"' ? "\\\"" : "\"", 2,
+                         delim[0], true, comment};
+  context.copy_delim = std::move(delim);
   context.copy_null = std::move(null_str);
+  context.copy_newline = std::move(new_line);
 }
 
 void SerializeCopyTextHeader(SerializationContext& context,
@@ -2405,19 +2418,20 @@ void SerializeCopyTextHeader(SerializationContext& context,
       return static_cast<size_t>(escaping.Write(begin, text) - begin);
     });
   }
-  writer.Write("\n");
+  writer.Write(context.copy_newline);
 }
 
-void SetCopyCsv(SerializationContext& context, CopyCsvFormat format) {
-  context.csv_specials =
-    duckdb::CsvWriteSpecials(format.delimiter, format.quote, format.comment);
+void SetCopyCsv(SerializationContext& context, std::string delim, char quote,
+                char escape, std::string null_str, std::string new_line,
+                bool single_column, char comment) {
   context.copy_escaping = {};
-  context.copy_delim = std::move(format.delimiter);
-  context.copy_null = std::move(format.null_str);
-  context.copy_newline = std::move(format.new_line);
-  context.csv_quote = format.quote;
-  context.csv_escape = format.escape;
-  context.csv_single_column = format.single_column;
+  context.csv_specials = duckdb::CsvWriteSpecials(delim[0], quote, comment);
+  context.copy_delim = std::move(delim);
+  context.copy_null = std::move(null_str);
+  context.copy_newline = std::move(new_line);
+  context.csv_quote = quote;
+  context.csv_escape = escape;
+  context.csv_single_column = single_column;
 }
 
 void SerializeCopyCsvHeader(SerializationContext& context,
@@ -2431,14 +2445,12 @@ void SerializeCopyCsvHeader(SerializationContext& context,
     }
     const std::string_view text = name.GetIdentifierName();
     uint32_t size = 0;
-    const auto flags = irs::Resolve(quoting.end_marker, [&]<bool END_MARKER> {
-      return duckdb::CsvClassify<false, END_MARKER>(quoting, *quoting.specials,
-                                                    text, size);
-    });
+    const auto quoted =
+      duckdb::CsvClassify(quoting, *quoting.specials, text, size);
     writer.Write(size, [&](uint8_t* out) {
       auto* begin = reinterpret_cast<char*>(out);
       return static_cast<size_t>(
-        duckdb::CsvWriteClassified(quoting, begin, text, flags) - begin);
+        duckdb::CsvWriteClassified(quoting, begin, text, quoted) - begin);
     });
   }
   writer.Write(context.copy_newline);
@@ -2450,9 +2462,9 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
     return SerializeNullColumn;
   }
   if (IsArrayDimension(type)) {
-    const auto* element_type = &type;
-    size_t dims = 0;
-    while (IsArrayDimension(*element_type)) {
+    const auto* element_type = &duckdb::ListOrArrayChildType(type);
+    size_t dims = 1;
+    while (IsInnerDimension(*element_type)) {
       element_type = &duckdb::ListOrArrayChildType(*element_type);
       ++dims;
     }
@@ -2462,7 +2474,8 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
   }
   return VisitBinCore(type,
                       [&]<typename Core, uint64_t> -> SerializationFunction {
-                        if constexpr (std::is_same_v<Core, NoCore>) {
+                        if constexpr (std::is_same_v<Core, NoCore> ||
+                                      std::is_same_v<Core, ArrayBinCore>) {
                           ThrowUnsupportedType(type);
                         } else {
                           return Field<Core>();

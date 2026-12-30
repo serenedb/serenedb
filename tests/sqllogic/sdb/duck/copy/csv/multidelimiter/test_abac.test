@@ -111,7 +111,7 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
-statement error Line: 1
+statement error unterminated CSV quoted field
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/simple_unterminated_quote.csv' (QUOTE '"', AUTO_DETECT FALSE, strict_mode TRUE);
 
 statement ok
@@ -142,7 +142,6 @@ CREATE TABLE abac_tbl (a VARCHAR);
 statement count 1
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/file_ends_in_quoted_value.csv' (QUOTE '"', DELIMITER 'AAAB', AUTO_DETECT FALSE);
 
-# as above: the value stays an empty string
 query
 SELECT * FROM abac_tbl
 ----
@@ -159,7 +158,7 @@ CREATE TABLE abac_tbl (a VARCHAR);
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unterminated_quote_with_escape.csv' (QUOTE '"', ESCAPE '|', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: unterminated CSV quoted field
 
 
 statement ok
@@ -172,7 +171,7 @@ CREATE TABLE abac_tbl (a VARCHAR);
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unterminated_quote_escape.csv' (QUOTE '"', ESCAPE '"', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: unterminated CSV quoted field
 
 
 statement ok
@@ -182,7 +181,7 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
-statement error 0
+statement error unterminated CSV quoted field
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unterminated_escape.csv' (QUOTE '"', ESCAPE '''', AUTO_DETECT FALSE, strict_mode TRUE);
 
 statement ok
@@ -204,14 +203,23 @@ DROP TABLE abac_tbl
 statement ok
 CREATE TABLE abac_tbl (a VARCHAR);
 
-statement error
+# serened's COPY reads quotes as PostgreSQL does: they may open and close anywhere in a value
+statement count 1
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/incomplete_multibyte_delimiter.csv' (DELIMITER 'ABAC', AUTO_DETECT FALSE, quote '"', strict_mode TRUE);
-----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
 
+query
+SELECT * FROM abac_tbl
+----
+AB
 
 statement count 1
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/incomplete_multibyte_delimiter.csv' (DELIMITER 'AB', AUTO_DETECT FALSE , quote '"');
+
+query rowsort
+SELECT * FROM abac_tbl
+----
+(empty)
+AB
 
 statement ok
 DROP TABLE abac_tbl
@@ -315,7 +323,7 @@ CREATE TABLE abac_tbl (a VARCHAR);
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unterminated_quote_multi_line.csv' (DELIMITER 'BA', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: unterminated CSV quoted field
 
 
 statement ok
@@ -328,7 +336,7 @@ CREATE TABLE abac_tbl (a VARCHAR, b VARCHAR);
 statement error
 COPY abac_tbl FROM '${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/unquote_without_delimiter.csv' (DELIMITER 'BA', AUTO_DETECT FALSE, strict_mode TRUE);
 ----
-<slt:ignore>Value with unterminated quote found.<slt:ignore>
+db error: ERROR: missing data for column "b"
 
 
 statement ok

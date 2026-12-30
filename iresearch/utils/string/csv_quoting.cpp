@@ -44,14 +44,15 @@ idx_t CsvQuoteInPlace(char* data, idx_t size, char quote, char escape) {
   return size + escapes + 2;
 }
 
-ByteSet CsvWriteSpecials(std::string_view delimiter, char quote, char comment) {
-  ByteSet specials{delimiter};
+ByteSet CsvWriteSpecials(char delimiter, char quote, char comment) {
+  ByteSet specials;
   specials.Add('\n');
   specials.Add('\r');
-  specials.Add(quote);
   if (comment != '\0') {
     specials.Add(comment);
   }
+  specials.Add(delimiter);
+  specials.Add(quote);
   return specials;
 }
 

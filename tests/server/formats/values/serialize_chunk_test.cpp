@@ -675,12 +675,13 @@ std::string CopyTextField(std::string_view text, char delim) {
 std::string CsvField(std::string_view text,
                      const irs::pg::SerializationContext& ctx, bool force) {
   const auto quote = ctx.csv_quote;
-  const auto specials =
-    absl::StrCat(ctx.copy_delim, std::string_view{&quote, 1}, "\n\r");
+  const char specials[] = {ctx.copy_delim[0], quote, '\n', '\r'};
   const bool quoted =
-    quote != '\0' && (force || text == ctx.copy_null ||
-                      (ctx.csv_single_column && text == "\\.") ||
-                      text.find_first_of(specials) != std::string_view::npos);
+    quote != '\0' &&
+    (force || text == ctx.copy_null ||
+     (ctx.csv_single_column && text == "\\.") ||
+     text.find_first_of(std::string_view{specials, std::size(specials)}) !=
+       std::string_view::npos);
   if (!quoted) {
     return std::string{text};
   }
@@ -812,12 +813,14 @@ std::vector<Mode> Modes() {
   };
   const auto text = [](char delim, std::string null) {
     return [delim, null](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyText(ctx, delim, null);
+      irs::pg::SetCopyText(ctx, std::string(1, delim), null);
     };
   };
-  const auto csv = [](irs::pg::CopyCsvFormat format) {
-    return [format](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, format);
+  const auto csv = [](char delim, char quote, char escape, std::string null,
+                      std::string new_line) {
+    return [=](irs::pg::SerializationContext& ctx) {
+      irs::pg::SetCopyCsv(ctx, std::string(1, delim), quote, escape, null,
+                          new_line, false);
     };
   };
   return {
@@ -833,7 +836,7 @@ std::vector<Mode> Modes() {
     {"copy text in a time zone",
      [=](irs::pg::SerializationContext& ctx) {
        berlin(ctx);
-       irs::pg::SetCopyText(ctx, ' ', "\\N");
+       irs::pg::SetCopyText(ctx, " ", "\\N");
      },
      all(VarFormat::CopyText),
      {.delimited = true, .after = "\n"},
@@ -870,33 +873,25 @@ std::vector<Mode> Modes() {
      all(VarFormat::CopyText),
      {.delimited = true, .before = "\n"}},
     {"csv",
-     csv({}),
+     csv(',', '"', '"', "", "\n"),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
     {"csv backslash escape",
-     csv({.delimiter = "|", .escape = '\\', .null_str = "NULL"}),
+     csv('|', '"', '\\', "NULL", "\r\n"),
      all(VarFormat::CopyCsv),
      {.tag = 'd', .delimited = true, .after = "\r\n"}},
     {"csv dot delimiter",
-     csv({.delimiter = ".", .quote = '\'', .escape = '\'', .null_str = "\\N"}),
-     all(VarFormat::CopyCsv),
-     {.delimited = true, .after = "\n"}},
-    {"csv two byte delimiter",
-     csv({.delimiter = "||"}),
-     all(VarFormat::CopyCsv),
-     {.tag = 'd', .delimited = true, .after = "\n"}},
-    {"csv four byte delimiter",
-     csv({.delimiter = "-1;."}),
+     csv('.', '\'', '\'', "\\N", "\n"),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
     {"csv force quote",
-     csv({}),
+     csv(',', '"', '"', "", "\n"),
      [](size_t column) {
        return column % 2 == 0 ? VarFormat::CopyCsvQuoted : VarFormat::CopyCsv;
      },
      {.delimited = true, .after = "\n"}},
     {"csv without quote",
-     csv({.delimiter = "\t", .quote = '\0', .escape = '\0'}),
+     csv('\t', '\0', '\0', "", "\n"),
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},
   };
@@ -1049,7 +1044,7 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   const Mode mode{
     "csv single column",
     [](irs::pg::SerializationContext& ctx) {
-      irs::pg::SetCopyCsv(ctx, {.single_column = true});
+      irs::pg::SetCopyCsv(ctx, ",", '"', '"', "", "\n", true);
     },
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},

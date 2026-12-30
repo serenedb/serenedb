@@ -46,6 +46,12 @@ CsvGrammar CsvGrammar::For(const CSVStateMachine& state_machine) {
   grammar.quoted_escape =
     grammar.escape != '\0' && grammar.escape != grammar.quote;
   grammar.unquoted_escape = grammar.quoted_escape && !grammar.strict_mode;
+  for (idx_t i = 0; i < grammar.delimiter_size; i++) {
+    for (idx_t j = i + 1; j < grammar.delimiter_size; j++) {
+      grammar.distinct_delimiter = grammar.distinct_delimiter &&
+                                   grammar.delimiter[i] != grammar.delimiter[j];
+    }
+  }
   return grammar;
 }
 

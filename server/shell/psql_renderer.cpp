@@ -24,10 +24,12 @@
 
 #include <cstring>
 
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/shell/renderer.hpp"
 #include "server/shell/state.hpp"

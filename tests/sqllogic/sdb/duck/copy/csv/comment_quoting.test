@@ -13,7 +13,7 @@ statement ok
 COPY (SELECT 'a#b' AS x, 'p!q' AS y, 'plain' AS z)
 TO '${__TEST_DIR__}/comment_default.csv' (FORMAT CSV, HEADER false);
 
-# serened's COPY TO writes the CSV of PostgreSQL, which has no comments: a '#' is quoted only with COMMENT '#', as its docs say
+# serened's COPY TO writes the CSV of PostgreSQL, which quotes a value only for the delimiter, the quote character, a line break or an empty string, as its docs say
 query
 SELECT rtrim(content, chr(10)) FROM read_text('${__TEST_DIR__}/comment_default.csv');
 ----

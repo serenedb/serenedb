@@ -830,45 +830,37 @@ COPY towns FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MATC
 db error: ERROR: column name mismatch in header line field 1: got "name", expected "town"
 
 
-# DOCS_TEST: csv_delimiter
+# DOCS_TEST: csv_skip_comment
+
+statement ok
+COPY (SELECT encode(E'Stations of the city\nid,name\n1,"Harbour, north"\n# closed since May\n2,Airport\n'))
+TO '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT blob);
 
 # DOCS_TEST_RAW
-#| COPY (SELECT 1 AS id, 'left|right' AS sides, 2.5 AS size) TO 'sides.csv' (FORMAT csv, DELIMITER '||');
+#| CREATE TABLE stations (id INTEGER, name TEXT);
 #|
-#| SELECT rtrim(content, chr(10)) AS content
-#| FROM read_text('sides.csv');
-#|
-#| CREATE TABLE sides (id INTEGER, sides TEXT, size DOUBLE);
-#|
-#| COPY sides FROM 'sides.csv' (FORMAT csv, DELIMITER '||');
+#| COPY stations FROM 'stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
 #|
 #| SELECT *
-#| FROM sides;
+#| FROM stations
+#| ORDER BY id;
 
 # DOCS_TEST_BODY
 
 statement ok
-COPY (SELECT 1 AS id, 'left|right' AS sides, 2.5 AS size) TO '${__TEST_DIR__}/copy_index_sides.csv' (FORMAT csv, DELIMITER '||');
+CREATE TABLE stations (id INTEGER, name TEXT);
 
-query
-SELECT rtrim(content, chr(10)) AS content
-FROM read_text('${__TEST_DIR__}/copy_index_sides.csv');
-----
-content
-1||"left|right"||2.5
-
-statement ok
-CREATE TABLE sides (id INTEGER, sides TEXT, size DOUBLE);
-
-statement ok
-COPY sides FROM '${__TEST_DIR__}/copy_index_sides.csv' (FORMAT csv, DELIMITER '||');
+statement count 2
+COPY stations FROM '${__TEST_DIR__}/copy_index_stations.csv' (FORMAT csv, SKIP 1, COMMENT '#', HEADER MATCH);
 
 query
 SELECT *
-FROM sides;
+FROM stations
+ORDER BY id;
 ----
-id	sides	size
-1	left|right	2.5
+id	name
+1	Harbour, north
+2	Airport
 
 
 # DOCS_TEST: csv_nulls

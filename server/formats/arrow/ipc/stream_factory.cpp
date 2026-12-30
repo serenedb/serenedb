@@ -14,6 +14,7 @@
 #include <map>
 #include <utility>
 
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
@@ -92,7 +93,7 @@ FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
                                            OpenFileInfo file)
   : ArrowIPCStreamFactory(BufferAllocator::Get(context)),
     fs(FileSystem::GetFileSystem(context)),
-    scheduler(TaskScheduler::GetScheduler(context)),
+    scheduler(irs::Runtime::Get().Scheduler()),
     context(context),
     file(std::move(file)) {
   auto stream = FindRowStream(context, this->file.path);

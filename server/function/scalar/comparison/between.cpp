@@ -332,6 +332,8 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
     function.SetFunctionCallback(GuardedBetweenFunction);
     function.SetSelectCallback(nullptr);
     function.SetInitStateCallback(GuardedBetweenState::Init);
+  } else if (input->GetReturnType().IsNested()) {
+    function.SetSelectCallback(nullptr);
   }
 
   std::vector<std::unique_ptr<Expression>> children;

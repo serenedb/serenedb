@@ -337,6 +337,44 @@ TEST_F(BufferManagerPinsTest,
   ASSERT_EQ(runtime.GetUsedMemory(), used);
 }
 
+TEST_F(BufferManagerPinsTest, ClaimAnnouncesTheBlocksBehindItUntilTheLoadEnds) {
+  auto& buffers = irs::Runtime::Get().Buffers();
+  const auto block = buffers.RegisterUnloadedMemory(
+    MemoryTag::EXTERNAL_FILE_CACHE, kBlockSize, DestroyBufferUpon::EVICTION);
+  auto& memory = block->GetMemory();
+  EXPECT_EQ(memory.ClaimedBehind(), 0);
+  ASSERT_TRUE(memory.TryClaim(BlockMemory::MAX_BEHIND));
+  EXPECT_FALSE(memory.TryClaim());
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  memory.Kick();
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  auto waiter = std::async(std::launch::async, [&] { memory.WaitForLoad(); });
+  for (int kick = 0; kick != 100; ++kick) {
+    EXPECT_EQ(waiter.wait_for(std::chrono::milliseconds{1}),
+              std::future_status::timeout);
+    memory.Kick();
+    EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  }
+  std::array<std::future<void>, 4> kickers;
+  for (auto& kicker : kickers) {
+    kicker = std::async(std::launch::async, [&] {
+      for (int kick = 0; kick != 10'000; ++kick) {
+        memory.Kick();
+      }
+    });
+  }
+  for (auto& kicker : kickers) {
+    kicker.get();
+  }
+  EXPECT_EQ(waiter.wait_for(std::chrono::milliseconds{1}),
+            std::future_status::timeout);
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  memory.FinishLoad();
+  waiter.get();
+  EXPECT_FALSE(memory.IsLoading());
+  EXPECT_EQ(memory.ClaimedBehind(), 0);
+}
+
 TEST_F(BufferManagerPinsTest, ClaimOnAnAlreadyLoadedBlockPinsTheSameBuffer) {
   auto& buffers = irs::Runtime::Get().Buffers();
   auto block = MakeBlock(buffers, 9);

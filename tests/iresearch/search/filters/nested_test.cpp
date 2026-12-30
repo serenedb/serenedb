@@ -213,11 +213,11 @@ auto MakeParentProvider(irs::field_id id) {
       return nullptr;
     }
     std::vector<irs::doc_id_t> parents;
-    irs::tests::VisitBlobColumn(segment.Base().Reader(), *col,
-                                [&](irs::doc_id_t doc, irs::bytes_view) {
-                                  parents.push_back(doc);
-                                  return true;
-                                });
+    tests::VisitBlobColumn(segment.Base().Reader(), *col,
+                           [&](irs::doc_id_t doc, irs::bytes_view) {
+                             parents.push_back(doc);
+                             return true;
+                           });
     return std::make_unique<ParentDocIterator>(std::move(parents));
   };
 }
@@ -393,7 +393,7 @@ class NestedFilterTestCase : public tests::FilterTestCaseBase {
       ASSERT_TRUE(tests::InsertField(doc, customer_field));
       auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
-      irs::tests::StoreFieldAt(*cs, kParent, doc.DocId(), customer_field);
+      tests::StoreFieldAt(*cs, kParent, doc.DocId(), customer_field);
     }
     tests::StringField date_field{"date", date};
     date_field.id = kDate;

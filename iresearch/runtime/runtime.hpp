@@ -20,7 +20,11 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
+
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "iresearch/io/buffer/pool.hpp"
@@ -49,7 +53,7 @@ class Runtime {
   explicit Runtime(std::vector<duckdb::ConfigurationOption> settings =
                      duckdb::LibrarySettings(),
                    void (*configure)(duckdb::RuntimeConfig&) = nullptr);
-  ~Runtime();
+  virtual ~Runtime();
 
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
@@ -70,6 +74,11 @@ class Runtime {
   duckdb::TaskScheduler& Scheduler() noexcept { return _scheduler; }
 
   void StopScheduler();
+
+  virtual std::shared_ptr<void> CallAt(int64_t ticks,
+                                       absl::AnyInvocable<void()> call) {
+    return nullptr;
+  }
 
   static void SetThreads(size_t total, size_t external);
 

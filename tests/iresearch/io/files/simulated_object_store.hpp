@@ -66,6 +66,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   void SetLatency(std::chrono::microseconds latency) noexcept {
     _latency_us.store(latency.count(), std::memory_order_relaxed);
   }
+  absl::Mutex& Gate() noexcept ABSL_LOCK_RETURNED(_gate) { return _gate; }
 
   std::shared_ptr<const Object> Find(std::string_view path) const;
   uint64_t Publish(const std::string& path, std::string bytes);
@@ -142,6 +143,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   void Request(std::atomic<uint64_t>& counter) const;
   std::shared_ptr<const Object> Fetch(std::string_view path, uint64_t version);
 
+  mutable absl::Mutex _gate;
   mutable absl::Mutex _mutex;
   absl::flat_hash_map<std::string, std::shared_ptr<const Object>> _objects
     ABSL_GUARDED_BY(_mutex);

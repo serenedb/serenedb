@@ -909,11 +909,13 @@ WindowHashGroup::ExecutorGlobalStates& WindowHashGroup::GetGlobalStates(
   const auto order_begin = gsink.op.partition_info.RequiresPartitionColumns()
                              ? 0
                              : sort_expr.Partitions().size();
+  static const ValidityMask no_peers;
   for (auto& wexec : executors) {
     auto& wexpr = wexec->wexpr;
-    auto& order_mask = order_masks[order_begin + wexpr.OrderBy().size()];
-    gestates.emplace_back(
-      wexec->GetGlobalState(client, count, partition_mask, order_mask));
+    const auto peers = order_masks.find(order_begin + wexpr.OrderBy().size());
+    gestates.emplace_back(wexec->GetGlobalState(
+      client, count, partition_mask,
+      peers == order_masks.end() ? no_peers : peers->second));
   }
 
   return gestates;
@@ -1204,16 +1206,16 @@ void WindowLocalSourceState::GetData(ExecutionContext& context,
   const auto& executors = gsource.gsink.executors;
   auto& gestates = window_hash_group->gestates;
   auto& local_states = window_hash_group->thread_states.at(task->thread_idx);
+  if (eval_chunk.data.empty()) {
+    eval_chunk.SetChildCardinality(input_chunk.size());
+  } else {
+    eval_chunk.Reset();
+    eval_exec.Execute(input_chunk, eval_chunk);
+  }
   output_chunk.Reset();
   for (idx_t expr_idx = 0; expr_idx < executors.size(); ++expr_idx) {
     auto& executor = *executors[expr_idx];
     auto& result = output_chunk.data[expr_idx];
-    if (eval_chunk.data.empty()) {
-      eval_chunk.SetChildCardinality(input_chunk.size());
-    } else {
-      eval_chunk.Reset();
-      eval_exec.Execute(input_chunk, eval_chunk);
-    }
     OperatorSinkInput sink{*gestates[expr_idx], *local_states[expr_idx],
                            interrupt};
     executor.Evaluate(context, position, eval_chunk, result, sink,

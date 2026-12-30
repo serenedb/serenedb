@@ -122,7 +122,6 @@ class BlockingSample {
 
   //! Add a chunk of data to the sample
   virtual void AddToReservoir(DataChunk& input) = 0;
-  virtual std::unique_ptr<BlockingSample> Copy() const = 0;
   virtual void Finalize() = 0;
   virtual std::unique_ptr<DataChunk> GetChunk() = 0;
 
@@ -148,6 +147,7 @@ class ReservoirSample : public BlockingSample {
   static constexpr const SampleType TYPE = SampleType::RESERVOIR_SAMPLE;
 
   constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
+  constexpr static idx_t SPARE_ROWS_DIVISOR = 8;
   // size is small enough, then the threshold to switch
   // The smaller of the std vec size and the fixed sample size.
   // During 'fast' sampling, we want every new vector to have the potential
@@ -170,15 +170,13 @@ class ReservoirSample : public BlockingSample {
   void ConvertToReservoirSample();
 
   //! Get the capactiy of the data chunk reserved for storing samples
-  template<typename T>
-  T GetReservoirChunkCapacity() const;
-
-  std::unique_ptr<BlockingSample> Copy() const override;
+  idx_t GetReservoirChunkCapacity() const;
 
   //! create the first chunk called by AddToReservoir()
   idx_t FillReservoir(DataChunk& chunk);
   //! Add a chunk of data to the sample
   void AddToReservoir(DataChunk& input) override;
+  void LimitTo(idx_t count);
 
   //! Update the sample by pushing new sample rows to the end of the
   //! sample_chunk. The new sample rows are the tuples rows resulting from
@@ -235,6 +233,7 @@ class ReservoirSample : public BlockingSample {
 //! variable size
 class ReservoirSamplePercentage : public BlockingSample {
   constexpr static idx_t RESERVOIR_THRESHOLD = 100000;
+  constexpr static idx_t SPARE_ROWS = 2;
 
  public:
   static constexpr const SampleType TYPE =
@@ -246,8 +245,6 @@ class ReservoirSamplePercentage : public BlockingSample {
 
   //! Add a chunk of data to the sample
   void AddToReservoir(DataChunk& input) override;
-
-  std::unique_ptr<BlockingSample> Copy() const override;
 
   //! Fetches a chunk from the sample. If destroy = true this method is
   //! descructive

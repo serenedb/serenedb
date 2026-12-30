@@ -13,6 +13,7 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/multi_file/states.hpp"
@@ -148,21 +149,21 @@ void IcebergManifestStore::LoadManifestList() {
       auto& manifest = data_manifests[manifest_idx];
       if (manifest.HasManifestEntries()) {
         eagerly_loaded_data_manifests[manifest_idx] = true;
-        if (!manifest.file.counts || !manifest.file.counts->Complete()) {
+        if (!manifest.file.counts.Complete()) {
           manifest.file.SetCountsFromEntries(manifest.GetManifestEntries());
         }
         continue;
       }
 
       auto& counts = manifest.file.counts;
-      if (!counts || !counts->FilesComplete()) {
+      if (!counts.FilesComplete()) {
         manifests_to_eagerly_load.push_back(manifest_idx);
         continue;
       }
 
-      idx_t reserve_size = *counts->existing_files_count +
-                           *counts->added_files_count +
-                           *counts->deleted_files_count;
+      idx_t reserve_size = idx_t{*counts.existing_files_count} +
+                           *counts.added_files_count +
+                           *counts.deleted_files_count;
       manifest.GetOrCreateManifestEntries().reserve(reserve_size);
     }
 
@@ -460,7 +461,7 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
       }
     }
   }
-  auto& scheduler = TaskScheduler::GetScheduler(context.context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   auto& executor = scan_state.executor;
   std::shared_ptr<Task> task_to_execute;
   while (scan_state.in_progress_tasks) {

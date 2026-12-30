@@ -78,7 +78,7 @@ Here the third reading is a string, so the column is `JSON`:
 
 <SqlLogicTest id="data/formats/json/mixed_types" />
 
-SereneDB finds the types from the first 20,480 records, across at most 32 files. A value after them that does not fit its column fails the query. A key that is `null` in all of them gets the type `NULL`, and its later values read as `NULL`: raise `sample_size`, or set the columns yourself. Here `sample_size = 2` leaves out the third record:
+SereneDB finds the types from the first 20,480 records, across at most 32 files. A key that is `null` in all of them gets the type `JSON`, which takes any value, or the type `NULL` when there are no other records. A later value that does not fit its column fails the query: raise `sample_size`, or set the columns yourself. Here `sample_size = 2` leaves out the third record:
 
 <SqlLogicTest id="data/formats/json/sample_size" />
 
@@ -205,7 +205,7 @@ A single value larger than 16 MiB can fail the query with an error that suggests
 
 <SqlLogicTest id="data/formats/json/ignore_errors" />
 
-In the other layouts, a parse error fails the query even with `ignore_errors`. SereneDB finds the layout from the first line, so when that line is broken, name the layout with `format = 'newline_delimited'`.
+In the other layouts, a parse error fails the query even with `ignore_errors`. SereneDB finds the layout from the start of the file: it skips a first line that starts with `{` but breaks off before its record ends, when the next line holds a record. Otherwise, name the layout with `format = 'newline_delimited'`.
 
 ## Filters while reading
 
@@ -291,7 +291,8 @@ The file holds:
 
 Values are written as follows:
 
-- Numbers, including `numeric`, are written as JSON numbers, and booleans as `true` and `false`.
+- Numbers are written as JSON numbers, a `numeric` with all digits of its scale, and booleans as `true` and `false`.
+- `NaN`, `Infinity` and `-Infinity` are written as strings, because JSON has no such numbers. A column with them reads back as a float when the query [sets the columns](#set-the-columns-yourself).
 - `NULL` is written as `null`, with its key kept.
 - Lists and arrays become JSON arrays, and composite values become objects.
 - `json` and `jsonb` values are written as JSON.

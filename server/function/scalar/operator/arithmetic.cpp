@@ -27,6 +27,7 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -1892,6 +1893,40 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
   return modulo;
 }
 
+struct FlooredModuloOperator {
+  template<typename TA, typename TB, typename TR>
+  static TR Operation(TA left, TB right) {
+    const TR remainder = std::fmod(left, right);
+    if (remainder == 0) {
+      return 0;
+    }
+    return std::signbit(remainder) == std::signbit(right) ? remainder
+                                                          : remainder + right;
+  }
+};
+
+template<typename T>
+static std::unique_ptr<FunctionData> BindFmod(BindScalarFunctionInput& input) {
+  input.GetBoundFunction().SetFunctionCallback(
+    Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())
+      ? ScalarFunction::BinaryFunction<T, T, T, FlooredModuloOperator>
+      : BinaryFloatingPointZeroCheck<T, FlooredModuloOperator>);
+  return nullptr;
+}
+
+ScalarFunctionSet FmodFun::GetFunctions() {
+  ScalarFunctionSet fmod{Name};
+  const auto add = [&](const LogicalType& type, bind_scalar_function_t bind) {
+    ScalarFunction function{{}, type, nullptr, bind};
+    function.GetSignature().AddParameter("x", type).AddParameter("y", type);
+    fmod.AddFunction(std::move(function));
+  };
+  add(LogicalType::FLOAT, BindFmod<float>);
+  add(LogicalType::DOUBLE, BindFmod<double>);
+  fmod.SetFallible();
+  return fmod;
+}
+
 //===--------------------------------------------------------------------===//
 // Linear Interpolation
 //===--------------------------------------------------------------------===//
@@ -1915,10 +1950,8 @@ dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
   if (lo == hi) {
     return lo;
   }
-  const auto utc =
-    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros()));
-  const auto time = utc.value % Interval::MICROS_PER_DAY;
-  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
+  return Time::FromUTCMicros(
+    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros())).value);
 }
 
 template<>

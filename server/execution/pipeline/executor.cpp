@@ -18,6 +18,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -303,7 +304,7 @@ void Executor::Initialize(std::unique_ptr<PhysicalOperator> physical_plan_p) {
 }
 
 void Executor::InitializeInternal(PhysicalOperator& plan) {
-  auto& scheduler = TaskScheduler::GetScheduler(context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   // Initialize runs synchronously on the query driver's thread; events it
   // schedules may skip the worker wake (Event::SetTasks).
   DriverScope driver_scope(*this);
@@ -400,7 +401,7 @@ void Executor::CancelTasks() {
   // Drain all tasks first -- they hold references to pipelines/events/states,
   // so those must stay alive until all tasks have completed
   if (producer) {
-    auto& scheduler = TaskScheduler::GetScheduler(context);
+    auto& scheduler = irs::Runtime::Get().Scheduler();
     std::shared_ptr<Task> task_from_producer;
     std::vector<std::shared_ptr<Task>> woken;
     while (true) {
@@ -491,8 +492,8 @@ void Executor::WaitForTask() {
       // here is pointless
       return;
     }
-    if (TaskScheduler::GetScheduler(context).GetTaskCountForProducer(
-          *producer) > 0) {
+    if (irs::Runtime::Get().Scheduler().GetTaskCountForProducer(*producer) >
+        0) {
       // A new task is available for the calling thread, the next step will make
       // progress without waiting
       return;
@@ -532,8 +533,8 @@ void Executor::RescheduleTask(std::shared_ptr<Task> task_p) {
       return;
     }
     to_be_rescheduled_tasks.erase(entry);
-    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(
-      GetToken(), std::move(task_p));
+    irs::Runtime::Get().Scheduler().ScheduleConcurrentTask(GetToken(),
+                                                           std::move(task_p));
     wake = TakeListener(Listener::Driver);
   }
   if (wake) {
@@ -549,8 +550,8 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task>& task_p) {
       return;
     }
     if (rescheduled_early.erase(*task_p) != 0) {
-      TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(),
-                                                                  task_p);
+      irs::Runtime::Get().Scheduler().ScheduleConcurrentTask(GetToken(),
+                                                             task_p);
       wake = TakeListener(Listener::Driver);
     } else {
       if (to_be_rescheduled_tasks.find(*task_p) !=
@@ -634,8 +635,7 @@ QueryResultState Executor::ExecuteTask(
         task = std::move(inline_task);
       }
       if (!task) {
-        TaskScheduler::GetScheduler(context).GetTaskFromProducer(*producer,
-                                                                 task);
+        irs::Runtime::Get().Scheduler().GetTaskFromProducer(*producer, task);
       }
     }
     if (!task && !HasError()) {
@@ -666,7 +666,7 @@ QueryResultState Executor::ExecuteTask(
       // give back control to the caller
       if (task && TaskScheduler::ShouldYield()) {
         auto& token = *task->token;
-        TaskScheduler::GetScheduler(context).ScheduleTask(token, task);
+        irs::Runtime::Get().Scheduler().ScheduleTask(token, task);
         task.reset();
       }
       return QueryResultState::NOT_READY;
@@ -687,8 +687,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
     }
   }
   if (driver_only &&
-      TaskScheduler::GetScheduler(context).GetTaskCountForProducer(*producer) !=
-        0) {
+      irs::Runtime::Get().Scheduler().GetTaskCountForProducer(*producer) != 0) {
     return QueryResultState::NOT_READY;
   }
   if (to_be_rescheduled_tasks.empty()) {
@@ -796,7 +795,7 @@ void Executor::PushError(ErrorData exception) {
   // push the exception onto the stack
   error_manager.PushError(std::move(exception));
   // interrupt execution of any other pipelines that belong to this executor
-  context.interrupt_state = ClientInterruptState::INTERRUPTED;
+  context.Interrupt();
   for (auto& pipeline : pipelines) {
     pipeline->FinishSourceAndPreventBlocking(context);
     pipeline->PreventSinkBlocking();

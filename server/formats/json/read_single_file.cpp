@@ -38,6 +38,8 @@ struct ReadSingleJSONFileData : public JSONScanData {
   idx_t file_size = 0;
   bool seekable = false;
 
+  bool SupportStatementCache() const override { return false; }
+
   std::shared_ptr<JsonSource> TakeBindSource() const {
     absl::MutexLock guard(bind_source_lock);
     return std::move(bind_source);
@@ -166,6 +168,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   // this file with that of other files when this function is wrapped into a
   // multi-file function. This is only needed when the columns are not known
   result->keep_structure = options.name_list.empty();
+  result->has_unseen_files =
+    file_input.multi_file_scan && !file_input.multi_file_options->union_by_name;
 
   SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
   std::vector<std::shared_ptr<JsonSource>> sampled_sources;
@@ -334,6 +338,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
     return std::move(result);
   }
   JSONStructureNode merged;
+  bool saw_every_record = input.has_every_file;
   optional_ptr<const ReadSingleJSONFileData> first_file;
   for (auto& bind_data : input.bind_data) {
     auto& json_data = downCast<ReadSingleJSONFileData>(bind_data.get());
@@ -343,6 +348,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
       return nullptr;
     }
     JSONStructure::MergeNodes(merged, *json_data.structure, true);
+    saw_every_record &= json_data.saw_every_record;
     if (!first_file) {
       first_file = json_data;
     }
@@ -369,7 +375,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   return_types.clear();
   names.clear();
   JSONScan::StructureToColumns(context, result->options, merged,
-                               result->feature_columns, return_types, names);
+                               saw_every_record, result->feature_columns,
+                               return_types, names);
 
   result->key_names = IdentifiersToStrings(names);
   JSONScan::DeduplicateColumnNames(names);

@@ -12,6 +12,7 @@
 #include "iresearch/vector/list.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
@@ -193,8 +194,8 @@ std::shared_ptr<VectorBuffer> VectorListBuffer::CreateBuffer(
 
 void VectorListBuffer::CopyInternal(const Vector& source,
                                     const SelectionVector& source_sel,
-                                    idx_t source_count, idx_t source_offset,
-                                    idx_t target_offset, idx_t copy_count) {
+                                    idx_t source_offset, idx_t target_offset,
+                                    idx_t copy_count) {
   D_ASSERT(source.GetType().InternalType() == PhysicalType::LIST);
 
   auto& source_child = ListVector::GetChild(source);
@@ -294,6 +295,7 @@ Value VectorListBuffer::GetValue(const LogicalType& type, idx_t index) const {
 
 template<typename T>
 T& ListVector::GetEntryInternal(T& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::LIST ||
            vector.GetType().id() == LogicalTypeId::MAP);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {

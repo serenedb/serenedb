@@ -869,6 +869,9 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
     .binder = *this,
   };
   auto bind_data = function.copy_from_bind(context, input, names, types);
+  if (bind_data && !bind_data->SupportStatementCache()) {
+    SetAlwaysRequireRebind();
+  }
   const auto index = GenerateTableIndex();
   auto get = std::make_unique<LogicalGet>(index, BoundTableFunction{scan},
                                           std::move(bind_data), types, names);

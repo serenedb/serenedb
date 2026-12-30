@@ -30,10 +30,14 @@ void HivePartitionComponentFunction(DataChunk& args, ExpressionState& state,
   auto writer = FlatVector::Writer<string_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     auto name = names[row];
+    if (!name.IsValid()) {
+      writer.WriteNull();
+      continue;
+    }
     auto value = values[row];
     // the name and the value are escaped the same way url_encode does
-    const auto escaped_name = HivePartitioning::Escape(
-      name.IsValid() ? name.GetValue().AsView() : "NULL");
+    const auto escaped_name =
+      HivePartitioning::Escape(name.GetValue().AsView());
     const auto component =
       value.IsValid()
         ? absl::StrCat(escaped_name, "=",

@@ -88,6 +88,8 @@
 
 namespace sdb::network::pg {
 
+inline constexpr size_t kLibpqReadSize = 8192;
+
 // `tls` is non-null when TLS is configured; then the pg endpoint answers
 // SSLRequest with 'S' + an in-band upgrade.
 struct PgServerContext {
@@ -156,7 +158,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _auth_timeout{ctx.auth_timeout},
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv},
-      _max_conn{ctx.max_connections} {}
+      _max_conn{ctx.max_connections} {
+    this->_stream.LimitLastRecord(kLibpqReadSize);
+  }
 
   void OnDeadline() { Stop(); }
   void Terminate() final { this->TerminateSoon(); }

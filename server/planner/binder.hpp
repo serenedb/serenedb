@@ -535,6 +535,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void RequireIndexCalls(
     const WriteTarget& target,
     optional_ptr<const std::vector<PhysicalIndex>> changed);
+  void CheckRowRead(const Binding& binding);
   void CheckColumnRead(const Binding& binding, column_t column,
                        const ColumnRefExpression& written);
   void NoteRead(const Binding& binding, column_t column);
@@ -697,7 +698,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   irs::containers::FlatHashMap<std::string, CopyOption> GetFullCopyOptionsList(
     const CopyFunction& function, CopyOptionMode mode);
 
-  static bool IsQualifiedCountStar(const ParsedExpression& expr);
+  //! The tbl of COUNT(tbl.*), or nullptr for any other expression
+  static const Identifier* CountedRelation(const ParsedExpression& expr);
   void CountRowOfOuterTable(ParsedExpression& expr);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
     const ParsedExpression& expr, ExpressionBinder* reader);
@@ -994,6 +996,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<Expression> BindOrderExpression(
     OrderBinder& order_binder, std::unique_ptr<ParsedExpression> expr);
   void MoveCorrelatedExpressions(Binder& other);
+  Identifier AliasOrUnnamed(const TableRef& ref);
 
   void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 

@@ -428,9 +428,12 @@ bool ReadThroughputEstimator::TryEstimate(
 
 bool CachingFileHandle::TryGetNetworkThroughput(
   NetworkThroughputEstimate& result) {
-  // Remote files measure throughput in their own file system; local files fit
-  // it from this handle's own reads.
-  if (GetFileHandle()->TryGetNetworkThroughput(result)) {
+  std::shared_ptr<FileHandle> handle;
+  {
+    const absl::MutexLock guard(file_handle_mutex);
+    handle = file_handle;
+  }
+  if (handle && handle->TryGetNetworkThroughput(result)) {
     return true;
   }
   return throughput_estimator.TryEstimate(result);

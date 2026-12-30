@@ -1,0 +1,149 @@
+show-column-names false
+
+control substitution on
+
+# description: fmod returns the exact floored remainder for large quotients
+
+query
+SELECT fmod(1e16, 3.0), fmod(-1e16, 3.0), fmod(1e16, -3.0), fmod(-1e16, -3.0), fmod(1e300, 7.0), fmod(-1e-300, 3)
+----
+1	2	-2	-1	1	3
+
+# remainders use the stored DOUBLE values
+query
+SELECT fmod(6.0, 0.2)::VARCHAR, fmod(-6.0, 0.2)::VARCHAR, fmod(1e308, 1e-308)::VARCHAR
+----
+0.19999999999999968	3.3306690738754696e-16	3.498445546245627e-309
+
+statement ok
+CREATE TABLE vals AS SELECT * FROM (VALUES (1e16::DOUBLE, 3), (1e16, -3), (-1e16, 3), (10, 3), (10, -3), (-10, 3), (-10, -3), (NULL, 3), (10, NULL)) t(x, y)
+
+query rowsort
+SELECT fmod(x, y) FROM vals
+----
+-1
+-2
+-2
+1
+1
+2
+2
+NULL
+NULL
+
+# FLOAT arguments are computed and returned as FLOAT, all other numeric arguments as DOUBLE
+query
+SELECT typeof(fmod(10::FLOAT, 3::FLOAT)), typeof(fmod(10::FLOAT, 3)), typeof(fmod(10, 3)), typeof(fmod(10.5, 3)), typeof(fmod(10::HUGEINT, 3)), typeof(fmod(10::FLOAT, 3::DOUBLE))
+----
+FLOAT	FLOAT	DOUBLE	DOUBLE	DOUBLE	DOUBLE
+
+query
+SELECT fmod(1e16::FLOAT, 3::FLOAT), fmod(-10::FLOAT, 3::FLOAT)
+----
+2	2
+
+# an exact zero remainder is a positive zero
+query
+SELECT fmod(-6.0, 3)::VARCHAR, fmod(6.0, -3)::VARCHAR, fmod(-6::FLOAT, 3::FLOAT)::VARCHAR, fmod(6::FLOAT, -3::FLOAT)::VARCHAR
+----
+0	0	0	0
+
+# each argument is evaluated once
+statement ok
+CREATE SEQUENCE dividends
+
+statement ok
+CREATE SEQUENCE divisors
+
+query rowsort
+SELECT fmod(nextval('dividends'), 4), fmod(10, nextval('divisors')) FROM range(4)
+----
+0	2
+1	0
+2	0
+3	1
+
+query
+SELECT currval('dividends'), currval('divisors')
+----
+4	4
+
+query
+SELECT fmod(y := 3, x := -10)
+----
+2
+
+# infinite divisors keep the dividend, or the divisor when the signs differ
+query
+SELECT fmod(5, 'inf'::DOUBLE), fmod(-5, 'inf'::DOUBLE), fmod(5, '-inf'::DOUBLE), fmod(-5, '-inf'::DOUBLE)
+----
+5	Infinity	-Infinity	-5
+
+query
+SELECT isnan(fmod('inf'::DOUBLE, 3)), isnan(fmod('nan'::DOUBLE, 3)), isnan(fmod(3, 'nan'::DOUBLE))
+----
+t	t	t
+
+# with IEEE semantics a zero divisor gives NaN
+statement ok
+SET ieee_floating_point_ops=true;
+
+query
+SELECT isnan(fmod(42, 0)), isnan(fmod(42::FLOAT, 0::FLOAT)), isnan(fmod(42, -0.0::DOUBLE))
+----
+t	t	t
+
+statement ok
+CREATE TABLE zero_divisors AS SELECT * FROM (VALUES (5.0::DOUBLE, 0.0::DOUBLE), (5, 2), (NULL, 0)) t(x, y)
+
+statement ok
+CREATE TABLE float_zero_divisors AS SELECT x::FLOAT AS x, y::FLOAT AS y FROM zero_divisors
+
+foreach table zero_divisors float_zero_divisors
+
+query rowsort
+SELECT isnan(fmod(x, y)) FROM ${table}
+----
+NULL
+f
+t
+
+endloop
+
+statement ok
+SET ieee_floating_point_ops=false;
+
+statement error
+SELECT fmod(42, 0)
+----
+<REGEX>:.*Division by zero.*
+
+
+statement error
+SELECT fmod(42::FLOAT, 0::FLOAT)
+----
+<REGEX>:.*Division by zero.*
+
+
+statement error
+SELECT fmod(42, -0.0::DOUBLE)
+----
+<REGEX>:.*Division by zero.*
+
+
+foreach table zero_divisors float_zero_divisors
+
+statement error
+SELECT fmod(x, y) FROM ${table}
+----
+<REGEX>:.*Division by zero.*
+
+
+query rowsort
+SELECT TRY(fmod(x, y)) FROM ${table}
+----
+1
+NULL
+NULL
+
+endloop

@@ -43,7 +43,7 @@ duckdb::FileCompressionType BindCopyFromStdin(
   duckdb::ClientContext& context, duckdb::CopyInfo& info,
   std::optional<duckdb::CopyFormat> native) {
   bool alias = native && *native != duckdb::CopyFormat::BINARY;
-  context.RunFunctionInTransaction([&] {
+  ConnectionContext::Get(context).RunFunctionInTransaction([&] {
     auto binder = duckdb::Binder::CreateBinder(context);
     binder->BindCopyOptions(info);
     if (!native && info.options.contains("compression")) {

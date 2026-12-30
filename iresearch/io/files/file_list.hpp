@@ -13,6 +13,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,11 +49,17 @@ struct MultiFileListScanData {
 
 struct MultiFileCount {
   explicit MultiFileCount(
-    idx_t count, FileExpansionType type = FileExpansionType::ALL_FILES_EXPANDED)
-    : count(count), type(type) {}
+    idx_t count, FileExpansionType type = FileExpansionType::ALL_FILES_EXPANDED,
+    double listed_share = 1)
+    : count(count), type(type), listed_share(listed_share) {}
+
+  double EstimateTotal() const {
+    return count == 0 ? 0 : static_cast<double>(count) / listed_share;
+  }
 
   idx_t count;
   FileExpansionType type;
+  double listed_share;
 };
 
 class MultiFileListIterationHelper {
@@ -100,8 +107,8 @@ class MultiFileListIterationHelper {
 //! NOTE: subclasses are responsible for ensuring thread-safety
 class MultiFileList {
  public:
-  MultiFileList();
-  virtual ~MultiFileList();
+  MultiFileList() = default;
+  virtual ~MultiFileList() = default;
 
   //! Get Iterator over the files for pretty for loops
   MultiFileListIterationHelper Files() const {
@@ -137,6 +144,15 @@ class MultiFileList {
   virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const;
   virtual std::vector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const;
+  //! Expands one more path if fewer than count files are known and no other
+  //! thread expands one, returns whether it did
+  virtual bool ExpandAhead(idx_t count) const { return false; }
+  //! For the owner of a list who reads it once: moves out the files found since
+  //! the last call, after expanding a path if there are none, and returns false
+  //! when nothing is left
+  virtual bool TakeFiles(MultiFileListScanData& taken,
+                         std::vector<OpenFileInfo>& files);
+  virtual double ListedShare() const { return 1; }
 
  protected:
   //! Whether or not the file at the index is available instantly - or if this
@@ -176,31 +192,44 @@ class SimpleMultiFileList : public MultiFileList {
 //! Lazily expanded MultiFileList
 class LazyMultiFileList : public MultiFileList {
  public:
-  explicit LazyMultiFileList(optional_ptr<ClientContext> context);
+  explicit LazyMultiFileList(optional_ptr<ClientContext> context_p)
+    : context(context_p) {}
 
   std::vector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
   MultiFileCount GetFileCount(idx_t min_exact_count = 0) const override;
+  bool ExpandAhead(idx_t count) const override;
+  bool TakeFiles(MultiFileListScanData& taken,
+                 std::vector<OpenFileInfo>& files) override;
 
  protected:
   bool FileIsAvailable(idx_t i) const override;
   OpenFileInfo GetFile(idx_t i) const override;
 
-  //! Grabs the next path and expands it into Expanded paths: returns false if
-  //! no more files to expand
-  virtual bool ExpandNextPath() const = 0;
+  //! Grabs the next path and adds the files it expands to: returns false if no
+  //! more files to expand
+  virtual bool ExpandNextPath(std::vector<OpenFileInfo>& files) const = 0;
+  double ListedShare() const override = 0;
+
+  optional_ptr<ClientContext> context;
 
  private:
-  bool ExpandNextPathInternal() const;
+  bool IsExpanded(idx_t count) const;
+  void ExpandUntil(idx_t count) const;
+  void ExpandPath() const;
 
- protected:
+  //! Held by the thread that expands a path
+  mutable absl::Mutex expansion_lock;
+  //! The error of a path that was expanded ahead, for the first reader that
+  //! needs it
+  mutable std::exception_ptr error;
   mutable absl::Mutex lock;
   //! The expanded files
   mutable std::vector<OpenFileInfo> expanded_files;
+  mutable double expanded_share = 0;
   //! Whether or not all files have been expanded
   mutable bool all_files_expanded = false;
-  optional_ptr<ClientContext> context;
 };
 
 }  // namespace duckdb

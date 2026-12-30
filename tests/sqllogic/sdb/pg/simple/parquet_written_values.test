@@ -1,0 +1,142 @@
+# What COPY writes to a Parquet file is what comes back.
+control substitution on
+
+
+query
+SELECT (DATE '2024-01-31' + INTERVAL '1 month 2 days')::DATE AS by_month, (DATE '2024-01-31' + INTERVAL '32 days')::DATE AS by_days;
+----
+by_month	by_days
+2024-03-02	2024-03-03
+
+
+foreach version V1 V2
+
+statement ok
+COPY (SELECT CASE WHEN i % 2 = 0 THEN INTERVAL '1 month 2 days' ELSE INTERVAL '32 days' END AS v FROM range(2000) t(i))
+TO '${__TEST_DIR__}/pwv_intervals_${version}.parquet' (FORMAT parquet, PARQUET_VERSION ${version});
+
+
+query
+SELECT (DATE '2024-01-31' + v)::DATE AS day, count(*)
+FROM read_parquet('${__TEST_DIR__}/pwv_intervals_${version}.parquet')
+GROUP BY 1
+ORDER BY 1;
+----
+day	count
+2024-03-02	1000
+2024-03-03	1000
+
+endloop
+
+
+foreach type FLOAT DOUBLE
+
+statement ok
+COPY (SELECT i, (CASE i % 4 WHEN 0 THEN 'NaN' WHEN 1 THEN '-NaN' WHEN 2 THEN '0' ELSE '-0' END)::${type} AS v FROM range(4096) t(i))
+TO '${__TEST_DIR__}/pwv_signs_${type}.parquet' (FORMAT parquet);
+
+
+query
+SELECT i % 4 AS value, count(*) FILTER (WHERE signbit(v)) AS negative, count(*) AS total
+FROM read_parquet('${__TEST_DIR__}/pwv_signs_${type}.parquet')
+GROUP BY 1
+ORDER BY 1;
+----
+value	negative	total
+0	0	1024
+1	1024	1024
+2	0	1024
+3	1024	1024
+
+endloop
+
+
+statement ok
+COPY (SELECT CASE WHEN i < 122880 THEN (i % 10)::DECIMAL(4,1)::VARIANT ELSE (i % 10)::DECIMAL(4,2)::VARIANT END AS v FROM range(200000) t(i))
+TO '${__TEST_DIR__}/pwv_scales.parquet' (FORMAT parquet);
+
+
+query
+SELECT count(*) FILTER (WHERE v::DECIMAL(4,2) = 9) AS nines, max(v::DECIMAL(4,2)) AS largest, sum(v::DECIMAL(4,2)) AS total
+FROM read_parquet('${__TEST_DIR__}/pwv_scales.parquet');
+----
+nines	largest	total
+20000	9.00	900000.00
+
+
+statement ok
+COPY (SELECT v FROM (VALUES (9.5::DECIMAL(2,1)::VARIANT), (9.25::DECIMAL(3,2)::VARIANT), (123.5::DECIMAL(4,1)::VARIANT), (12.25::DECIMAL(4,2)::VARIANT), (1234.5::DECIMAL(5,1)::VARIANT)) t(v))
+TO '${__TEST_DIR__}/pwv_shredded.parquet' (FORMAT parquet, SHREDDING {'v': 'DECIMAL(4,1)'});
+
+
+query
+SELECT v::TEXT AS v, variant_typeof(v) AS type FROM read_parquet('${__TEST_DIR__}/pwv_shredded.parquet') ORDER BY v::DECIMAL(6,2);
+----
+v	type
+9.25	DECIMAL(3, 2)
+9.5	DECIMAL(4, 1)
+12.25	DECIMAL(4, 2)
+123.5	DECIMAL(4, 1)
+1234.5	DECIMAL(5, 1)
+
+
+statement ok
+COPY (SELECT v FROM (VALUES ({'a': 9.5::DECIMAL(2,1)}::VARIANT), ({'a': 9.25::DECIMAL(3,2)}::VARIANT)) t(v))
+TO '${__TEST_DIR__}/pwv_shredded_field.parquet' (FORMAT parquet, SHREDDING {'v': 'STRUCT(a DECIMAL(3,1))'});
+
+
+query
+SELECT v::TEXT AS v FROM read_parquet('${__TEST_DIR__}/pwv_shredded_field.parquet') ORDER BY 1;
+----
+v
+{'a': 9.25}
+{'a': 9.5}
+
+
+statement ok
+COPY (SELECT j::JSON::VARIANT AS v FROM (VALUES ('{"": 1, "x": 2}'), ('{"x": {"": "t"}}'), ('{"": {"y": true}, "x": 3}'), ('{"x": 4}')) t(j))
+TO '${__TEST_DIR__}/pwv_empty_keys.parquet' (FORMAT parquet);
+
+
+query
+SELECT v::JSON::TEXT AS v
+FROM read_parquet('${__TEST_DIR__}/pwv_empty_keys.parquet')
+ORDER BY 1;
+----
+v
+{"":1,"x":2}
+{"":{"y":true},"x":3}
+{"x":4}
+{"x":{"":"t"}}
+
+
+statement ok
+COPY (SELECT '{"": "t"}'::JSON::VARIANT AS v) TO '${__TEST_DIR__}/pwv_only_empty_key.parquet' (FORMAT parquet);
+
+
+query
+SELECT v::JSON::TEXT AS v FROM read_parquet('${__TEST_DIR__}/pwv_only_empty_key.parquet');
+----
+v
+{"":"t"}
+
+
+statement ok
+COPY (SELECT (repeat('[', 100) || '1' || repeat(']', 100))::JSON::VARIANT AS a, (repeat('{"k":', 40) || '1' || repeat('}', 40))::JSON::VARIANT AS o FROM range(3))
+TO '${__TEST_DIR__}/pwv_deep.parquet' (FORMAT parquet);
+
+
+query
+SELECT DISTINCT a::JSON::TEXT = repeat('[', 100) || '1' || repeat(']', 100) AS arrays, o::JSON::TEXT = repeat('{"k":', 40) || '1' || repeat('}', 40) AS objects
+FROM read_parquet('${__TEST_DIR__}/pwv_deep.parquet');
+----
+arrays	objects
+t	t
+
+
+query
+SELECT count(*) FILTER (WHERE name = 'list') AS lists, count(*) FILTER (WHERE name = 'k') AS objects
+FROM parquet_schema('${__TEST_DIR__}/pwv_deep.parquet');
+----
+lists	objects
+32	32

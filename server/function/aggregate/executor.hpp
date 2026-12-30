@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -43,7 +44,7 @@ using SubFrames = std::vector<FrameBounds>;
 class AggregateExecutor {
  private:
   template<typename STATE_TYPE, typename OP>
-  static inline void NullaryFlatLoop(STATE_TYPE** __restrict states,
+  static inline void NullaryFlatLoop(STATE_TYPE** IRS_RESTRICT states,
                                      AggregateInputData& aggr_input_data,
                                      idx_t count) {
     for (idx_t i = 0; i < count; i++) {
@@ -53,7 +54,7 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename OP>
   static inline void NullaryScatterLoop(
-    STATE_TYPE* __restrict const* __restrict const states,
+    STATE_TYPE* IRS_RESTRICT const* IRS_RESTRICT const states,
     AggregateInputData& aggr_input_data, const SelectionVector& ssel,
     const idx_t count) {
     if (ssel.IsSet()) {
@@ -70,9 +71,9 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                    AggregateInputData& aggr_input_data,
-                                   STATE_TYPE** __restrict states,
+                                   STATE_TYPE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
       AggregateUnaryInput input(aggr_input_data, mask);
@@ -116,9 +117,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP, bool HAS_ISEL,
            bool HAS_SSEL>
-  static inline void UnaryScatterLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryScatterLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                       AggregateInputData& aggr_input_data,
-                                      STATE_TYPE** __restrict states,
+                                      STATE_TYPE** IRS_RESTRICT states,
                                       const SelectionVector& isel,
                                       const SelectionVector& ssel,
                                       const ValidityMask& mask, idx_t count) {
@@ -146,9 +147,9 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatUpdateLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryFlatUpdateLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                          AggregateInputData& aggr_input_data,
-                                         STATE_TYPE* __restrict state,
+                                         STATE_TYPE* IRS_RESTRICT state,
                                          idx_t count,
                                          const ValidityMask& mask) {
     AggregateUnaryInput input(aggr_input_data, mask);
@@ -184,9 +185,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static inline void UnaryUpdateLoop(
-    const INPUT_TYPE* __restrict idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* __restrict state, idx_t count, const ValidityMask& mask,
-    const SelectionVector& __restrict sel_vector) {
+    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
+    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
+    const SelectionVector& IRS_RESTRICT sel_vector) {
     AggregateUnaryInput input(aggr_input_data, mask);
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
       // potential NULL values and NULL values are ignored
@@ -210,9 +211,9 @@ class AggregateExecutor {
   template<bool CHECK_VALIDITY, typename STATE_TYPE, typename INPUT_TYPE,
            typename OP>
   static inline void UnarySelectedUpdateLoop(
-    const INPUT_TYPE* __restrict idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* __restrict state, idx_t count, const ValidityMask& mask,
-    const sel_t* __restrict sel) {
+    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
+    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
+    const sel_t* IRS_RESTRICT sel) {
     AggregateUnaryInput input(aggr_input_data, mask);
     for (idx_t i = 0; i < count; i++) {
       input.input_idx = sel[i];
@@ -226,9 +227,9 @@ class AggregateExecutor {
   template<bool CHECK_VALIDITY, typename STATE_TYPE, typename INPUT_TYPE,
            typename OP>
   static inline void UnarySelectedUpdateLoop(
-    const INPUT_TYPE* __restrict idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* __restrict state, idx_t count, const ValidityMask& mask,
-    const SelectionVector& isel, const sel_t* __restrict sel) {
+    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
+    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
+    const SelectionVector& isel, const sel_t* IRS_RESTRICT sel) {
     AggregateUnaryInput input(aggr_input_data, mask);
     for (idx_t i = 0; i < count; i++) {
       input.input_idx = isel.get_index(sel[i]);
@@ -240,11 +241,11 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryUpdateLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryUpdateLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                      AggregateInputData& aggr_input_data,
-                                     STATE_TYPE* __restrict state, idx_t count,
-                                     const ValidityMask& mask,
-                                     const sel_t* __restrict sel) {
+                                     STATE_TYPE* IRS_RESTRICT state,
+                                     idx_t count, const ValidityMask& mask,
+                                     const sel_t* IRS_RESTRICT sel) {
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
       UnarySelectedUpdateLoop<true, STATE_TYPE, INPUT_TYPE, OP>(
         idata, aggr_input_data, state, count, mask, sel);
@@ -256,9 +257,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
   static inline void BinaryScatterLoop(
-    const A_TYPE* __restrict adata, AggregateInputData& aggr_input_data,
-    const B_TYPE* __restrict bdata, STATE_TYPE** __restrict states, idx_t count,
-    const SelectionVector& asel, const SelectionVector& bsel,
+    const A_TYPE* IRS_RESTRICT adata, AggregateInputData& aggr_input_data,
+    const B_TYPE* IRS_RESTRICT bdata, STATE_TYPE** IRS_RESTRICT states,
+    idx_t count, const SelectionVector& asel, const SelectionVector& bsel,
     const SelectionVector& ssel, const ValidityMask& avalidity,
     const ValidityMask& bvalidity) {
     AggregateBinaryInput input(aggr_input_data, avalidity, bvalidity);
@@ -283,57 +284,6 @@ class AggregateExecutor {
         auto sidx = ssel.get_index(i);
         OP::template Operation<A_TYPE, B_TYPE, STATE_TYPE, OP>(
           *states[sidx], adata[input.lidx], bdata[input.ridx], input);
-      }
-    }
-  }
-
-  template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
-  static inline void BinaryUpdateLoop(
-    const A_TYPE* __restrict adata, AggregateInputData& aggr_input_data,
-    const B_TYPE* __restrict bdata, STATE_TYPE* __restrict state, idx_t count,
-    const SelectionVector& asel, const SelectionVector& bsel,
-    const ValidityMask& avalidity, const ValidityMask& bvalidity) {
-    AggregateBinaryInput input(aggr_input_data, avalidity, bvalidity);
-    if (OP::IgnoreNull() &&
-        (avalidity.CanHaveNull() || bvalidity.CanHaveNull())) {
-      // potential NULL values and NULL values are ignored
-      for (idx_t i = 0; i < count; i++) {
-        input.lidx = asel.get_index(i);
-        input.ridx = bsel.get_index(i);
-        if (avalidity.RowIsValid(input.lidx) &&
-            bvalidity.RowIsValid(input.ridx)) {
-          OP::template Operation<A_TYPE, B_TYPE, STATE_TYPE, OP>(
-            *state, adata[input.lidx], bdata[input.ridx], input);
-        }
-      }
-    } else {
-      // quick path: no NULL values or NULL values are not ignored
-      for (idx_t i = 0; i < count; i++) {
-        input.lidx = asel.get_index(i);
-        input.ridx = bsel.get_index(i);
-        OP::template Operation<A_TYPE, B_TYPE, STATE_TYPE, OP>(
-          *state, adata[input.lidx], bdata[input.ridx], input);
-      }
-    }
-  }
-
-  template<bool CHECK_VALIDITY, typename STATE_TYPE, typename A_TYPE,
-           typename B_TYPE, typename OP>
-  static inline void BinarySelectedUpdateLoop(
-    const A_TYPE* __restrict adata, AggregateInputData& aggr_input_data,
-    const B_TYPE* __restrict bdata, STATE_TYPE* __restrict state, idx_t count,
-    const SelectionVector& asel, const SelectionVector& bsel,
-    ValidityMask& avalidity, ValidityMask& bvalidity,
-    const sel_t* __restrict sel) {
-    AggregateBinaryInput input(aggr_input_data, avalidity, bvalidity);
-    for (idx_t i = 0; i < count; i++) {
-      const auto idx = sel[i];
-      input.lidx = asel.get_index(idx);
-      input.ridx = bsel.get_index(idx);
-      if (!CHECK_VALIDITY || (avalidity.RowIsValidUnsafe(input.lidx) &&
-                              bvalidity.RowIsValidUnsafe(input.ridx))) {
-        OP::template Operation<A_TYPE, B_TYPE, STATE_TYPE, OP>(
-          *state, adata[input.lidx], bdata[input.ridx], input);
       }
     }
   }
@@ -415,7 +365,7 @@ class AggregateExecutor {
   template<bool CHECK_VALIDITY, typename LOCAL_TYPE, typename INPUT_TYPE,
            typename OP>
   static inline bool UpdateUnaryClusteredOpt(
-    const INPUT_TYPE* __restrict vals, LOCAL_TYPE& local, idx_t count,
+    const INPUT_TYPE* IRS_RESTRICT vals, LOCAL_TYPE& local, idx_t count,
     const ValidityMask& mask, const sel_t* sel = nullptr,
     const SelectionVector* isel = nullptr) {
     bool saw_value = !CHECK_VALIDITY && count != 0;
@@ -474,7 +424,7 @@ class AggregateExecutor {
 
   template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
   static inline bool UpdateUnaryClusteredDispatch(
-    const INPUT_TYPE* __restrict vals, LOCAL_TYPE& local, idx_t count,
+    const INPUT_TYPE* IRS_RESTRICT vals, LOCAL_TYPE& local, idx_t count,
     const ValidityMask& mask, const sel_t* sel = nullptr,
     const SelectionVector* isel = nullptr) {
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
@@ -891,11 +841,13 @@ class AggregateExecutor {
       auto state_ptrs = (STATE_TYPE**)sdata.data;
       if (count > 0) {
         auto first = state_ptrs[sdata.sel->get_index(0)];
-        bool single_state = true;
-        for (idx_t i = 1; i < count && single_state; i++) {
-          single_state = state_ptrs[sdata.sel->get_index(i)] == first;
+        idx_t same_state =
+          states.GetVectorType() == VectorType::CONSTANT_VECTOR ? count : 1;
+        while (same_state < count &&
+               state_ptrs[sdata.sel->get_index(same_state)] == first) {
+          same_state++;
         }
-        if (single_state) {
+        if (same_state == count) {
           OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>(
             *first, UnifiedVectorFormat::GetData<A_TYPE>(adata),
             UnifiedVectorFormat::GetData<B_TYPE>(bdata), *adata.sel, *bdata.sel,
@@ -910,28 +862,6 @@ class AggregateExecutor {
       UnifiedVectorFormat::GetData<B_TYPE>(bdata), (STATE_TYPE**)sdata.data,
       count, *adata.sel, *bdata.sel, *sdata.sel, adata.validity,
       bdata.validity);
-  }
-
-  template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
-  static void BinaryUpdate(AggregateInputData& aggr_input_data, Vector& a,
-                           Vector& b, data_ptr_t state, idx_t count) {
-    UnifiedVectorFormat adata, bdata;
-
-    a.ToUnifiedFormat(adata);
-    b.ToUnifiedFormat(bdata);
-    if constexpr (HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP>::value) {
-      OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>(
-        *reinterpret_cast<STATE_TYPE*>(state),
-        UnifiedVectorFormat::GetData<A_TYPE>(adata),
-        UnifiedVectorFormat::GetData<B_TYPE>(bdata), *adata.sel, *bdata.sel,
-        adata.validity, bdata.validity, count, aggr_input_data);
-      return;
-    }
-
-    BinaryUpdateLoop<STATE_TYPE, A_TYPE, B_TYPE, OP>(
-      UnifiedVectorFormat::GetData<A_TYPE>(adata), aggr_input_data,
-      UnifiedVectorFormat::GetData<B_TYPE>(bdata), (STATE_TYPE*)state, count,
-      *adata.sel, *bdata.sel, adata.validity, bdata.validity);
   }
 
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP,

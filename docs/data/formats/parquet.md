@@ -394,7 +394,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 | `hive_types_autocast` | `BOOLEAN` | `true` | Gives partition columns the type their values fit, such as `BIGINT`. With `false`, they are text. |
 | `union_by_name` | `BOOLEAN` | `false` | Matches columns across files by name, and fills the columns a file lacks with `NULL`. |
 | `schema` | `MAP` | none | The columns to return and where they come from; see [Choose the columns with `schema`](#choose-the-columns-with-schema). |
-| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
+| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. With `strict`, a query that needs only byte lengths (`octet_length`, `strlen`, comparisons with `''`) doesn't read the text and doesn't check it. |
 | `allow_empty` | `BOOLEAN` | `false` | Returns no rows for a pattern that matches no file. Without it, the query fails with `No files found that match the pattern`. |
 
 The columns `filename`, `file_row_number` and `file_index` can also be selected by name without these options. `file_index` is the position of the file among the files read, counted from 0.

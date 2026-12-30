@@ -410,21 +410,24 @@ def test_startup_non_utf8_client_encoding_accepted_with_warning():
 
 
 def test_startup_refused_role_setting_is_a_warning(conn):
-    login = "drv_refused_role_setting"
-    conn.run_ok(f"DROP ROLE IF EXISTS {login}")
+    login, group = "drv_refused_role_setting", "drv_refused_role_group"
+    conn.run_ok(f"DROP ROLE IF EXISTS {login}, {group}")
     conn.run_ok(f"CREATE ROLE {login} LOGIN")
+    conn.run_ok(f"CREATE ROLE {group}")
     try:
-        conn.run_ok(f"ALTER ROLE {login} SET statement_timeout = 'nan'")
+        conn.run_ok(f"GRANT {group} TO {login}")
+        conn.run_ok(f"ALTER ROLE {login} SET role = '{group}'")
         conn.run_ok(f"ALTER ROLE {login} SET application_name = 'stored'")
+        conn.run_ok(f"REVOKE {group} FROM {login}")
         m = _startup_collect({}, user=login)
         assert "Z" in types(m) and "E" not in types(m), errors(m)
         status = dict(param_status(m))
         assert status.get("application_name") == "stored", status
         warns = notices(m)
-        assert [(n.get("S"), n.get("C")) for n in warns] == [("WARNING", "01000")], warns
-        assert "statement_timeout" in warns[0]["M"], warns
+        assert [n.get("S") for n in warns] == ["WARNING"], warns
+        assert group in warns[0]["M"], warns
     finally:
-        conn.run_ok(f"DROP ROLE {login}")
+        conn.run_ok(f"DROP ROLE {login}, {group}")
 
 
 def test_startup_options_apply_settings():
@@ -1122,6 +1125,9 @@ def test_char_oid18_text_param(conn, param, text):
         (3802, 1, b"\x01[1 2]", "22P02"),
         (1700, 1, b"\x00", "08P01"),
         (1231, 0, b"{1,2", "22P02"),
+        (1231, 0, b"{" * 100000 + b"1" + b"}" * 100000, "54001"),
+        (1231, 1, struct.pack("!iiI", 100000, 0, 1700) +
+         struct.pack("!ii", 1, 1) * 100000 + struct.pack("!i", -1), "54001"),
     ],
 )
 def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
@@ -1130,6 +1136,39 @@ def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
     conn.execute("")
     conn.sync()
     assert sqlstates(conn.drain_to_ready()) == [sqlstate]
+
+
+@pytest.mark.parametrize("levels", [6000, 9000, 12000, 16000, 25000])
+@pytest.mark.parametrize("query", [
+    "select $1 is null",
+    "select $1 = $1",
+    "select $1 < $1",
+    "select distinct $1",
+    "select $1 as a order by a",
+    "select count(*) from deep_arrays where x = $1",
+    "select count(*) from deep_arrays where x <> $1",
+    "explain select count(*) from deep_arrays where x = $1",
+])
+def test_a_deeply_nested_array_never_ends_the_server(conn, query, levels):
+    conn.send("Q", _cstr("CREATE TEMP TABLE deep_arrays (x numeric[]); "
+                         "INSERT INTO deep_arrays VALUES ('{1,2}')"))
+    conn.drain_to_ready()
+    param = (struct.pack("!iiI", levels, 0, 1700) + struct.pack("!ii", 1, 1) * levels
+             + struct.pack("!i", -1))
+    conn.parse("", query, oids=(1231,))
+    conn.bind("", "", params=(param,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["22P02"])
+
+
+def test_the_text_of_a_deeply_nested_array_never_ends_the_server(conn):
+    levels = 25000
+    conn.parse("", "select $1 is null", oids=(1231,))
+    conn.bind("", "", params=(b"{" * levels + b"1" + b"}" * levels,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"])
 
 
 @pytest.mark.parametrize(
@@ -1358,7 +1397,8 @@ _TS_US = _micros_since_2000(2024, 1, 2, 3, 4, 5, 123456)
          _record((23, struct.pack("!i", 1)), (25, b"x")), b"x"),
         ("select ($1::MAP(VARCHAR, INTEGER))['k']", 1,
          _array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))), b"1"),
-        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "22P03"),
+        ("select $1::bignum = '123'::bignum", 1, struct.pack("!hhHhh", 1, 0, 0, 0, 123), b"t"),
+        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "08P01"),
     ],
 )
 def test_parameter_of_a_duckdb_type(conn, sql, fmt, param, expected):
@@ -2253,6 +2293,36 @@ def test_declared_numeric_parameter_keeps_the_described_row_type(conn):
         (length,) = struct.unpack("!i", r[2:6])
         values.append(r[6 : 6 + length])
     assert values == [b"1.5", b"2.25", b"-7"]
+    conn.run_ok("deallocate dnum")
+
+
+@pytest.mark.parametrize(
+    "query, params, expected",
+    [
+        ("select $1 * 2 as v", (None, b"1.4", b"3"), [None, 2.8, 6]),
+        ("select coalesce($1, 0) as v", (b"1.5", None), [1.5, 0]),
+        ("select greatest($1, 2) as v", (b"1.5", b"2.5"), [2, 2.5]),
+        ("select round($1, 1) as v", (b"1.44", b"7"), [1.4, 7]),
+        (
+            "select sum(i * $1) as v from generate_series(1, 2) g(i)",
+            (b"1.5", b"2"),
+            [4.5, 6],
+        ),
+    ],
+)
+def test_a_parameter_declared_numeric_is_described_as_numeric(
+        conn, query, params, expected):
+    conn.parse("dnum", query, oids=(1700,))
+    conn.describe("S", "dnum")
+    for value in params:
+        conn.bind("", "dnum", params=(value,))
+        conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [(name, oid) for name, oid, _ in row_description(m)] == [("v", 1700)]
+    values = [_data_row(row)[0] for row in rows(m)]
+    assert [value and float(value) for value in values] == expected
     conn.run_ok("deallocate dnum")
 
 
@@ -4946,6 +5016,35 @@ def test_prepared_statement_reshaped_without_redescribe(conn):
     _drop(conn, "ddl_fx")
 
 
+def test_prepared_statement_returns_a_row_with_a_new_column(conn):
+    _drop(conn, "ddl_row")
+    assert not errors(conn.run("CREATE TABLE ddl_row(id int4)"))
+    assert not errors(conn.run("INSERT INTO ddl_row VALUES (3)"))
+    conn.parse("rw", "SELECT ddl_row FROM ddl_row")
+    conn.describe("S", "rw")
+    conn.bind("rwp", "rw")
+    conn.execute("rwp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ADD COLUMN extra int4 DEFAULT 4"))
+    conn.bind("rwp2", "rw")
+    conn.execute("rwp2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ALTER COLUMN extra TYPE text"))
+    conn.bind("rwp3", "rw")
+    conn.execute("rwp3")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    _drop(conn, "ddl_row")
+
+
 def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     conn.parse(
         "dp",
@@ -5014,6 +5113,131 @@ def test_statement_that_needs_a_value_reshaped_without_redescribe(conn):
     assert rows(m) == [], all_fields(m)
     assert sqlstates(m) == ["0A000"], sqlstates(m)
     _drop(conn, "ddl_fv")
+
+
+@pytest.fixture
+def unresolved_write(conn, tmp_path):
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+    path = tmp_path / "rows.parquet"
+    conn.run_ok(f"COPY (SELECT i::int8 AS id FROM range(3) t(i)) TO '{path}'")
+    conn.run_ok("CREATE TABLE unresolved_write AS SELECT 2::int8 AS id")
+    yield str(path).encode()
+    for relation in ("unresolved_new", "unresolved_write"):
+        _drop(conn, relation)
+
+
+@pytest.mark.parametrize("max_rows", [0, 1])
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, tag",
+    [
+        ("INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", b"INSERT 0 3"),
+        (
+            "WITH w AS (INSERT INTO unresolved_write VALUES (9) RETURNING id) "
+            "INSERT INTO unresolved_write SELECT p.id + w.id FROM read_parquet($1) p, w",
+            b"INSERT 0 3",
+        ),
+        (
+            "UPDATE unresolved_write t SET id = 7 FROM read_parquet($1) p WHERE p.id = t.id",
+            b"UPDATE 1",
+        ),
+        (
+            "DELETE FROM unresolved_write t USING read_parquet($1) p WHERE p.id = t.id",
+            b"DELETE 1",
+        ),
+        (
+            "MERGE INTO unresolved_write t USING read_parquet($1) p ON p.id = t.id "
+            "WHEN NOT MATCHED THEN INSERT VALUES (p.id)",
+            b"MERGE 2",
+        ),
+        ("CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1)", b"SELECT 3"),
+        (
+            "CREATE TABLE unresolved_new AS SELECT id FROM read_parquet($1) WITH NO DATA",
+            b"CREATE TABLE AS",
+        ),
+        (
+            "SET VARIABLE unresolved_rows = (SELECT count(*) FROM read_parquet($1))",
+            b"SET",
+        ),
+        ("COPY unresolved_write FROM $1 (FORMAT parquet)", b"COPY 3"),
+        ("COPY unresolved_write TO $1 (FORMAT parquet)", b"COPY 1"),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS false)",
+            b"COPY 3",
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_no_rows(
+    conn, unresolved_write, tmp_path, query, tag, describe, max_rows
+):
+    conn.parse("uw", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "uw")
+    conn.bind("uwp", "uw", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "uwp")
+    conn.execute("uwp", max_rows)
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    if describe == "P":
+        assert "n" in types(m) and "T" not in types(m)
+    assert rows(m) == []
+    assert tags(m) == [tag + b"\0"]
+
+
+@pytest.mark.parametrize("describe", ["S", "P", None])
+@pytest.mark.parametrize(
+    "query, count",
+    [
+        (
+            "INSERT INTO unresolved_write SELECT id FROM read_parquet($1) RETURNING id",
+            3,
+        ),
+        ("EXPLAIN INSERT INTO unresolved_write SELECT id FROM read_parquet($1)", None),
+        ("COPY unresolved_write TO $1 (FORMAT parquet, RETURN_STATS)", 1),
+        ("COPY (SELECT id FROM read_parquet($1)) TO '{out}' (FORMAT parquet, RETURN_STATS)", 1),
+        (
+            "COPY (SELECT id FROM read_parquet($1)) TO '{out}' "
+            "(FORMAT json, RETURN_FILES)",
+            1,
+        ),
+    ],
+)
+def test_a_write_that_needs_a_value_returns_the_rows_asked_for(
+    conn, unresolved_write, tmp_path, query, count, describe
+):
+    conn.parse("ur", query.replace("{out}", str(tmp_path / "out")))
+    if describe == "S":
+        conn.describe("S", "ur")
+    conn.bind("urp", "ur", params=[unresolved_write])
+    if describe == "P":
+        conn.describe("P", "urp")
+    conn.execute("urp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    if describe == "S" and query.startswith("COPY"):
+        assert rows(m) == [] and sqlstates(m) == ["0A000"], errors(m)
+        return
+    assert not errors(m), errors(m)
+    assert types(m).count("T") == (describe is not None)
+    assert len(rows(m)) == count if count else rows(m)
+
+
+def test_a_call_that_returns_nothing_runs_after_its_portal_is_described(conn):
+    conn.run_ok("DROP SCHEMA IF EXISTS unresolved_call CASCADE")
+    conn.run_ok("CREATE SCHEMA unresolved_call")
+    conn.parse("uc", "CALL dbgen(sf => $1::float8, schema => $2)")
+    conn.bind("ucp", "uc", params=[b"0", b"unresolved_call"])
+    conn.describe("P", "ucp")
+    conn.execute("ucp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert types(m).count("n") == 1 and "T" not in types(m)
+    assert tags(m) == [b"CALL\0"]
+    conn.run_ok("DROP SCHEMA unresolved_call CASCADE")
 
 
 def test_every_execution_of_a_statement_starts_anew(conn):

@@ -149,13 +149,8 @@ static const bool* GetNullMask(const ListSegment* segment) {
                                        sizeof(ListSegment));
 }
 
-static uint16_t GetCapacityForNewSegment(uint16_t capacity) {
-  auto next_power_of_two = idx_t(capacity) * 2;
-  if (next_power_of_two >= std::numeric_limits<uint16_t>::max()) {
-    return capacity;
-  }
-  return uint16_t(next_power_of_two);
-}
+static constexpr idx_t MAX_SEGMENT_CAPACITY =
+  std::numeric_limits<uint16_t>::max();
 
 //===--------------------------------------------------------------------===//
 // Create
@@ -217,7 +212,7 @@ static ListSegment* CreateStructSegment(const ListSegmentFunctions& functions,
   // vector
   auto child_segments = GetStructData(segment);
   for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    auto child_function = functions.child_functions[i];
+    const auto& child_function = functions.child_functions[i];
     auto child_segment =
       child_function.create_segment(child_function, allocator, capacity);
     Store<ListSegment*>(child_segment, data_ptr_cast(child_segments + i));
@@ -245,33 +240,25 @@ static ListSegment* CreateArraySegment(const ListSegmentFunctions&,
   return segment;
 }
 
-static ListSegment* GetSegment(const ListSegmentFunctions& functions,
+static bool HasRoom(const LinkedList& linked_list) {
+  const auto* last = linked_list.last_segment;
+  return last && last->count < last->capacity;
+}
+
+static ListSegment* AddSegment(const ListSegmentFunctions& functions,
                                ArenaAllocator& allocator,
-                               LinkedList& linked_list) {
-  ListSegment* segment;
-
-  // determine segment
-  if (!linked_list.last_segment) {
-    // empty linked list, create the first (and last) segment
-    segment = functions.create_segment(functions, allocator,
-                                       functions.initial_capacity);
-    linked_list.first_segment = segment;
-    linked_list.last_segment = segment;
-  } else if (linked_list.last_segment->capacity ==
-             linked_list.last_segment->count) {
-    // the last segment of the linked list is full, create a new one and append
-    // it
-    auto capacity =
-      GetCapacityForNewSegment(linked_list.last_segment->capacity);
-    segment = functions.create_segment(functions, allocator, capacity);
-    linked_list.last_segment->next = segment;
-    linked_list.last_segment = segment;
-  } else {
-    // the last segment of the linked list is not full, append the data to it
-    segment = linked_list.last_segment;
-  }
-
-  D_ASSERT(segment);
+                               LinkedList& linked_list, idx_t expected_values) {
+  static constexpr idx_t MAX_GROWN_CAPACITY = 32768;
+  auto* last = linked_list.last_segment;
+  const auto grown = last
+                       ? std::min(idx_t(last->capacity) * 2, MAX_GROWN_CAPACITY)
+                       : idx_t(functions.initial_capacity);
+  const auto capacity =
+    std::max(grown, std::min(expected_values, MAX_SEGMENT_CAPACITY));
+  auto* segment =
+    functions.create_segment(functions, allocator, uint16_t(capacity));
+  (last ? last->next : linked_list.first_segment) = segment;
+  linked_list.last_segment = segment;
   return segment;
 }
 
@@ -311,6 +298,17 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
   auto str_length_data = GetListLengthData(segment);
   auto input_strings =
     UnifiedVectorFormat::GetData<string_t>(input_data.unified);
+  const auto expected_bytes = [&](idx_t from, idx_t written) {
+    idx_t bytes = 0;
+    for (idx_t i = from; i < count && bytes < MAX_SEGMENT_CAPACITY + written;
+         i++) {
+      const auto idx = input_data.unified.sel->get_index(offset + i);
+      if (input_data.unified.validity.RowIsValid(idx)) {
+        bytes += input_strings[idx].GetSize();
+      }
+    }
+    return bytes - written;
+  };
 
   // load the linked list of child segments once, and store it back after
   // writing all strings
@@ -340,7 +338,10 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
     idx_t current_offset = 0;
     while (current_offset < str_size) {
       auto child_segment =
-        GetSegment(functions.child_functions.back(), allocator, child_segments);
+        HasRoom(child_segments)
+          ? child_segments.last_segment
+          : AddSegment(functions.child_functions.back(), allocator,
+                       child_segments, expected_bytes(i, current_offset));
       auto data = GetStringData(child_segment);
       idx_t copy_count =
         std::min<idx_t>(str_size - current_offset,
@@ -464,7 +465,10 @@ void ListSegmentFunctions::AppendRows(ArenaAllocator& allocator,
   while (appended < count) {
     // write into the last segment, filling it up to its capacity before moving
     // to a new one
-    auto segment = GetSegment(write_data_to_segment, allocator, linked_list);
+    auto segment = HasRoom(linked_list)
+                     ? linked_list.last_segment
+                     : AddSegment(write_data_to_segment, allocator, linked_list,
+                                  count - appended);
     auto append_count =
       std::min<idx_t>(count - appended, segment->capacity - segment->count);
     write_data_to_segment.write_data(write_data_to_segment, allocator, segment,
@@ -955,13 +959,12 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       functions.nested_bytes = NestedBytesOfList;
       functions.value_bytes = sizeof(string_t);
 
-      ListSegmentFunctions child_function;
+      auto& child_function = functions.child_functions.emplace_back();
       child_function.create_segment = CreateVarcharDataSegment;
       child_function.write_data = nullptr;
       child_function.scan_data = nullptr;
       child_function.value_bytes = 1;
       child_function.initial_capacity = 16;
-      functions.child_functions.push_back(child_function);
       break;
     }
     case PhysicalType::LIST: {
@@ -983,7 +986,8 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       functions.scan_data = ScanStructData;
 
       // recurse
-      auto child_types = StructType::GetChildTypes(type);
+      const auto& child_types = StructType::GetChildTypes(type);
+      functions.child_functions.reserve(child_types.size());
       for (idx_t i = 0; i < child_types.size(); i++) {
         functions.child_functions.emplace_back();
         auto& child_functions = functions.child_functions.back();

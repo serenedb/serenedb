@@ -148,6 +148,12 @@ inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
   return id < oids.size() && IsNumericOid(oids[id]);
 }
 
+bool IsNumeric(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::LIST
+           ? IsNumeric(duckdb::ListType::GetChildType(type))
+           : type.id() == duckdb::LogicalTypeId::DECIMAL;
+}
+
 duckdb::LogicalType DeclaredNumericParamType(
   const duckdb::PreparedStatement& prepared, const Statement& stmt, size_t id,
   std::span<const duckdb::Value> values) {
@@ -155,7 +161,7 @@ duckdb::LogicalType DeclaredNumericParamType(
     return values[id].type();
   }
   duckdb::LogicalType type;
-  if (PlannedParamType(prepared, id, type)) {
+  if (PlannedParamType(prepared, id, type) && IsNumeric(type)) {
     return type;
   }
   type = duckdb::DefaultNumericType();
@@ -164,15 +170,14 @@ duckdb::LogicalType DeclaredNumericParamType(
            : type;
 }
 
-bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
-                                 const Statement& stmt,
-                                 std::span<const duckdb::Value> values) {
-  for (size_t id = 0; id < values.size(); ++id) {
-    if (!IsDeclaredNumeric(stmt, id) || values[id].IsNull()) {
-      continue;
-    }
+bool DeclaredNumericRetyped(const duckdb::PreparedStatement& prepared,
+                            const Statement& stmt,
+                            std::span<const duckdb::Value> values) {
+  for (size_t id = 0; id < stmt.ParamOids().size(); ++id) {
     duckdb::LogicalType type;
-    if (!PlannedParamType(prepared, id, type) || type != values[id].type()) {
+    if (IsDeclaredNumeric(stmt, id) &&
+        (!PlannedParamType(prepared, id, type) ||
+         type != DeclaredNumericParamType(prepared, stmt, id, values))) {
       return true;
     }
   }
@@ -481,9 +486,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_copy_from_mid_stream") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CopyFrom &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_copy_from_mid_stream");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
       SDB_IF_FAILURE("pause_copy_to_mid_stream") {
@@ -494,9 +499,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_ctas_mid_ingest") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CreateTableAs &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_ctas_mid_ingest");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
     };
@@ -1283,7 +1288,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
       ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
               "file format requires a regular file; use FORMAT arrows"));
   }
-  _connection_ctx->copy_stdin_open_count = 0;
+  _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
   auto& copy_info =
@@ -1301,9 +1306,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                       irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
-    _feeder_task = std::make_shared<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(*_conn->context),
-      this->_task->Account());
+    _feeder_task = std::make_shared<CpuResumer>(irs::Runtime::Get().Scheduler(),
+                                                this->_task->Account());
   }
   irs::pg::CopyInBatches batches{window};
   batches.OnWake([task = _feeder_task] { task->RequestRun(); });
@@ -2056,14 +2060,13 @@ void PgWireSession::DescribePortal(Portal& portal) {
   Session().OpenImplicitBlock();
   const auto plan =
     ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  auto& prepared = *plan;
-  const auto return_type = prepared.GetStatementProperties().return_type;
-  if (return_type != duckdb::StatementReturnType::QUERY_RESULT) {
+  const auto shape = plan->Describe(portal.bind_info.param_values);
+  if (shape->properties.return_type !=
+      duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
   RequireNotAborted(nullptr);
-  const auto shape = prepared.Describe(portal.bind_info.param_values);
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
   portal.stmt->MarkDescribed(*shape);
@@ -2075,7 +2078,7 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                    std::span<const duckdb::Value> values) {
   if (!plan || IsTransaction(stmt.Unbound()) ||
       (plan->GetStatementProperties().bound_all_parameters &&
-       !DeclaredNumericValueRetyped(*plan, stmt, values))) {
+       !DeclaredNumericRetyped(*plan, stmt, values))) {
     return plan;
   }
   auto hints = stmt.TypeHints();
@@ -2243,26 +2246,31 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
   // Plan + drive exactly once per portal (planning was deferred from Bind so
   // max_rows can pick the path); a re-Execute resumes the retained pipeline.
   if (exec.state == PortalState::Unstarted) {
-    if (prepared.GetStatementProperties().return_type !=
-        duckdb::StatementReturnType::QUERY_RESULT) {
+    auto wire = MakeWireContext(portal.bind_info.output_formats);
+    wire->described = portal.stmt->Described();
+    wire->paged = max_rows != 0;
+    wire->row_budget.store(max_rows, std::memory_order_relaxed);
+    exec.pending = Submit(prepared, portal.bind_info.param_values, wire);
+    ThrowIfError(*exec.pending);
+    if (!wire->engaged) {
       // DDL/DML/SET: materialize, write the command tag (affected-row count),
       // done in this Execute -- these never page.
-      auto result = co_await DriveToResult(
-        prepared, portal.bind_info.param_values, exec.pending, nullptr);
-      WriteCommandTag(tag, *result);
+      ThrowIfDriveFailed(*exec.pending,
+                         co_await DriveQuery(*exec.pending, nullptr));
+      WriteCommandTag(tag, *FinishDrive(exec.pending));
       exec.state = PortalState::Done;
       if (ForgetsStatements(type)) {
         ReleaseForgotten();
       }
       co_return {};
     }
-    auto wire = MakeWireContext(portal.bind_info.output_formats);
-    wire->described = portal.stmt->Described();
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.
-      co_await DriveToResult(prepared, portal.bind_info.param_values,
-                             exec.pending, wire);
+      ThrowIfDriveFailed(*exec.pending,
+                         co_await DriveQuery(*exec.pending, wire.get()));
+      co_await FinishWireDrain(*wire);
+      FinishDrive(exec.pending);
       exec.state = PortalState::Exhausted;
       WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
@@ -2271,11 +2279,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
     // Paged: the single Direct sink encodes into _send and suspends at the row
     // budget. The ctx + pending are retained per portal (exec) so an
     // interleaved portal cannot clobber them; a re-Execute raises the budget.
-    wire->paged = true;
-    wire->row_budget.store(max_rows, std::memory_order_relaxed);
     exec.wire = std::move(wire);
-    exec.pending = Submit(prepared, portal.bind_info.param_values, exec.wire);
-    ThrowIfError(*exec.pending);
     exec.state = PortalState::Paging;
   } else if (exec.state == PortalState::Paging) {
     _connection_ctx->ReportQuery(portal.stmt->Text());

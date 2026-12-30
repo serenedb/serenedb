@@ -51,21 +51,41 @@ validity_t AdjacentDifferences(const T* data) {
 }
 
 template<typename T>
-void MarkRunStarts(const T* data, idx_t count, validity_t starts[]) {
+void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
+                   validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto pairs = count - 1;
+  const bool nullable = validity.CanHaveNull();
+  const auto with_nulls = [&](validity_t differs, idx_t word) {
+    if (!nullable) {
+      return differs;
+    }
+    const auto current = validity.GetValidityEntry(word);
+    auto next = current >> 1;
+    if ((word + 1) * BITS < count) {
+      next |= validity.GetValidityEntry(word + 1) << (BITS - 1);
+    }
+    return (current ^ next) | (current & next & differs);
+  };
   validity_t carry = 0;
   idx_t word = 0;
   for (; word < pairs / BITS; word++) {
-    const auto differs = AdjacentDifferences(data + word * BITS);
+    const auto differs =
+      with_nulls(AdjacentDifferences(data + word * BITS), word);
     starts[word] |= differs << 1 | carry;
     carry = differs >> (BITS - 1);
   }
+  const auto rest = pairs % BITS;
   validity_t differs = 0;
-  for (idx_t pair = word * BITS; pair < pairs; pair++) {
-    differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
-               << (pair - word * BITS);
+  if (std::is_integral_v<T> && rest != 0 && word != 0) {
+    differs = AdjacentDifferences(data + pairs - BITS) >> (BITS - rest);
+  } else {
+    for (idx_t pair = word * BITS; pair < pairs; pair++) {
+      differs |= validity_t(!Equals::Operation(data[pair + 1], data[pair]))
+                 << (pair - word * BITS);
+    }
   }
+  differs = with_nulls(differs, word) & ((validity_t(1) << rest) - 1);
   starts[word] |= differs << 1 | carry;
 }
 

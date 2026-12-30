@@ -115,9 +115,7 @@ class ColWriter final {
     return std::move(_reader);
   }
 
-  bool Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
-  bool Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-              std::span<const uint32_t> new2old = {});
+  void Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
 
   void Rollback() noexcept;
 
@@ -130,6 +128,9 @@ class ColWriter final {
   };
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
+
+  ColumnWriter& Open(field_id id, duckdb::LogicalType type,
+                     absl::FunctionRef<ColumnWriterOptions()> declared);
 
   Column& ColumnOf(field_id id);
 

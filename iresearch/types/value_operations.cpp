@@ -15,6 +15,7 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -105,6 +106,9 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
     D_ASSERT(left_copy->type() == right_copy->type());
     return TemplatedBooleanOperation<OP>(*left_copy, *right_copy);
   }
+  if (left_type.IsNested()) {
+    StackDepth::Check();
+  }
   switch (left_type.InternalType()) {
     case PhysicalType::BOOL:
       return OP::Operation(left.GetValueUnsafe<bool>(),
@@ -152,10 +156,8 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
       return OP::Operation(StringValue::Get(left), StringValue::Get(right));
     case PhysicalType::STRUCT: {
       if (left_type.id() == LogicalTypeId::VARIANT) {
-        Vector left_vec(left.type());
-        Vector right_vec(right.type());
-        left_vec.Reference(left, count_t(1));
-        right_vec.Reference(right, count_t(1));
+        Vector left_vec(left, count_t(1));
+        Vector right_vec(right, count_t(1));
 
         RecursiveUnifiedVectorFormat left_format;
         RecursiveUnifiedVectorFormat right_format;

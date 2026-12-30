@@ -235,6 +235,37 @@ class StringComparisonZonemapChecker final : public ZonemapChecker {
   string_t constant;
 };
 
+class LengthZonemapChecker final : public ZonemapChecker {
+ public:
+  LengthZonemapChecker(irs::ColumnOutput length_p, ExpressionType comparison_p,
+                       int64_t constant_p)
+    : length(length_p), comparison(comparison_p), constant(constant_p) {}
+
+  FilterPropagateResult Check(const BaseStatistics& stats,
+                              optional_ptr<ClientContext> context) const final {
+    if (!stats.CanHaveNoNull()) {
+      return AllNullComparisonVerdict(comparison);
+    }
+    auto result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    if (stats.GetStatsType() == StatisticsType::STRING_STATS) {
+      const auto range = length == irs::ColumnOutput::ByteLength
+                           ? StringStats::TryGetLengthRange(stats)
+                           : StringStats::TryGetCodePointRange(stats);
+      if (range) {
+        result = NumericStats::CheckRange<int64_t>(
+          comparison, NumericCast<int64_t>(range->min),
+          NumericCast<int64_t>(range->max), constant);
+      }
+    }
+    return ComparisonVerdict(stats, comparison, result);
+  }
+
+ private:
+  irs::ColumnOutput length;
+  ExpressionType comparison;
+  int64_t constant;
+};
+
 class StringBetweenZonemapChecker final : public ZonemapChecker {
  public:
   StringBetweenZonemapChecker(ExpressionType lower_comparison_p,
@@ -577,6 +608,11 @@ std::unique_ptr<ZonemapChecker> ZonemapChecker::CompileIn(
   }
   return std::make_unique<NullFlagsZonemapChecker>(
     FilterPropagateResult::FILTER_ALWAYS_FALSE);
+}
+
+std::unique_ptr<ZonemapChecker> ZonemapChecker::CompileLength(
+  irs::ColumnOutput length, ExpressionType comparison, int64_t constant) {
+  return std::make_unique<LengthZonemapChecker>(length, comparison, constant);
 }
 
 std::unique_ptr<ZonemapChecker> ZonemapChecker::CompileNullCheck(bool is_null) {

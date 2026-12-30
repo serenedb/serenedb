@@ -333,11 +333,11 @@ A string constant, such as `'2024-03-16'`, takes the type that its place in the 
 
 <SqlLogicTest id="reference/sql/expressions/casting/literals" />
 
-A function or an operator with versions for several types takes one whose type can read the constant, and among several of them the one for the type of the other argument. So a timestamp minus `'2024-03-15'` is the time between the two, and a time plus `'1 hour'` is an hour later:
+A function or an operator with versions for several types takes one whose type can read the constant, and among several of them the one for the type of the other argument. So a timestamp minus `'2024-03-15'` is the time between the two, and a time plus `'1 hour'` is an hour later. In a [set operation](../select/set-operations.md), the constant takes the type of its column:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_places" />
 
-When every argument is a string constant, nothing decides between the versions, and the call fails. Put the type name before the constant:
+When several versions are left and all of them take numbers there, it is the one for `DOUBLE PRECISION`, as in `INTERVAL '1 hour' * '2.5'` or `abs('-5')`. When every argument is a string constant and the versions take other types, nothing decides between them, and the call fails. Put the type name before the constant:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_overloads" />
 

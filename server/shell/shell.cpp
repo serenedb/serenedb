@@ -1025,6 +1025,10 @@ ShellState*& ShellState::GetReference() {
 
 ShellState& ShellState::Get() { return *GetReference(); }
 
+bool ShellState::IsShell(const duckdb::ClientContext& context) {
+  return interrupt_context.load(std::memory_order_acquire) == &context;
+}
+
 static bool ResultIsDescribeShaped(const duckdb::QueryResult& result) {
   // The describe renderer reads the fixed column layout produced by DESCRIBE /
   // a table describe (column_name, column_type, null, key, default, extra).

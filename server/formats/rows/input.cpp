@@ -29,6 +29,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/rows/stream.hpp"
@@ -523,12 +524,12 @@ RowInput::RowInput(ClientContext& context, CSVBufferManager& manager,
   if (!stream &&
       (FileSystem::IsRemoteFile(path) || (cached && cached->CacheAllowed()))) {
     remote = std::make_shared<RemoteRowSource>(
-      handle, size, Allocator::Get(context),
-      TaskScheduler::GetScheduler(context), context);
+      handle, size, Allocator::Get(context), irs::Runtime::Get().Scheduler(),
+      context);
     return;
   }
   file = std::make_unique<FileRowSource>(manager, size, bytes_read,
-                                         TaskScheduler::GetScheduler(context));
+                                         irs::Runtime::Get().Scheduler());
 }
 
 ScanFile::ScanFile(ClientContext& context, OpenFileInfo file_p,

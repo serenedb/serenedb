@@ -2,7 +2,7 @@
 
 statement ok
 CREATE TABLE stops AS
-SELECT i AS id, i % 5 AS kind, ST_Point((hash(i) % 3600)::INT / 10.0 - 180, (hash(i + 7) % 1700)::INT / 10.0 - 85) AS geom
+SELECT i AS id, i % 5 AS kind, ST_Point((hash(i) % 3600)::INT / 10.0 - 180, (hash(i + 7) % 1700)::INT / 10.0 - 85) AS geom, i AS number
 FROM generate_series(1, 5000) AS s(i)
 
 
@@ -13,7 +13,7 @@ FROM generate_series(1, 200) AS s(i)
 
 
 statement ok
-INSERT INTO stops VALUES (5001, 1, NULL), (5002, NULL, 'POINT(0 0)'), (5003, 2, 'POINT EMPTY'), (1, 1, 'POINT(0 0)')
+INSERT INTO stops VALUES (5001, 1, NULL, 5001), (5002, NULL, 'POINT(0 0)', 5002), (5003, 2, 'POINT EMPTY', 5003), (1, 1, 'POINT(0 0)', 5004)
 
 
 statement ok
@@ -21,7 +21,7 @@ INSERT INTO zones VALUES (201, 1, NULL), (202, NULL, 'POLYGON((-1 -1, 1 -1, 1 1,
 
 
 statement ok
-CREATE TABLE inside AS SELECT s.rowid AS stop, s.id AS stop_id, s.kind AS stop_kind, z.id AS zone, z.kind AS zone_kind FROM stops s, zones z WHERE ST_Relate(z.geom, s.geom, 'T*****FF*')
+CREATE TABLE inside AS SELECT s.number AS stop, s.id AS stop_id, s.kind AS stop_kind, z.id AS zone, z.kind AS zone_kind FROM stops s, zones z WHERE ST_Relate(z.geom, s.geom, 'T*****FF*')
 
 
 query
@@ -131,8 +131,8 @@ stops
 query
 SELECT count(*) AS stops
 FROM stops s
-WHERE s.rowid IN (SELECT stop FROM inside WHERE zone_kind = 1)
-  AND s.rowid NOT IN (SELECT s.rowid FROM stops s JOIN zones z ON ST_Distance(z.geom, s.geom) <= 1 WHERE z.kind = 2)
+WHERE s.number IN (SELECT stop FROM inside WHERE zone_kind = 1)
+  AND s.number NOT IN (SELECT s.number FROM stops s JOIN zones z ON ST_Distance(z.geom, s.geom) <= 1 WHERE z.kind = 2)
   AND id % 2 = 0
 ----
 stops
@@ -193,7 +193,7 @@ near
 
 
 query
-SELECT count(DISTINCT s.rowid) AS near FROM stops s JOIN zones z ON ST_DWithin(z.geom::GEOGRAPHY, s.geom::GEOGRAPHY, 100000)
+SELECT count(DISTINCT s.number) AS near FROM stops s JOIN zones z ON ST_DWithin(z.geom::GEOGRAPHY, s.geom::GEOGRAPHY, 100000)
 ----
 near
 1637

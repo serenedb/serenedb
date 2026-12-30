@@ -3058,7 +3058,7 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   size_t position = 0;
   for (size_t begin = 0; NextLine(text, position, line); begin = position) {
     ++line_number;
-    const auto kind = scan.Next(line);
+    auto kind = scan.Next(line);
     if (line.empty()) {
       lines = {.begin = position,
                .number = line_number,
@@ -3078,13 +3078,12 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
     if (next_tick < outside) {
       next_tick = text.find('`', outside);
     }
-    std::optional<bool> is_code;
     const auto in_code_block = [&] {
-      if (!is_code) {
-        is_code =
-          kind != LineKind::Text && code_blocks.Contain(line_number, line);
+      if (kind != LineKind::Text && kind != LineKind::Code) {
+        kind = code_blocks.Contain(line_number, line) ? LineKind::Code
+                                                      : LineKind::Text;
       }
-      return *is_code;
+      return kind == LineKind::Code;
     };
     while (std::min(next_tag, next_tick) < line_end) {
       if (next_tag < next_tick) {

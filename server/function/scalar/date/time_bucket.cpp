@@ -218,7 +218,9 @@ void TimeBucketOffsetFunction(DataChunk& args, ExpressionState& state,
       !ICUConstantArgs::TryGet(args.data[2], offset)) {
     TernaryExecutor::Execute<interval_t, T, interval_t, T>(
       args.data[0], args.data[1], args.data[2], result,
-      TimeBucket::WithOffset<T>);
+      [](interval_t width, T ts, interval_t offset) {
+        return TimeBucket::WithOffset(width, ts, offset);
+      });
     return;
   }
   auto unit = TimeBucket::TryUnit<T>(width);
@@ -240,9 +242,11 @@ void TimeBucketOriginFunction(DataChunk& args, ExpressionState& state,
   T origin;
   if (!ICUConstantArgs::TryGet(args.data[0], width) ||
       !ICUConstantArgs::TryGet(args.data[2], origin)) {
-    TernaryExecutor::Execute<interval_t, T, T, T>(args.data[0], args.data[1],
-                                                  args.data[2], result,
-                                                  TimeBucket::WithOrigin<T>);
+    TernaryExecutor::Execute<interval_t, T, T, T>(
+      args.data[0], args.data[1], args.data[2], result,
+      [](interval_t width, T ts, T origin) {
+        return TimeBucket::WithOrigin(width, ts, origin);
+      });
     return;
   }
   if (!Value::IsFinite(origin)) {

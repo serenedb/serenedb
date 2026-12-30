@@ -43,7 +43,9 @@ uhugeint_t GeometryPointCompress(const string_t& input) {
 void GeometryPointCompressFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
   UnaryExecutor::Execute<string_t, uhugeint_t>(
-    args.data[0], result, GeometryPointCompress, FunctionErrors::CANNOT_ERROR);
+    args.data[0], result,
+    [](const string_t& input) { return GeometryPointCompress(input); },
+    FunctionErrors::CANNOT_ERROR);
 }
 
 void GeometryPointDecompress(const uhugeint_t& input, const data_ptr_t output) {

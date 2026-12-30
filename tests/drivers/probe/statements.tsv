@@ -1,0 +1,690 @@
+q43|Q0	SELECT COUNT(*) FROM hits
+q43|Q1	SELECT COUNT(*) FROM hits WHERE AdvEngineID <> 0
+q43|Q2	SELECT SUM(AdvEngineID), COUNT(*), AVG(ResolutionWidth) FROM hits
+q43|Q3	SELECT AVG(UserID) FROM hits
+q43|Q4	SELECT COUNT(DISTINCT UserID) FROM hits	D
+q43|Q5	SELECT COUNT(DISTINCT SearchPhrase) FROM hits	D
+q43|Q6	SELECT MIN(EventDate), MAX(EventDate) FROM hits
+q43|Q7	SELECT AdvEngineID, COUNT(*) FROM hits WHERE AdvEngineID <> 0 GROUP BY AdvEngineID ORDER BY COUNT(*) DESC
+q43|Q8	SELECT RegionID, COUNT(DISTINCT UserID) AS u FROM hits GROUP BY RegionID ORDER BY u DESC LIMIT 10	D
+q43|Q9	SELECT RegionID, SUM(AdvEngineID), COUNT(*) AS c, AVG(ResolutionWidth), COUNT(DISTINCT UserID) FROM hits GROUP BY RegionID ORDER BY c DESC LIMIT 10
+q43|Q10	SELECT MobilePhoneModel, COUNT(DISTINCT UserID) AS u FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhoneModel ORDER BY u DESC LIMIT 10	D
+q43|Q11	SELECT MobilePhone, MobilePhoneModel, COUNT(DISTINCT UserID) AS u FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhone, MobilePhoneModel ORDER BY u DESC LIMIT 10	D
+q43|Q12	SELECT SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY c DESC LIMIT 10
+q43|Q13	SELECT SearchPhrase, COUNT(DISTINCT UserID) AS u FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY u DESC LIMIT 10	D
+q43|Q14	SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID, SearchPhrase ORDER BY c DESC LIMIT 10
+q43|Q15	SELECT UserID, COUNT(*) FROM hits GROUP BY UserID ORDER BY COUNT(*) DESC LIMIT 10
+q43|Q16	SELECT UserID, SearchPhrase, COUNT(*) FROM hits GROUP BY UserID, SearchPhrase ORDER BY COUNT(*) DESC LIMIT 10
+q43|Q17	SELECT UserID, SearchPhrase, COUNT(*) FROM hits GROUP BY UserID, SearchPhrase LIMIT 10
+q43|Q18	SELECT UserID, extract(minute FROM EventTime) AS m, SearchPhrase, COUNT(*) FROM hits GROUP BY UserID, m, SearchPhrase ORDER BY COUNT(*) DESC LIMIT 10
+q43|Q19	SELECT UserID FROM hits WHERE UserID = 435090932899640449
+q43|Q20	SELECT COUNT(*) FROM hits WHERE URL LIKE '%google%'
+q43|Q21	SELECT SearchPhrase, MIN(URL), COUNT(*) AS c FROM hits WHERE URL LIKE '%google%' AND SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY c DESC LIMIT 10
+q43|Q22	SELECT SearchPhrase, MIN(URL), MIN(Title), COUNT(*) AS c, COUNT(DISTINCT UserID) FROM hits WHERE Title LIKE '%Google%' AND URL NOT LIKE '%.google.%' AND SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY c DESC LIMIT 10
+q43|Q23	SELECT * FROM hits WHERE URL LIKE '%google%' ORDER BY EventTime LIMIT 10
+q43|Q24	SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' ORDER BY EventTime LIMIT 10
+q43|Q25	SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' ORDER BY SearchPhrase LIMIT 10
+q43|Q26	SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' ORDER BY EventTime, SearchPhrase LIMIT 10
+q43|Q27	SELECT CounterID, AVG(STRLEN(URL)) AS l, COUNT(*) AS c FROM hits WHERE URL <> '' GROUP BY CounterID HAVING COUNT(*) > 100000 ORDER BY l DESC LIMIT 25
+q43|Q28	SELECT REGEXP_REPLACE(Referer, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, AVG(STRLEN(Referer)) AS l, COUNT(*) AS c, MIN(Referer) FROM hits WHERE Referer <> '' GROUP BY k HAVING COUNT(*) > 100000 ORDER BY l DESC LIMIT 25
+q43|Q29	SELECT SUM(ResolutionWidth), SUM(ResolutionWidth + 1), SUM(ResolutionWidth + 2), SUM(ResolutionWidth + 3), SUM(ResolutionWidth + 4), SUM(ResolutionWidth + 5), SUM(ResolutionWidth + 6), SUM(ResolutionWidth + 7), SUM(ResolutionWidth + 8), SUM(ResolutionWidth + 9), SUM(ResolutionWidth + 10), SUM(ResolutionWidth + 11), SUM(ResolutionWidth + 12), SUM(ResolutionWidth + 13), SUM(ResolutionWidth + 14), SUM(ResolutionWidth + 15), SUM(ResolutionWidth + 16), SUM(ResolutionWidth + 17), SUM(ResolutionWidth + 18), SUM(ResolutionWidth + 19), SUM(ResolutionWidth + 20), SUM(ResolutionWidth + 21), SUM(ResolutionWidth + 22), SUM(ResolutionWidth + 23), SUM(ResolutionWidth + 24), SUM(ResolutionWidth + 25), SUM(ResolutionWidth + 26), SUM(ResolutionWidth + 27), SUM(ResolutionWidth + 28), SUM(ResolutionWidth + 29), SUM(ResolutionWidth + 30), SUM(ResolutionWidth + 31), SUM(ResolutionWidth + 32), SUM(ResolutionWidth + 33), SUM(ResolutionWidth + 34), SUM(ResolutionWidth + 35), SUM(ResolutionWidth + 36), SUM(ResolutionWidth + 37), SUM(ResolutionWidth + 38), SUM(ResolutionWidth + 39), SUM(ResolutionWidth + 40), SUM(ResolutionWidth + 41), SUM(ResolutionWidth + 42), SUM(ResolutionWidth + 43), SUM(ResolutionWidth + 44), SUM(ResolutionWidth + 45), SUM(ResolutionWidth + 46), SUM(ResolutionWidth + 47), SUM(ResolutionWidth + 48), SUM(ResolutionWidth + 49), SUM(ResolutionWidth + 50), SUM(ResolutionWidth + 51), SUM(ResolutionWidth + 52), SUM(ResolutionWidth + 53), SUM(ResolutionWidth + 54), SUM(ResolutionWidth + 55), SUM(ResolutionWidth + 56), SUM(ResolutionWidth + 57), SUM(ResolutionWidth + 58), SUM(ResolutionWidth + 59), SUM(ResolutionWidth + 60), SUM(ResolutionWidth + 61), SUM(ResolutionWidth + 62), SUM(ResolutionWidth + 63), SUM(ResolutionWidth + 64), SUM(ResolutionWidth + 65), SUM(ResolutionWidth + 66), SUM(ResolutionWidth + 67), SUM(ResolutionWidth + 68), SUM(ResolutionWidth + 69), SUM(ResolutionWidth + 70), SUM(ResolutionWidth + 71), SUM(ResolutionWidth + 72), SUM(ResolutionWidth + 73), SUM(ResolutionWidth + 74), SUM(ResolutionWidth + 75), SUM(ResolutionWidth + 76), SUM(ResolutionWidth + 77), SUM(ResolutionWidth + 78), SUM(ResolutionWidth + 79), SUM(ResolutionWidth + 80), SUM(ResolutionWidth + 81), SUM(ResolutionWidth + 82), SUM(ResolutionWidth + 83), SUM(ResolutionWidth + 84), SUM(ResolutionWidth + 85), SUM(ResolutionWidth + 86), SUM(ResolutionWidth + 87), SUM(ResolutionWidth + 88), SUM(ResolutionWidth + 89) FROM hits
+q43|Q30	SELECT SearchEngineID, ClientIP, COUNT(*) AS c, SUM(IsRefresh), AVG(ResolutionWidth) FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID, ClientIP ORDER BY c DESC LIMIT 10
+q43|Q31	SELECT WatchID, ClientIP, COUNT(*) AS c, SUM(IsRefresh), AVG(ResolutionWidth) FROM hits WHERE SearchPhrase <> '' GROUP BY WatchID, ClientIP ORDER BY c DESC LIMIT 10
+q43|Q32	SELECT WatchID, ClientIP, COUNT(*) AS c, SUM(IsRefresh), AVG(ResolutionWidth) FROM hits GROUP BY WatchID, ClientIP ORDER BY c DESC LIMIT 10
+q43|Q33	SELECT URL, COUNT(*) AS c FROM hits GROUP BY URL ORDER BY c DESC LIMIT 10
+q43|Q34	SELECT 1, URL, COUNT(*) AS c FROM hits GROUP BY 1, URL ORDER BY c DESC LIMIT 10
+q43|Q35	SELECT ClientIP, ClientIP - 1, ClientIP - 2, ClientIP - 3, COUNT(*) AS c FROM hits GROUP BY ClientIP, ClientIP - 1, ClientIP - 2, ClientIP - 3 ORDER BY c DESC LIMIT 10
+q43|Q36	SELECT URL, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND DontCountHits = 0 AND IsRefresh = 0 AND URL <> '' GROUP BY URL ORDER BY PageViews DESC LIMIT 10
+q43|Q37	SELECT Title, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND DontCountHits = 0 AND IsRefresh = 0 AND Title <> '' GROUP BY Title ORDER BY PageViews DESC LIMIT 10
+q43|Q38	SELECT URL, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND IsRefresh = 0 AND IsLink <> 0 AND IsDownload = 0 GROUP BY URL ORDER BY PageViews DESC LIMIT 10 OFFSET 1000
+q43|Q39	SELECT TraficSourceID, SearchEngineID, AdvEngineID, CASE WHEN (SearchEngineID = 0 AND AdvEngineID = 0) THEN Referer ELSE '' END AS Src, URL AS Dst, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND IsRefresh = 0 GROUP BY TraficSourceID, SearchEngineID, AdvEngineID, Src, Dst ORDER BY PageViews DESC LIMIT 10 OFFSET 1000
+q43|Q40	SELECT URLHash, EventDate, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND IsRefresh = 0 AND TraficSourceID IN (-1, 6) AND RefererHash = 3594120000172545465 GROUP BY URLHash, EventDate ORDER BY PageViews DESC LIMIT 10 OFFSET 100
+q43|Q41	SELECT WindowClientWidth, WindowClientHeight, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' AND IsRefresh = 0 AND DontCountHits = 0 AND URLHash = 2868770270353813622 GROUP BY WindowClientWidth, WindowClientHeight ORDER BY PageViews DESC LIMIT 10 OFFSET 10000
+q43|Q42	SELECT DATE_TRUNC('minute', EventTime) AS M, COUNT(*) AS PageViews FROM hits WHERE CounterID = 62 AND EventDate >= '2013-07-14' AND EventDate <= '2013-07-15' AND IsRefresh = 0 AND DontCountHits = 0 GROUP BY DATE_TRUNC('minute', EventTime) ORDER BY DATE_TRUNC('minute', EventTime) LIMIT 10 OFFSET 1000
+texts|all s_short	SELECT min(s_short), max(s_short) FROM mm WHERE id >= 0
+texts|few s_short	SELECT count(*), max(a), min(b) FROM (SELECT few, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY few) o	D
+texts|hundreds s_short	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY hundreds) o	D
+texts|near s_short	SELECT count(*), max(a), min(b) FROM (SELECT near, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY near) o	D
+texts|many s_short	SELECT count(*), max(a), min(b) FROM (SELECT many, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY many) o	D
+texts|all s_long	SELECT min(s_long), max(s_long) FROM mm WHERE id >= 0	D
+texts|few s_long	SELECT count(*), max(a), min(b) FROM (SELECT few, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY few) o	D
+texts|hundreds s_long	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY hundreds) o	D
+texts|near s_long	SELECT count(*), max(a), min(b) FROM (SELECT near, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY near) o	D
+texts|many s_long	SELECT count(*), max(a), min(b) FROM (SELECT many, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY many) o	D
+texts|all s_wide	SELECT min(s_wide), max(s_wide) FROM mm WHERE id >= 0	D
+texts|few s_wide	SELECT count(*), max(a), min(b) FROM (SELECT few, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY few) o	D
+texts|hundreds s_wide	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY hundreds) o	D
+texts|near s_wide	SELECT count(*), max(a), min(b) FROM (SELECT near, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY near) o	D
+texts|many s_wide	SELECT count(*), max(a), min(b) FROM (SELECT many, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY many) o	D
+texts|all s_lz4	SELECT min(s_lz4), max(s_lz4) FROM mm WHERE id >= 0	D
+texts|few s_lz4	SELECT count(*), max(a), min(b) FROM (SELECT few, min(s_lz4) AS a, max(s_lz4) AS b FROM mm GROUP BY few) o	D
+texts|hundreds s_lz4	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(s_lz4) AS a, max(s_lz4) AS b FROM mm GROUP BY hundreds) o	D
+texts|near s_lz4	SELECT count(*), max(a), min(b) FROM (SELECT near, min(s_lz4) AS a, max(s_lz4) AS b FROM mm GROUP BY near) o	D
+texts|many s_lz4	SELECT count(*), max(a), min(b) FROM (SELECT many, min(s_lz4) AS a, max(s_lz4) AS b FROM mm GROUP BY many) o	D
+texts|all u_short	SELECT min(u_short), max(u_short) FROM mm WHERE id >= 0
+texts|few u_short	SELECT count(*), max(a), min(b) FROM (SELECT few, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY few) o	D
+texts|hundreds u_short	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY hundreds) o	D
+texts|near u_short	SELECT count(*), max(a), min(b) FROM (SELECT near, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY near) o	D
+texts|many u_short	SELECT count(*), max(a), min(b) FROM (SELECT many, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY many) o	D
+texts|all u_long	SELECT min(u_long), max(u_long) FROM mm WHERE id >= 0	D
+texts|few u_long	SELECT count(*), max(a), min(b) FROM (SELECT few, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY few) o	D
+texts|hundreds u_long	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY hundreds) o	D
+texts|near u_long	SELECT count(*), max(a), min(b) FROM (SELECT near, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY near) o	D
+texts|many u_long	SELECT count(*), max(a), min(b) FROM (SELECT many, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY many) o	D
+texts|all u_wide	SELECT min(u_wide), max(u_wide) FROM mm WHERE id >= 0	D
+texts|few u_wide	SELECT count(*), max(a), min(b) FROM (SELECT few, min(u_wide) AS a, max(u_wide) AS b FROM mm GROUP BY few) o	D
+texts|hundreds u_wide	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(u_wide) AS a, max(u_wide) AS b FROM mm GROUP BY hundreds) o	D
+texts|near u_wide	SELECT count(*), max(a), min(b) FROM (SELECT near, min(u_wide) AS a, max(u_wide) AS b FROM mm GROUP BY near) o	D
+texts|many u_wide	SELECT count(*), max(a), min(b) FROM (SELECT many, min(u_wide) AS a, max(u_wide) AS b FROM mm GROUP BY many) o	D
+texts|all p_short	SELECT min(p_short), max(p_short) FROM mm WHERE id >= 0
+texts|few p_short	SELECT count(*), max(a), min(b) FROM (SELECT few, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY few) o	D
+texts|hundreds p_short	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY hundreds) o	D
+texts|near p_short	SELECT count(*), max(a), min(b) FROM (SELECT near, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY near) o	D
+texts|many p_short	SELECT count(*), max(a), min(b) FROM (SELECT many, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY many) o	D
+texts|all p_long	SELECT min(p_long), max(p_long) FROM mm WHERE id >= 0	D
+texts|few p_long	SELECT count(*), max(a), min(b) FROM (SELECT few, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY few) o	D
+texts|hundreds p_long	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY hundreds) o	D
+texts|near p_long	SELECT count(*), max(a), min(b) FROM (SELECT near, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY near) o	D
+texts|many p_long	SELECT count(*), max(a), min(b) FROM (SELECT many, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY many) o	D
+texts|all p_md5	SELECT min(p_md5), max(p_md5) FROM mm WHERE id >= 0	D
+texts|few p_md5	SELECT count(*), max(a), min(b) FROM (SELECT few, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY few) o	D
+texts|hundreds p_md5	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY hundreds) o	D
+texts|near p_md5	SELECT count(*), max(a), min(b) FROM (SELECT near, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY near) o	D
+texts|many p_md5	SELECT count(*), max(a), min(b) FROM (SELECT many, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY many) o	D
+texts|all f_long	SELECT min(f_long), max(f_long) FROM mm WHERE id >= 0	D
+texts|few f_long	SELECT count(*), max(a), min(b) FROM (SELECT few, min(f_long) AS a, max(f_long) AS b FROM mm GROUP BY few) o	D
+texts|hundreds f_long	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(f_long) AS a, max(f_long) AS b FROM mm GROUP BY hundreds) o	D
+texts|near f_long	SELECT count(*), max(a), min(b) FROM (SELECT near, min(f_long) AS a, max(f_long) AS b FROM mm GROUP BY near) o	D
+texts|many f_long	SELECT count(*), max(a), min(b) FROM (SELECT many, min(f_long) AS a, max(f_long) AS b FROM mm GROUP BY many) o	D
+texts|all l_long	SELECT min(l_long), max(l_long) FROM mm WHERE id >= 0	D
+texts|few l_long	SELECT count(*), max(a), min(b) FROM (SELECT few, min(l_long) AS a, max(l_long) AS b FROM mm GROUP BY few) o	D
+texts|hundreds l_long	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(l_long) AS a, max(l_long) AS b FROM mm GROUP BY hundreds) o	D
+texts|near l_long	SELECT count(*), max(a), min(b) FROM (SELECT near, min(l_long) AS a, max(l_long) AS b FROM mm GROUP BY near) o	D
+texts|many l_long	SELECT count(*), max(a), min(b) FROM (SELECT many, min(l_long) AS a, max(l_long) AS b FROM mm GROUP BY many) o	D
+texts|all bytes	SELECT min(bytes), max(bytes) FROM mm WHERE id >= 0	D
+texts|few bytes	SELECT count(*), max(a), min(b) FROM (SELECT few, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY few) o	D
+texts|hundreds bytes	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY hundreds) o	D
+texts|near bytes	SELECT count(*), max(a), min(b) FROM (SELECT near, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY near) o	D
+texts|many bytes	SELECT count(*), max(a), min(b) FROM (SELECT many, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY many) o	D
+texts|all nulls	SELECT min(nulls), max(nulls) FROM mm WHERE id >= 0	D
+texts|few nulls	SELECT count(*), max(a), min(b) FROM (SELECT few, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY few) o	D
+texts|hundreds nulls	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY hundreds) o	D
+texts|near nulls	SELECT count(*), max(a), min(b) FROM (SELECT near, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY near) o	D
+texts|many nulls	SELECT count(*), max(a), min(b) FROM (SELECT many, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY many) o	D
+texts|all one	SELECT min(one), max(one) FROM mm WHERE id >= 0	D
+texts|few one	SELECT count(*), max(a), min(b) FROM (SELECT few, min(one) AS a, max(one) AS b FROM mm GROUP BY few) o	D
+texts|hundreds one	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(one) AS a, max(one) AS b FROM mm GROUP BY hundreds) o	D
+texts|near one	SELECT count(*), max(a), min(b) FROM (SELECT near, min(one) AS a, max(one) AS b FROM mm GROUP BY near) o	D
+texts|many one	SELECT count(*), max(a), min(b) FROM (SELECT many, min(one) AS a, max(one) AS b FROM mm GROUP BY many) o	D
+texts|all up	SELECT min(up), max(up) FROM mm WHERE id >= 0	D
+texts|few up	SELECT count(*), max(a), min(b) FROM (SELECT few, min(up) AS a, max(up) AS b FROM mm GROUP BY few) o	D
+texts|hundreds up	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(up) AS a, max(up) AS b FROM mm GROUP BY hundreds) o	D
+texts|near up	SELECT count(*), max(a), min(b) FROM (SELECT near, min(up) AS a, max(up) AS b FROM mm GROUP BY near) o	D
+texts|many up	SELECT count(*), max(a), min(b) FROM (SELECT many, min(up) AS a, max(up) AS b FROM mm GROUP BY many) o	D
+texts|all down	SELECT min(down), max(down) FROM mm WHERE id >= 0	D
+texts|few down	SELECT count(*), max(a), min(b) FROM (SELECT few, min(down) AS a, max(down) AS b FROM mm GROUP BY few) o	D
+texts|hundreds down	SELECT count(*), max(a), min(b) FROM (SELECT hundreds, min(down) AS a, max(down) AS b FROM mm GROUP BY hundreds) o	D
+texts|near down	SELECT count(*), max(a), min(b) FROM (SELECT near, min(down) AS a, max(down) AS b FROM mm GROUP BY near) o	D
+texts|many down	SELECT count(*), max(a), min(b) FROM (SELECT many, min(down) AS a, max(down) AS b FROM mm GROUP BY many) o	D
+texts|filter clause s_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(s_long) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where s_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(s_long) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk s_long	SELECT min(s_long), max(s_long) FROM mm WHERE few = 3	D
+texts|two aggregates s_long	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(s_long) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window s_long	SELECT count(*), max(a) FROM (SELECT min(s_long) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole s_long	SELECT count(*), max(a) FROM (SELECT min(s_long) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression s_long	SELECT few, max(a) FROM (SELECT few, min(left((s_long)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join s_long	SELECT max(a) FROM (SELECT p.few, min(p.s_long) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|filter clause u_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(u_long) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where u_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(u_long) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk u_long	SELECT min(u_long), max(u_long) FROM mm WHERE few = 3	D
+texts|two aggregates u_long	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(u_long) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window u_long	SELECT count(*), max(a) FROM (SELECT min(u_long) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole u_long	SELECT count(*), max(a) FROM (SELECT min(u_long) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression u_long	SELECT few, max(a) FROM (SELECT few, min(left((u_long)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join u_long	SELECT max(a) FROM (SELECT p.few, min(p.u_long) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|filter clause p_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(p_long) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where p_long	SELECT count(*), max(a) FROM (SELECT hundreds, min(p_long) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk p_long	SELECT min(p_long), max(p_long) FROM mm WHERE few = 3	D
+texts|two aggregates p_long	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(p_long) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window p_long	SELECT count(*), max(a) FROM (SELECT min(p_long) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole p_long	SELECT count(*), max(a) FROM (SELECT min(p_long) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression p_long	SELECT few, max(a) FROM (SELECT few, min(left((p_long)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join p_long	SELECT max(a) FROM (SELECT p.few, min(p.p_long) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|filter clause s_wide	SELECT count(*), max(a) FROM (SELECT hundreds, min(s_wide) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where s_wide	SELECT count(*), max(a) FROM (SELECT hundreds, min(s_wide) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk s_wide	SELECT min(s_wide), max(s_wide) FROM mm WHERE few = 3	D
+texts|two aggregates s_wide	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(s_wide) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window s_wide	SELECT count(*), max(a) FROM (SELECT min(s_wide) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole s_wide	SELECT count(*), max(a) FROM (SELECT min(s_wide) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression s_wide	SELECT few, max(a) FROM (SELECT few, min(left((s_wide)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join s_wide	SELECT max(a) FROM (SELECT p.few, min(p.s_wide) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|filter clause bytes	SELECT count(*), max(a) FROM (SELECT hundreds, min(bytes) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where bytes	SELECT count(*), max(a) FROM (SELECT hundreds, min(bytes) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk bytes	SELECT min(bytes), max(bytes) FROM mm WHERE few = 3	D
+texts|two aggregates bytes	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(bytes) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window bytes	SELECT count(*), max(a) FROM (SELECT min(bytes) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole bytes	SELECT count(*), max(a) FROM (SELECT min(bytes) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression bytes	SELECT few, max(a) FROM (SELECT few, min(left((bytes)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join bytes	SELECT max(a) FROM (SELECT p.few, min(p.bytes) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|filter clause nulls	SELECT count(*), max(a) FROM (SELECT hundreds, min(nulls) FILTER (WHERE id % 3 = 1) AS a FROM mm GROUP BY 1) o	D
+texts|where nulls	SELECT count(*), max(a) FROM (SELECT hundreds, min(nulls) AS a FROM mm WHERE few = 3 GROUP BY 1) o	D
+texts|one key per chunk nulls	SELECT min(nulls), max(nulls) FROM mm WHERE few = 3	D
+texts|two aggregates nulls	SELECT count(*), max(a), sum(n) FROM (SELECT few, min(nulls) AS a, count(*) AS n FROM mm GROUP BY 1) o
+texts|window nulls	SELECT count(*), max(a) FROM (SELECT min(nulls) OVER (PARTITION BY hundreds ORDER BY id ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS a FROM mm WHERE id < 200000) o
+texts|window whole nulls	SELECT count(*), max(a) FROM (SELECT min(nulls) OVER (PARTITION BY hundreds) AS a FROM mm WHERE id < 200000) o	D
+texts|expression nulls	SELECT few, max(a) FROM (SELECT few, min(left((nulls)::TEXT, 20)) AS a FROM mm GROUP BY 1) o GROUP BY 1	D
+texts|join nulls	SELECT max(a) FROM (SELECT p.few, min(p.nulls) AS a FROM mm p JOIN (SELECT id FROM mm WHERE id % 3 = 1) q ON p.id = q.id GROUP BY 1) o	D
+texts|arg_min few	SELECT few, arg_min(s_long, id) FROM mm GROUP BY 1
+texts|arg_max text	SELECT few, arg_max(id, s_long) FROM mm GROUP BY 1
+texts|min int few	SELECT few, min(id), max(id) FROM mm GROUP BY 1	D
+texts|min int many	SELECT count(*), max(a) FROM (SELECT many, min(id) AS a FROM mm GROUP BY 1) o	D
+texts|min row	SELECT few, min((s_long, id)) FROM mm GROUP BY 1	D
+texts|min nocase	SELECT few, min(s_long COLLATE nocase) FROM mm GROUP BY 1
+texts|string_agg	SELECT few, octet_length(string_agg(s_long, $$,$$)) FROM mm GROUP BY 1
+texts|sum few	SELECT few, sum(id), avg(id) FROM mm GROUP BY 1
+first|first last few s_long	SELECT count(*), max(a), max(b) FROM (SELECT few, first(s_long) AS a, last(s_long) AS b FROM mm GROUP BY few) o
+first|any count few s_long	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(s_long) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few s_long	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(s_long) AS a, max(s_long) AS b FROM mm GROUP BY few) o
+first|first last hundreds s_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(s_long) AS a, last(s_long) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds s_long	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(s_long) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds s_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(s_long) AS a, max(s_long) AS b FROM mm GROUP BY hundreds) o
+first|first last few u_long	SELECT count(*), max(a), max(b) FROM (SELECT few, first(u_long) AS a, last(u_long) AS b FROM mm GROUP BY few) o
+first|any count few u_long	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(u_long) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few u_long	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(u_long) AS a, max(u_long) AS b FROM mm GROUP BY few) o
+first|first last hundreds u_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(u_long) AS a, last(u_long) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds u_long	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(u_long) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds u_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(u_long) AS a, max(u_long) AS b FROM mm GROUP BY hundreds) o
+first|first last few p_long	SELECT count(*), max(a), max(b) FROM (SELECT few, first(p_long) AS a, last(p_long) AS b FROM mm GROUP BY few) o
+first|any count few p_long	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(p_long) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few p_long	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(p_long) AS a, max(p_long) AS b FROM mm GROUP BY few) o
+first|first last hundreds p_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(p_long) AS a, last(p_long) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds p_long	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(p_long) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds p_long	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(p_long) AS a, max(p_long) AS b FROM mm GROUP BY hundreds) o
+first|first last few p_short	SELECT count(*), max(a), max(b) FROM (SELECT few, first(p_short) AS a, last(p_short) AS b FROM mm GROUP BY few) o
+first|any count few p_short	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(p_short) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few p_short	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(p_short) AS a, max(p_short) AS b FROM mm GROUP BY few) o
+first|first last hundreds p_short	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(p_short) AS a, last(p_short) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds p_short	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(p_short) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds p_short	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(p_short) AS a, max(p_short) AS b FROM mm GROUP BY hundreds) o
+first|first last few p_md5	SELECT count(*), max(a), max(b) FROM (SELECT few, first(p_md5) AS a, last(p_md5) AS b FROM mm GROUP BY few) o
+first|any count few p_md5	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(p_md5) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few p_md5	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY few) o
+first|first last hundreds p_md5	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(p_md5) AS a, last(p_md5) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds p_md5	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(p_md5) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds p_md5	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY hundreds) o
+first|first last few one	SELECT count(*), max(a), max(b) FROM (SELECT few, first(one) AS a, last(one) AS b FROM mm GROUP BY few) o
+first|any count few one	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(one) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few one	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(one) AS a, max(one) AS b FROM mm GROUP BY few) o
+first|first last hundreds one	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(one) AS a, last(one) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds one	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(one) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds one	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(one) AS a, max(one) AS b FROM mm GROUP BY hundreds) o
+first|first last few nulls	SELECT count(*), max(a), max(b) FROM (SELECT few, first(nulls) AS a, last(nulls) AS b FROM mm GROUP BY few) o
+first|any count few nulls	SELECT count(*), max(a), sum(b) FROM (SELECT few, any_value(nulls) AS a, count(*) AS b FROM mm GROUP BY few) o
+first|any max few nulls	SELECT count(*), max(a), max(b) FROM (SELECT few, any_value(nulls) AS a, max(nulls) AS b FROM mm GROUP BY few) o
+first|first last hundreds nulls	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, first(nulls) AS a, last(nulls) AS b FROM mm GROUP BY hundreds) o
+first|any count hundreds nulls	SELECT count(*), max(a), sum(b) FROM (SELECT hundreds, any_value(nulls) AS a, count(*) AS b FROM mm GROUP BY hundreds) o
+first|any max hundreds nulls	SELECT count(*), max(a), max(b) FROM (SELECT hundreds, any_value(nulls) AS a, max(nulls) AS b FROM mm GROUP BY hundreds) o
+first|any two few	SELECT few, any_value(s_long), any_value(p_long), any_value(u_long) FROM mm GROUP BY few
+first|first int few	SELECT few, first(id), last(id) FROM mm GROUP BY few
+first|any text sum few	SELECT few, any_value(p_long), sum(id) FROM mm GROUP BY few
+parts|runs|r20|half	SELECT count(*), sum(n) FROM (SELECT r20, count(*) AS n FROM runs WHERE p < 50 GROUP BY r20) q
+parts|runs|r20|most	SELECT count(*), sum(n) FROM (SELECT r20, count(*) AS n FROM runs WHERE p < 90 GROUP BY r20) q
+parts|runs|r20|tenth	SELECT count(*), sum(n) FROM (SELECT r20, count(*) AS n FROM runs WHERE p < 10 GROUP BY r20) q
+parts|runs|r3|half	SELECT count(*), sum(n) FROM (SELECT r3, count(*) AS n FROM runs WHERE p < 50 GROUP BY r3) q
+parts|runs|r3|most	SELECT count(*), sum(n) FROM (SELECT r3, count(*) AS n FROM runs WHERE p < 90 GROUP BY r3) q
+parts|runs|r3|tenth	SELECT count(*), sum(n) FROM (SELECT r3, count(*) AS n FROM runs WHERE p < 10 GROUP BY r3) q
+parts|runs|r2|half	SELECT count(*), sum(n) FROM (SELECT r2, count(*) AS n FROM runs WHERE p < 50 GROUP BY r2) q
+parts|runs|r2|most	SELECT count(*), sum(n) FROM (SELECT r2, count(*) AS n FROM runs WHERE p < 90 GROUP BY r2) q
+parts|runs|r2|tenth	SELECT count(*), sum(n) FROM (SELECT r2, count(*) AS n FROM runs WHERE p < 10 GROUP BY r2) q
+parts|runs|t20|half	SELECT count(*), sum(n) FROM (SELECT t20, count(*) AS n FROM runs WHERE p < 50 GROUP BY t20) q
+parts|runs|t20|most	SELECT count(*), sum(n) FROM (SELECT t20, count(*) AS n FROM runs WHERE p < 90 GROUP BY t20) q
+parts|runs|t20|tenth	SELECT count(*), sum(n) FROM (SELECT t20, count(*) AS n FROM runs WHERE p < 10 GROUP BY t20) q
+parts|runs|tn20|half	SELECT count(*), sum(n) FROM (SELECT tn20, count(*) AS n FROM runs WHERE p < 50 GROUP BY tn20) q
+parts|runs|tn20|most	SELECT count(*), sum(n) FROM (SELECT tn20, count(*) AS n FROM runs WHERE p < 90 GROUP BY tn20) q
+parts|runs|tn20|tenth	SELECT count(*), sum(n) FROM (SELECT tn20, count(*) AS n FROM runs WHERE p < 10 GROUP BY tn20) q
+parts|runs|n20|half	SELECT count(*), sum(n) FROM (SELECT n20, count(*) AS n FROM runs WHERE p < 50 GROUP BY n20) q
+parts|runs|n20|most	SELECT count(*), sum(n) FROM (SELECT n20, count(*) AS n FROM runs WHERE p < 90 GROUP BY n20) q
+parts|runs|n20|tenth	SELECT count(*), sum(n) FROM (SELECT n20, count(*) AS n FROM runs WHERE p < 10 GROUP BY n20) q
+parts|runs|r20, t20|half	SELECT count(*), sum(n) FROM (SELECT r20, t20, count(*) AS n FROM runs WHERE p < 50 GROUP BY r20, t20) q
+parts|runs|r20, t20|most	SELECT count(*), sum(n) FROM (SELECT r20, t20, count(*) AS n FROM runs WHERE p < 90 GROUP BY r20, t20) q
+parts|runs|r20, t20|tenth	SELECT count(*), sum(n) FROM (SELECT r20, t20, count(*) AS n FROM runs WHERE p < 10 GROUP BY r20, t20) q
+parts|runs|n20, r20|half	SELECT count(*), sum(n) FROM (SELECT n20, r20, count(*) AS n FROM runs WHERE p < 50 GROUP BY n20, r20) q
+parts|runs|n20, r20|most	SELECT count(*), sum(n) FROM (SELECT n20, r20, count(*) AS n FROM runs WHERE p < 90 GROUP BY n20, r20) q
+parts|runs|n20, r20|tenth	SELECT count(*), sum(n) FROM (SELECT n20, r20, count(*) AS n FROM runs WHERE p < 10 GROUP BY n20, r20) q
+parts|runs|distinct r20|half	SELECT count(DISTINCT r20) FROM runs WHERE p < 50	D
+parts|runs|distinct t20|half	SELECT count(DISTINCT t20) FROM runs WHERE p < 50	D
+parts|runs|distinct r2|half	SELECT count(DISTINCT r2) FROM runs WHERE p < 50	D
+parts|runs|join|r20	SELECT count(*), sum(n) FROM (SELECT r20, count(*) AS n FROM runs JOIN parts_few USING (p) GROUP BY r20) q
+parts|runs|fifth	SELECT count(*), sum(n) FROM (SELECT fifth, count(*) AS n FROM runs GROUP BY fifth) q
+parts|runs|fifth|half	SELECT count(*), sum(n) FROM (SELECT fifth, count(*) AS n FROM runs WHERE p < 50 GROUP BY fifth) q
+parts|runs|all r20	SELECT count(*), sum(n) FROM (SELECT r20, count(*) AS n FROM runs GROUP BY r20) q
+parts|runs|all t20	SELECT count(*), sum(n) FROM (SELECT t20, count(*) AS n FROM runs GROUP BY t20) q
+parts|runs|all tn20	SELECT count(*), sum(n) FROM (SELECT tn20, count(*) AS n FROM runs GROUP BY tn20) q
+parts|runs|all r2	SELECT count(*), sum(n) FROM (SELECT r2, count(*) AS n FROM runs GROUP BY r2) q
+parts|random|f|all	SELECT count(*), sum(n) FROM (SELECT f, count(*) AS n FROM rnd GROUP BY f) q
+parts|random|f|half	SELECT count(*), sum(n) FROM (SELECT f, count(*) AS n FROM rnd WHERE p < 50 GROUP BY f) q
+parts|random|g|all	SELECT count(*), sum(n) FROM (SELECT g, count(*) AS n FROM rnd GROUP BY g) q
+parts|random|g|half	SELECT count(*), sum(n) FROM (SELECT g, count(*) AS n FROM rnd WHERE p < 50 GROUP BY g) q
+parts|random|t|all	SELECT count(*), sum(n) FROM (SELECT t, count(*) AS n FROM rnd GROUP BY t) q
+parts|random|t|half	SELECT count(*), sum(n) FROM (SELECT t, count(*) AS n FROM rnd WHERE p < 50 GROUP BY t) q
+parts|random|tn|all	SELECT count(*), sum(n) FROM (SELECT tn, count(*) AS n FROM rnd GROUP BY tn) q
+parts|random|tn|half	SELECT count(*), sum(n) FROM (SELECT tn, count(*) AS n FROM rnd WHERE p < 50 GROUP BY tn) q
+parts|random|fn|all	SELECT count(*), sum(n) FROM (SELECT fn, count(*) AS n FROM rnd GROUP BY fn) q
+parts|random|fn|half	SELECT count(*), sum(n) FROM (SELECT fn, count(*) AS n FROM rnd WHERE p < 50 GROUP BY fn) q
+parts|random|u|all	SELECT count(*), sum(n) FROM (SELECT u, count(*) AS n FROM rnd GROUP BY u) q
+parts|random|u|half	SELECT count(*), sum(n) FROM (SELECT u, count(*) AS n FROM rnd WHERE p < 50 GROUP BY u) q
+parts|random|f, g|all	SELECT count(*), sum(n) FROM (SELECT f, g, count(*) AS n FROM rnd GROUP BY f, g) q
+parts|random|f, g|half	SELECT count(*), sum(n) FROM (SELECT f, g, count(*) AS n FROM rnd WHERE p < 50 GROUP BY f, g) q
+parts|random|t, g|all	SELECT count(*), sum(n) FROM (SELECT t, g, count(*) AS n FROM rnd GROUP BY t, g) q
+parts|random|t, g|half	SELECT count(*), sum(n) FROM (SELECT t, g, count(*) AS n FROM rnd WHERE p < 50 GROUP BY t, g) q
+parts|random|distinct f|all	SELECT count(DISTINCT f) FROM rnd	D
+parts|random|distinct f|half	SELECT count(DISTINCT f) FROM rnd WHERE p < 50	D
+parts|random|distinct g|all	SELECT count(DISTINCT g) FROM rnd	D
+parts|random|distinct g|half	SELECT count(DISTINCT g) FROM rnd WHERE p < 50	D
+parts|random|distinct t|all	SELECT count(DISTINCT t) FROM rnd	D
+parts|random|distinct t|half	SELECT count(DISTINCT t) FROM rnd WHERE p < 50	D
+parts|random|distinct fn|all	SELECT count(DISTINCT fn) FROM rnd	D
+parts|random|distinct fn|half	SELECT count(DISTINCT fn) FROM rnd WHERE p < 50	D
+parts|random|distinct u|all	SELECT count(DISTINCT u) FROM rnd	D
+parts|random|distinct u|half	SELECT count(DISTINCT u) FROM rnd WHERE p < 50	D
+parts|limit|falling 10	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 10) q	D
+parts|limit|falling 100	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 100) q	D
+parts|limit|falling 500	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 500) q	D
+parts|limit|falling 1000	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 1000) q	D
+parts|limit|falling 3000	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 3000) q	D
+parts|limit|falling 20000	SELECT count(*), max(a), max(b) FROM (SELECT a, b, count(*) AS n FROM falling GROUP BY a, b ORDER BY a, b LIMIT 20000) q	D
+parts|limit|scattered 17	SELECT count(*), sum(v) FROM (SELECT DISTINCT scattered, 1000000 / (scattered + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 17) q
+parts|limit|sorted 17	SELECT count(*), sum(v) FROM (SELECT DISTINCT sorted, 1000000 / (sorted + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 17) q
+parts|limit|down 17	SELECT count(*), max(down) FROM (SELECT down, count(*) AS n FROM bound GROUP BY down ORDER BY down LIMIT 17) q	D
+parts|limit|u 17	SELECT count(*), max(u) FROM (SELECT u, count(*) AS n FROM bound GROUP BY u ORDER BY u LIMIT 17) q	D
+parts|limit|f 17	SELECT count(*), max(f) FROM (SELECT f, count(*) AS n FROM rnd GROUP BY f ORDER BY f LIMIT 17) q	D
+parts|limit|fn desc 17	SELECT count(*), max(fn) FROM (SELECT fn, count(*) AS n FROM rnd GROUP BY fn ORDER BY fn DESC LIMIT 17) q	D
+parts|limit|scattered 300	SELECT count(*), sum(v) FROM (SELECT DISTINCT scattered, 1000000 / (scattered + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 300) q
+parts|limit|sorted 300	SELECT count(*), sum(v) FROM (SELECT DISTINCT sorted, 1000000 / (sorted + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 300) q
+parts|limit|down 300	SELECT count(*), max(down) FROM (SELECT down, count(*) AS n FROM bound GROUP BY down ORDER BY down LIMIT 300) q	D
+parts|limit|u 300	SELECT count(*), max(u) FROM (SELECT u, count(*) AS n FROM bound GROUP BY u ORDER BY u LIMIT 300) q	D
+parts|limit|f 300	SELECT count(*), max(f) FROM (SELECT f, count(*) AS n FROM rnd GROUP BY f ORDER BY f LIMIT 300) q	D
+parts|limit|fn desc 300	SELECT count(*), max(fn) FROM (SELECT fn, count(*) AS n FROM rnd GROUP BY fn ORDER BY fn DESC LIMIT 300) q	D
+parts|limit|scattered 3000	SELECT count(*), sum(v) FROM (SELECT DISTINCT scattered, 1000000 / (scattered + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 3000) q
+parts|limit|sorted 3000	SELECT count(*), sum(v) FROM (SELECT DISTINCT sorted, 1000000 / (sorted + 1) AS v FROM bound ORDER BY 1, 2 LIMIT 3000) q
+parts|limit|down 3000	SELECT count(*), max(down) FROM (SELECT down, count(*) AS n FROM bound GROUP BY down ORDER BY down LIMIT 3000) q	D
+parts|limit|u 3000	SELECT count(*), max(u) FROM (SELECT u, count(*) AS n FROM bound GROUP BY u ORDER BY u LIMIT 3000) q	D
+parts|limit|f 3000	SELECT count(*), max(f) FROM (SELECT f, count(*) AS n FROM rnd GROUP BY f ORDER BY f LIMIT 3000) q	D
+parts|limit|fn desc 3000	SELECT count(*), max(fn) FROM (SELECT fn, count(*) AS n FROM rnd GROUP BY fn ORDER BY fn DESC LIMIT 3000) q	D
+parts|chunks|r20 10	SELECT count(*) FROM (SELECT DISTINCT r20 FROM runs LIMIT 10) q	D
+parts|chunks|f 10	SELECT count(*) FROM (SELECT DISTINCT f FROM rnd LIMIT 10) q	D
+parts|chunks|r20, r100 10	SELECT count(*) FROM (SELECT DISTINCT r20, r100 FROM runs LIMIT 10) q	D
+parts|chunks|r20 1000	SELECT count(*) FROM (SELECT DISTINCT r20 FROM runs LIMIT 1000) q	D
+parts|chunks|f 1000	SELECT count(*) FROM (SELECT DISTINCT f FROM rnd LIMIT 1000) q	D
+parts|chunks|r20, r100 1000	SELECT count(*) FROM (SELECT DISTINCT r20, r100 FROM runs LIMIT 1000) q	D
+parts|chunks|r20 5000	SELECT count(*) FROM (SELECT DISTINCT r20 FROM runs LIMIT 5000) q	D
+parts|chunks|f 5000	SELECT count(*) FROM (SELECT DISTINCT f FROM rnd LIMIT 5000) q	D
+parts|chunks|r20, r100 5000	SELECT count(*) FROM (SELECT DISTINCT r20, r100 FROM runs LIMIT 5000) q	D
+parts|chunks|r20 100000	SELECT count(*) FROM (SELECT DISTINCT r20 FROM runs LIMIT 100000) q	D
+parts|chunks|f 100000	SELECT count(*) FROM (SELECT DISTINCT f FROM rnd LIMIT 100000) q	D
+parts|chunks|r20, r100 100000	SELECT count(*) FROM (SELECT DISTINCT r20, r100 FROM runs LIMIT 100000) q	D
+parts|keys|two numbers	SELECT count(*) FROM (SELECT DISTINCT f, g FROM rnd) q	D
+parts|keys|number and text	SELECT count(*) FROM (SELECT DISTINCT g, t FROM rnd) q	D
+parts|keys|text counted per g	SELECT g, count(DISTINCT f) FROM rnd GROUP BY g ORDER BY 1 LIMIT 5	D
+parts|keys|two unique	SELECT count(*) FROM (SELECT DISTINCT u, p FROM rnd) q	D
+parts|keys|count of a column	SELECT count(fn) FROM (SELECT fn, g, count(*) AS n FROM rnd GROUP BY fn, g) q	D
+parts|keys|count of one key	SELECT count(fn) FROM (SELECT DISTINCT fn FROM rnd) q	D
+parts|keys|count u	SELECT count(u) FROM (SELECT DISTINCT u FROM rnd) q	D
+parts|keys|sum of the counts	SELECT sum(n) FROM (SELECT f, g, count(*) AS n FROM rnd GROUP BY f, g) q
+parts|keys|average count per user	SELECT avg(n) FROM (SELECT u, count(*) AS n FROM rnd GROUP BY u) q
+parts|keys|chosen by their hash, 1 of 1024	SELECT count(*), sum(n) FROM (SELECT u, count(*) AS n FROM rnd WHERE hash(u) % 1024 = 0 GROUP BY u) q	
+parts|keys|chosen by their hash, 1 of 65536	SELECT count(*), sum(n) FROM (SELECT u, count(*) AS n FROM rnd WHERE hash(u) % 65536 = 0 GROUP BY u) q	
+parts|keys|chosen by their hash, 1 of 64, many	SELECT count(*), sum(n) FROM (SELECT i, count(*) AS n FROM range(20000000) r(i) WHERE hash(i) % 64 = 0 GROUP BY i) q	
+parts|keys|chosen by their hash, twice	SELECT count(*), sum(n) FROM (SELECT i % 5000000 AS k, count(*) AS n FROM range(20000000) r(i) WHERE hash(i % 5000000) % 64 = 0 GROUP BY k) q	
+parts|hash|distinct u returned	SELECT count(*), max(u) FROM (SELECT DISTINCT u FROM rnd) q	D
+parts|hash|sum distinct u	SELECT sum(DISTINCT u::NUMERIC), avg(DISTINCT f) FROM rnd	D
+parts|hash|sum distinct u only	SELECT sum(DISTINCT u) FROM rnd WHERE p < 90	D
+parts|hash|avg distinct fn	SELECT avg(DISTINCT fn) FROM rnd	D
+parts|hash|count u of nulls	SELECT count(DISTINCT CASE WHEN p < 90 THEN u END) FROM rnd	D
+parts|hash|union	SELECT count(*) FROM (SELECT u FROM rnd UNION SELECT u FROM bound) q	D
+parts|hash|distinct double	SELECT count(DISTINCT u::DOUBLE) FROM rnd	D
+parts|agg|approx f	SELECT approx_count_distinct(f) FROM rnd	D
+parts|agg|approx r20	SELECT approx_count_distinct(r20) FROM runs	D
+parts|agg|approx t	SELECT approx_count_distinct(t) FROM rnd	D
+parts|agg|bit_or r20	SELECT bit_or(r20), bit_and(r20) FROM runs	D
+parts|agg|bitstring r100	SELECT bit_count(bitstring_agg(r100, 0, 10007)) FROM runs	D
+parts|agg|bitstring g	SELECT bit_count(bitstring_agg(g, 0, 99)) FROM rnd	D
+parts|walk|ungrouped	SELECT max(r20 % 1000) FROM runs	D
+parts|walk|perfect	SELECT p, max(r20 // 100000) FROM runs GROUP BY p ORDER BY 1 LIMIT 3	D
+parts|walk|perfect 2	SELECT r100, max(r100) FROM runs GROUP BY r100 ORDER BY 1 LIMIT 3	D
+parts|walk|projection	SELECT count(DISTINCT r20 + 1) FROM runs	D
+parts|walk|filter of two	SELECT count(*) FROM (SELECT DISTINCT r20, r100 FROM runs WHERE r20 % 1000 + r100 % 1000 > 900) q	D
+parts|walk|union	SELECT count(*) FROM (SELECT r20 FROM runs UNION SELECT r100 FROM runs) q	D
+parts|walk|except	SELECT count(*) FROM (SELECT r20 FROM runs EXCEPT SELECT r100 FROM runs) q	D
+parts|walk|union all	SELECT count(DISTINCT x) FROM (SELECT r20 AS x FROM runs UNION ALL SELECT r100 FROM runs) q	D
+parts|walk|cte	SELECT count(DISTINCT r20), count(DISTINCT r100) FROM runs	D
+parts|walk|cte min	SELECT count(DISTINCT r20), min(r100) FROM runs	D
+parts|walk|cross	SELECT count(DISTINCT r20 + p2) FROM runs, (SELECT max(p) AS p2 FROM parts_few) q	D
+parts|walk|join	SELECT count(DISTINCT r20) FROM runs JOIN (SELECT DISTINCT p AS r100 FROM parts_few) q USING (r100)	D
+parts|walk|in	SELECT count(*) FROM parts_few WHERE p IN (SELECT r20 FROM runs)	D
+parts|walk|not in	SELECT count(*) FROM parts_few WHERE p NOT IN (SELECT r20 FROM runs)	D
+parts|walk|exists range	SELECT count(*) FROM parts_few WHERE EXISTS (SELECT 1 FROM runs WHERE r20 < p)
+ratio|flat|a60|count	SELECT count(*), max(n) FROM (SELECT a60, count(*) AS n FROM q GROUP BY a60) z
+ratio|flat|a60|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT a60, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY a60) z
+ratio|flat|a70|count	SELECT count(*), max(n) FROM (SELECT a70, count(*) AS n FROM q GROUP BY a70) z
+ratio|flat|a70|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT a70, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY a70) z
+ratio|flat|a80|count	SELECT count(*), max(n) FROM (SELECT a80, count(*) AS n FROM q GROUP BY a80) z
+ratio|flat|a80|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT a80, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY a80) z
+ratio|flat|a87|count	SELECT count(*), max(n) FROM (SELECT a87, count(*) AS n FROM q GROUP BY a87) z
+ratio|flat|a87|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT a87, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY a87) z
+ratio|flat|r2|count	SELECT count(*), max(n) FROM (SELECT r2, count(*) AS n FROM q GROUP BY r2) z
+ratio|flat|r2|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r2, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY r2) z
+ratio|flat|r3|count	SELECT count(*), max(n) FROM (SELECT r3, count(*) AS n FROM q GROUP BY r3) z
+ratio|flat|r3|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q GROUP BY r3) z
+ratio|small flat|s60|distinct	SELECT count(DISTINCT s60) FROM q	D
+ratio|small flat|s70|distinct	SELECT count(DISTINCT s70) FROM q	D
+ratio|small flat|s80|distinct	SELECT count(DISTINCT s80) FROM q	D
+ratio|small flat|s2|distinct	SELECT count(DISTINCT s2) FROM q	D
+ratio|small flat|s3|distinct	SELECT count(DISTINCT s3) FROM q	D
+ratio|small flat|s20|distinct	SELECT count(DISTINCT s20) FROM q	D
+ratio|slice|r2|50|count	SELECT count(*), max(n) FROM (SELECT r2, count(*) AS n FROM q WHERE p < 50 GROUP BY r2) z
+ratio|slice|r2|50|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r2, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 50 GROUP BY r2) z
+ratio|slice|r2|70|count	SELECT count(*), max(n) FROM (SELECT r2, count(*) AS n FROM q WHERE p < 70 GROUP BY r2) z
+ratio|slice|r2|70|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r2, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 70 GROUP BY r2) z
+ratio|slice|r2|90|count	SELECT count(*), max(n) FROM (SELECT r2, count(*) AS n FROM q WHERE p < 90 GROUP BY r2) z
+ratio|slice|r2|90|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r2, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 90 GROUP BY r2) z
+ratio|slice|r3|20|count	SELECT count(*), max(n) FROM (SELECT r3, count(*) AS n FROM q WHERE p < 20 GROUP BY r3) z
+ratio|slice|r3|20|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 20 GROUP BY r3) z
+ratio|slice|r3|30|count	SELECT count(*), max(n) FROM (SELECT r3, count(*) AS n FROM q WHERE p < 30 GROUP BY r3) z
+ratio|slice|r3|30|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 30 GROUP BY r3) z
+ratio|slice|r3|50|count	SELECT count(*), max(n) FROM (SELECT r3, count(*) AS n FROM q WHERE p < 50 GROUP BY r3) z
+ratio|slice|r3|50|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 50 GROUP BY r3) z
+ratio|slice|r3|70|count	SELECT count(*), max(n) FROM (SELECT r3, count(*) AS n FROM q WHERE p < 70 GROUP BY r3) z
+ratio|slice|r3|70|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 70 GROUP BY r3) z
+ratio|slice|r20|3|count	SELECT count(*), max(n) FROM (SELECT r20, count(*) AS n FROM q WHERE p < 3 GROUP BY r20) z
+ratio|slice|r20|3|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r20, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 3 GROUP BY r20) z
+ratio|slice|r20|5|count	SELECT count(*), max(n) FROM (SELECT r20, count(*) AS n FROM q WHERE p < 5 GROUP BY r20) z
+ratio|slice|r20|5|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r20, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 5 GROUP BY r20) z
+ratio|slice|r20|20|count	SELECT count(*), max(n) FROM (SELECT r20, count(*) AS n FROM q WHERE p < 20 GROUP BY r20) z
+ratio|slice|r20|20|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r20, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 20 GROUP BY r20) z
+ratio|small slice|s2|50|distinct	SELECT count(DISTINCT s2) FROM q WHERE p < 50	D
+ratio|small slice|s2|90|distinct	SELECT count(DISTINCT s2) FROM q WHERE p < 90	D
+ratio|small slice|s3|20|distinct	SELECT count(DISTINCT s3) FROM q WHERE p < 20	D
+ratio|small slice|s3|30|distinct	SELECT count(DISTINCT s3) FROM q WHERE p < 30	D
+ratio|small slice|s3|50|distinct	SELECT count(DISTINCT s3) FROM q WHERE p < 50	D
+ratio|small slice|s3|70|distinct	SELECT count(DISTINCT s3) FROM q WHERE p < 70	D
+ratio|small slice|s3|90|distinct	SELECT count(DISTINCT s3) FROM q WHERE p < 90	D
+ratio|small slice|s20|3|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 3	D
+ratio|small slice|s20|5|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 5	D
+ratio|small slice|s20|10|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 10	D
+ratio|small slice|s20|20|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 20	D
+ratio|small slice|s20|50|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 50	D
+ratio|small slice|s20|90|distinct	SELECT count(DISTINCT s20) FROM q WHERE p < 90	D
+ratio|two keys|r3, b3|30|count	SELECT count(*), max(n) FROM (SELECT r3, b3, count(*) AS n FROM q WHERE p < 30 GROUP BY r3, b3) z
+ratio|two keys|r3, b3|30|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, b3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 30 GROUP BY r3, b3) z
+ratio|one wide key|b3|30|count	SELECT count(*), max(n) FROM (SELECT b3, count(*) AS n FROM q WHERE p < 30 GROUP BY b3) z
+ratio|two keys|r3, b3|50|count	SELECT count(*), max(n) FROM (SELECT r3, b3, count(*) AS n FROM q WHERE p < 50 GROUP BY r3, b3) z
+ratio|two keys|r3, b3|50|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, b3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 50 GROUP BY r3, b3) z
+ratio|one wide key|b3|50|count	SELECT count(*), max(n) FROM (SELECT b3, count(*) AS n FROM q WHERE p < 50 GROUP BY b3) z
+ratio|two keys|r3, b3|70|count	SELECT count(*), max(n) FROM (SELECT r3, b3, count(*) AS n FROM q WHERE p < 70 GROUP BY r3, b3) z
+ratio|two keys|r3, b3|70|sums	SELECT count(*), max(n), max(s), max(m), max(a) FROM (SELECT r3, b3, count(*) AS n, sum(v) AS s, max(p) AS m, avg(v) AS a FROM q WHERE p < 70 GROUP BY r3, b3) z
+ratio|one wide key|b3|70|count	SELECT count(*), max(n) FROM (SELECT b3, count(*) AS n FROM q WHERE p < 70 GROUP BY b3) z
+small|lookups: keys start to repeat later	SELECT COUNT(*), SUM(c) FROM (SELECT x, COUNT(*) AS c FROM late GROUP BY x)
+small|lookups: the same rows, repeats first	SELECT COUNT(*), SUM(c) FROM (SELECT x, COUNT(*) AS c FROM early GROUP BY x)
+small|wide rows: 60 columns of runs	SELECT count(*) FROM (SELECT DISTINCT c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37, c38, c39, c40, c41, c42, c43, c44, c45, c46, c47, c48, c49, c50, c51, c52, c53, c54, c55, c56, c57, c58, c59 FROM w60)	D
+small|wide rows: two run columns and 80 constants	SELECT count(*) FROM (SELECT DISTINCT a, b, k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15, k16, k17, k18, k19, k20, k21, k22, k23, k24, k25, k26, k27, k28, k29, k30, k31, k32, k33, k34, k35, k36, k37, k38, k39, k40, k41, k42, k43, k44, k45, k46, k47, k48, k49, k50, k51, k52, k53, k54, k55, k56, k57, k58, k59, k60, k61, k62, k63, k64, k65, k66, k67, k68, k69, k70, k71, k72, k73, k74, k75, k76, k77, k78, k79 FROM wc)	D
+small|NULLs: runs, one in a row group	SELECT count(DISTINCT n) FROM s2	D
+small|NULLs: runs, every seventh row	SELECT count(DISTINCT nn) FROM s2	D
+small|NULLs: number dictionary	SELECT count(DISTINCT dn) FROM s2	D
+small|NULLs: two columns, one in a row group	SELECT count(*) FROM (SELECT DISTINCT n, r2 FROM s2)	D
+small|NULLs: two columns, every seventh row	SELECT count(*) FROM (SELECT DISTINCT nn, r2 FROM s2)	D
+small|many blocks: 2,000 values	SELECT DISTINCT v FROM blocks	D
+small|many blocks: ten values	SELECT DISTINCT few FROM blocks	D
+small|filter: runs	SELECT count(DISTINCT r) FROM s2 WHERE r > 20000	D
+small|filter: number dictionary	SELECT count(DISTINCT d) FROM s2 WHERE d > 1500000	D
+small|filter: text =	SELECT count(DISTINCT z) FROM s3 WHERE z = 'another long text value for the zstd column that repeats rarely, number 77'	D
+small|filter: text LIKE	SELECT count(DISTINCT m) FROM s3 WHERE m LIKE '%number 77 %'	D
+small|filter: days over another column	SELECT count(DISTINCT r) FROM s2 WHERE day >= DATE '2024-01-10'	D
+small|filter: days, two columns	SELECT count(*) FROM (SELECT DISTINCT day, r FROM s2 WHERE day >= DATE '2024-01-10')	D
+small|filter on one of two columns: a half passes	SELECT count(*) FROM (SELECT DISTINCT r, r2 FROM s2 WHERE r > 20000)	D
+small|filter on one of two columns: one run in 20	SELECT count(*) FROM (SELECT DISTINCT r, r2 FROM s2 WHERE r % 20 = 0)	D
+small|filter on one of two columns: one run in 13	SELECT count(*) FROM (SELECT DISTINCT a12, a20 FROM s6 WHERE a12 = 3)	D
+small|filter on one of two columns: short runs, one in 9	SELECT max(a4 + a5) FROM s7 WHERE a4 = 4	D
+small|filter on one of two columns: short runs, one in 107	SELECT max(b + g) FROM s8 WHERE g = 3	D
+small|top-N of runs	SELECT DISTINCT r FROM s2 ORDER BY r DESC LIMIT 10	D
+small|top-N of a text	SELECT DISTINCT m FROM s3 ORDER BY m LIMIT 10	D
+small|top-N over two columns	SELECT r, max(r2) FROM s2 GROUP BY r ORDER BY r LIMIT 5	D
+small|IN: few outer rows, runs	SELECT count(*) FROM s2few WHERE k IN (SELECT r FROM s2)	D
+small|EXISTS: range (merge join)	SELECT COUNT(*) FROM places a WHERE a.RegionID < 60 AND EXISTS (SELECT 1 FROM few f WHERE f.RegionID > a.RegionID)	D
+small|EXISTS: OR (blockwise join)	SELECT COUNT(*) FROM places a WHERE a.RegionID < 60 AND EXISTS (SELECT 1 FROM few f WHERE f.RegionID = a.RegionID OR f.UserID = a.RegionID)	D
+small|not touched: EXISTS with an OR that can fail	SELECT COUNT(*) FROM places a WHERE a.RegionID < 60 AND EXISTS (SELECT 1 FROM few f WHERE f.RegionID = a.RegionID + 1 OR f.UserID = a.RegionID)
+small|EXISTS: inequality (nested loop join)	SELECT COUNT(*) FROM places a WHERE a.RegionID < 10 AND EXISTS (SELECT 1 FROM few f WHERE f.RegionID <> a.RegionID)	D
+small|NOT EXISTS: few outer rows, runs	SELECT count(*) FROM s2few f WHERE NOT EXISTS (SELECT 1 FROM s2 WHERE s2.r = f.k)	D
+small|SEMI JOIN with OR	SELECT COUNT(*) FROM places a SEMI JOIN few f ON (f.RegionID = a.RegionID OR f.UserID = a.RegionID) WHERE a.RegionID < 60	D
+small|cross product	SELECT count(*) FROM (SELECT DISTINCT r, w FROM s2 CROSS JOIN (SELECT w FROM s2win WHERE w < 3) f)	D
+small|range join	SELECT count(*) FROM (SELECT DISTINCT r2, w FROM s2 JOIN s2win ON r >= lo AND r < hi)	D
+small|join under COUNT(DISTINCT)	SELECT COUNT(DISTINCT f.RegionID) FROM few f JOIN visits v USING (UserID)	D
+small|filtered GROUP BY: runs	SELECT count(*), sum(n) FROM (SELECT r, count(*) AS n FROM s5 WHERE f < 50 GROUP BY r)
+small|filtered GROUP BY: runs with NULLs	SELECT count(*), sum(n) FROM (SELECT rn, count(*) AS n FROM s5 WHERE f < 50 GROUP BY rn)
+small|filtered GROUP BY: no runs	SELECT count(*), sum(n) FROM (SELECT x, count(*) AS n FROM s5 WHERE f < 50 GROUP BY x)
+small|filtered GROUP BY: no runs, few groups	SELECT count(*), sum(n) FROM (SELECT few * 1000003::BIGINT AS k, count(*) AS n FROM s5 WHERE f < 50 GROUP BY k)
+small|filtered GROUP BY: filter above the scan	SELECT count(*), sum(n) FROM (SELECT r, count(*) AS n FROM s5 WHERE f < 50 OR random() < 0 GROUP BY r)
+small|GROUP BY above a join: runs	SELECT count(*), sum(n) FROM (SELECT r, count(*) AS n FROM s5 JOIN (SELECT w::SMALLINT AS f FROM s2win WHERE w < 50) f USING (f) GROUP BY r)
+small|GROUP BY above a join: no runs	SELECT count(*), sum(n) FROM (SELECT x, count(*) AS n FROM s5 JOIN (SELECT w::SMALLINT AS f FROM s2win WHERE w < 50) f USING (f) GROUP BY x)
+small|short runs, 0.24: max of a sum	SELECT max(a7 + a9) FROM s6	D
+small|short runs, 0.24: DISTINCT	SELECT count(*) FROM (SELECT DISTINCT a7, a9 FROM s6)	D
+small|short runs, 0.40: max of a sum	SELECT max(a4 + a5) FROM s7	D
+small|short runs, 0.47: max of a sum	SELECT max(a3 + a5) FROM s7	D
+small|short runs, 0.50: max of a sum	SELECT max(a3 + a4) FROM s7	D
+small|short runs, 0.50: DISTINCT	SELECT count(*) FROM (SELECT DISTINCT a3, a4 FROM s7)	D
+small|short runs, too many: DISTINCT three	SELECT count(*) FROM (SELECT DISTINCT a3, a4, a5 FROM s7)	D
+small|range pair (IE join)	SELECT COUNT(DISTINCT f.RegionID) FROM few f JOIN visits v ON f.UserID > v.UserID AND f.RegionID < v.n WHERE v.n > 5000	D
+small|not touched: join with every row	SELECT COUNT(*) FROM few f JOIN visits v USING (UserID)
+small|not touched: filter on another column	SELECT count(DISTINCT r) FROM s2 WHERE id % 3 = 0	D
+small|ten columns, every second row ends a run: max of each	SELECT max(c0 - 1), max(c1 - 1), max(c2 - 1), max(c3 - 1), max(c4 - 1), max(c5 - 1), max(c6 - 1), max(c7 - 1), max(c8 - 1), max(c9 - 1) FROM int20	D
+small|ten columns, every second row ends a run: DISTINCT	SELECT count(*) FROM (SELECT DISTINCT c0, c1, c2, c3, c4, c5, c6, c7, c8, c9 FROM x20)	D
+small|filter on one of two columns: half the runs, 5% of rows	SELECT max(s), max(k) FROM nn WHERE k <> 0	D
+small|filter: IS NULL over five columns, one in a row group	SELECT count(*) FROM (SELECT DISTINCT a, b, c, d, e FROM nn WHERE a IS NULL)	D
+small|filter on a sorted column, first tenth of each row group	SELECT max(k + a + b) FROM m1 WHERE k < 10000	D
+small|filter on a sorted column, all but the first tenth	SELECT max(k + a + b) FROM m2 WHERE k < 10000	D
+small|judged: runs of 1.5 rows	SELECT max(x + y) FROM vs WHERE x % 3 = 1	D
+small|judged: NULLs and a filter that can fail	SELECT max(n + y) FROM vs WHERE 100000 / (n + 1) < 500	D
+small|limit: DISTINCT of runs, 10	SELECT DISTINCT r FROM s2 LIMIT 10	D
+small|limit: DISTINCT of runs, 3,000	SELECT count(*) FROM (SELECT DISTINCT r FROM s2 LIMIT 3000)	D
+small|limit: DISTINCT of runs, 30,000	SELECT count(*) FROM (SELECT DISTINCT r FROM s2 LIMIT 30000)	D
+small|limit: DISTINCT of short runs, 10	SELECT DISTINCT a3 FROM s7 LIMIT 10	D
+small|limit: DISTINCT of a number dictionary, 10	SELECT DISTINCT d FROM s2 LIMIT 10	D
+small|limit: DISTINCT of a text dictionary, 10	SELECT DISTINCT m FROM s3 LIMIT 10	D
+small|limit: DISTINCT of a text dictionary, 20,000	SELECT count(*) FROM (SELECT DISTINCT m FROM s3 LIMIT 20000)	D
+small|limit: DISTINCT of two run columns, 10	SELECT DISTINCT r, r2 FROM s2 LIMIT 10	D
+small|limit: DISTINCT without runs, 10	SELECT DISTINCT id FROM s2 LIMIT 10	D
+small|limit: DISTINCT without runs, 100,000	SELECT count(*) FROM (SELECT DISTINCT id FROM s2 LIMIT 100000)	D
+small|limit: max per run, any 10	SELECT r, max(r2) FROM s2 GROUP BY r LIMIT 10	D
+small|not touched: sum per 35,000 groups	SELECT i % 35000 AS g, sum(x) AS s FROM late GROUP BY g ORDER BY s DESC LIMIT 10
+small|counted hashes: 35,000 values	SELECT count(DISTINCT i % 35000) FROM late	D
+small|reading the values of runs: s7.a3	SELECT bit_xor(a3) FROM s7
+small|reading the values of runs: s7.a4	SELECT bit_xor(a4) FROM s7
+small|reading the values of runs: s7.a5	SELECT bit_xor(a5) FROM s7
+small|reading the values of runs: s7.a7	SELECT bit_xor(a7) FROM s7
+small|reading the values of runs: s7.b4	SELECT bit_xor(b4) FROM s7
+small|reading the values of runs: s7.b7	SELECT bit_xor(b7) FROM s7
+small|reading the values of runs: s7.s4	SELECT bit_xor(s4) FROM s7
+small|reading the values of runs: s7.s5	SELECT bit_xor(s5) FROM s7
+small|reading the values of runs: s7.d4	SELECT sum(d4 * d4) FROM s7
+small|reading the values of runs: s7.d6	SELECT sum(d6 * d6) FROM s7
+small|reading the values of runs: s6.a5	SELECT bit_xor(a5) FROM s6
+small|reading the values of runs: s6.a9	SELECT bit_xor(a9) FROM s6
+small|reading the values of runs: s6.a12	SELECT bit_xor(a12) FROM s6
+small|reading the values of runs: s6.a20	SELECT bit_xor(a20) FROM s6
+small|reading the values of runs: s6.a40	SELECT bit_xor(a40) FROM s6
+small|reading the values of runs: s6.a200	SELECT bit_xor(a200) FROM s6
+hits|lookups: key with runs, few repeats beyond them	SELECT COUNT(*), SUM(c) FROM (SELECT UserID, COUNT(*) AS c FROM hits GROUP BY UserID)
+hits|unread keys: two numbers	SELECT COUNT(*) FROM (SELECT DISTINCT UserID, WatchID FROM hits)	D
+hits|unread keys: number and text	SELECT COUNT(*) FROM (SELECT DISTINCT RegionID, SearchPhrase FROM hits)	D
+hits|counted hashes: BIGINT without repeats	SELECT COUNT(DISTINCT WatchID) FROM hits	D
+hits|counted hashes: INTEGER	SELECT COUNT(DISTINCT ClientIP) FROM hits	D
+hits|counted hashes: TIMESTAMP	SELECT COUNT(DISTINCT EventTime) FROM hits	D
+hits|counted hashes: filtered rows	SELECT COUNT(DISTINCT UserID) FROM hits WHERE ResolutionWidth > 1000	D
+hits|approx_count_distinct: number	SELECT approx_count_distinct(UserID) FROM hits	D
+hits|approx_count_distinct: text	SELECT approx_count_distinct(SearchPhrase) FROM hits	D
+hits|bit_or, bit_and per group	SELECT RegionID, bit_or(Age), bit_and(Age) FROM hits GROUP BY RegionID	D
+hits|runs, one column: returned	SELECT DISTINCT CounterID FROM hits	D
+hits|runs, one column: max of an expression	SELECT MAX(UserID % 1000) FROM hits	D
+hits|runs, three columns	SELECT COUNT(*) FROM (SELECT DISTINCT OS, Age, Sex FROM hits)	D
+hits|runs, group and min, max	SELECT RegionID, MIN(Age), MAX(Age) FROM hits GROUP BY RegionID	D
+hits|constant blocks	SELECT DISTINCT EventDate FROM hits	D
+hits|text entries: long values	SELECT COUNT(DISTINCT URL) FROM hits	D
+hits|text entries: few values	SELECT DISTINCT MobilePhoneModel FROM hits	D
+hits|text entries: max of an expression	SELECT MAX(LENGTH(Title)) FROM hits	D
+hits|number dictionaries: SMALLINT returned	SELECT DISTINCT RefererCategoryID FROM hits	D
+hits|number dictionaries: INTEGER counted	SELECT COUNT(DISTINCT RefererRegionID) FROM hits	D
+hits|number dictionaries: BIGINT counted	SELECT COUNT(DISTINCT URLHash) FROM hits	D
+hits|IN: number	SELECT COUNT(*) FROM hits WHERE UserID IN (SELECT UserID FROM part)	D
+hits|IN: text	SELECT COUNT(*) FROM hits WHERE SearchPhrase IN (SELECT SearchPhrase FROM part)	D
+hits|IN: few outer rows	SELECT COUNT(*) FROM few WHERE UserID IN (SELECT UserID FROM hits)	D
+hits|NOT IN	SELECT COUNT(*) FROM hits WHERE UserID NOT IN (SELECT UserID FROM part)	D
+hits|EXISTS: two keys	SELECT COUNT(*) FROM hits h WHERE EXISTS (SELECT 1 FROM part p WHERE p.UserID = h.UserID AND p.RegionID = h.RegionID)	D
+hits|NOT EXISTS	SELECT COUNT(*) FROM hits h WHERE NOT EXISTS (SELECT 1 FROM part p WHERE p.UserID = h.UserID)	D
+hits|UNION	SELECT COUNT(*) FROM (SELECT UserID FROM hits UNION SELECT UserID FROM part)	D
+hits|EXCEPT	SELECT COUNT(*) FROM (SELECT UserID FROM hits EXCEPT SELECT UserID FROM part)	D
+hits|INTERSECT	SELECT COUNT(*) FROM (SELECT SearchPhrase FROM hits INTERSECT SELECT SearchPhrase FROM part)	D
+hits|not touched: sum per number	SELECT UserID, SUM(ResolutionWidth) AS s FROM hits GROUP BY UserID ORDER BY s DESC LIMIT 10
+hits|not touched: UNION ALL	SELECT COUNT(*) FROM (SELECT UserID FROM hits UNION ALL SELECT UserID FROM part)
+hits|not touched: dictionary next to runs	SELECT DISTINCT MobilePhoneModel, EventDate FROM hits	D
+hits|limit: DISTINCT UserID, 10	SELECT DISTINCT UserID FROM hits LIMIT 10	D
+hits|limit: DISTINCT UserID, 100,000	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 100000)	D
+hits|limit: DISTINCT UserID, 2,000,000	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 2000000)	D
+hits|limit: DISTINCT RegionID, 10	SELECT DISTINCT RegionID FROM hits LIMIT 10	D
+hits|limit: ordered DISTINCT UserID, 1,000	SELECT DISTINCT UserID FROM hits ORDER BY UserID LIMIT 1000	D
+hits|limit: ordered DISTINCT UserID, 100,000	SELECT count(*), max(UserID) FROM (SELECT DISTINCT UserID FROM hits ORDER BY UserID LIMIT 100000)	D
+hits|limit: last days	SELECT EventDate FROM hits GROUP BY EventDate ORDER BY EventDate DESC LIMIT 7	D
+hits|filter on the only column: UserID below a bound	SELECT count(DISTINCT UserID) FROM hits WHERE UserID < 1000000000000000	D
+hits|filter on the only column: UserID in a range	SELECT count(DISTINCT UserID) FROM hits WHERE UserID BETWEEN 4000000000000000000 AND 4000100000000000000	D
+hits|filter on the only column: ClientIP below a bound	SELECT count(DISTINCT ClientIP) FROM hits WHERE ClientIP < -2147000000	D
+hits|reading the values of runs: hits.ClientIP	SELECT bit_xor(ClientIP) FROM hits
+hits|reading the values of runs: hits.RegionID	SELECT bit_xor(RegionID) FROM hits
+hits|reading the values of runs: hits.Age	SELECT bit_xor(Age) FROM hits
+hits|reading the values of runs: hits.ResolutionWidth	SELECT bit_xor(ResolutionWidth) FROM hits
+hits|count(distinct RegionID), wide screens	SELECT count(DISTINCT RegionID) FROM hits WHERE ResolutionWidth > 1000	D
+hits|count(distinct CounterID), wide screens	SELECT count(DISTINCT CounterID) FROM hits WHERE ResolutionWidth > 1000	D
+hits|count(distinct OS), wide screens	SELECT count(DISTINCT OS) FROM hits WHERE ResolutionWidth > 1000	D
+hits|count(distinct EventDate), phrases	SELECT count(DISTINCT EventDate) FROM hits WHERE SearchPhrase <> ''	D
+hits|count(distinct ResolutionWidth), phrases	SELECT count(DISTINCT ResolutionWidth) FROM hits WHERE SearchPhrase <> ''	D
+hits|RegionID, rows, wide screens	SELECT RegionID, count(*) FROM hits WHERE ResolutionWidth > 1000 GROUP BY RegionID ORDER BY 2 DESC LIMIT 5
+hits|RegionID, sums, wide screens	SELECT RegionID, SUM(AdvEngineID), COUNT(*) AS c, AVG(ResolutionWidth) FROM hits WHERE ResolutionWidth > 1000 GROUP BY RegionID ORDER BY c DESC LIMIT 10
+hits|OS and Age, wide screens	SELECT count(*) FROM (SELECT OS, Age, count(*) AS n FROM hits WHERE ResolutionWidth > 1000 GROUP BY OS, Age) q	D
+hits|CounterID, rows, phrases	SELECT CounterID, count(*) FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID ORDER BY 2 DESC LIMIT 5
+hits|Q27	SELECT CounterID, AVG(octet_length(URL)) AS l, COUNT(*) AS c FROM hits WHERE URL <> '' GROUP BY CounterID HAVING COUNT(*) > 20000 ORDER BY l DESC LIMIT 25
+hits|users, sums, wide screens	SELECT count(*), max(s) FROM (SELECT UserID, SUM(ResolutionWidth) AS s, MIN(Age) AS a, COUNT(*) AS n FROM hits WHERE ResolutionWidth > 1000 GROUP BY UserID) q
+hits|users, sums, all rows	SELECT count(*), max(s) FROM (SELECT UserID, SUM(ResolutionWidth) AS s, MIN(Age) AS a, COUNT(*) AS n FROM hits GROUP BY UserID) q
+hits|addresses, sums, all rows	SELECT count(*), max(s) FROM (SELECT ClientIP, SUM(ResolutionWidth) AS s, MAX(Age) AS a, COUNT(*) AS n FROM hits GROUP BY ClientIP) q
+hits|counters and regions, sums, phrases	SELECT count(*), max(s) FROM (SELECT CounterID, RegionID, SUM(ResolutionWidth) AS s, MAX(Age) AS a FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID, RegionID) q
+hits|counters, sums, phrases	SELECT count(*), max(s), max(a), max(w) FROM (SELECT CounterID, SUM(ResolutionWidth) AS s, MAX(Age) AS a, AVG(ResolutionHeight) AS w FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID) q
+hits|users, three sums, phrases	SELECT count(*), max(s), max(a), max(w) FROM (SELECT UserID, SUM(ResolutionWidth) AS s, MAX(Age) AS a, AVG(ResolutionHeight) AS w FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) q
+hits|users, three sums, all rows	SELECT count(*), max(s), max(a), max(w) FROM (SELECT UserID, SUM(ResolutionWidth) AS s, MAX(Age) AS a, AVG(ResolutionHeight) AS w FROM hits GROUP BY UserID) q
+hits|regions and users, three sums, phrases	SELECT count(*), max(s), max(a), max(w) FROM (SELECT RegionID, UserID, SUM(ResolutionWidth) AS s, MAX(Age) AS a, AVG(ResolutionHeight) AS w FROM hits WHERE SearchPhrase <> '' GROUP BY RegionID, UserID) q
+hits|users, minute, sums	SELECT count(*), max(s) FROM (SELECT UserID, EventTime, SUM(ResolutionWidth) AS s FROM hits GROUP BY UserID, EventTime) q
+hits|Q28	SELECT REGEXP_REPLACE(Referer, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, AVG(octet_length(Referer)) AS l, COUNT(*) AS c, MIN(Referer) FROM hits WHERE Referer <> '' GROUP BY k HAVING COUNT(*) > 20000 ORDER BY l DESC LIMIT 25
+hits|any 10 users	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 10) q	D
+hits|any 1000 users	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 1000) q	D
+hits|any 5000 users	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 5000) q	D
+hits|any 100000 users	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 100000) q	D
+hits|any 1000000 users	SELECT count(*) FROM (SELECT DISTINCT UserID FROM hits LIMIT 1000000) q	D
+hits|any 1000 phrases	SELECT count(*) FROM (SELECT DISTINCT SearchPhrase FROM hits LIMIT 1000) q	D
+hits|days, filter on the day	SELECT count(DISTINCT EventDate) FROM hits WHERE EventDate >= '2013-07-05'	D
+hits|operating systems	SELECT count(DISTINCT OS) FROM hits	D
+hits|regions, filter on the region	SELECT count(DISTINCT RegionID) FROM hits WHERE RegionID > 200	D
+hits|counters	SELECT count(DISTINCT CounterID) FROM hits	D
+hits|watch counted	SELECT count(DISTINCT WatchID) FROM hits	D
+hits|users counted	SELECT count(DISTINCT UserID) FROM hits	D
+hits|addresses counted	SELECT count(DISTINCT ClientIP) FROM hits	D
+hits|watch returned	SELECT max(WatchID) FROM (SELECT DISTINCT WatchID FROM hits) q	D
+hits|users returned	SELECT count(*), max(UserID) FROM (SELECT DISTINCT UserID FROM hits) q	D
+hits|sum of addresses	SELECT sum(DISTINCT ClientIP) FROM hits	D
+hits|users with NULLs	SELECT count(DISTINCT CASE WHEN Age <> 0 THEN UserID END) FROM hits	D
+hits|users in a set	SELECT count(*) FROM (SELECT UserID FROM hits UNION SELECT WatchID FROM hits WHERE RegionID < 100) q	D
+hits|times as doubles	SELECT count(DISTINCT WatchID::DOUBLE PRECISION) FROM hits	D
+hits|users of phrases	SELECT count(*), sum(n) FROM (SELECT UserID, count(*) AS n FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) q
+hits|counters of phrases	SELECT count(*), sum(n) FROM (SELECT CounterID, count(*) AS n FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID) q
+hits|ip returned	SELECT avg(DISTINCT ClientIP) FROM hits	D
+hits|url	SELECT count(DISTINCT URL) FROM hits	D
+hits|two keys counted	SELECT count(*) FROM (SELECT DISTINCT UserID, WatchID FROM hits) q	D
+hits|region, phrase counted	SELECT COUNT(*) FROM (SELECT DISTINCT RegionID, SearchPhrase FROM hits) q	D
+hits|look|user runs	SELECT COUNT(*), SUM(c) FROM (SELECT UserID, COUNT(*) AS c FROM hits GROUP BY UserID) q
+hits|look|user, minute	SELECT count(*), sum(n) FROM (SELECT UserID, EventTime, count(*) AS n FROM hits GROUP BY UserID, EventTime) q
+hits|top|UserID 10	SELECT count(*), max(UserID) FROM (SELECT UserID, count(*) AS n FROM hits GROUP BY UserID ORDER BY UserID LIMIT 10) q	D
+hits|top|ClientIP 10	SELECT count(*), max(ClientIP) FROM (SELECT DISTINCT ClientIP FROM hits ORDER BY ClientIP LIMIT 10) q	D
+hits|top|URL 10	SELECT count(*), max(URL) FROM (SELECT URL, count(*) AS n FROM hits GROUP BY URL ORDER BY URL LIMIT 10) q	D
+hits|top|UserID 1000	SELECT count(*), max(UserID) FROM (SELECT UserID, count(*) AS n FROM hits GROUP BY UserID ORDER BY UserID LIMIT 1000) q	D
+hits|top|ClientIP 1000	SELECT count(*), max(ClientIP) FROM (SELECT DISTINCT ClientIP FROM hits ORDER BY ClientIP LIMIT 1000) q	D
+hits|top|URL 1000	SELECT count(*), max(URL) FROM (SELECT URL, count(*) AS n FROM hits GROUP BY URL ORDER BY URL LIMIT 1000) q	D
+hits|top|UserID 100000	SELECT count(*), max(UserID) FROM (SELECT UserID, count(*) AS n FROM hits GROUP BY UserID ORDER BY UserID LIMIT 100000) q	D
+hits|top|ClientIP 100000	SELECT count(*), max(ClientIP) FROM (SELECT DISTINCT ClientIP FROM hits ORDER BY ClientIP LIMIT 100000) q	D
+hits|top|URL 100000	SELECT count(*), max(URL) FROM (SELECT URL, count(*) AS n FROM hits GROUP BY URL ORDER BY URL LIMIT 100000) q	D
+texts|random 10 s_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count s_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 s_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count s_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 s_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_short) AS a, max(s_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count s_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 s_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count s_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 s_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count s_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 s_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_long) AS a, max(s_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count s_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 s_wide	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count s_wide	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(s_wide) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 s_wide	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count s_wide	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(s_wide) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 s_wide	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_wide) AS a, max(s_wide) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count s_wide	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(s_wide) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 u_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count u_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(u_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 u_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count u_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(u_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 u_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(u_short) AS a, max(u_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count u_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(u_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 u_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count u_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(u_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 u_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count u_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(u_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 u_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(u_long) AS a, max(u_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count u_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(u_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 p_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count p_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 p_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count p_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 p_short	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_short) AS a, max(p_short) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count p_short	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_short) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 p_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count p_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 p_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count p_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 p_long	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_long) AS a, max(p_long) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count p_long	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_long) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 p_md5	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count p_md5	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(p_md5) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 p_md5	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count p_md5	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(p_md5) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 p_md5	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_md5) AS a, max(p_md5) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count p_md5	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(p_md5) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 nulls	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count nulls	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(nulls) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 nulls	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count nulls	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(nulls) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 nulls	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(nulls) AS a, max(nulls) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count nulls	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(nulls) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 bytes	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count bytes	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(bytes) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 bytes	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count bytes	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(bytes) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 bytes	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(bytes) AS a, max(bytes) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count bytes	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(bytes) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 10 up	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(up) AS a, max(up) AS b FROM mm GROUP BY 1) o	D
+texts|random 10 with count up	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(up) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 700 up	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(up) AS a, max(up) AS b FROM mm GROUP BY 1) o	D
+texts|random 700 with count up	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(up) AS a, count(*) AS b FROM mm GROUP BY 1) o
+texts|random 8000 up	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(up) AS a, max(up) AS b FROM mm GROUP BY 1) o	D
+texts|random 8000 with count up	SELECT count(*), max(a), sum(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(up) AS a, count(*) AS b FROM mm GROUP BY 1) o
+first|random 10 first last	SELECT count(*), max(a), max(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, first(p_long) AS a, last(p_long) AS b FROM mm GROUP BY 1) o
+texts|random 10 numbers	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 10)::INTEGER AS k, min(many) AS a, max(id) AS b FROM mm GROUP BY 1) o	D
+first|random 700 first last	SELECT count(*), max(a), max(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, first(p_long) AS a, last(p_long) AS b FROM mm GROUP BY 1) o
+texts|random 700 numbers	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 700)::INTEGER AS k, min(many) AS a, max(id) AS b FROM mm GROUP BY 1) o	D
+first|random 8000 first last	SELECT count(*), max(a), max(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, first(p_long) AS a, last(p_long) AS b FROM mm GROUP BY 1) o
+texts|random 8000 numbers	SELECT count(*), max(a), min(b) FROM (SELECT (hash(id) % 8000)::INTEGER AS k, min(many) AS a, max(id) AS b FROM mm GROUP BY 1) o	D

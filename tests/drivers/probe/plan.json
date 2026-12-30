@@ -1,0 +1,39 @@
+{
+ "sides": {
+  "main": "13ff5fb987169f566d11335d",
+  "p4941": ""
+ },
+ "minutes": 44,
+ "cold_threads": 32,
+ "cold_rounds": 7,
+ "cold_runs": 5,
+ "phases": [
+  {
+   "threads": 1,
+   "rounds": 9,
+   "beside": 24,
+   "until": 0.5,
+   "runs": 6
+  },
+  {
+   "threads": 4,
+   "rounds": 6,
+   "beside": 16,
+   "until": 0.74,
+   "runs": 6
+  },
+  {
+   "threads": 16,
+   "rounds": 6,
+   "beside": 5,
+   "until": 0.88,
+   "runs": 6,
+   "only": "^(q43|hits|parts)"
+  }
+ ],
+ "least": 1.0,
+ "noise": 3.0,
+ "strict": {
+  "p4941": 0.1
+ }
+}

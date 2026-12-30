@@ -11,6 +11,8 @@
 
 #include "server/execution/projection/pivot.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -98,8 +100,9 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
       auto pivot_value_lists = FlatVector::GetData<list_entry_t>(
         input.data[bound_pivot.group_count + aggr]);
       if (list.length != pivot_value_lists[r].length) {
-        throw InternalException(
-          "Pivot - unaligned lists between values and columns!?");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Pivot - unaligned lists between values and columns!?"));
       }
     }
     for (idx_t l = 0; l < list.length; l++) {

@@ -22,7 +22,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -93,9 +94,9 @@ struct VariantShreddingStats {
                                        idx_t total_count, idx_t depth) const {
     const auto column_count = column.TotalCount();
     if (column_count > total_count) {
-      throw InternalException(
-        "Column count is larger than parent count - this should not be "
-        "possible");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Column count is larger than parent count - this "
+                              "should not be possible"));
     }
     const auto null_count = column.CountOf(VariantLogicalType::VARIANT_NULL);
     if (null_count == column_count) {

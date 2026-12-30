@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
@@ -212,7 +212,7 @@ bool LazyMultiFileList::ExpandAhead(idx_t count) const {
   try {
     ExpandPath();
     return true;
-  } catch (const InterruptException&) {
+  } catch (const irs::QueryCanceled&) {
     throw;
   } catch (...) {
     error = std::current_exception();

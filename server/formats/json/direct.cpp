@@ -33,8 +33,8 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -1398,9 +1398,10 @@ bool JsonDirectDecoder::CastScalar(const LogicalType& column_type,
         });
     }
     default:
-      throw InternalException(
-        "JSON value decoder reached a type it does not decode: %s",
-        column_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON value decoder reached a type it does not decode: ",
+                column_type.ToString()));
   }
 }
 
@@ -1633,9 +1634,10 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
     case JsonDirectKind::NAMED:
       return FinishAlias(id, count);
     case JsonDirectKind::UNSUPPORTED:
-      throw NotImplementedException(
-        "Cannot read a value of type %s from a json file",
-        state.target->GetType().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Cannot read a value of type ",
+                state.target->GetType().ToString(), " from a json file"));
     case JsonDirectKind::STRUCT: {
       auto& entries = StructVector::GetEntries(*state.target);
       for (auto slot : node.unprojected) {

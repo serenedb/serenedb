@@ -19,7 +19,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -133,8 +134,9 @@ idx_t PhysicalLimit::GetLimitValue(const Value& val, idx_t null_value) {
   auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
   if (!bigint || bigint->GetValue<int64_t>() < 0) {
     auto value = val.GetValue<idx_t>();
-    throw BinderException("Max value %llu for LIMIT/OFFSET is %llu", value,
-                          MAX_LIMIT_VALUE);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
   }
   return std::min<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()),
                          MAX_LIMIT_VALUE);

@@ -27,6 +27,8 @@
 #include "iresearch/io/files/zstd_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -60,8 +62,9 @@ void VirtualFileSystem::Compact(std::span<const std::string> paths) {
 FileSystem& VirtualFileSystem::GetDefaultFileSystem() {
   auto& fs = *default_file_system.file_system.load();
   SDB_IF_FAILURE("local_file_system_disabled") {
-    throw PermissionException(
-      "File system %s has been disabled by configuration", fs.GetName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("File system ", fs.GetName(),
+                            " has been disabled by configuration"));
   }
   return fs;
 }
@@ -109,9 +112,9 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
   for (idx_t i = 0; i < count; i++) {
     absl::StrAppend(&known, ", ", compression_systems[i].compression);
   }
-  throw InvalidInputException(
-    "Unsupported COMPRESSION '%s', expected one of: %s", resolved.ToString(),
-    known);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unsupported COMPRESSION '", resolved.ToString(),
+                          "', expected one of: ", known));
 }
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
@@ -158,11 +161,11 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
 // need to look up correct fs for this
 FileExistence VirtualFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(directory).TryDirectoryExists(directory, opener,
                                                         error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -203,12 +206,12 @@ bool VirtualFileSystem::ListFilesExtended(
                                              options);
 }
 
-FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
-                                               optional_ptr<FileOpener> opener,
-                                               optional_ptr<ErrorData> error) {
+FileExistence VirtualFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(filename).TryFileExists(filename, opener, error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -235,17 +238,17 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
   absl::MutexLock guard(registry_lock);
   auto name = fs->GetName();
   if (FindRegistered(name)) {
-    throw InvalidInputException(
-      "Filesystem with name %s has already been registered, cannot "
-      "re-register!",
-      name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+      ERR_MSG("Filesystem with name ", name,
+              " has already been registered, cannot re-register!"));
   }
   const idx_t count = sub_system_count;
   if (count == MAX_SUB_SYSTEMS) {
-    throw InvalidInputException(
-      "Filesystem %s cannot be registered: at most %d filesystems can be "
-      "registered",
-      name, MAX_SUB_SYSTEMS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Filesystem ", name, " cannot be registered: at most ",
+              MAX_SUB_SYSTEMS, " filesystems can be registered"));
   }
   auto& sub_system = sub_systems[count];
   sub_system.name = std::move(name);
@@ -260,10 +263,11 @@ void VirtualFileSystem::RegisterCompressionFilesystem(
   auto compression = fs->GetCompressionType().ToString();
   const idx_t count = compression_system_count;
   if (count == MAX_COMPRESSION_SYSTEMS) {
-    throw InvalidInputException(
-      "Compression filesystem %s cannot be registered: at most %d compression "
-      "filesystems can be registered",
-      compression, MAX_COMPRESSION_SYSTEMS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Compression filesystem ", compression,
+              " cannot be registered: at most ", MAX_COMPRESSION_SYSTEMS,
+              " compression filesystems can be registered"));
   }
   auto& compression_system = compression_systems[count];
   compression_system.compression = compression;
@@ -336,8 +340,9 @@ FileSystem& VirtualFileSystem::FindFileSystem(const std::string& path) {
   }
   SDB_IF_FAILURE("local_file_system_disabled") {
     if (match == default_fs) {
-      throw PermissionException(
-        "File system %s has been disabled by configuration", match->GetName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                      ERR_MSG("File system ", match->GetName(),
+                              " has been disabled by configuration"));
     }
   }
   return *match;

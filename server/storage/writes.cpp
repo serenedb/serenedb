@@ -49,7 +49,6 @@
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/memory/tracked.hpp"

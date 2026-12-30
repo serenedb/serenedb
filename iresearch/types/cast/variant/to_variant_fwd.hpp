@@ -16,7 +16,8 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -48,10 +49,10 @@ struct OffsetData {
   //! uint32_t blob offset can represent.
   static void AddBlobOffset(uint32_t& offset, idx_t len) {
     if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
-      throw InvalidInputException(
-        "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
-        "supported %u bytes",
-        std::numeric_limits<uint32_t>::max());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("Cannot convert value to VARIANT: encoded row "
+                              "size exceeds the maximum supported ",
+                              std::numeric_limits<uint32_t>::max(), " bytes"));
     }
     offset += static_cast<uint32_t>(len);
   }

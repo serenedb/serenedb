@@ -17,7 +17,9 @@
 #include <ranges>
 #include <string_view>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/spaces.hpp"
@@ -60,8 +62,9 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
         result += c;
       }
     }
-    throw InvalidInputException(
-      "syntax error in hstore: unexpected end of string");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("syntax error in hstore: unexpected end of string"));
   }
 
   // unquoted
@@ -74,8 +77,9 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
     if (c == '\\') {
       ++pos;
       if (pos >= input.size()) {
-        throw InvalidInputException(
-          "syntax error in hstore: unexpected end of string");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("syntax error in hstore: unexpected end of string"));
       }
       result += input[pos];
     } else {
@@ -85,9 +89,9 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
   }
 
   if (is_key && result.empty()) {
-    throw InvalidInputException(
-      "syntax error in hstore, near \"%c\" at position %d", input[pos],
-      static_cast<int>(pos));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("syntax error in hstore, near \"",
+                            input.substr(pos, 1), "\" at position ", pos));
   }
   if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
     return nullptr;
@@ -98,9 +102,10 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
 void ExpectArrow(std::string_view input, size_t& pos) {
   pos = irs::SkipSpaces(input, pos);
   if (pos + 1 >= input.size() || input[pos] != '=' || input[pos + 1] != '>') {
-    throw InvalidInputException(
-      "syntax error in hstore, near \"%c\" at position %d",
-      pos < input.size() ? input[pos] : '?', static_cast<int>(pos));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("syntax error in hstore, near \"",
+                            pos < input.size() ? input.substr(pos, 1) : "?",
+                            "\" at position ", pos));
   }
   pos += 2;
 }
@@ -123,9 +128,9 @@ irs::TrackedVector<HstorePair> ParseHstore(std::string_view input) {
       break;
     }
     if (input[pos] != ',') {
-      throw InvalidInputException(
-        "syntax error in hstore, near \"%c\" at position %d", input[pos],
-        static_cast<int>(pos));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("syntax error in hstore, near \"",
+                              input.substr(pos, 1), "\" at position ", pos));
     }
     ++pos;
     pos = irs::SkipSpaces(input, pos);

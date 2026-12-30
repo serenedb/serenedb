@@ -50,7 +50,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -266,7 +266,8 @@ TEST_F(BufferManagerPinsTest, LowerSwapLimitRemovesCopiesButNoData) {
   const auto used = buffers.GetUsedSwap();
   ASSERT_GT(used, spilled);
 
-  ASSERT_THROW(buffers.SetSwapLimit(spilled - 1), duckdb::OutOfMemoryException);
+  ASSERT_THROW(buffers.SetSwapLimit(spilled - 1),
+               irs::ConfigurationLimitExceeded);
   ASSERT_EQ(buffers.GetUsedSwap(), used);
 
   buffers.SetSwapLimit(spilled);

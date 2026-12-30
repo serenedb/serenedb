@@ -20,6 +20,8 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -70,7 +72,8 @@ PhysicalIEJoin::PhysicalIEJoin(
         sense = i ? OrderType::DESCENDING : OrderType::ASCENDING;
         break;
       default:
-        throw NotImplementedException("Unimplemented join type for IEJoin");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented join type for IEJoin"));
     }
     lhs_orders.emplace_back(sense, OrderByNullType::NULLS_LAST,
                             std::move(left));
@@ -926,7 +929,8 @@ void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
       ResolveComplexJoin(context, result);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for IEJoin!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for IEJoin!"));
   }
 
   if (result.size() == 0) {
@@ -1728,8 +1732,8 @@ void PhysicalIEJoin::BuildPipelines(Pipeline& current,
                                     MetaPipeline& meta_pipeline) {
   D_ASSERT(children.size() == 2);
   if (meta_pipeline.HasRecursiveCTE()) {
-    throw NotImplementedException(
-      "IEJoins are not supported in recursive CTEs yet");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("IEJoins are not supported in recursive CTEs yet"));
   }
   op_state.reset();
   sink_state.reset();

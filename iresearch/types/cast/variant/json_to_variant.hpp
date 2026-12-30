@@ -21,6 +21,8 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -245,7 +247,8 @@ static bool ConvertJSONPrimitive(const JSONNode& val,
       break;
     }
     default:
-      throw InternalException("Unknown JSON value type in ConvertJSON");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown JSON value type in ConvertJSON"));
   }
   return true;
 }

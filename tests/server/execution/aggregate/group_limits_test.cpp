@@ -44,7 +44,7 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -1253,8 +1253,8 @@ TEST(KnownGroupsTest, AFailedAllocationFailsEveryThreadThatNeedsIt) {
                        refused);
       }
     };
-    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
-    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
+    EXPECT_THROW(count_until_full(), irs::OutOfMemory);
+    EXPECT_THROW(count_until_full(), irs::OutOfMemory);
   });
 }
 

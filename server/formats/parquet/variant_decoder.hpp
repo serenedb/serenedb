@@ -17,7 +17,8 @@
 #include <string_view>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -98,16 +99,18 @@ struct VariantValueMetadata {
   static VariantValueMetadata FromHeaderByte(uint8_t byte);
   static VariantBasicType VariantBasicTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantBasicType::INVALID)) {
-      throw NotImplementedException("Variant BasicType (%d) is not supported",
-                                    byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant BasicType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantBasicType>(byte);
   }
 
   static VariantPrimitiveType VariantPrimitiveTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantPrimitiveType::INVALID)) {
-      throw NotImplementedException(
-        "Variant PrimitiveType (%d) is not supported", byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant PrimitiveType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantPrimitiveType>(byte);
   }

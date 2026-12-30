@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -243,7 +244,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
       // Cant cast to array, list size mismatch
       auto msg = absl::StrCat("Cannot cast list with length ", ldata.length,
                               " to array with length ", array_size);
-      HandleCastError::AssignError(msg, parameters);
+      HandleCastError::AssignError(msg, parameters,
+                                   ERRCODE_ARRAY_SUBSCRIPT_ERROR);
       ConstantVector::SetNull(result, count_t(count));
       return false;
     }
@@ -298,7 +300,8 @@ static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
           auto msg =
             absl::StrCat("Cannot cast list with length ", ldata[i].length,
                          " to array with length ", array_size);
-          HandleCastError::AssignError(msg, parameters);
+          HandleCastError::AssignError(msg, parameters,
+                                       ERRCODE_ARRAY_SUBSCRIPT_ERROR);
         }
         FlatVector::SetNull(result, i, true);
         for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {

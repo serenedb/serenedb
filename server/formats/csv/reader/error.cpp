@@ -16,7 +16,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/csv/fields.hpp"
@@ -62,6 +63,27 @@ std::string NullPaddingFix(const CSVReaderOptions& options,
 constexpr std::string_view kHowToSkip =
   "skip (skip=${n}) to skip ${n} lines at the top of the file";
 
+int ErrcodeOf(CSVErrorType type) {
+  switch (type) {
+    case CAST_ERROR:
+      return ERRCODE_INVALID_TEXT_REPRESENTATION;
+    case COLUMN_NAME_TYPE_MISMATCH:
+      return ERRCODE_UNDEFINED_COLUMN;
+    case NULLPADDED_QUOTED_NEW_VALUE:
+      return ERRCODE_FEATURE_NOT_SUPPORTED;
+    case MAXIMUM_LINE_SIZE:
+      return ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+    case INVALID_ENCODING:
+      return ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
+    case TOO_FEW_COLUMNS:
+    case TOO_MANY_COLUMNS:
+    case UNTERMINATED_QUOTES:
+    case SNIFFING:
+    case INVALID_STATE:
+      return ERRCODE_BAD_COPY_FILE_FORMAT;
+  }
+}
+
 }  // namespace
 
 void CSVErrorHandler::ThrowCopyError(const CSVError& csv_error) {
@@ -69,7 +91,7 @@ void CSVErrorHandler::ThrowCopyError(const CSVError& csv_error) {
     CopyContext(absl::StrCat("COPY ", csv_error.copy_table),
                 GetLineInternal(csv_error.error_info), csv_error.copy_column,
                 csv_error.copy_has_value, csv_error.copy_value);
-  duckdb::ThrowCopyError(csv_error.sqlstate, csv_error.error_message, context,
+  duckdb::ThrowCopyError(csv_error.errcode, csv_error.error_message, context,
                          csv_error.detail, csv_error.hint);
 }
 
@@ -77,16 +99,16 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
   if (reject_tolerance == 0 || errors.size() <= reject_tolerance) {
     return;
   }
-  if (!errors.back().sqlstate.empty()) {
+  if (errors.back().errcode) {
     duckdb::ThrowCopyError(
-      "22P02",
+      ERRCODE_INVALID_TEXT_REPRESENTATION,
       absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
                    ") rows due to data type incompatibility"));
   }
-  throw InvalidInputException(
-    "skipped more than REJECT_LIMIT (%llu) rows due to data type "
-    "incompatibility\n%s",
-    reject_tolerance, errors.back().error_message);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
+                          ") rows due to data type incompatibility\n",
+                          errors.back().error_message));
 }
 
 static idx_t EarliestOf(std::span<const CSVError> list) {
@@ -115,7 +137,7 @@ irs::TrackedVector<std::string> CSVErrorHandler::CopySkippedRows() {
   absl::MutexLock parallel_lock(main_mutex);
   irs::TrackedVector<std::pair<idx_t, std::string>> rows;
   for (auto& error : errors) {
-    if (error.sqlstate.empty()) {
+    if (!error.errcode) {
       continue;
     }
     const auto line = GetLineInternal(error.error_info);
@@ -153,7 +175,7 @@ void CSVErrorHandler::ThrowError(const CSVError& csv_error) {
       }
     }
   }
-  if (!error_to_throw.sqlstate.empty()) {
+  if (error_to_throw.errcode) {
     ThrowCopyError(error_to_throw);
   }
   const bool print_line = PrintLineNumber(error_to_throw);
@@ -166,16 +188,7 @@ void CSVErrorHandler::ThrowError(const CSVError& csv_error) {
     error_to_throw.full_error_message.empty()
       ? error_to_throw.error_message
       : error_to_throw.full_error_message);
-  switch (csv_error.type) {
-    case CAST_ERROR:
-      throw ConversionException(error);
-    case COLUMN_NAME_TYPE_MISMATCH:
-      throw BinderException(error);
-    case NULLPADDED_QUOTED_NEW_VALUE:
-      throw ParameterNotAllowedException(error);
-    default:
-      throw InvalidInputException(error);
-  }
+  THROW_SQL_ERROR(ERR_CODE(ErrcodeOf(error_to_throw.type)), ERR_MSG(error));
 }
 
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }
@@ -193,7 +206,7 @@ void CSVErrorHandler::Absorb(CSVErrorHandler& other) {
 
 void CSVErrorHandler::Error(const CSVError& csv_error, bool force_error) {
   absl::MutexLock parallel_lock(main_mutex);
-  if (ignore_errors && !csv_error.sqlstate.empty() &&
+  if (ignore_errors && csv_error.errcode &&
       csv_error.type != CSVErrorType::CAST_ERROR) {
     failures.push_back(csv_error);
     ThrowEarliestFailure(false);
@@ -239,8 +252,9 @@ void CSVErrorHandler::ErrorIfAny() {
   }
   auto& earliest = errors[EarliestError()];
   if (!CanGetLine(earliest.error_info.boundary_idx)) {
-    throw InternalException(
-      "Failed to get error information for boundary index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Failed to get error information for boundary index"));
   }
   ThrowError(earliest);
 }
@@ -282,9 +296,9 @@ CSVError CSVErrorHandler::GetFirstError(CSVErrorType error_type) {
       return er;
     }
   }
-  throw InternalException(
-    "CSVErrorHandler::GetFirstError was called without having an appropriate "
-    "error type");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("CSVErrorHandler::GetFirstError was called without "
+                          "having an appropriate error type"));
 }
 
 idx_t CSVErrorHandler::GetSize() {
@@ -568,7 +582,7 @@ bool CSVErrorHandler::PrintLineNumber(const CSVError& error) const {
   if (!print_line) {
     return false;
   }
-  if (!error.sqlstate.empty()) {
+  if (error.errcode) {
     return true;
   }
   switch (error.type) {

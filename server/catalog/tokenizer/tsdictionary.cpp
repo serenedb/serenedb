@@ -866,7 +866,7 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
                             duckdb::LogicalType::GEOMETRY()}) {
     try {
       return connector::BindOptions(context, irs::analysis::Clone(cfg), input);
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlError&) {
       if (!text_refusal) {
         text_refusal = std::current_exception();
       }

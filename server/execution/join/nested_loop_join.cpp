@@ -12,6 +12,8 @@
 #include "server/execution/join/nested_loop_join.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -476,9 +478,10 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
     case JoinType::RIGHT:
       return ResolveComplexJoin(context, input, chunk, state_p);
     default:
-      throw NotImplementedException(
-        "Unimplemented type %s for nested loop join!",
-        magic_enum::enum_name(join_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type ", magic_enum::enum_name(join_type),
+                " for nested loop join!"));
   }
 }
 
@@ -499,8 +502,9 @@ static void ResolveSimpleJoinPredicate(
     if (!gstate.right_payload_data.Scan(state.payload_scan_state,
                                         state.right_payload) ||
         state.right_condition.size() != state.right_payload.size()) {
-      throw InternalException(
-        "Nested loop join: payload and conditions are unaligned!?");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Nested loop join: payload and conditions are unaligned!?"));
     }
     for (idx_t left_row = 0; left_row < input.size(); left_row++) {
       if (found_match[left_row]) {
@@ -587,8 +591,9 @@ void PhysicalNestedLoopJoin::ResolveSimpleJoin(ExecutionContext& context,
       PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
-      throw NotImplementedException(
-        "Unimplemented type for simple nested loop join!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for simple nested loop join!"));
   }
 }
 
@@ -611,12 +616,16 @@ OperatorResultType PhysicalNestedLoopJoin::ResolveComplexJoin(
                                            state.right_condition)) {
         if (!gstate.right_payload_data.Scan(state.payload_scan_state,
                                             state.right_payload)) {
-          throw InternalException(
-            "Nested loop join: payload and conditions are unaligned!?");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Nested loop join: payload and conditions are unaligned!?"));
         }
         if (state.right_condition.size() != state.right_payload.size()) {
-          throw InternalException(
-            "Nested loop join: payload and conditions are unaligned!?");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Nested loop join: payload and conditions are unaligned!?"));
         }
       } else {
         // we exhausted all chunks on the right: move to the next chunk on the

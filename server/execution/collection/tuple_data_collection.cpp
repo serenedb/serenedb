@@ -24,6 +24,8 @@
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/array.hpp"
@@ -74,9 +76,10 @@ TupleDataCollection::~TupleDataCollection() {
 void TupleDataCollection::Initialize() {
   D_ASSERT(!layout.GetTypes().empty());
   if (TuplesPerBlock() == 0) {
-    throw NotImplementedException(
-      "Too many columns: tuple width exceeds block size of %llu",
-      allocator->GetBufferManager().GetBlockSize());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Too many columns: tuple width exceeds block size of ",
+              allocator->GetBufferManager().GetBlockSize()));
   }
   this->count = 0;
   this->data_size = 0;
@@ -597,8 +600,10 @@ void TupleDataCollection::Combine(TupleDataCollection& other) {
     return;
   }
   if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
-    throw InternalException(
-      "Attempting to combine TupleDataCollection with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine TupleDataCollection with mismatching types"));
   }
   irs::containers::ReserveMore(this->segments, other.segments.size());
   for (auto& other_seg : other.segments) {

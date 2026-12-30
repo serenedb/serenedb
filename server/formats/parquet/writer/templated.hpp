@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/encoding/bss_encoder.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
@@ -218,7 +220,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       case duckdb_parquet::Encoding::PLAIN:
         break;
       default:
-        throw InternalException("Unknown encoding");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unknown encoding"));
     }
   }
 
@@ -530,7 +533,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         break;
       }
       default:
-        throw InternalException("Unknown encoding");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unknown encoding"));
     }
   }
 };

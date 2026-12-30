@@ -21,7 +21,8 @@
 #include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/types/variant/visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
@@ -161,9 +162,10 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
       } else {
         //! Deal with partially shredded objects
         if (!untyped_data) {
-          throw InvalidInputException(
-            "Failed to shred variant value - untyped_value was not set but "
-            "inconsistent values were found");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Failed to shred variant value - untyped_value was not set "
+                    "but inconsistent values were found"));
         }
         Append(row, value_index, untyped_data[result_index],
                list_entry_t{offset, child_indices.size() - offset});
@@ -180,9 +182,10 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
       }
     } else {
       if (!untyped_data) {
-        throw InvalidInputException(
-          "Failed to shred variant value - untyped_value was not set but "
-          "inconsistent values were found");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Failed to shred variant value - untyped_value was not set "
+                  "but inconsistent values were found"));
       }
       Append(row, value_index, untyped_data[result_index]);
     }
@@ -268,17 +271,18 @@ LogicalType VariantShredding::ForcedShreddingType(
     if (type.IsNested()) {
       if (type.id() != LogicalTypeId::STRUCT &&
           type.id() != LogicalTypeId::LIST) {
-        throw InvalidInputException(
-          "Shredding can consist of the nested types LIST (for ARRAY Variant "
-          "values) "
-          "or STRUCT (for OBJECT Variant values), not %s",
-          type.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Shredding can consist of the nested types LIST (for ARRAY "
+                  "Variant values) or STRUCT (for OBJECT Variant values), not ",
+                  type.ToString()));
       }
       return false;
     }
     if (!VariantTypes::Has(type.id())) {
-      throw InvalidInputException("Variants can not be shredded on type: %s",
-                                  type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Variants can not be shredded on type: ", type.ToString()));
     }
     return false;
   });
@@ -355,10 +359,11 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
     auto normalized_roundtrip_value = normalized_roundtrip.GetValue(0);
     if (!ValueOperations::NotDistinctFrom(normalized_input_value,
                                           normalized_roundtrip_value)) {
-      throw InternalException(
-        "Shredding roundtrip verification failed for row: %d, expected: %s, "
-        "actual: %s",
-        i, input_val.ToString(), roundtripped_val.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Shredding roundtrip verification failed for row: ", i,
+                ", expected: ", input_val.ToString(),
+                ", actual: ", roundtripped_val.ToString()));
     }
   }
 

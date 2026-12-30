@@ -37,7 +37,7 @@
 #include "iresearch/io/buffer/session_memory.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/iceberg/deletes/data.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
 #include "server/remote/iceberg/deletes/file.hpp"
@@ -122,7 +122,7 @@ TEST_F(IcebergDeleteLoadTest, RetriesAfterASessionRefusesTheVector) {
   auto& budget = client.memory->budget;
   const auto limit = budget.Limit();
   budget.SetLimit(1);
-  EXPECT_THROW(scan(), duckdb::OutOfMemoryException);
+  EXPECT_THROW(scan(), irs::OutOfMemory);
   budget.SetLimit(limit);
   const auto plan = scan();
   ASSERT_NE(nullptr, plan.positional_deletes);
@@ -259,20 +259,19 @@ TEST(IcebergDeletionVectorTest, RefusesAVectorThatIsCutOrChanged) {
 
   for (size_t size = 0; size < blob.size(); ++size) {
     SCOPED_TRACE(size);
-    EXPECT_THROW(ReadVector(blob.substr(0, size)),
-                 duckdb::InvalidConfigurationException);
+    EXPECT_THROW(ReadVector(blob.substr(0, size)), irs::BadCopyFileFormat);
     auto changed = blob;
     changed[size] ^= 1;
-    EXPECT_THROW(ReadVector(changed), duckdb::InvalidConfigurationException);
+    EXPECT_THROW(ReadVector(changed), irs::BadCopyFileFormat);
   }
   for (size_t size = 0; size < content.size(); ++size) {
     SCOPED_TRACE(size);
     EXPECT_THROW(ReadVector(WithLengthAndChecksum(content.substr(0, size))),
-                 duckdb::InvalidConfigurationException);
+                 irs::BadCopyFileFormat);
   }
-  EXPECT_THROW(ReadVector(blob + 'x'), duckdb::InvalidConfigurationException);
+  EXPECT_THROW(ReadVector(blob + 'x'), irs::BadCopyFileFormat);
   EXPECT_THROW(ReadVector(WithLengthAndChecksum(content + 'x')),
-               duckdb::InvalidConfigurationException);
+               irs::BadCopyFileFormat);
 }
 
 }  // namespace

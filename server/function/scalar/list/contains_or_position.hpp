@@ -16,6 +16,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -289,9 +291,10 @@ idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
           return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
             list_v, source_v, target_v, result_v, target_count);
         default:
-          throw NotImplementedException(
-            "This function has not been implemented for logical type %s",
-            magic_enum::enum_name(type));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("This function has not been implemented for logical type ",
+                    magic_enum::enum_name(type)));
       }
     });
 }

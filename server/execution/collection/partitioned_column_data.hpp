@@ -15,6 +15,8 @@
 
 #include "iresearch/utils/containers/fixed_size_map.hpp"
 #include "iresearch/utils/containers/perfect_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/collection/column_data_allocator.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -45,8 +47,9 @@ struct PartitionedColumnDataAppendState {
   std::conditional_t<fixed, fixed_size_map_t<list_entry_t>,
                      perfect_map_t<list_entry_t>>&
   GetMap() {
-    throw NotImplementedException(
-      "PartitionedColumnDataAppendState::GetMap for boolean value");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("PartitionedColumnDataAppendState::GetMap for boolean value"));
   }
 
   optional_idx GetPartitionIndexIfSinglePartition(
@@ -132,8 +135,10 @@ class PartitionedColumnData {
   //! a partition index
   virtual void ComputePartitionIndices(PartitionedColumnDataAppendState& state,
                                        DataChunk& input) {
-    throw NotImplementedException(
-      "ComputePartitionIndices for this type of PartitionedColumnData");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "ComputePartitionIndices for this type of PartitionedColumnData"));
   }
   //!
 

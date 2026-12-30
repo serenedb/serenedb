@@ -49,8 +49,9 @@
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -217,7 +218,7 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
   try {
     merged = running->Finish();
   } catch (const std::exception& e) {
-    entry.Finish(MergeEnd::Failed, 0, 0, duckdb::ErrorData{e}.RawMessage());
+    entry.Finish(MergeEnd::Failed, 0, 0, e.what());
     throw;
   }
   SDB_ASSERT(merged && merged->segment);
@@ -251,12 +252,13 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
   transactions.Publish(placed.commit, false, false);
 }
 
-absl::Status MergeFailed(catalog::Oid table, const duckdb::ErrorData& error) {
-  return absl::Status{error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY
-                        ? absl::StatusCode::kResourceExhausted
-                        : absl::StatusCode::kInternal,
-                      absl::StrCat("compaction of table ", table,
-                                   " failed: ", error.RawMessage())};
+absl::Status MergeFailed(catalog::Oid table,
+                         const irs::pg::SqlErrorData& error) {
+  return absl::Status{
+    error.errcode == ERRCODE_OUT_OF_MEMORY
+      ? absl::StatusCode::kResourceExhausted
+      : absl::StatusCode::kInternal,
+    absl::StrCat("compaction of table ", table, " failed: ", error.errmsg)};
 }
 
 }  // namespace
@@ -627,7 +629,7 @@ void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
           } catch (const std::exception& e) {
             counter.store(0, std::memory_order_release);
             SDB_WARN(SEARCH, "table ", store->_id, ": ", what,
-                     " failed: ", duckdb::ErrorData{e}.RawMessage());
+                     " failed: ", e.what());
             return;
           }
           pending =
@@ -937,8 +939,7 @@ absl::Status Store::RemoveReleased() {
     RemoveUnpinned(_root, *_released);
   } catch (const std::exception& e) {
     return absl::InternalError(
-      absl::StrCat("caught exception while cleaning up ", _id, ": ",
-                   duckdb::ErrorData{e}.RawMessage()));
+      absl::StrCat("caught exception while cleaning up ", _id, ": ", e.what()));
   }
   return absl::OkStatus();
 }
@@ -1024,7 +1025,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
     _merger->Reset(_views);
   } catch (const std::exception& e) {
     _claim = {};
-    _error = MergeFailed(store._id, e);
+    _error = MergeFailed(store._id, irs::pg::ToSqlError(e));
     return;
   }
 }
@@ -1049,7 +1050,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
       *running);
     self._running = std::move(running);
   } catch (const std::exception& e) {
-    self._error = MergeFailed(self._store->_id, e);
+    self._error = MergeFailed(self._store->_id, irs::pg::ToSqlError(e));
     End(std::move(merge));
     return;
   }
@@ -1099,10 +1100,10 @@ MergeOutcome Store::Merge::Commit() {
         end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
-      const duckdb::ErrorData failure{e};
+      auto failure = irs::pg::ToSqlError(e);
       _error = MergeFailed(store._id, failure);
       end = MergeEnd::Failed;
-      error = failure.RawMessage();
+      error = std::move(failure.errmsg);
     }
   }
   if (_entry) {
@@ -1322,13 +1323,13 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
             piece.written =
               ReplayPiece(context, *CurrentLayout(), _replay.Chunks(piece));
           } catch (const std::exception& e) {
-            Break(duckdb::ErrorData{e}.RawMessage());
+            Break(e.what());
           }
         },
         "SearchRecovery");
     }
   } catch (const std::exception& e) {
-    Break(duckdb::ErrorData{e}.RawMessage());
+    Break(e.what());
   }
 }
 
@@ -1369,7 +1370,7 @@ bool Store::FinishReplay() {
     _replay = StoreReplay{};
     return replayed;
   } catch (const std::exception& e) {
-    Break(duckdb::ErrorData{e}.RawMessage());
+    Break(e.what());
     return false;
   }
 }

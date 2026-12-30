@@ -58,7 +58,7 @@ TEST_F(ExternalFileCacheTest, EmptyReadsDoNotFetch) {
   const auto none = cached->PinCopy(BLOCK, 0);
   ASSERT_FALSE((none.IsValid()));
   ASSERT_EQ(none.Size(), 0);
-  EXPECT_THROW(cached->PinCopy(2 * BLOCK, BLOCK + 1), DataCorruptionException);
+  EXPECT_THROW(cached->PinCopy(2 * BLOCK, BLOCK + 1), irs::DataCorrupted);
   ASSERT_EQ(fs.ReadCount(), 0);
 
   auto memory = cache.CreateUnbackedFile("memory://no_bytes/file");

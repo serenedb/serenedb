@@ -38,6 +38,7 @@
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -240,6 +241,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      });
     if (!ok) {
       THROW_SQL_ERROR(
+        ERR_CODE(doc.ErrorCode()),
         ERR_MSG("could not index the text to highlight: ", doc.Error()));
     }
   });
@@ -351,7 +353,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
   if (arguments[2]->HasParameter()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   const auto* dict = BindDictionary(input, dict_name);

@@ -17,6 +17,8 @@
 #include <functional>
 #include <span>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
 
@@ -70,10 +72,11 @@ void ManifestReader::ReadChunk(
   const auto manifest_format_version = input.metadata.format_version;
   const auto table_format_version = input.table_format_version;
   if (manifest_format_version > table_format_version) {
-    throw InvalidConfigurationException(
-      "Manifest file has format-version %d, which is newer than the table's "
-      "format-version %d",
-      manifest_format_version, table_format_version);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Manifest file has format-version ", manifest_format_version,
+              ", which is newer than the table's format-version ",
+              table_format_version));
   }
 
   const auto start = result.size();

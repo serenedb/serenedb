@@ -15,6 +15,8 @@
 
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -37,9 +39,10 @@ PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(
   // MARK and SINGLE joins not handled
   D_ASSERT(join_type != JoinType::MARK);
   if (join_type == JoinType::SINGLE) {
-    throw NotImplementedException(
-      "Unimplemented type %s for blockwise nested loop join!",
-      magic_enum::enum_name(join_type));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Unimplemented type ", magic_enum::enum_name(join_type),
+              " for blockwise nested loop join!"));
   }
 }
 
@@ -163,8 +166,10 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
                                           intermediate_types);
   }
   if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {
-    throw NotImplementedException(
-      "physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented"));
   }
   return std::move(result);
 }

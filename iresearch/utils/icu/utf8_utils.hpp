@@ -270,6 +270,8 @@ UnicodeType Analyze(const char* s, size_t len,
                     UnicodeInvalidReason* invalid_reason = nullptr,
                     size_t* invalid_pos = nullptr);
 
+[[noreturn]] void ThrowInvalid(std::string_view text, std::string_view what);
+
 size_t MakeValid(char* s, size_t len, char special_flag = '?');
 
 bool FindNextLegalUtf8(std::string& str);

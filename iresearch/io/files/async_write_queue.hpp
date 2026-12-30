@@ -19,7 +19,7 @@
 #include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/io/files/write_mode.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -65,7 +65,7 @@ using AsyncWriteBuffer = AsyncWritePayload;
 //! Completion callback for one physical async write request. The error is set
 //! when the write failed.
 using AsyncWriteCompletionCallback = std::function<void(
-  idx_t offset, idx_t size, optional_ptr<const ErrorData> error)>;
+  idx_t offset, idx_t size, optional_ptr<const irs::pg::SqlErrorData> error)>;
 
 //! One positional physical write request.
 class AsyncWriteRequest {
@@ -167,7 +167,7 @@ class AsyncWriteQueue {
   void WriteRequest(AsyncWriteRequest request);
   //! Invoke a completion callback outside the queue lock.
   void CompleteRequest(AsyncWriteRequest& request, idx_t size,
-                       optional_ptr<const ErrorData> error);
+                       optional_ptr<const irs::pg::SqlErrorData> error);
   //! Write bytes to the target at the assigned physical offset.
   void WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset);
   //! Throw if a mutating API is used after Close().
@@ -176,7 +176,8 @@ class AsyncWriteQueue {
   void VerifyDrained() const;
   //! Fail and discard queued requests after an async write failure once all
   //! scheduled tasks have stopped.
-  void CancelPendingRequestsAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingRequestsAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
  private:
   ClientContext& client_context;
@@ -311,7 +312,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! external pending bytes. The request is consumed if and only if ACCEPTED is
   //! returned.
   AccountedWriteAdoption TryAdoptAccountedWrite(AsyncWriteRequest& request,
-                                                ErrorData& error);
+                                                irs::pg::SqlErrorData& error);
   //! Track bytes held by a wrapper before they become positional requests.
   void AddExternalPendingBytes(idx_t bytes, bool update_memory = true);
   //! Stop tracking wrapper-held bytes that will never become positional
@@ -347,7 +348,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     const AsyncWriteCompletionCallback& user_completion);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
+                              optional_ptr<const irs::pg::SqlErrorData> error);
 
   //! Throw if a mutating API is used after Close().
   void VerifyOpen() const;
@@ -355,7 +356,8 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   void VerifyDrained() const;
   //! Fail and discard queued writes after an async write failure once all
   //! submitted writes have stopped.
-  void CancelPendingWritesAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingWritesAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
   //! Write bytes to the managed target at the assigned physical offset.
   void Write(data_ptr_t buffer, idx_t size, idx_t offset) override;
@@ -440,7 +442,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
       return true;
     }
     const absl::MutexLock guard(lock);
-    return static_cast<bool>(local_error);
+    return local_error.errcode != 0;
   }
   //! Add an owned payload at the next contiguous logical offset to the
   //! configured sync/async write path.
@@ -540,16 +542,13 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
                                                                idx_t size);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
-  idx_t LatchError(std::shared_ptr<const ErrorData> error)
+                              optional_ptr<const irs::pg::SqlErrorData> error);
+  idx_t LatchError(irs::pg::SqlErrorData error)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Latch one local scheduling failure, stop publication, and discard
   //! unsubmitted stream work.
-  void FailLocalScheduling(ErrorData error, idx_t unaccepted_size = 0);
-  //! Return the locally latched scheduling failure, if any. Caller must hold
-  //! lock.
-  std::shared_ptr<const ErrorData> GetLocalError() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void FailLocalScheduling(irs::pg::SqlErrorData error,
+                           idx_t unaccepted_size = 0);
 
   //! Validate a new registration against the contiguous offset contract.
   idx_t ValidateRegistrationOffset(idx_t offset, idx_t write_size) const;
@@ -621,7 +620,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   idx_t next_registration_offset = 0;
   //! First failure: a request the lower async queue refused, or a submitted
   //! write that failed.
-  std::shared_ptr<const ErrorData> local_error ABSL_GUARDED_BY(lock);
+  irs::pg::SqlErrorData local_error ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

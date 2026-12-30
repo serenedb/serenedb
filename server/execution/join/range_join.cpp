@@ -514,8 +514,9 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
       return VectorOperations::Equals(left, right, sel, count, true_sel,
                                       nullptr);
     default:
-      throw InternalException(
-        "Unsupported comparison type for PhysicalRangeJoin");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported comparison type for PhysicalRangeJoin"));
   }
 }
 

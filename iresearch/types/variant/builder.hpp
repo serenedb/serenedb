@@ -34,6 +34,8 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -284,9 +286,10 @@ struct VariantBuilder {
         AppendString(it.GetString());
         break;
       default:
-        throw InternalException(
-          "EmitPrimitiveNode: unhandled VariantLogicalType (%d)",
-          static_cast<int>(type_id));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("EmitPrimitiveNode: unhandled VariantLogicalType (",
+                  static_cast<int>(type_id), ")"));
     }
   }
 
@@ -402,10 +405,10 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
     bool is_null = source.Emit(row, builder);
     size_t temp = builder.blob.size();
     if (temp > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
-        "supported %u bytes",
-        std::numeric_limits<uint32_t>::max());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("Cannot convert value to VARIANT: encoded row "
+                              "size exceeds the maximum supported ",
+                              std::numeric_limits<uint32_t>::max(), " bytes"));
     }
     blob_writer.WriteValue(string_t(
       builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));

@@ -39,9 +39,8 @@
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -423,17 +422,15 @@ class Refresh final {
         }
       }
       return true;
-    } catch (const std::exception& e) {
-      const duckdb::ErrorData error{e};
-      if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::OperatorIntervention&) {
+      throw;
+    } catch (const irs::SqlException& error) {
       ConnectionContext::Get(_context).AddNotice(SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_WARNING),
         ERR_MSG("reindex \"", _index->header.name,
                 "\": removing dead rows by key failed, falling back to a "
                 "rescan: ",
-                error.RawMessage())));
+                error.Message())));
       rows.clear();
       return false;
     }
@@ -586,9 +583,9 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
     } while (!done);
     context.InterruptCheck();
   } catch (const std::exception& ex) {
-    duckdb::ErrorData error{ex};
+    auto error = irs::pg::ToSqlError(ex);
     ConnectionContext::Get(context).NameTimeout(error);
-    run.error = irs::pg::ToSqlError(error).errmsg;
+    run.error = std::move(error.errmsg);
     Record(std::move(run));
     throw;
   }

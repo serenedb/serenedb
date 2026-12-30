@@ -37,7 +37,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "server/app/async_runtime.hpp"
@@ -97,8 +96,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
           segment.Reader();
         } catch (const std::exception& e) {
           SDB_WARN(SEARCH, "segment ", segment.Id(),
-                   ": opening its files after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+                   ": opening its files after startup failed: ", e.what());
         }
       });
       for (const auto& version : versions) {
@@ -108,8 +106,8 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         try {
           version->LoadStats();
         } catch (const std::exception& e) {
-          SDB_WARN(SEARCH, "loading statistics after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(SEARCH,
+                   "loading statistics after startup failed: ", e.what());
         }
       }
       SDB_INFO(SEARCH, "opened ", segments.size(), " segment(s) of ",

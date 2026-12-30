@@ -20,7 +20,8 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -47,7 +48,8 @@ class CopyStreamHandle : public duckdb::FileHandle {
 ShellState& CopyShell() {
   auto state = ShellState::GetReference();
   if (!state) {
-    throw duckdb::IOException("COPY STDIN and STDOUT need a running shell");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY STDIN and STDOUT need a running shell"));
   }
   return *state;
 }
@@ -76,7 +78,8 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
     const std::string& path, duckdb::FileOpenFlags flags,
     optional_ptr<duckdb::FileOpener> opener) override {
     if (!CanHandleFile(path)) {
-      throw duckdb::IOException("Cannot open \"%s\"", path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Cannot open \"", path, "\""));
     }
     return std::make_unique<CopyStreamHandle>(*this, path, flags);
   }
@@ -84,7 +87,8 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) override {
     if (!irs::utils::downCast<CopyStreamHandle>(handle).input) {
-      throw duckdb::IOException("Cannot read from \"%s\"", handle.path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Cannot read from \"", handle.path, "\""));
     }
     auto read = CopyShell().ReadCopyData(static_cast<char*>(buffer),
                                          duckdb::NumericCast<idx_t>(nr_bytes));
@@ -93,13 +97,15 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             idx_t location) override {
-    throw duckdb::IOException("Cannot read \"%s\" at a position", handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot read \"", handle.path, "\" at a position"));
   }
 
   int64_t Write(duckdb::FileHandle& handle, void* buffer,
                 int64_t nr_bytes) override {
     if (irs::utils::downCast<CopyStreamHandle>(handle).input) {
-      throw duckdb::IOException("Cannot write to \"%s\"", handle.path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Cannot write to \"", handle.path, "\""));
     }
     CopyShell().WriteCopyData(static_cast<const char*>(buffer),
                               duckdb::NumericCast<idx_t>(nr_bytes));
@@ -108,12 +114,14 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
-    throw duckdb::IOException("Cannot write \"%s\" at a position", handle.path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot write \"", handle.path, "\" at a position"));
   }
 
   duckdb::FileExistence TryFileExists(
     const std::string& path, optional_ptr<duckdb::FileOpener> opener,
-    optional_ptr<duckdb::ErrorData> error) override {
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     return CanHandleFile(path) ? duckdb::FileExistence::EXISTS
                                : duckdb::FileExistence::MISSING;
   }
@@ -149,11 +157,13 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   void FileSync(duckdb::FileHandle& handle) override {}
 
   void Seek(duckdb::FileHandle& handle, idx_t location) override {
-    throw duckdb::IOException("Cannot seek in \"%s\"", handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot seek in \"", handle.path, "\""));
   }
 
   void Reset(duckdb::FileHandle& handle) override {
-    throw duckdb::IOException("Cannot reset \"%s\"", handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot reset \"", handle.path, "\""));
   }
 
   idx_t SeekPosition(duckdb::FileHandle& handle) override { return 0; }

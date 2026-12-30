@@ -50,7 +50,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/index/merge/support/parallel_merge.hpp"
@@ -796,7 +796,7 @@ TEST_F(TermSplitTest, AThrowingStepFailsItsStatementAndLeavesNoPartFiles) {
                                 }
                                 return true;
                               }),
-      std::runtime_error);
+      irs::InternalError);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
     EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
   }
@@ -836,7 +836,7 @@ TEST_F(TermSplitTest, AnInterruptedStatementLeavesNoPartFiles) {
                                          }
                                          return true;
                                        }),
-               duckdb::InterruptException);
+               irs::QueryCanceled);
   EXPECT_GE(running_steps, after.load());
   EXPECT_EQ(std::vector<std::string>{}, out.Files());
   EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
@@ -876,7 +876,7 @@ TEST_F(TermSplitTest, AnInterruptStopsTheStatementAtTheEndOfItsStep) {
                                 }
                                 return true;
                               }),
-      duckdb::InterruptException);
+      irs::QueryCanceled);
     EXPECT_EQ(recorder.RestOfStep(interrupt_at - 1), after);
     EXPECT_EQ(std::vector<std::string>{}, out.Files());
   }
@@ -919,7 +919,7 @@ TEST_F(TermSplitTest, ParkedTasksWakeWhenTheUnitRunningAloneFails) {
         });
       };
       if (throws) {
-        EXPECT_THROW(std::ignore = merge(), std::runtime_error);
+        EXPECT_THROW(std::ignore = merge(), irs::InternalError);
       } else {
         EXPECT_EQ(nullptr, merge());
       }

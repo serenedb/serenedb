@@ -15,6 +15,8 @@
 
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/shredded.hpp"
@@ -219,9 +221,9 @@ static VariantLogicalType ShreddedTypeId(
              : VariantLogicalType::BOOL_FALSE;
   }
   if (!VariantTypes::Has(type.id())) {
-    throw NotImplementedException(
-      "Shredded VARIANT type '%s' is not supported by VariantNode",
-      type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Shredded VARIANT type '", type.ToString(),
+                            "' is not supported by VariantNode"));
   }
   return VariantTypes::FromSQL(type.id());
 }
@@ -235,8 +237,9 @@ VariantLogicalType VariantNode::GetTypeId() const {
     case Kind::SHREDDED:
       return ShreddedTypeId(*shredded_format, shredded_index);
     default:
-      throw InternalException(
-        "VariantNode::GetTypeId called on a MISSING value");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("VariantNode::GetTypeId called on a MISSING value"));
   }
 }
 

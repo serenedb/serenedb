@@ -18,6 +18,8 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
@@ -63,7 +65,8 @@ class OpenerFileSystem : public FileSystem {
 
   void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
-    throw InternalException("writing on the OpenerFileSystem is undefined");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("writing on the OpenerFileSystem is undefined"));
   }
 
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override {
@@ -110,13 +113,13 @@ class OpenerFileSystem : public FileSystem {
     GetFileSystem().SyncDirectory(directory, GetOpener());
   }
 
-  FileExistence TryDirectoryExists(const std::string& directory,
-                                   optional_ptr<FileOpener> opener,
-                                   optional_ptr<ErrorData> error) override {
+  FileExistence TryDirectoryExists(
+    const std::string& directory, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessDirectory(directory, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryDirectoryExists(directory, GetOpener(), error);
@@ -214,13 +217,13 @@ class OpenerFileSystem : public FileSystem {
     return FileSystem::ExpandPath(path, GetOpener());
   }
 
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener,
-                              optional_ptr<ErrorData> error) override {
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessFile(filename, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryFileExists(filename, GetOpener(), error);

@@ -14,6 +14,8 @@
 #include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/storage_index.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/map.hpp"
@@ -57,8 +59,10 @@ BaseStatistics StructStats::CreateEmpty(LogicalType type) {
 
 const BaseStatistics* StructStats::GetChildStats(const BaseStatistics& stats) {
   if (stats.GetStatsType() != StatisticsType::STRUCT_STATS) {
-    throw InternalException(
-      "Calling StructStats::GetChildStats on stats that is not a struct");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Calling StructStats::GetChildStats on stats that is not a struct"));
   }
   return stats.child_stats.get();
 }
@@ -67,9 +71,9 @@ const BaseStatistics& StructStats::GetChildStats(const BaseStatistics& stats,
                                                  idx_t i) {
   D_ASSERT(stats.GetStatsType() == StatisticsType::STRUCT_STATS);
   if (i >= StructType::GetChildCount(stats.GetType())) {
-    throw InternalException(
-      "Calling StructStats::GetChildStats but there are no stats for this "
-      "index");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling StructStats::GetChildStats but there are "
+                            "no stats for this index"));
   }
   return stats.child_stats[i];
 }
@@ -77,9 +81,9 @@ const BaseStatistics& StructStats::GetChildStats(const BaseStatistics& stats,
 BaseStatistics& StructStats::GetChildStats(BaseStatistics& stats, idx_t i) {
   D_ASSERT(stats.GetStatsType() == StatisticsType::STRUCT_STATS);
   if (i >= StructType::GetChildCount(stats.GetType())) {
-    throw InternalException(
-      "Calling StructStats::GetChildStats but there are no stats for this "
-      "index");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling StructStats::GetChildStats but there are "
+                            "no stats for this index"));
   }
   return stats.child_stats[i];
 }

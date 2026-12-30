@@ -25,7 +25,8 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1088,11 +1089,11 @@ void JoinHashTable::EncodeDictSurvivingColumn(const DictSurvivingColumn& column,
     // Slot was narrowed against one specific upstream dictionary; a different
     // one would scatter foreign indices.
     if (DictionaryVector::DictionaryId(incoming) != column.upstream_id) {
-      throw InternalException(
-        "dict-surviving join: narrowed column %llu received a chunk with an "
-        "unexpected "
-        "dictionary; build pipeline is not single-source",
-        static_cast<uint64_t>(build_col_idx));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("dict-surviving join: narrowed column ", build_col_idx,
+                " received a chunk with an unexpected dictionary; build "
+                "pipeline is not single-source"));
     }
     // Indices are < upstream size by construction, and the publisher sized the
     // width to upstream size + 1
@@ -1112,11 +1113,11 @@ void JoinHashTable::EncodeDictSurvivingColumn(const DictSurvivingColumn& column,
   // There is no fallback for values that are not in the pinned dictionary.
   // Throw, not D_ASSERT: storing the native bytes into a narrowed slot would
   // corrupt the row store.
-  throw InternalException(
-    "dict-surviving join: narrowed column %llu received a non-dictionary chunk "
-    "with "
-    "values; build pipeline is not single-source",
-    static_cast<uint64_t>(build_col_idx));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("dict-surviving join: narrowed column ", build_col_idx,
+            " received a non-dictionary chunk with values; build pipeline is "
+            "not single-source"));
 }
 
 static bool MarkJoinNullRows(const Vector& input, idx_t count,
@@ -1876,8 +1877,9 @@ void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
 
   constexpr uint64_t MAX_HASHTABLE_CAPACITY = (1ULL << 48) - 1;
   if (capacity >= MAX_HASHTABLE_CAPACITY) {
-    throw InternalException(
-      "Hashtable capacity exceeds 48-bit limit (2^48 - 1)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Hashtable capacity exceeds 48-bit limit (2^48 - 1)"));
   }
 
   // filters accumulated during Sink stay in place
@@ -2227,11 +2229,12 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
       }
     }
   } else if (dict_size > dict_state.capacity) {
-    throw InternalException(
-      "JoinHashTable - using cached dictionary data but dictionary has changed "
-      "(dictionary "
-      "id %s - dict size %d, current capacity %d)",
-      dict_state.dictionary_id, dict_size, dict_state.capacity);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("JoinHashTable - using cached dictionary data but dictionary has "
+              "changed (dictionary id ",
+              dict_state.dictionary_id, " - dict size ", dict_size,
+              ", current capacity ", dict_state.capacity, ")"));
   }
 
   // collect each dict slot once - skip the walk entirely once every slot is
@@ -2461,7 +2464,8 @@ void ScanStructure::Next(DataChunk& keys, DataChunk& probe_data,
       NextSingleJoin(keys, probe_data, result);
       break;
     default:
-      throw InternalException("Unhandled join type in JoinHashTable");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unhandled join type in JoinHashTable"));
   }
 
   if (PointersExhausted()) {
@@ -3327,11 +3331,11 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
       idx_t match_count =
         ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
       if (match_count > 0) {
-        throw InvalidInputException(
-          {{"error_subtype", "CARDINALITY_VIOLATION"}},
-          "More than one row returned by a subquery used as an expression - "
-          "scalar subqueries can only "
-          "return a single row.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+          ERR_MSG("More than one row returned by a subquery used as an "
+                  "expression - scalar subqueries can only return a single "
+                  "row."));
       }
       AdvancePointers();
     }

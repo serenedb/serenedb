@@ -33,7 +33,6 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/projection_index.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/object.hpp"

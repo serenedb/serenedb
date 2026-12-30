@@ -28,6 +28,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -2490,9 +2492,9 @@ SourceResultType RadixHTGlobalSourceState::AssignTask(
       lstate.scan_status = RadixHTScanStatus::INIT;
       return SourceResultType::HAVE_MORE_OUTPUT;
     default:
-      throw InternalException(
-        "Unexpected AggregatePartitionState in "
-        "RadixHTLocalSourceState::Finalize!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected AggregatePartitionState in "
+                              "RadixHTLocalSourceState::Finalize!"));
   }
 }
 
@@ -2545,8 +2547,9 @@ void RadixHTLocalSourceState::ExecuteTask(RadixHTGlobalSinkState& sink,
       Scan(sink, gstate, chunk);
       break;
     default:
-      throw InternalException(
-        "Unexpected RadixHTSourceTaskType in ExecuteTask!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected RadixHTSourceTaskType in ExecuteTask!"));
   }
 }
 

@@ -12,8 +12,9 @@
 #include "server/function/lambda_functions.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -389,7 +390,8 @@ LogicalType LambdaFunctions::DetermineListChildType(
     } else if (child_type.id() == LogicalTypeId::LIST) {
       return ListType::GetChildType(child_type);
     }
-    throw InternalException("The first argument must be a list or array type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("The first argument must be a list or array type"));
   }
 
   return child_type;
@@ -407,8 +409,10 @@ static LogicalType BindElementAndPosition(
     case 1:
       return LogicalType::BIGINT;
     default:
-      throw BinderException(
-        "This lambda function only supports up to two lambda parameters!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "This lambda function only supports up to two lambda parameters!"));
   }
 }
 
@@ -697,10 +701,12 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 
 void LambdaFunctions::RequireLambda(const Expression& argument) {
   if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-    throw BinderException("Invalid lambda expression!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Invalid lambda expression!"),
+                    CURSOR_POS(argument));
   }
 }
 
@@ -717,7 +723,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
   }
   // prepared statements
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   arguments[0] =

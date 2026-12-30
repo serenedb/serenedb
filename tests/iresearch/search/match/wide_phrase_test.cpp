@@ -50,7 +50,7 @@
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/raw_tf.hpp"
 #include "iresearch/search/scorers/stats_arena.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "tests/iresearch/scripted_file_system.hpp"
 #include "tests/iresearch/search/match/phrase_families.hpp"
@@ -262,7 +262,7 @@ TEST_P(WidePhraseTest, materialized_hits_respect_the_query_budget) {
   hits = {};
   EXPECT_EQ(before, budget.Used());
   budget.SetLimit(before);
-  EXPECT_THROW(irs::detail::ReadPhrase(query), duckdb::OutOfMemoryException);
+  EXPECT_THROW(irs::detail::ReadPhrase(query), irs::OutOfMemory);
   EXPECT_EQ(before, budget.Used());
 }
 

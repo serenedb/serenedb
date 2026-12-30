@@ -32,7 +32,7 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -72,7 +72,7 @@ TEST_F(TrackedTest, ScratchVectorHonorsTheSuppliedBudget) {
   {
     irs::ScratchVector<uint8_t> scratch(kMiB, allocator);
     EXPECT_EQ(kMiB, account.Used());
-    EXPECT_THROW(scratch.resize(9 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_THROW(scratch.resize(9 * kMiB), irs::OutOfMemory);
     EXPECT_EQ(kMiB, account.Used());
   }
   EXPECT_EQ(0, account.Used());
@@ -90,7 +90,7 @@ TEST_F(TrackedTest, TrackedArraysKeepUniqueArrayAccessAndInitialization) {
   }
   EXPECT_EQ(0, account.Used());
   EXPECT_THROW(irs::MakeTrackedArray<Line>(9 * kMiB / sizeof(Line), allocator),
-               duckdb::OutOfMemoryException);
+               irs::OutOfMemory);
   EXPECT_THROW(
     irs::MakeTrackedArray<Line>(std::numeric_limits<size_t>::max(), allocator),
     std::bad_array_new_length);
@@ -167,7 +167,7 @@ TEST_F(TrackedTest, HashTablesChargeTheirBudgetAndGiveItBack) {
 TEST_F(TrackedTest, ARefusedGrowthLeavesTheContainerAsItWas) {
   irs::TrackedVector<uint64_t> values(4 * kMiB / sizeof(uint64_t), 7,
                                       allocator);
-  EXPECT_THROW(values.resize(2 * values.size()), duckdb::OutOfMemoryException);
+  EXPECT_THROW(values.resize(2 * values.size()), irs::OutOfMemory);
   EXPECT_EQ(4 * kMiB / sizeof(uint64_t), values.size());
   EXPECT_EQ(7, values.back());
   EXPECT_EQ(4 * kMiB, account.Used());
@@ -179,7 +179,7 @@ TEST_F(TrackedTest, OverAlignedElementsAreAlignedAndCounted) {
     EXPECT_EQ(0, reinterpret_cast<uintptr_t>(lines.data()) % alignof(Line));
     EXPECT_EQ(kMiB, account.Used());
     EXPECT_THROW(irs::AllocateTracked(&account, 16 * kMiB, alignof(Line)),
-                 duckdb::OutOfMemoryException);
+                 irs::OutOfMemory);
     EXPECT_EQ(kMiB, account.Used());
   }
   EXPECT_EQ(0, account.Used());
@@ -193,7 +193,7 @@ TEST_F(TrackedTest, WithoutABudgetTheServerIsCharged) {
     EXPECT_GE(duckdb::BufferPool::Get().GetUsedMemory(),
               bytes.size() + lines.size() * sizeof(Line));
     EXPECT_EQ(0, account.Used());
-    EXPECT_THROW(allocator.Allocate(2 * kMiB), duckdb::OutOfMemoryException);
+    EXPECT_THROW(allocator.Allocate(2 * kMiB), irs::OutOfMemory);
   }
   EXPECT_EQ(4 * kMiB, allocator.Allocate(4 * kMiB).GetSize());
 }

@@ -264,7 +264,10 @@ struct DecimalSumOperation : SumOperation<CheckedAdd> {
       finalize_data.ReturnNull();
       return;
     }
-    if (!Decimal::FitsInt128Width(state.value)) {
+    constexpr auto kQuarter = uint64_t{1} << 62;
+    const bool is_near_limit =
+      static_cast<int64_t>(state.value.upper + kQuarter) < 0;
+    if (is_near_limit && !Decimal::FitsInt128Width(state.value)) [[unlikely]] {
       ThrowDecimalSumOverflow();
     }
     target = state.value;

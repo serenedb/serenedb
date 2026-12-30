@@ -27,6 +27,7 @@
 
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/protobuf.hpp"
 
 namespace irs::osm {
@@ -178,7 +179,7 @@ std::optional<Blob> Blobs::Claim() {
 
 double Blobs::Progress() const {
   absl::MutexLock lock{_lock};
-  return static_cast<double>(_next) / static_cast<double>(_file->Size());
+  return duckdb::Percent(_next, _file->Size());
 }
 
 }  // namespace irs::osm

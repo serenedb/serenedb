@@ -55,6 +55,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/copy/option_mode.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/pushed_filters.hpp"
@@ -578,9 +579,7 @@ bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
   const auto& scan = downCast<ShapefileScan>(*state);
-  return scan.count == 0
-           ? 100
-           : std::min(100.0, 100.0 * scan.next.load() / scan.count);
+  return Percent(scan.next.load(), scan.count);
 }
 
 std::unique_ptr<NodeStatistics> CountShapes(ClientContext&,

@@ -40,6 +40,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/copy/option_mode.hpp"
 #include "server/formats/flatgeobuf/feature.hpp"
 #include "server/formats/flatgeobuf/file.hpp"
@@ -413,13 +414,8 @@ bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
   const auto& scan = downCast<FlatGeobufScan>(*state);
-  if (!scan.file->HasTree()) {
-    return scan.file->Progress();
-  }
-  return scan.count == 0
-           ? 100
-           : std::min(100.0, 100.0 * static_cast<double>(scan.next.load()) /
-                               static_cast<double>(scan.count));
+  return scan.file->HasTree() ? Percent(scan.next.load(), scan.count)
+                              : scan.file->Progress();
 }
 
 std::unique_ptr<NodeStatistics> CountFeatures(ClientContext&,

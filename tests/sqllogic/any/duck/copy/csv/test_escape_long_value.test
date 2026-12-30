@@ -26,17 +26,13 @@ endloop
 statement ok
 CREATE TABLE long_escaped_value (a INTEGER, b INTEGER, c VARCHAR);
 
-# serened's COPY takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
-statement error
+statement count 1
 COPY long_escaped_value FROM '${TEST_RESOURCES}/duckdb/data/csv/test/long_escaped_value.csv' (DELIMITER '🦆', AUTO_DETECT FALSE, QUOTE '"', ESCAPE '"');
-----
-db error: ERROR: COPY delimiter must be a single one-byte character
 
-
-# the COPY above failed, so the table is empty (https://github.com/serenedb/serenedb/issues/2959)
 query
-SELECT * FROM long_escaped_value
+SELECT a + b, length(c) FROM long_escaped_value
 ----
+3	30001
 
 # long value with escape and complex delimiter
 # load CSV file into a table

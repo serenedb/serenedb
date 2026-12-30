@@ -27,6 +27,7 @@
 
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/progress_data.hpp"
 
 namespace irs::flatgeobuf {
 namespace {
@@ -186,9 +187,7 @@ bool File::ReadNext(FeatureBlock& block) {
 
 double File::Progress() const {
   absl::MutexLock guard{_lock};
-  return _size == _start ? 100
-                         : 100.0 * static_cast<double>(_next - _start) /
-                             static_cast<double>(_size - _start);
+  return duckdb::Percent(_next - _start, _size - _start);
 }
 
 void File::FindOffsets() {

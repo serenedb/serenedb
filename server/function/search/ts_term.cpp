@@ -24,6 +24,7 @@
 #include <tuple>
 
 #include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -47,7 +48,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.
-  const auto exact = ExactColumnValue(column_info.logical_type, value);
+  const auto exact =
+    ExactColumnValue(ctx.client_context, column_info.logical_type, value);
   SDB_ASSERT(exact);
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
@@ -98,8 +100,7 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
     for (size_t k = i; k < end; ++k) {
       group.emplace_back(terms[k].AsBytesView());
     }
-    std::sort(group.begin(), group.end());
-    group.erase(std::unique(group.begin(), group.end()), group.end());
+    irs::containers::SortUnique(group);
     i = end;
   }
 }
@@ -108,8 +109,7 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
                     TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer) {
   SDB_ASSERT(!groups.empty());
-  std::sort(groups.begin(), groups.end());
-  groups.erase(std::unique(groups.begin(), groups.end()), groups.end());
+  irs::containers::SortUnique(groups);
   min_match = std::min(min_match, groups.size());
   const bool stacked =
     absl::c_any_of(groups, [](const auto& group) { return group.size() > 1; });

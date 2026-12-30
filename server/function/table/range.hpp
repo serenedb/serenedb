@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
 

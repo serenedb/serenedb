@@ -17,8 +17,6 @@
 
 namespace duckdb {
 
-class Optimizer;
-
 struct ReplaceBinding {
   ReplaceBinding() {}
   ReplaceBinding(ColumnBinding old_binding, ColumnBinding new_binding)

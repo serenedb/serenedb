@@ -51,8 +51,8 @@ class VectorQueryBase {
   bool HasColumnPart() const noexcept { return _prefilter.has_column_part; }
 
   bool Rescored() const noexcept {
-    return _state.quant != VectorQuantization::None &&
-           _state.vector_column != nullptr && _state.col_reader != nullptr;
+    return _state.quant != VectorQuantization::None && _state.vector_column &&
+           _state.col_reader;
   }
 
  protected:

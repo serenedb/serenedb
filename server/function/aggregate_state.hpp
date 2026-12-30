@@ -167,13 +167,13 @@ class AggregateStates {
 struct AggregateUnaryInput {
   AggregateUnaryInput(AggregateInputData& input_p,
                       const ValidityMask& input_mask_p)
-    : input(input_p), input_mask(input_mask_p), input_idx(0) {}
+    : input(input_p), input_mask(input_mask_p) {}
 
   AggregateInputData& input;
   const ValidityMask& input_mask;
-  idx_t input_idx;
+  idx_t input_idx{0};
 
-  inline bool RowIsValid() { return input_mask.RowIsValid(input_idx); }
+  bool RowIsValid() { return input_mask.RowIsValid(input_idx); }
 };
 
 struct AggregateBinaryInput {
@@ -192,14 +192,11 @@ struct AggregateBinaryInput {
 struct AggregateFinalizeData {
   AggregateFinalizeData(Vector& result_p, AggregateFinalizeInputData& input_p,
                         idx_t result_count_p = 1)
-    : result(result_p),
-      input(input_p),
-      result_idx(0),
-      result_count(result_count_p) {}
+    : result(result_p), input(input_p), result_count(result_count_p) {}
 
   Vector& result;
   AggregateFinalizeInputData& input;
-  idx_t result_idx;
+  idx_t result_idx{0};
   idx_t result_count;
 
   inline void ReturnNull() {
@@ -215,7 +212,7 @@ struct AggregateFinalizeData {
     }
   }
 
-  inline string_t ReturnString(string_t value) {
+  string_t ReturnString(string_t value) {
     return StringVector::CopyBlob(result, value);
   }
 };

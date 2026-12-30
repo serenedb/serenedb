@@ -89,7 +89,7 @@ std::string_view OptimizerTypeToString(OptimizerType type) {
 std::vector<std::string> ListAllOptimizers() {
   std::vector<std::string> result;
   for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
-    result.push_back(internal_optimizer_types[i].name);
+    result.emplace_back(internal_optimizer_types[i].name);
   }
   return result;
 }

@@ -22,6 +22,7 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs::pg {
@@ -42,8 +43,7 @@ const BuiltinType* FindBaseType(duckdb::idx_t nsp, std::string_view name) {
     }
     return index;
   }();
-  const auto it = kByName.find(std::pair{nsp, name});
-  return it == kByName.end() ? nullptr : it->second;
+  return irs::FindIn(kByName, std::pair{nsp, name});
 }
 
 }  // namespace irs::pg

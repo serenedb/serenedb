@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -284,9 +285,7 @@ std::vector<Placed> PlacedDatabases(const catalog::CatalogVersion& stored) {
       add(index->tablespace);
     }
   });
-  absl::c_sort(placed);
-  const auto repeated = std::ranges::unique(placed);
-  placed.erase(repeated.begin(), repeated.end());
+  irs::containers::SortUnique(placed);
   return placed;
 }
 

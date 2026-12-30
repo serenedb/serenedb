@@ -47,17 +47,13 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
 
   explicit CollationTokenizer(const Options& options);
 
-  size_t MemoryUsage() const noexcept final {
-    return _buffer.text.capacity() * sizeof(uint32_t) +
-           _buffer.elements.capacity() * sizeof(uint64_t) +
-           _buffer.key.capacity();
-  }
+  size_t MemoryUsage() const noexcept final { return _buffer.MemoryUsage(); }
 
   template<TokenLayout Layout, typename Sink>
   bool DoFill(duckdb::string_t value, Sink& sink);
 
  private:
-  duckdb::collation::Collator _collator;
+  const duckdb::collation::Collator& _collator;
   duckdb::collation::CollationBuffer _buffer;
 };
 

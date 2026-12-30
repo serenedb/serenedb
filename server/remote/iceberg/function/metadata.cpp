@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <magic_enum/magic_enum.hpp>
 #include <tuple>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -38,14 +39,13 @@ constexpr std::tuple kColumns{
         return IcebergManifestContentTypeToString(row.manifest->content);
       }},
   Col{"status",
-      [](const auto& row) {
-        return IcebergManifestEntryStatusTypeToString(row.entry->status);
-      }},
-  Col{"content",
-      [](const auto& row) {
-        return IcebergManifestEntryContentTypeToString(
-          row.entry->data_file.content);
-      }},
+      [](const auto& row) { return magic_enum::enum_name(row.entry->status); }},
+  Col{
+    "content",
+    [](const auto& row) {
+      return magic_enum::enum_name(row.entry->data_file.content);
+    },
+  },
   Col{"file_path",
       [](const auto& row) -> const auto& {
         return row.entry->data_file.file_path;

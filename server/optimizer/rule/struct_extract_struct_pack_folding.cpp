@@ -34,9 +34,12 @@ std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
     return nullptr;
   }
   // struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
-  auto result = std::move(packed_children[extract_data.index]);
-  return BoundCastExpression::AddCastToType(rewriter.context, std::move(result),
-                                            extract.Function().GetReturnType());
+  const auto& return_type = extract.GetReturnType();
+  return Expression::PreserveReturnType(
+    return_type,
+    BoundCastExpression::AddCastToType(
+      rewriter.context, std::move(packed_children[extract_data.index]),
+      return_type));
 }
 
 }  // namespace duckdb

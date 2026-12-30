@@ -11,29 +11,38 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE all_types AS FROM test_all_types();
 
-# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
+# the binary protocol can't hold the smallest DATE of test_all_types()
+skipif pg-wire-extended
+query rowsort r1
+SELECT * FROM all_types LIMIT 1
+----
+
+
+onlyif pg-wire-extended
 statement error
 SELECT * FROM all_types LIMIT 1
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
+db error: ERROR: date out of range
 
 
-# as above
+skipif pg-wire-extended
+query rowsort r1
+SELECT FIRST(COLUMNS(*)) FROM all_types
+----
+
+
+onlyif pg-wire-extended
 statement error
 SELECT FIRST(COLUMNS(*)) FROM all_types
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
+db error: ERROR: date out of range
 
 
-# as above
-statement error
+query rowsort r2
 SELECT * FROM all_types LIMIT 1 OFFSET 2
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
 
 
-# as above
-statement error
+query rowsort r2
 SELECT LAST(COLUMNS(*)) FROM all_types
 ----
-db error: ERROR: Type 'BIGNUM' is not supported

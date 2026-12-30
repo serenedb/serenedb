@@ -15,12 +15,15 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -123,9 +126,9 @@ bool Time::TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
 // microseconds and Z are optional
 // ISO 8601
 
-bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
+bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
+                           dtime_t& result, bool strict,
+                           optional_ptr<int32_t> nanos) {
   int32_t hour = -1, min = -1, sec = -1, micros = -1;
   pos = 0;
   if (nanos) {
@@ -151,14 +154,10 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Allow up to 9 digit hours to support intervals
-  hour = 0;
-  for (int32_t digits = 9; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
-    if (digits-- > 0) {
-      hour = hour * 10 + (buf[pos] - '0');
-    } else {
-      return false;
-    }
+  constexpr int32_t kTooManyHours = 99;
+  hour = buf[pos++] - '0';
+  for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+    hour = std::min(hour * 10 + (buf[pos] - '0'), kTooManyHours);
   }
 
   if (pos >= len) {
@@ -214,17 +213,14 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
   micros = 0;
   if (pos < len && buf[pos] == '.') {
     pos++;
-    // we expect some microseconds
-    int32_t mult = 100000;
-    if (nanos) {
-      // do we expect nanoseconds?
-      mult *= Interval::NANOS_PER_MICRO;
-    }
-    for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++, mult /= 10) {
-      if (mult > 0) {
-        micros += (buf[pos] - '0') * mult;
+    int32_t missing = nanos ? 9 : 6;
+    for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+      if (missing > 0) {
+        micros = micros * 10 + (buf[pos] - '0');
+        --missing;
       }
     }
+    micros *= kPowersOfTen<int32_t>[missing];
     if (nanos) {
       *nanos = UnsafeNumericCast<int32_t>(micros % Interval::NANOS_PER_MICRO);
       micros /= Interval::NANOS_PER_MICRO;
@@ -239,17 +235,11 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
   return true;
 }
 
-bool Time::TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
-  return Time::TryConvertInternal(buf, len, pos, result, strict, nanos);
-}
-
 bool Time::TryConvertTime(const char* buf, idx_t len, idx_t& pos,
                           dtime_t& result, bool strict,
                           optional_ptr<int32_t> nanos) {
-  if (!Time::TryConvertInternal(buf, strict ? len : FieldsEnd(buf, len), pos,
-                                result, strict, nanos)) {
+  if (!Time::TryConvertClock(buf, strict ? len : FieldsEnd(buf, len), pos,
+                             result, strict, nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t timestamp;
@@ -290,8 +280,8 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
   has_offset = false;
   zone = string_t(nullptr, 0);
   local.reset();
-  if (!Time::TryConvertInternal(buf, FieldsEnd(buf, len), pos, time_part, false,
-                                nanos)) {
+  if (!Time::TryConvertClock(buf, FieldsEnd(buf, len), pos, time_part, false,
+                             nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t parsed;
@@ -319,7 +309,7 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Interval parsing accepts larger hour counts, but we must limit ourselves to
+  // The clock can be past the end of the day, but we must limit ourselves to
   // <= 24:00:00
   if (time_part.value > Interval::MICROS_PER_DAY) {
     return false;
@@ -376,49 +366,28 @@ std::string Time::ConversionError(std::string_view str) {
                       "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
-std::string Time::ConversionError(string_t str) {
-  return Time::ConversionError(str.AsView());
-}
-
-dtime_t Time::FromCString(const char* buf, idx_t len, bool strict,
-                          optional_ptr<int32_t> nanos) {
-  dtime_t result;
-  idx_t pos;
-  if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-    throw ConversionException(ConversionError(std::string_view(buf, len)));
-  }
-  return result;
-}
-
 idx_t Time::WriteUTCOffset(int32_t offset_secs, char* data) {
-  const bool negative = offset_secs < 0;
-  const int32_t magnitude = negative ? -offset_secs : offset_secs;
-  const int32_t minutes =
-    magnitude % Interval::SECS_PER_HOUR / Interval::SECS_PER_MINUTE;
-  const int32_t secs = magnitude % Interval::SECS_PER_MINUTE;
-  idx_t length = 0;
-  data[length++] = negative ? '-' : '+';
-  TimeToStringCast::FormatTwoDigits(data + length,
-                                    magnitude / Interval::SECS_PER_HOUR);
-  length += 2;
-  if (minutes || secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, minutes);
-    length += 2;
+  const auto magnitude = static_cast<uint32_t>(std::abs(offset_secs));
+  if (magnitude >= 100 * Interval::SECS_PER_HOUR) [[unlikely]] {
+    throw OutOfRangeException("UTC offset %d is out of range", offset_secs);
   }
-  if (secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, secs);
-    length += 2;
+  char* out = data;
+  *out++ = offset_secs < 0 ? '-' : '+';
+  out = WriteDigitPair(out, magnitude / Interval::SECS_PER_HOUR);
+  const uint32_t rest = magnitude % Interval::SECS_PER_HOUR;
+  if (rest != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest / Interval::SECS_PER_MINUTE);
   }
-  return length;
+  if (rest % Interval::SECS_PER_MINUTE != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest % Interval::SECS_PER_MINUTE);
+  }
+  return out - data;
 }
 
-std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
+std::string Time::UTCOffsetText(int32_t offset_secs) {
   char buffer[UTC_OFFSET_MAX_LENGTH];
-  const auto offset_secs =
-    (hour_offset * Interval::MINS_PER_HOUR + minute_offset) *
-    Interval::SECS_PER_MINUTE;
   return std::string(buffer, WriteUTCOffset(offset_secs, buffer));
 }
 

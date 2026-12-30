@@ -66,7 +66,7 @@ class S3Store final : public Store {
   void Copy(std::string_view source, std::string_view target) final;
   bool MakeDirectory(std::string_view key) final;
 
-  UploadPolicy Policy() const final;
+  UploadPolicy Policy() const final { return Settings()->Policy(); }
   std::string UploadBegin(std::string_view key, bool checksum,
                           bool exclusive) final;
   UploadPart Upload(std::string_view key, std::string_view upload,
@@ -84,6 +84,8 @@ class S3Store final : public Store {
   bool Refresh(const Config& failed, const void* used);
   void ApplyEncryption(const Config& config, Op op,
                        http::HeaderMap& headers) const;
+  bool TryPostXml(Call& call, std::string_view xml, std::string& body,
+                  Failure& failure);
   std::string PostXml(Call& call, std::string_view xml);
 
   mutable absl::Mutex _mutex;

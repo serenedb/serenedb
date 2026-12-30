@@ -24,8 +24,6 @@ JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
 
 // LCOV_EXCL_STOP
 
-bool JoinRelationSet::Empty() const { return count == 0; }
-
 //! Returns true if sub is a subset of super
 bool JoinRelationSet::IsSubset(const JoinRelationSet& super,
                                const JoinRelationSet& sub) {
@@ -79,7 +77,7 @@ JoinRelationSet& JoinRelationSetManager::GetEmptyJoinRelationSet() {
     const irs::containers::FlatHashSet<RelationIndex> empty_bindings = {};
     empty_relation_set = GetJoinRelation(empty_bindings);
   }
-  return *empty_relation_set.get();
+  return *empty_relation_set;
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(

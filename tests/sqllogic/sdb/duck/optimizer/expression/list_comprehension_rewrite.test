@@ -108,6 +108,11 @@ statement ok
 INSERT INTO capture_t VALUES ([10, 9, 8, 7, 6], 8);
 
 query
+EXPLAIN SELECT [x + c FOR x IN l IF x > c] FROM capture_t;
+----
+logical_opt	<!REGEX>:.*list_apply.*list_filter.*list_apply.*
+
+query
 SELECT [x + c FOR x IN l IF x > c] FROM capture_t;
 ----
 {18,17}

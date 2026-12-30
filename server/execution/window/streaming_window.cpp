@@ -30,14 +30,6 @@
 
 namespace duckdb {
 
-PhysicalStreamingWindow::PhysicalStreamingWindow(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> select_list,
-  idx_t estimated_cardinality, PhysicalOperatorType type)
-  : PhysicalOperator(physical_plan, type, std::move(types),
-                     estimated_cardinality),
-    select_list(std::move(select_list)) {}
-
 class StreamingWindowGlobalState : public GlobalOperatorState {
  public:
   explicit StreamingWindowGlobalState(ClientContext& client);
@@ -147,7 +139,7 @@ class StreamingWindowState : public OperatorState {
   };
 
   explicit StreamingWindowState(ClientContext& client)
-    : initialized(false), allocator(Allocator::Get(client)) {}
+    : allocator(Allocator::Get(client)) {}
 
   ~StreamingWindowState() override = default;
 
@@ -183,11 +175,11 @@ class StreamingWindowState : public OperatorState {
     initialized = true;
   }
 
-  static inline void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
+  static void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
 
  public:
   //! We can't initialise until we have an input chunk
-  bool initialized;
+  bool initialized{false};
   //! Set when `delayed` has been flushed into the output by reference - we must
   //! defer resetting (resizing) it until the next call, by which point the
   //! referencing output chunk has been consumed.

@@ -1,0 +1,54 @@
+statement ok
+CREATE VIEW samples AS
+SELECT i, TIMESTAMP '2026-01-01' + i * INTERVAL '1 second' AS ts
+FROM range(128) AS t(i);
+
+query
+WITH frames AS (
+    SELECT i, otel_increase(i % 16, ts) OVER w AS gain,
+           otel_resets(i % 16, ts) OVER w AS resets,
+           round(otel_predict_linear(2 * i, ts, 5) OVER w, 6) AS prediction,
+           otel_increase([i, 2 * i], ts) OVER w AS buckets,
+           otel_increase(otel_exponential_histogram(0, i, 0, [1, i, 1], 0, [2 * i]), ts) OVER w AS h
+    FROM samples
+    WINDOW w AS (ORDER BY i ROWS BETWEEN 31 PRECEDING AND CURRENT ROW)
+)
+SELECT i, gain, resets, prediction, buckets, h.zero_count, h.positive_offset,
+       h.positive_bucket_counts, h.negative_bucket_counts
+FROM frames
+WHERE i IN (0, 1, 15, 16, 31, 32, 47, 64, 127)
+ORDER BY i;
+----
+i	gain	resets	prediction	buckets	zero_count	positive_offset	positive_bucket_counts	negative_bucket_counts
+0	NULL	0	NULL	NULL	NULL	NULL	NULL	NULL
+1	1	0	12	{1,2}	1	1	{1}	{2}
+15	15	0	40	{15,30}	15	1	{15}	{30}
+16	15	1	42	{16,32}	16	1	{16}	{32}
+31	30	1	72	{31,62}	31	1	{31}	{62}
+32	29	2	74	{31,62}	31	1	{31}	{62}
+47	30	1	104	{31,62}	31	1	{31}	{62}
+64	29	2	138	{31,62}	31	1	{31}	{62}
+127	30	1	264	{31,62}	31	1	{31}	{62}
+
+query
+WITH frames AS (
+    SELECT i, otel_delta(i, ts) FILTER (WHERE i % 2 = 0) OVER w AS delta,
+           otel_histogram_fraction(0, 1, [i, 64 - i], [1]) FILTER (WHERE i % 2 = 0) OVER w AS bounded,
+           otel_histogram_fraction(1, 2, otel_exponential_histogram(0, 0, 0, [i, 64 - i], 0, []))
+               FILTER (WHERE i % 2 = 0) OVER w AS exponential
+    FROM samples
+    WHERE i <= 64
+    WINDOW w AS (ORDER BY i ROWS BETWEEN 16 PRECEDING AND 16 FOLLOWING EXCLUDE CURRENT ROW)
+)
+SELECT i, delta, round(bounded, 6) AS bounded, round(exponential, 6) AS exponential
+FROM frames
+WHERE i IN (0, 16, 31, 32, 48, 64)
+ORDER BY i;
+----
+i	delta	bounded	exponential
+0	14	0.140625	0.140625
+16	32	0.25	0.25
+31	30	0.484375	0.484375
+32	32	0.5	0.5
+48	32	0.75	0.75
+64	14	0.859375	0.859375

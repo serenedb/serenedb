@@ -70,6 +70,8 @@ struct SessionSettings {
                                   duckdb::SetScope scope);
   static void CheckLock(const duckdb::ClientContext& context,
                         std::string_view name);
+  static void Check(duckdb::ClientContext& context, std::string_view name,
+                    const duckdb::Value& value);
   static duckdb::Value ValueOf(duckdb::ClientContext& context,
                                std::string_view name,
                                const duckdb::LogicalType& type,

@@ -17,12 +17,6 @@
 
 namespace duckdb {
 
-ResultFormatGlobalState::~ResultFormatGlobalState() = default;
-
-ResultFormatLocalState::~ResultFormatLocalState() = default;
-
-ResultFormat::~ResultFormat() = default;
-
 bool ResultFormat::NameEquals(const char* name) const {
   return std::string_view{Name()} == name;
 }
@@ -35,9 +29,6 @@ class ChunkFormatLocalState : public ResultFormatLocalState {
   std::unique_ptr<ChunkUnit> unit;
 };
 
-ChunkFormat::ChunkFormat(QueryResultMemoryType memory_type_p)
-  : memory_type(memory_type_p) {}
-
 const std::shared_ptr<ResultFormat>& ChunkFormat::InMemory() {
   static const std::shared_ptr<ResultFormat> format =
     std::make_shared<ChunkFormat>(QueryResultMemoryType::IN_MEMORY);
@@ -48,15 +39,6 @@ const std::shared_ptr<ResultFormat>& ChunkFormat::BufferManaged() {
   static const std::shared_ptr<ResultFormat> format =
     std::make_shared<ChunkFormat>(QueryResultMemoryType::BUFFER_MANAGED);
   return format;
-}
-
-QueryResultMemoryType ChunkFormat::MemoryType() const { return memory_type; }
-
-const char* ChunkFormat::Name() const { return NAME; }
-
-std::unique_ptr<ResultFormatGlobalState> ChunkFormat::InitGlobal(
-  const ResultFormatContext& context) {
-  return std::make_unique<ResultFormatGlobalState>();
 }
 
 std::unique_ptr<ResultFormatLocalState> ChunkFormat::InitLocal(

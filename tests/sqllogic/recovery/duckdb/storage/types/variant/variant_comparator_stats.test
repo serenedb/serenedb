@@ -45,15 +45,13 @@ SET SESSION preserve_insertion_order = true;
 
 # the comparator stats push the bucket (type-rank prefix) and the typed min/max, so the BLOB min/max
 # are exactly the comparator sort keys of the typed extremes (1 and 100)
-# serened's stats() writes a BLOB's bounds as DuckDB's escaped text, while its cast of a BLOB to text writes
-# PostgreSQL's hex: https://github.com/serenedb/serenedb/issues/3772
 query
 SELECT
 	s.min::VARCHAR = variant_comparator(1::INTEGER::VARIANT)::VARCHAR,
 	s.max::VARCHAR = variant_comparator(100::INTEGER::VARIANT)::VARCHAR
 FROM (SELECT stats(variant_comparator(col)) s FROM ints LIMIT 1);
 ----
-f	f
+t	t
 
 # the derived bounds must be correct - filtering against them returns the right rows
 query
@@ -163,15 +161,13 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # SQL-NULL rows are handled by validity and never widen the primitive bucket
-# serened's stats() writes a BLOB's bounds as DuckDB's escaped text, while its cast of a BLOB to text writes
-# PostgreSQL's hex: https://github.com/serenedb/serenedb/issues/3772
 query
 SELECT
 	s.min::VARCHAR = variant_comparator(1::INTEGER::VARIANT)::VARCHAR,
 	s.max::VARCHAR = variant_comparator(10::INTEGER::VARIANT)::VARCHAR
 FROM (SELECT stats(variant_comparator(col)) s FROM nullable_ints LIMIT 1);
 ----
-f	f
+t	t
 
 # ------------------------------ Not fully shredded -> no bounds ------------------------------
 

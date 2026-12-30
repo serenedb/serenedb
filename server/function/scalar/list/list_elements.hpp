@@ -32,6 +32,7 @@
 
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -425,14 +426,13 @@ class ListElements {
     _list = list;
     const auto begin = list.offset;
     const auto end = begin + list.length;
-    if (_is_flat &&
-        CountValid(_values->Validity(), begin, end) == list.length) {
+    if (_is_flat && _values->Validity().CountValid(begin, end) == list.length) {
       _current = {_values->Data() + begin, list.length};
       return;
     }
     if (_gathered.size() < list.length || _gathered.empty()) {
       _gathered.resize(std::max<size_t>(list.length, 1));
-      if (KEEPS_ROWS) {
+      if constexpr (KEEPS_ROWS) {
         _rows.resize(_gathered.size());
       }
     }
@@ -443,7 +443,7 @@ class ListElements {
     for (idx_t row = begin; values && row < end; ++row) {
       const auto index = _values->IndexOf(row);
       gathered[count] = values[index];
-      if (KEEPS_ROWS) {
+      if constexpr (KEEPS_ROWS) {
         rows[count] = row;
       }
       count += _values->IsValid(index);

@@ -22,11 +22,13 @@
 
 #include <absl/functional/overload.h>
 
+#include <limits>
+
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar/timestamptz/constant_args.hpp"
@@ -35,12 +37,13 @@
 namespace duckdb {
 
 struct ICUTimeBucketFast {
-  static constexpr int64_t DEFAULT_ORIGIN_MICROS_1 =
-    10959 * Interval::MICROS_PER_DAY;
   static constexpr int64_t DEFAULT_ORIGIN_MICROS_2 =
     10957 * Interval::MICROS_PER_DAY;
   static constexpr int64_t LAST_ARITHMETIC_MICROS =
     2932896LL * Interval::MICROS_PER_DAY;
+
+  static constexpr int64_t MAX_STEP_DAYS =
+    std::numeric_limits<int64_t>::max() / 2 / Interval::MICROS_PER_DAY;
 
   enum class Kind : uint8_t {
     MICROS,
@@ -62,69 +65,9 @@ struct ICUTimeBucketFast {
     return Kind::NONE;
   }
 
-  static inline bool InRange(int64_t micros) {
+  static bool InRange(int64_t micros) {
     return micros >= ZoneLUT::FIRST_ANNO_DOMINI &&
            micros <= LAST_ARITHMETIC_MICROS;
-  }
-
-  struct FixedBucket {
-    static constexpr auto UNIT = DateTruncUnit::Unit::MICROS;
-
-    int64_t origin;
-    int64_t width;
-
-    [[gnu::always_inline]] inline bool operator()(int64_t ts,
-                                                  int64_t& bucket) const {
-      if (!InRange(ts)) {
-        return false;
-      }
-      bucket = origin + DateTrunc::FloorDiv(ts - origin, width) * width;
-      return true;
-    }
-  };
-
-  struct MonthBucket {
-    static constexpr auto UNIT = DateTruncUnit::Unit::MONTHS;
-
-    int64_t origin;
-    int64_t width;
-
-    [[gnu::always_inline]] inline bool operator()(int64_t ts,
-                                                  int64_t& bucket) const {
-      if (!InRange(ts)) {
-        return false;
-      }
-      const auto months =
-        DateTrunc::FloorDiv(DateTrunc::MonthIndex(timestamp_t(ts)) - origin,
-                            width) *
-          width +
-        origin;
-      bucket = DateTrunc::MonthIndexStart(months).value;
-      return true;
-    }
-  };
-
-  static inline int64_t FixedWidth(Kind kind, interval_t width) {
-    return kind == Kind::MICROS
-             ? width.micros
-             : int64_t(width.days) * Interval::MICROS_PER_DAY;
-  }
-
-  static inline bool TryBucket(Kind kind, interval_t width, int64_t ts,
-                               int64_t origin, int64_t& bucket) {
-    if (!InRange(origin)) {
-      return false;
-    }
-    switch (kind) {
-      case Kind::MICROS:
-      case Kind::DAYS:
-        return FixedBucket{origin, FixedWidth(kind, width)}(ts, bucket);
-      case Kind::MONTHS:
-        return MonthBucket{DateTrunc::MonthIndex(timestamp_t(origin)),
-                           width.months}(ts, bucket);
-      default:
-        return false;
-    }
   }
 
   static bool TryGetConstantWidth(Vector& width_arg, interval_t& width,
@@ -136,104 +79,37 @@ struct ICUTimeBucketFast {
     return kind != Kind::NONE;
   }
 
-  struct CoveredBatch {
-    BucketStartBatch buckets;
-
-    bool operator()(const timestamp_tz_t* input, idx_t count,
-                    timestamp_tz_t* starts) const {
-      bool covered = true;
-      for (idx_t row = 0; row < count; row++) {
-        covered &= InRange(input[row].value);
-      }
-      return covered && buckets(input, count, starts);
-    }
-  };
-
-  template<typename FUN, typename... BATCH>
-  static bool Execute(Vector& ts_arg, Vector& result, idx_t count, FUN&& fun,
-                      const BATCH&... batch) {
+  template<typename FUN>
+  static bool Execute(Vector& ts_arg, Vector& result, idx_t count, FUN&& fun) {
     bool covered = true;
-    const auto execute_row = [&](timestamp_tz_t ts) {
-      if (!ts.IsFinite()) {
-        return ts;
-      }
-      int64_t bucket = 0;
-      if (!fun(ts.value, bucket)) [[unlikely]] {
-        covered = false;
-        return ts;
-      }
-      return timestamp_tz_t(bucket);
-    };
     UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
-      ts_arg, result, count, absl::Overload{execute_row, batch...});
+      ts_arg, result, count, [&](timestamp_tz_t ts) {
+        if (!ts.IsFinite()) {
+          return ts;
+        }
+        int64_t bucket = 0;
+        if (!fun(ts.value, bucket)) [[unlikely]] {
+          covered = false;
+          return ts;
+        }
+        return timestamp_tz_t(bucket);
+      });
     return covered;
   }
 
-  template<typename BUCKET>
-  static bool ExecuteBuckets(Vector& ts_arg, Vector& result, idx_t count,
-                             const BUCKET& bucket) {
-    return Execute(ts_arg, result, count, bucket,
-                   CoveredBatch{BucketStartBatch(DateTruncUnit{
-                     BUCKET::UNIT, bucket.width, bucket.origin})});
-  }
-
-  static bool Dispatch(Kind kind, interval_t width, int64_t origin,
-                       Vector& ts_arg, Vector& result, idx_t count) {
-    if (!InRange(origin)) {
-      return false;
-    }
-    switch (kind) {
-      case Kind::MICROS:
-      case Kind::DAYS:
-        return ExecuteBuckets(ts_arg, result, count,
-                              FixedBucket{origin, FixedWidth(kind, width)});
-      case Kind::MONTHS:
-        return ExecuteBuckets(
-          ts_arg, result, count,
-          MonthBucket{DateTrunc::MonthIndex(timestamp_t(origin)),
-                      width.months});
-      default:
-        return false;
-    }
-  }
-
-  static bool TryBinary(DataChunk& args, Vector& result) {
-    interval_t width;
-    Kind kind;
-    if (!TryGetConstantWidth(args.data[0], width, kind)) {
-      return false;
-    }
-    const auto origin =
-      kind == Kind::MONTHS ? DEFAULT_ORIGIN_MICROS_2 : DEFAULT_ORIGIN_MICROS_1;
-    return Dispatch(kind, width, origin, args.data[1], result, args.size());
-  }
-
-  static bool TryOffset(DataChunk& args, Vector& result) {
-    interval_t width;
-    Kind kind;
-    interval_t offset;
-    if (!TryGetConstantWidth(args.data[0], width, kind) ||
-        kind == Kind::MONTHS ||
-        !ICUConstantArgs::TryGet(args.data[2], offset)) {
-      return false;
-    }
-    if (offset.months != 0) {
-      return false;
-    }
-    const auto shift = Interval::GetMicro(offset);
-    return Execute(
-      args.data[1], result, args.size(), [&](int64_t ts, int64_t& bucket) {
-        int64_t shifted = 0;
-        int64_t moved = 0;
-        if (!TrySubtractOperator::Operation<int64_t, int64_t, int64_t>(
-              ts, shift, shifted) ||
-            !TryBucket(kind, width, shifted, DEFAULT_ORIGIN_MICROS_1, bucket) ||
-            !TryAddOperator::Operation<int64_t, int64_t, int64_t>(bucket, shift,
-                                                                  moved)) {
-          return false;
-        }
-        bucket = moved;
-        return true;
+  static void FixedBuckets(Vector& ts_arg, Vector& result, idx_t count,
+                           int64_t width, int64_t origin) {
+    const auto anchor = DateTrunc::FloorMod(origin, width);
+    UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
+      ts_arg, result, count,
+      absl::Overload{
+        [&](timestamp_tz_t ts) {
+          return ts.IsFinite() ? timestamp_tz_t(DateTrunc::BucketStart(
+                                   ts.value, width, anchor))
+                               : ts;
+        },
+        BucketStartBatch(
+          DateTruncUnit{DateTruncUnit::Unit::MICROS, width, anchor}),
       });
   }
 
@@ -473,10 +349,12 @@ struct ICUTimeBucketFast {
                        Vector& result, idx_t count) {
     switch (kind) {
       case Kind::MICROS:
-        return Dispatch(kind, width, origin, ts_arg, result, count);
+        FixedBuckets(ts_arg, result, count, width.micros, origin);
+        return true;
       case Kind::DAYS: {
         DayOrigin day_origin;
-        if (!TryDayOrigin(lut, origin, day_origin)) {
+        if (width.days > MAX_STEP_DAYS ||
+            !TryDayOrigin(lut, origin, day_origin)) {
           return false;
         }
         DayCache cache;
@@ -523,7 +401,7 @@ struct ICUTimeBucketFast {
         month_origin = DateTrunc::MonthIndex(origin_day);
       }
     } else if (kind != Kind::MONTHS &&
-               !lut->TryResolve(DEFAULT_ORIGIN_MICROS_1, origin)) {
+               !lut->TryResolve(DateTrunc::BUCKET_ORIGIN_MICROS, origin)) {
       return false;
     }
     return TryZoned(*lut, kind, width, origin, month_origin, args.data[1],
@@ -536,21 +414,6 @@ struct ICUTimeBucketFast {
 
   static bool TryTimeZoneOrigin(DataChunk& args, Vector& result) {
     return TryZonedBuckets(args, result, &args.data[3]);
-  }
-
-  static bool TryOrigin(DataChunk& args, Vector& result) {
-    interval_t width;
-    Kind kind;
-    timestamp_tz_t origin;
-    if (!TryGetConstantWidth(args.data[0], width, kind) ||
-        !ICUConstantArgs::TryGet(args.data[2], origin)) {
-      return false;
-    }
-    if (!origin.IsFinite()) {
-      return false;
-    }
-    return Dispatch(kind, width, origin.value, args.data[1], result,
-                    args.size());
   }
 };
 

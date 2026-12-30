@@ -230,8 +230,8 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
   // this is one aggregate state per entry per level
   idx_t internal_nodes = 0;
   levels_flat_start.push_back(internal_nodes);
-  for (idx_t level_nr = 0; level_nr < zipped_tree.tree.size(); ++level_nr) {
-    internal_nodes += zipped_tree.tree[level_nr].first.size();
+  for (const auto& level : zipped_tree.tree) {
+    internal_nodes += level.first.size();
     levels_flat_start.push_back(internal_nodes);
   }
   levels_flat_native.Allocate(internal_nodes);
@@ -369,7 +369,7 @@ class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
   //! Reused state pointers for combining tree elements
   Vector statel;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! The frame boundaries, used for the window functions
   SubFrames frames;
 
@@ -387,8 +387,7 @@ WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
     gdstate(gdstate),
     statef(context.client, gdstate.aggr),
     statep(LogicalType::POINTER),
-    statel(LogicalType::POINTER),
-    flush_count(0) {
+    statel(LogicalType::POINTER) {
   InitSubFrames(frames, gdstate.aggregator.exclude_mode);
 
   if (gdstate.sort) {
@@ -765,8 +764,7 @@ void WindowDistinctAggregatorLocalState::Evaluate(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t rid) {
       auto agg_state = statef.GetStatePtr(rid);
 
-      // TODO: Extend AggregateLowerBound to handle subframes, just like
-      // SelectNth.
+      // TODO: Extend AggregateLowerBound to handle subframes.
       const auto lower = frames[0].start;
       const auto upper = frames[0].end;
       merge_sort_tree.AggregateLowerBound(

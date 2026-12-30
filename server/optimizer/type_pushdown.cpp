@@ -71,11 +71,7 @@ bool AppliesColumnFunction(const Expression& expr) {
       ExpressionFilter::GetLengthComparison(expr)) {
     return true;
   }
-  bool applies = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    applies = applies || AppliesColumnFunction(child);
-  });
-  return applies;
+  return ExpressionIterator::AnyChild(expr, AppliesColumnFunction);
 }
 
 void EmptinessAsLength(ClientContext& context,
@@ -291,19 +287,15 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
   if (!binding) {
     return nullptr;
   }
-  auto& col_to_cast = binding->analysis.col_to_expr;
-
-  if (auto it = col_to_cast.find(binding->column_index);
-      it == col_to_cast.end()) {
-    // Only a top-level projection cast starts a candidate.
-    if (top_level_casts.count(&expr)) {
-      col_to_cast.emplace(binding->column_index, &expr);
-      binding->analysis.worth_pushing.insert(binding->column_index);
-    }
-  } else if (it->second == nullptr ||
-             it->second->GetReturnType() != expr.GetReturnType() ||
-             BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
-               *it->second)) != BoundCastExpression::IsTryCast(expr)) {
+  const auto [it, inserted] =
+    binding->analysis.col_to_expr.emplace(binding->column_index, &expr);
+  if (top_level_casts.contains(&expr)) {
+    binding->analysis.worth_pushing.insert(binding->column_index);
+  }
+  if (!inserted &&
+      (!it->second || it->second->GetReturnType() != expr.GetReturnType() ||
+       BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(
+         *it->second)) != BoundCastExpression::IsTryCast(expr))) {
     // Different target type, or already a conflict.
     // If reader can push CAST but not TRY_CAST or vice versa, we can't
     // pretend thery are the same
@@ -329,7 +321,7 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     // LogicalProjection types are resolved by calling
     // LogicalProjection::ResolveTypes, so we need to check whether types in
     // projection have been resolved, and updated them only if needed.
-    if (projection != nullptr && !projection->types.empty()) {
+    if (projection && !projection->types.empty()) {
       projection->types[projection_column_index] = return_type;
     }
   }
@@ -363,21 +355,15 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
     analysis.get.returned_types[analysis.StorageIndex(column_index)];
   bound_col_base->SetReturnType(return_type);
   // Same as in CastReplace::VisitReplace(BoundColumnRefExpression)
-  if (projection != nullptr && !projection->types.empty()) {
+  if (projection && !projection->types.empty()) {
     projection->types[projection_column_index] = return_type;
   }
   return std::move(bound_col_base);
 }
 
-CastCollect::CastCollect(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
-  return it != analysis.col_to_expr.end() && it->second != nullptr;
+  return it != analysis.col_to_expr.end() && it->second;
 }
 
 void KeepColumns(LogicalOperator& op, Analyses& analyses,
@@ -449,10 +435,6 @@ std::string PushedColumnName(const Expression& expr, const Identifier& column) {
   downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
     column);
   return pushed->ToString();
-}
-
-idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
-  return get.GetColumnIds()[idx].GetPrimaryIndex();
 }
 
 }  // namespace duckdb

@@ -32,13 +32,13 @@ struct CastScope {};
 //! Extra data that can be attached to a bind function of a cast, and is
 //! available during binding
 struct BindCastInfo {
-  virtual ~BindCastInfo();
+  virtual ~BindCastInfo() = default;
 };
 
 //! Extra data that can be returned by the bind of a cast, and is available
 //! during execution of a cast
 struct BoundCastData {
-  virtual ~BoundCastData();
+  virtual ~BoundCastData() = default;
 
   virtual std::unique_ptr<BoundCastData> Copy() const = 0;
 };
@@ -60,6 +60,7 @@ struct CastParameters {
                  optional_ptr<FunctionLocalState> local_state)
     : cast_data(cast_data),
       strict(parent.strict),
+      nullify_parent(parent.nullify_parent),
       error_message(parent.error_message),
       local_state(local_state),
       query_location(parent.query_location),
@@ -102,17 +103,22 @@ struct CastLocalStateParameters {
   const CastScope* scope = nullptr;
 };
 
-typedef bool (*cast_function_t)(Vector& source, Vector& result, idx_t count,
-                                CastParameters& parameters);
-typedef std::unique_ptr<FunctionLocalState> (*init_cast_local_state_t)(
-  CastLocalStateParameters& parameters);
+using cast_function_t = bool (*)(Vector& source, Vector& result, idx_t count,
+                                 CastParameters& parameters);
+using init_cast_local_state_t =
+  std::unique_ptr<FunctionLocalState> (*)(CastLocalStateParameters& parameters);
 
 struct CastStatisticsInput {
   CastStatisticsInput(BoundCastInfo& bound_cast_p,
                       const LogicalType& source_type_p,
                       const LogicalType& target_type_p,
                       const BaseStatistics& child_stats_p,
-                      optional_ptr<ClientContext> context_p = nullptr);
+                      optional_ptr<ClientContext> context_p = nullptr)
+    : source_type(source_type_p),
+      target_type(target_type_p),
+      child_stats(child_stats_p),
+      context(context_p),
+      bound_cast(bound_cast_p) {}
 
   //! Replace the execution function while preserving the callback for later
   //! propagation passes
@@ -128,8 +134,8 @@ struct CastStatisticsInput {
   BoundCastInfo& bound_cast;
 };
 
-typedef std::unique_ptr<BaseStatistics> (*cast_statistics_t)(
-  CastStatisticsInput& input);
+using cast_statistics_t =
+  std::unique_ptr<BaseStatistics> (*)(CastStatisticsInput& input);
 
 struct BoundCastInfo {
   friend struct CastStatisticsInput;
@@ -189,7 +195,8 @@ struct BoundCastInfo {
 
 struct BindCastInput {
   BindCastInput(CastFunctionSet& function_set, optional_ptr<BindCastInfo> info,
-                optional_ptr<ClientContext> context);
+                optional_ptr<ClientContext> context)
+    : function_set(function_set), info(info), context(context) {}
 
   CastFunctionSet& function_set;
   optional_ptr<BindCastInfo> info;
@@ -230,18 +237,12 @@ struct DefaultCasts {
   static BoundCastInfo BitCastSwitch(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target);
-  static BoundCastInfo DateCastSwitch(BindCastInput& input,
-                                      const LogicalType& source,
-                                      const LogicalType& target);
   static BoundCastInfo DecimalCastSwitch(BindCastInput& input,
                                          const LogicalType& source,
                                          const LogicalType& target);
   static BoundCastInfo EnumCastSwitch(BindCastInput& input,
                                       const LogicalType& source,
                                       const LogicalType& target);
-  static BoundCastInfo IntervalCastSwitch(BindCastInput& input,
-                                          const LogicalType& source,
-                                          const LogicalType& target);
   static BoundCastInfo ListCastSwitch(BindCastInput& input,
                                       const LogicalType& source,
                                       const LogicalType& target);
@@ -260,39 +261,15 @@ struct DefaultCasts {
   static BoundCastInfo StringCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
+  static BoundCastInfo TemporalCastSwitch(BindCastInput& input,
+                                          const LogicalType& source,
+                                          const LogicalType& target);
   static BoundCastInfo StructCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
   static BoundCastInfo TupleCastSwitch(BindCastInput& input,
                                        const LogicalType& source,
                                        const LogicalType& target);
-  static BoundCastInfo TimeCastSwitch(BindCastInput& input,
-                                      const LogicalType& source,
-                                      const LogicalType& target);
-  static BoundCastInfo TimeNsCastSwitch(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
-  static BoundCastInfo TimeTzCastSwitch(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
-  static BoundCastInfo TimestampCastSwitch(BindCastInput& input,
-                                           const LogicalType& source,
-                                           const LogicalType& target);
-  static BoundCastInfo TimestampTzCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampTzNsCastSwitch(BindCastInput& input,
-                                               const LogicalType& source,
-                                               const LogicalType& target);
-  static BoundCastInfo TimestampNsCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampMsCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampSecCastSwitch(BindCastInput& input,
-                                              const LogicalType& source,
-                                              const LogicalType& target);
   static BoundCastInfo UnionCastSwitch(BindCastInput& input,
                                        const LogicalType& source,
                                        const LogicalType& target);

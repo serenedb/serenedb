@@ -18,9 +18,6 @@
 
 namespace duckdb {
 
-DeleteQueryNode::DeleteQueryNode()
-  : QueryNode(QueryNodeType::DELETE_QUERY_NODE) {}
-
 std::string DeleteQueryNode::ToString() const {
   const bool has_using = !using_clauses.empty();
   const bool has_returning = !returning_list.empty();

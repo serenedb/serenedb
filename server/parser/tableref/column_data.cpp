@@ -12,19 +12,16 @@
 #include "server/parser/tableref/column_data.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
-ColumnDataRef::ColumnDataRef(
-  optionally_owned_ptr<ColumnDataCollection> collection_p,
-  std::vector<Identifier> expected_names)
-  : TableRef(TableReferenceType::COLUMN_DATA),
-    expected_names(std::move(expected_names)),
-    collection(std::move(collection_p)) {}
-
-std::string ColumnDataRef::ToString() const {
-  return BaseToString(collection->ToString(), expected_names);
+void ColumnDataRef::VerifyCollection(const Deserializer& deserializer) const {
+  deserializer.RequirePart("collection", collection);
+  if (expected_names.size() > collection->ColumnCount()) {
+    deserializer.ThrowInvalid("A collection has more names than columns");
+  }
 }
 
 bool ColumnDataRef::Equals(const TableRef& other_p) const {

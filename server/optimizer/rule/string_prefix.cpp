@@ -59,11 +59,12 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
       return RewriteAsNull(comparison);
     }
     num_characters = count.GetValue<int64_t>();
-    // Left counts from the end for negative values. Larger values must preserve
-    // the error.
-    if (num_characters < 0 ||
-        num_characters > std::numeric_limits<uint32_t>::max()) {
+    // Left counts from the end for negative values.
+    if (num_characters < 0) {
       return nullptr;
+    }
+    if (num_characters > std::numeric_limits<uint32_t>::max()) {
+      return RewriteAsEquality(std::move(children[0]), constant.GetValue());
     }
   } else if (function_name == "substring" || function_name == "substr") {
     D_ASSERT(children.size() == 2 || children.size() == 3);
@@ -79,14 +80,14 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
       // substr(s, 1) is the same as comparing the entire string
       return RewriteAsEquality(std::move(children[0]), constant.GetValue());
     }
-    if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* length = BoundConstantExpression::TryGet(*children[2]);
+    if (!length) {
       return nullptr;
     }
-    auto& length = downCast<BoundConstantExpression>(*children[2]).GetValue();
-    if (length.IsNull()) {
+    if (length->IsNull()) {
       return RewriteAsNull(comparison);
     }
-    num_characters = length.GetValue<int64_t>();
+    num_characters = length->GetValue<int64_t>();
     if (num_characters < 0 ||
         num_characters > std::numeric_limits<uint32_t>::max()) {
       return nullptr;

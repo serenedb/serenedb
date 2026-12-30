@@ -48,6 +48,12 @@ struct ReadSingleParquetFileData : public TableFunctionData {
   irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
     projection_expressions;
 
+  bool SupportStatementCache() const override { return false; }
+
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<ReadSingleParquetFileData>(*this);
+  }
+
   //! Read the given column as the result of an expression on it - the column
   //! then has the type of that result
   void AddProjectionExpression(
@@ -506,7 +512,7 @@ static void ReadSingleParquetFileLookup(ClientContext& context,
     std::vector<idx_t> output_to_scan_col(output.ColumnCount());
     absl::c_iota(output_to_scan_col, 0);
     lstate.lookup = std::make_unique<ParquetLookupCursor>(
-      context, reader, output.GetTypes(), std::move(output_to_scan_col));
+      context, output.GetTypes(), std::move(output_to_scan_col));
   }
   ParquetLookupRows(context, reader, gstate.state, *lstate.lookup,
                     input.pk_lookups, input.pk_survivors, output);
@@ -604,14 +610,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   }
   const idx_t idx = column_id.GetPrimaryIndex();
   // Don't do pushdown of strlen to hive and filename columns
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   auto& reader = downCast<TableFunctionFileReader>(*bind_data.initial_reader);
@@ -674,6 +673,11 @@ TableFunction ParquetScanFunction::GetSingleFileFunction() {
   read_parquet.get_metrics = ReadSingleParquetFileGetMetrics;
   read_parquet.projection_pushdown = true;
   read_parquet.late_materialization = true;
+  read_parquet.get_row_id_columns = [](ClientContext&,
+                                       optional_ptr<FunctionData>) {
+    return std::vector<column_t>{
+      MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER};
+  };
   read_parquet.filter_pushdown = true;
   read_parquet.filter_prune = true;
   ParquetScanFunction::AddNamedParameters(read_parquet);

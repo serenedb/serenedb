@@ -30,14 +30,18 @@ class LogicalOrder : public LogicalOperator {
     LogicalOperatorType::LOGICAL_ORDER_BY;
 
  public:
-  explicit LogicalOrder(std::vector<BoundOrderByNode> orders);
+  explicit LogicalOrder(std::vector<BoundOrderByNode> orders)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_ORDER_BY),
+      orders(std::move(orders)) {}
 
   std::vector<BoundOrderByNode> orders;
   std::vector<ProjectionIndex> projection_map;
   std::optional<RangeSplit> split;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
 
   bool HasProjectionMap() const override { return !projection_map.empty(); }
 
@@ -48,7 +52,9 @@ class LogicalOrder : public LogicalOperator {
 
  protected:
   void ResolveTypes() override;
-  optional_ptr<LogicalOperator> GetBindingChild() override;
+  optional_ptr<LogicalOperator> GetBindingChild() override {
+    return children[0].get();
+  }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 

@@ -133,12 +133,6 @@ class BindContext {
                         std::vector<LogicalType>& result_types) const;
 
   Binding& AddBinding(std::unique_ptr<Binding> binding);
-  void AddTableFunction(TableIndex index, const Identifier& alias,
-                        const std::vector<Identifier>& names,
-                        const std::vector<LogicalType>& types,
-                        std::vector<ColumnIndex>& bound_column_ids,
-                        virtual_column_map_t virtual_columns,
-                        std::vector<column_t> row_id_columns = {});
   Binding& AddSubquery(TableIndex index, const Identifier& alias,
                        const std::vector<Identifier>& column_aliases,
                        BoundStatement& subquery);
@@ -176,6 +170,8 @@ class BindContext {
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,
                                                ExpressionBinder* reader);
+  static std::unique_ptr<ParsedExpression> NullWithoutRow(
+    const Binding& table, std::unique_ptr<ParsedExpression> value);
 
  private:
   auto Meant(const QualifiedNameView& table) const;

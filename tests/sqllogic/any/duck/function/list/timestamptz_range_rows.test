@@ -1,0 +1,50 @@
+statement ok
+SET SESSION TimeZone = 'America/New_York';
+
+
+query
+WITH intervals(id, start_at, end_at, step) AS (
+    VALUES (1, TIMESTAMPTZ '2024-03-09 05:00:00+00', TIMESTAMPTZ '2024-03-11 04:00:00+00', INTERVAL '1 day'),
+           (2, TIMESTAMPTZ '2024-03-09 05:00:00+00', TIMESTAMPTZ '2024-03-11 04:00:00+00', INTERVAL '24 hours'),
+           (3, TIMESTAMPTZ '2024-11-04 05:00:00+00', TIMESTAMPTZ '2024-11-02 04:00:00+00', INTERVAL '-1 day'),
+           (4, TIMESTAMPTZ '2024-11-04 05:00:00+00', TIMESTAMPTZ '2024-11-02 04:00:00+00', INTERVAL '-24 hours'),
+           (5, NULL, TIMESTAMPTZ '2024-03-11 04:00:00+00', INTERVAL '1 day'),
+           (6, TIMESTAMPTZ '2024-03-09 05:00:00+00', NULL, INTERVAL '1 day'),
+           (7, TIMESTAMPTZ '2024-03-09 05:00:00+00', TIMESTAMPTZ '2024-03-11 04:00:00+00', NULL),
+           (8, TIMESTAMPTZ '2024-03-11 04:00:00+00', TIMESTAMPTZ '2024-03-11 04:00:00+00', INTERVAL '-1 day')
+), series AS (
+    SELECT id, range(start_at, end_at, step) AS exclusive_values,
+           list_transform(generate_series(start_at, end_at, step), lambda instant: instant AT TIME ZONE 'UTC') AS inclusive_values
+    FROM intervals
+)
+SELECT id, len(exclusive_values) AS exclusive_n, len(inclusive_values) AS inclusive_n,
+       exclusive_values[-1] AT TIME ZONE 'UTC' AS last_exclusive, inclusive_values[-1] AS last_inclusive
+FROM series ORDER BY id;
+----
+id	exclusive_n	inclusive_n	last_exclusive	last_inclusive
+1	2	3	2024-03-10 05:00:00	2024-03-11 04:00:00
+2	2	2	2024-03-10 05:00:00	2024-03-10 05:00:00
+3	2	3	2024-11-03 04:00:00	2024-11-02 04:00:00
+4	3	3	2024-11-02 05:00:00	2024-11-02 05:00:00
+5	NULL	NULL	NULL	NULL
+6	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL
+8	0	1	NULL	2024-03-11 04:00:00
+
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+
+query
+SELECT len(points) AS n, points[2048] AS boundary, points[-1] AS last_instant
+FROM (SELECT range(TIMESTAMPTZ '2000-01-01 00:00:00+00',
+                   TIMESTAMPTZ '2000-01-01 00:00:01.048576+00',
+                   INTERVAL '1 microsecond') AS points) t;
+----
+n	boundary	last_instant
+1048576	2000-01-01 00:00:00.002047+00	2000-01-01 00:00:01.048575+00
+
+
+statement ok
+RESET TimeZone;

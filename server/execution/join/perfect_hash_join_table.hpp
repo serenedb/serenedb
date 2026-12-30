@@ -44,7 +44,7 @@ class PerfectHashJoinTable {
     D_ASSERT(type != Type::DICTIONARY);
     D_ASSERT(!track_matches || type == Type::BITMAP);
   }
-  virtual ~PerfectHashJoinTable();
+  virtual ~PerfectHashJoinTable() = default;
 
   static std::unique_ptr<PerfectHashJoinTable> Create(PhysicalType key_type,
                                                       Type type,

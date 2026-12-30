@@ -125,8 +125,8 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   child_list_t<LogicalType> cast_children;
   for (idx_t i = 0; i < struct_children.size(); i++) {
     auto& child = struct_children[i];
-    cast_children.push_back(std::make_pair(
-      child.first, compatible_children[i] ? max_child_type : child.second));
+    cast_children.emplace_back(
+      child.first, compatible_children[i] ? max_child_type : child.second);
     if (compatible_children[i]) {
       bound_function.GetArguments()[1] = max_child_type;
     }

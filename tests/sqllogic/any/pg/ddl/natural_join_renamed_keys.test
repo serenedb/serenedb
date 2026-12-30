@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE njrk_left (id int, value_left text);
+
+statement ok
+CREATE TABLE njrk_right (id int, value_right int);
+
+statement ok
+CREATE VIEW njrk_joined AS
+SELECT id, value_left, value_right FROM njrk_left NATURAL JOIN njrk_right;
+
+statement ok
+ALTER TABLE njrk_left RENAME COLUMN id TO account;
+
+statement ok
+ALTER TABLE njrk_right RENAME COLUMN value_right TO account;
+
+statement ok
+INSERT INTO njrk_left VALUES (1, 'one'), (2, 'two');
+
+statement ok
+INSERT INTO njrk_right VALUES (1, 2), (2, 1);
+
+query
+SELECT id, value_left, value_right FROM njrk_joined ORDER BY id;
+----
+id	value_left	value_right
+1	one	2
+2	two	1
+
+query
+SELECT strpos(pg_get_viewdef('njrk_joined'::regclass), 'account') > 0 AS reflects_rename;
+----
+reflects_rename
+t
+
+statement ok
+DROP VIEW njrk_joined;
+
+statement ok
+DROP TABLE njrk_left, njrk_right;

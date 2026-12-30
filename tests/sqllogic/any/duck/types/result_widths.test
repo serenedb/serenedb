@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE result_widths AS
+SELECT TRUE AS flag, (-5)::TINYINT AS i8, 1000::SMALLINT AS i16,
+       3.5::FLOAT AS f, 2.5::DOUBLE AS d, 99999999999999999999::HUGEINT AS h,
+       INTERVAL '3 months 4 days 5 microseconds' AS span_,
+       DATE '2026-05-19' AS day_, TIMESTAMP '2026-05-19 12:00:00' AS moment;
+
+query
+SELECT flag, i8, i16, f, d, h, datepart('month', span_) AS months,
+       datepart('day', span_) AS days, datepart('microsecond', span_) AS micros, day_, moment
+FROM result_widths;
+----
+flag	i8	i16	f	d	h	months	days	micros	day_	moment
+t	-5	1000	3.5	2.5	99999999999999999999	3	4	5	2026-05-19	2026-05-19 12:00:00
+
+statement ok
+CREATE TABLE result_decimals(d16 DECIMAL(4,2), d32 DECIMAL(8,4), d64 DECIMAL(18,5), d128 DECIMAL(28,6));
+
+statement ok
+INSERT INTO result_decimals VALUES (12.34, 1234.5678, 1234567890.12345, 1234567890123456789.012345),
+                                   (-0.5, NULL, 12.3, -123.45);
+
+query
+SELECT d16, d32, d64, d128, d16::DOUBLE AS as_double FROM result_decimals ORDER BY d16;
+----
+d16	d32	d64	d128	as_double
+-0.50	NULL	12.30000	-123.450000	-0.5
+12.34	1234.5678	1234567890.12345	1234567890123456789.012345	12.34
+
+query
+SELECT '123456789012.345678'::DECIMAL(18,6) AS d, '12.34'::DECIMAL(4,2) AS fits,
+       try_cast('300.00' AS DECIMAL(4,2)) AS too_wide;
+----
+d	fits	too_wide
+123456789012.345678	12.34	NULL
+
+statement ok
+CREATE TABLE result_bytes(id INTEGER, s VARCHAR, b BLOB, bits BIT, n BIGNUM);
+
+statement ok
+INSERT INTO result_bytes VALUES
+    (1, 'short', from_hex('DEADBEEF'), '11111111', '340282366920938463463374607431768211455'),
+    (2, repeat('x', 50), 'ABCDEFGHIJKLMNO', '101', '-256'),
+    (3, '', from_hex('68656C6C6F00776F726C64'), NULL, '0'),
+    (4, NULL, NULL, NULL, NULL),
+    (5, 'inline', from_hex('00FF10007F'), '10101', '66051'),
+    (6, 'over twelve bytes', from_hex('00FF10007F00FF10007F00FF10007F'), '0', '-66051');
+
+query
+SELECT id, length(s) AS chars, s, hex(b) AS bytes_, bits::VARCHAR AS digits, n::VARCHAR AS decimal_text
+FROM result_bytes ORDER BY id;
+----
+id	chars	s	bytes_	digits	decimal_text
+1	5	short	DEADBEEF	11111111	340282366920938463463374607431768211455
+2	50	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	4142434445464748494A4B4C4D4E4F	101	-256
+3	0	(empty)	68656C6C6F00776F726C64	NULL	0
+4	NULL	NULL	NULL	NULL	NULL
+5	6	inline	00FF10007F	10101	66051
+6	17	over twelve bytes	00FF10007F00FF10007F00FF10007F	0	-66051

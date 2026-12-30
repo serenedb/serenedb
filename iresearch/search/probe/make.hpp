@@ -51,7 +51,7 @@ inline auto ScoredClauseOf(const SegmentView& segment,
                            const detail::ScoreRecipe& recipe) {
   return [&](const detail::PostingClause& posting, const QueryBuilder* child,
              uint64_t interrogations) -> Node::ptr {
-    if (child == nullptr) {
+    if (!child) {
       return MakePostingScored(posting, segment, recipe);
     }
     return child->PlanProbe(ctx, interrogations);

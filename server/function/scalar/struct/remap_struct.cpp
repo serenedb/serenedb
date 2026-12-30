@@ -31,6 +31,7 @@ namespace {
 struct RemapColumnInfo {
   optional_idx index;
   optional_idx default_index;
+  bool is_nested = false;
   std::vector<RemapColumnInfo> child_remap_info;
 
   bool operator==(const RemapColumnInfo& rhs) const = default;
@@ -66,7 +67,7 @@ void RemapChildVectors(
   // set up the correct vector references
   for (idx_t i = 0; i < remap_info.size(); i++) {
     auto& remap = remap_info[i];
-    if (remap.index.IsValid() && !remap.child_remap_info.empty()) {
+    if (remap.index.IsValid() && remap.is_nested) {
       // nested remap - recurse
       auto& input_vector = input_vectors[remap.index.GetIndex()];
       std::reference_wrapper<Vector> child_default = default_vector;
@@ -210,15 +211,11 @@ void RemapStruct(Vector& input, Vector& default_vector, Vector& result,
   }
 
   //! Build up the input for remapping the children of the struct
-  std::vector<std::reference_wrapper<Vector>> input_vectors;
-  for (auto& child : input_child_vectors) {
-    input_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> input_vectors{
+    std::from_range, input_child_vectors};
 
-  std::vector<std::reference_wrapper<Vector>> result_vectors;
-  for (auto& child : result_child_vectors) {
-    result_vectors.emplace_back(child);
-  }
+  std::vector<std::reference_wrapper<Vector>> result_vectors{
+    std::from_range, result_child_vectors};
 
   RemapChildVectors(result, input_vectors, result_vectors, remap_info,
                     default_vector, has_top_level_null, result_size);
@@ -440,12 +437,12 @@ struct RemapEntry {
         // the entry exists - add the default index
         result_entry->second.default_index = default_idx;
       }
+      if (!result_entry->second.child_remaps || !entry->second.child_map) {
+        throw BinderException("No child remaps found");
+      }
       auto& child_types = StructType::GetChildTypes(default_type);
       for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
         auto& child_default = child_types[child_idx];
-        if (!result_entry->second.child_remaps || !entry->second.child_map) {
-          throw BinderException("No child remaps found");
-        }
         HandleDefault(child_idx, child_default.first.GetIdentifierName(),
                       child_default.second, *entry->second.child_map,
                       *result_entry->second.child_remaps);
@@ -469,10 +466,7 @@ struct RemapEntry {
     std::span<const std::pair<Identifier, LogicalType>> target_children,
     const identifier_map_t<RemapEntry>& remap_map) {
     std::vector<RemapColumnInfo> result;
-    for (idx_t target_idx = 0; target_idx < target_children.size();
-         target_idx++) {
-      auto& target_name = target_children[target_idx].first;
-      auto& child_type = target_children[target_idx].second;
+    for (const auto& [target_name, child_type] : target_children) {
       auto entry = remap_map.find(target_name);
       if (entry == remap_map.end()) {
         throw BinderException("Missing target value %s for remap", target_name);
@@ -482,6 +476,7 @@ struct RemapEntry {
       info.default_index = entry->second.default_index;
       if (HasMappedChildren(child_type) && entry->second.child_remaps) {
         // type is nested and a mapping for it is given - recurse
+        info.is_nested = true;
         info.child_remap_info =
           ConstructMap(child_type, *entry->second.child_remaps);
       }

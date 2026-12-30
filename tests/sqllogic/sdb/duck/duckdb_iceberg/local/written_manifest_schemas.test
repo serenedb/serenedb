@@ -1,0 +1,115 @@
+# The Avro schemas of the manifest lists and manifests we write: other engines find the columns by these field ids.
+
+control substitution on
+
+
+foreach version 2 3
+
+
+statement ok
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/v${version}' (FORMAT iceberg, "format-version" ${version});
+
+
+statement ok
+SET VARIABLE list = (
+  SELECT content::JSON->'snapshots'->0->>'manifest-list' FROM read_text('${__TEST_DIR__}/v${version}/metadata/*.metadata.json'));
+
+
+statement ok
+SET VARIABLE manifest = (SELECT manifest_path FROM read_avro(getvariable('list')));
+
+
+statement ok
+CREATE TABLE list_v${version} AS
+SELECT unnest((decode(value)::JSON->'fields')::JSON[]) AS field FROM avro_metadata(getvariable('list')) WHERE key = 'avro.schema';
+
+
+statement ok
+CREATE TABLE manifest_v${version} AS
+SELECT unnest((decode(value)::JSON->'fields')::JSON[]) AS field FROM avro_metadata(getvariable('manifest')) WHERE key = 'avro.schema';
+
+
+endloop
+
+
+query
+SELECT field->>'field-id' AS id, field->>'name' AS name, field->>'type' AS type FROM list_v3;
+----
+id	name	type
+500	manifest_path	string
+501	manifest_length	long
+502	partition_spec_id	int
+503	added_snapshot_id	long
+504	added_files_count	int
+505	existing_files_count	int
+506	deleted_files_count	int
+512	added_rows_count	long
+513	existing_rows_count	long
+514	deleted_rows_count	long
+507	partitions	["null",{"type":"array","element-id":508,"items":{"type":"record","name":"r508","fields":[{"name":"contains_null","type":"boolean","field-id":509},{"name":"contains_nan","type":["null","boolean"],"field-id":518},{"name":"lower_bound","type":["null","bytes"],"field-id":510},{"name":"upper_bound","type":["null","bytes"],"field-id":511}]}}]
+517	content	int
+515	sequence_number	long
+516	min_sequence_number	long
+520	first_row_id	["null","long"]
+
+
+query
+SELECT field->>'field-id' AS id, field->>'name' AS name, field->>'type' AS type FROM manifest_v3 WHERE field->>'name' <> 'data_file';
+----
+id	name	type
+0	status	int
+1	snapshot_id	["null","long"]
+3	sequence_number	["null","long"]
+4	file_sequence_number	["null","long"]
+
+
+query
+SELECT field->>'field-id' AS id, field->'type'->>'type' AS type, field->'type'->>'name' AS name FROM manifest_v3 WHERE field->>'name' = 'data_file';
+----
+id	type	name
+2	record	r2
+
+
+query
+SELECT field->>'field-id' AS id, field->>'name' AS name, field->>'type' AS type
+FROM (SELECT unnest((field->'type'->'fields')::JSON[]) AS field FROM manifest_v3 WHERE field->>'name' = 'data_file');
+----
+id	name	type
+100	file_path	string
+101	file_format	string
+102	partition	{"type":"record","name":"r102","fields":[]}
+103	record_count	long
+104	file_size_in_bytes	long
+108	column_sizes	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k117_v118","fields":[{"name":"key","type":"int","field-id":117},{"name":"value","type":"long","field-id":118}]}}]
+109	value_counts	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k119_v120","fields":[{"name":"key","type":"int","field-id":119},{"name":"value","type":"long","field-id":120}]}}]
+110	null_value_counts	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k121_v122","fields":[{"name":"key","type":"int","field-id":121},{"name":"value","type":"long","field-id":122}]}}]
+137	nan_value_counts	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k138_v139","fields":[{"name":"key","type":"int","field-id":138},{"name":"value","type":"long","field-id":139}]}}]
+125	lower_bounds	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k126_v127","fields":[{"name":"key","type":"int","field-id":126},{"name":"value","type":"bytes","field-id":127}]}}]
+128	upper_bounds	["null",{"type":"array","logicalType":"map","items":{"type":"record","name":"k129_v130","fields":[{"name":"key","type":"int","field-id":129},{"name":"value","type":"bytes","field-id":130}]}}]
+132	split_offsets	["null",{"type":"array","element-id":133,"items":"long"}]
+135	equality_ids	["null",{"type":"array","element-id":136,"items":"int"}]
+140	sort_order_id	["null","int"]
+134	content	int
+143	referenced_data_file	["null","string"]
+142	first_row_id	["null","long"]
+144	content_offset	["null","long"]
+145	content_size_in_bytes	["null","long"]
+
+
+query
+SELECT field->>'field-id' AS id, field->>'name' AS name FROM list_v3 WHERE field NOT IN (SELECT field FROM list_v2);
+----
+id	name
+520	first_row_id
+
+
+query
+SELECT field->>'field-id' AS id, field->>'name' AS name
+FROM (SELECT unnest((field->'type'->'fields')::JSON[]) AS field FROM manifest_v3 WHERE field->>'name' = 'data_file'
+      EXCEPT ALL SELECT unnest((field->'type'->'fields')::JSON[]) FROM manifest_v2 WHERE field->>'name' = 'data_file')
+ORDER BY id;
+----
+id	name
+142	first_row_id
+144	content_offset
+145	content_size_in_bytes

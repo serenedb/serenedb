@@ -55,6 +55,7 @@
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/size.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -182,7 +183,7 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(
   for (auto& chunk : all_chunks) {
     // We gotta figure out if we had any hitchhiker
     idx_t chunk_start = ParquetColumnChunkFileOffset(chunk);
-    if (registered_offsets.count(chunk_start) > 0) {
+    if (registered_offsets.contains(chunk_start)) {
       continue;
     }
     idx_t chunk_end =
@@ -297,14 +298,9 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext& context,
 static void ParseParquetFooter(
   const_data_ptr_t buffer, const std::string& file_path, idx_t file_size,
   const std::shared_ptr<const ParquetEncryptionConfig>& encryption_config,
-  uint32_t& footer_len, bool& footer_encrypted) {
+  idx_t& footer_len, bool& footer_encrypted) {
   if (memcmp(buffer + 4, "PAR1", 4) == 0) {
     footer_encrypted = false;
-    if (encryption_config) {
-      throw InvalidInputException(
-        "File '%s' is not encrypted, but 'encryption_config' was set",
-        file_path);
-    }
   } else if (memcmp(buffer + 4, "PARE", 4) == 0) {
     footer_encrypted = true;
     if (!encryption_config) {
@@ -337,7 +333,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
   }
 
   bool footer_encrypted;
-  uint32_t footer_len;
+  idx_t footer_len;
   // footer size is not provided - read it from the back
   if (!footer_size.IsValid()) {
     // We have to do two reads here:
@@ -379,7 +375,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
       transport.Prefetch(metadata_pos, footer_len);
     }
   } else {
-    footer_len = UnsafeNumericCast<uint32_t>(footer_size.GetIndex());
+    footer_len = footer_size.GetIndex();
     if (footer_len == 0 || file_size < 12 + footer_len) {
       throw InvalidInputException(
         "Invalid footer length provided for file '%s'", file_handle.GetPath());
@@ -394,7 +390,7 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
     transport.GetReadHead(metadata_pos)
       ->CopyTo(footer_end, footer_len, sizeof(footer_end));
 
-    uint32_t read_footer_len;
+    idx_t read_footer_len;
     ParseParquetFooter(footer_end, file_handle.GetPath(), file_size,
                        encryption_config, read_footer_len, footer_encrypted);
     if (read_footer_len != footer_len) {
@@ -417,8 +413,14 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
         "supported",
         file_handle.GetPath());
     }
+    if (footer->crypto.encryption_algorithm.AES_GCM_V1.supply_aad_prefix) {
+      throw InvalidInputException(
+        "File '%s' is encrypted with an AAD prefix that it doesn't store, "
+        "which is not supported",
+        file_handle.GetPath());
+    }
     const auto file_aad =
-      footer->crypto.encryption_algorithm.AES_GCM_V1.aad_file_unique;
+      ParquetCrypto::UniqueFileIdentifier(footer->crypto.encryption_algorithm);
     CryptoMetaData aad_crypto_metadata = CryptoMetaData(allocator);
 
     if (!file_aad.empty()) {
@@ -464,6 +466,17 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
       "Failed to read Parquet file \"%s\": has negative number of rows",
       file_handle.GetPath());
   }
+  uint64_t rows = 0;
+  for (auto& row_group : footer->root.row_groups) {
+    if (row_group.num_rows < 0) {
+      throw InvalidInputException(
+        "Failed to read Parquet file \"%s\": a row group has an invalid number "
+        "of rows (%lld)",
+        file_handle.GetPath(), row_group.num_rows);
+    }
+    row_group.first_row = rows;
+    rows += static_cast<uint64_t>(row_group.num_rows);
+  }
 
   // Try to read the GeoParquet metadata (if present)
   auto geo_metadata = GeoParquetFileMetadata::TryRead(footer->root, context);
@@ -485,11 +498,6 @@ static bool CanUseParquetMetadataStatistics(
   }
   return metadata->CanUseMetadataStatistics(parquet_options.encryption_config,
                                             encryption_key_hash_ptr);
-}
-
-LogicalType ParquetReader::DeriveLogicalType(
-  const SchemaElement& s_ele, ParquetColumnSchema& schema) const {
-  return DeriveLogicalType(s_ele, parquet_options, schema);
 }
 
 LogicalType ParquetReader::DeriveLogicalType(
@@ -747,8 +755,7 @@ static std::unique_ptr<BaseStatistics> ReadColumnStatistics(
   for (idx_t row_group_idx = 0;
        row_group_idx < file_meta_data.row_groups.size(); row_group_idx++) {
     auto& row_group = file_meta_data.row_groups[row_group_idx];
-    auto chunk_stats = column.Stats(file_meta_data, parquet_options,
-                                    row_group_idx, row_group.columns);
+    auto chunk_stats = column.Stats(row_group, row_group_idx, parquet_options);
     if (!chunk_stats) {
       return nullptr;
     }
@@ -892,6 +899,8 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
     case ParquetColumnSchemaType::GEOMETRY: {
       return GeometryColumnReader::Create(*this, schema, context);
     }
+    case ParquetColumnSchemaType::REPAIRED_TEXT:
+      return ColumnReader::CreateReader(*this, schema);
     case ParquetColumnSchemaType::COLUMN: {
       if (schema.children.empty()) {
         // leaf reader
@@ -907,10 +916,10 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
             context, ColumnIndex(child_index), schema.children[child_index]);
         }
       } else {
-        for (idx_t i = 0; i < indexes.size(); i++) {
-          auto child_index = indexes[i].GetPrimaryIndex();
-          children[child_index] = CreateReaderRecursive(
-            context, indexes[i], schema.children[child_index]);
+        for (const auto& index : indexes) {
+          auto child_index = index.GetPrimaryIndex();
+          children[child_index] =
+            CreateReaderRecursive(context, index, schema.children[child_index]);
         }
       }
       switch (schema.type.id()) {
@@ -1058,9 +1067,57 @@ static bool IsGeometryType(const SchemaElement& s_ele,
   return false;
 }
 
+static bool IsVariantBinaryColumn(const ParquetColumnSchema& schema) {
+  const auto is_binary = schema.type.id() == LogicalTypeId::BLOB ||
+                         schema.type.id() == LogicalTypeId::VARCHAR;
+  return schema.children.empty() && is_binary &&
+         schema.parquet_type == duckdb_parquet::Type::BYTE_ARRAY;
+}
+
+static bool HasNonBinaryShreddedValue(const ParquetColumnSchema& typed_value) {
+  if (typed_value.type.id() != LogicalTypeId::STRUCT &&
+      typed_value.type.id() != LogicalTypeId::LIST) {
+    return false;
+  }
+  return absl::c_any_of(typed_value.children, [](const auto& group) {
+    return absl::c_any_of(group.children, [](const auto& child) {
+      return child.name == "value" ? !IsVariantBinaryColumn(child)
+                                   : child.name == "typed_value" &&
+                                       HasNonBinaryShreddedValue(child);
+    });
+  });
+}
+
+static void ValidateVariantColumn(
+  const std::string& file, std::string_view column,
+  const std::vector<ParquetColumnSchema>& children) {
+  if (children.size() < 2) {
+    throw InvalidInputException(
+      "Failed to read Parquet file \"%s\": VARIANT column \"%s\" must have a "
+      "'metadata' and a 'value' column",
+      file, std::string{column});
+  }
+  for (const auto& child : children) {
+    if (child.name == "metadata" || child.name == "value") {
+      if (!IsVariantBinaryColumn(child)) {
+        throw InvalidInputException(
+          "Failed to read Parquet file \"%s\": the '%s' column of VARIANT "
+          "column \"%s\" must be a binary BYTE_ARRAY column",
+          file, child.name, std::string{column});
+      }
+    } else if (HasNonBinaryShreddedValue(child)) {
+      throw InvalidInputException(
+        "Failed to read Parquet file \"%s\": the 'value' column of a shredded "
+        "field of VARIANT column \"%s\" must be a binary BYTE_ARRAY column",
+        file, std::string{column});
+    }
+  }
+}
+
 ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   idx_t depth, idx_t max_define, idx_t max_repeat, idx_t& next_schema_idx,
   idx_t& next_file_idx, ClientContext& context) {
+  StackDepth::Check();
   auto file_meta_data = GetFileMetadata();
   D_ASSERT(file_meta_data);
   if (next_schema_idx >= file_meta_data->schema.size()) {
@@ -1203,12 +1260,12 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
       child_list_t<LogicalType> struct_types;
       struct_types.reserve(child_schemas.size());
       for (auto& child_schema : child_schemas) {
-        struct_types.emplace_back(
-          std::make_pair(child_schema.name, child_schema.type));
+        struct_types.emplace_back(child_schema.name, child_schema.type);
       }
 
       LogicalType result_type;
       if (is_variant) {
+        ValidateVariantColumn(file.path, s_ele.name, child_schemas);
         result_type = LogicalType::VARIANT();
       } else {
         result_type = LogicalType::STRUCT(std::move(struct_types));
@@ -1354,8 +1411,7 @@ void ParquetReader::InitializeSchema(ClientContext& context) {
   }
   root_schema = ParseSchema(context);
   irs::containers::ReserveMore(columns, root_schema->children.size());
-  for (idx_t i = 0; i < root_schema->children.size(); i++) {
-    auto& element = root_schema->children[i];
+  for (auto& element : root_schema->children) {
     columns.push_back(ParseColumnDefinition(*file_meta_data, element));
   }
 }
@@ -1450,7 +1506,10 @@ ParquetReader::ParquetReader(
     }
   } else if (parquet_options.encryption_config) {
     throw InvalidInputException(
-      "File '%s' is not encrypted, but 'encryption_config' was set",
+      GetFileMetadata()->__isset.encryption_algorithm
+        ? "File '%s' has encrypted columns and an unencrypted footer, which is "
+          "not supported"
+        : "File '%s' is not encrypted, but 'encryption_config' was set",
       file_handle->GetPath());
   }
   interval_bloom_filter_version =
@@ -1496,8 +1555,6 @@ ParquetReader::ParquetReader(
   InitializeSchema(context_p);
 }
 
-ParquetReader::~ParquetReader() = default;
-
 const FileMetaData* ParquetReader::GetFileMetadata() const {
   D_ASSERT(metadata);
   D_ASSERT(metadata->metadata);
@@ -1513,12 +1570,6 @@ AllocatedData ParquetReader::ReadEncrypted(
     aad_crypto_metadata);
 }
 
-uint32_t ParquetReader::ReadData(ThriftFileTransport& transport,
-                                 const data_ptr_t buffer,
-                                 const uint32_t buffer_size) const {
-  return transport.read(buffer, buffer_size);
-}
-
 uint32_t ParquetReader::ReadDataEncrypted(
   ThriftFileTransport& transport, const data_ptr_t buffer,
   const uint32_t buffer_size, CryptoMetaData& aad_crypto_metadata) const {
@@ -1527,15 +1578,6 @@ uint32_t ParquetReader::ReadDataEncrypted(
   return ParquetCrypto::ReadData(
     transport, buffer, buffer_size,
     parquet_options.encryption_config->GetFooterKey(), aad_crypto_metadata);
-}
-
-static idx_t GetRowGroupOffset(const ParquetReader& reader, idx_t group_idx) {
-  idx_t row_group_offset = 0;
-  auto& row_groups = reader.GetFileMetadata()->row_groups;
-  for (idx_t i = 0; i < group_idx; i++) {
-    row_group_offset += row_groups[i].num_rows;
-  }
-  return row_group_offset;
 }
 
 const ParquetRowGroup& ParquetReader::GetGroup(ParquetReaderScanState& state) {
@@ -1749,31 +1791,18 @@ static bool TryGetComparisonBloomFilterLeaf(
     return false;
   }
 
-  auto& comparison = downCast<BoundFunctionExpression>(expr);
-  auto& left = BoundComparisonExpression::Left(comparison);
-  auto& right = BoundComparisonExpression::Right(comparison);
-  optional_ptr<const Expression> column_expr;
-  optional_ptr<const BoundConstantExpression> constant;
-  if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = downCast<BoundConstantExpression>(left);
-    column_expr = &right;
-  } else if (right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = downCast<BoundConstantExpression>(right);
-    column_expr = &left;
-  } else {
-    return false;
-  }
-  if (constant->GetValue().IsNull()) {
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(
+      downCast<BoundFunctionExpression>(expr));
+  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
+  if (!value ||
+      !TryGetNestedBloomFilterLeaf(column_reader, column, leaf_reader) ||
+      leaf_reader->Type() != value->type()) {
     return false;
   }
 
-  if (!TryGetNestedBloomFilterLeaf(column_reader, *column_expr, leaf_reader) ||
-      leaf_reader->Type() != constant->GetValue().type()) {
-    return false;
-  }
-
-  leaf_filter = ExpressionFilter::CreateComparisonFilter(comparison_type,
-                                                         constant->GetValue());
+  leaf_filter =
+    ExpressionFilter::CreateComparisonFilter(comparison_type, *value);
   return true;
 }
 
@@ -1795,19 +1824,18 @@ static bool TryGetInBloomFilterLeaf(ColumnReader& column_reader,
   std::vector<Value> values;
   values.reserve(children.size() - 1);
   for (idx_t child_idx = 1; child_idx < children.size(); child_idx++) {
-    if (children[child_idx]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant =
+      BoundConstantExpression::TryGet(*children[child_idx]);
+    if (!constant) {
       return false;
     }
-    auto& constant =
-      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
-    if (constant.IsNull()) {
+    if (constant->IsNull()) {
       continue;
     }
-    if (leaf_reader->Type() != constant.type()) {
+    if (leaf_reader->Type() != constant->type()) {
       return false;
     }
-    values.push_back(constant);
+    values.push_back(*constant);
   }
   if (values.empty()) {
     return false;
@@ -1832,10 +1860,6 @@ static bool TryGetBloomFilterLeaf(ColumnReader& column_reader,
          TryGetInBloomFilterLeaf(column_reader, expr, leaf_reader, leaf_filter);
 }
 
-ColumnReader& ParquetReaderScanState::GetColumnReader(idx_t i) {
-  return *column_readers[i];
-}
-
 optional_ptr<ParquetScanFilter> ParquetReaderScanState::GetScanFilter(
   idx_t column) {
   if (column >= column_scan_filters.size() ||
@@ -1855,7 +1879,7 @@ FilterPropagateResult ParquetReader::CheckRowGroupStatistics(
   bool is_generated_column = schema_column_index >= group.columns.size();
   bool is_expression =
     column_reader.Schema().schema_type == ParquetColumnSchemaType::EXPRESSION;
-  auto stats = column_reader.Stats(state.group_index, group.columns);
+  auto stats = column_reader.Stats(group, state.group_index);
   if (!stats) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -1884,25 +1908,24 @@ FilterPropagateResult ParquetReader::CheckRowGroupStatistics(
   return expr_filter.CheckStatistics(*stats, filter_state);
 }
 
-bool ParquetReader::DynamicFiltersExclude(ParquetReaderScanState& state) {
-  if (!filters || !state.lookup_rows.empty()) {
-    return false;
-  }
-  for (idx_t i = 0; i < column_ids.size(); i++) {
-    auto col_idx = MultiFileLocalIndex(i);
-    auto scan_filter = state.GetScanFilter(col_idx);
-    if (!scan_filter ||
-        !ExpressionFilter::GetOptionalDynamicFilterData(scan_filter->filter)) {
+static bool RulesOut(FilterPropagateResult result) {
+  return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+         result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+}
+
+bool ParquetReader::StatisticsExclude(ParquetReaderScanState& state,
+                                      RowGroupFilters which) {
+  for (auto& scan_filter : state.scan_filters) {
+    if (which == RowGroupFilters::DYNAMIC &&
+        !ExpressionFilter::GetOptionalDynamicFilterData(scan_filter.filter)) {
       continue;
     }
-    auto prune_result = CheckRowGroupStatistics(
-      state, state.GetColumnReader(col_idx), *scan_filter);
-    if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-        prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+    scan_filter.verdict = CheckRowGroupStatistics(
+      state, state.GetColumnReader(MultiFileLocalIndex(scan_filter.filter_idx)),
+      scan_filter);
+    if (RulesOut(scan_filter.verdict)) {
       return true;
     }
-    scan_filter->always_true =
-      prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
   return false;
 }
@@ -1914,13 +1937,6 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
   auto col_idx = MultiFileLocalIndex(i);
   auto& column_reader = state.GetColumnReader(col_idx);
 
-  // keep track of column and row group ordinal if data is encrypted
-  if (metadata->crypto_metadata &&
-      metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-    column_reader.InitializeCryptoMetadata(
-      metadata->crypto_metadata->encryption_algorithm, GetGroup(state).ordinal);
-  }
-
   if (group.num_rows < 0) {
     throw InvalidInputException(
       "Failed to read file \"%s\": metadata is corrupt. Row group has invalid "
@@ -1928,30 +1944,28 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
       GetFileName(), group.num_rows);
   }
   auto row_group_num_rows = NumericCast<idx_t>(group.num_rows);
+  if (row_group_num_rows != 0 && state.offset_in_group == row_group_num_rows) {
+    return;
+  }
 
   if (filters) {
     // filters contain output chunk index, not file col idx!
     auto scan_filter = state.GetScanFilter(col_idx);
-    if (scan_filter) {
+    if (scan_filter &&
+        scan_filter->verdict == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
       auto& filter = scan_filter->filter;
-      auto prune_result =
-        CheckRowGroupStatistics(state, column_reader, *scan_filter);
       // check the bloom filter if present
       auto bloom_source = TryGetBloomFilterSource(column_reader);
       if (bloom_source) {
         optional_ptr<ColumnReader> bloom_reader = bloom_source;
         optional_ptr<const TableFilter> bloom_filter = &filter;
         std::unique_ptr<TableFilter> leaf_filter;
-        auto check_bloom_filter =
-          prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE;
         if (bloom_source->Type().IsNested()) {
           if (!TryGetBloomFilterLeaf(*bloom_source, filter, bloom_reader,
                                      leaf_filter)) {
             bloom_reader = nullptr;
           } else {
             bloom_filter = leaf_filter.get();
-            check_bloom_filter =
-              prune_result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
           }
         }
         auto hash_strategy =
@@ -1959,43 +1973,27 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
             ? ParquetStatisticsUtils::GetBloomFilterHashStrategy(
                 bloom_reader->Schema(), interval_bloom_filter_version)
             : std::nullopt;
-        if (check_bloom_filter && bloom_reader && bloom_filter &&
+        if (bloom_reader && bloom_filter &&
             bloom_reader->Schema().schema_type ==
               ParquetColumnSchemaType::COLUMN &&
             bloom_reader->ColumnIndex() < group.columns.size() &&
             hash_strategy &&
             ParquetStatisticsUtils::BloomFilterExcludes(
-              *bloom_filter,
-              group.columns[bloom_reader->ColumnIndex()].meta_data,
+              *bloom_filter, group.columns[bloom_reader->ColumnIndex()],
               *state.transport, allocator, bloom_reader->Schema(),
-              *hash_strategy)) {
-          prune_result = FilterPropagateResult::FILTER_ALWAYS_FALSE;
+              *hash_strategy, *this, group.ordinal)) {
+          // this effectively will skip this chunk - count the skipped rows
+          // towards the progress
+          rows_read += row_group_num_rows - state.offset_in_group;
+          state.offset_in_group = group.num_rows;
+          return;
         }
       }
-
-      if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-          prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
-        // this effectively will skip this chunk - count the skipped rows
-        // towards the progress
-        rows_read += row_group_num_rows - state.offset_in_group;
-        state.offset_in_group = group.num_rows;
-        return;
-      }
-      scan_filter->always_true =
-        prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
     }
   }
 
   column_reader.InitializeRead(state.group_index, row_group_num_rows,
                                group.columns, *state.transport);
-}
-
-idx_t ParquetReader::NumRows() const {
-  return NumericCast<idx_t>(GetFileMetadata()->num_rows);
-}
-
-idx_t ParquetReader::NumRowGroups() const {
-  return GetFileMetadata()->row_groups.size();
 }
 
 ParquetScanFilter::ParquetScanFilter(ClientContext& context,
@@ -2004,8 +2002,6 @@ ParquetScanFilter::ParquetScanFilter(ClientContext& context,
   : filter_idx(filter_idx), filter(filter) {
   filter_state = ExpressionFilterState::Initialize(context, filter);
 }
-
-ParquetScanFilter::~ParquetScanFilter() = default;
 
 std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(
   ClientContext& context) const {
@@ -2147,16 +2143,16 @@ void ParquetReader::GetPartitionStats(
 }
 
 struct ParquetPartitionRowGroup : public PartitionRowGroup {
-  ParquetPartitionRowGroup(const duckdb_parquet::FileMetaData& metadata_p,
+  ParquetPartitionRowGroup(const ParquetRowGroup& row_group_p,
                            optional_ptr<ParquetColumnSchema> root_schema_p,
                            optional_ptr<ParquetOptions> parquet_options_p,
                            const idx_t row_group_idx_p)
-    : metadata(metadata_p),
+    : row_group(row_group_p),
       root_schema(root_schema_p),
       parquet_options(parquet_options_p),
       row_group_idx(row_group_idx_p) {}
 
-  const duckdb_parquet::FileMetaData& metadata;
+  const ParquetRowGroup& row_group;
   const optional_ptr<ParquetColumnSchema> root_schema;
   const optional_ptr<ParquetOptions> parquet_options;
   const idx_t row_group_idx;
@@ -2186,11 +2182,8 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
     if (storage_index.GetPrimaryIndex() >= root_schema->children.size()) {
       return {};
     }
-    D_ASSERT(metadata.row_groups.size() > row_group_idx);
-
     const auto [schema, index] = ResolveExtract(storage_index);
-    auto stats = schema.Stats(metadata, *parquet_options, row_group_idx,
-                              metadata.row_groups[row_group_idx].columns);
+    auto stats = schema.Stats(row_group, row_group_idx, *parquet_options);
     if (stats && storage_index.IsPushdownExtract()) {
       if (index.HasChildren()) {
         if (stats->GetType().IsNested()) {
@@ -2209,8 +2202,6 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
     if (primary_index >= root_schema->children.size()) {
       return false;
     }
-    D_ASSERT(metadata.row_groups.size() > row_group_idx);
-
     // Special handle generated columns.
     if (root_schema->children[primary_index].schema_type ==
         ParquetColumnSchemaType::FILE_ROW_NUMBER) {
@@ -2228,7 +2219,6 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
       return false;
     }
 
-    const auto& row_group = metadata.row_groups[row_group_idx];
     const auto& column_chunk = row_group.columns[leaf_schema.column_index];
 
     if (column_chunk.__isset.meta_data &&
@@ -2257,20 +2247,18 @@ void ParquetReader::GetPartitionStats(
   std::vector<PartitionStatistics>& result,
   optional_ptr<ParquetColumnSchema> root_schema,
   optional_ptr<ParquetOptions> parquet_options) {
-  idx_t offset = 0;
   irs::containers::ReserveMore(result, metadata.row_groups.size());
   for (idx_t i = 0; i < metadata.row_groups.size(); i++) {
     auto& row_group = metadata.row_groups[i];
     PartitionStatistics partition_stats;
-    partition_stats.row_start = offset;
+    partition_stats.row_start = row_group.first_row;
     partition_stats.count = row_group.num_rows;
     partition_stats.count_type = CountType::COUNT_EXACT;
     if (root_schema && parquet_options) {
       partition_stats.partition_row_group =
-        std::make_shared<ParquetPartitionRowGroup>(metadata, root_schema,
+        std::make_shared<ParquetPartitionRowGroup>(row_group, root_schema,
                                                    parquet_options, i);
     }
-    offset += row_group.num_rows;
     result.push_back(partition_stats);
   }
 }
@@ -2413,16 +2401,24 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(
   }
 
   // TODO: only need this if we have a deletion vector?
-  state.group_offset = GetRowGroupOffset(*this, state.group_index);
+  state.group_offset = GetGroup(state).first_row;
 
-  uint64_t to_scan_compressed_bytes = 0;
+  auto& group = GetGroup(state);
+  if (group.num_rows > 0 && StatisticsExclude(state, RowGroupFilters::ALL)) {
+    rows_read += group.num_rows;
+    state.offset_in_group = group.num_rows;
+  }
+  irs::containers::FlatHashSet<idx_t> column_chunks;
   for (idx_t i = 0; i < column_ids.size(); i++) {
     auto col_idx = MultiFileLocalIndex(i);
     PrepareRowGroupBuffer(context, state, col_idx);
-    to_scan_compressed_bytes += state.GetColumnReader(i).TotalCompressedSize();
+    state.GetColumnReader(i).GatherColumnChunks(column_chunks);
   }
-
-  auto& group = GetGroup(state);
+  uint64_t to_scan_compressed_bytes = 0;
+  for (const auto column_chunk : column_chunks) {
+    to_scan_compressed_bytes += NumericCast<uint64_t>(
+      group.columns[column_chunk].meta_data.total_compressed_size);
+  }
   const bool row_group_skipped = state.offset_in_group == (idx_t)group.num_rows;
   if (row_group_skipped) {
     ++state.row_groups_skipped;
@@ -2585,7 +2581,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
 
     auto& result_vector = result.data[local_idx.GetIndex()];
     ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
-    if (scan_filter.always_true) {
+    if (scan_filter.verdict == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       child_reader.Select(reader_input, result_vector, state.sel, filter_count);
     } else {
       child_reader.Filter(reader_input, result_vector, scan_filter.filter,
@@ -2641,12 +2637,6 @@ void ParquetReader::DecodeRemainingColumns(ParquetReaderScanState& state,
     }
     auto& result_vector = result.data[i];
     auto& child_reader = state.GetColumnReader(col_idx);
-    if (metadata->crypto_metadata &&
-        metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_V1) {
-      child_reader.InitializeCryptoMetadata(
-        metadata->crypto_metadata->encryption_algorithm,
-        GetGroup(state).ordinal);
-    }
     ColumnReaderInput reader_input(result.size(), define_ptr, repeat_ptr);
     child_reader.Select(reader_input, result_vector, state.sel, filter_count);
   }
@@ -2703,7 +2693,8 @@ AsyncResult ParquetReader::Process(ClientContext& context,
     !filters && !deletion_filter && state.lookup_rows.empty();
   if (state.offset_in_group == 0 && group_num_rows != 0 &&
       !state.resuming_payload) {
-    if (DynamicFiltersExclude(state)) {
+    if (state.lookup_rows.empty() &&
+        StatisticsExclude(state, RowGroupFilters::DYNAMIC)) {
       // count the skipped rows towards the progress, as PrepareRowGroupBuffer
       // does
       rows_read += group_num_rows;
@@ -2772,12 +2763,6 @@ AsyncResult ParquetReader::Process(ClientContext& context,
       auto file_col_idx = column_ids[col_idx];
       auto& result_vector = result.data[i];
       auto& child_reader = state.GetColumnReader(col_idx);
-      if (metadata->crypto_metadata &&
-          metadata->crypto_metadata->encryption_algorithm.__isset.AES_GCM_V1) {
-        child_reader.InitializeCryptoMetadata(
-          metadata->crypto_metadata->encryption_algorithm,
-          GetGroup(state).ordinal);
-      }
       ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
       auto rows_read = child_reader.Read(reader_input, result_vector);
       if (rows_read != scan_count) {

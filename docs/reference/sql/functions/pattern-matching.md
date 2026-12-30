@@ -117,6 +117,8 @@ Other characters match only themselves.
 
 The escape character (a backslash, unless an `ESCAPE` clause names another one) before a special character matches that character. Before a letter or a digit it gives PostgreSQL's regular-expression escape of that letter: `\d` a digit, `\s` a space, `\w` a word character, `\y` a word boundary, `\b` a backspace, `\B` a backslash, `\xhh`, `\uhhhh` and `\0oo` the character with that code, `\cX` the control character of `X`. The back references `\1` to `\9` and the word boundaries `\m` and `\M` are not supported.
 
+SQL wildcards apply before regular expression escapes. Outside brackets, `\c_` matches the control character with code 14 and `\c%` matches zero or more copies of it. Inside brackets, `[\c_]` matches the control character with code 31.
+
 <SqlLogicTest id="reference/sql/functions/pattern-matching/example_006" />
 
 <DocCallout type="tip">

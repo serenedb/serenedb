@@ -14,9 +14,15 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
+#include <string>
+#include <string_view>
+
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -184,6 +190,13 @@ static void CheckEscapeString(const string_t& escape, bool bytes) {
     extra_info["hint"] = "Escape string must be empty or one character.";
     throw SyntaxException(extra_info, "invalid escape string");
   }
+}
+
+[[noreturn]] IRS_NO_INLINE void TooManySeparators() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER),
+    ERR_MSG("SQL regular expression may not contain more than two "
+            "escape-double-quote separators"));
 }
 
 char GetEscapeChar(const string_t& escape, bool bytes) {
@@ -889,7 +902,7 @@ static void AppendCodepoint(std::string& result, uint32_t codepoint) {
 }
 
 static void AppendEscape(std::string& result, std::string_view pattern,
-                         idx_t& i) {
+                         size_t& i) {
   const char escaped = pattern[i];
   const auto rest = pattern.substr(i + 1);
   switch (escaped) {
@@ -909,16 +922,14 @@ static void AppendEscape(std::string& result, std::string_view pattern,
     case 'Z':
       result += "\\z";
       return;
-    case 'c':
-      if (!rest.empty()) {
-        int length = 0;
-        const auto codepoint =
-          irs::utf8_utils::Utf8ToCodepoint(rest.data(), length, rest.size());
-        AppendCodepoint(result, static_cast<uint32_t>(codepoint) & 0x1F);
-        i += static_cast<idx_t>(length);
-        return;
-      }
-      break;
+    case 'c': {
+      int32_t length = 0;
+      const auto codepoint =
+        irs::utf8_utils::Utf8ToCodepoint(rest.data(), length, rest.size());
+      AppendCodepoint(result, static_cast<uint32_t>(codepoint) & 0x1F);
+      i += static_cast<size_t>(length);
+      return;
+    }
     case 'x':
     case 'u':
     case 'U': {
@@ -962,53 +973,57 @@ static void AppendEscape(std::string& result, std::string_view pattern,
       }
       break;
   }
-  absl::StrAppend(&result, "\\", std::string_view(&escaped, 1));
+  result += '\\';
+  result += escaped;
 }
 
-static std::string SimilarToRegex(const string_t& pattern_str,
-                                  std::string_view escape,
-                                  bool shortest_prefix) {
-  auto pattern = pattern_str.GetData();
-  auto plen = pattern_str.GetSize();
+struct SimilarBuffers {
+  std::string expanded;
+  std::string converted;
+};
 
-  static constexpr std::string_view GROUP = "(?:";
-  std::string result = "^";
-  result.reserve(plen + 6);
-  const auto prefix_group = result.size();
-  result += GROUP;
-
+static string_t SimilarToRegex(SimilarBuffers& buffers, Vector& output,
+                               std::string_view pattern,
+                               const string_t& escape_str,
+                               bool shortest_prefix) {
+  CheckEscapeString(escape_str, false);
+  const auto escape = escape_str.AsView();
+  auto& result = buffers.expanded;
+  result.clear();
+  result.reserve(pattern.size() + 6);
+  constexpr std::string_view kPrefix = "^(?:";
+  result += kPrefix;
+  bool convert_escapes = false;
   bool after_escape = false;
-  idx_t nquotes = 0;
-  idx_t bracket_depth = 0;
-  idx_t charclass_pos = 0;
+  size_t nquotes = 0;
+  size_t bracket_depth = 0;
+  size_t charclass_pos = 0;
 
-  for (idx_t i = 0; i < plen; i++) {
-    char pchar = pattern[i];
+  for (size_t i = 0; i < pattern.size(); ++i) {
+    const char pchar = pattern[i];
     if (after_escape) {
       if (pchar == '"' && bracket_depth < 1) {
         // escape-double-quote marks the start/end of the captured substring
         if (nquotes == 0 && shortest_prefix) {
-          result.replace(prefix_group, GROUP.size(), "(?U:");
+          result.insert(kPrefix.size() - 1, 1, 'U');
           result += ")(";
         } else if (nquotes == 0) {
           result += "){1,1}?(";
         } else if (nquotes == 1) {
           result += "){1,1}(?:";
         } else {
-          throw InvalidInputException(
-            Exception::InitializeExtraInfo("INVALID_USE_OF_ESCAPE_CHARACTER",
-                                           optional_idx()),
-            "SQL regular expression may not contain more than two "
-            "escape-double-quote separators");
+          TooManySeparators();
         }
         nquotes++;
       } else {
-        AppendEscape(result, std::string_view(pattern, plen), i);
+        result += '\\';
+        result += pchar;
+        convert_escapes |= static_cast<unsigned char>(pchar) >= 0x80 ||
+                           absl::ascii_isalnum(pchar);
         charclass_pos = 3;
       }
       after_escape = false;
-    } else if (!escape.empty() &&
-               std::string_view(pattern + i, plen - i).starts_with(escape)) {
+    } else if (!escape.empty() && pattern.substr(i).starts_with(escape)) {
       i += escape.size() - 1;
       after_escape = true;
     } else if (bracket_depth > 0) {
@@ -1046,43 +1061,54 @@ static std::string SimilarToRegex(const string_t& pattern_str,
     }
   }
   result += ")$";
-  return result;
+  if (!convert_escapes) {
+    return StringVector::AddString(output, result);
+  }
+  auto& converted = buffers.converted;
+  converted.clear();
+  converted.reserve(result.size());
+  const std::string_view expanded = result;
+  size_t start = 0;
+  for (auto i = expanded.find('\\'); i != std::string_view::npos;
+       i = expanded.find('\\', start)) {
+    converted.append(expanded.substr(start, i - start));
+    ++i;
+    AppendEscape(converted, expanded, i);
+    start = i + 1;
+  }
+  converted.append(expanded.substr(start));
+  return StringVector::AddString(output, converted);
 }
 
 static void SimilarToEscapeFunction(DataChunk& args, ExpressionState&,
                                     Vector& result) {
+  SimilarBuffers buffers;
+  const string_t escape{"\\", 1};
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, args.size(), [&](const string_t& pattern) {
-      return StringVector::AddString(result,
-                                     SimilarToRegex(pattern, "\\", false));
+      return SimilarToRegex(buffers, result, pattern.AsView(), escape, false);
     });
-}
-
-static string_t SimilarToRegex(Vector& result, const string_t& pattern,
-                               const string_t& escape, bool shortest_prefix) {
-  CheckEscapeString(escape, false);
-  return StringVector::AddString(
-    result, SimilarToRegex(pattern,
-                           std::string_view{escape.GetData(), escape.GetSize()},
-                           shortest_prefix));
 }
 
 static void SimilarToEscapeWithEscapeFunction(DataChunk& args, ExpressionState&,
                                               Vector& result) {
+  SimilarBuffers buffers;
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](const string_t& pattern, const string_t& escape) {
-      return SimilarToRegex(result, pattern, escape, false);
+      return SimilarToRegex(buffers, result, pattern.AsView(), escape, false);
     });
 }
 
 static void SimilarToEscapeShortestPrefixFunction(DataChunk& args,
                                                   ExpressionState&,
                                                   Vector& result) {
+  SimilarBuffers buffers;
   TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& pattern, const string_t& escape, bool shortest_prefix) {
-      return SimilarToRegex(result, pattern, escape, shortest_prefix);
+      return SimilarToRegex(buffers, result, pattern.AsView(), escape,
+                            shortest_prefix);
     });
 }
 

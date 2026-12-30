@@ -86,7 +86,7 @@ BEGIN READ ONLY;
 statement error
 COPY (DELETE FROM crc RETURNING id) TO '${__TEST_DIR__}/crc_failed.csv';
 ----
-db error: ERROR: cannot execute DELETE in a read-only transaction
+db error: ERROR: cannot execute COPY in a read-only transaction
 
 
 statement ok

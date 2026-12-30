@@ -13,7 +13,6 @@
 #include <memory>
 #include <span>
 
-#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -532,17 +531,6 @@ const std::vector<LogicalType> ArgMaxByTypes() {
   return types;
 }
 
-template<typename OP, typename ARG_TYPE>
-void AddVectorArgMinMaxFunctionBy(AggregateFunctionSet& fun,
-                                  const LogicalType& type,
-                                  const ArgMinMaxNullHandling null_handling) {
-  auto by_types = ArgMaxByTypes();
-  for (const auto& by_type : by_types) {
-    fun.AddFunction(
-      GetVectorArgMinMaxFunctionBy<OP, ARG_TYPE>(by_type, type, null_handling));
-  }
-}
-
 template<typename OP, typename ARG_TYPE, typename BY_TYPE>
 AggregateFunction GetArgMinMaxFunctionInternal(
   const LogicalType& by_type, const LogicalType& type,
@@ -611,74 +599,33 @@ AggregateFunction GetDecimalArgMinMaxFunction(
   }
 }
 
-template<typename OP, ArgMinMaxNullHandling NULL_HANDLING>
-std::unique_ptr<FunctionData> BindDecimalArgMinMax(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto decimal_type = arguments[0]->GetReturnType();
-  auto by_type = arguments[1]->GetReturnType();
-
-  // To avoid a combinatorial explosion, cast the ordering argument to one from
-  // the list
-  auto by_types = ArgMaxByTypes();
-  idx_t best_target = DConstants::INVALID_INDEX;
-  int64_t lowest_cost = std::numeric_limits<int64_t>::max();
-  for (idx_t i = 0; i < by_types.size(); ++i) {
-    // Before falling back to casting, check for a physical type match for the
-    // by_type
-    if (by_types[i].InternalType() == by_type.InternalType()) {
-      lowest_cost = 0;
-      best_target = DConstants::INVALID_INDEX;
-      break;
+template<typename OP, typename VECTOR_OP>
+struct ArgMinMaxOfAnyType {
+  template<ArgMinMaxNullHandling NULL_HANDLING>
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& function = input.GetBoundFunction();
+    const auto type = input.GetArguments()[0]->GetReturnType();
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      const auto by_type = function.GetArguments()[1];
+      auto name = function.GetName();
+      function.ReplaceImplementation(
+        GetDecimalArgMinMaxFunction<OP>(by_type, type, NULL_HANDLING));
+      function.SetName(std::move(name));
     }
-
-    const auto cast_cost =
-      CastFunctionSet::Get().ImplicitCastCost(by_type, by_types[i]);
-    if (cast_cost >= 0 && cast_cost < lowest_cost) {
-      lowest_cost = cast_cost;
-      best_target = i;
-    }
+    return VECTOR_OP::template Bind<NULL_HANDLING>(input);
   }
+};
 
-  if (best_target != DConstants::INVALID_INDEX) {
-    by_type = by_types[best_target];
+template<typename OP, typename VECTOR_OP>
+void AddVectorArgMinMaxFunctions(AggregateFunctionSet& fun,
+                                 const ArgMinMaxNullHandling null_handling) {
+  for (const auto& by_type : ArgMaxByTypes()) {
+    auto function = GetVectorArgMinMaxFunctionBy<VECTOR_OP, string_t>(
+      by_type, LogicalType::ANY, null_handling);
+    function.SetBindCallback(
+      GetBindFunction<ArgMinMaxOfAnyType<OP, VECTOR_OP>>(null_handling));
+    fun.AddFunction(std::move(function));
   }
-
-  auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetDecimalArgMinMaxFunction<OP>(by_type, decimal_type, NULL_HANDLING));
-  function.SetName(std::move(name));
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetReturnType(decimal_type);
-
-  auto function_data = std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
-  return std::unique_ptr<FunctionData>(std::move(function_data));
-}
-
-template<typename OP>
-void AddDecimalArgMinMaxFunctionBy(AggregateFunctionSet& fun,
-                                   const LogicalType& by_type,
-                                   const ArgMinMaxNullHandling null_handling) {
-  bind_aggregate_function_t bind =
-    BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::IGNORE_ANY_NULL>;
-  switch (null_handling) {
-    case ArgMinMaxNullHandling::IGNORE_ANY_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::IGNORE_ANY_NULL>;
-      break;
-    case ArgMinMaxNullHandling::HANDLE_ARG_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::HANDLE_ARG_NULL>;
-      break;
-    case ArgMinMaxNullHandling::HANDLE_ANY_NULL:
-      bind = BindDecimalArgMinMax<OP, ArgMinMaxNullHandling::HANDLE_ANY_NULL>;
-      break;
-  }
-  AggregateFunction function({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                             nullptr, nullptr, nullptr, nullptr, bind);
-  function.GetSignature()
-    .AddParameter("arg", LogicalTypeId::DECIMAL)
-    .AddParameter("val", by_type);
-  fun.AddFunction(function);
 }
 
 template<typename OP>
@@ -707,13 +654,7 @@ void AddArgMinMaxFunctions(AggregateFunctionSet& fun,
                                           null_handling);
   AddArgMinMaxFunctionBy<OP, string_t>(fun, LogicalType::BLOB, null_handling);
 
-  auto by_types = ArgMaxByTypes();
-  for (const auto& by_type : by_types) {
-    AddDecimalArgMinMaxFunctionBy<OP>(fun, by_type, null_handling);
-  }
-
-  AddVectorArgMinMaxFunctionBy<VECTOR_OP, string_t>(fun, LogicalType::ANY,
-                                                    null_handling);
+  AddVectorArgMinMaxFunctions<OP, VECTOR_OP>(fun, null_handling);
 
   // we always use LessThan when using sort keys because the ORDER_TYPE takes
   // care of selecting the lowest or highest

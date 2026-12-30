@@ -83,6 +83,9 @@ constexpr FunctionWord kOrderedSetWords[]{
   {"percentile_disc", "quantile_disc"},
 };
 
+constexpr std::string_view kHypotheticalSets[]{"cume_dist", "dense_rank",
+                                               "percent_rank", "rank"};
+
 constexpr std::string_view kSimilar = "SIMILAR TO";
 constexpr std::string_view kSimilarFunction = "regexp_full_match";
 constexpr std::string_view kSimilarPattern = "similar_to_escape";
@@ -294,6 +297,10 @@ void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
   }
 }
 
+bool FunctionExpression::NamesHypotheticalSet(std::string_view name) {
+  return absl::c_contains(kHypotheticalSets, name);
+}
+
 std::string FunctionExpression::ToString() const {
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
@@ -312,6 +319,7 @@ std::string FunctionExpression::ToString() const {
     is_ours && ordered && arguments.size() == (name == "mode" ? 0 : 1)
       ? FindWord(kOrderedSetWords, name)
       : nullptr;
+  const bool within_group = ordered_set || (is_ours && IsHypotheticalSet());
   const bool counts_rows =
     IsBuiltin() && name == "count_star" && arguments.empty();
   const bool trims_characters =
@@ -327,7 +335,7 @@ std::string FunctionExpression::ToString() const {
     trims_characters ? absl::StrCat("BOTH ", arguments[1].ToString(), " FROM ",
                                     arguments[0].ToString())
                      : absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered_set                     ? ") WITHIN GROUP ("
+    within_group                    ? ") WITHIN GROUP ("
     : ordered && !arguments.empty() ? " "
                                     : "",
     ordered ? "ORDER BY " : "",

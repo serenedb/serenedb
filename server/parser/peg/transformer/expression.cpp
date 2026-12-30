@@ -441,6 +441,8 @@ PEGTransformerFactory::TransformFunctionExpression(
   if (filter_clause) {
     filter_expr = std::move(*filter_clause);
   }
+  const bool hypothetical_set =
+    builtin && FunctionExpression::NamesHypotheticalSet(name);
   if (within_group_clause) {
     if (distinct) {
       throw ParserException(
@@ -451,7 +453,7 @@ PEGTransformerFactory::TransformFunctionExpression(
         "Cannot use multiple ORDER BY statements with WITHIN GROUP");
     }
     order_modifier->orders = std::move(*within_group_clause);
-    if (order_modifier->orders.size() != 1) {
+    if (order_modifier->orders.size() != 1 && !hypothetical_set) {
       throw ParserException(
         "Cannot use multiple ORDER BY clauses with WITHIN GROUP");
     }
@@ -541,7 +543,7 @@ PEGTransformerFactory::TransformFunctionExpression(
       if (!function_children.empty()) {
         throw ParserException("Wrong number of arguments for MODE");
       }
-    } else {
+    } else if (!hypothetical_set) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Unknown ordered aggregate \"",
                               name.GetIdentifierName(), "\"."));

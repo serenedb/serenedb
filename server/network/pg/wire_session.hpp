@@ -277,10 +277,12 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   void DescribeFetch(const duckdb::SQLStatement& statement,
                      std::span<const irs::pg::VarFormat> formats);
   yaclib::Task<uint64_t> Fetch(const duckdb::FetchStatement& fetch,
-                               const duckdb::FetchTarget& target,
                                std::span<const irs::pg::VarFormat> formats,
                                bool announces);
-  yaclib::Task<> SendRows(PortalExecution& exec, const CursorStep& step);
+  yaclib::Task<> StartFetch(const duckdb::FetchStatement& fetch);
+  CursorStep MoveCursor(const duckdb::FetchStatement& fetch);
+  yaclib::Task<> SendRows(PortalExecution& exec, const CursorStep& step,
+                          std::span<const irs::pg::VarFormat> formats);
   yaclib::Task<> RunCursorStatement(
     std::unique_ptr<duckdb::SQLStatement> statement);
   yaclib::Task<> ExecuteCursorStatement(Portal& portal, uint64_t max_rows);

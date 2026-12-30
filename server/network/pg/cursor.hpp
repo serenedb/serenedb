@@ -48,6 +48,15 @@ struct CursorStep {
   uint64_t Lowest() const noexcept {
     return backward ? first + 1 - count : first;
   }
+
+  CursorStep Part(uint64_t skip, uint64_t rows) const noexcept {
+    return {
+      .first = backward ? first - skip : first + skip,
+      .count = rows,
+      .position = position,
+      .backward = backward,
+    };
+  }
 };
 
 CursorStep StepOf(const duckdb::FetchTarget& target, uint64_t position,
@@ -76,7 +85,6 @@ class Cursor {
   std::vector<duckdb::Identifier> names;
   std::vector<sdb::pg::ColumnOrigin> origins;
   uint64_t position = 0;
-  bool started = false;
   bool held = false;
 
  private:

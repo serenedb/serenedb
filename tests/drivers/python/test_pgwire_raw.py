@@ -2482,6 +2482,66 @@ def test_paged_one_row_at_a_time(conn):
     assert suspends == 10, suspends
 
 
+def _numbers(msgs):
+    return [int(first_field([row])) for row in msgs if row[0] == "D"]
+
+
+@pytest.mark.parametrize("scroll", ["", "SCROLL"])
+def test_paged_fetch_moves_its_cursor_once(conn, scroll):
+    conn.run_ok("BEGIN")
+    conn.run_ok(f"DECLARE cur {scroll} CURSOR FOR SELECT i FROM generate_series(1, 20) AS t(i)")
+    conn.parse("", "FETCH 5 FROM cur")
+    conn.bind("fetched", "")
+    conn.describe("P", "fetched")
+    for _ in range(2):
+        conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "T", "D", "D", "s", "D", "D", "s", "Z"], msgs
+    assert _numbers(msgs) == [1, 2, 3, 4]
+
+    assert _numbers(conn.run_ok("FETCH NEXT FROM cur")) == [6]
+
+    conn.execute("fetched", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [5] and tags(msgs) == [_cstr("FETCH 1")], msgs
+
+    msgs = conn.run_ok("MOVE 4 FROM cur")
+    assert not rows(msgs) and tags(msgs) == [_cstr("MOVE 4")], msgs
+    conn.parse("", "FETCH ALL FROM cur")
+    conn.bind("", "")
+    conn.execute("", max_rows=100)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == list(range(11, 21)), msgs
+    assert tags(msgs) == [_cstr("FETCH 10")], msgs
+    conn.run_ok("ROLLBACK")
+
+
+def test_a_declared_cursor_is_a_portal(conn):
+    conn.run_ok("BEGIN")
+    conn.parse("", "DECLARE cur CURSOR FOR SELECT i, 'row ' || i AS name FROM generate_series(1, $1) AS t(i)", (23,))
+    conn.bind("", "", (b"3",))
+    conn.describe("P")
+    conn.execute("")
+    conn.describe("P", "cur")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["1", "2", "n", "C", "T", "Z"], msgs
+    assert [name for name, _, _ in row_description(msgs)] == ["i", "name"]
+
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [1, 2] and types(msgs)[-2] == "s", msgs
+    conn.send("C", b"P" + _cstr("cur"))
+    conn.sync()
+    assert types(conn.drain_to_ready()) == ["3", "Z"]
+    assert sqlstates(conn.run("FETCH cur")) == ["34000"]
+    conn.run_ok("ROLLBACK")
+
+
 def test_paged_portal_stops_at_chunk_boundary(conn):
     conn.run("drop sequence if exists smoke_page_seq")
     assert "E" not in types(conn.run("create sequence smoke_page_seq"))

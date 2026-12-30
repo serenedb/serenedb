@@ -2557,7 +2557,7 @@ yaclib::Task<> PgWireSession::RunCursorStatement(
       irs::utils::downCast<duckdb::FetchStatement>(*statement);
     const std::vector<irs::pg::VarFormat> formats =
       CursorPortal(fetch.cursor).bind_info.output_formats;
-    rows = co_await Fetch(fetch, fetch.target, formats, true);
+    rows = co_await Fetch(fetch, formats, true);
   } else {
     CloseCursor(
       irs::utils::downCast<duckdb::CloseCursorStatement>(*statement).cursor);
@@ -2585,92 +2585,107 @@ yaclib::Task<> PgWireSession::ExecuteCursorStatement(Portal& portal,
     co_return {};
   }
   const auto& fetch = irs::utils::downCast<duckdb::FetchStatement>(statement);
-  auto target = portal.fetch_left.value_or(fetch.target);
-  portal.fetch_left.reset();
-  const auto rows_asked = static_cast<uint64_t>(std::abs(target.count));
-  if (max_rows != 0 && !fetch.moves && rows_asked > max_rows &&
-      (target.direction == duckdb::FetchDirection::Forward ||
-       target.direction == duckdb::FetchDirection::Backward)) {
-    const auto page = static_cast<int64_t>(max_rows);
-    portal.fetch_left = target;
-    if (target.count != duckdb::FetchTarget::kAll) {
-      portal.fetch_left->count += target.count < 0 ? page : -page;
-    }
-    target.count = target.count < 0 ? -page : page;
+  const std::span<const irs::pg::VarFormat> formats =
+    portal.bind_info.output_formats;
+  if (fetch.moves || max_rows == 0 || fetch.target.MostRows() <= max_rows) {
+    const auto rows = co_await Fetch(fetch, formats, false);
+    portal.exec.state = PortalState::Done;
+    WriteCommandComplete(this->_send, tag, rows);
+    co_return {};
   }
-  const auto rows =
-    co_await Fetch(fetch, target, portal.bind_info.output_formats, false);
-  if (portal.fetch_left && rows == max_rows) {
+  co_await StartFetch(fetch);
+  if (!portal.fetched) {
+    portal.fetched = MoveCursor(fetch);
+  }
+  const auto& fetched = *portal.fetched;
+  const auto page = std::min(max_rows, fetched.count - portal.fetched_sent);
+  co_await SendRows(CursorPortal(fetch.cursor).exec,
+                    fetched.Part(portal.fetched_sent, page), formats);
+  portal.fetched_sent += page;
+  if (page == max_rows) {
     WriteEmptyFrame(this->_send, PQ_MSG_PORTAL_SUSPENDED);
     co_return {};
   }
   portal.exec.state = PortalState::Done;
-  WriteCommandComplete(this->_send, tag, rows);
+  WriteCommandComplete(this->_send, tag, page);
   co_return {};
 }
 
 yaclib::Task<uint64_t> PgWireSession::Fetch(
-  const duckdb::FetchStatement& fetch, const duckdb::FetchTarget& target,
+  const duckdb::FetchStatement& fetch,
   std::span<const irs::pg::VarFormat> formats, bool announces) {
   auto& portal = CursorPortal(fetch.cursor);
   auto& cursor = *portal.cursor;
   auto& exec = portal.exec;
-  if (_conn->context->HasActiveQuery() && !IsSuspended(exec)) {
-    co_await LeaveSuspended();
-  }
   const auto announce = [&] {
     if (announces && !fetch.moves) {
       WriteRowDescription(this->_send, cursor.types, cursor.names,
                           cursor.origins, formats);
     }
   };
-  auto& wire = *exec.wire;
-  if (IsSuspended(exec)) {
-    if (!cursor.started) {
+  if (const auto ahead = cursor.RowsAhead(fetch.target);
+      ahead != 0 && !fetch.moves && IsSuspended(exec)) {
+    auto& wire = *exec.wire;
+    const auto sent = wire.rows.load(std::memory_order_relaxed);
+    if (sent == 0) {
       wire.formats.assign(formats.begin(), formats.end());
     }
-    const auto ahead =
-      fetch.moves || cursor.Declared().scroll == duckdb::CursorScroll::Any
-        ? 0
-        : cursor.RowsAhead(target);
-    if (ahead != 0 && absl::c_equal(wire.formats, formats)) {
+    if (absl::c_equal(wire.formats, formats)) {
       announce();
-      cursor.started = true;
       _connection_ctx->ReportQuery(fetch.query);
       _conn->context->ResumeQuery(/*failure_keeps_block=*/false);
-      wire.row_budget.store(wire.rows.load(std::memory_order_relaxed) + ahead,
-                            std::memory_order_relaxed);
+      wire.row_budget.store(sent + ahead, std::memory_order_relaxed);
       const auto rows = co_await DrivePage(exec);
       cursor.Passed(rows, exec.state == PortalState::Exhausted);
       co_return rows;
     }
-    co_await KeepRest(portal);
   }
-  _connection_ctx->ReportQuery(fetch.query);
-  _conn->context->ResumeQuery(/*failure_keeps_block=*/false);
-  const auto passed = wire.rows.load(std::memory_order_relaxed);
-  const auto end = exec.kept ? exec.kept->End() : passed;
-  const auto step = cursor.Step(target, passed, end);
-  const bool needs_all =
-    step.position > end ||
-    (target.direction == duckdb::FetchDirection::Absolute && target.count < 0);
-  if (needs_all && exec.pending) {
-    ThrowIfError(*exec.pending);
-  }
+  co_await StartFetch(fetch);
+  const auto step = MoveCursor(fetch);
   announce();
-  if (!fetch.moves && step.count != 0) {
-    if (!absl::c_equal(wire.formats, formats)) {
-      wire.formats.assign(formats.begin(), formats.end());
-      exec.kept->SetFormats(*_conn->context, wire);
-    }
-    co_await SendRows(exec, step);
+  if (!fetch.moves) {
+    co_await SendRows(exec, step, formats);
   }
   co_return step.count;
 }
 
-yaclib::Task<> PgWireSession::SendRows(PortalExecution& exec,
-                                       const CursorStep& step) {
+yaclib::Task<> PgWireSession::StartFetch(const duckdb::FetchStatement& fetch) {
+  if (_conn->context->HasActiveQuery()) {
+    co_await LeaveSuspended();
+  }
+  _connection_ctx->ReportQuery(fetch.query);
+  _conn->context->ResumeQuery(/*failure_keeps_block=*/false);
+  co_return {};
+}
+
+CursorStep PgWireSession::MoveCursor(const duckdb::FetchStatement& fetch) {
+  auto& portal = CursorPortal(fetch.cursor);
+  auto& exec = portal.exec;
+  const auto passed = exec.wire->rows.load(std::memory_order_relaxed);
+  const auto end = exec.kept ? exec.kept->End() : passed;
+  const auto step = portal.cursor->Step(fetch.target, passed, end);
+  const bool needs_all =
+    step.position > end ||
+    (fetch.target.direction == duckdb::FetchDirection::Absolute &&
+     fetch.target.count < 0);
+  if (needs_all && exec.pending) {
+    ThrowIfError(*exec.pending);
+  }
+  return step;
+}
+
+yaclib::Task<> PgWireSession::SendRows(
+  PortalExecution& exec, const CursorStep& step,
+  std::span<const irs::pg::VarFormat> formats) {
+  if (step.count == 0) {
+    co_return {};
+  }
   auto& context = *_conn->context;
+  auto& wire = *exec.wire;
+  if (!absl::c_equal(wire.formats, formats)) {
+    wire.formats.assign(formats.begin(), formats.end());
+    exec.kept->SetFormats(context, wire);
+  }
   for (uint64_t sent = 0; sent < step.count && !this->Ending();) {
     context.InterruptCheck();
     const auto first = step.first - 1;

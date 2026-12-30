@@ -279,7 +279,8 @@ struct Portal {
   BindInfo bind_info;
   PortalExecution exec;
   std::unique_ptr<Cursor> cursor;
-  std::optional<duckdb::FetchTarget> fetch_left;
+  std::optional<CursorStep> fetched;
+  uint64_t fetched_sent = 0;
   bool bound_after_abort = false;
 };
 

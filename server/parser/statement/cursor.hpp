@@ -20,6 +20,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <string>
@@ -78,6 +79,17 @@ struct FetchTarget {
 
   FetchDirection direction = FetchDirection::Forward;
   int64_t count = 1;
+
+  uint64_t MostRows() const noexcept {
+    switch (direction) {
+      case FetchDirection::Forward:
+      case FetchDirection::Backward:
+        return static_cast<uint64_t>(std::abs(count));
+      case FetchDirection::Absolute:
+      case FetchDirection::Relative:
+        return 1;
+    }
+  }
 };
 
 struct FetchArguments {

@@ -107,7 +107,7 @@ bool Cursor::IsForgotten() const noexcept {
 }
 
 uint64_t Cursor::RowsAhead(const FetchTarget& target) const noexcept {
-  if (target.count <= 0) {
+  if (target.count <= 0 || _declared.scroll == CursorScroll::Any) {
     return 0;
   }
   const auto count = static_cast<uint64_t>(target.count);

@@ -13,6 +13,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -66,8 +67,8 @@ struct ArrowBuffer {
 
   void resize(idx_t bytes, data_t value) {  // NOLINT
     reserve(bytes);
-    for (idx_t i = count; i < bytes; i++) {
-      dataptr[i] = value;
+    if (bytes > count) {
+      std::memset(dataptr + count, value, bytes - count);
     }
     count = bytes;
   }

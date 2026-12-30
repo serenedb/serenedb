@@ -44,15 +44,15 @@ constexpr ArrowExtension kExtensions[] = {
   {.type = LogicalTypeId::VARIANT, .name = "arrow.parquet.variant"},
   {
     .type = LogicalTypeId::HUGEINT,
+    .ours = true,
     .name = "hugeint",
     .format = "w:16",
-    .ours = true,
   },
   {
     .type = LogicalTypeId::UHUGEINT,
+    .ours = true,
     .name = "uhugeint",
     .format = "w:16",
-    .ours = true,
   },
   {
     .type = LogicalTypeId::TIME_TZ,

@@ -745,8 +745,8 @@ BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
   auto& body = NewBodyScope({context,
                              View(),
                              {
-                               .place = server.header.oid,
                                .path = std::move(path),
+                               .place = server.header.oid,
                                .session_objects = false,
                              },
                              scope->lookup.ActsAs()});

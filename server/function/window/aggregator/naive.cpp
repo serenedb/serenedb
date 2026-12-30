@@ -181,6 +181,7 @@ void WindowNaiveLocalState::FlushStates(
   if (!flush_count) {
     return;
   }
+  gsink.client.InterruptCheck();
 
   auto& scanned = cursor->chunk;
   leaves.Slice(scanned, update_sel, flush_count);

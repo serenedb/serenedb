@@ -18,6 +18,8 @@
 
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -160,8 +162,9 @@ static bool MatchBoundsConstant(const Value& constant,
     case IcebergTransformType::VOID:
       return true;
     default:
-      throw InvalidConfigurationException("Transform '%s' not implemented",
-                                          transform.RawType());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Transform '", transform.RawType(), "' not implemented"));
   }
 }
 

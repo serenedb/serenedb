@@ -19,7 +19,6 @@
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/single_attempt.hpp"
 #include "iresearch/vector/data_chunk.hpp"

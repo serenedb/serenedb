@@ -12,6 +12,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -254,7 +255,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(
   D_ASSERT(arguments.size() == 1);
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   function.ReplaceImplementation(
     GetHistogramFunction(arguments[0]->GetReturnType()));

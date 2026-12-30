@@ -20,7 +20,8 @@
 
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -80,9 +81,11 @@ static int32_t GetRequiredMetadataInt(
   const std::string& path) {
   auto value = TryGetMetadataInt(metadata, key);
   if (!value) {
-    throw InvalidConfigurationException(
-      "%s is missing required Avro key-value metadata field '%s'",
-      ManifestMetadataErrorPrefix(path), key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(ManifestMetadataErrorPrefix(path),
+              " is missing required Avro key-value metadata field '", key,
+              "'"));
   }
   return *value;
 }
@@ -92,9 +95,11 @@ static std::string GetRequiredMetadataString(
   const std::string& path) {
   auto value = TryGetMetadataString(metadata, key);
   if (!value) {
-    throw InvalidConfigurationException(
-      "%s is missing required Avro key-value metadata field '%s'",
-      ManifestMetadataErrorPrefix(path), key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(ManifestMetadataErrorPrefix(path),
+              " is missing required Avro key-value metadata field '", key,
+              "'"));
   }
   return *value;
 }
@@ -129,11 +134,11 @@ static std::optional<int32_t> FindSchemaId(const std::string& schema_json,
     return schema_id;
   }
   if (format_version > 1) {
-    throw InvalidConfigurationException(
-      "%s is missing required Avro key-value metadata field 'schema-id' and "
-      "its 'schema' JSON does not "
-      "contain one",
-      ManifestMetadataErrorPrefix(path));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(ManifestMetadataErrorPrefix(path),
+              " is missing required Avro key-value metadata field 'schema-id' "
+              "and its 'schema' JSON does not contain one"));
   }
   JSONParseError parse_error;
   const auto doc = JSONDocument::TryParse(schema_json.c_str(),
@@ -142,9 +147,11 @@ static std::optional<int32_t> FindSchemaId(const std::string& schema_json,
   const auto error =
     doc ? schema.TryFromJSON(doc->GetRoot()) : std::string{"it is not JSON"};
   if (!error.empty()) {
-    throw InvalidConfigurationException(
-      "%s has an invalid 'schema' in its Avro key-value metadata: %s",
-      ManifestMetadataErrorPrefix(path), error);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        ManifestMetadataErrorPrefix(path),
+        " has an invalid 'schema' in its Avro key-value metadata: ", error));
   }
   schema.object_1.schema_id = 0;
   const auto written = IcebergTableSchema::ParseSchema(schema);
@@ -163,10 +170,11 @@ static IcebergPartitionSpec ParseManifestPartitionSpec(
   const auto doc =
     JSONDocument::TryParse(spec_json.c_str(), spec_json.size(), parse_error);
   if (!doc || !doc->GetRoot().IsArray()) {
-    throw InvalidConfigurationException(
-      "%s has Avro key-value metadata field 'partition-spec' that is not a "
-      "JSON array of partition fields",
-      ManifestMetadataErrorPrefix(path));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(ManifestMetadataErrorPrefix(path),
+              " has Avro key-value metadata field 'partition-spec' that is not "
+              "a JSON array of partition fields"));
   }
   rest_api_objects::PartitionSpec spec;
   spec.spec_id = 0;
@@ -177,9 +185,12 @@ static IcebergPartitionSpec ParseManifestPartitionSpec(
     }
   });
   if (!error.empty()) {
-    throw InvalidConfigurationException(
-      "%s has an invalid 'partition-spec' in its Avro key-value metadata: %s",
-      ManifestMetadataErrorPrefix(path), error);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        ManifestMetadataErrorPrefix(path),
+        " has an invalid 'partition-spec' in its Avro key-value metadata: ",
+        error));
   }
   return IcebergPartitionSpec::ParseFromJson(spec, 1);
 }
@@ -207,18 +218,20 @@ static int32_t FindPartitionSpecId(const std::string& spec_json,
       continue;
     }
     if (found) {
-      throw InvalidConfigurationException(
-        "%s has no 'partition-spec-id', and its 'partition-spec' matches more "
-        "than one partition spec of the table",
-        ManifestMetadataErrorPrefix(path));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(ManifestMetadataErrorPrefix(path),
+                " has no 'partition-spec-id', and its 'partition-spec' matches "
+                "more than one partition spec of the table"));
     }
     found = spec_id;
   }
   if (!found) {
-    throw InvalidConfigurationException(
-      "%s has no 'partition-spec-id', and its 'partition-spec' doesn't match "
-      "any partition spec of the table",
-      ManifestMetadataErrorPrefix(path));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(ManifestMetadataErrorPrefix(path),
+              " has no 'partition-spec-id', and its 'partition-spec' doesn't "
+              "match any partition spec of the table"));
   }
   return *found;
 }
@@ -253,9 +266,10 @@ static IcebergManifestMetadata ParseManifestMetadata(
     } else if (*written == "deletes") {
       content = IcebergManifestContentType::DELETE;
     } else {
-      throw InvalidConfigurationException(
-        "%s has invalid Avro key-value metadata content '%s'",
-        ManifestMetadataErrorPrefix(path), *written);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG(ManifestMetadataErrorPrefix(path),
+                              " has invalid Avro key-value metadata content '",
+                              *written, "'"));
     }
   }
   return IcebergManifestMetadata(schema_id, partition_spec_id, format_version,
@@ -448,7 +462,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
       break;
     }
     default:
-      throw InternalException("AvroScanInfoType not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("AvroScanInfoType not implemented"));
   }
 }
 
@@ -501,8 +516,8 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
       file_info.extended_info->options["partition_spec_id"] =
         Value::INTEGER(manifest.file.partition_spec_id);
       if (!manifest.file.sequence_number) {
-        throw InvalidConfigurationException(
-          "manifest_file.sequence_number is not set");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("manifest_file.sequence_number is not set"));
       }
       file_info.extended_info->options["sequence_number"] =
         Value::BIGINT(*manifest.file.sequence_number);

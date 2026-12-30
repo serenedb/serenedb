@@ -124,10 +124,11 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
   auto partition_spec_it =
     metadata.partition_specs.find(manifest_file.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(
-      "Data file %s has partition spec %d while the metadata does not have "
-      "this partition spec",
-      data_file.file_path, manifest_file.partition_spec_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Data file ", data_file.file_path, " has partition spec ",
+              manifest_file.partition_spec_id,
+              " while the metadata does not have this partition spec"));
   }
   auto& partition_spec = partition_spec_it->second;
   for (const auto& [field_idx, column_id, table_filter] :
@@ -281,9 +282,9 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   const IcebergManifestFile& data_manifest,
   const IcebergManifestEntry& data_manifest_entry) const {
   if (!delete_manifest.sequence_number) {
-    throw InvalidConfigurationException(
-      "Delete manifest %s does not have a sequence number",
-      delete_manifest.manifest_path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
+                            " does not have a sequence number"));
   }
   if (*delete_manifest.sequence_number <
       data_manifest_entry.GetSequenceNumber(data_manifest)) {
@@ -293,9 +294,11 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   auto partition_spec_it =
     metadata.partition_specs.find(delete_manifest.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
-    throw InvalidInputException(
-      "Delete manifest %s references partition_spec_id %d which doesn't exist",
-      delete_manifest.manifest_path, delete_manifest.partition_spec_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
+              " references partition_spec_id ",
+              delete_manifest.partition_spec_id, " which doesn't exist"));
   }
   auto& delete_partition_spec = partition_spec_it->second;
   if (delete_partition_spec.IsUnpartitioned()) {
@@ -313,11 +316,11 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   }
 
   if (delete_partition_spec.fields.size() != field_summaries.size()) {
-    throw InvalidInputException(
-      "Delete manifest has %d partition summaries but partition spec %d has %d "
-      "fields",
-      field_summaries.size(), delete_manifest.partition_spec_id,
-      delete_partition_spec.fields.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Delete manifest has ", field_summaries.size(),
+                            " partition summaries but partition spec ",
+                            delete_manifest.partition_spec_id, " has ",
+                            delete_partition_spec.fields.size(), " fields"));
   }
 
   for (idx_t field_idx = 0; field_idx < delete_partition_spec.fields.size();
@@ -436,13 +439,12 @@ bool IcebergFilePruner::EqualityDeleteMatchesDataFile(
                    data_stats.upper_bound->ToString());
         return false;
       }
-    } catch (std::exception& e) {
-      ErrorData error(e);
+    } catch (const irs::SqlError& e) {
       DUCKDB_LOG_DEBUG(
         context,
         "Bounds for data file / equality delete file failed to deserialize in "
         "EqualityDeleteMatchesDataFile, ignoring error: %s",
-        error.Message());
+        irs::pg::FullMessage(e.Error()));
       continue;
     }
   }
@@ -480,17 +482,19 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
       break;
     }
     default:
-      throw InvalidConfigurationException(
-        "Unexpected manifest entry content type: %d",
-        static_cast<uint8_t>(delete_file.content));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Unexpected manifest entry content type: ",
+                              static_cast<int>(delete_file.content)));
   }
 
   auto partition_spec_it =
     metadata.partition_specs.find(delete_manifest.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
-    throw InvalidInputException(
-      "Delete manifest %s references partition_spec_id %d which doesn't exist",
-      delete_manifest.manifest_path, delete_manifest.partition_spec_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
+              " references partition_spec_id ",
+              delete_manifest.partition_spec_id, " which doesn't exist"));
   }
   if (!partition_spec_it->second.IsUnpartitioned()) {
     if (delete_manifest.partition_spec_id != data_manifest.partition_spec_id) {
@@ -523,9 +527,10 @@ bool IcebergFilePruner::ManifestMatchesFilter(
   auto spec_id = manifest.partition_spec_id;
   auto partition_spec_it = metadata.partition_specs.find(spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
-    throw InvalidInputException(
-      "Manifest %s references 'partition_spec_id' %d which doesn't exist",
-      manifest.manifest_path, spec_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Manifest ", manifest.manifest_path,
+                            " references 'partition_spec_id' ", spec_id,
+                            " which doesn't exist"));
   }
   auto& partition_spec = partition_spec_it->second;
   auto& field_summaries = manifest.partitions;
@@ -534,10 +539,11 @@ bool IcebergFilePruner::ManifestMatchesFilter(
   }
 
   if (partition_spec.fields.size() != field_summaries.size()) {
-    throw InvalidInputException(
-      "Manifest has %d 'field_summary' entries but the referenced partition "
-      "spec has %d fields",
-      field_summaries.size(), partition_spec.fields.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Manifest has ", field_summaries.size(),
+              " 'field_summary' entries but the referenced partition spec has ",
+              partition_spec.fields.size(), " fields"));
   }
   if (!table_filters.HasFilters()) {
     return true;

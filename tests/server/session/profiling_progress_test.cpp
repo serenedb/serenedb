@@ -30,7 +30,8 @@
 #include <thread>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
@@ -130,7 +131,8 @@ void PauseProgress(DataChunk& args, ExpressionState&, Vector& result) {
     gate->entered.Notify();
   }
   if (!gate->open.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-    throw InvalidInputException("progress gate was not released");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("progress gate was not released"));
   }
   result.Reference(args.data[0]);
 }

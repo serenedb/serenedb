@@ -30,7 +30,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -98,7 +97,7 @@ void LogManager::FlushStorage() {
       Printer::Print(OutputStream::STREAM_STDERR,
                      absl::StrCat("could not write the log, its entries are "
                                   "dropped until a write succeeds: ",
-                                  ErrorData{ex}.RawMessage()));
+                                  ex.what()));
     }
   }
 }

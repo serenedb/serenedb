@@ -17,6 +17,8 @@
 #include <functional>
 #include <span>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/formats/multi_file/states.hpp"
@@ -54,10 +56,11 @@ void ManifestReader::Read() {
   const auto spec_id = manifest_metadata.partition_spec_id;
   const auto partition_spec = metadata.FindPartitionSpecById(spec_id);
   if (!partition_spec) {
-    throw InvalidConfigurationException(
-      "Manifest file '%s' key-value metadata references partition-spec-id: "
-      "%d, but no spec with that ID exists in the metadata",
-      manifest_file.file.manifest_path, spec_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Manifest file '", manifest_file.file.manifest_path,
+              "' key-value metadata references partition-spec-id: ", spec_id,
+              ", but no spec with that ID exists in the metadata"));
   }
   IcebergManifestReaderInput input(manifest_metadata, *partition_spec,
                                    metadata.iceberg_version);
@@ -107,10 +110,11 @@ void ManifestReader::ReadChunk(
   const auto manifest_format_version = input.metadata.format_version;
   const auto table_format_version = input.table_format_version;
   if (manifest_format_version > table_format_version) {
-    throw InvalidConfigurationException(
-      "Manifest file has format-version %d, which is newer than the table's "
-      "format-version %d",
-      manifest_format_version, table_format_version);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Manifest file has format-version ", manifest_format_version,
+              ", which is newer than the table's format-version ",
+              table_format_version));
   }
 
   const auto start = result.size();

@@ -22,8 +22,4 @@ InsertionOrderPreservingMap<std::string> LogicalCTERef::ParamsToString() const {
   return result;
 }
 
-std::vector<TableIndex> LogicalCTERef::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 }  // namespace duckdb

@@ -44,8 +44,4 @@ LogicalSetOperation::LogicalSetOperation(
   children.push_back(std::move(bottom));
 }
 
-std::vector<TableIndex> LogicalSetOperation::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 }  // namespace duckdb

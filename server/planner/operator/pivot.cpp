@@ -32,8 +32,4 @@ std::vector<ColumnBinding> LogicalPivot::GetColumnBindings() {
   return result;
 }
 
-std::vector<TableIndex> LogicalPivot::GetTableIndex() const {
-  return std::vector<TableIndex>{pivot_index};
-}
-
 }  // namespace duckdb

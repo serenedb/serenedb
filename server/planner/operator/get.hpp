@@ -153,7 +153,7 @@ class LogicalGet : public LogicalOperator {
   bool FiltersBeforeLimit();
   bool EmitsRowsAsRead() const;
 
-  std::vector<TableIndex> GetTableIndex() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   bool SupportSerialization() const final {
     return function.verify_serialization && !bind_info;
   }

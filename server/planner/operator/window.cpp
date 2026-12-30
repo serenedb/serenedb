@@ -24,8 +24,4 @@ void LogicalWindow::ResolveTypes() {
   AppendTypesOf(expressions);
 }
 
-std::vector<TableIndex> LogicalWindow::GetTableIndex() const {
-  return std::vector<TableIndex>{window_index};
-}
-
 }  // namespace duckdb

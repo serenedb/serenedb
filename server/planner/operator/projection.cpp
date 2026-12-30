@@ -76,10 +76,6 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
 
 void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
-std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 const Expression& LogicalProjection::GetExpression(
   ColumnBinding binding) const {
   if (binding.table_index != table_index) {

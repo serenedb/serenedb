@@ -58,10 +58,6 @@ void LogicalColumnDataGet::SetColumnIds(std::vector<column_t> column_ids_p) {
   ResolveTypes();
 }
 
-std::vector<TableIndex> LogicalColumnDataGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 void LogicalColumnDataGet::Serialize(Serializer& serializer) const {
   LogicalOperator::Serialize(serializer);
   serializer.WritePropertyWithDefault<TableIndex>(200, "table_index",

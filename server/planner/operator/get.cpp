@@ -448,10 +448,6 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   return WithChildren(std::move(copy));
 }
 
-std::vector<TableIndex> LogicalGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 std::string LogicalGet::GetName() const {
   return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }

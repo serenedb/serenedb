@@ -66,8 +66,4 @@ std::vector<ColumnBinding> LogicalCopyToFile::GetColumnBindings() {
   return result;
 }
 
-std::vector<TableIndex> LogicalCopyToFile::GetTableIndex() const {
-  return {table_index};
-}
-
 }  // namespace duckdb

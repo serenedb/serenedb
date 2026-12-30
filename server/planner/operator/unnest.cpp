@@ -24,8 +24,4 @@ void LogicalUnnest::ResolveTypes() {
   AppendTypesOf(expressions);
 }
 
-std::vector<TableIndex> LogicalUnnest::GetTableIndex() const {
-  return std::vector<TableIndex>{unnest_index};
-}
-
 }  // namespace duckdb

@@ -1,0 +1,32 @@
+# Tools that watch for the wraparound of transaction ids ask for the age of the oldest one.
+query
+SELECT age(datfrozenxid) >= 0 AS age, mxid_age(datminmxid) >= 0 AS multixacts FROM pg_database WHERE datname = current_database();
+----
+age	multixacts
+t	t
+
+query
+SELECT count(*) > 0 AS found FROM pg_class c LEFT JOIN pg_class t ON c.reltoastrelid = t.oid WHERE greatest(age(c.relfrozenxid), age(t.relfrozenxid)) >= 0 AND greatest(mxid_age(c.relminmxid), mxid_age(t.relminmxid)) >= 0;
+----
+found
+t
+
+query
+SELECT pg_typeof(age('3'::xid)) AS age, pg_typeof(mxid_age('1'::xid)) AS multixacts, age(NULL::xid) AS no_id, mxid_age(NULL::xid) AS no_multixact, mxid_age('1'::xid) - mxid_age('4'::xid) AS apart, age('3'::xid) - age('10'::xid) AS seven;
+----
+age	multixacts	no_id	no_multixact	apart	seven
+integer	integer	NULL	NULL	3	7
+
+query
+SELECT oid, proname, pg_get_function_arguments(oid) AS arguments, pg_get_function_result(oid) AS result FROM pg_proc WHERE proname IN ('age', 'mxid_age') ORDER BY oid;
+----
+oid	proname	arguments	result
+1181	age	xid	integer
+1199	age	timestamp with time zone, timestamp with time zone	interval
+1386	age	timestamp with time zone	interval
+2058	age	timestamp without time zone, timestamp without time zone	interval
+2059	age	timestamp without time zone	interval
+3939	mxid_age	xid	integer
+
+statement error (function age\(unknown\) is not unique|Could not choose a best candidate function for the function call "age)
+SELECT age('2024-01-01');

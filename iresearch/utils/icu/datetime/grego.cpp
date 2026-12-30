@@ -29,7 +29,7 @@ void Grego::DayToFields(int32_t day, int32_t& year, int8_t& month, int8_t& dom,
   month = static_cast<int8_t>(date.month - 1);
   dom = static_cast<int8_t>(date.day);
   dow = static_cast<int8_t>(DayOfWeek(day));
-  doy = static_cast<int16_t>(day - AnyCivilToDay(year, 1) + 1);
+  doy = static_cast<int16_t>(AnyDayToYearDay(day).day);
 }
 
 bool Grego::TimeToFields(int64_t time, int32_t& year, int8_t& month,

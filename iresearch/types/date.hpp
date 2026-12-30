@@ -190,11 +190,17 @@ class Date {
   }
 
   //! Extract year of a date entry
-  static int32_t ExtractYear(date_t date);
+  static constexpr int32_t ExtractYear(date_t date) {
+    return AnyDayToYearDay(date.days).year;
+  }
   //! Extract month of a date entry
-  static int32_t ExtractMonth(date_t date);
+  static constexpr int32_t ExtractMonth(date_t date) {
+    return static_cast<int32_t>(AnyDayToCivil(date.days).month);
+  }
   //! Extract day of a date entry
-  static int32_t ExtractDay(date_t date);
+  static constexpr int32_t ExtractDay(date_t date) {
+    return static_cast<int32_t>(AnyDayToCivil(date.days).day);
+  }
   //! Extract the day of the week (1-7)
   static constexpr int32_t ExtractISODayOfTheWeek(date_t date) {
     constexpr uint32_t EPOCH_THURSDAY = (uint32_t{1} << 31) + 1;
@@ -202,7 +208,9 @@ class Date {
       (static_cast<uint32_t>(date.days) + EPOCH_THURSDAY) % 7 + 1);
   }
   //! Extract the day of the year
-  static int32_t ExtractDayOfTheYear(date_t date);
+  static constexpr int32_t ExtractDayOfTheYear(date_t date) {
+    return static_cast<int32_t>(AnyDayToYearDay(date.days).day);
+  }
   //! Extract the day of the year
   static int64_t ExtractJulianDay(date_t date);
   //! Extract the ISO week number
@@ -210,16 +218,36 @@ class Date {
   //! contains January 4 of that year.
   //! In the ISO week-numbering system, it is possible for early-January dates
   //! to be part of the 52nd or 53rd week of the previous year.
-  static void ExtractISOYearWeek(date_t date, int32_t& year, int32_t& week);
-  static int32_t ExtractISOWeekNumber(date_t date);
-  static int32_t ExtractISOYearNumber(date_t date);
+  static constexpr void ExtractISOYearWeek(date_t date, int32_t& year,
+                                           int32_t& week) {
+    const auto thursday =
+      AnyDayToYearDay(int64_t{date.days} + 4 - ExtractISODayOfTheWeek(date));
+    year = thursday.year;
+    week = static_cast<int32_t>((thursday.day + 6) / 7);
+  }
+  static constexpr int32_t ExtractISOWeekNumber(date_t date) {
+    int32_t year;
+    int32_t week;
+    ExtractISOYearWeek(date, year, week);
+    return week;
+  }
+  static constexpr int32_t ExtractISOYearNumber(date_t date) {
+    int32_t year;
+    int32_t week;
+    ExtractISOYearWeek(date, year, week);
+    return year;
+  }
   //! Extract the week number as Python handles it.
   //! Either Monday or Sunday is the first day of the week,
   //! and any date before the first Monday/Sunday returns week 0
   //! This is a bit more consistent because week numbers in a year are always
   //! incrementing
-  static int32_t ExtractWeekNumberRegular(date_t date,
-                                          bool monday_first = true);
+  static constexpr int32_t ExtractWeekNumberRegular(date_t date,
+                                                    bool monday_first = true) {
+    const auto weekday = ExtractISODayOfTheWeek(date);
+    const auto since_first = monday_first ? weekday - 1 : weekday % 7;
+    return (ExtractDayOfTheYear(date) + 6 - since_first) / 7;
+  }
   //! Returns the date of the monday of the current week.
   static date_t GetMondayOfCurrentWeek(date_t date);
 

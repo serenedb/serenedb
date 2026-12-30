@@ -90,6 +90,9 @@ class BaseSelectBinder : public ExpressionBinder {
   BindResult BindGroup(ParsedExpression& expr, idx_t depth,
                        ProjectionIndex group_index);
 
+ private:
+  bool IsDeterminedByGroups(const Expression& value);
+
  protected:
   bool inside_window = false;
   bool inside_aggregate = false;

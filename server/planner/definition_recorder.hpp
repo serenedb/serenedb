@@ -63,6 +63,7 @@ class DefinitionRecorder final {
   void Mark(uint32_t node, const sdb::catalog::Object& object,
             sdb::catalog::Oid oid);
   void Uses(const sdb::catalog::Object& object);
+  void Uses(sdb::catalog::Oid oid);
 
   void Read(uint32_t node, uint32_t column);
   void ReadVirtual(uint32_t node, std::string_view name,

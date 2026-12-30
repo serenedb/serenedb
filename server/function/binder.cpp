@@ -42,6 +42,8 @@
 #include "server/catalog/types/mapping.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -1352,6 +1354,15 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   return std::make_unique<BoundAggregateExpression>(
     std::move(unresolved), std::vector<std::unique_ptr<Expression>>{}, nullptr,
     nullptr, type);
+}
+
+std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindFirst(
+  std::unique_ptr<Expression> value) const {
+  auto first = GetBuiltinAggregateFunction(_context, FirstFun::Name,
+                                           {value->GetReturnType()});
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(std::move(value));
+  return BindAggregateFunction(std::move(first), std::move(children));
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(

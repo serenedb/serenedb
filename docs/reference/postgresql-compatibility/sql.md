@@ -1081,13 +1081,3 @@ On an attached PostgreSQL, the same `CREATE TABLE` errors because PostgreSQL doe
 SereneDB runs the statement and creates the table successfully, confirmed by the following query:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_012" />
-
-<a id="exploiting-functional-dependencies-for-group-by"></a>
-
-### `GROUP BY` and Primary Keys
-
-PostgreSQL can exploit functional dependencies, such as `i -> j` in the following query, and runs it. SereneDB instead raises the error shown below:
-
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/functional_dependencies/example_013" />
-
-To work around this, add the other attributes or use the [`GROUP BY ALL` clause](../sql/select/index.md#group-by-all).

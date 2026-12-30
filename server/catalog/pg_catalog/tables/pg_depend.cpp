@@ -312,6 +312,13 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       referenced.objsubid = 0;
       Depend(dependent, referenced, deptype);
     }
+    if (const auto* table = relation.If<catalog::TableDefinition>()) {
+      for (const auto& constraint : table->constraints) {
+        if (absl::c_binary_search(uses, constraint.oid)) {
+          Depend(dependent, {kPgConstraintTable, constraint.oid}, deptype);
+        }
+      }
+    }
   }
 
   void Constrain(Address table, const catalog::TableDefinition& definition,

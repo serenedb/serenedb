@@ -201,7 +201,10 @@ void DefinitionRecorder::Meets(sdb::catalog::Oid oid) {
 }
 
 void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
-  const auto oid = ReferenceTo(object).oid;
+  Uses(ReferenceTo(object).oid);
+}
+
+void DefinitionRecorder::Uses(sdb::catalog::Oid oid) {
   if (!sdb::catalog::IsBuiltin(oid) && !absl::c_linear_search(_used, oid)) {
     _used.push_back(oid);
   }

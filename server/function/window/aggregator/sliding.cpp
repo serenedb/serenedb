@@ -499,10 +499,9 @@ void WindowSlidingAggregator::Finalize(ExecutionContext& context,
 
   auto& gstate = downCast<WindowSlidingGlobalState>(sink.global_state);
   auto& lstate = downCast<WindowSlidingLocalState>(sink.local_state);
-  const auto widest = std::min(stats[1].end - stats[0].begin + 1,
-                               NumericCast<int64_t>(collection->size()));
-  if (widest > int64_t(WindowSlidingGlobalState::MAX_SUFFIXES)) {
-    gstate.Build(*lstate.cursor, lstate.allocator, idx_t(widest));
+  const auto widest = WidestFrame(stats, collection->size());
+  if (widest > WindowSlidingGlobalState::MAX_SUFFIXES) {
+    gstate.Build(*lstate.cursor, lstate.allocator, widest);
   }
 }
 

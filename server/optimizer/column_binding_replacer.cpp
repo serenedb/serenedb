@@ -365,6 +365,7 @@ class OutputBindingResolver {
     : new_bindings(new_bindings), replacements(replacements) {}
 
   bool TryResolve(ColumnBinding binding, ReplacementBinding& result) {
+    absl::InlinedVector<const ReplacementBinding*, 8> steps;
     Resolution tail;
     auto current = binding;
     while (true) {
@@ -415,7 +416,6 @@ class OutputBindingResolver {
   const column_binding_set_t& new_bindings;
   const BindingReplacementGraph& replacements;
   column_binding_map_t<Resolution> resolutions;
-  absl::InlinedVector<const ReplacementBinding*, 4> steps;
 };
 
 }  // namespace

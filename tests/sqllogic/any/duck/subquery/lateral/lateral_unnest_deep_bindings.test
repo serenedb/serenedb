@@ -1,0 +1,26 @@
+query
+SELECT t.id, t.label, len(g8.items) AS groups_seen,
+       len(g9.items) AS group_size, leaf.val
+FROM (VALUES
+    (1, 'oak', [[[[[[[[[[3, 5], [7]]]]]]]]]]),
+    (2, NULL, [[[[[[[[[[11, NULL]]]]]]]]]]),
+    (3, 'elm', [[[[[[[[[[]]]]]]]]]])
+) AS t(id, label, nested)
+CROSS JOIN LATERAL (SELECT unnest(t.nested) AS items) g1
+CROSS JOIN LATERAL (SELECT unnest(g1.items) AS items) g2
+CROSS JOIN LATERAL (SELECT unnest(g2.items) AS items) g3
+CROSS JOIN LATERAL (SELECT unnest(g3.items) AS items) g4
+CROSS JOIN LATERAL (SELECT unnest(g4.items) AS items) g5
+CROSS JOIN LATERAL (SELECT unnest(g5.items) AS items) g6
+CROSS JOIN LATERAL (SELECT unnest(g6.items) AS items) g7
+CROSS JOIN LATERAL (SELECT unnest(g7.items) AS items) g8
+CROSS JOIN LATERAL (SELECT unnest(g8.items) AS items) g9
+CROSS JOIN LATERAL (SELECT unnest(g9.items) AS val) leaf
+ORDER BY t.id, leaf.val NULLS LAST;
+----
+id	label	groups_seen	group_size	val
+1	oak	2	2	3
+1	oak	2	2	5
+1	oak	2	1	7
+2	NULL	1	2	11
+2	NULL	1	2	NULL

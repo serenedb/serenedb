@@ -28,7 +28,7 @@
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -240,8 +240,8 @@ TEST(LiteralConversionTest, StringsHexAndBits) {
   CheckParsedConstant("X'FF00ab'", Literal::Hex("FF00ab").ToValue());
   CheckParsedConstant("X''", Literal::Hex("").ToValue());
   EXPECT_EQ(Literal::Hex("FF").ToString(), "X'FF'");
-  EXPECT_THROW(Literal::Hex("F"), duckdb::ParserException);
-  EXPECT_THROW(Literal::Hex("GG"), duckdb::ParserException);
+  EXPECT_THROW(Literal::Hex("F"), irs::InvalidTextRepresentation);
+  EXPECT_THROW(Literal::Hex("GG"), irs::InvalidTextRepresentation);
 
   const auto bits = Literal::Bit("0101");
   const auto value = bits.ToValue();
@@ -249,7 +249,7 @@ TEST(LiteralConversionTest, StringsHexAndBits) {
   EXPECT_EQ(value.type(), duckdb::LogicalType::BIT);
   EXPECT_EQ(value.ToString(), "0101");
   EXPECT_EQ(bits.ToString(), "B'0101'");
-  EXPECT_THROW(Literal::Bit("012"), duckdb::ParserException);
+  EXPECT_THROW(Literal::Bit("012"), irs::InvalidTextRepresentation);
 }
 
 TEST(LiteralConversionTest, EqualityAndHashing) {

@@ -17,6 +17,8 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -376,10 +378,10 @@ static auto VertexExtractBind(BindScalarFunctionInput& input)
   if (vertex_str == "m") {
     return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(3));
   }
-  throw BinderException(
-    "vertex_extract: invalid vertex argument '%s', expected one of 'x', 'y', "
-    "'z', or 'm'",
-    vertex_str);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("vertex_extract: invalid vertex argument '", vertex_str,
+            "', expected one of 'x', 'y', 'z', or 'm'"));
 }
 
 static auto VertexExtractStats(ClientContext& context,

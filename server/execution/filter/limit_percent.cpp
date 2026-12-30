@@ -16,7 +16,8 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -53,8 +54,9 @@ class LimitPercentGlobalState : public GlobalSinkState {
         this->is_limit_set = false;
         break;
       default:
-        throw InternalException(
-          "Unsupported type for limit value in PhysicalLimitPercent");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unsupported type for limit value in PhysicalLimitPercent"));
     }
     switch (op.offset_val.Type()) {
       case LimitNodeType::CONSTANT_VALUE:
@@ -66,8 +68,9 @@ class LimitPercentGlobalState : public GlobalSinkState {
       case LimitNodeType::EXPRESSION_VALUE:
         break;
       default:
-        throw InternalException(
-          "Unsupported type for offset value in PhysicalLimitPercent");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unsupported type for offset value in PhysicalLimitPercent"));
     }
   }
 
@@ -102,8 +105,9 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
     }
     if (Value::IsNan(limit_percent) || limit_percent < 0 ||
         limit_percent > 100) {
-      throw OutOfRangeException(
-        "Limit percent out of range, should be between 0% and 100%");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+        ERR_MSG("Limit percent out of range, should be between 0% and 100%"));
     }
     state.is_limit_set = true;
   }

@@ -15,6 +15,8 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/late_materialization_helper.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -108,8 +110,9 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
         break;
       }
       default:
-        throw InternalException(
-          "Unsupported logical operator in LateMaterialization::ConstructRHS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported logical operator in "
+                                "LateMaterialization::ConstructRHS"));
     }
   }
   // The stack starts below the root, so the root's own projection map has not
@@ -166,9 +169,10 @@ void LateMaterialization::ReplaceTopLevelTableIndex(LogicalOperator& root,
         break;
       }
       default:
-        throw InternalException(
-          "Unsupported operator type in "
-          "LateMaterialization::ReplaceTopLevelTableIndex");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unsupported operator type in "
+                  "LateMaterialization::ReplaceTopLevelTableIndex"));
     }
   }
 }
@@ -202,8 +206,10 @@ std::unique_ptr<Expression> LateMaterialization::GetExpression(
       return expr.Copy();
     }
     default:
-      throw InternalException(
-        "Unsupported operator type for LateMaterialization::GetExpression");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported operator type for LateMaterialization::GetExpression"));
   }
 }
 
@@ -219,14 +225,16 @@ void LateMaterialization::ReplaceExpressionReferences(
 static std::vector<TableColumn> GetVirtualColumns(
   const LogicalGet& get, const std::vector<column_t>& column_ids) {
   if (column_ids.empty()) {
-    throw InternalException("Row Id Columns must not be empty");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Row Id Columns must not be empty"));
   }
   std::vector<TableColumn> result;
   for (auto& col_id : column_ids) {
     auto entry = get.virtual_columns.find(col_id);
     if (entry == get.virtual_columns.end()) {
-      throw InternalException(
-        "Row id column id not found in virtual column list");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Row id column id not found in virtual column list"));
     }
     result.push_back(entry->second);
   }
@@ -570,8 +578,10 @@ bool LateMaterialization::TryLateMaterialization(
     return false;
   }
   if (!get.function.get_row_id_columns) {
-    throw InternalException(
-      "Function supports late materialization but not get_row_id_columns");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Function supports late materialization but not get_row_id_columns"));
   }
   LoadRowIdColumns(get);
   // we benefit from late materialization
@@ -643,7 +653,8 @@ bool LateMaterialization::TryLateMaterialization(
   }
   ReplaceTopLevelTableIndex(*op, rhs_table_index);
   if (rhs_bindings.size() != lhs_bindings.size()) {
-    throw InternalException("Mismatch in late materialization binding sizes");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Mismatch in late materialization binding sizes"));
   }
 
   // construct a semi join between the lhs and rhs

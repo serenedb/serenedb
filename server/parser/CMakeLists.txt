@@ -109,6 +109,7 @@ sdb_unity_sources(
     peg/transformer/create_trigger.cpp
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
+    peg/transformer/cursor.cpp
     peg/transformer/deallocate.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp

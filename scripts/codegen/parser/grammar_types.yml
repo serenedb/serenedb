@@ -90,6 +90,9 @@ SQLStatement:
     - VacuumStatement
     - ReindexStatement
     - ClusterStatement
+    - DeclareCursorStatement
+    - FetchStatement
+    - CloseCursorStatement
 
 ReindexStatement:
   type: "std::unique_ptr<ReindexStatement>"
@@ -722,6 +725,9 @@ TableRef:
 BaseTableRef:
   type: "std::unique_ptr<BaseTableRef>"
   rules:
+    - RelationExpr
+    - OnlyTableInParens
+    - OnlyTable
     - BaseTableName
     - UnqualifiedBaseTableName
     - SchemaReservedTable
@@ -1333,6 +1339,7 @@ String:
     - AnyOperatorLiteral
     - Term
     - ZoneSign
+    - FetchFrom
     - Factor
     - ExponentOperator
     - PrefixOperator
@@ -1406,6 +1413,13 @@ Bool:
     - PersistentKeyword
     - TemporaryKeyword
     - OptionBool
+    - ForReadOnly
+    - CursorHold
+    - WithHold
+    - WithoutHold
+    - FetchOrMove
+    - FetchKeyword
+    - MoveKeyword
     - CopyDatabaseFlag
     - SchemaOrData
     - CopySchema
@@ -1430,7 +1444,6 @@ Bool:
     - DropBehavior
     - CascadeDropBehavior
     - RestrictDropBehavior
-    - TruncateOnly
     - TruncateStar
     - TruncateIdentityClause
     - TruncateRestart
@@ -1482,6 +1495,9 @@ Bool:
 Int64:
   type: "int64_t"
   rules:
+    - FetchAmount
+    - FetchAll
+    - FetchCount
     - ArrayBounds
     - ArrayKeywordWithBounds
     - SquareBracketsArray
@@ -1785,9 +1801,42 @@ BinaryExpressionTail:
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
+CursorOption:
+  type: "CursorOption"
+  rules:
+    - CursorOption
+    - CursorBinary
+    - CursorInsensitive
+    - CursorAsensitive
+    - CursorNoScroll
+    - CursorScroll
+
+FetchArguments:
+  type: "FetchArguments"
+  rules:
+    - FetchArguments
+    - FetchWithTarget
+    - FetchNextRow
+
+FetchTarget:
+  type: "FetchTarget"
+  rules:
+    - FetchTarget
+    - FetchNext
+    - FetchPrior
+    - FetchFirst
+    - FetchLast
+    - FetchAbsolute
+    - FetchRelative
+    - FetchForward
+    - FetchBackward
+    - FetchRows
+
 IdentifierType:
   type: "Identifier"
   rules:
+    - CloseTarget
+    - CloseAll
     - AnalyzeKeyword
     - ColId
     - ColIdOrString

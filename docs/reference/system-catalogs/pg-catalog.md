@@ -105,7 +105,7 @@ System views provide convenient access to system information. System tables ofte
 | pg_available_extension_versions | 🟡 | Shows available versions of extensions. |
 | pg_backend_memory_contexts | 🟡 | Displays memory contexts of the backend. |
 | pg_config | 🟢 | How the server was built, readable by superusers as in PostgreSQL: `BINDIR`, `SYSCONFDIR`, `CONFIGURE` (the CMake options of the build), `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `VERSION` (the PostgreSQL version SereneDB reports), `SDB_VERSION` and `SDB_COMMIT` (the commit the server was built from, ending in `-dirty` when the source differed from it). |
-| pg_cursors | 🟡 | Lists open cursors. |
+| pg_cursors | 🟢 | Lists the open [cursors](../sql/statements/cursors.md) of the session. |
 | pg_file_settings | 🟡 | Summarizes contents of configuration files. |
 | pg_group | 🟢 | Displays groups of database users. |
 | pg_hba_file_rules | 🟢 | Summarizes client authentication configuration. |

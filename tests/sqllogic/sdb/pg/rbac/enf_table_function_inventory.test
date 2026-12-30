@@ -76,6 +76,7 @@ parquet_scan
 parquet_schema
 pg_backup_stop
 pg_config
+pg_cursor
 pg_extension_update_paths
 pg_hba_file_rules
 pg_ident_file_mappings

@@ -54,6 +54,7 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"

@@ -172,7 +172,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `34000` | `invalid_cursor_name` | A client runs or describes a portal that does not exist: `portal "p" does not exist` |
+| `34000` | `invalid_cursor_name` | A statement names a cursor that isn't open: `cursor "c" does not exist`. Also a client that runs or describes a portal that does not exist |
 
 ### Class 38: External routine exception
 
@@ -219,12 +219,13 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
 | `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `relation "t" does not exist` |
 | `42P02` | `undefined_parameter` | An operator signature in a `regoperator` cast leaves out an argument type: `missing argument` |
-| `42P03` | `duplicate_cursor` | A client binds a portal under a name in use: `portal "p" already exists` |
+| `42P03` | `duplicate_cursor` | `DECLARE` takes a name in use: `cursor "c" already exists`. Also a client that binds a portal under such a name |
 | `42P04` | `duplicate_database` | `CREATE DATABASE` names a database that exists: `database "postgres" already exists` |
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
 | `42P10` | `invalid_column_reference` | The target of `ON CONFLICT` has no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P11` | `invalid_cursor_definition` | The options of `DECLARE` contradict each other: `cannot specify both SCROLL and NO SCROLL` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
 | `42P18` | `indeterminate_datatype` | `list_reduce` gets an empty list: `Cannot perform list_reduce on an empty input list` |

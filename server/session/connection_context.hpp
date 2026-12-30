@@ -63,6 +63,7 @@
 #include "server/session/client_properties.hpp"
 #include "server/session/connection_lock.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/open_cursor.hpp"
 #include "server/session/progress/bar.hpp"
 #include "server/session/progress/registry.hpp"
 #include "server/session/query_parameters.hpp"
@@ -492,6 +493,7 @@ class ConnectionContext final
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<duckdb::PreparedStatementEntry>>
     prepared_statements;
+  irs::containers::FlatHashMap<std::string, OpenCursor> cursors;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
   bool replays_rows = false;

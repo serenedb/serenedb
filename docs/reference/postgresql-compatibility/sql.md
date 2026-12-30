@@ -14,7 +14,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are:
 
-- `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
+- `SAVEPOINT`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
 - `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
 - `CREATE UNLOGGED TABLE` and identity columns
@@ -99,7 +99,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
-| Table Inheritance          | No            |                                                                |
+| Table Inheritance          | No            | `ONLY` before a table name is accepted: there are no child tables that it could leave out |
 | Table Partitioning         | No            |                                                                |
 | Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create-server.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
 | Views                      | Partial       | [Views](../sql/statements/create-view.md) are read-only, so `WITH CHECK OPTION` is not supported; a view with `SELECT *` also returns the columns the table gets later |
@@ -109,6 +109,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Custom Types               | Yes           |                                                 |
 | Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION`, `INSTEAD OF` and triggers on views are not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers for an event, not both. `FOR EACH ROW` triggers are `AFTER INSERT` or `AFTER DELETE`, on tables without generated columns. Their body can't be an `UPDATE`, and a statement that fires them can't be a `MERGE` or have `ON CONFLICT` or `RETURNING`. `INSERT ... ON CONFLICT DO UPDATE` fires the statement triggers of `INSERT` and of `UPDATE`, and `MERGE` those of its actions. Transition tables don't work with `DO UPDATE` and with a `MERGE` that has several kinds of actions, and `OLD TABLE` not with an `UPDATE` of a `MERGE`. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
+| Cursors                    | Yes           | [`DECLARE`, `FETCH`, `MOVE` and `CLOSE`](../sql/statements/cursors.md) in every direction and `WITH HOLD`; a cursor needs `SCROLL` to go back once it has returned rows, and `WHERE CURRENT OF` is not supported |
 | Advisory Locks             | No            |                                                 |
 | CLUSTER                    | No            | A table keeps no order by an index. [`CREATE TABLE ... SORTED BY`](../sql/statements/create-table.md) keeps its rows in the order of a key |
 

@@ -41,6 +41,7 @@ target_sources(
         pg/bind_decoder.cpp
         pg/client.cpp
         pg/command_tag.cpp
+        pg/cursor.cpp
         pg/conninfo.cpp
         pg/handshake.cpp
         pg/scram_messages.cpp

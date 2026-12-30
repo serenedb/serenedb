@@ -1,13 +1,13 @@
-# description: GROUP BY looks a run of equal keys up once, also when a filter or a join above the scan hands the rows over as a selection, or when the runs begin after many rows without any, and also when the keys are lists
+# description: GROUP BY looks a run of equal keys up once, also when a filter or a join above the scan hands the rows over as a selection, or when the runs begin after many rows without any, and also when the keys are lists; where aggregates are updated run by run, only runs of two rows and more pay
 
 statement ok
 SET threads = 1
 
 statement ok
-CREATE TABLE gbro (r BIGINT, t TEXT, x BIGINT, f INTEGER) WITH (compaction_interval = 0)
+CREATE TABLE gbro (r BIGINT, t TEXT, x BIGINT, f INTEGER, w BIGINT) WITH (compaction_interval = 0)
 
 statement count 204800
-INSERT INTO gbro SELECT i // 20 * 1000003::BIGINT, 'text key ' || i // 20, i::BIGINT * 7919 % 400009 * 1000003, i % 10 FROM generate_series(0, 204799) t(i)
+INSERT INTO gbro SELECT i // 20 * 1000003::BIGINT, 'text key ' || i // 20, i::BIGINT * 7919 % 400009 * 1000003, i % 10, i // 2 * 1000003::BIGINT FROM generate_series(0, 204799) t(i)
 
 statement ok
 VACUUM (FLUSH_TABLE) gbro
@@ -73,6 +73,24 @@ groups	n
 102400	102400
 
 query
+SELECT count(*) AS groups, sum(n) AS n FROM (SELECT w, count(*) AS n FROM gbro WHERE f < 5 GROUP BY w)
+----
+groups	n
+61440	102400
+
+query
+SELECT count(*) AS groups, sum(n) AS n, max(s) AS s FROM (SELECT w, count(*) AS n, sum(f) AS s FROM gbro WHERE f < 5 GROUP BY w)
+----
+groups	n	s
+61440	102400	5
+
+query
+SELECT count(*) AS groups, sum(n) AS n, max(s) AS s FROM (SELECT r, count(*) AS n, sum(f) AS s FROM gbro WHERE f < 5 GROUP BY r)
+----
+groups	n	s
+10240	102400	20
+
+query
 SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro_late GROUP BY r)
 ----
 groups	n
@@ -106,22 +124,26 @@ statement ok
 CALL disable_logging()
 
 query
-SELECT parameters['Groups'] AS groups, info['rows'] AS rows, info['lookups']::BIGINT * 5 < info['rows']::BIGINT AS once_per_run
+SELECT parameters['Groups'] AS groups, info['rows'] AS rows, info['lookups']::BIGINT * 5 < info['rows']::BIGINT AS once_per_run,
+  info['lookups'] = info['rows'] AS once_per_row
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class = 'RadixPartitionedHashTable' AND event = 'Combine' AND info['rows'] <> '250000'
 ORDER BY timestamp
 ----
-groups	rows	once_per_run
-#0	204800	t
-#0	102400	t
-#0	102400	t
-#0	102400	t
-#0	102400	t
-#0	102400	f
-#0	204800	t
-#0	204800	t
-#0	204800	t
-#0	102400	t
+groups	rows	once_per_run	once_per_row
+#0	204800	t	f
+#0	102400	t	f
+#0	102400	t	f
+#0	102400	t	f
+#0	102400	t	f
+#0	102400	f	t
+#0	102400	f	f
+#0	102400	f	t
+#0	102400	t	f
+#0	204800	t	f
+#0	204800	t	f
+#0	204800	t	f
+#0	102400	t	f
 
 query
 SELECT info['lookups']::BIGINT < 160000 AS once_per_late_run

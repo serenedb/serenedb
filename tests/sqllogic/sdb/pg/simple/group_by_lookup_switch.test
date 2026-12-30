@@ -106,3 +106,39 @@ groups	rows	most
 8890	120000	13332
 
 endloop
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE gls_small AS
+SELECT i, i // 20 % 300 AS s, i // 3 % 300 AS v, CASE WHEN i // 20 % 9 <> 3 THEN (i // 20 % 300)::SMALLINT END AS o, i // 50 % 2 = 0 AS b,
+  DATE '2024-01-01' + (i // 20 % 300)::INTEGER AS d, hash(i) % 100 AS f
+FROM generate_series(0, 99999) t(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT s) FROM gls_small WHERE f < 60
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=10000) Projections: 42
+    PERFECT_HASH_GROUP_BY (est=10000) Groups: #0
+      PROJECTION (est=20000) Projections: CAST(s AS SMALLINT)
+        IRESEARCH_SCAN (est=20000) Table: gls_small; Projections: s; Column Filter: (f < 60)
+
+foreach part 5 60 95
+
+foreach key s v o b d s,b o,v
+
+query
+WITH mixed AS MATERIALIZED (SELECT ${key} FROM gls_small WHERE f < ${part} ORDER BY hash(i)),
+  groups AS MATERIALIZED (SELECT DISTINCT ${key} FROM gls_small WHERE f < ${part})
+SELECT (SELECT count(*) FROM groups) = (SELECT count(*) FROM (SELECT DISTINCT * FROM mixed)) AS every_group,
+  (SELECT count(*) FROM (SELECT * FROM groups EXCEPT SELECT * FROM mixed)) AS different
+----
+every_group	different
+t	0
+
+endloop
+
+endloop

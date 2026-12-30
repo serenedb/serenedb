@@ -253,6 +253,8 @@ In the local shell, `serenedb shell`, `read_json('/dev/stdin')` reads what a pip
 cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 ```
 
+On standard input, `file_compression = 'auto'` recognizes gzip and zstd by their first bytes.
+
 `INSERT INTO ... SELECT` adds the rows of a query to a table, so it can filter or change them on the way:
 
 <SqlLogicTest id="data/formats/json/insert_select" />

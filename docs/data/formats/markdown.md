@@ -139,6 +139,8 @@ Each function takes a path, a glob such as `docs/*.md` or `docs/**/*.md`, a dire
 cat README.md | serenedb shell -c "SELECT * FROM read_markdown('/dev/stdin')"
 ```
 
+On standard input, `file_compression = 'auto'` recognizes gzip and zstd by their first bytes.
+
  `filename = true`, or `include_filepath = true`, adds a `filename` column with the path of each row's file:
 
 <SqlLogicTest id="data/formats/markdown/example_006" />

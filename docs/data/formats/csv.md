@@ -43,6 +43,8 @@ Read CSV from standard input in [`serenedb shell`](../../reference/cli/serenedb-
 cat flights.csv | serenedb shell -c "SELECT * FROM read_csv('/dev/stdin')"
 ```
 
+On standard input, `file_compression = 'auto'` recognizes gzip and zstd by their first bytes.
+
 Load a file into a table you created:
 
 <SqlLogicTest id="data/formats/csv/example_copy" />

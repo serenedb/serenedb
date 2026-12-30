@@ -65,6 +65,12 @@ static void ForEachRank(const WindowRankingGlobalState& gstate,
   }
   const auto peer_begin =
     FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
+  if (!gstate.use_framing) {
+    for (idx_t i = 0; i < count; ++i) {
+      write(i, peer_begin[i] - range.begin[i] + 1);
+    }
+    return;
+  }
   for (idx_t i = 0; i < count; ++i) {
     // Clamp peer to the frame
     const auto begin = range.begin[i];

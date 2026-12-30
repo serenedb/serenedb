@@ -29,7 +29,7 @@
 #include <cstddef>
 #include <optional>
 
-#include "iresearch/runtime/files.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -301,7 +301,7 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
 
 bool MayUseSecretFor(duckdb::ClientContext& context, const RoleAccess& role,
                      std::string_view path) {
-  if (!duckdb::RuntimeFileSystem::IsRemote(path) ||
+  if (!duckdb::FileSystem::IsRemoteFile(path) ||
       duckdb::HasRemoteParentFolder(path)) {
     return false;
   }

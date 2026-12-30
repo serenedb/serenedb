@@ -26,7 +26,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener_file_system.hpp"
-#include "iresearch/runtime/files.hpp"
 #include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -174,7 +173,7 @@ void ConnectionContext::CheckFileAccess(const std::string& requested,
   }();
   if (!allowed) {
     const auto writes = sufficient == duckdb::RoleCapability::WriteServerFiles;
-    const auto remote = duckdb::RuntimeFileSystem::IsRemote(path);
+    const auto remote = duckdb::FileSystem::IsRemoteFile(path);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
       ERR_MSG("permission denied to access \"", requested, "\""),

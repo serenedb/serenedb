@@ -94,11 +94,10 @@ struct RepeatedStateValue {
   template<typename T>
   static T Multiply(const T& input, idx_t count) {
     SDB_ASSERT(std::in_range<int64_t>(count));
-    if (count == 1) {
-      return input;
-    }
     if constexpr (std::is_floating_point_v<T>) {
       return input * static_cast<T>(count);
+    } else if (count == 1) {
+      return input;
     } else if constexpr (std::is_same_v<T, hugeint_t>) {
       return Hugeint::Multiply(input, Hugeint::Convert(count));
     } else if constexpr (std::is_same_v<T, uhugeint_t>) {

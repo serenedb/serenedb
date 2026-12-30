@@ -14,6 +14,7 @@
 #include <array>
 #include <bit>
 #include <span>
+#include <utility>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
@@ -193,21 +194,23 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  uint8_t alloc_bits;
+  sel_t best_entry;
+  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
+  //! in a uint32_t
+  idx_t alloc_size;
 
   void Assign(string_t input, AggregateInputData& input_data) {
     if (input.IsInlined() || input_data.borrow_strings) {
       value = input;
-      alloc_bits = 0;
+      alloc_size = 0;
     } else {
       auto len = input.GetSize();
       char* ptr;
-      if (idx_t{1} << alloc_bits >= len) {
+      if (alloc_size >= len) {
         ptr = value.GetDataWriteable();
       } else {
-        alloc_bits = static_cast<uint8_t>(std::bit_width(len - 1));
-        ptr =
-          char_ptr_cast(input_data.allocator.Allocate(idx_t{1} << alloc_bits));
+        alloc_size = std::bit_ceil(len);
+        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
       }
       memcpy(ptr, input.GetData(), len);
       value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
@@ -216,16 +219,10 @@ struct BaseMinMaxStringState {
 };
 
 struct MinMaxStringState : BaseMinMaxStringState {
-  bool is_unread;
-  sel_t ordered_entry;
-  uint64_t ordered_id;
-
   //! The value is exported with the aggregate's return type - it can be e.g. a
   //! VARCHAR, BLOB or BIT value
   using STATE_TYPE = OptionalStateType<StateString<StateReturnType>>;
 };
-
-static_assert(sizeof(MinMaxStringState) == 2 * sizeof(string_t));
 
 struct StringMinMaxBase : public MinMaxBase {
   template<typename INPUT_TYPE, typename STATE>
@@ -280,48 +277,49 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  static bool UpdateOrdered(const Vector& texts, Vector& states,
-                            AggregateInputData& input_data, idx_t count) {
-    const auto ordered_id = DictionaryVector::OrderedId(texts);
-    if (ordered_id == 0) {
-      return false;
+  static void Update(Vector inputs[], AggregateInputData& input_data,
+                     idx_t input_count, Vector& states, idx_t count) {
+    if (DictionaryVector::IsSorted(inputs[0])) {
+      UpdateSorted(inputs[0], states, input_data, count);
+    } else {
+      AggregateFunction::UnaryScatterUpdate<MinMaxStringState, string_t,
+                                            StringMinMaxOperation>(
+        inputs, input_data, input_count, states, count);
     }
-    const auto& entries = DictionaryVector::SelVector(texts);
-    const auto& dictionary = DictionaryVector::Child(texts);
-    const auto values = FlatVector::GetData<string_t>(dictionary);
-    const auto& validity = FlatVector::Validity(dictionary);
-    UnifiedVectorFormat format;
-    states.ToUnifiedFormat(format);
-    const auto targets =
-      UnifiedVectorFormat::GetData<MinMaxStringState*>(format);
-    std::array<MinMaxStringState*, STANDARD_VECTOR_SIZE> improved;
-    idx_t improved_count = 0;
-    SDB_ASSERT(count <= improved.size());
+  }
+
+  static void UpdateSorted(const Vector& input, const Vector& states,
+                           AggregateInputData& input_data, idx_t count) {
+    UnifiedVectorFormat texts, targets;
+    input.ToUnifiedFormat(texts);
+    states.ToUnifiedFormat(targets);
+    const auto values = UnifiedVectorFormat::GetData<string_t>(texts);
+    const auto groups =
+      UnifiedVectorFormat::GetData<MinMaxStringState*>(targets);
+    std::array<MinMaxStringState*, STANDARD_VECTOR_SIZE> found;
+    idx_t found_count = 0;
+    SDB_ASSERT(count <= found.size());
     for (idx_t row = 0; row < count; ++row) {
-      const auto entry = static_cast<sel_t>(entries.get_index(row));
-      auto& state = *targets[format.sel->get_index(row)];
-      const bool loses = state.ordered_id == ordered_id &&
-                         !COMPARE::Operation(entry, state.ordered_entry);
-      if (loses || !validity.RowIsValid(entry)) {
-        continue;
+      const auto entry = static_cast<sel_t>(texts.sel->get_index(row));
+      auto& state = *groups[targets.sel->get_index(row)];
+      const bool is_first = state.best_entry == 0;
+      if ((is_first || COMPARE::Operation(entry, state.best_entry)) &&
+          texts.validity.RowIsValid(entry)) {
+        found[found_count] = &state;
+        found_count += is_first;
+        state.best_entry = entry;
       }
-      state.ordered_id = ordered_id;
-      state.ordered_entry = entry;
-      improved[improved_count] = &state;
-      improved_count += !state.is_unread;
-      state.is_unread = true;
     }
-    const auto unread = std::span{improved}.first(improved_count);
-    for (const auto* state : unread) {
-      absl::PrefetchToLocalCache(values[state->ordered_entry].GetData());
+    for (const auto* state : std::span{found}.first(found_count)) {
+      absl::PrefetchToLocalCache(values[state->best_entry].GetData());
+      absl::PrefetchToLocalCache(state->value.GetData());
     }
-    AggregateUnaryInput unary_input{input_data, validity};
-    for (auto* state : unread) {
-      state->is_unread = false;
+    AggregateUnaryInput unary_input{input_data, texts.validity};
+    for (auto* state : std::span{found}.first(found_count)) {
+      const auto& text = values[std::exchange(state->best_entry, 0)];
       Operation<string_t, MinMaxStringState, StringMinMaxOperation>(
-        *state, values[state->ordered_entry], unary_input);
+        *state, text, unary_input);
     }
-    return true;
   }
 };
 
@@ -421,7 +419,9 @@ static AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   switch (internal_type) {
     case PhysicalType::VARCHAR:
       return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
-                                               string_t, OP_STRING>(type, type);
+                                               string_t, OP_STRING>(
+        type, type, FunctionNullHandling::DEFAULT_NULL_HANDLING,
+        OP_STRING::Update);
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:

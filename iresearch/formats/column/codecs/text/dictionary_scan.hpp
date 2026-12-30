@@ -670,7 +670,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
-    entries.dictionary->ordered_id = owner->ordered_id;
+    entries.dictionary->sorted = owner->sorted;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached.Heap();

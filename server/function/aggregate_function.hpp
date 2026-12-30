@@ -621,12 +621,13 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   static AggregateFunction UnaryAggregate(
     const LogicalType& input_type, const LogicalType& return_type,
     FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING) {
+      FunctionNullHandling::DEFAULT_NULL_HANDLING,
+    aggregate_update_t update = UnaryScatterUpdate<State, Input, Op>) {
     AggregateFunction result{{input_type},
                              return_type,
                              StateSize<State>,
                              StateInitialize<State, Op, Destructor>,
-                             UnaryScatterUpdate<State, Input, Op>,
+                             update,
                              StateCombine<State, Op>,
                              StateFinalize<State, Result, Op>,
                              null_handling};

@@ -719,13 +719,6 @@ class AggregateExecutor {
         input, aggr_input_data, *aggr_input_data.clustered, count);
       return;
     }
-    if constexpr (requires {
-                    OP::UpdateOrdered(input, states, aggr_input_data, count);
-                  }) {
-      if (OP::UpdateOrdered(input, states, aggr_input_data, count)) {
-        return;
-      }
-    }
     if constexpr (HasSmallInputOperation<OP>::value) {
       if (OP::template SmallInputs<INPUT_TYPE>(input, count)) {
         UnaryScatterRows<STATE_TYPE, INPUT_TYPE,

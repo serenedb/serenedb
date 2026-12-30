@@ -28,7 +28,7 @@ namespace {
 
 const byte_type* FetchStraddling(duckdb::InputFileReader& in, uint32_t* buf,
                                  BlockShape shape) {
-  SDB_ASSERT(buf != nullptr);
+  SDB_ASSERT(buf);
   auto* const data = reinterpret_cast<byte_type*>(buf);
   data[0] = in.Read<byte_type>();
   data[1] = 0;

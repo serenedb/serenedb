@@ -16,7 +16,7 @@ namespace duckdb {
 
 ClientSideScanPlanProvider::ClientSideScanPlanProvider(
   IcebergScanPlanState& shared_state, IcebergScanPlanContext context)
-  : store(shared_state.GetManifestStore(std::move(context))) {}
+  : store(shared_state.GetManifestStore(context)) {}
 
 void ClientSideScanPlanProvider::LoadManifestList() {
   store.LoadManifestList();
@@ -25,11 +25,6 @@ void ClientSideScanPlanProvider::LoadManifestList() {
 void ClientSideScanPlanProvider::StartDataManifestScan(
   const std::vector<bool>& matching_manifests, idx_t filter_count) {
   store.StartDataManifestScan(matching_manifests, filter_count);
-}
-
-void ClientSideScanPlanProvider::ReadDeleteManifests(
-  std::span<const idx_t> manifest_indexes, idx_t filter_count) {
-  store.ReadDeleteManifests(manifest_indexes, filter_count);
 }
 
 std::vector<IcebergDeleteFileReference>
@@ -63,12 +58,6 @@ ClientSideScanPlanProvider::TransactionDataManifests() {
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 ClientSideScanPlanProvider::TransactionDeleteManifests() {
   return store.TransactionDeleteManifests();
-}
-
-bool ClientSideScanPlanProvider::DeleteFileAppliesToDataFile(
-  const std::string& data_file_path,
-  const IcebergFileIdentity& delete_file) const {
-  return true;
 }
 
 }  // namespace duckdb

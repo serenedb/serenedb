@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_split.h>
+
 #include <algorithm>
 #include <bit>
 #include <bitset>
@@ -1513,8 +1515,8 @@ std::string RunLean(const ReferenceGrammar& grammar, const FuzzDialect& dialect,
     const auto reduced_size = reduced.size();
     while ((at = expected.find('[', at)) != std::string::npos) {
       const auto close = expected.find(']', at);
-      const auto parts =
-        StringUtil::Split(expected.substr(at + 1, close - at - 1), ',');
+      const std::vector<std::string> parts =
+        absl::StrSplit(expected.substr(at + 1, close - at - 1), ',');
       const auto flags = std::stoull(parts[3]);
       reduced += " [" + parts[1] + "," + parts[2] + "," +
                  std::to_string((flags & CSV_FIELD_QUOTED) != 0) + "]";

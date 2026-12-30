@@ -54,8 +54,4 @@ BindResult QualifyBinder::BindColumnRef(
                                     expr_string));
 }
 
-bool QualifyBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return column_alias_binder.DoesColumnAliasExist(binder, colref);
-}
-
 }  // namespace duckdb

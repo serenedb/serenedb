@@ -31,6 +31,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
 #include "iresearch/utils/geo/params.hpp"

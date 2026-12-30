@@ -44,15 +44,9 @@ DataChunk::~DataChunk() = default;
 
 void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
   D_ASSERT(data.empty());
-  for (idx_t i = 0; i < types.size(); i++) {
-    data.emplace_back(types[i], nullptr);
+  for (const auto& type : types) {
+    data.emplace_back(type, nullptr);
   }
-}
-
-void DataChunk::Initialize(ClientContext& context,
-                           std::span<const LogicalType> types,
-                           idx_t capacity_p) {
-  Initialize(Allocator::Get(context), types, capacity_p);
 }
 
 void DataChunk::Initialize(Allocator& allocator,
@@ -60,13 +54,6 @@ void DataChunk::Initialize(Allocator& allocator,
                            idx_t capacity_p) {
   auto initialize = std::vector<bool>(types.size(), true);
   Initialize(allocator, types, initialize, capacity_p);
-}
-
-void DataChunk::Initialize(ClientContext& context,
-                           std::span<const LogicalType> types,
-                           const std::vector<bool>& initialize,
-                           idx_t capacity_p) {
-  Initialize(Allocator::Get(context), types, initialize, capacity_p);
 }
 
 void DataChunk::Initialize(Allocator& allocator,
@@ -530,7 +517,7 @@ void DataChunk::Hash(Vector& result) {
 void DataChunk::Verify() { VerifyInternal(DebugVerificationMode::DEFAULT); }
 
 void DataChunk::VerifyInternal(DebugVerificationMode mode) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (mode == DebugVerificationMode::DEFAULT) {
     mode = RuntimeOptions::global_verification_mode;

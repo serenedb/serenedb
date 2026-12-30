@@ -59,11 +59,6 @@ S2LatLngRect S2MultiPolylineRegion::GetRectBound() const {
   return bounder.GetBound();
 }
 
-void S2MultiPolylineRegion::GetCellUnionBound(
-  std::vector<S2CellId>* cell_ids) const {
-  GetRectBound().GetCellUnionBound(cell_ids);
-}
-
 bool S2MultiPolylineRegion::Contains(const S2Cell& /*cell*/) const {
   return false;
 }

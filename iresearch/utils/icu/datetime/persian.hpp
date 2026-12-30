@@ -13,8 +13,7 @@
 
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The Persian (Solar Hijri) calendar: six months of 31 days, five of 30, and a
 //! last month of 29 days that gains a day in a leap year. Leap years follow a
@@ -31,6 +30,18 @@ class PersianCalendar : public FieldCalendar {
   }
 
  protected:
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 0, 0},
+    .year = {-5000000, -5000000, 5000000, 5000000},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 52, 53},
+    .date = {1, 1, 29, 31},
+    .day_of_year = {1, 1, 365, 366},
+    .day_of_week_in_month = {1, 1, 5, 5},
+    .extended_year = {-5000000, -5000000, 5000000, 5000000},
+    .ordinal_month = {0, 0, 11, 11},
+  });
+
   PersianCalendar(const PersianCalendar& other) = default;
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
@@ -38,8 +49,7 @@ class PersianCalendar : public FieldCalendar {
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
   int32_t HandleGetYearLength(int32_t eyear) const override;
   void HandleComputeFields(int32_t julian_day) override;
-  int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
 //! The Indian national (Saka) calendar: a first month that follows the
@@ -56,6 +66,18 @@ class IndianCalendar : public FieldCalendar {
   }
 
  protected:
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 0, 0},
+    .year = {-5000000, -5000000, 5000000, 5000000},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 52, 53},
+    .date = {1, 1, 30, 31},
+    .day_of_year = {1, 1, 365, 366},
+    .day_of_week_in_month = {-1, -1, 5, 5},
+    .extended_year = {-5000000, -5000000, 5000000, 5000000},
+    .ordinal_month = {0, 0, 11, 11},
+  });
+
   IndianCalendar(const IndianCalendar& other) = default;
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
@@ -63,9 +85,7 @@ class IndianCalendar : public FieldCalendar {
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
   int32_t HandleGetYearLength(int32_t eyear) const override;
   void HandleComputeFields(int32_t julian_day) override;
-  int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

@@ -156,12 +156,7 @@ auto NumericValueOf(Load&& load) {
   } else if constexpr (Kind == duckdb::LogicalTypeId::BIGINT ||
                        Kind == duckdb::LogicalTypeId::TIME ||
                        Kind == duckdb::LogicalTypeId::TIME_NS ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP_TZ ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP_SEC ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP_MS ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP_NS ||
-                       Kind == duckdb::LogicalTypeId::TIMESTAMP_TZ_NS) {
+                       duckdb::LogicalType::IsTimestamp(Kind)) {
     return load.template operator()<int64_t>();
   } else if constexpr (Kind == duckdb::LogicalTypeId::UTINYINT) {
     return static_cast<int32_t>(load.template operator()<uint8_t>());
@@ -188,7 +183,7 @@ auto NumericValueOf(Load&& load) {
 template<duckdb::LogicalTypeId Kind>
 auto ExtractNumericValue(const duckdb::UnifiedVectorFormat& fmt,
                          duckdb::idx_t idx) {
-  return NumericValueOf<Kind>([&]<typename T>() {
+  return NumericValueOf<Kind>([&]<typename T> {
     return duckdb::UnifiedVectorFormat::GetData<T>(fmt)[idx];
   });
 }

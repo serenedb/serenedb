@@ -27,7 +27,7 @@ static void BitStringFunction(DataChunk& args, ExpressionState& state,
         throw InvalidInputException("The bitstring length cannot be negative");
       }
       idx_t input_length;
-      if (FROM_STRING) {
+      if constexpr (FROM_STRING) {
         input_length = input.GetSize();
       } else {
         input_length = Bit::BitLength(input);
@@ -39,7 +39,7 @@ static void BitStringFunction(DataChunk& args, ExpressionState& state,
 
       idx_t len = Bit::ComputeBitstringLen(UnsafeNumericCast<idx_t>(n));
       string_t target = StringVector::EmptyString(result, len);
-      if (FROM_STRING) {
+      if constexpr (FROM_STRING) {
         Bit::BitString(input, UnsafeNumericCast<idx_t>(n), target);
       } else {
         Bit::ExtendBitString(input, UnsafeNumericCast<idx_t>(n), target);

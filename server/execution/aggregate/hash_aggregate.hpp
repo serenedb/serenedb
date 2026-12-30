@@ -29,7 +29,6 @@ class TopGroups;
 namespace duckdb {
 
 class ClientContext;
-class BufferManager;
 class PhysicalHashAggregate;
 
 struct HashAggregateGroupingData {
@@ -46,7 +45,7 @@ struct HashAggregateGroupingData {
   std::unique_ptr<DistinctAggregateData> distinct_data;
 
  public:
-  bool HasDistinct() const;
+  bool HasDistinct() const { return distinct_data != nullptr; }
   template<typename F>
   decltype(auto) Visit(F&& f) const {
     return std::visit(std::forward<F>(f), table_data);
@@ -101,12 +100,20 @@ class PhysicalHashAggregate : public PhysicalOperator {
   PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
                         std::vector<LogicalType> types,
                         std::vector<std::unique_ptr<Expression>> expressions,
-                        idx_t estimated_cardinality);
+                        idx_t estimated_cardinality)
+    : PhysicalHashAggregate(physical_plan, context, std::move(types),
+                            std::move(expressions), {}, estimated_cardinality) {
+  }
   PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
                         std::vector<LogicalType> types,
                         std::vector<std::unique_ptr<Expression>> expressions,
-                        std::vector<std::unique_ptr<Expression>> groups,
-                        idx_t estimated_cardinality);
+                        std::vector<std::unique_ptr<Expression>> groups_p,
+                        idx_t estimated_cardinality)
+    : PhysicalHashAggregate(physical_plan, context, std::move(types),
+                            std::move(expressions), std::move(groups_p), {}, {},
+                            estimated_cardinality,
+                            TupleDataValidityType::CAN_HAVE_NULL_VALUES,
+                            TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
   PhysicalHashAggregate(
     PhysicalPlan& physical_plan, ClientContext& context,
     std::vector<LogicalType> types,
@@ -225,11 +232,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   //! Sink the distinct aggregates
   void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
                     OperatorSinkInput& input) const;
-  //! Create groups in the main ht for groups that would otherwise get filtered
-  //! out completely
-  SinkResultType SinkGroupsOnly(ExecutionContext& context,
-                                GlobalSinkState& state, LocalSinkState& lstate,
-                                DataChunk& input) const;
 };
 
 }  // namespace duckdb

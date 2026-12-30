@@ -43,7 +43,7 @@ struct LogicalExtensionOperator : public LogicalOperator {
 
   virtual void ResolveColumnBindings(ColumnBindingResolver& res,
                                      std::vector<ColumnBinding>& bindings);
-  virtual std::string GetExtensionName() const;
+  virtual std::string GetExtensionName() const { return GetName(); }
 };
 
 }  // namespace duckdb

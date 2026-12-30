@@ -16,6 +16,7 @@
 #include <concepts>
 
 #include "iresearch/types/cast/rules.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -268,8 +269,7 @@ Value OtherBucketValue(const LogicalType& type) {
       auto& child_types = StructType::GetChildTypes(type);
       child_list_t<Value> child_list;
       for (auto& child_type : child_types) {
-        child_list.push_back(
-          std::make_pair(child_type.first, Value(child_type.second)));
+        child_list.emplace_back(child_type.first, Value(child_type.second));
       }
       return Value::STRUCT(std::move(child_list));
     }
@@ -388,36 +388,18 @@ AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
 
 template<typename HIST>
 AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetHistogramBinFunction<HistogramFunctor, bool, HIST>(type);
-    case PhysicalType::UINT8:
-      return GetHistogramBinFunction<HistogramFunctor, uint8_t, HIST>(type);
-    case PhysicalType::UINT16:
-      return GetHistogramBinFunction<HistogramFunctor, uint16_t, HIST>(type);
-    case PhysicalType::UINT32:
-      return GetHistogramBinFunction<HistogramFunctor, uint32_t, HIST>(type);
-    case PhysicalType::UINT64:
-      return GetHistogramBinFunction<HistogramFunctor, uint64_t, HIST>(type);
-    case PhysicalType::INT8:
-      return GetHistogramBinFunction<HistogramFunctor, int8_t, HIST>(type);
-    case PhysicalType::INT16:
-      return GetHistogramBinFunction<HistogramFunctor, int16_t, HIST>(type);
-    case PhysicalType::INT32:
-      return GetHistogramBinFunction<HistogramFunctor, int32_t, HIST>(type);
-    case PhysicalType::INT64:
-      return GetHistogramBinFunction<HistogramFunctor, int64_t, HIST>(type);
-    case PhysicalType::FLOAT:
-      return GetHistogramBinFunction<HistogramFunctor, float, HIST>(type);
-    case PhysicalType::DOUBLE:
-      return GetHistogramBinFunction<HistogramFunctor, double, HIST>(type);
-    case PhysicalType::VARCHAR:
-      return GetHistogramBinFunction<HistogramStringFunctor, string_t, HIST>(
-        type);
-    default:
+  return irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> {
+      return GetHistogramBinFunction<
+        std::conditional_t<std::is_same_v<T, string_t>, HistogramStringFunctor,
+                           HistogramFunctor>,
+        T, HIST>(type);
+    },
+    [&] {
       return GetHistogramBinFunction<HistogramGenericFunctor, string_t, HIST>(
         type);
-  }
+    });
 }
 
 LogicalType CommonBinType(ClientContext& context, const LogicalType& value,

@@ -86,7 +86,7 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
   const auto origin = absl::StrCat(https ? "https://" : "http://",
                                    request.Header(HttpHeader::Host));
   if (std::string_view resource = path;
-      request.method == HttpMethod::Get &&
+      request.method == irs::http::Method::Get &&
       absl::ConsumePrefix(&resource, kMetadata) &&
       (resource.empty() || resource.front() == '/')) {
     utils::JsonBuilder json;

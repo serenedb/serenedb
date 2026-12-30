@@ -20,7 +20,7 @@ namespace duckdb {
 template<typename T>
 class ArenaLinkedList {
  public:
-  static_assert(std::is_trivially_destructible<T>::value,
+  static_assert(std::is_trivially_destructible_v<T>,
                 "T must be trivially destructible");
 
  public:
@@ -129,22 +129,22 @@ struct ArenaLinkedList<T>::ConstIterator {
 };
 
 template<typename T>
-typename ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::begin() {
+ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::begin() {
   return Iterator(head);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::end() {
+ArenaLinkedList<T>::Iterator ArenaLinkedList<T>::end() {
   return Iterator(nullptr);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::begin() const {
+ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::begin() const {
   return ConstIterator(head);
 }
 
 template<typename T>
-typename ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::end() const {
+ArenaLinkedList<T>::ConstIterator ArenaLinkedList<T>::end() const {
   return ConstIterator(nullptr);
 }
 

@@ -20,8 +20,8 @@
 
 #include <array>
 
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/cache/caching_file_system.hpp"
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/cache/validation.hpp"
 #include "tests/iresearch/io/cache/external_file_cache_test_utils.hpp"
 #include "tests/iresearch/io/cache/unchanged_validators.hpp"
@@ -364,10 +364,10 @@ TEST_F(ExternalCachePolicyTest, SequentialPositionSurvivesDisabling) {
     test_dir() / "test_efc_disabled_sequential_position.bin",
     first_block + second_block);
 
-  auto cfs = std::make_shared<CachingFileSystemWrapper>(
-    *tracking_fs, CachingMode::ALWAYS_CACHE);
-  auto handle = cfs->OpenFile(MakeTestOpenFileInfo(test_file.Path()),
-                              FileFlags::FILE_FLAGS_READ);
+  FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
+  flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
+  auto handle = CachedFile::Open(
+    *tracking_fs, MakeTestOpenFileInfo(test_file.Path()), flags, nullptr);
   ASSERT_EQ(ReadSequential(*handle, block_size), first_block);
   ASSERT_EQ(CountCachedBlocks(cache), 2);
 

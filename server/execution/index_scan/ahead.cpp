@@ -91,15 +91,6 @@ bool Cached(const irs::SegmentReader& col_reader,
   });
 }
 
-uint64_t BytesInMemory(const irs::SegmentReader& col_reader,
-                       std::span<const duckdb::FileRange> extents) {
-  uint64_t bytes = 0;
-  for (const auto& extent : extents) {
-    bytes += col_reader.File()->IsResident(extent.offset, 1) ? extent.size : 0;
-  }
-  return bytes;
-}
-
 void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
                   uint32_t begin, uint32_t end, uint64_t budget) {
   auto& extents = scratch.extents;
@@ -251,7 +242,7 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 }  // namespace
 
-void ListReadFields(ScanGlobalState& g) {
+size_t ListReadFields(ScanGlobalState& g) {
   const auto add = [&](irs::field_id field) {
     if (!absl::c_linear_search(g.read_fields, field)) {
       g.read_fields.push_back(field);
@@ -262,34 +253,11 @@ void ListReadFields(ScanGlobalState& g) {
       add(filter.field);
     }
   }
-  g.filter_fields = g.read_fields.size();
+  const auto filter_fields = g.read_fields.size();
   for (const auto& projection : g.cs_projections) {
     add(static_cast<irs::field_id>(projection.column_id));
   }
-}
-
-bool SomethingIsInMemory(const ScanGlobalState& g) {
-  constexpr uint32_t kMostAsked = 16;
-  const auto asked = std::min(g.units.Size(), kMostAsked);
-  std::vector<duckdb::FileRange> blocks;
-  for (uint32_t i = 0; i != asked; ++i) {
-    const auto at = static_cast<uint32_t>((2 * uint64_t{i} + 1) *
-                                          g.units.Size() / (2 * asked));
-    const auto unit = g.units.At(g.units.RunOf(at), at);
-    const auto& columns = g.reader[unit.seg].Base().Reader();
-    const auto* const file = columns.File();
-    if (!file || !file->IsPaged()) {
-      continue;
-    }
-    blocks.clear();
-    const auto row = unit.rows.begin;
-    CollectRowGroup(columns, g.read_fields, {.begin = row, .end = row + 1},
-                    blocks);
-    if (BytesInMemory(columns, blocks) != 0) {
-      return true;
-    }
-  }
-  return false;
+  return filter_fields;
 }
 
 bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
@@ -302,14 +270,19 @@ bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
   blocks.clear();
   const auto bytes =
     CollectRowGroup(columns, g.read_fields, l.unit.rows, blocks);
-  return 2 * BytesInMemory(columns, blocks) >= bytes;
+  uint64_t in_memory = 0;
+  for (const auto& block : blocks) {
+    in_memory += file->IsResident(block.offset, 1) ? block.size : 0;
+  }
+  return 2 * in_memory >= bytes;
 }
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
+  const auto filter_fields = ListReadFields(g);
   const std::span<const irs::field_id> fields{g.read_fields};
   const auto first = g.shape == ScanShape::Stream ? 0
                      : g.col_filters.empty()      ? fields.size()
-                                                  : g.filter_fields;
+                                                  : filter_fields;
   g.ahead_fields = fields.first(first);
   g.ahead_projections = fields.subspan(first);
   g.ahead_projected =

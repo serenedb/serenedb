@@ -753,19 +753,24 @@ def _keep_in_page_cache(path: Path, begin: int) -> None:
         os.close(fd)
 
 
+def _write_row_groups(server: _Server, row_groups: int) -> int:
+    rows = row_groups * 122880
+    with server.connect() as conn:
+        conn.execute("SET threads = 1")
+        conn.execute("CREATE TABLE t(i BIGINT, v BIGINT) WITH (compaction_interval = 0)")
+        conn.execute("INSERT INTO t SELECT i, (hash(i) >> 2)::BIGINT "
+                     f"FROM range({rows}) r(i)")
+        conn.execute("VACUUM (FLUSH_TABLE) t")
+    return rows
+
+
 def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
-    row_group = 122880
-    rows = 80 * row_group
-    few = 4 * row_group
+    row_groups = 80
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
+        rows = _write_row_groups(server, row_groups)
         with server.connect() as conn:
-            conn.execute("SET threads = 1")
-            conn.execute("CREATE TABLE t(v BIGINT) WITH (compaction_interval = 0)")
-            conn.execute("INSERT INTO t SELECT (hash(i) >> 2)::BIGINT "
-                         f"FROM range({rows}) r(i)")
-            conn.execute("VACUUM (FLUSH_TABLE) t")
             expected = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
     finally:
         server.stop()
@@ -778,15 +783,37 @@ def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> 
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
             conn.execute("SET threads = 2")
-            conn.execute("SET preserve_insertion_order = false")
             before = _faults_and_reads(server.proc.pid)[1]
-            conn.execute(f"SELECT bit_xor(v) FROM (SELECT v FROM t LIMIT {few})").fetchone()
+            conn.execute("SELECT bit_xor(v) FROM "
+                         f"(SELECT v FROM t LIMIT {4 * rows // row_groups})").fetchone()
             after_few = _faults_and_reads(server.proc.pid)[1]
             result = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
             after_all = _faults_and_reads(server.proc.pid)[1]
     finally:
         server.stop()
     assert size > rows * 7, size
-    assert (after_few - before) * 80 < size, (after_few - before, size)
+    assert (after_few - before) * row_groups < size, (after_few - before, size)
     assert result == expected
     assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)
+
+
+def test_a_numbering_keeps_its_order_whatever_is_in_the_page_cache(tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _write_row_groups(server, 8)
+    finally:
+        server.stop()
+    [path] = (tmp_path / "data").rglob("*.col")
+    _keep_in_page_cache(path, path.stat().st_size * 3 // 4)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 2")
+            numbered = conn.execute(
+                "SELECT count(*), count(*) FILTER (WHERE n = i + 1) FROM "
+                "(SELECT i, count(*) OVER (ROWS UNBOUNDED PRECEDING) AS n FROM t)").fetchone()
+    finally:
+        server.stop()
+    assert numbered == (rows, rows)

@@ -34,7 +34,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -169,7 +168,6 @@ bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
 }
 
 void ScanUnits::Slice() {
-  SDB_ASSERT(_size < kSecondRound);
   const auto weight = [](const Run& run) -> uint64_t {
     return run.whole ? run.groups->Count() : run.count;
   };
@@ -200,105 +198,69 @@ void ScanUnits::Slice() {
     ++parts[best];
   }
   _slices.reserve(sum + 1);
-  _slice_cells = std::make_unique<SliceCell[]>(sum);
+  _slice_runs.reserve(sum);
   for (size_t r = 0; r != _runs.size(); ++r) {
     const auto& run = _runs[r];
     for (uint64_t p = 0; p != parts[r]; ++p) {
-      _slice_cells[_slices.size()].run = static_cast<uint32_t>(r);
       _slices.push_back(
         run.first + static_cast<uint32_t>(uint64_t{run.count} * p / parts[r]));
+      _slice_runs.push_back(static_cast<uint32_t>(r));
     }
   }
   _slices.push_back(_size);
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-uint64_t ScanUnits::Mark(uint32_t unit, uint64_t mark) {
-  constexpr uint32_t kBits = 2;
-  constexpr uint32_t kUnitsPerWord = irs::BitsRequired<uint64_t>() / kBits;
-  const auto& marks = _marks.Get([&] {
-    return std::make_unique<std::atomic_uint64_t[]>(
-      irs::math::DivCeil64(_size, kUnitsPerWord));
-  });
-  const auto shift = kBits * (unit % kUnitsPerWord);
-  const auto before = marks[unit / kUnitsPerWord].fetch_or(
-    mark << shift, std::memory_order_relaxed);
-  return (before >> shift) & (kLeft | kPassed);
-}
-
-std::optional<uint32_t> ScanUnits::NextSlice(uint32_t worker) noexcept {
-  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
-  if (_next.load(std::memory_order_relaxed) >= slices) {
-    return std::nullopt;
-  }
-  const auto slice = _next.fetch_add(1, std::memory_order_relaxed);
-  if (slice >= slices) {
-    return std::nullopt;
-  }
-  if (_allows_second_round) {
-    _slice_cells[slice].worker.store(worker, std::memory_order_relaxed);
-  }
-  return slice;
-}
-
-std::optional<uint32_t> ScanUnits::NextLeftSlice(uint32_t worker) noexcept {
-  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
-  for (const bool takes_all : {false, true}) {
-    for (uint32_t slice = 0; slice != slices; ++slice) {
-      auto& reader = _slice_cells[slice].worker;
-      auto before = reader.load(std::memory_order_relaxed);
-      if (before != SliceCell::kInSecondRound &&
-          (takes_all || before == worker) &&
-          reader.compare_exchange_strong(before, SliceCell::kInSecondRound,
-                                         std::memory_order_relaxed)) {
-        return slice;
-      }
-    }
-  }
-  return std::nullopt;
-}
-
-bool ScanUnits::Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
+bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
                       uint32_t& finished) noexcept {
-  do {
+  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
+  for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
     for (auto r = Unpack(packed); r.next < r.end; r = Unpack(packed)) {
-      const auto rest = Pack({r.next + 1, r.end, r.second_round});
-      if (own.compare_exchange_weak(packed, rest, std::memory_order_relaxed,
+      if (own.compare_exchange_weak(packed, Pack({r.next + 1, r.end}),
+                                    std::memory_order_relaxed,
                                     std::memory_order_relaxed)) {
-        range = {r.next, r.next + 1, r.second_round};
+        range = {r.next, r.next + 1};
         return true;
       }
     }
     Finished(std::exchange(finished, 0));
-  } while (NextRange(worker, own, run, false) ||
-           (_marks.Done() && NextRange(worker, own, run, true)));
+    if (_next.load(std::memory_order_relaxed) < slices) {
+      if (const auto s = _next.fetch_add(1, std::memory_order_relaxed);
+          s < slices) {
+        run = _slice_runs[s];
+        own.store(Pack({_slices[s], _slices[s + 1]}),
+                  std::memory_order_relaxed);
+        continue;
+      }
+    }
+    if (!Steal(own, run)) {
+      return ClaimLeft(range, run);
+    }
+  }
+}
+
+bool ScanUnits::ClaimLeft(Range& range, uint32_t& run) noexcept {
+  while (_marks && _next_left.load(std::memory_order_relaxed) < _size) {
+    const auto unit = _next_left.fetch_add(1, std::memory_order_relaxed);
+    if (unit < _size &&
+        _marks[unit].exchange(kPassed, std::memory_order_relaxed) == kLeft) {
+      range = {unit, unit + 1, true};
+      run = RunOf(unit);
+      return true;
+    }
+  }
   return false;
 }
 
-bool ScanUnits::NextRange(uint32_t worker, Slot& own, uint32_t& run,
-                          bool second_round) noexcept {
-  if (const auto slice =
-        second_round ? NextLeftSlice(worker) : NextSlice(worker)) {
-    run = _slice_cells[*slice].run;
-    own.store(Pack({_slices[*slice], _slices[*slice + 1], second_round}),
-              std::memory_order_relaxed);
-    return true;
-  }
-  return Steal(own, run, second_round);
-}
-
-bool ScanUnits::Steal(Slot& own, uint32_t& run, bool second_round) noexcept {
-  const auto can_steal = [&](const Range& range) {
-    return range.second_round == second_round && range.next < range.end;
-  };
+bool ScanUnits::Steal(Slot& own, uint32_t& run) noexcept {
   for (;;) {
     Slot* victim = nullptr;
     uint32_t most = 0;
     for (uint32_t w = 0; w != _workers; ++w) {
       auto& slot = _slots[w].range;
       const auto r = Unpack(slot.load(std::memory_order_relaxed));
-      if (&slot != &own && can_steal(r) && r.end - r.next > most) {
+      if (&slot != &own && r.end > r.next && r.end - r.next > most) {
         most = r.end - r.next;
         victim = &slot;
       }
@@ -307,13 +269,13 @@ bool ScanUnits::Steal(Slot& own, uint32_t& run, bool second_round) noexcept {
       return false;
     }
     auto packed = victim->load(std::memory_order_relaxed);
-    for (auto r = Unpack(packed); can_steal(r); r = Unpack(packed)) {
+    for (auto r = Unpack(packed); r.next < r.end; r = Unpack(packed)) {
       const auto mid = r.next + (r.end - r.next) / 2;
-      if (victim->compare_exchange_weak(
-            packed, Pack({r.next, mid, second_round}),
-            std::memory_order_relaxed, std::memory_order_relaxed)) {
+      if (victim->compare_exchange_weak(packed, Pack({r.next, mid}),
+                                        std::memory_order_relaxed,
+                                        std::memory_order_relaxed)) {
         run = RunOf(mid);
-        own.store(Pack({mid, r.end, second_round}), std::memory_order_relaxed);
+        own.store(Pack({mid, r.end}), std::memory_order_relaxed);
         return true;
       }
     }
@@ -916,14 +878,11 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     (g.shape == ScanShape::ColScan || g.shape == ScanShape::Count);
   if (g.remote) {
     if (g.shape == ScanShape::Stream || reads_only_columns) {
-      ListReadFields(g);
       PlanReadAhead(g, context);
     }
   } else if (reads_only_columns && !ordered && !g.in_order && g.workers > 1) {
     ListReadFields(g);
-    if (SomethingIsInMemory(g)) {
-      g.units.AllowSecondRound();
-    }
+    g.units.AllowLeaving();
   }
 }
 
@@ -952,8 +911,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
           l.slot = &l.private_slot;
         }
       }
-      more =
-        g.units.Claim(l.worker, *l.slot, claimed, l.claimed_run, l.finished);
+      more = g.units.Claim(*l.slot, claimed, l.claimed_run, l.finished);
     }
     if (!more) {
       l.units_exhausted = true;
@@ -1031,9 +989,8 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 bool LeavesUnit(ScanGlobalState& g, ScanLocalState& l) {
-  return g.units.AllowsSecondRound() && !l.one_reader &&
-         !l.claimed.second_round && !MostlyInMemory(g, l) &&
-         g.units.Leave(l.claimed.next - 1);
+  return g.units.AllowsLeaving() && !l.one_reader && !l.claimed.was_left &&
+         !MostlyInMemory(g, l) && g.units.Leave(l.claimed.next - 1);
 }
 
 }  // namespace
@@ -1114,23 +1071,18 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
-    if (l.claimed.second_round && !g.units.TakeLeft(l.claimed.next - 1)) {
-      l.rg_units -= l.unit.live;
-      continue;
-    }
     l.Classify(g, l.unit.seg);
-    if (l.seg_cls.segment_dead || !UnitLive(g, l)) {
-      FinishUnit(g, l);
-      continue;
+    if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
+      if (LeavesUnit(g, l)) {
+        l.rg_units -= l.unit.live;
+        continue;
+      }
+      if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
+        StartReadAhead(g, l);
+      }
+      return true;
     }
-    if (LeavesUnit(g, l)) {
-      l.rg_units -= l.unit.live;
-      continue;
-    }
-    if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
-      StartReadAhead(g, l);
-    }
-    return true;
+    FinishUnit(g, l);
   }
   return false;
 }

@@ -257,7 +257,7 @@ TEST(ScanUnits, EveryThreadClaimsRisingUnits) {
   ExpectEachUnitOnce(claimed, units.Size());
 }
 
-class ScanUnitsInTwoRounds : public ::testing::Test {
+class LeftScanUnitsTest : public ::testing::Test {
  protected:
   static constexpr uint32_t kSegments = 50;
   static constexpr uint32_t kSegmentUnits = 40;
@@ -272,7 +272,7 @@ class ScanUnitsInTwoRounds : public ::testing::Test {
     }
     _units->Seal(kSegments, workers);
     _units->Slice();
-    _units->AllowSecondRound();
+    _units->AllowLeaving();
   }
 
   template<typename InMemory>
@@ -281,12 +281,10 @@ class ScanUnitsInTwoRounds : public ::testing::Test {
     ScanUnits::Range range;
     uint32_t run = 0;
     uint32_t finished = 0;
-    while (
-      _units->Claim(worker, *_units->SlotOf(worker), range, run, finished)) {
+    while (_units->Claim(*_units->SlotOf(worker), range, run, finished)) {
       const auto unit = range.next;
       EXPECT_EQ(_units->RunOf(unit), run);
-      if (range.second_round ? _units->TakeLeft(unit)
-                             : in_memory(unit) || !_units->Leave(unit)) {
+      if (range.was_left || in_memory(unit) || !_units->Leave(unit)) {
         read.push_back(unit);
         ++finished;
       }
@@ -314,7 +312,7 @@ class ScanUnitsInTwoRounds : public ::testing::Test {
   std::optional<ScanUnits> _units;
 };
 
-TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnce) {
+TEST_F(LeftScanUnitsTest, EachUnitIsReadOnce) {
   constexpr uint32_t kScans = 200;
   for (uint32_t scan = 0; scan != kScans; ++scan) {
     const auto read = ReadAll(kThreads, [](uint32_t) {
@@ -325,7 +323,7 @@ TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnce) {
   }
 }
 
-TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnceWhenAllOrNoneIsInMemory) {
+TEST_F(LeftScanUnitsTest, EachUnitIsReadOnceWhenAllOrNoneIsInMemory) {
   for (const bool in_memory : {false, true}) {
     for (const uint32_t workers : {1U, 2U, kThreads}) {
       ExpectEachUnitOnce(ReadAll(workers, [&](uint32_t) { return in_memory; }),
@@ -334,7 +332,7 @@ TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnceWhenAllOrNoneIsInMemory) {
   }
 }
 
-TEST_F(ScanUnitsInTwoRounds, WhatIsInMemoryIsReadFirst) {
+TEST_F(LeftScanUnitsTest, WhatIsInMemoryIsReadFirst) {
   const auto read =
     ReadAll(1, [](uint32_t unit) { return unit >= kUnits / 2; });
   std::vector<uint32_t> expected(kUnits);
@@ -343,41 +341,36 @@ TEST_F(ScanUnitsInTwoRounds, WhatIsInMemoryIsReadFirst) {
   EXPECT_EQ(expected, read.front());
 }
 
-TEST_F(ScanUnitsInTwoRounds, TheSecondRoundBeginsWhenTheFirstIsClaimed) {
+TEST_F(LeftScanUnitsTest, WhoeverHasNoMoreTakesWhatOthersLeft) {
   Plan(2);
   ScanUnits::Range range;
   uint32_t run = 0;
   uint32_t finished = 0;
-  ASSERT_TRUE(_units->Claim(0, *_units->SlotOf(0), range, run, finished));
-  EXPECT_TRUE(_units->Leave(range.next));
-  std::vector<bool> second_round;
-  while (_units->Claim(1, *_units->SlotOf(1), range, run, finished)) {
-    second_round.push_back(range.second_round);
+  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), range, run, finished));
+  const auto left = range.next;
+  EXPECT_TRUE(_units->Leave(left));
+  for (uint32_t unit = 1; unit != kUnits; ++unit) {
+    ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+    EXPECT_FALSE(range.was_left);
   }
-  std::vector<bool> expected(kUnits - 1, false);
-  expected.resize(expected.size() + kUnits, true);
-  EXPECT_EQ(expected, second_round);
+  ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+  EXPECT_TRUE(range.was_left);
+  EXPECT_EQ(left, range.next);
+  EXPECT_FALSE(_units->Claim(*_units->SlotOf(1), range, run, finished));
 }
 
-TEST_F(ScanUnitsInTwoRounds, AThreadReadsWhatItLeftItself) {
+TEST_F(LeftScanUnitsTest, AUnitThatWasPassedCantBeLeft) {
   Plan(2);
-  std::vector<uint32_t> left_by(kUnits);
-  std::array<uint32_t, 2> runs{};
+  ScanUnits::Range late;
+  ScanUnits::Range range;
+  uint32_t run = 0;
   uint32_t finished = 0;
-  for (uint32_t i = 0; i != 2 * kUnits; ++i) {
-    const auto worker = i % 2;
-    ScanUnits::Range range;
-    ASSERT_TRUE(_units->Claim(worker, *_units->SlotOf(worker), range,
-                              runs[worker], finished));
-    ASSERT_EQ(i >= kUnits, range.second_round);
-    if (range.second_round) {
-      EXPECT_EQ(left_by[range.next], worker);
-      EXPECT_TRUE(_units->TakeLeft(range.next));
-    } else {
-      left_by[range.next] = worker;
-      EXPECT_TRUE(_units->Leave(range.next));
-    }
+  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), late, run, finished));
+  ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+  EXPECT_TRUE(_units->Leave(range.next));
+  while (_units->Claim(*_units->SlotOf(1), range, run, finished)) {
   }
+  EXPECT_FALSE(_units->Leave(late.next));
 }
 
 }  // namespace

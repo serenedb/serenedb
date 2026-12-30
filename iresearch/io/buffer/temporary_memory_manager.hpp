@@ -153,9 +153,6 @@ class TemporaryMemoryManager {
   void UpdateState(ClientContext& context,
                    TemporaryMemoryState& temporary_memory_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void AskFor(ClientContext& context,
-              TemporaryMemoryState& temporary_memory_state, idx_t wanted)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Set the remaining size of a TemporaryMemoryState (must hold the lock)
   void SetRemainingSize(TemporaryMemoryState& temporary_memory_state,
                         idx_t new_remaining_size)

@@ -43,7 +43,11 @@ bool ArenaAllocator::HasRoomBehindLargeBlock(idx_t size) {
   return size <= static_cast<idx_t>(end - position);
 }
 
-idx_t ArenaAllocator::NextBlockSize() const {
+void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
+  Allocator::CheckAllocationSize(min_size);
+  if (HasRoomBehindLargeBlock(min_size)) {
+    return;
+  }
   // start off with either (1) initial capacity (if we have no block) or (2)
   // capacity of the previous block
   idx_t capacity = head
@@ -59,18 +63,9 @@ idx_t ArenaAllocator::NextBlockSize() const {
   if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
     capacity *= 2;
   }
-  return capacity;
-}
-
-void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
-  Allocator::CheckAllocationSize(min_size);
-  if (HasRoomBehindLargeBlock(min_size)) {
-    return;
-  }
   const bool is_exact =
     initial_capacity == 0 || min_size > ARENA_ALLOCATOR_MAX_CAPACITY;
-  idx_t capacity =
-    is_exact ? min_size : std::max(NextBlockSize(), std::bit_ceil(min_size));
+  capacity = is_exact ? min_size : std::max(capacity, std::bit_ceil(min_size));
   if (capacity < min_size + sizeof(ArenaChunk)) {
     capacity += sizeof(ArenaChunk);
   }

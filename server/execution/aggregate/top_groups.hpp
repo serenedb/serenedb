@@ -109,7 +109,6 @@ class TopGroups {
   };
   struct ReadSoFar {
     size_t rows;
-    double part;
     double rows_of_table;
   };
 

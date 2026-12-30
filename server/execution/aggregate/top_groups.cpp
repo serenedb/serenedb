@@ -215,13 +215,11 @@ TopGroups::ReadSoFar TopGroups::Note(Trial& trial) {
   const size_t chunks =
     raise(_shared->chunks, trial.noted_chunks, trial.chunks);
   const size_t rows = raise(_shared->rows, trial.noted_rows, trial.rows);
-  const double part =
-    static_cast<double>(chunks) / static_cast<double>(_live_windows);
-  return {rows, part, static_cast<double>(rows) / part};
+  return {rows, static_cast<double>(rows) * static_cast<double>(_live_windows) /
+                  static_cast<double>(chunks)};
 }
 
 size_t TopGroups::RowsToLookAt(Trial& trial) {
-  static constexpr double kMostRead = 0.25;
   static constexpr size_t kFirstLooks = 16;
   static constexpr size_t kRowsOfLaterLook = 8 * KeyLook::kRows;
   if (trial.chunks < trial.next_look) {
@@ -229,7 +227,7 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
   }
   trial.next_look = 2 * trial.chunks;
   const auto read = Note(trial);
-  if (read.part > kMostRead || read.rows_of_table < _least_rows) {
+  if (read.rows_of_table < _least_rows) {
     return 0;
   }
   auto& next = _shared->next_look;
@@ -287,7 +285,6 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
 
 bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
                             double memory) const {
-  static constexpr double kLeastRare = 0.1;
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   const auto least_groups = static_cast<double>(
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
@@ -296,8 +293,7 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
     most_groups * static_cast<double>(_bytes_per_group);
   const double bytes_of_runs =
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
-  return met.once >= kLeastRare * met.runs &&
-         std::min(met.Groups(), most_groups) >= least_groups &&
+  return std::min(met.Groups(), most_groups) >= least_groups &&
          bytes_of_runs <= std::max(memory, bytes_of_groups);
 }
 

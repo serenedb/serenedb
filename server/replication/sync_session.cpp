@@ -18,38 +18,39 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.hpp"
+#include "server/replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/message_buffer.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/pg/copy_batch_builder.hpp>
-#include <iresearch/pg/copy_in_batches.hpp>
-#include <iresearch/pg/copy_in_stream.hpp>
-#include <iresearch/pg/types/pg_lsn.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/session.hpp"
-#include "catalog/statement/table.hpp"
-#include "catalog/transaction.hpp"
-#include "catalog/view.hpp"
-#include "pg/sql_utils.hpp"
-#include "replication/repl_source.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/session.hpp"
+#include "server/catalog/statement/table.hpp"
+#include "server/catalog/transaction.hpp"
+#include "server/catalog/view.hpp"
+#include "server/formats/copy/batch_builder.hpp"
+#include "server/formats/copy/in_batches.hpp"
+#include "server/formats/copy/in_stream.hpp"
+#include "server/function/types/pg_lsn.hpp"
+#include "server/parser/sql_utils.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/replication/change_batch.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::replication {
 
@@ -308,7 +309,7 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
 bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
                                const SyncTable& table) {
   try {
-    _connection_ctx->copy_stdin_open_count = 0;
+    _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
     UseRole(table.owner);
     auto prepared = _conn->Prepare(std::move(statement));
     if (prepared->HasError()) {

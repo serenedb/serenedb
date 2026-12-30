@@ -22,14 +22,14 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/pg/client.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
 #include <string>
 #include <string_view>
 
-#include "catalog/object.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/version.hpp"
+#include "server/network/pg/client.hpp"
+#include "server/network/pg/conninfo.hpp"
 
 namespace sdb::replication {
 
@@ -45,8 +45,9 @@ struct PublisherResult {
 };
 
 PublisherResult CallPublisher(
-  const irs::pg::ConnInfo& conninfo, std::string_view application_name,
-  bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body);
+  const duckdb::ClientContext& context, const irs::pg::ConnInfo& conninfo,
+  std::string_view application_name, bool require_password,
+  absl::FunctionRef<bool(irs::pg::Connection&)> body);
 
 struct Publisher {
   irs::pg::ConnInfo connection;

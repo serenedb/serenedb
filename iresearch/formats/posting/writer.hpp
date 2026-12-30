@@ -21,27 +21,27 @@
 #pragma once
 
 #include <bit>
-#include <iresearch/common/serializer/memory_stream.hpp>
 #include <limits>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/posting/block_encode.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace irs {
 

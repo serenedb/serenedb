@@ -23,10 +23,10 @@
 #pragma once
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 

@@ -23,10 +23,11 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstdint>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/utils/tracked.hpp>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace sdb::replication {
 

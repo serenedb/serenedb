@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/handlers.hpp"
+#include "server/network/http/es/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -27,10 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
-#include <chrono>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/pg/types/float.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -40,16 +36,21 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/functions/es.hpp"
-#include "network/http/common.hpp"
-#include "network/http/es/common.hpp"
-#include "network/http/es/dsl.hpp"
-#include "network/http/handler.hpp"
-#include "network/http/prepared_source.hpp"
-#include "network/http/result_texts.hpp"
-#include "pg/connection_context.hpp"
-#include "server/utils/simdjson_sink.hpp"
-#include "utils/json_builder.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/function/table/es.hpp"
+#include "server/function/types/float.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/es/common.hpp"
+#include "server/network/http/es/dsl.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/network/http/prepared_source.hpp"
+#include "server/network/http/result_texts.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -68,10 +69,15 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
   co_return std::move(result);
 }
 
-int64_t TookMs(std::chrono::steady_clock::time_point start) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-           std::chrono::steady_clock::now() - start)
-    .count();
+std::optional<std::string> ReadTextBody(const HttpRequest& request,
+                                        http::HttpResponseWriter& writer) {
+  auto body = FlattenBody(request.body);
+  if (!irs::utf8_utils::IsValid(body.data(), body.size())) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               "request body must be valid UTF-8");
+    return std::nullopt;
+  }
+  return body;
 }
 
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
@@ -129,9 +135,15 @@ std::string_view BulkOp(const connector::EsBulkItem& item) {
   return item.create ? "create" : "index";
 }
 
+std::string_view BulkId(const connector::EsBulkItem& item) {
+  return item.id.empty()
+           ? std::string_view{item.generated.data(), item.generated.size()}
+           : item.id;
+}
+
 size_t BulkItemSize(const connector::EsBulkItem& item, std::string_view index) {
-  const size_t id =
-    item.id.empty() ? item.generated.size() + 2 : item.id.size();
+  const auto written = BulkId(item);
+  const size_t id = written.size() + (written.starts_with('"') ? 0 : 2);
   return kBulkItemHead.size() + BulkOp(item).size() + kBulkItemIndex.size() +
          index.size() + kBulkItemId.size() + id + kBulkItemTail.size();
 }
@@ -140,12 +152,11 @@ void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
                     std::string_view index) {
   absl::StrAppend(&out, kBulkItemHead, BulkOp(item), kBulkItemIndex, index,
                   kBulkItemId);
-  if (item.id.empty()) {
-    absl::StrAppend(
-      &out, "\"",
-      std::string_view{item.generated.data(), item.generated.size()}, "\"");
+  const auto id = BulkId(item);
+  if (id.starts_with('"')) {
+    out.append(id);
   } else {
-    out.append(item.id);
+    absl::StrAppend(&out, "\"", id, "\"");
   }
   out.append(kBulkItemTail);
 }
@@ -168,7 +179,7 @@ class BulkHandler final : public HttpHandler {
                  "metadata");
       co_return {};
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
 
     const auto sql =
       absl::StrCat("INSERT INTO \"es\".", SqlIdentifier(index),
@@ -192,7 +203,7 @@ class BulkHandler final : public HttpHandler {
       WriteSqlError(writer, result->GetErrorObject(), index);
       co_return {};
     }
-    const std::string head = absl::StrCat("{\"took\":", TookMs(start),
+    const std::string head = absl::StrCat("{\"took\":", start.ElapsedMillis(),
                                           ",\"errors\":false,\"items\":[");
     static constexpr std::string_view kTail = "]}";
     sdb::utils::JsonBuilder index_json;
@@ -244,10 +255,13 @@ class DocHandler final : public HttpHandler {
     if (id.empty()) {
       id = connector::GenerateEsDocId();
     }
-    const auto sql = absl::StrCat("INSERT INTO \"es\".", SqlIdentifier(index),
-                                  " SELECT * FROM es_doc(", SqlLiteral(index),
-                                  ", ", SqlLiteral(id), ", ",
-                                  SqlLiteral(FlattenBody(request.body)), ")");
+    const auto body = ReadTextBody(request, writer);
+    if (!body) {
+      co_return {};
+    }
+    const auto sql = absl::StrCat(
+      "INSERT INTO \"es\".", SqlIdentifier(index), " SELECT * FROM es_doc(",
+      SqlLiteral(index), ", ", SqlLiteral(id), ", ", SqlLiteral(*body), ")");
     if (!co_await RunSql(ctx, sql, writer, index, /*writes=*/true)) {
       co_return {};
     }
@@ -692,7 +706,7 @@ class SearchHandler final : public HttpHandler {
                 R"("hits":[]}})");
       co_return {};
     }
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
 
     SearchRequest spec;
     for (const auto param : {"size", "from"}) {
@@ -820,7 +834,7 @@ class SearchHandler final : public HttpHandler {
     }
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw("{\"took\":");
-    sb.Append(TookMs(start));
+    sb.Append(start.ElapsedMillis());
     sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,)"
                  R"("successful":1,"skipped":0,"failed":0},"hits":{)");
     if (request.Query("rest_total_hits_as_int") == "true") {
@@ -908,7 +922,7 @@ class SearchHandler final : public HttpHandler {
   yaclib::Task<> HandleScroll(RequestContext& ctx, const HttpRequest& request,
                               http::HttpResponseWriter& writer,
                               std::string_view index, SearchRequest& spec,
-                              std::chrono::steady_clock::time_point start) {
+                              duckdb::TimePoint start) {
     for (const auto& [key, value] : request.query) {
       if (key == "sort" && value != "_doc" && value != "_doc:asc") {
         WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
@@ -945,7 +959,7 @@ class SearchHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), TookMs(start));
+    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
     co_return {};
   }
 };
@@ -956,7 +970,7 @@ class ScrollHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = duckdb::TimePoint::Tick();
     std::string scroll_id{request.Query("scroll_id")};
     if (scroll_id.empty() &&
         !ParseScrollIdBody(FlattenBody(request.body), scroll_id)) {
@@ -972,7 +986,7 @@ class ScrollHandler final : public HttpHandler {
       co_return {};
     }
     if (state.done) {
-      WriteScrollPage(writer, state, nullptr, TookMs(start));
+      WriteScrollPage(writer, state, nullptr, start.ElapsedMillis());
       co_return {};
     }
     FieldTypes fields;
@@ -990,7 +1004,7 @@ class ScrollHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), TookMs(start));
+    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
     co_return {};
   }
 
@@ -1168,9 +1182,12 @@ class CreateIndexHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    const auto sql =
-      absl::StrCat("CALL es_create_index(", SqlLiteral(index), ", ",
-                   SqlLiteral(FlattenBody(request.body)), ")");
+    const auto body = ReadTextBody(request, writer);
+    if (!body) {
+      co_return {};
+    }
+    const auto sql = absl::StrCat("CALL es_create_index(", SqlLiteral(index),
+                                  ", ", SqlLiteral(*body), ")");
     if (co_await RunSql(ctx, sql, writer)) {
       WriteJson(
         writer, HttpStatus::Ok,

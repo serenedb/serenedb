@@ -31,21 +31,21 @@
 #include "iresearch/analysis/numeric_terms.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/norm/column_writer.hpp"
+#include "iresearch/formats/norm/segment_writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/tracked.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 
@@ -740,10 +740,10 @@ class FieldInverter : util::Noncopyable {
   SegmentNormsWriter* _norms = nullptr;
   NormColumnWriter* _norm_writer = nullptr;
   uint32_t _norm_row_group_size = 0;
+  uint32_t _dict_base = 0;
   FieldMeta _meta;
   mutable std::string _error;
   std::string _dict_id;
-  uint32_t _dict_base = 0;
   uint32_t _dict_size = 0;
   uint32_t _fill_entry = kNoEntry;
   uint32_t _fill_last_start = 0;

@@ -1,6 +1,7 @@
 target_sources(
     iresearch
     PRIVATE
+        ann_entries.cpp
         column/codecs/auto.cpp
         column/codecs/bytes/lz4.cpp
         column/codecs/bytes/segment_dictionary.cpp
@@ -11,6 +12,7 @@ target_sources(
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
         column/codecs/registry.cpp
+        column/codecs/text/entry_ranges.cpp
         column/codecs/text/fsst_front.cpp
         column/codecs/text/fsst_plus.cpp
         column/codecs/text/lz4.cpp
@@ -21,45 +23,57 @@ target_sources(
         column/codecs/text/values.cpp
         column/codecs/text/zstd.cpp
         column/codecs/uncompressed.cpp
-        column/codecs/validity/empty_validity.cpp
+        column/codecs/validity/empty.cpp
         column/codecs/validity/roaring.cpp
-        column/col_file_writer.cpp
-        column/col_writer.cpp
-        column/column_meta.cpp
-        column/column_patch.cpp
-        column/column_reader.cpp
-        column/column_reader_point.cpp
-        column/column_writer.cpp
-        column/hot_column_reader.cpp
+        column/columns_writer.cpp
+        column/file_writer.cpp
+        column/filter/adaptive_filter.cpp
+        column/filter/comparison.cpp
+        column/filter/conjunction.cpp
+        column/filter/dynamic.cpp
+        column/filter/dynamic_filter_data.cpp
+        column/filter/executor.cpp
+        column/filter/in_list.cpp
+        column/filter/null_check.cpp
+        column/filter/state.cpp
+        column/filter/window_rows.cpp
+        column/filter/zonemap_checker.cpp
+        column/hot_reader.cpp
         column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
-        column/norm_column_reader.cpp
-        column/norm_writer.cpp
-        column/norms_writer.cpp
-        column/segment_norms.cpp
+        column/meta.cpp
+        column/patch.cpp
         column/read_context.cpp
-        column/variant_column_reader.cpp
-        format_utils.cpp
-        index/field_writer.cpp
-        index/index_writer.cpp
-        index/term_dict_block_writer.cpp
-        index/term_dict_index.cpp
-        index/term_dict_meta.cpp
-        index/term_dict_part.cpp
-        index/term_dict_prefixes.cpp
-        index/term_dict_ranges.cpp
-        index/term_dict_reader.cpp
-        index/term_dict_records.cpp
-        index/term_dict_single.cpp
-        index/term_dict_store.cpp
-        index/term_dict_walk.cpp
+        column/reader.cpp
+        column/reader_point.cpp
+        column/variant_reader.cpp
+        column/writer.cpp
+        field_writer.cpp
+        index_writer.cpp
+        norm/column_reader.cpp
+        norm/column_writer.cpp
+        norm/segment_reader.cpp
+        norm/segment_writer.cpp
         piece_fields.cpp
         posting/block_codec.cpp
         posting/block_index.cpp
         posting/block_io.cpp
         posting/reader.cpp
+        segment_file.cpp
+        term_dict/block_writer.cpp
+        term_dict/index.cpp
+        term_dict/meta.cpp
+        term_dict/part.cpp
+        term_dict/prefixes.cpp
+        term_dict/ranges.cpp
+        term_dict/reader.cpp
+        term_dict/records.cpp
+        term_dict/single.cpp
+        term_dict/store.cpp
+        term_dict/walk.cpp
 )
+
 sdb_instantiation_axis(
     IRS_NUMERIC_BITS
     "b8 U=uint8_t"
@@ -67,17 +81,19 @@ sdb_instantiation_axis(
     "b32 U=uint32_t"
     "b64 U=uint64_t"
 )
+
 sdb_instantiate(
     iresearch
     DIR column/codecs/numeric
     PREFIX block_kernels
     NAMESPACE irs::codecs::numeric
-    INCLUDE iresearch/formats/column/codecs/numeric/numeric_block_kernels.hpp
+    INCLUDE iresearch/formats/column/codecs/numeric/block_kernels.hpp
     CALL
         "template const PackBlockKernel<@BITS.U@>* const kPackBlocks<@BITS.U@>;
 template const UnpackBlockKernel<@BITS.U@>* const kUnpackBlocks<@BITS.U@>;"
     AXES BITS=IRS_NUMERIC_BITS
 )
+
 sdb_instantiate(
     iresearch
     DIR posting
@@ -91,48 +107,6 @@ template uint32_t EncodeValues<true>(const uint32_t*, uint32_t, byte_type*, cons
 template uint32_t EncodeValues<false>(const uint32_t*, uint32_t, byte_type*, const EncodeOptions&) noexcept;"
 )
 
-add_library_unity(
-    duckdb_formats
-    OBJECT
-    arrow_ipc.cpp
-    block_codecs.cpp
-    byte_escaper.cpp
-    column/filter_selection.cpp
-    copy_encoding.cpp
-    copy_fields.cpp
-    copy_file_writer.cpp
-    copy_from.cpp
-    copy_options.cpp
-    copy_rows_writer.cpp
-    csv_encoder.cpp
-    csv_grammar.cpp
-    csv_scan.cpp
-    csv_sniff.cpp
-    field_ids.cpp
-    json_ranges.cpp
-    nested_text.cpp
-    pushed_filters.cpp
-    range_lines.cpp
-    raw_predicates.cpp
-    row_input.cpp
-    row_lexer.cpp
-    row_ranges.cpp
-    row_remote.cpp
-    shapefile.cpp
-    text_rows.cpp
-    utf8_validation.cpp
-    value_codecs.cpp
-    value_parsers.cpp
-    value_text.cpp
-)
-add_library(duckdb_formats_avx512 OBJECT row_lexer_avx512.cpp)
-set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES}
-    $<TARGET_OBJECTS:duckdb_formats>
-    $<TARGET_OBJECTS:duckdb_formats_avx512>
-    PARENT_SCOPE
-)
-
 if(IRESEARCH_BENCH)
     return()
 endif()
@@ -140,14 +114,12 @@ endif()
 target_sources(
     iresearch
     PRIVATE
-        hnsw/hnsw_bases.cpp
-        hnsw/hnsw_graph.cpp
-        hnsw/hnsw_reader.cpp
-        hnsw/hnsw_writer.cpp
+        hnsw/bases.cpp
+        hnsw/graph.cpp
+        hnsw/reader.cpp
+        hnsw/writer.cpp
         ivf/centroids.cpp
         ivf/clustering.cpp
-        ivf/ivf_reader.cpp
-        ivf/ivf_writer.cpp
         ivf/kmeans.cpp
         ivf/knn.cpp
         ivf/quantizer.cpp
@@ -162,4 +134,6 @@ target_sources(
         ivf/quantizers/scalar_codec.cpp
         ivf/quantizers/tq.cpp
         ivf/random.cpp
+        ivf/reader.cpp
+        ivf/writer.cpp
 )

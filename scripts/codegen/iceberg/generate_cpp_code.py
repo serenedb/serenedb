@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from python_helpers import codegen_args, write_if_changed
 
-OBJECTS = 'iresearch/iceberg/rest_catalog/objects'
-API_SPEC = os.path.join('iresearch', 'iceberg', 'rest_catalog', 'api.yaml')
+OBJECTS = 'server/remote/iceberg/rest'
+API_SPEC = os.path.join('server', 'remote', 'iceberg', 'rest', 'api.yaml')
 USES_ERROR = re.compile(r'\berror\b\s*(?:=(?!=)|\.|;)')
 
 CPP_KEYWORDS = {
@@ -62,8 +62,8 @@ def safe_cpp_name(name: str) -> str:
 HEADER_FORMAT = """
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <vector>
@@ -81,15 +81,15 @@ namespace rest_api_objects {{
 """
 
 SOURCE_FORMAT = """
-#include "iresearch/iceberg/rest_catalog/objects/{HEADER_NAME}.hpp"
+#include "server/remote/iceberg/rest/{HEADER_NAME}.hpp"
 
 #include <absl/algorithm/container.h>
 #include <string>
 #include <string_view>
 #include <vector>
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/iceberg/rest_catalog/objects/json_utils.hpp"
-#include "iresearch/iceberg/rest_catalog/objects/list.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/remote/iceberg/rest/json_utils.hpp"
+#include "server/remote/iceberg/rest/list.hpp"
 
 namespace duckdb {{
 namespace rest_api_objects {{
@@ -103,8 +103,9 @@ namespace rest_api_objects {{
 JSON_UTILS_HEADER_FORMAT = """
 #pragma once
 
-#include "iresearch/common/json_document.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include <string>
+#include <utility>
 
 namespace duckdb {{
 namespace rest_api_objects {{
@@ -130,8 +131,16 @@ inline bool IsInteger(const JSONValue &value) {{
 	return value.IsInteger();
 }}
 
-inline bool IsUnsignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::UNSIGNED_INTEGER;
+template <typename T>
+bool FitsInteger(const JSONValue &value) {{
+	switch (value.GetType()) {{
+	case JSONValueType::SIGNED_INTEGER:
+		return std::in_range<T>(value.GetSignedInteger());
+	case JSONValueType::UNSIGNED_INTEGER:
+		return std::in_range<T>(value.GetUnsignedInteger());
+	default:
+		return false;
+	}}
 }}
 
 inline bool IsBoolean(const JSONValue &value) {{
@@ -151,14 +160,15 @@ inline int64_t GetSignedInteger(const JSONValue &value) {{
 	                                                        : static_cast<int64_t>(value.GetUnsignedInteger());
 }}
 
-inline uint64_t GetUnsignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::UNSIGNED_INTEGER
-	           ? value.GetUnsignedInteger()
-	           : static_cast<uint64_t>(value.GetSignedInteger());
-}}
-
 inline double GetNumber(const JSONValue &value) {{
-	return value.IsInteger() ? static_cast<double>(GetSignedInteger(value)) : value.GetDouble();
+	switch (value.GetType()) {{
+	case JSONValueType::SIGNED_INTEGER:
+		return static_cast<double>(value.GetSignedInteger());
+	case JSONValueType::UNSIGNED_INTEGER:
+		return static_cast<double>(value.GetUnsignedInteger());
+	default:
+		return value.GetDouble();
+	}}
 }}
 
 inline std::string GetTypeDescription(const JSONValue &value) {{
@@ -1129,37 +1139,16 @@ class CPPClass:
                 exit(1)
 
             type_mapping: PrimitiveTypeMapping = PRIMITIVE_TYPE_MAPPING[item_type]
-            specific_mapping = None
-            generic_mapping = None
-            if type_mapping.formats and property.format in type_mapping.formats:
-                assert item_type == 'integer'
-                specific_mapping = type_mapping.formats[property.format]
-            generic_mapping = type_mapping
-            # NOTE: no need to really check the 'format' of the 'property' here
+            type_mapping = type_mapping.formats.get(property.format, type_mapping)
+            type_check = type_mapping.type_check
+            # Writers give ids all 64 bits, which are kept, but an integer schema is the value of a column
+            if item_type == 'integer' and source == 'obj':
+                type_check = f'json_utils::FitsInteger<{type_mapping.cpp_type}>'
             # FIXME: 'target' is not the property name in the spec, it's already been transformed to the cpp variable name
-            if specific_mapping:
-                res.extend(
-                    [
-                        f'{prefix}if ({specific_mapping.type_check}({source})) {{',
-                        f'{target} = {specific_mapping.conversion}({source});',
-                    ]
-                )
-                res.extend(
-                    [
-                        f'}} else if (json_utils::IsUnsignedInteger({source})) {{',
-                        f'{target} = json_utils::GetUnsignedInteger({source});',
-                    ]
-                )
-            else:
-                res.extend(
-                    [
-                        f'{prefix}if ({generic_mapping.type_check}({source})) {{',
-                        f'{target} = {generic_mapping.conversion}({source});',
-                    ]
-                )
-
             res.extend(
                 [
+                    f'{prefix}if ({type_check}({source})) {{',
+                    f'{target} = {type_mapping.conversion}({source});',
                     '} else {',
                     f"""return StringUtil::Format("{self.name} property '{target}' is not of type '{item_type}', found %s instead", json_utils::GetTypeDescription({source}).c_str());""",
                     '}',
@@ -1369,7 +1358,7 @@ class CPPClass:
             assert not object_property.properties
             if object_property.additional_properties:
                 variable_type = self.generate_variable_type(object_property.additional_properties)
-                return f'irs::containers::NodeHashMap<std::string, {variable_type}>'
+                return f'irs::containers::FlatHashMap<std::string, {variable_type}>'
             return 'JSONValue'
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)

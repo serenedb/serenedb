@@ -31,18 +31,26 @@ def suites(result):
     return {name for name in ("iresearch", "re2", "sqlsmith") if result[name] == "true"}
 
 
-@pytest.mark.parametrize("path", ["iresearch/common/types/value.cpp", "iresearch/duckdb.hpp",
-                                  "iresearch/icu/properties/unicode_properties.cpp",
-                                  "third_party/concurrentqueue/concurrentqueue.h", "scripts/codegen/generate_settings.py"])
-def test_duckdb_code_and_its_bundled_libraries_run_re2_and_sqlsmith(tmp_path, path):
+@pytest.mark.parametrize("path", ["iresearch/utils/icu/properties.cpp", "scripts/codegen/generate_settings.py",
+                                  "third_party/concurrentqueue/concurrentqueue.h"])
+def test_what_re2_and_every_query_use_runs_all_of_them(tmp_path, path):
     assert suites(classify(tmp_path, path)) == {"iresearch", "re2", "sqlsmith"}
 
 
-@pytest.mark.parametrize("path", ["iresearch/search/all_filter.cpp", "iresearch/httpfs/httpfs.cpp",
-                                  "third_party/shapelib/shpopen.c"])
-def test_iresearch_code_and_the_extension_forks_run_iresearch_only(tmp_path, path):
+def test_library_code_that_queries_run_on_runs_iresearch_and_sqlsmith(tmp_path):
+    assert suites(classify(tmp_path, "iresearch/types/value.cpp")) == {"iresearch", "sqlsmith"}
+
+
+@pytest.mark.parametrize("path", ["iresearch/search/filters/all.cpp", "third_party/shapelib/shpopen.c"])
+def test_search_code_runs_iresearch_only(tmp_path, path):
     assert suites(classify(tmp_path, path)) == {"iresearch"}
 
 
+@pytest.mark.parametrize("path, expected", [("server/execution/join/hash_join.cpp", {"sqlsmith"}),
+                                            ("server/network/pg/wire.cpp", set())])
+def test_server_code_never_runs_iresearch(tmp_path, path, expected):
+    assert suites(classify(tmp_path, path)) == expected
+
+
 def test_a_storage_version_runs_no_extra_suite(tmp_path):
-    assert suites(classify(tmp_path, "iresearch/storage/versions/version_map.json")) == set()
+    assert suites(classify(tmp_path, "iresearch/utils/serializer/version_map.json")) == set()

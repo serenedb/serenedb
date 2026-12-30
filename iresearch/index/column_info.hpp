@@ -25,18 +25,18 @@
 #include <absl/container/inlined_vector.h>
 
 #include <functional>
-#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/codec_type.hpp"
+#include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/system_compiler.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 
@@ -202,9 +202,9 @@ struct ColumnOptions {
   bool skip_validity = false;
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
-  std::optional<AnnInfo> ann_info;
   DistinctStats distinct = DistinctStats::None;
   uint8_t compression_level = 0;
+  std::optional<AnnInfo> ann_info;
 };
 
 inline constexpr uint32_t kDefaultColSegmentTarget = 512 * 1024;

@@ -23,10 +23,10 @@
 #include <cstdint>
 #include <iterator>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/tracked.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

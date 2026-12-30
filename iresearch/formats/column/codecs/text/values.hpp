@@ -25,24 +25,24 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
+#include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/text/dedup_scratch.hpp"
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
 

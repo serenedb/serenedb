@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -29,11 +28,11 @@
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/plan.hpp"
 #include "iresearch/search/count/walk.hpp"
-#include "iresearch/search/detail/plan.hpp"
-#include "iresearch/search/detail/root_family.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/lead/boolean_sparse.hpp"
-#include "iresearch/utils/empty.hpp"
+#include "iresearch/search/plan/plan.hpp"
+#include "iresearch/search/plan/root_family.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::count {
 
@@ -83,10 +82,6 @@ struct Family : detail::RootFamily<Context> {
 
   static detail::TableFilter* BitsetTable(const Context& ctx) noexcept {
     return ctx.table;
-  }
-
-  static doc_id_t BitsetSpan(const Context& ctx, doc_id_t docs_count) noexcept {
-    return ctx.span != 0 ? std::min(ctx.span, docs_count) : docs_count;
   }
 
   static Result Make(const MultiTermQuery& query, const Context& ctx);

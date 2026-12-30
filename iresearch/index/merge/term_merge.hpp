@@ -28,10 +28,10 @@
 #include <limits>
 #include <optional>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/ordering/loser_tree.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/sort/loser_tree.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

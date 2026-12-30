@@ -24,12 +24,12 @@
 #include <cstdint>
 #include <span>
 
-#include "iresearch/formats/column/col_writer.hpp"
-#include "iresearch/index/document_mask.hpp"
+#include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/tracked.hpp"
-#include "iresearch/utils/type_limits.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 

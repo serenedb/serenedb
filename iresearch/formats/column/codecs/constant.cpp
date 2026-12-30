@@ -18,26 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/vector/constant.hpp"
+
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/types/hugeint.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/uhugeint.hpp>
-#include <iresearch/common/vector/constant_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/writer.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -124,19 +125,35 @@ constexpr DecompressionFunction kValidityDecompression{
   .fetch_rows = FetchRowsValidity,
 };
 
-template<typename T>
-T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
-          duckdb::Vector& result) {
-  if constexpr (kStored<T>) {
-    if (!bytes) {
-      return T{};
+duckdb::string_t StoredValue(const ColumnSegment& segment,
+                             const duckdb::BufferHandle* bytes) {
+  if (!bytes) {
+    return {};
+  }
+  return {duckdb::const_char_ptr_cast(bytes->Ptr()),
+          static_cast<uint32_t>(segment.size)};
+}
+
+template<typename V>
+V Owned(V value, duckdb::Vector& result) {
+  if constexpr (kStored<V>) {
+    if (!value.IsInlined()) {
+      return duckdb::StringVector::CopyBlob(result, value);
     }
-    const T value{duckdb::const_char_ptr_cast(bytes->Ptr()),
-                  static_cast<uint32_t>(segment.size)};
-    return value.IsInlined() ? value
-                             : duckdb::StringVector::CopyBlob(result, value);
+  }
+  return value;
+}
+
+template<typename T, typename F>
+void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
+               duckdb::Vector& result, F&& f) {
+  if constexpr (kStored<T>) {
+    Resolve(segment.column.Output(), [&]<ColumnOutput O>() {
+      f(Owned(OutputOf<O>(StoredValue(segment, bytes), segment.column.Args()),
+              result));
+    });
   } else {
-    return duckdb::NumericStats::GetMinUnsafe<T>(segment.stats);
+    f(duckdb::NumericStats::GetMinUnsafe<T>(segment.stats));
   }
 }
 
@@ -154,15 +171,16 @@ void Scan(const ColumnSegment& segment, ColumnScanState& state,
       return;
     }
   }
-  const auto value = ValueOf<T>(segment, Bytes(state), result);
-  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
-  if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-    std::fill_n(data + result_offset, scan_count, value);
-    return;
-  }
-  data[0] = value;
-  result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-  duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+  WithValue<T>(segment, Bytes(state), result, [&](auto value) {
+    auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+    if (scan_type != duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
+      std::fill_n(data + result_offset, scan_count, value);
+      return;
+    }
+    data[0] = value;
+    result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+    duckdb::FlatVector::SetSize(result, duckdb::count_t(scan_count));
+  });
 }
 
 template<typename T>
@@ -187,20 +205,20 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       return;
     }
   }
-  const auto value = ValueOf<T>(
+  WithValue<T>(
     segment, segment.size == 0 ? nullptr : &state.GetOrInsertHandle(segment),
-    result);
-  auto* data = duckdb::FlatVector::GetDataMutable<T>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    data[result_offset + result_sel.get_index(i)] = value;
-  }
+    result, [&](auto value) {
+      auto* data = duckdb::FlatVector::GetDataMutable<decltype(value)>(result);
+      for (idx_t i = 0; i < count; ++i) {
+        data[result_offset + result_sel.get_index(i)] = value;
+      }
+    });
 }
 
 template<typename T>
 void Filter(const ColumnSegment& segment, ColumnScanState& state,
             idx_t vector_count, duckdb::Vector& result,
             duckdb::SelectionVector&, idx_t& sel_count,
-            const duckdb::TableFilter&,
             duckdb::TableFilterState& filter_state) {
   auto& scanned = utils::downCast<Scanned>(*state.scan_state);
   if (scanned.filtered && !scanned.accepted) {
@@ -212,7 +230,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   if (!scanned.filtered) {
     duckdb::SelectionVector accepted;
     idx_t accepted_count = 1;
-    FilterSelection(accepted, result, filter_state, 1, accepted_count);
+    filter_state.executor->FilterSelection(accepted, result, 1, accepted_count);
     scanned.filtered = true;
     scanned.accepted = accepted_count != 0;
   }
@@ -336,6 +354,7 @@ constexpr Codec kCodec{
   .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
+  .outputs = TablesOf([]<ColumnOutput>() { return &kDecompression<T>; }),
 };
 
 }  // namespace

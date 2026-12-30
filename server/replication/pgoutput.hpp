@@ -75,9 +75,9 @@ struct RelationColumn {
 
 struct RelationMessage {
   uint32_t relation_id = 0;
+  char replica_identity = 'd';
   std::string_view namespace_name;
   std::string_view relation_name;
-  char replica_identity = 'd';
   std::vector<RelationColumn> columns;
 };
 

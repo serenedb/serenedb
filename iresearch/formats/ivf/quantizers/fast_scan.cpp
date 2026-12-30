@@ -21,7 +21,7 @@
 #include <cmath>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -55,6 +55,40 @@ float LutScale(float max_column_span, float max_sum_span,
     std::min(max_column_span > 0 ? 255.0f / max_column_span : HUGE_VALF,
              max_sum_span > 0 ? sum_budget / max_sum_span : HUGE_VALF);
   return std::isfinite(a) ? a : 0.0f;
+}
+
+using QueriesAxis = ArrayAxis<std::array<size_t, kFastScanQueries>{2, 1}>;
+
+template<size_t NQ>
+void Accumulate(const uint8_t* codes, const uint8_t* const* luts, size_t nsq,
+                uint16_t* accu) noexcept {
+  using U16 = simd::Vec<uint16_t, 16>;
+  U16 sums[NQ][4] = {};
+  for (size_t sq = 0; sq < nsq; sq += 2) {
+    const size_t at = sq * kFastScanKsub;
+    const auto c = simd::Load<simd::U8x32>(codes + at);
+    const auto lo = c & 15;
+    const auto hi = std::bit_cast<simd::U8x32>(std::bit_cast<U16>(c) >> 4) & 15;
+    for (size_t q = 0; q < NQ; ++q) {
+      const auto table = simd::Load<simd::U8x32>(luts[q] + at);
+      const auto r0 = std::bit_cast<U16>(simd::Lookup16PerHalf(table, lo));
+      const auto r1 = std::bit_cast<U16>(simd::Lookup16PerHalf(table, hi));
+      sums[q][0] += r0;
+      sums[q][1] += r0 >> 8;
+      sums[q][2] += r1;
+      sums[q][3] += r1 >> 8;
+    }
+  }
+  const auto fold = [](U16 even, U16 odd) IRS_FORCE_INLINE {
+    const auto e = simd::Halves(even);
+    const auto o = simd::Halves(odd);
+    return simd::Join(e[0] + e[1], o[0] + o[1]);
+  };
+  for (size_t q = 0; q < NQ; ++q, accu += kFastScanBbs) {
+    const auto& s = sums[q];
+    simd::Store(accu, fold(s[0] - (s[1] << 8), s[1]));
+    simd::Store(accu + 16, fold(s[2] - (s[3] << 8), s[3]));
+  }
 }
 
 }  // namespace
@@ -119,34 +153,15 @@ void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
 
 void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
                         uint16_t* accu) noexcept {
-  using U16 = simd::Vec<uint16_t, 16>;
-  U16 a0{};
-  U16 a1{};
-  U16 a2{};
-  U16 a3{};
-  for (size_t sq = 0; sq < nsq; sq += 2) {
-    const auto c = simd::Load<simd::U8x32>(codes);
-    const auto table = simd::Load<simd::U8x32>(lut);
-    codes += 32;
-    lut += 32;
-    const auto lo = c & 15;
-    const auto hi = std::bit_cast<simd::U8x32>(std::bit_cast<U16>(c) >> 4) & 15;
-    const auto r0 = std::bit_cast<U16>(simd::Lookup16PerHalf(table, lo));
-    const auto r1 = std::bit_cast<U16>(simd::Lookup16PerHalf(table, hi));
-    a0 += r0;
-    a1 += r0 >> 8;
-    a2 += r1;
-    a3 += r1 >> 8;
-  }
-  a0 -= a1 << 8;
-  a2 -= a3 << 8;
-  const auto fold = [](U16 even, U16 odd) IRS_FORCE_INLINE {
-    const auto e = simd::Halves(even);
-    const auto o = simd::Halves(odd);
-    return simd::Join(e[0] + e[1], o[0] + o[1]);
-  };
-  simd::Store(accu, fold(a0, a1));
-  simd::Store(accu + 16, fold(a2, a3));
+  Accumulate<1>(codes, &lut, nsq, accu);
+}
+
+void AccumulateFastScan(const uint8_t* codes,
+                        std::span<const uint8_t* const> luts, size_t nsq,
+                        uint16_t* accu) noexcept {
+  Resolve<QueriesAxis>(luts.size(), [&]<size_t NQ> {
+    Accumulate<NQ>(codes, luts.data(), nsq, accu);
+  });
 }
 
 }  // namespace irs::quantizers

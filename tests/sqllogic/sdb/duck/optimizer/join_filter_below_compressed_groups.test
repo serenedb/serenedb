@@ -1,0 +1,75 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A join filter reaches a scan below groups whose keys are compressed
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE big AS SELECT i AS id, 'k' || (i % 1000) AS name, (i % 1000) * 3 AS num, i % 97 AS v FROM range(100000) r(i);
+
+# 9,900 and 10,000 of the 100,000 rows have a key of the other side
+
+# one name is too long to be compressed, so the join compares plain text
+statement ok
+CREATE TABLE few AS SELECT i AS id, CASE WHEN i = 99 THEN 'a name that is longer than the others' ELSE 'k' || (i * 7) END AS name, i * 21 AS num, 50 AS v FROM range(100) r(i);
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT name, max(v) AS top FROM big GROUP BY name) b ON b.name = f.name;
+----
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*"intermediate_rows": [0-9]{4,5},.*
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
+----
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*"intermediate_rows": [0-9]{4,5},.*
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
+----
+<!REGEX>:(?s).*TRY_CAST.*
+
+# the keys that a subquery looks up have filtered the scan already, so the join above the groups doesn't filter it again
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM few f WHERE (SELECT max(b.v) - min(b.v) FROM big b WHERE b.name = f.name AND f.v >= 50 HAVING count(*) > 1) IS NOT NULL;
+----
+<!REGEX>:(?s).*name IS NULL.*
+
+query
+SELECT count(*) FROM few f WHERE (SELECT max(b.v) - min(b.v) FROM big b WHERE b.name = f.name AND f.v >= 50 HAVING count(*) > 1) IS NOT NULL;
+----
+99
+
+# the known range of the other side is a filter of the scan
+
+query
+EXPLAIN (FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
+----
+<REGEX>:(?s).*"Table": "(?:[^"]*[.])?big".*num <= .*
+
+query
+SELECT count(*), sum(b.top) FROM few f JOIN (SELECT name, max(v) AS top FROM big GROUP BY name) b ON b.name = f.name;
+----
+99	9504
+
+query
+SELECT count(*), sum(b.top) FROM few f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
+----
+100	9600
+
+query
+SELECT count(*) FROM few f WHERE EXISTS (SELECT 1 FROM big b WHERE b.name = f.name AND b.v < f.v);
+----
+99
+
+query
+SELECT count(*) FROM few f WHERE NOT EXISTS (SELECT 1 FROM big b WHERE b.name = f.name AND b.v > f.v + 46);
+----
+100
+
+query
+SELECT count(*), min(b.num), max(b.num) FROM (SELECT num FROM few WHERE id BETWEEN 10 AND 20) f JOIN (SELECT num, max(v) AS top FROM big GROUP BY num) b ON b.num = f.num;
+----
+11	210	420

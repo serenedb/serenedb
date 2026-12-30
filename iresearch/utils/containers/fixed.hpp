@@ -29,9 +29,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::containers {
 

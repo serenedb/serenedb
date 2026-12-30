@@ -25,14 +25,14 @@
 #include <vector>
 
 #include "iresearch/search/ann/family.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/queries/hnsw_query.hpp"
+#include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/scorers/column_collector.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 namespace {

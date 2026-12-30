@@ -20,13 +20,14 @@ Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`,
 - Generated files change only through their generator. A generator whose outputs are committed has a check mode, listed in `scripts/check_generated.py`, which pre-commit runs: never a hook of its own.
 - A check of single files is a function of `scripts/check_sources.py`, which reads each file once for all of them: never a hook of its own either. A check of the whole tree finds its files with `files_with` (`scripts/sources.py`).
 - No forward declarations to avoid an include: include the header that defines the type.
+- A header changes nothing for the code after it: it saves the setting a `#pragma` changes and restores it at its end.
 - A hook, virtual function, field, setting or mode arrives with the code that uses it; a setting nothing reads anymore is deleted.
 - A server file is checked where it is opened: every open asks `ClientContext::CheckFileAccess` for `pg_read_server_files` or `pg_write_server_files`. `check-server-file-checks` rejects testing membership in those roles by hand outside the places it lists, which name a file without opening it.
 - Test code isn't refactored unasked: what it covers matters, its style much less.
 
 ## One implementation
 
-- Every piece of logic exists once: an algorithm, a conversion, a check, a decision, a message. Search the whole tree before writing one: abseil, our libc++, `server/utils/`, `iresearch/utils/`, the code from DuckDB, the submodules. Use, extend or patch what is there.
+- Every piece of logic exists once: an algorithm, a conversion, a check, a decision, a message. Search the whole tree before writing one: abseil, our libc++, `iresearch/utils/`, the code from DuckDB, the submodules. Use, extend or patch what is there.
 - Two copies become one when you meet them, also when they only look alike. The best one takes over what the others did better and all their callers, and the others go in the same change. Copies that differ in a type or a flag become a template or a parameter.
 - A new path replaces the old one and never runs beside it. It is never slower and never allocates or copies more.
 - A dependency uses our copy of another library (our ICU inside our RE2) instead of bringing its own.
@@ -108,7 +109,7 @@ By theme, the most useful first.
 ## SIMD
 
 - Plain code first: a loop that clang vectorizes, compiled for every instruction set that pays off. It is one piece of code to read and test, on amd64 and arm64 alike. Where it stays scalar, reshape it (`__restrict`, narrow types, one store per element, no exit in the middle) and check the generated code for both architectures.
-- The vector types of `iresearch/utils/simd.hpp` come second, where lanes depend on each other or the compiler misses the trick.
+- The vector types of `iresearch/utils/bits/simd.hpp` come second, where lanes depend on each other or the compiler misses the trick.
 - Intrinsics come last: only where a measurement shows that the first two don't get there, and then in a helper of `simd.hpp` with a version for each architecture.
-- The baseline ([cpp-third-party.md](cpp-third-party.md), "Building") has to be fast by itself. A kernel above it (AVX-512, SVE) is chosen at run time and stays only where it is measurably faster. Use the dispatch (`iresearch/utils/cpu_features.hpp`) and the vector types we have and add no others, so that one shared choice and libc++'s simd can replace them.
+- The baseline ([cpp-third-party.md](cpp-third-party.md), "Building") has to be fast by itself. A kernel above it (AVX-512, SVE) is chosen at run time and stays only where it is measurably faster. Use the dispatch (`iresearch/utils/system/cpu_features.hpp`) and the vector types we have and add no others, so that one shared choice and libc++'s simd can replace them.
 - arm64 runs the same NEON code on every Graviton, so judge it on all of them. [Checking arm without an arm machine](https://github.com/serenedb/serenedb/issues/3965) shows how to check and simulate it on an amd64 machine.

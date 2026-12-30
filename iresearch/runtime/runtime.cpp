@@ -25,14 +25,14 @@
 #include <absl/strings/ascii.h>
 
 #include <exception>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/virtual_file_system.hpp>
-#include <iresearch/main/settings.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "iresearch/utils/log.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
+#include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);
 ABSL_DECLARE_FLAG(std::string, log_path);
@@ -92,8 +92,9 @@ void OpenLog(duckdb::LogManager& logs) {
 
 }  // namespace
 
-Runtime::Runtime(void (*configure)(duckdb::RuntimeConfig&))
-  : _config{configure},
+Runtime::Runtime(std::vector<duckdb::ConfigurationOption> settings,
+                 void (*configure)(duckdb::RuntimeConfig&))
+  : _config{std::move(settings), configure},
     _memory_files{AddMemoryFiles(_config)},
     _buffers{_config.options.temporary_directory} {
   _file_cache.SetEnabled(
@@ -113,6 +114,13 @@ Runtime::~Runtime() {
   log::SetLogger(nullptr);
   _object_cache.Close();
   _memory_files.Clear();
+}
+
+void Runtime::SetThreads(size_t total, size_t external) {
+  if (gStarted) {
+    gStarted->_scheduler.SetThreads(total, external);
+    gStarted->_scheduler.RelaunchThreads();
+  }
 }
 
 void Runtime::StopScheduler() {

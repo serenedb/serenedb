@@ -345,7 +345,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 | `STRING_DICTIONARY_PAGE_SIZE_LIMIT` | `1073741824` | The largest size in bytes of the dictionary of a text column, from 1 to 1073741824. |
 | `DATA_PAGE_SIZE_LIMIT` | `104857600` | The largest size in bytes of a data page before compression, from 1 to 104857600. |
 | `WRITE_BLOOM_FILTER` | `true` | Writes bloom filters for the column chunks that have a dictionary. |
-| `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through. A lower ratio makes larger filters. |
+| `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through, above 0 and up to 1. A lower ratio makes larger filters, up to 128 MiB for a column chunk. |
 | `WRITE_TIMESTAMP_AS_INT96` | `false` | Writes timestamps as 96-bit `INT96` values, which SereneDB reads back as timestamps. |
 | `TIMESTAMP_IS_ADJUSTED_TO_UTC` | `auto` | Marks timestamp columns as UTC. `auto` marks only `timestamptz` columns. With `true`, a `timestamp` column reads back as `timestamptz`. |
 | `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet geometry type, and `NONE` writes the Parquet geometry type alone. |
@@ -393,7 +393,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 | `hive_types_autocast` | `BOOLEAN` | `true` | Gives partition columns the type their values fit, such as `BIGINT`. With `false`, they are text. |
 | `union_by_name` | `BOOLEAN` | `false` | Matches columns across files by name, and fills the columns a file lacks with `NULL`. |
 | `schema` | `MAP` | none | The columns to return and where they come from; see [Choose the columns with `schema`](#choose-the-columns-with-schema). |
-| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
+| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. With `strict`, a query that needs only byte lengths (`octet_length`, `strlen`, comparisons with `''`) doesn't read the text and doesn't check it. |
 | `allow_empty` | `BOOLEAN` | `false` | Returns no rows for a pattern that matches no file. Without it, the query fails with `No files found that match the pattern`. |
 
 The columns `filename`, `file_row_number` and `file_index` can also be selected by name without these options. `file_index` is the position of the file among the files read, counted from 0.

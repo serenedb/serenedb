@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "hook_file_system.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
 
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace tests {
 namespace {
@@ -260,15 +260,6 @@ void HookFileSystem::SyncDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   _inner.SyncDirectory(directory, opener);
-}
-
-void HookFileSystem::SyncFiles(
-  std::span<const std::string> paths,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  for (const auto& path : paths) {
-    OnSync(Name(path));
-  }
-  _inner.SyncFiles(paths, opener);
 }
 
 }  // namespace tests

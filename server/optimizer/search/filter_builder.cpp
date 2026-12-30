@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
@@ -2635,12 +2636,27 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
     return HoldsEveryValue(irs::analysis::ElementType(to),
                            irs::analysis::ElementType(from));
   }
+  if (from.id() == duckdb::LogicalTypeId::VARCHAR) {
+    return !duckdb::BoundCastExpression::CastCanThrow(from, to, false);
+  }
   if (from.id() == to.id() && !from.IsNested() &&
       from.id() != duckdb::LogicalTypeId::DECIMAL &&
       from.id() != duckdb::LogicalTypeId::ENUM) {
     return true;
   }
   return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
+}
+
+bool IsUnreadableArray(const duckdb::Value& value,
+                       const duckdb::LogicalType& type) {
+  if ((type.id() != duckdb::LogicalTypeId::LIST &&
+       type.id() != duckdb::LogicalTypeId::ARRAY) ||
+      value.type().id() != duckdb::LogicalTypeId::VARCHAR || value.IsNull()) {
+    return false;
+  }
+  const auto text =
+    absl::StripLeadingAsciiWhitespace(duckdb::StringValue::Get(value));
+  return text.starts_with('{') || text.starts_with('[');
 }
 
 }  // namespace
@@ -2658,8 +2674,9 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(*cur)
-            .GetValue();
+  const auto& value =
+    irs::utils::downCast<duckdb::BoundConstantExpression>(*cur).GetValue();
+  return IsUnreadableArray(value, expr.GetReturnType()) ? nullptr : &value;
 }
 
 namespace {

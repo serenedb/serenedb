@@ -878,7 +878,7 @@ TEST_F(ExternalFileCacheTest, ParallelRangePins) {
 }
 
 TEST_F(ExternalFileCacheTest, LongRunsWithoutWorkers) {
-  const tests::WorkerThreads workers{1};
+  const NoWorkers no_workers;
   constexpr idx_t RUN = 2 * PIECE_BLOCKS + PIECE_BLOCKS / 2;
 
   CountingSourceFileSystem fs;
@@ -931,7 +931,7 @@ TEST_F(ExternalFileCacheTest, PinRangeFetchesMissingBlocksTogether) {
 }
 
 TEST_F(ExternalFileCacheTest, ForbiddenReuseWithoutWorkers) {
-  const tests::WorkerThreads workers{1};
+  const NoWorkers no_workers;
 
   CountingSourceFileSystem fs;
   ExternalFileCache cache;
@@ -954,7 +954,7 @@ TEST_F(ExternalFileCacheTest, ForbiddenReuseWithoutWorkers) {
 }
 
 TEST_F(ExternalFileCacheTest, PrefetchedBlocksWithoutWorkers) {
-  const tests::WorkerThreads workers{1};
+  const NoWorkers no_workers;
 
   CountingSourceFileSystem fs;
   ExternalFileCache cache;

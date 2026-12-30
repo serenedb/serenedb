@@ -581,7 +581,7 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
   const auto& input = args.data[0];
 
   auto& child_entries = StructVector::GetEntries(result);
-  const auto groupSize = child_entries.size();
+  const auto group_count = child_entries.size();
   // Reference the 'input' StringBuffer, because we won't need to allocate new
   // data for the result, all returned strings are substrings of the originals
   for (auto& child_entry : child_entries) {
@@ -590,9 +590,9 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
 
   const auto& re = lstate.constant_pattern;
   const bool groups_exist =
-    groupSize <= static_cast<size_t>(re.NumberOfCapturingGroups());
-  auto& matcher = lstate.Matcher(UnsafeNumericCast<int>(groupSize + 1));
-  std::vector<re2::StringPiece> submatch(groupSize + 1);
+    group_count <= static_cast<size_t>(re.NumberOfCapturingGroups());
+  const auto submatch = lstate.group_buffer.SetSize(group_count);
+  auto& matcher = lstate.Matcher(UnsafeNumericCast<int>(submatch.size()));
 
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -608,14 +608,9 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
       for (size_t col = 0; col < child_entries.size(); ++col) {
         auto& child_entry = child_entries[col];
         ConstantVector::SetNull(child_entry, false);
-        auto& extracted = submatch[col + 1];
-        if (match) {
-          VerifyUTF8Result(re, extracted.data(), extracted.size());
-        }
         auto cdata = ConstantVector::GetData<string_t>(child_entry);
-        cdata[0] =
-          string_t(extracted.data(),
-                   UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+        cdata[0] = ExtractCaptureGroup(
+          re, idata[0], match ? &submatch[col + 1] : nullptr, false);
       }
     }
   } else {
@@ -639,13 +634,8 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
       for (size_t col = 0; col < child_entries.size(); ++col) {
         auto& child_entry = child_entries[col];
         auto cdata = FlatVector::GetDataMutable<string_t>(child_entry);
-        auto& extracted = submatch[col + 1];
-        if (match) {
-          VerifyUTF8Result(re, extracted.data(), extracted.size());
-        }
-        cdata[entry.GetIndex()] =
-          string_t(extracted.data(),
-                   UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+        cdata[entry.GetIndex()] = ExtractCaptureGroup(
+          re, value, match ? &submatch[col + 1] : nullptr, false);
       }
     }
   }
@@ -689,7 +679,8 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
         bound_function.GetName().GetIdentifierName(), group_or_options,
         constant_string, options, constant_pattern, dummy_names,
         struct_children);
-      bound_function.SetReturnType(LogicalType::STRUCT(struct_children));
+      bound_function.SetReturnType(
+        LogicalType::STRUCT(std::move(struct_children)));
     } else if (group_or_options.type() == LogicalType::VARCHAR) {
       ParseRegexOptions(group_or_options, options, nullptr,
                         &no_match_returns_input);

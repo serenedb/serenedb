@@ -344,3 +344,37 @@ SELECT regexp_extract_all('abc', '(', ['g1']);
 
 statement error Not enough capturing groups
 SELECT regexp_extract_all('abc', '(a)', ['g1','g2']);
+
+show-column-names true
+
+query
+SELECT id, regexp_extract(s, '([a-z]+)(:)', ['word']).word AS word,
+       regexp_extract('abc:', '([a-z]+)(:)', ['word']).word AS found,
+       length(regexp_extract('missing', '([a-z]+)(:)', ['word']).word) AS missing_length
+FROM (VALUES (1, 'abcdefghijklmnop:'), (2, 'missing'), (3, NULL), (4, 'tail:')) AS t(id, s)
+ORDER BY id;
+----
+id	word	found	missing_length
+1	abcdefghijklmnop	abc	0
+2	(empty)	abc	0
+3	NULL	abc	0
+4	tail	abc	0
+
+query
+SELECT count(*) AS rows_matched, sum(length(groups[1])) AS captured_bytes
+FROM (
+    SELECT regexp_extract_all('abc', CASE i % 2 WHEN 0 THEN '(a)' ELSE '(ab)(c)' END, 1) AS groups
+    FROM range(8192) AS t(i)
+) AS captures;
+----
+rows_matched	captured_bytes
+8192	12288
+
+query
+SELECT len(matches) AS n, matches[1].word AS first_word, matches[4097].word AS last_word
+FROM (
+    SELECT regexp_extract_all(repeat('abcdefghijklmnop:', 4096) || 'tail:', '([a-z]+)(:)', ['word']) AS matches
+) AS words;
+----
+n	first_word	last_word
+4097	abcdefghijklmnop	tail

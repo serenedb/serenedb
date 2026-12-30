@@ -33,6 +33,18 @@ using regexp_util::NextMatch;
 using regexp_util::ParseRegexOptions;
 using regexp_util::TryParseConstantPattern;
 
+namespace {
+
+struct DynamicExtractAllState final : FunctionLocalState {
+  explicit DynamicExtractAllState(const RegexpBaseBindData& info)
+    : cache(info.options) {}
+
+  RegexPatternCache cache;
+  RegexStringPieceArgs group_buffer;
+};
+
+}  // namespace
+
 std::unique_ptr<FunctionLocalState> RegexpExtractAll::InitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
@@ -40,7 +52,7 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAll::InitLocalState(
   if (info.constant_pattern) {
     return std::make_unique<RegexLocalState>(info, true);
   }
-  return std::make_unique<RegexPatternCacheState>(info);
+  return std::make_unique<DynamicExtractAllState>(info);
 }
 
 std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(
@@ -48,7 +60,7 @@ std::unique_ptr<FunctionLocalState> RegexpExtractAllStruct::InitLocalState(
   FunctionData* bind_data) {
   auto& info = downCast<RegexpExtractAllStructBindData>(*bind_data);
   if (info.constant_pattern) {
-    return std::make_unique<RegexLocalState>(info, true);
+    return std::make_unique<RegexLocalState>(info);
   }
   return nullptr;
 }
@@ -87,16 +99,6 @@ idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
   return count;
 }
 
-re2::RE2& GetPattern(const RegexpBaseBindData& info, ExpressionState& state,
-                     optional_ptr<re2::RE2> pattern_p) {
-  if (info.constant_pattern) {
-    auto& lstate =
-      downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
-    return lstate.constant_pattern;
-  }
-  return *pattern_p;
-}
-
 void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
                                Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
@@ -117,27 +119,31 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
   // data for the result, all returned strings are substrings of the originals
   StringVector::AddHeapReference(ListVector::GetChildMutable(result), strings);
 
-  std::unique_ptr<RegexStringPieceArgs> non_const_args;
+  auto& local = *ExecuteFunctionState::GetFunctionState(state);
   optional_ptr<RegexPatternCache> cache;
   optional_ptr<re2::RE2> stored_re;
-  if (!info.constant_pattern) {
-    non_const_args = std::make_unique<RegexStringPieceArgs>();
-    cache = &downCast<RegexPatternCacheState>(
-               *ExecuteFunctionState::GetFunctionState(state))
-               .cache;
+  RegexStringPieceArgs* groups;
+  if (info.constant_pattern) {
+    auto& constant = downCast<RegexLocalState>(local);
+    stored_re = &constant.constant_pattern;
+    groups = &constant.group_buffer;
+  } else {
+    auto& dynamic = downCast<DynamicExtractAllState>(local);
+    cache = &dynamic.cache;
+    groups = &dynamic.group_buffer;
   }
 
   auto list_writer =
     FlatVector::Writer<VectorListType<string_t>>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {
     bool pattern_valid = true;
-    if (!info.constant_pattern) {
+    if (cache) {
       auto pattern_entry = pattern_entries[row];
       if (!pattern_entry.IsValid()) {
         pattern_valid = false;
       } else {
         stored_re = &cache->Get(CreateStringPiece(pattern_entry.GetValue()));
-        non_const_args->SetSize(
+        groups->SetSize(
           UnsafeNumericCast<idx_t>(stored_re->NumberOfCapturingGroups()));
       }
     }
@@ -149,16 +155,11 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
     }
     const int32_t group_index =
       group_entries ? (*group_entries)[row].GetValue() : 0;
-    auto& re = GetPattern(info, state, stored_re);
-    auto& groups = info.constant_pattern
-                     ? downCast<RegexLocalState>(
-                         *ExecuteFunctionState::GetFunctionState(state))
-                         .group_buffer
-                     : *non_const_args;
+    auto& re = *stored_re;
     auto& string_val = string_entry.GetValue();
     auto list = list_writer.WriteDynamicList();
     ExtractAllMatches(
-      state, string_val, re, group_index, groups,
+      state, string_val, re, group_index, *groups,
       [&](const re2::StringPiece& match_group) {
         auto& child_writer = list.WriteElement();
         if (match_group.empty()) {
@@ -268,7 +269,7 @@ void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
   auto& lstate =
     downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
-  std::vector<re2::StringPiece> group_spans(group_count + 1);
+  const auto group_spans = lstate.group_buffer.SetSize(group_count);
 
   auto list_entries = FlatVector::Writer<list_entry_t>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {
@@ -315,7 +316,7 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
                                   input.GetConstant(2), constant_string,
                                   options, true, group_names, struct_children);
   function.SetReturnType(
-    LogicalType::LIST(LogicalType::STRUCT(struct_children)));
+    LogicalType::LIST(LogicalType::STRUCT(std::move(struct_children))));
   return std::make_unique<RegexpExtractAllStructBindData>(
     options, std::move(constant_string), constant_pattern,
     std::move(group_names));

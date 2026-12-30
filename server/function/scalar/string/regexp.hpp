@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
@@ -169,12 +171,13 @@ struct RegexStringPieceArgs {
     this->capacity = size + 1;
     group_buffer = AllocateArray<re2::StringPiece>(capacity);
   }
-  void SetSize(idx_t size) {
+  std::span<re2::StringPiece> SetSize(idx_t size) {
     this->size = size;
     if (size + 1 > capacity) {
       Clear();
       Init(size);
     }
+    return {group_buffer, size + 1};
   }
 
   RegexStringPieceArgs& operator=(RegexStringPieceArgs&& other) noexcept {

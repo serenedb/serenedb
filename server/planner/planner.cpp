@@ -13,7 +13,10 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -220,11 +223,14 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   return bound;
 }
 
-void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+void Planner::CreatePlan(
+  std::unique_ptr<SQLStatement> statement,
+  const identifier_map_t<BoundParameterData>& arguments) {
   for (auto& [name, type] : parameter_type_hints) {
     type = CurrentType(*binder, type);
   }
-  BoundParameterMap parameters{parameter_data, &parameter_type_hints};
+  BoundParameterMap parameters{.arguments = arguments,
+                               .hints = parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
   try {
@@ -258,18 +264,21 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   properties = binder->GetStatementProperties();
   properties.parameter_count = statement->named_param_map.size();
   properties.bound_all_parameters = !parameters.rebind && resolved;
-  for (const auto& [name, parameter] : parameters.GetParameters()) {
+  value_map = std::move(parameters.bindings);
+  absl::erase_if(value_map, [&](const auto& entry) {
+    const auto& parameter = entry.second;
     if (!parameter->return_type.IsValid()) {
       properties.bound_all_parameters = false;
-      continue;
+      return true;
     }
     parameter->SetValue(Value{parameter->return_type});
-    value_map.emplace(name, parameter);
-  }
+    return false;
+  });
 }
 
 std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
-  std::unique_ptr<SQLStatement> statement, bool keep) {
+  std::unique_ptr<SQLStatement> statement, bool keep,
+  const identifier_map_t<BoundParameterData>& arguments) {
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   prepared->unbound_statement = statement->Copy();
   if (keep) {
@@ -277,9 +286,9 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   }
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
-  CreatePlan(std::move(statement));
-  prepared->names = names;
-  prepared->types = types;
+  CreatePlan(std::move(statement), arguments);
+  prepared->names = std::move(names);
+  prepared->types = std::move(types);
   prepared->value_map = std::move(value_map);
   prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;

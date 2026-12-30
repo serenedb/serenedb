@@ -20,17 +20,20 @@
 
 #include "server/formats/values/postgres_decoder.hpp"
 
-#include <bit>
-#include <cstdint>
+#include <absl/strings/ascii.h>
+
+#include <cstddef>
 #include <exception>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/mapping.hpp"
-#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/values/deserialize.hpp"
 #include "server/formats/values/input_error.hpp"
@@ -61,10 +64,8 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     : _context{context},
       _type{type},
       _decode{
-        pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Text)} {
-    pg::FillDeserializeContext(context, _dctx);
-    _dctx.string_t_fields = true;
-  }
+        pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Text)},
+      _dctx{.client = &context, .string_t_fields = true} {}
 
   bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
               duckdb::idx_t count, duckdb::ErrorData& error) final {
@@ -75,41 +76,61 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     _fields.resize(count);
     for (duckdb::idx_t row = 0; row < count; ++row) {
       const auto index = format.sel->get_index(offset + row);
-      _fields[row] =
-        format.validity.RowIsValid(index)
-          ? std::string_view{values[index].GetData(), values[index].GetSize()}
-          : std::string_view{};
+      _fields[row] = format.validity.RowIsValid(index) ? values[index].AsView()
+                                                       : std::string_view{};
     }
-    _failed.assign((count + 63) / 64, 0);
-    _dctx.column_error = nullptr;
-    _dctx.column_failure = {};
-    if (_decode(_dctx, _fields, out, offset, _failed.data()) == 0) {
+    if (_type.id() == duckdb::LogicalTypeId::ARRAY &&
+        TryCastArrays(text, out, offset)) {
       return true;
     }
-    bool first = true;
-    for (size_t word = 0; word < _failed.size(); ++word) {
-      for (auto bits = _failed[word]; bits != 0; bits &= bits - 1) {
-        const auto row =
-          word * 64 + static_cast<size_t>(std::countr_zero(bits));
-        duckdb::FlatVector::SetNull(out, offset + row, true);
-        if (std::exchange(first, false)) {
-          error = DecodeError(_dctx.column_error
-                                ? _dctx.column_error
-                                : pg::InputError(_context, _type, _fields[row],
-                                                 _dctx.column_failure));
-        }
-      }
+    const auto failed = _decode(_dctx, _fields, out, offset);
+    if (failed == count) {
+      return true;
     }
+    error = DecodeError(_dctx.column_error
+                          ? _dctx.column_error
+                          : pg::InputError(_context, _type, _fields[failed],
+                                           _dctx.column_failure));
     return false;
   }
 
  private:
+  bool TryCastArrays(duckdb::Vector& text, duckdb::Vector& out,
+                     duckdb::idx_t offset) const {
+    bool any = false;
+    for (const auto field : _fields) {
+      if (!field.data()) {
+        continue;
+      }
+      if (!absl::StripLeadingAsciiWhitespace(field).starts_with('[')) {
+        return false;
+      }
+      any = true;
+    }
+    if (!any) {
+      return false;
+    }
+    const auto count = _fields.size();
+    duckdb::Vector slice{text, offset, offset + count};
+    duckdb::Vector result{_type, count};
+    std::string message;
+    if (!TryDecodeInput(
+          [&] {
+            return duckdb::VectorOperations::DefaultTryCast(
+              slice, result, count, &message, true);
+          },
+          nullptr)) {
+      return false;
+    }
+    duckdb::VectorOperations::Copy(result, out, count, 0, offset);
+    return true;
+  }
+
   duckdb::ClientContext& _context;
   duckdb::LogicalType _type;
   pg::DeserializationFunction<pg::ColumnSink> _decode;
   pg::DeserializeContext _dctx;
   std::vector<std::string_view> _fields;
-  std::vector<uint64_t> _failed;
 };
 
 }  // namespace

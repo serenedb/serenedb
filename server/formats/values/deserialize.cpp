@@ -30,11 +30,13 @@
 #include <absl/strings/str_cat.h>
 #include <simdutf.h>
 
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -73,6 +75,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/string.hpp"
@@ -122,7 +125,7 @@ duckdb::TextParsed VectorSink::ByteaText(std::string_view text) {
     return parsed;
   }
   target.SetSizeAndFinalize(static_cast<uint32_t>(bytes), capacity);
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
+  Slot<duckdb::string_t>() = target;
   return parsed;
 }
 
@@ -976,22 +979,14 @@ struct BlobText {
   }
 };
 
-std::unique_ptr<duckdb::Calendar> MakeCalendar(
-  std::unique_ptr<duckdb::TimeZone> tz) {
-  if (!tz) {
-    return nullptr;
-  }
-  return duckdb::Calendar::TryCreate({}, std::move(tz));
-}
-
 }  // namespace
 
 duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
-  auto it = named_calendars.try_emplace(tz_name, nullptr).first;
-  if (it->second) {
-    return it->second.get();
+  const auto [it, inserted] = named_calendars.try_emplace(tz_name);
+  if (inserted) {
+    it->second = duckdb::Calendar::TryCreate(
+      {}, duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
   }
-  it->second = MakeCalendar(duckdb::ICUHelpers::TryGetInputTimeZone(tz_name));
   return it->second.get();
 }
 
@@ -1002,37 +997,28 @@ XmlOption DeserializeContext::SessionXmlOption() {
   return *xml_option;
 }
 
-void FillDeserializeContext(duckdb::ClientContext& client,
-                            DeserializeContext& context) {
-  context.client = &client;
-  const auto now = duckdb::Calendar::GetNow();
-  const auto now_us = now * duckdb::Interval::MICROS_PER_MSEC;
-  context.today =
-    duckdb::timestamp_t{now_us - now_us % duckdb::Interval::MICROS_PER_DAY};
-  context.xml_option.reset();
-  duckdb::Value value;
-  if (!sdb::ConnectionContext::Get(client).TryGetCurrentSetting("TimeZone",
-                                                                value) ||
-      value.IsNull()) {
-    context.session_calendar.reset();
+DeserializeContext::SessionZone::SessionZone(duckdb::ClientContext* client) {
+  if (!client) {
     return;
   }
-  const auto tz_name = value.ToString();
-  context.session_lut.reset();
-  if (IsUtcTimeZoneName(tz_name)) {
-    context.session_calendar.reset();
+  static const auto kTimeZone = duckdb::Settings::IndexOf("TimeZone");
+  const auto& value = duckdb::Settings::Find(*client, kTimeZone).value;
+  if (!value.IsNull()) {
+    const auto& name = duckdb::StringValue::Get(value);
+    if (!IsUtcTimeZoneName(name)) {
+      calendar = duckdb::Calendar::TryCreate(
+        {}, duckdb::ICUHelpers::TryGetTimeZone(name));
+    }
+  }
+  const auto now = duckdb::Calendar::GetNow();
+  if (calendar) {
+    const auto& zone = calendar->GetTimeZone();
+    today = duckdb::ICUDateFunc::LocalToday(zone, now);
+    lut = duckdb::ZoneLUT::Get(zone);
   } else {
-    context.session_calendar =
-      MakeCalendar(duckdb::ICUHelpers::TryGetTimeZone(tz_name));
-    if (context.session_calendar) {
-      context.today = duckdb::ICUDateFunc::LocalToday(
-        context.session_calendar->GetTimeZone(), now);
-    }
-    if (context.session_calendar &&
-        std::strcmp(context.session_calendar->GetType(), "gregorian") == 0) {
-      context.session_lut =
-        duckdb::ZoneLUT::Get(context.session_calendar->GetTimeZone());
-    }
+    const auto micros = now * duckdb::Interval::MICROS_PER_MSEC;
+    today =
+      duckdb::timestamp_t{micros - micros % duckdb::Interval::MICROS_PER_DAY};
   }
 }
 
@@ -1066,13 +1052,13 @@ inline bool ConvertTimestampTzText(DeserializeContext& ctx,
       return false;
     }
   } else {
-    // No zone in the text: interpret in the session zone (null = UTC).
+    const auto& zone = ctx.GetSessionZone();
     int64_t instant = 0;
-    if (ctx.session_lut && ctx.session_lut->TryResolve(result.value, instant)) {
+    if (zone.lut && zone.lut->TryResolve(result.value, instant)) {
       result = duckdb::timestamp_t{instant};
       return true;
     }
-    calendar = ctx.session_calendar.get();
+    calendar = zone.calendar.get();
   }
   if (calendar) {
     try {
@@ -1131,20 +1117,23 @@ struct TimeTzText {
     }
     if (!has_offset) {
       int32_t offset = 0;
-      if (zone.GetSize() != 0 || ctx.session_calendar) {
-        auto* calendar = zone.GetSize() != 0 ? ctx.CalendarFor(zone.AsView())
-                                             : ctx.session_calendar.get();
+      const auto name = zone.AsView();
+      auto* calendar = name.empty() ? ctx.GetSessionZone().calendar.get()
+                                    : ctx.CalendarFor(name);
+      if (calendar) {
         const auto at =
           local ? *local
-                : duckdb::timestamp_t{ctx.today.value + result.time().value};
-        if (!calendar ||
-            !duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
-              calendar->GetTimeZone(), zone.AsView(), at, local.has_value(),
+                : duckdb::timestamp_t{ctx.GetSessionZone().today.value +
+                                      result.time().value};
+        if (!duckdb::ICUDateFunc::TryGetTimeTZInputOffset(
+              calendar->GetTimeZone(), name, at, static_cast<bool>(local),
               offset) ||
             offset < duckdb::dtime_tz_t::MIN_OFFSET ||
             offset > duckdb::dtime_tz_t::MAX_OFFSET) {
           return false;
         }
+      } else if (!name.empty()) {
+        return false;
       }
       result = duckdb::dtime_tz_t{result.time(), offset};
     }
@@ -1345,72 +1334,79 @@ template<typename DecodeField>
 duckdb::idx_t DecodeRows(DeserializeContext& ctx,
                          std::span<const std::string_view> fields,
                          duckdb::Vector& vec, duckdb::idx_t offset,
-                         uint64_t* failed, DecodeField&& decode) {
-  duckdb::idx_t failures = 0;
+                         DecodeField&& decode) {
+  auto first_failed = fields.size();
+  ctx.column_error = nullptr;
   ctx.failure = {};
-  for (duckdb::idx_t row = 0; row < fields.size(); ++row) {
+  VectorSink sink{vec, offset};
+  for (duckdb::idx_t row = 0; row < fields.size(); ++row, ++sink.row) {
     const auto field = fields[row];
     if (!field.data()) {
-      duckdb::FlatVector::SetNull(vec, offset + row, true);
+      sink.SetNull();
       continue;
     }
-    VectorSink sink{vec, offset + row};
+    const bool record_error = first_failed == fields.size();
     if (!TryDecodeInput([&] { return decode(field, sink); },
-                        failures == 0 ? &ctx.column_error : nullptr))
+                        record_error ? &ctx.column_error : nullptr))
       [[unlikely]] {
-      if (failures == 0) {
+      if (record_error) {
+        first_failed = row;
         ctx.column_failure = ctx.failure;
       }
       ctx.failure = {};
-      duckdb::FlatVector::SetNull(vec, offset + row, true);
-      failed[row / 64] |= uint64_t{1} << (row % 64);
-      ++failures;
+      sink.SetNull();
     }
   }
-  return failures;
+  return first_failed;
+}
+
+template<typename Core>
+auto BindField(DeserializeContext& ctx, duckdb::Vector& vec) {
+  if constexpr (requires { Core::Bind(vec); }) {
+    return Core::Bind(vec);
+  } else {
+    return [&](std::string_view field, VectorSink& sink) {
+      return Core::template Decode<VectorSink>(ctx, field, sink);
+    };
+  }
 }
 
 template<typename Core>
 duckdb::idx_t DecodeColumn(DeserializeContext& ctx,
                            std::span<const std::string_view> fields,
-                           duckdb::Vector& vec, duckdb::idx_t offset,
-                           uint64_t* failed) {
-  return DecodeRows(ctx, fields, vec, offset, failed,
-                    [&](std::string_view field, VectorSink& sink) {
-                      return Core::template Decode<VectorSink>(ctx, field,
-                                                               sink);
-                    });
+                           duckdb::Vector& vec, duckdb::idx_t offset) {
+  return DecodeRows(ctx, fields, vec, offset, BindField<Core>(ctx, vec));
 }
 
 template<typename Core>
 bool DecodeElements(DeserializeContext& ctx, std::string_view& data,
                     duckdb::Vector& child, duckdb::idx_t first,
                     duckdb::idx_t count) {
+  VectorSink sink{child, first};
   if constexpr (requires { Core::kElementBytes; }) {
     const auto size = count * Core::kElementBytes;
-    auto* out =
-      duckdb::FlatVector::GetDataMutable<typename Core::Element>(child);
     if (size <= data.size() &&
-        Core::DecodeAll(data.data(), out + first, count)) {
+        Core::DecodeAll(data.data(), &sink.Slot<typename Core::Element>(),
+                        count)) {
       data.remove_prefix(size);
       return true;
     }
   }
-  for (duckdb::idx_t i = 0; i < count; ++i) {
+  auto decode = BindField<Core>(ctx, child);
+  for (duckdb::idx_t i = 0; i < count; ++i, ++sink.row) {
     if (data.size() < sizeof(int32_t)) {
       return false;
     }
     const auto len = absl::big_endian::Load<int32_t>(data.data());
     data.remove_prefix(sizeof(int32_t));
     if (len == -1) {
-      duckdb::FlatVector::SetNull(child, first + i, true);
+      sink.SetNull();
       continue;
     }
     if (len < 0 || static_cast<size_t>(len) > data.size()) {
       return false;
     }
-    VectorSink sink{child, first + i};
-    if (!Core::template Decode<VectorSink>(ctx, data.substr(0, len), sink)) {
+    if (!decode(data.substr(0, len), sink)) {
       return false;
     }
     data.remove_prefix(len);
@@ -1481,11 +1477,6 @@ DeserializationFunction<Sink> SelectDecoder(bool binary) {
 // so the GetDeserialization switch dispatches LIST/STRUCT/MAP the same way as
 // the scalars.
 
-template<typename T>
-T* Out(duckdb::Vector& vec) {
-  return duckdb::FlatVector::GetDataMutable<T>(vec);
-}
-
 // Decode one element body into the list's child vector at `index`, recursing on
 // the child type's decoder; -1 length (binary) or is_null (text) -> NULL slot.
 // Nested decoding always targets a Vector child, so it routes through the
@@ -1536,37 +1527,39 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
 
 class ElementSlots {
  public:
-  ElementSlots(duckdb::Vector& vec, duckdb::idx_t row)
-    : _vec{vec},
-      _row{row},
-      _fixed{vec.GetType().id() == duckdb::LogicalTypeId::ARRAY},
-      _child{_fixed ? duckdb::ArrayVector::GetChildMutable(vec)
-                    : duckdb::ListVector::GetChildMutable(vec)} {
+  explicit ElementSlots(const VectorSink& sink)
+    : _sink{sink},
+      _fixed{sink.Type().id() == duckdb::LogicalTypeId::ARRAY},
+      _child{_fixed ? duckdb::ArrayVector::GetChildMutable(sink.vec)
+                    : duckdb::ListVector::GetChildMutable(sink.vec)} {
     if (_fixed) {
-      const auto size = duckdb::ArrayType::GetSize(vec.GetType());
-      _first = row * size;
+      const auto size = duckdb::ArrayType::GetSize(sink.Type());
+      _first = sink.row * size;
       _capacity = _first + size;
     } else {
-      _first = duckdb::ListVector::GetListSize(vec);
-      _capacity = duckdb::ListVector::GetListCapacity(vec);
+      _first = duckdb::ListVector::GetListSize(sink.vec);
+      _capacity = duckdb::ListVector::GetListCapacity(sink.vec);
     }
     _end = _first;
   }
   ~ElementSlots() {
     if (!_fixed) {
-      duckdb::ListVector::SetListSize(_vec, _end);
+      duckdb::ListVector::SetListSize(_sink.vec, _end);
     }
   }
   ElementSlots(const ElementSlots&) = delete;
   ElementSlots& operator=(const ElementSlots&) = delete;
 
-  bool Add(duckdb::idx_t count) {
+  bool Add(duckdb::idx_t count, VectorSink* child = nullptr) {
     if (_end + count > _capacity) [[unlikely]] {
       if (_fixed) {
         return false;
       }
-      duckdb::ListVector::Reserve(_vec, _end + count);
-      _capacity = duckdb::ListVector::GetListCapacity(_vec);
+      duckdb::ListVector::Reserve(_sink.vec, _end + count);
+      _capacity = duckdb::ListVector::GetListCapacity(_sink.vec);
+      if (child) {
+        child->data = duckdb::FlatVector::GetDataMutable(_child);
+      }
     }
     _end += count;
     return true;
@@ -1576,7 +1569,7 @@ class ElementSlots {
     if (_fixed) {
       return _end == _capacity;
     }
-    Out<duckdb::list_entry_t>(_vec)[_row] = {_first, _end - _first};
+    _sink.Slot<duckdb::list_entry_t>() = {_first, _end - _first};
     return true;
   }
 
@@ -1585,8 +1578,7 @@ class ElementSlots {
   duckdb::idx_t Last() const { return _end - 1; }
 
  private:
-  duckdb::Vector& _vec;
-  duckdb::idx_t _row;
+  const VectorSink& _sink;
   bool _fixed;
   duckdb::Vector& _child;
   duckdb::idx_t _first;
@@ -1602,18 +1594,12 @@ duckdb::idx_t BinaryArrayDim(std::string_view dims) {
   return absl::big_endian::Load<uint32_t>(dims.data());
 }
 
-// Reconstruct one LIST dimension of a PG multidimensional array into `vec` at
-// `row`. The serializer (FlattenArray) emits a single row-major leaf stream:
-// `dims` describe the remaining nesting, so a list of the first one's size is
-// written, whose children are either deeper sub-lists or the leaf elements read
-// from the stream. `data` advances through the leaf stream. The DuckDB column
-// type mirrors the dimension count.
 bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view dims,
                      std::string_view& data,
                      DeserializationFunction<ElementsSink> decode,
-                     duckdb::Vector& vec, duckdb::idx_t row) {
+                     VectorSink& sink) {
   const auto count = BinaryArrayDim(dims);
-  ElementSlots slots{vec, row};
+  ElementSlots slots{sink};
   if (!slots.Add(count)) {
     return false;
   }
@@ -1623,9 +1609,9 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view dims,
       return false;
     }
   } else {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      if (!DecodeBinaryDim(ctx, dims, data, decode, slots.Child(),
-                           slots.First() + i)) {
+    VectorSink child{slots.Child(), slots.First()};
+    for (duckdb::idx_t i = 0; i < count; ++i, ++child.row) {
+      if (!DecodeBinaryDim(ctx, dims, data, decode, child)) {
         return false;
       }
     }
@@ -1657,8 +1643,7 @@ ArrayElementDecoder ElementDecoderOf(
 // size); the serialize side rejects ragged nestings, so a well-formed array is
 // always rectangular here.
 bool DecodeBinaryArray(DeserializeContext& ctx, std::string_view data,
-                       duckdb::Vector& vec, duckdb::idx_t row,
-                       ArrayElementDecoder elements) {
+                       VectorSink& sink, ArrayElementDecoder elements) {
   if (data.size() < kArrayHeaderBytes) {
     return false;
   }
@@ -1681,7 +1666,7 @@ bool DecodeBinaryArray(DeserializeContext& ctx, std::string_view data,
     entries += count;
   }
   if (ndim < elements.ndim && ndim != 0) {
-    elements = ElementDecoderOf(vec.GetType(), ndim);
+    elements = ElementDecoderOf(sink.Type(), ndim);
   }
   if (ndim != elements.ndim) {
     if (count != 0) {
@@ -1692,31 +1677,30 @@ bool DecodeBinaryArray(DeserializeContext& ctx, std::string_view data,
                         : count > rest.size() / sizeof(int32_t)) {
     return false;
   }
-  return DecodeBinaryDim(ctx, dims, rest, elements.decode, vec, row) &&
-         (rest.empty() || vec.GetType().id() != duckdb::LogicalTypeId::ARRAY);
+  return DecodeBinaryDim(ctx, dims, rest, elements.decode, sink) &&
+         (rest.empty() || sink.Type().id() != duckdb::LogicalTypeId::ARRAY);
 }
 
 bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
-  return DecodeBinaryArray(ctx, data, vec, row,
-                           ElementDecoderOf(vec.GetType()));
+                           VectorSink& sink) {
+  return DecodeBinaryArray(ctx, data, sink, ElementDecoderOf(sink.Type()));
 }
 
 // PG composite binary: int32 nfields, then per field int32 type_oid,
 // int32 len (-1 NULL), len bytes. The column type is authoritative; the wire
 // OIDs are ignored. Each field decodes into its own child vector at `row`.
 bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
-                             duckdb::Vector& vec, duckdb::idx_t row) {
+                             VectorSink& sink) {
   if (data.size() < 4) {
     return false;
   }
   const auto nfields = absl::big_endian::Load<int32_t>(data.data());
   const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
+    GetRecordFieldDecoders(ctx, sink.Type(), VarFormat::Binary);
   if (nfields < 0 || static_cast<size_t>(nfields) != field_fns.size()) {
     return false;
   }
-  auto& entries = duckdb::StructVector::GetEntries(vec);
+  auto& entries = duckdb::StructVector::GetEntries(sink.vec);
   size_t offset = 4;
   for (size_t f = 0; f < field_fns.size(); ++f) {
     if (offset + 8 > data.size()) {
@@ -1726,14 +1710,14 @@ bool DeserializeBinaryStruct(DeserializeContext& ctx, std::string_view data,
     const auto len = absl::big_endian::Load<int32_t>(data.data() + offset);
     offset += 4;
     if (len == -1) {
-      duckdb::FlatVector::SetNull(entries[f], row, true);
+      duckdb::FlatVector::SetNull(entries[f], sink.row, true);
       continue;
     }
     if (len < 0 || static_cast<size_t>(len) > data.size() - offset) {
       return false;
     }
-    VectorSink sink{entries[f], row};
-    if (!field_fns[f](ctx, data.substr(offset, len), sink)) {
+    VectorSink field{entries[f], sink.row};
+    if (!field_fns[f](ctx, data.substr(offset, len), field)) {
       return false;
     }
     offset += len;
@@ -1974,21 +1958,22 @@ class TextArrayDecoder {
     if (!StripWrap(text, '{', '}')) {
       return false;
     }
-    ElementSlots slots{sink.vec, sink.row};
+    ElementSlots slots{sink};
+    VectorSink slot{slots.Child(), slots.First()};
     const bool nested = inner_lists != 0 || _element_is_array;
     return duckdb::SplitPostgresArray(
              text, _delim,
              [&](std::string_view element, bool group) {
-               if (!slots.Add(1)) {
+               if (!slots.Add(1, &slot)) {
                  return false;
                }
                bool is_null = false;
                if (!nested || !group) {
                  element = ResolveArrayLeaf(element, _scratch, is_null);
                }
-               VectorSink slot{slots.Child(), slots.Last()};
+               slot.row = slots.Last();
                if (is_null) {
-                 duckdb::FlatVector::SetNull(slot.vec, slot.row, true);
+                 slot.SetNull();
                  return true;
                }
                return inner_lists == 0
@@ -2007,30 +1992,28 @@ class TextArrayDecoder {
 };
 
 bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
-                         duckdb::Vector& vec, duckdb::idx_t row) {
-  VectorSink sink{vec, row};
-  return TextArrayDecoder{ctx, vec.GetType()}(data, sink);
+                         VectorSink& sink) {
+  return TextArrayDecoder{ctx, sink.Type()}(data, sink);
 }
 
 bool DeserializeTextStruct(DeserializeContext& ctx, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
+                           VectorSink& sink) {
   std::string_view body = data;
   if (!StripWrap(body, '(', ')')) {
     return false;
   }
   const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Text);
-  auto& entries = duckdb::StructVector::GetEntries(vec);
+    GetRecordFieldDecoders(ctx, sink.Type(), VarFormat::Text);
+  auto& entries = duckdb::StructVector::GetEntries(sink.vec);
   std::string scratch;
   return DecodeRecordFields(
     ctx, body, field_fns,
-    [&](size_t f) -> duckdb::Vector& { return entries[f]; }, scratch, row);
+    [&](size_t f) -> duckdb::Vector& { return entries[f]; }, scratch, sink.row);
 }
 
 template<typename Decode>
-bool DecodeElements(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t count,
-                    Decode&& decode) {
-  ElementSlots slots{vec, row};
+bool DecodeElements(VectorSink& sink, duckdb::idx_t count, Decode&& decode) {
+  ElementSlots slots{sink};
   if (!slots.Add(count)) {
     return false;
   }
@@ -2043,15 +2026,15 @@ bool DecodeElements(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t count,
 }
 
 bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
-                          duckdb::Vector& vec, duckdb::idx_t row) {
+                          VectorSink& sink) {
   if (data.size() < 12) {
     return false;
   }
   const auto ndims = absl::big_endian::Load<int32_t>(data.data());
   const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Binary);
+    GetRecordFieldDecoders(ctx, sink.Type(), VarFormat::Binary);
   if (ndims == 0) {
-    return ElementSlots{vec, row}.Finish();
+    return ElementSlots{sink}.Finish();
   }
   if (ndims != 1 || data.size() < 12 + 8) {
     return false;
@@ -2064,7 +2047,7 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   return DecodeElements(
-    vec, row, static_cast<duckdb::idx_t>(count),
+    sink, static_cast<duckdb::idx_t>(count),
     [&](duckdb::Vector& child, duckdb::idx_t index) {
       // Each entry is a non-null STRUCT(key,value) on the wire: int32 elem len
       // then the binary record body { int32 nfields, per field oid+len+bytes }.
@@ -2099,8 +2082,8 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
         if (len < 0 || static_cast<size_t>(len) > entry.size() - fo) {
           return false;
         }
-        VectorSink sink{dst, index};
-        if (!fn(ctx, entry.substr(fo, len), sink)) {
+        VectorSink child_sink{dst, index};
+        if (!fn(ctx, entry.substr(fo, len), child_sink)) {
           return false;
         }
         fo += len;
@@ -2112,7 +2095,7 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
 }
 
 bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
-                        duckdb::Vector& vec, duckdb::idx_t row) {
+                        VectorSink& sink) {
   // A MAP serializes exactly like LIST(STRUCT(key,value)): `{"(k,v)",...}`.
   // Each array element is a quoted record, so it decodes through the array
   // scanner (to unquote the entry) and the record decoder (key + value).
@@ -2121,8 +2104,8 @@ bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto& field_fns =
-    GetRecordFieldDecoders(ctx, vec.GetType(), VarFormat::Text);
-  ElementSlots slots{vec, row};
+    GetRecordFieldDecoders(ctx, sink.Type(), VarFormat::Text);
+  ElementSlots slots{sink};
   auto& entries = duckdb::StructVector::GetEntries(slots.Child());
   std::string entry_scratch;
   std::string field_scratch;
@@ -2143,8 +2126,7 @@ bool DeserializeTextMap(DeserializeContext& ctx, std::string_view data,
 // The nested decoders rebuild into a Vector child structure. ValueSink decodes
 // into a one-row scratch Vector through that same machinery, then lifts the
 // Value out.
-using NestedVectorFn = bool (*)(DeserializeContext&, std::string_view,
-                                duckdb::Vector&, duckdb::idx_t);
+using NestedVectorFn = DeserializationFunction<VectorSink>;
 
 template<typename T>
 bool DecodeNumberArrayValue(std::string_view data, ValueSink& sink,
@@ -2193,84 +2175,70 @@ bool DecodeNumberArrayValue(std::string_view data, ValueSink& sink) {
   }
 }
 
-template<typename Sink>
-struct NestedAdapter;
-
-template<>
-struct NestedAdapter<VectorSink> {
-  template<NestedVectorFn Fn>
-  static bool Run(DeserializeContext& ctx, std::string_view data,
-                  VectorSink& sink) {
-    return Fn(ctx, data, sink.vec, sink.row);
-  }
-};
-
-template<>
-struct NestedAdapter<ValueSink> {
-  template<NestedVectorFn Fn>
-  static bool Run(DeserializeContext& ctx, std::string_view data,
-                  ValueSink& sink) {
+template<NestedVectorFn Fn, typename Sink>
+bool DecodeNested(DeserializeContext& ctx, std::string_view data, Sink& sink) {
+  if constexpr (std::is_same_v<Sink, VectorSink>) {
+    return Fn(ctx, data, sink);
+  } else {
     if constexpr (Fn == &DeserializeBinaryList) {
       if (DecodeNumberArrayValue(data, sink)) {
         return true;
       }
     }
     duckdb::Vector scratch{sink.type, 1};
-    if (!Fn(ctx, data, scratch, 0)) {
+    VectorSink target{scratch, 0};
+    if (!Fn(ctx, data, target)) {
       return false;
     }
     sink.out = scratch.GetValue(0);
     return true;
   }
+}
+
+template<typename Result,
+         bool (*Read)(std::string_view, Result&, duckdb::idx_t)>
+struct StructField {
+  static auto Bind(duckdb::Vector& vec) {
+    return
+      [out = Result{vec}](std::string_view field, VectorSink& sink) mutable {
+        return Read(field, out, sink.row);
+      };
+  }
+
+  static bool DecodeOne(DeserializeContext&, std::string_view field,
+                        VectorSink& sink) {
+    return Bind(sink.vec)(field, sink);
+  }
+
+  template<typename Sink>
+  static bool Decode(DeserializeContext& ctx, std::string_view field,
+                     Sink& sink) {
+    return DecodeNested<DecodeOne>(ctx, field, sink);
+  }
 };
 
-// STRUCT vector entries: [0]=ip_type (1=IPv4, 2=IPv6), [1]=address (signed
-// hugeint, IPv6 top bit flipped for sort order), [2]=mask. Inverse of ReadInet.
-void StoreInet(duckdb::Vector& vec, duckdb::idx_t row, INET_IPAddressType type,
-               uint64_t addr_hi, uint64_t addr_lo, uint16_t mask) {
-  if (type == INET_IP_ADDRESS_V6) {
-    addr_hi ^= kInetV6SortBit;
-  }
-  auto& entries = duckdb::StructVector::GetEntries(vec);
-  Out<uint8_t>(entries[kInetIpTypeChild])[row] = static_cast<uint8_t>(type);
-  duckdb::hugeint_t stored;
-  stored.lower = addr_lo;
-  stored.upper = static_cast<int64_t>(addr_hi);
-  Out<duckdb::hugeint_t>(entries[kInetAddressChild])[row] = stored;
-  Out<uint16_t>(entries[kInetMaskChild])[row] = mask;
-}
+using CtidResult = duckdb::StructTypeResult<uint32_t, uint16_t>;
+using InetResult =
+  duckdb::StructTypeResult<uint8_t, duckdb::hugeint_t, uint16_t>;
 
-void StoreCtid(duckdb::Vector& vec, duckdb::idx_t row, int64_t tid) {
-  auto& entries = duckdb::StructVector::GetEntries(vec);
-  duckdb::FlatVector::GetDataMutable<uint32_t>(entries[0])[row] =
-    static_cast<uint32_t>(tid >> 16);
-  duckdb::FlatVector::GetDataMutable<uint16_t>(entries[1])[row] =
-    static_cast<uint16_t>(tid);
-}
-
-bool DeserializeBinaryCtid(DeserializeContext&, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
-  const auto tid = TidRecv(data);
-  if (!tid) {
+template<bool Binary>
+bool DeserializeCtid(std::string_view data, CtidResult& out,
+                     duckdb::idx_t row) {
+  int64_t tid;
+  if constexpr (Binary) {
+    const auto value = TidRecv(data);
+    if (!value) {
+      return false;
+    }
+    tid = *value;
+  } else if (TryParseTid(data, tid)) {
     return false;
   }
-  StoreCtid(vec, row, *tid);
+  out.Write(row, static_cast<uint32_t>(tid >> 16), static_cast<uint16_t>(tid));
   return true;
 }
 
-bool DeserializeTextCtid(DeserializeContext&, std::string_view data,
-                         duckdb::Vector& vec, duckdb::idx_t row) {
-  int64_t tid = 0;
-  if (TryParseTid(data, tid)) {
-    return false;
-  }
-  StoreCtid(vec, row, tid);
-  return true;
-}
-
-template<bool Cidr>
-bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
+bool ReadBinaryInet(std::string_view data, INET_IPAddress& inet) {
   InetWireHeader header;
   if (data.size() < sizeof(header)) {
     return false;
@@ -2287,7 +2255,6 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
     return false;
   }
   const char* addr = data.data() + sizeof(header);
-  INET_IPAddress inet;
   inet.mask = header.bits;
   if (is_v6) {
     inet.type = INET_IP_ADDRESS_V6;
@@ -2299,55 +2266,56 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
     inet.address.upper = 0;
     inet.address.lower = absl::big_endian::Load<uint32_t>(addr);
   }
-  if (Cidr && ipaddress_has_host_bits(&inet)) {
-    return false;
-  }
-  StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
-            inet.mask);
   return true;
 }
 
-template<bool Cidr>
-bool DeserializeTextInet(DeserializeContext&, std::string_view data,
-                         duckdb::Vector& vec, duckdb::idx_t row) {
+template<bool Binary, bool Cidr>
+bool DeserializeInet(std::string_view data, InetResult& out,
+                     duckdb::idx_t row) {
   INET_IPAddress inet;
-  try {
-    inet = Cidr ? cidr_from_string(data.data(), data.size())
-                : ipaddress_from_string(data.data(), data.size());
-  } catch (...) {
-    return false;
-  }
-  if (inet.type == INET_IP_ADDRESS_INVALID) {
-    return false;
+  if constexpr (Binary) {
+    if (!ReadBinaryInet(data, inet)) {
+      return false;
+    }
+  } else {
+    try {
+      inet = Cidr ? cidr_from_string(data.data(), data.size())
+                  : ipaddress_from_string(data.data(), data.size());
+    } catch (const std::runtime_error&) {
+      return false;
+    }
   }
   if (Cidr && ipaddress_has_host_bits(&inet)) {
     return false;
   }
-  StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
-            inet.mask);
+  if (inet.type == INET_IP_ADDRESS_V6) {
+    inet.address.upper ^= kInetV6SortBit;
+  }
+  out.Write(row, static_cast<uint8_t>(inet.type),
+            std::bit_cast<duckdb::hugeint_t>(inet.address), inet.mask);
   return true;
 }
 
 bool DeserializeTextRange(DeserializeContext& ctx, std::string_view data,
-                          duckdb::Vector& vec, duckdb::idx_t row) {
+                          VectorSink& sink) {
   ParsedRange range;
   if (ParseRange(data, range)) {
     return false;
   }
-  auto& children = duckdb::StructVector::GetEntries(vec);
+  auto& children = duckdb::StructVector::GetEntries(sink.vec);
   const auto bound = [&](duckdb::idx_t child, uint8_t infinite,
                          std::string_view text) {
     return (range.flags & (kRangeEmpty | infinite)) ||
            DecodeChild(ctx, children[child].GetType(), VarFormat::Text, text,
-                       children[child], row);
+                       children[child], sink.row);
   };
   return bound(kRangeLowerChild, kRangeLowerInfinite, range.lower) &&
          bound(kRangeUpperChild, kRangeUpperInfinite, range.upper) &&
-         FinishRange(vec, row, range.flags);
+         FinishRange(sink.vec, sink.row, range.flags);
 }
 
 bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
-                            duckdb::Vector& vec, duckdb::idx_t row) {
+                            VectorSink& sink) {
   if (data.empty()) {
     return false;
   }
@@ -2355,7 +2323,7 @@ bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
     data[0] & (kRangeEmpty | kRangeLowerInclusive | kRangeUpperInclusive |
                kRangeLowerInfinite | kRangeUpperInfinite));
   data.remove_prefix(1);
-  auto& children = duckdb::StructVector::GetEntries(vec);
+  auto& children = duckdb::StructVector::GetEntries(sink.vec);
   const auto bound = [&](duckdb::idx_t child, uint8_t infinite) {
     if (flags & (kRangeEmpty | infinite)) {
       return true;
@@ -2371,39 +2339,38 @@ bool DeserializeBinaryRange(DeserializeContext& ctx, std::string_view data,
     const auto body = data.substr(0, length);
     data.remove_prefix(length);
     return DecodeChild(ctx, children[child].GetType(), VarFormat::Binary, body,
-                       children[child], row);
+                       children[child], sink.row);
   };
   return bound(kRangeLowerChild, kRangeLowerInfinite) &&
          bound(kRangeUpperChild, kRangeUpperInfinite) && data.empty() &&
-         FinishRange(vec, row, flags);
+         FinishRange(sink.vec, sink.row, flags);
 }
 
 template<typename Decode>
-bool DecodeMultirange(duckdb::Vector& vec, duckdb::idx_t row,
-                      duckdb::idx_t count, Decode&& decode) {
-  if (!DecodeElements(vec, row, count, decode)) {
+bool DecodeMultirange(VectorSink& sink, duckdb::idx_t count, Decode&& decode) {
+  if (!DecodeElements(sink, count, decode)) {
     return false;
   }
-  FinishMultirange(vec, row);
+  FinishMultirange(sink.vec, sink.row);
   return true;
 }
 
 bool DeserializeTextMultirange(DeserializeContext& ctx, std::string_view data,
-                               duckdb::Vector& vec, duckdb::idx_t row) {
+                               VectorSink& sink) {
   std::vector<std::string_view> ranges;
   if (SplitMultirange(data, ranges)) {
     return false;
   }
-  const auto& range = duckdb::ListType::GetChildType(vec.GetType());
+  const auto& range = duckdb::ListType::GetChildType(sink.Type());
   auto text = ranges.begin();
   return DecodeMultirange(
-    vec, row, ranges.size(), [&](duckdb::Vector& child, duckdb::idx_t index) {
+    sink, ranges.size(), [&](duckdb::Vector& child, duckdb::idx_t index) {
       return DecodeChild(ctx, range, VarFormat::Text, *text++, child, index);
     });
 }
 
 bool DeserializeBinaryMultirange(DeserializeContext& ctx, std::string_view data,
-                                 duckdb::Vector& vec, duckdb::idx_t row) {
+                                 VectorSink& sink) {
   if (data.size() < 4) {
     return false;
   }
@@ -2412,9 +2379,9 @@ bool DeserializeBinaryMultirange(DeserializeContext& ctx, std::string_view data,
   if (count < 0 || static_cast<size_t>(count) > data.size() / 5) {
     return false;
   }
-  const auto& range = duckdb::ListType::GetChildType(vec.GetType());
+  const auto& range = duckdb::ListType::GetChildType(sink.Type());
   return DecodeMultirange(
-           vec, row, static_cast<duckdb::idx_t>(count),
+           sink, static_cast<duckdb::idx_t>(count),
            [&](duckdb::Vector& child, duckdb::idx_t index) {
              if (data.size() < 4) {
                return false;
@@ -2442,7 +2409,7 @@ struct Nested {
                      Sink& sink) {
     const bool whole_fields = std::exchange(ctx.string_t_fields, false);
     absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-    return NestedAdapter<Sink>::template Run<Fn>(ctx, data, sink);
+    return DecodeNested<Fn>(ctx, data, sink);
   }
 };
 
@@ -2450,9 +2417,12 @@ struct FixedArrayText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
-    if (Nested<DeserializeTextList>::Decode(ctx, data, sink)) {
-      return true;
-    }
+    return Nested<DeserializeTextList>::Decode(ctx, data, sink) ||
+           Cast(ctx, data, sink);
+  }
+
+  template<typename Sink>
+  static bool Cast(DeserializeContext& ctx, std::string_view data, Sink& sink) {
     const auto failure = std::exchange(ctx.failure, {});
     if (DefaultText::Decode(ctx, data, sink)) {
       return true;
@@ -2466,54 +2436,65 @@ template<typename DecodeArray>
 duckdb::idx_t DecodeArrayColumn(DeserializeContext& ctx,
                                 std::span<const std::string_view> fields,
                                 duckdb::Vector& vec, duckdb::idx_t offset,
-                                uint64_t* failed, const DecodeArray& decode) {
+                                const DecodeArray& decode) {
   const bool whole_fields = std::exchange(ctx.string_t_fields, false);
   absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-  return DecodeRows(ctx, fields, vec, offset, failed, decode);
+  return DecodeRows(ctx, fields, vec, offset, decode);
 }
 
 template<>
 duckdb::idx_t DecodeColumn<Nested<DeserializeBinaryList>>(
   DeserializeContext& ctx, std::span<const std::string_view> fields,
-  duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
+  duckdb::Vector& vec, duckdb::idx_t offset) {
   const auto elements = ElementDecoderOf(vec.GetType());
-  return DecodeArrayColumn(ctx, fields, vec, offset, failed,
-                           [&](std::string_view field, VectorSink& sink) {
-                             return DecodeBinaryArray(ctx, field, sink.vec,
-                                                      sink.row, elements);
-                           });
+  return DecodeArrayColumn(
+    ctx, fields, vec, offset, [&](std::string_view field, VectorSink& sink) {
+      return DecodeBinaryArray(ctx, field, sink, elements);
+    });
 }
 
 template<>
 duckdb::idx_t DecodeColumn<Nested<DeserializeTextList>>(
   DeserializeContext& ctx, std::span<const std::string_view> fields,
-  duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
-  return DecodeArrayColumn(ctx, fields, vec, offset, failed,
+  duckdb::Vector& vec, duckdb::idx_t offset) {
+  return DecodeArrayColumn(ctx, fields, vec, offset,
                            TextArrayDecoder{ctx, vec.GetType()});
+}
+
+template<>
+duckdb::idx_t DecodeColumn<FixedArrayText>(
+  DeserializeContext& ctx, std::span<const std::string_view> fields,
+  duckdb::Vector& vec, duckdb::idx_t offset) {
+  const TextArrayDecoder decode{ctx, vec.GetType()};
+  return DecodeArrayColumn(
+    ctx, fields, vec, offset, [&](std::string_view field, VectorSink& sink) {
+      return decode(field, sink) || FixedArrayText::Cast(ctx, field, sink);
+    });
 }
 
 template<Geometric kKind>
 bool DeserializeTextGeometric(DeserializeContext&, std::string_view data,
-                              duckdb::Vector& vec, duckdb::idx_t row) {
-  return !ParseGeometric(kKind, data, vec, row);
+                              VectorSink& sink) {
+  return !ParseGeometric(kKind, data, sink.vec, sink.row);
 }
 
 template<Geometric kKind>
 bool DeserializeBinaryGeometric(DeserializeContext&, std::string_view data,
-                                duckdb::Vector& vec, duckdb::idx_t row) {
-  return RecvGeometric(kKind, data, vec, row);
+                                VectorSink& sink) {
+  return RecvGeometric(kKind, data, sink.vec, sink.row);
 }
 
 template<typename T, auto Parse>
 bool DeserializeTextVector(DeserializeContext&, std::string_view data,
-                           duckdb::Vector& vec, duckdb::idx_t row) {
+                           VectorSink& sink) {
   std::vector<T> values;
   if (Parse(data, values)) {
     return false;
   }
-  ElementSlots slots{vec, row};
+  ElementSlots slots{sink};
   slots.Add(values.size());
-  absl::c_copy(values, Out<T>(slots.Child()) + slots.First());
+  absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(slots.Child()) +
+                         slots.First());
   return slots.Finish();
 }
 
@@ -2687,16 +2668,19 @@ DeserializationFunction<Sink> GetDeserialization(
     case TUPLE:
     case STRUCT:
       if (IsCtid(type)) {
-        return SelectDecoder<Nested<DeserializeBinaryCtid>,
-                             Nested<DeserializeTextCtid>, Sink>(binary);
+        return SelectDecoder<StructField<CtidResult, DeserializeCtid<true>>,
+                             StructField<CtidResult, DeserializeCtid<false>>,
+                             Sink>(binary);
       }
       if (IsInet(type)) {
-        return SelectDecoder<Nested<DeserializeBinaryInet<false>>,
-                             Nested<DeserializeTextInet<false>>, Sink>(binary);
+        return SelectDecoder<
+          StructField<InetResult, DeserializeInet<true, false>>,
+          StructField<InetResult, DeserializeInet<false, false>>, Sink>(binary);
       }
       if (IsCidr(type)) {
-        return SelectDecoder<Nested<DeserializeBinaryInet<true>>,
-                             Nested<DeserializeTextInet<true>>, Sink>(binary);
+        return SelectDecoder<
+          StructField<InetResult, DeserializeInet<true, true>>,
+          StructField<InetResult, DeserializeInet<false, true>>, Sink>(binary);
       }
       if (IsTsquery(type)) {
         return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(

@@ -401,17 +401,17 @@ class ResultDecoder {
   ResultDecoder(duckdb::ClientContext& context, ReadColumns columns,
                 irs::pg::VarFormat format)
     : _columns{std::move(columns)},
+      _context{
+        .client = &context,
+        .numeric_nan_as_null =
+          duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(context)},
       _fields(STANDARD_VECTOR_SIZE),
-      _failed(STANDARD_VECTOR_SIZE / 64),
       _format{format} {
     _decoders.reserve(_columns.types.size());
     for (const auto& type : _columns.types) {
       _decoders.push_back(
         irs::pg::GetDeserialization<irs::pg::ColumnSink>(type, format));
     }
-    irs::pg::FillDeserializeContext(context, _context);
-    _context.numeric_nan_as_null =
-      duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(context);
   }
 
   template<typename RowOf>
@@ -431,8 +431,8 @@ class ResultDecoder {
 
  private:
   void Decode(size_t column, duckdb::idx_t count, duckdb::Vector& out) {
-    const auto failed = irs::pg::DecodeFields(
-      _decoders[column], _context, {_fields.data(), count}, out, 0, _failed);
+    const auto failed =
+      _decoders[column](_context, {_fields.data(), count}, out, 0);
     if (failed == count) {
       return;
     }
@@ -452,7 +452,6 @@ class ResultDecoder {
   std::vector<irs::pg::DeserializationFunction<irs::pg::ColumnSink>> _decoders;
   irs::pg::DeserializeContext _context;
   std::vector<std::string_view> _fields;
-  std::vector<uint64_t> _failed;
   const irs::pg::VarFormat _format;
 };
 

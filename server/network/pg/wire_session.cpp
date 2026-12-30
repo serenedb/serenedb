@@ -1759,8 +1759,7 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
 
   std::vector<duckdb::Value> values;
   values.reserve(params);
-  irs::pg::DeserializeContext dctx;
-  irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
+  irs::pg::DeserializeContext dctx{.client = _connection_ctx};
   for (uint16_t i = 0; i < params; ++i) {
     if (cursor.size() < sizeof(int32_t)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),

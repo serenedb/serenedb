@@ -71,8 +71,13 @@ static std::shared_ptr<const DateFormatMap> MakeDateFormats(
                              options.date_format);
   }
   if (!options.timestamp_format.empty()) {
-    DateFormatMap::AddFormat(candidate_formats, LogicalTypeId::TIMESTAMP,
-                             options.timestamp_format);
+    for (const auto type :
+         {LogicalTypeId::TIMESTAMP, LogicalTypeId::TIMESTAMP_SEC,
+          LogicalTypeId::TIMESTAMP_MS, LogicalTypeId::TIMESTAMP_NS,
+          LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP_TZ_NS}) {
+      DateFormatMap::AddFormat(candidate_formats, type,
+                               options.timestamp_format);
+    }
   }
 
   if (options.auto_detect) {

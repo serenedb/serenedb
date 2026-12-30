@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <optional>
 #include <span>
 
 #include "iresearch/utils/sync/atomic.hpp"
@@ -214,6 +215,7 @@ class CsvScanGlobal {
   bool skip_bom = false;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
+  StrpTimeFormat stated_timestamp_format;
   CsvNullMatcher extra_nulls;
   idx_t skip_rows = 0;
   idx_t start = 0;
@@ -322,6 +324,7 @@ class CsvScan {
   bool DecodeCopyValue(const CsvScanColumn& column, idx_t row, Vector& vector,
                        idx_t target, idx_t valid_to, CsvRowError& error);
   idx_t ValidTo(idx_t from, idx_t to) const;
+  ValueParseContext ParseContext(const LogicalType& type, const char* limit);
   bool ParseField(const CsvScanColumn& column, const char* value, idx_t size,
                   bool owned, bool known_valid, idx_t position, Vector& vector,
                   idx_t row, CsvRowError& error);
@@ -398,6 +401,7 @@ class CsvScan {
   std::string number_buffer;
   std::vector<CsvSniffColumn> sniff_columns;
   ValueParseContext sniff_context{};
+  std::optional<TimestampTzReader> zoned;
   std::vector<bool> sniff_checking;
   std::vector<std::unique_ptr<Vector>> sniff_scratch;
   std::vector<std::pair<idx_t, std::shared_ptr<RowBytes>>> sniff_batches;

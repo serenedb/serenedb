@@ -402,7 +402,7 @@ const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
     auto session =
-      std::make_shared<sdb::ConnectionContext>(sdb::SessionIdentity{});
+      std::make_unique<sdb::ConnectionContext>(sdb::SessionIdentity{});
     duckdb::BinaryDeserializer deserializer{stream};
     deserializer.Set<duckdb::ClientContext&>(*session);
     std::unique_ptr<duckdb::Expression> expression;

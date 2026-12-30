@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -494,6 +495,11 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     projected.push_back(std::make_unique<BoundColumnRefExpression>(
       name, LogicalType::INTEGER, marker_binding));
   };
+  if (deletes && merge->return_chunk) {
+    merge->delete_return_columns = BindOldRow(target, get, projected);
+  }
+  std::vector<std::unique_ptr<Expression>> row_id;
+  BindRowId(get, row_id);
   const auto index = merge->table_index;
   BoundStatement result;
   if (merge->return_chunk) {
@@ -511,12 +517,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     merge->source_marker = projected.size();
     mark(joined->children[source_side], "source_marker");
   }
-  if (deletes && merge->return_chunk) {
-    merge->delete_return_columns = BindOldRow(target, get, projected);
-  }
   merge->row_id_start = projected.size();
-  BindRowId(get, projected);
-  if (projected.size() == merge->row_id_start) {
+  absl::c_move(row_id, std::back_inserter(projected));
+  if (row_id.empty()) {
     mark(joined->children[1 - source_side], "target_marker");
   }
 

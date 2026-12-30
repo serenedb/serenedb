@@ -20,6 +20,9 @@
 
 #include "server/parser/query_node/update.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -231,6 +234,8 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (captures) {
     update->old_row_columns = BindOldRow(target, get, projected);
   }
+  std::vector<std::unique_ptr<Expression>> row_id;
+  BindRowId(get, row_id);
   const auto index = update->table_index;
   BoundStatement result;
   if (!node.returning_list.empty()) {
@@ -245,7 +250,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
       projected.push_back(std::move(column));
     }
   }
-  BindRowId(get, projected);
+  absl::c_move(row_id, std::back_inserter(projected));
   auto rows = std::make_unique<LogicalProjection>(assigned.projection,
                                                   std::move(projected));
   rows->AddChild(std::move(root));

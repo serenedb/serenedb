@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <optional>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/optimizer/compressed_materialization/bucket_composition.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -60,6 +62,7 @@ struct Domain {
   LogicalType type;
   bool valid = false;
   bool has_infinity = false;
+  bool has_key_below_infinity = false;
   bool floating = false;
   int64_t min_key = 0;
   int64_t max_key = 0;
@@ -105,6 +108,7 @@ struct Domain {
         return domain;
     }
     domain.has_infinity = type.IsTemporal() || domain.floating;
+    domain.has_key_below_infinity = type.id() == LogicalTypeId::TIMESTAMP_NS;
     domain.min_key = domain.Key(Value::MinimumValue(type));
     domain.max_key = domain.Key(Value::MaximumValue(type));
     return domain;
@@ -186,24 +190,21 @@ bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
 
 DatePartSpecifier ConstantPart(const Expression& expr) {
   auto part = DatePartSpecifier::INVALID;
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-    if (!value.IsNull() && value.type().id() == LogicalTypeId::VARCHAR) {
-      TryGetDatePartSpecifier(StringValue::Get(value), part);
-    }
-  }
+  TryGetConstantPart(expr, part);
   return part;
 }
 
 bool TruncatesInOrder(const BoundFunctionExpression& func) {
   auto& children = func.GetChildren();
+  const auto part = ConstantPart(*children[0]);
+  if (part == DatePartSpecifier::INVALID || part == DatePartSpecifier::ERA) {
+    return false;
+  }
   if (children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
     return true;
   }
-  const auto part = ConstantPart(*children[0]);
   const auto& zone = downCast<ICUDateFunc::BindData>(*func.BindInfo()).zone;
-  return part != DatePartSpecifier::INVALID &&
-         !ICUDateFunc::IsCalendarUnit(zone.get(), part);
+  return !ICUDateFunc::IsCalendarUnit(zone.get(), part);
 }
 
 bool KeepsOrder(const BoundFunctionExpression& func,
@@ -244,15 +245,12 @@ optional_idx ArithmeticInput(const BoundFunctionExpression& func,
   }
   const idx_t input = children[0]->IsFoldable() ? 1 : 0;
   auto& constant = *children[1 - input];
+  const auto* constant_value = BoundConstantExpression::TryGetNotNull(constant);
   if (children[input]->IsFoldable() || !constant.IsFoldable() ||
-      (input == 1 && !allow_constant_left) ||
-      constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      (input == 1 && !allow_constant_left) || !constant_value) {
     return optional_idx();
   }
-  const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull()) {
-    return optional_idx();
-  }
+  const auto& value = *constant_value;
   const auto& input_type = children[input]->GetReturnType();
   if (integral_handled_elsewhere && input_type.IsIntegral() &&
       value.type().IsIntegral()) {
@@ -311,15 +309,11 @@ bool AddZones(const std::vector<std::unique_ptr<Expression>>& children,
     if (children[i]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
       continue;
     }
-    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* zone = BoundConstantExpression::TryGetText(*children[i]);
+    if (!zone) {
       return false;
     }
-    const auto& zone =
-      downCast<BoundConstantExpression>(*children[i]).GetValue();
-    if (zone.IsNull()) {
-      return false;
-    }
-    zones.push_back(StringValue::Get(zone));
+    zones.push_back(*zone);
   }
   return true;
 }
@@ -654,9 +648,14 @@ struct RangeBuilder {
       Key(ExpressionType::COMPARE_LESSTHAN, domain.max_key));
   }
   std::unique_ptr<Expression> FiniteLower() const {
-    return ExcludedInfinity()
-             ? Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, domain.min_key)
-             : nullptr;
+    if (!ExcludedInfinity()) {
+      return nullptr;
+    }
+    return domain.has_key_below_infinity
+             ? Compare(ExpressionType::COMPARE_NOTEQUAL, input,
+                       Value::NegativeInfinity(domain.type))
+             : Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                   domain.min_key);
   }
   std::unique_ptr<Expression> FiniteUpper() const {
     return ExcludedInfinity()
@@ -735,7 +734,7 @@ struct RangeBuilder {
   }
 
   std::unique_ptr<Expression> NullCheck(ExpressionType type) const {
-    return ExpressionFilter::CreateNullCheckExpression(input.Copy(), type);
+    return std::make_unique<BoundOperatorExpression>(type, input.Copy());
   }
 
   std::unique_ptr<Expression> NullSafe(ExpressionType type,
@@ -790,13 +789,19 @@ struct Search {
   }
 
   Boundary Lower(const Value& constant, int64_t guess) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess);
+    return First([&](const Value& v) { return v >= constant; }, guess);
   }
 
   Boundary Upper(const Value& constant, int64_t guess) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v > constant; }, guess);
+    return First([&](const Value& v) { return v > constant; }, guess);
+  }
+
+  Boundary First(auto pred, int64_t guess) {
+    auto boundary = FirstKey(evaluator, domain, pred, guess);
+    boundary.known =
+      boundary.known && (!domain.has_key_below_infinity || boundary.none ||
+                         boundary.key != domain.min_key);
+    return boundary;
   }
 
   bool Verified(const Bounds& bounds) {
@@ -925,6 +930,9 @@ class Rewriter {
       return nullptr;
     }
     const bool positive = constant == Value::Infinity(search.ResultType());
+    if (!positive && domain.has_key_below_infinity) {
+      return nullptr;
+    }
     const auto& input = search.chain.input.get();
     const auto infinity = positive ? Value::Infinity(domain.type)
                                    : Value::NegativeInfinity(domain.type);

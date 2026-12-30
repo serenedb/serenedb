@@ -53,8 +53,6 @@ ClientContext::ClientContext() : ClientContext{irs::Runtime::Get().Files()} {
   logger = irs::Runtime::Get().Logs().GlobalLoggerReference();
 }
 
-ClientContext::~ClientContext() = default;
-
 void ClientContext::AddNotice(irs::pg::SqlErrorData notice) {
   if (irs::pg::IsWarning(notice)) {
     DUCKDB_LOG_WARNING(*this, notice.errmsg);
@@ -69,15 +67,6 @@ void ClientContext::RecordReads(PlanReads* reads) noexcept {
   _plan_reads = reads;
   _planner.store(reads ? std::this_thread::get_id() : std::thread::id{},
                  std::memory_order_relaxed);
-}
-
-void ClientContext::WarnUser(std::string_view message, int errcode) {
-  AddNotice(SQL_ERROR_DATA(ERR_CODE(errcode), ERR_MSG(message)));
-}
-
-void ClientContext::SetSchedulerAccount(
-  std::shared_ptr<SchedulerAccount> account) {
-  _scheduler_account = std::move(account);
 }
 
 void ClientContext::InterruptFromSignal() {
@@ -105,6 +94,7 @@ absl::Mutex& ClientContext::AwaitMutex() { return gAwaitMutex; }
 void ClientContext::Notify() { absl::MutexLock wake{gAwaitMutex}; }
 
 void ClientContext::Block(const absl::Condition& ready) {
+  TaskScheduler::BlockingScope blocking;
   while (!gAwaitMutex.AwaitWithTimeout(ready, TimeLeft()) || IsInterrupted()) {
     InterruptCheck();
   }
@@ -116,6 +106,16 @@ void ClientContext::ClearInterrupt() {
   if (_terminated) {
     Interrupt();
   }
+}
+
+void ClientContext::SetDeadline(optional_idx deadline) {
+  query_deadline = deadline;
+  _scheduler_account->interrupts.SetDeadline(deadline);
+}
+
+void ClientContext::SuppressInterrupts() {
+  interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
+  SetDeadline({});
 }
 
 void ClientContext::InterruptCheck() const {

@@ -35,10 +35,15 @@ class LogicalAggregate : public LogicalOperator {
 
  public:
   LogicalAggregate(TableIndex group_index, TableIndex aggregate_index,
-                   std::vector<std::unique_ptr<Expression>> select_list);
+                   std::vector<std::unique_ptr<Expression>> select_list)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY,
+                      std::move(select_list)),
+      group_index(group_index),
+      aggregate_index(aggregate_index) {}
 
   //! Whether the inputs to all expression are non-NULL
-  TupleDataValidityType distinct_validity;
+  TupleDataValidityType distinct_validity{
+    TupleDataValidityType::CAN_HAVE_NULL_VALUES};
   //! The table index for the groups of the LogicalAggregate
   TableIndex group_index;
   //! The table index for the aggregates of the LogicalAggregate
@@ -68,7 +73,9 @@ class LogicalAggregate : public LogicalOperator {
   std::string GetName() const override;
 
   const Expression& GetExpression(ColumnBinding binding) const;
-  const Expression& GetGroupExpression(ProjectionIndex group_index) const;
+  const Expression& GetGroupExpression(ProjectionIndex group_col_idx) const {
+    return GetExpression(ColumnBinding(group_index, group_col_idx));
+  }
   bool IgnoresDuplicates() const;
   bool KeepsAnyRow() const;
   optional_ptr<const Expression> BoundedInput(ColumnBinding output,

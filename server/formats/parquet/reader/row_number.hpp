@@ -44,7 +44,8 @@ class RowNumberColumnReader : public ColumnReader {
 
  public:
   RowNumberColumnReader(const ParquetReader& reader,
-                        const ParquetColumnSchema& schema);
+                        const ParquetColumnSchema& schema)
+    : ColumnReader(reader, schema) {}
 
  public:
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
@@ -61,7 +62,8 @@ class RowNumberColumnReader : public ColumnReader {
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
   }
-  uint64_t TotalCompressedSize() override { return 0; }
+  void GatherColumnChunks(irs::containers::FlatHashSet<idx_t>&) const override {
+  }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override {}
@@ -78,20 +80,24 @@ class RowGroupColumnReader : public ColumnReader {
 
  public:
   RowGroupColumnReader(const ParquetReader& reader,
-                       const ParquetColumnSchema& schema);
+                       const ParquetColumnSchema& schema)
+    : ColumnReader(reader, schema) {}
 
  public:
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
   void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
                       const ArenaSpan<ColumnChunk>& columns,
-                      ThriftFileTransport& transport_p) override;
+                      ThriftFileTransport& transport_p) override {
+    row_group_idx = row_group_idx_p;
+  }
 
   void Skip(idx_t num_values) override {}
   idx_t GroupRowsAvailable() override {
     return std::numeric_limits<idx_t>::max();
   }
-  uint64_t TotalCompressedSize() override { return 0; }
+  void GatherColumnChunks(irs::containers::FlatHashSet<idx_t>&) const override {
+  }
   idx_t FileOffset() const override { return 0; }
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override {}

@@ -31,11 +31,11 @@ namespace sdb::search {
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store);
 yaclib::Future<> MaintenanceLoop();
+std::vector<WaitingMerge> WaitingMerges();
 
 void DoCleanup(Store& idx);
 void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);
 void CleanupReleased(Tick oldest, std::span<const StoreSnapshots> stores);
-void RequestCleanups() noexcept;
 bool ReleasedPending() noexcept;
 std::vector<std::shared_ptr<Store>> LiveStores();
 

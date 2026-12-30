@@ -31,7 +31,7 @@
 
 #if defined(__x86_64__)
 #include <immintrin.h>
-#elif defined(__aarch64__)
+#else
 #include <arm_neon.h>
 #endif
 
@@ -137,7 +137,7 @@ inline uint64_t CsvPrefixXor(uint64_t bits) {
     _mm_set_epi64x(0, static_cast<int64_t>(bits)), _mm_set1_epi8(-1), 0)));
 }
 
-#elif defined(__aarch64__)
+#else
 
 struct CsvVector {
   CsvVector() {
@@ -232,94 +232,6 @@ struct CsvVector {
 inline uint64_t CsvPrefixXor(uint64_t bits) {
   const auto product = vmull_p64(bits, ~uint64_t(0));
   return absl::little_endian::Load64(&product);
-}
-
-#else
-
-struct CsvVector {
-  CsvVector() : bytes{} {}
-
-  explicit CsvVector(const char* block) {
-    memcpy(bytes, block, CSV_BLOCK_BYTES);
-  }
-
-  void Merge(const CsvVector& other) {
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      bytes[i] = static_cast<char>(bytes[i] | other.bytes[i]);
-    }
-  }
-
-  void MergeEqual(const CsvVector& block, char byte) {
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      bytes[i] =
-        static_cast<char>(bytes[i] | (block.bytes[i] == byte ? -1 : 0));
-    }
-  }
-
-  bool Any() const {
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      if (bytes[i]) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  uint64_t Equal(char byte) const {
-    uint64_t result = 0;
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      result |= static_cast<uint64_t>(bytes[i] == byte) << i;
-    }
-    return result;
-  }
-
-  template<typename... BYTES>
-  uint64_t EqualAny(BYTES... needles) const {
-    uint64_t result = 0;
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      result |= static_cast<uint64_t>(((bytes[i] == needles) || ...)) << i;
-    }
-    return result;
-  }
-
-  template<typename... BYTES>
-  bool ContainsAny(BYTES... needles) const {
-    return EqualAny(needles...) != 0;
-  }
-
-  uint64_t NonAscii() const {
-    uint64_t result = 0;
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      result |= static_cast<uint64_t>(static_cast<uint8_t>(bytes[i]) >> 7) << i;
-    }
-    return result;
-  }
-
-  bool HasNonAscii() const { return NonAscii() != 0; }
-
-  uint64_t Lookup(const uint8_t* low_nibbles,
-                  const uint8_t* high_nibbles) const {
-    uint64_t result = 0;
-    for (idx_t i = 0; i < CSV_BLOCK_BYTES; i++) {
-      const auto value = static_cast<uint8_t>(bytes[i]);
-      result |= static_cast<uint64_t>(
-                  (low_nibbles[value & 0x0F] & high_nibbles[value >> 4]) != 0)
-                << i;
-    }
-    return result;
-  }
-
-  char bytes[CSV_BLOCK_BYTES];
-};
-
-inline uint64_t CsvPrefixXor(uint64_t bits) {
-  bits ^= bits << 1;
-  bits ^= bits << 2;
-  bits ^= bits << 4;
-  bits ^= bits << 8;
-  bits ^= bits << 16;
-  bits ^= bits << 32;
-  return bits;
 }
 
 #endif

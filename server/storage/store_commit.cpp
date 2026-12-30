@@ -28,6 +28,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/column/hot_reader.hpp"
@@ -37,6 +38,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -61,16 +63,18 @@ bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
   return lhs.first + lhs.Docs() == rhs.first;
 }
 
-bool Mergeable(const StoreEntry& piece) noexcept {
-  return piece.Docs() < irs::doc_limits::kMaxDocs / (2 * kPieceFanIn);
+bool Mergeable(const StoreEntry& piece, uint32_t docs_max) noexcept {
+  return piece.Docs() < docs_max / (2 * kPieceFanIn);
 }
 
 class PieceRuns {
  public:
+  explicit PieceRuns(uint32_t docs_max) noexcept : _docs_max{docs_max} {}
+
   bool Next(const StoreEntry& piece) noexcept {
     const auto* previous = std::exchange(_previous, &piece);
-    if (!previous || !Adjacent(*previous, piece) || !Mergeable(*previous) ||
-        !Mergeable(piece)) {
+    if (!previous || !Adjacent(*previous, piece) ||
+        !Mergeable(*previous, _docs_max) || !Mergeable(piece, _docs_max)) {
       _same = 1;
       return false;
     }
@@ -86,12 +90,12 @@ class PieceRuns {
  private:
   const StoreEntry* _previous = nullptr;
   uint32_t _same = 0;
+  uint32_t _docs_max;
 };
 
 const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
-  const auto it = absl::c_find_if(
-    state.entries, [&](const auto& entry) { return entry->Id() == id; });
-  return it == state.entries.end() ? nullptr : it->get();
+  return irs::FindIf(state.entries,
+                     [&](const auto& entry) { return entry->Id() == id; });
 }
 
 using EntryIds = absl::InlinedVector<uint64_t, 4>;
@@ -135,8 +139,7 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   if (!state.moved) {
     return nullptr;
   }
-  const auto it = state.moved->find(id);
-  return it == state.moved->end() ? nullptr : it->second.get();
+  return irs::FindIn(*state.moved, id);
 }
 
 void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {
@@ -757,7 +760,7 @@ void MergeSegmentPatches(std::vector<SegmentPatch>& into,
                                     return lhs.field == rhs.field;
                                   });
     if (it->same_rows && !it->rows.empty() && !patch.rows.empty()) {
-      absl::c_move(patch.rows, std::back_inserter(it->rows));
+      it->rows.append_range(std::views::as_rvalue(patch.rows));
     } else {
       it->rows.clear();
     }
@@ -854,7 +857,7 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t bytes = 0;
   uint64_t dirty = 0;
   irs::SortFootprint sort_footprint;
-  PieceRuns runs;
+  PieceRuns runs{PieceDocsMax()};
   bool run = false;
   for (const auto& entry : state.entries) {
     uint64_t inline_bytes = entry->deleted_bytes;
@@ -1066,7 +1069,8 @@ Store::Memory Store::InMemory() const {
 
 std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
   auto pieces = InMemory().pieces;
-  PieceRuns runs;
+  const auto docs_max = PieceDocsMax();
+  PieceRuns runs{docs_max};
   for (size_t i = 0; i < pieces.size(); ++i) {
     if (!runs.Next(*pieces[i])) {
       continue;
@@ -1086,16 +1090,12 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     for (size_t j = begin; j <= i; ++j) {
       docs += pieces[j]->Docs();
     }
-    for (; docs > irs::doc_limits::kMaxDocs; ++begin) {
-      docs -= pieces[begin]->Docs();
-    }
-    if (begin == i) {
-      continue;
-    }
+    SDB_ASSERT(docs <= docs_max);
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
-           Mergeable(*pieces[end]) && PieceTier(pieces[end]->Docs()) <= tier &&
-           docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
+           Mergeable(*pieces[end], docs_max) &&
+           PieceTier(pieces[end]->Docs()) <= tier &&
+           docs + pieces[end]->Docs() <= docs_max;
          ++end) {
       docs += pieces[end]->Docs();
     }
@@ -1151,11 +1151,6 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
                         })
            ? state->tick
            : 0;
-}
-
-std::vector<SegmentPatch> Store::Resolve(
-  std::vector<SegmentPatch>&& patches) const {
-  return ResolvePatches(*State(), std::move(patches));
 }
 
 StoreDelta Store::CommitDelta(const StoreCommit& commit,
@@ -1293,9 +1288,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (!patch.staged.empty()) {
       SDB_ASSERT(patch.staged.size() == patch.fields.size());
       target->staged.resize(target->patches.size());
-      absl::c_copy(patch.staged, std::back_inserter(target->staged));
+      target->staged.append_range(patch.staged);
     }
-    absl::c_copy(patch.fields, std::back_inserter(target->patches));
+    target->patches.append_range(patch.fields);
   }
   delta.manifest = commit.manifest;
   return delta;

@@ -45,8 +45,6 @@ class BlockManager : public duckdb::BlockManager {
     return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
                                            block_id, *this);
   }
-
- protected:
 };
 
 }  // namespace irs

@@ -92,7 +92,7 @@ struct ReduceExecuteInfo {
     // input_types layout: [optional index, element (T), accumulator (S),
     // captured args...]
     if (info.has_index) {
-      input_types.push_back(LogicalType::BIGINT);
+      input_types.emplace_back(LogicalType::BIGINT);
     }
     input_types.push_back(info.child_vector->GetType());
     input_types.push_back(info.lambda_expr->GetReturnType());
@@ -287,7 +287,6 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo& execute_info,
 
   // add the other columns
   // skip the initial value if there is one
-  std::vector<Vector> slices;
   const idx_t initial_offset = info.has_initial ? 1 : 0;
   if (execute_info.captures) {
     execute_info.captures->SetRows(execute_info.active_rows_sel,
@@ -296,17 +295,9 @@ bool ExecuteReduce(const idx_t loops, ReduceExecuteInfo& execute_info,
   for (idx_t i = 0;
        !execute_info.captures && i < info.columns.size() - initial_offset;
        i++) {
-    if (info.columns[initial_offset + i].GetVectorType() ==
-        VectorType::CONSTANT_VECTOR) {
-      // only reference constant vectors
-      input_chunk.data[accumulator_offset + 1 + i].Reference(
-        info.columns[initial_offset + i]);
-    } else {
-      // slice the other vectors
-      slices.emplace_back(info.columns[initial_offset + i],
-                          execute_info.active_rows_sel, reduced_row_idx);
-      input_chunk.data[accumulator_offset + 1 + i].Reference(slices.back());
-    }
+    input_chunk.data[accumulator_offset + 1 + i].Slice(
+      info.columns[initial_offset + i], execute_info.active_rows_sel,
+      reduced_row_idx);
   }
 
   result_chunk.Reset();
@@ -439,19 +430,6 @@ LogicalType ListReduceBindLambda(
                             bind_lambda_context);
 }
 
-std::unique_ptr<FunctionLocalState> ListReduceInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  if (!bind_data) {
-    return nullptr;
-  }
-  if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
-    return nullptr;
-  }
-  return std::make_unique<ListReduceLocalState>(
-    state, downCast<ListLambdaBindData>(*bind_data), expr);
-}
-
 }  // namespace
 
 void LambdaFunctions::ListReduceFunction(DataChunk& args,
@@ -514,17 +492,11 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
 }
 
 ScalarFunctionSet ListReduceFun::GetFunctions() {
-  ScalarFunction fun({}, LogicalType::ANY, LambdaFunctions::ListReduceFunction,
-                     ListReduceBind, nullptr, ListReduceInitLocalState);
-  fun.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("lambda", LogicalType::LAMBDA);
-
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetSerializeCallback(ListLambdaBindData::Serialize);
-  fun.SetDeserializeCallback(ListLambdaBindData::Deserialize);
+  auto fun = LambdaFunctions::ForElements(
+    LogicalType::ANY, LambdaFunctions::ListReduceFunction, ListReduceBind);
+  fun.SetInitStateCallback(
+    LambdaFunctions::InitLocalState<ListReduceLocalState>);
   fun.SetBindLambdaCallback(ListReduceBindLambda);
-  fun.SetFallible();
 
   ScalarFunctionSet set;
   set.AddFunction(fun);

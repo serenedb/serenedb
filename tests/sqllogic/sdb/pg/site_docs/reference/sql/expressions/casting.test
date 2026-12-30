@@ -982,6 +982,17 @@ SELECT
 since	later
 1 day 08:00:00	09:30:00
 
+query
+SELECT paid_on FROM payments
+UNION
+SELECT '2024-3-9'
+ORDER BY paid_on;
+----
+paid_on
+2024-03-09
+2024-03-15
+2024-03-16
+
 # DOCS_TEST: literal_overloads
 
 # DOCS_TEST_BODY

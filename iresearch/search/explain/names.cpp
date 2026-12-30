@@ -24,10 +24,6 @@
 
 namespace irs::explain {
 
-PostingKey::PostingKey(const TermReader& reader,
-                       const PostingMeta& meta) noexcept
-  : reader{&reader}, meta{meta} {}
-
 void TermNames::Add(const TermReader& reader, const PostingMeta& meta,
                     const PostingPositions& positions, bytes_view term) {
   auto& names = _names[PostingKey{reader, meta}];

@@ -16,9 +16,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -98,37 +102,18 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
   recorder.Arguments(function.node, std::move(rest));
 }
 
-static bool TypeContainsDecimal(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return true;
-    case LogicalTypeId::LIST:
-      return TypeContainsDecimal(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return TypeContainsDecimal(ArrayType::GetChildType(type));
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      for (const auto& child : StructType::GetChildTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
+LogicalType WithRoomForManySteps(const LogicalType& type) {
+  constexpr uint8_t kDigitsOfSteps = 8;
+  constexpr uint8_t kSumIsInt64 = Decimal::MAX_WIDTH_INT64 - 1;
+  return TypeVisitor::VisitReplace(type, [](const LogicalType& child) {
+    if (child.id() != LogicalTypeId::DECIMAL) {
+      return child;
     }
-    case LogicalTypeId::MAP:
-      return TypeContainsDecimal(MapType::KeyType(type)) ||
-             TypeContainsDecimal(MapType::ValueType(type));
-    case LogicalTypeId::UNION: {
-      for (const auto& child : UnionType::CopyMemberTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
-    }
-    default:
-      return false;
-  }
+    const auto needed = DecimalType::GetWidth(child) + kDigitsOfSteps;
+    return LogicalType::DECIMAL(
+      needed <= kSumIsInt64 ? kSumIsInt64 : Decimal::MAX_WIDTH_DECIMAL,
+      DecimalType::GetScale(child));
+  });
 }
 
 class ListReduceBindLambdaContext final : public BindLambdaContext {
@@ -182,7 +167,6 @@ struct ListReduceRebindResult {
   std::vector<LogicalType> capture_child_types;
   bind_lambda_function_t override_bind_lambda = nullptr;
   std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
-  LogicalType override_accumulator_type_storage;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(
@@ -233,6 +217,12 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     }
   }
 
+  const auto& first_type =
+    has_initial ? function_child_types[2] : list_child_type;
+  if (accumulator_type != first_type) {
+    accumulator_type = WithRoomForManySteps(accumulator_type);
+  }
+
   if (has_initial) {
     D_ASSERT(lambda_expr_copy);
     auto rebind_child_types = function_child_types;
@@ -248,27 +238,6 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       }
     }
 
-    auto& rebound_lambda_expr =
-      downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
-    // Avoid repeated rebinds for DECIMAL type widening by forcing the lambda
-    // return type to the chosen accumulator type when decimals are involved.
-    if (TypeContainsDecimal(accumulator_type) ||
-        TypeContainsDecimal(
-          rebound_lambda_expr.LambdaExpr()->GetReturnType())) {
-      if (rebound_lambda_expr.LambdaExpr()->GetReturnType() !=
-          accumulator_type) {
-        const auto old_return_type =
-          rebound_lambda_expr.LambdaExpr()->GetReturnType();
-        auto cast_expr = BoundCastExpression::AddCastToType(
-          context, rebound_lambda_expr.LambdaExpr()->Copy(), accumulator_type);
-        if (!cast_expr) {
-          throw BinderException(
-            "Could not cast lambda return type %s to accumulator type %s",
-            old_return_type.ToString(), accumulator_type.ToString());
-        }
-        rebound_lambda_expr.SetLambdaExpr(std::move(cast_expr));
-      }
-    }
     result.did_rebind = true;
     result.capture_child_types = std::move(rebind_child_types);
   } else if (accumulator_type != list_child_type) {
@@ -286,10 +255,14 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       bind_lambda_result.error.Throw();
     }
     result.did_rebind = true;
-    result.override_accumulator_type_storage = accumulator_type;
-    result.override_has_accumulator_type = true;
   }
 
+  auto& bound_lambda =
+    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
+  if (bound_lambda.LambdaExpr()->GetReturnType() != accumulator_type) {
+    bound_lambda.SetLambdaExpr(BoundCastExpression::AddCastToType(
+      context, bound_lambda.LambdaExpr()->Copy(), accumulator_type));
+  }
   return result;
 }
 
@@ -378,7 +351,7 @@ IRS_NO_INLINE bool TakesLambdaSource(const FunctionExpression& function,
   for (auto& arg : args) {
     types.push_back({.name = arg.GetName(), .type = &unknown});
   }
-  const auto source_type = FunctionSignature::LambdaSourceType();
+  const auto& source_type = FunctionSignature::LambdaSourceType();
   bool source = false;
   for (idx_t i = 0; i < args.size(); i++) {
     if (!IsLambdaArgument(args[i])) {
@@ -649,8 +622,7 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
   }
   ErrorData error;
   auto is_there = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
+    ExpressionType::OPERATOR_IS_NOT_NULL, BindChild(presence, depth, error));
   if (error.HasError()) {
     row = BindResult(std::move(error));
     return;
@@ -741,12 +713,12 @@ BindResult ExpressionBinder::BindExpression(
       // arguments resolves a column of that level, so that the level collecting
       // it is the one the arguments refer to
       if (!binder.GetEnclosingScopes().empty()) {
-        binder.CountRowOfOuterTable(function);
         auto owner = ResolveAggregateOwner(function, 0);
         if (owner.IsValid() && owner.GetIndex() != 0) {
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),
                                                depth, expr_ptr);
         }
+        binder.CountRowOfOuterTable(function);
       }
       // PostgreSQL forbids a set-returning function in an aggregate argument,
       // so generate_series stays the scalar LIST overload there
@@ -822,20 +794,8 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
   // if any) into the full argument list. The positional/named split (and, for
   // capturing functions, the alias capture) is resolved later per candidate
   // overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(function.GetArguments().size());
-  for (idx_t i = 0; i < function.GetArgumentsMutable().size(); i++) {
-    auto& arg = function.GetArgumentsMutable()[i];
-    auto bound_arg = std::move(bound_children[i]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments = FunctionBinder::WithNames(function.GetArguments(),
+                                             std::move(bound_children));
   return BindCall(func, std::move(arguments), function.IsOperator(),
                   function.GetQueryLocation());
 }
@@ -875,7 +835,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
 
   for (idx_t i = 0; i < function.GetArguments().size(); i++) {
     if (i == lambda_expr_idx) {
-      function_child_types.push_back(LogicalType::LAMBDA);
+      function_child_types.emplace_back(LogicalType::LAMBDA);
       continue;
     }
 
@@ -911,13 +871,15 @@ BindResult ExpressionBinder::BindLambdaFunction(
   const FunctionExpression& function, const Object& func,
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
   std::vector<std::unique_ptr<Expression>> bound_children,
-  std::vector<LogicalType> function_child_types, idx_t depth) {
-  auto bind_lambda_function =
-    ScalarsOf(func).functions.front()->GetBindLambdaCallback();
+  const std::vector<LogicalType>& function_child_types, idx_t depth) {
+  const auto& overload = *ScalarsOf(func).functions.front();
+  auto bind_lambda_function = overload.GetBindLambdaCallback();
   ErrorData error;
 
   std::unique_ptr<ParsedExpression> lambda_expr_copy;
-  const bool is_list_reduce = func.header.name == "list_reduce";
+  constexpr std::string_view kListReduce = "list_reduce";
+  const bool is_list_reduce =
+    func.header.name == kListReduce || overload.alias_of == kListReduce;
   if (is_list_reduce) {
     // We have to make this copy before binding in case we have to double-bind
     lambda_expr_copy = lambda_expr.Copy();
@@ -1077,9 +1039,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
 
   // push back the captures into the children vector
-  for (auto& capture : bound_lambda.CapturesMutable()) {
-    bound_function_expr.GetChildrenMutable().push_back(std::move(capture));
-  }
+  bound_function_expr.GetChildrenMutable().append_range(
+    std::views::as_rvalue(bound_lambda.CapturesMutable()));
   // the lambda stays in the children, so it must not hold on to the moved-from
   // capture slots
   bound_lambda.CapturesMutable().clear();
@@ -1099,34 +1060,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
   return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
 }
 
-BindResult ExpressionBinder::BindUnnest(FunctionExpression& expr, idx_t depth,
-                                        bool root_expression) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
-}
-
-BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
-  return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
-}
-
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
   return BindResult(BinderException::Unsupported(
     expr, "STAR expression is not supported here"));
-}
-
-void ExpressionBinder::ThrowIfUnnestInLambda(
-  const ColumnBinding& column_binding) {}
-
-std::string ExpressionBinder::UnsupportedAggregateMessage() {
-  return "Aggregate functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedWindowMessage() {
-  return "Window functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedUnnestMessage() {
-  return "UNNEST not supported here";
 }
 
 }  // namespace duckdb

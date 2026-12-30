@@ -1,0 +1,389 @@
+# || takes an element beside an array, and an array beside an array of such arrays
+query
+SELECT ARRAY[1, 2] || 3 AS appended, 0 || ARRAY[1, 2] AS prepended, 0 || ARRAY[1, 2] || 3 || 4 AS chain, ARRAY[1, 2] || 3.5 = ARRAY[1, 2, 3.5] AS wider, '{}'::int[] || 1 AS to_empty;
+----
+appended	prepended	chain	wider	to_empty
+{1,2,3}	{0,1,2}	{0,1,2,3,4}	t	{1}
+
+
+query
+SELECT ARRAY[1, 2] || NULL::int AS null_element, ARRAY[1, 2] || NULL AS null_array, NULL::int[] || 3 AS to_null, 3 || NULL::int[] AS before_null, NULL::int[] || NULL::int AS both;
+----
+null_element	null_array	to_null	before_null	both
+{1,2,NULL}	{1,2}	{3}	{3}	{NULL}
+
+
+query
+SELECT ARRAY['a', 'b'] || 'c'::text AS element, ARRAY['a', 'b'] || '{c,d}' AS literal, ARRAY[1, 2] || '{3}' AS numbers, '{0}' || ARRAY[1, 2] AS before, ARRAY[1, 2] || '{}' AS nothing;
+----
+element	literal	numbers	before	nothing
+{a,b,c}	{a,b,c,d}	{1,2,3}	{0,1,2}	{1,2}
+
+
+query
+SELECT ARRAY[[1, 2], [3, 4]] || ARRAY[5, 6] AS row_after, ARRAY[5, 6] || ARRAY[[1, 2], [3, 4]] AS row_before, ARRAY[[1, 2]] || ARRAY[[3, 4]] AS rows;
+----
+row_after	row_before	rows
+{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{1,2},{3,4}}
+
+
+# the braces of a quoted constant are its dimensions
+query
+SELECT ARRAY[[1, 2], [3, 4]] || '{5,6}' AS row_after, '{5,6}' || ARRAY[[1, 2]] AS row_before, ARRAY[1, 2] || '{{3,4}}' AS before_rows, ARRAY[1, 2] || E' {\t3, 4 } ' AS with_spaces, ARRAY[['a']] || '{{b}}' AS rows;
+----
+row_after	row_before	before_rows	with_spaces	rows
+{{1,2},{3,4},{5,6}}	{{5,6},{1,2}}	{{1,2},{3,4}}	{1,2,3,4}	{{a},{b}}
+
+
+# a NULL or empty array adds nothing to an array of arrays, a NULL element is an element
+query
+SELECT ARRAY[[1, 2], [3, 4]] || NULL::int[] AS null_row, ARRAY[[1, 2], [3, 4]] || '{}'::int[] AS empty_row, NULL::int[] || ARRAY[[1, 2]] AS null_before, ARRAY[[1, 2]] || '{}' AS empty_literal, ARRAY[ARRAY['a']] || ARRAY[NULL]::text[] AS row_of_null;
+----
+null_row	empty_row	null_before	empty_literal	row_of_null
+{{1,2},{3,4}}	{{1,2},{3,4}}	{{1,2}}	{{1,2}}	{{a},{NULL}}
+
+
+# the type of an array of arrays says so, an empty one in PostgreSQL has no dimensions
+onlyif postgres
+query
+SELECT NULL::int[][] || ARRAY[5, 6] AS to_null, ARRAY[5, 6] || '{}'::int[][] AS to_empty;
+----
+to_null	to_empty
+{5,6}	{5,6}
+
+
+skipif postgres
+query
+SELECT NULL::int[][] || ARRAY[5, 6] AS to_null, ARRAY[5, 6] || '{}'::int[][] AS to_empty;
+----
+to_null	to_empty
+{{5,6}}	{{5,6}}
+
+
+query
+SELECT ARRAY[date '2020-01-01'] || date '2020-01-02' AS dates, ARRAY[true] || false AS booleans, ARRAY[1::smallint] || 2::smallint AS smallints, ARRAY[1.5::real] || 2.5::real AS reals, ARRAY[interval '1 day'] || interval '2 days' AS intervals, ARRAY['00000000-0000-0000-0000-000000000001'::uuid] || '00000000-0000-0000-0000-000000000002'::uuid AS uuids, ARRAY['\x01'::bytea] || '\x02'::bytea AS bytes;
+----
+dates	booleans	smallints	reals	intervals	uuids	bytes
+{2020-01-01,2020-01-02}	{t,f}	{1,2}	{1.5,2.5}	{"1 day","2 days"}	{00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002}	{"\\\\x01","\\\\x02"}
+
+
+query
+SELECT ARRAY[ROW(1, 'a'::text)] || ROW(2, 'b'::text) AS records, ARRAY['{"a":1}'::json] || '{"b":2}'::json AS documents, ARRAY['{[1,2)}'::int4multirange] || '{[3,4)}'::int4multirange AS multiranges, ARRAY['[1,2)'::int4range] || '[3,4)'::int4range AS ranges;
+----
+records	documents	multiranges	ranges
+{"(1,a)","(2,b)"}	{"{\\"a\\":1}","{\\"b\\":2}"}	{"{[1,2)}","{[3,4)}"}	{"[1,2)","[3,4)"}
+
+
+# a multirange isn't an array of ranges
+query
+SELECT '{[1,2)}'::int4multirange || '{[3,4)}' AS joined, pg_typeof('{[1,2)}'::int4multirange || '{[3,4)}') AS type;
+----
+joined	type
+{[1,2)}{[3,4)}	text
+
+
+query
+SELECT array_to_string('1 2'::int2vector || 3::int2, ',') AS vector_and_element, array_to_string('1 2'::int2vector || '{3,4}', ',') AS vector_and_literal, ARRAY['1 2'::int2vector] || '3 4'::int2vector AS vectors, ARRAY['1 2'::int2vector] || ''::int2vector AS empty_vector, ARRAY['x']::varchar(5)[] || 'longer than that'::text AS wider_text;
+----
+vector_and_element	vector_and_literal	vectors	empty_vector	wider_text
+1,2,3	1,2,3,4	{"1 2","3 4"}	{"1 2",""}	{x,"longer than that"}
+
+
+# fixed-size arrays join as lists do, the rows of a list may differ in length
+skipif postgres
+query
+SELECT array_value(1, 2) || 3 AS element, array_value(1, 2) || '{3}' AS literal, 0 || array_value(1, 2) AS before, ARRAY[array_value(1, 2)] || array_value(3, 4) AS fixed_row, ARRAY[[1, 2]] || array_value(3, 4) AS row_of_list, ARRAY[array_value(1, 2)] || NULL::INT[2] AS null_row, (ARRAY[[1, 2]] || ARRAY[3])[2] AS uneven_row, ARRAY[MAP {'a': 1}] || MAP {'b': 2} = ARRAY[MAP {'a': 1}, MAP {'b': 2}] AS maps, cardinality(ARRAY[MAP {'a': 1}] || MAP([], [])::MAP(TEXT, INT)) AS with_empty_map;
+----
+element	literal	before	fixed_row	row_of_list	null_row	uneven_row	maps	with_empty_map
+{1,2,3}	{1,2,3}	{0,1,2}	{{1,2},{3,4}}	{{1,2},{3,4}}	{{1,2}}	{3}	t	2
+
+
+statement ok
+CREATE DOMAIN aae_tags AS TEXT[];
+
+
+query
+SELECT '{a}'::aae_tags || 'b'::text AS after, 'b'::text || '{a}'::aae_tags AS before, '{a}'::aae_tags || '{b,c}' AS literal, ARRAY[['x']] || '{a}'::aae_tags AS row_after;
+----
+after	before	literal	row_after
+{a,b}	{b,a}	{a,b,c}	{{x},{a}}
+
+
+query
+SELECT cardinality(ARRAY['{a,b}'::aae_tags, '{c}'::aae_tags]) AS domains, cardinality(ARRAY['1 2'::int2vector, '3 4 5'::int2vector]) AS vectors, cardinality('{a,b}'::aae_tags) AS one, cardinality(ARRAY[['a','b'],['c','d']]) AS rows;
+----
+domains	vectors	one	rows
+2	2	2	4
+
+
+statement ok
+DROP DOMAIN aae_tags;
+
+
+statement ok
+CREATE TABLE aae (id INT, tags TEXT[], tag TEXT, rows INT[][], nums INT[], num INT);
+
+
+statement ok
+INSERT INTO aae VALUES (1, '{a,b}', 'c', '{{1,2},{3,4}}', '{5,6}', 7), (2, '{}', 'a text of more than twelve bytes', '{{1,2}}', '{}', 8), (3, NULL, 'e', '{{1,2}}', NULL, NULL), (4, '{f}', NULL, '{{1,2}}', '{5,NULL}', 9), (5, NULL, NULL, NULL, NULL, NULL), (6, '{g,NULL,"another text of more than twelve bytes"}', 'h', '{}', '{}', 0), (7, '{i}', '', NULL, '{}', 1);
+
+
+query
+SELECT id, tags || tag AS after, tag || tags AS before, tags || tag || tag || tags AS chain FROM aae ORDER BY id;
+----
+id	after	before	chain
+1	{a,b,c}	{c,a,b}	{a,b,c,c,a,b}
+2	{"a text of more than twelve bytes"}	{"a text of more than twelve bytes"}	{"a text of more than twelve bytes","a text of more than twelve bytes"}
+3	{e}	{e}	{e,e}
+4	{f,NULL}	{NULL,f}	{f,NULL,NULL,f}
+5	{NULL}	{NULL}	{NULL,NULL}
+6	{g,NULL,"another text of more than twelve bytes",h}	{h,g,NULL,"another text of more than twelve bytes"}	{g,NULL,"another text of more than twelve bytes",h,h,g,NULL,"another text of more than twelve bytes"}
+7	{i,""}	{"",i}	{i,"","",i}
+
+
+query
+SELECT id, rows || nums AS after, nums || rows AS before, rows || nums || rows || nums AS chain FROM aae ORDER BY id;
+----
+id	after	before	chain
+1	{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{1,2},{3,4},{5,6},{1,2},{3,4},{5,6}}
+2	{{1,2}}	{{1,2}}	{{1,2},{1,2}}
+3	{{1,2}}	{{1,2}}	{{1,2},{1,2}}
+4	{{1,2},{5,NULL}}	{{5,NULL},{1,2}}	{{1,2},{5,NULL},{1,2},{5,NULL}}
+5	NULL	NULL	NULL
+6	{}	{}	{}
+7	{}	{}	{}
+
+
+query
+SELECT id, nums || num AS after, num || nums AS before, nums || num || NULL::int || nums || 5 AS chain FROM aae ORDER BY id;
+----
+id	after	before	chain
+1	{5,6,7}	{7,5,6}	{5,6,7,NULL,5,6,5}
+2	{8}	{8}	{8,NULL,5}
+3	{NULL}	{NULL}	{NULL,NULL,5}
+4	{5,NULL,9}	{9,5,NULL}	{5,NULL,9,NULL,5,NULL,5}
+5	{NULL}	{NULL}	{NULL,NULL,5}
+6	{0}	{0}	{0,NULL,5}
+7	{1}	{1}	{1,NULL,5}
+
+
+query
+SELECT id, tags || 'x'::text || 'y'::text AS constants, 'x' || tag || tags AS joined_first, tags || (tag || '!') AS computed, tags || '{x,NULL}' AS literal, tags || upper(tag) AS called FROM aae ORDER BY id;
+----
+id	constants	joined_first	computed	literal	called
+1	{a,b,x,y}	{xc,a,b}	{a,b,c!}	{a,b,x,NULL}	{a,b,C}
+2	{x,y}	{"xa text of more than twelve bytes"}	{"a text of more than twelve bytes!"}	{x,NULL}	{"A TEXT OF MORE THAN TWELVE BYTES"}
+3	{x,y}	{xe}	{e!}	{x,NULL}	{E}
+4	{f,x,y}	{NULL,f}	{f,NULL}	{f,x,NULL}	{f,NULL}
+5	{x,y}	{NULL}	{NULL}	{x,NULL}	{NULL}
+6	{g,NULL,"another text of more than twelve bytes",x,y}	{xh,g,NULL,"another text of more than twelve bytes"}	{g,NULL,"another text of more than twelve bytes",h!}	{g,NULL,"another text of more than twelve bytes",x,NULL}	{g,NULL,"another text of more than twelve bytes",H}
+7	{i,x,y}	{x,i}	{i,!}	{i,x,NULL}	{i,""}
+
+
+# the same through a filter, a join and a subquery, where the rows are picked from their chunk
+query
+SELECT a.id, b.id AS other, a.nums || b.num AS after, b.num || a.nums AS before, ARRAY[ARRAY[a.id, 0]] || b.nums[1:2] AS row_after FROM aae a JOIN aae b ON a.id <> b.id AND a.id % 3 = b.id % 3 WHERE a.id > 1 ORDER BY a.id, b.id;
+----
+id	other	after	before	row_after
+2	5	{NULL}	{NULL}	{{2,0}}
+3	6	{0}	{0}	{{3,0}}
+4	1	{5,NULL,7}	{7,5,NULL}	{{4,0},{5,6}}
+4	7	{5,NULL,1}	{1,5,NULL}	{{4,0}}
+5	2	{8}	{8}	{{5,0}}
+6	3	{NULL}	{NULL}	{{6,0}}
+7	1	{7}	{7}	{{7,0},{5,6}}
+7	4	{9}	{9}	{{7,0},{5,NULL}}
+
+
+query
+SELECT id, (SELECT nums || o.num FROM aae i WHERE i.id = o.id % 2 + 1) AS subquery, CASE WHEN id % 2 = 0 THEN nums || num ELSE num || nums END AS either FROM aae o ORDER BY id;
+----
+id	subquery	either
+1	{7}	{7,5,6}
+2	{5,6,8}	{8}
+3	{NULL}	{NULL}
+4	{5,6,9}	{5,NULL,9}
+5	{NULL}	{NULL}
+6	{5,6,0}	{0}
+7	{1}	{1}
+
+
+# lists of every length, more rows than a chunk holds
+query
+SELECT count(*) AS rows, sum(cardinality(after)) AS values, count(*) FILTER (WHERE after[1:cardinality(list)] IS DISTINCT FROM list OR after[cardinality(after)] IS DISTINCT FROM i OR before[2:] IS DISTINCT FROM list OR before[1] IS DISTINCT FROM i) AS wrong FROM (SELECT i, list, list || i AS after, i || list AS before FROM (SELECT i, ARRAY(SELECT nullif(v, 3) FROM generate_series(1, i % 60) AS s(v) ORDER BY v) AS list FROM generate_series(1, 5000) AS t(i)) l) q;
+----
+rows	values	wrong
+5000	152120	0
+
+
+query
+SELECT count(*) AS rows, sum(cardinality(after)) AS values, md5(string_agg(array_to_string(after, ',', '-'), ';' ORDER BY i)) AS all_values FROM (SELECT i, texts || ('last ' || i)::text || texts AS after FROM (SELECT i, ARRAY(SELECT CASE WHEN v % 4 = 0 THEN NULL ELSE repeat('t', v) END FROM generate_series(1, i % 17) AS s(v) ORDER BY v) AS texts FROM generate_series(1, 5000) AS t(i)) l) q;
+----
+rows	values	all_values
+5000	84974	a3e8294c26428688fc122c877f906ede
+
+
+statement ok
+PREPARE aae_parameters(INT, TEXT, INT[]) AS SELECT id, nums || $1 AS after, $1 || nums AS before, tags || $2 AS tag_after, rows || $3 AS row_after FROM aae WHERE id < 4 ORDER BY id;
+
+
+query
+EXECUTE aae_parameters(10, 'p', '{11,12}');
+----
+id	after	before	tag_after	row_after
+1	{5,6,10}	{10,5,6}	{a,b,p}	{{1,2},{3,4},{11,12}}
+2	{10}	{10}	{p}	{{1,2},{11,12}}
+3	{10}	{10}	{p}	{{1,2},{11,12}}
+
+
+query
+EXECUTE aae_parameters(NULL, NULL, NULL);
+----
+id	after	before	tag_after	row_after
+1	{5,6,NULL}	{NULL,5,6}	{a,b,NULL}	{{1,2},{3,4}}
+2	{NULL}	{NULL}	{NULL}	{{1,2}}
+3	{NULL}	{NULL}	{NULL}	{{1,2}}
+
+
+statement ok
+DEALLOCATE aae_parameters;
+
+
+statement ok
+UPDATE aae SET tags = tags || 'new'::text, rows = rows || nums, nums = nums || num WHERE id < 4;
+
+
+query
+SELECT id, tags, rows, nums FROM aae WHERE id < 4 ORDER BY id;
+----
+id	tags	rows	nums
+1	{a,b,new}	{{1,2},{3,4},{5,6}}	{5,6,7}
+2	{new}	{{1,2}}	{8}
+3	{new}	{{1,2}}	{NULL}
+
+
+statement ok
+CREATE VIEW aae_view AS SELECT id, tags || 'v'::text AS tags, 0 || nums AS nums FROM aae;
+
+
+query
+SELECT * FROM aae_view WHERE id < 3 ORDER BY id;
+----
+id	tags	nums
+1	{a,b,new,v}	{0,5,6,7}
+2	{new,v}	{0,8}
+
+
+statement ok
+DROP VIEW aae_view;
+
+
+# an index keeps the expression with its element
+skipif postgres
+statement ok
+CREATE TABLE aae_index (id INT PRIMARY KEY, tags TEXT[], tag TEXT);
+
+
+skipif postgres
+statement ok
+CREATE INDEX aae_index_constant ON aae_index USING inverted ((tags || 'last'::text));
+
+
+skipif postgres
+statement ok
+CREATE INDEX aae_index_column ON aae_index USING inverted ((tags || tag));
+
+
+skipif postgres
+statement ok
+INSERT INTO aae_index VALUES (1, '{a,b}', 'c'), (2, NULL, 'd'), (3, '{}', NULL);
+
+
+skipif postgres
+query
+SELECT id, 'last' = ANY(tags || 'last'::text) AS has_last, 'd' = ANY(tags || tag) AS has_d FROM aae_index ORDER BY id;
+----
+id	has_last	has_d
+1	t	f
+2	t	t
+3	t	NULL
+
+
+skipif postgres
+statement ok
+DROP TABLE aae_index;
+
+
+statement error (malformed array literal: "c"|Type VARCHAR with value 'c' can't be cast to the destination type VARCHAR\[\])
+SELECT ARRAY['a', 'b'] || 'c';
+
+
+statement error (operator does not exist: text\[\] \|\| integer|Cannot concatenate types VARCHAR\[\] and INTEGER - an explicit cast is required)
+SELECT ARRAY['a', 'b'] || 3;
+
+
+statement error (operator does not exist: integer\[\] \|\| text|Cannot concatenate types INTEGER\[\] and VARCHAR - an explicit cast is required)
+SELECT ARRAY[1, 2] || 'c'::text;
+
+
+statement error (argument must be empty or one-dimensional array|Cannot concatenate types INTEGER\[\]\[\] and INTEGER - an explicit cast is required)
+SELECT ARRAY[[1, 2]] || 3;
+
+
+statement error (cannot concatenate incompatible arrays|Cannot concatenate lists of types INTEGER\[\] and INTEGER\[\]\[\]\[\] - an explicit cast is required)
+SELECT ARRAY[1, 2] || '{{{3}}}';
+
+
+query
+SELECT array_cat(ARRAY[[1, 2], [3, 4]], ARRAY[5, 6]) AS row_after, array_cat(ARRAY[5, 6], ARRAY[[1, 2], [3, 4]]) AS row_before, array_cat(ARRAY[[[1]]], ARRAY[[2]]) AS deeper;
+----
+row_after	row_before	deeper
+{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{{1}},{{2}}}
+
+
+query
+SELECT array_cat(ARRAY[[1, 2]], NULL::int[]) AS null_row, array_cat(ARRAY[[1, 2]], '{}'::int[]) AS empty_row, array_cat(NULL::int[], ARRAY[[1, 2]]) AS before;
+----
+null_row	empty_row	before
+{{1,2}}	{{1,2}}	{{1,2}}
+
+
+statement ok
+CREATE TABLE array_cat_rows (id INTEGER, n INTEGER[][], a INTEGER[]);
+
+
+statement ok
+INSERT INTO array_cat_rows VALUES (1, '{{1,2},{3,4}}', '{5,6}'), (2, NULL, '{7,8}'), (3, '{{9,10}}', NULL), (4, NULL, NULL), (5, '{{11,12}}', '{13,NULL}');
+
+
+query
+SELECT id, array_cat(n, a) AS row_after, array_cat(a, n) AS row_before, array_cat(n, ARRAY[0, 0]) AS constant_row, array_cat(ARRAY[[0, 0]], a) AS constant_rows, n || a AS joined FROM array_cat_rows WHERE n IS NOT NULL ORDER BY id;
+----
+id	row_after	row_before	constant_row	constant_rows	joined
+1	{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{1,2},{3,4},{0,0}}	{{0,0},{5,6}}	{{1,2},{3,4},{5,6}}
+3	{{9,10}}	{{9,10}}	{{9,10},{0,0}}	{{0,0}}	{{9,10}}
+5	{{11,12},{13,NULL}}	{{13,NULL},{11,12}}	{{11,12},{0,0}}	{{0,0},{13,NULL}}	{{11,12},{13,NULL}}
+
+
+query
+SELECT id FROM array_cat_rows WHERE array_cat(n, a) IS NULL OR (array_cat(ARRAY[[0, 0]], a))[2][1] = 7 ORDER BY id;
+----
+id
+2
+4
+
+
+statement ok
+DROP TABLE array_cat_rows;
+
+
+statement error (cannot concatenate incompatible arrays|Cannot concatenate lists of types INTEGER\[\]\[\]\[\] and INTEGER\[\] - an explicit cast is required)
+SELECT array_cat(ARRAY[[[1]]], ARRAY[2]);
+
+
+statement error (function array_cat\(integer\[\], integer\) does not exist|No function matches the given name and argument types 'array_cat\(INTEGER\[\], INTEGER_LITERAL\)')
+SELECT array_cat(ARRAY[1, 2], 3);
+
+
+statement ok
+DROP TABLE aae;

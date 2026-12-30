@@ -517,6 +517,10 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
         step1[i] = fit.means[2] - fit.means[1];
       }
     }
+    if (_lay.half) {
+      Refine(_sample.data(), rows);
+      RefineDone();
+    }
     _sample.clear();
     _sample.shrink_to_fit();
   }
@@ -584,8 +588,9 @@ class BinaryQuantizerStats final : public QuantizerStats {
 template<VectorMetric M>
 class BinaryQuantizerCodebook final : public QuantizerCodebook {
  public:
-  BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,
-                          std::span<const float> query)
+  BinaryQuantizerCodebook(
+    const std::shared_ptr<const BinaryQuantizerStats<M>>& stats,
+    std::span<const float> query)
     : BinaryQuantizerCodebook{stats, query, stats->QueryBits(), false} {}
 
   BinaryQuantizerCodebook(std::shared_ptr<const BinaryQuantizerStats<M>> stats,

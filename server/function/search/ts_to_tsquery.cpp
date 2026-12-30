@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <optional>
 #include <span>
@@ -28,8 +29,10 @@
 #include "iresearch/analysis/tokenizers/shingle.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -54,9 +57,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
   size_t i = 0;
   const size_t n = text.size();
   while (i < n) {
-    while (i < n && std::isspace(static_cast<unsigned char>(text[i]))) {
-      ++i;
-    }
+    i = irs::SkipSpaces(text, i);
     if (i >= n) {
       break;
     }
@@ -65,7 +66,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     if (text[i] == '-') {
       neg = true;
       ++i;
-      if (i >= n || std::isspace(static_cast<unsigned char>(text[i]))) {
+      if (i >= n || absl::ascii_isspace(text[i])) {
         // lone '-' -- ignore
         continue;
       }
@@ -94,8 +95,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
     }
 
     size_t start = i;
-    while (i < n && !std::isspace(static_cast<unsigned char>(text[i])) &&
-           text[i] != '"') {
+    while (i < n && !absl::ascii_isspace(text[i]) && text[i] != '"') {
       ++i;
     }
     if (i == start) {
@@ -277,16 +277,30 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
   }
 
   const SearchColumnInfo* Find(irs::field_id field) const {
-    const auto it = absl::c_find_if(_held, [&](const SearchColumnInfo& info) {
-      return info.field_id == field;
-    });
-    return it == _held.end() ? nullptr : &*it;
+    return irs::FindBy(_held, &SearchColumnInfo::field_id, field);
   }
 
  private:
   const FieldSetGetter* _fields;
   mutable std::vector<SearchColumnInfo> _held;
 };
+
+bool MatchesWithoutTokens(const irs::Filter& filter) {
+  if (filter.type() == irs::Type<irs::All>::id()) {
+    return true;
+  }
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return false;
+  }
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(filter);
+  const auto matching = [&](irs::Occur occur) {
+    return static_cast<size_t>(absl::c_count_if(
+      node.Filters(occur),
+      [](const auto& child) { return child && MatchesWithoutTokens(*child); }));
+  };
+  return matching(irs::Occur::Must) == node.Size(irs::Occur::Must) &&
+         matching(irs::Occur::Should) >= node.MinShouldMatch();
+}
 
 void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
                    const SearchColumnInfo& column_info,
@@ -317,6 +331,10 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_tsquery parse error: ", parser_ctx.error_message),
       ERR_HINT(kSyntaxHint));
+  }
+  if (column_info.nullable && !column_info.index_fields &&
+      MatchesWithoutTokens(root)) {
+    AddNullMarkers({&root, irs::Occur::MustNot}, NullMarkerOf(column_info));
   }
   PlanPhrases(root, ctx.client_context, [&](irs::field_id field) {
     if (field == parser_ctx.default_field_id) {

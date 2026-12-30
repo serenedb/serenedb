@@ -22,8 +22,7 @@
 
 #include <algorithm>
 
-namespace duckdb {
-namespace message {
+namespace duckdb::message {
 
 Buffer::Buffer(size_t min_growth, size_t max_growth, size_t flush_size,
                std::function<void(SequenceView)> flush_callback)
@@ -320,5 +319,4 @@ void Buffer::FreeTill(const Chunk* end) {
   }
 }
 
-}  // namespace message
-}  // namespace duckdb
+}  // namespace duckdb::message

@@ -16,6 +16,7 @@ target_sources(
         index/sink_writer.cpp
         index_scan/ahead.cpp
         index_scan/ann.cpp
+        index_scan/ann_join.cpp
         index_scan/barrier.cpp
         index_scan/bind.cpp
         index_scan/claim.cpp
@@ -288,7 +289,6 @@ sdb_unity_sources(
     execution_scan
     scan/column_data_scan.cpp
     scan/dummy_scan.cpp
-    scan/empty_result.cpp
     scan/expression_scan.cpp
     scan/positional_scan.cpp
     scan/row_group_reorderer.cpp

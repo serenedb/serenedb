@@ -27,8 +27,10 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -189,43 +191,16 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
 }
 
 ObjectType ObjectTypeOf(Kind kind) noexcept {
-  switch (kind) {
-    using enum ObjectType;
-    case Kind::View:
-      return View;
-    case Kind::Sequence:
-      return Sequence;
-    case Kind::Index:
-      return Index;
-    case Kind::Type:
-      return Type;
-    case Kind::Function:
-      return Function;
-    case Kind::Dictionary:
-      return Dictionary;
-    case Kind::Job:
-      return Job;
-    case Kind::Trigger:
-      return Trigger;
-    case Kind::Schema:
-      return Schema;
-    case Kind::Database:
-      return Database;
-    case Kind::Server:
-      return Server;
-    case Kind::Wrapper:
-      return Wrapper;
-    case Kind::Tablespace:
-      return Tablespace;
-    case Kind::Role:
-      return Role;
-    case Kind::Secret:
-      return Secret;
-    case Kind::Subscription:
-      return Subscription;
-    default:
-      return Table;
-  }
+  static constexpr auto kTypes = [] {
+    std::array<ObjectType, std::numeric_limits<uint8_t>::max() + 1> types;
+    types.fill(ObjectType::Table);
+    for (const auto type :
+         std::views::reverse(magic_enum::enum_values<ObjectType>())) {
+      types[std::to_underlying(duckdb::KindOf(type))] = type;
+    }
+    return types;
+  }();
+  return kTypes[std::to_underlying(kind)];
 }
 
 ObjectType ObjectTypeOf(const Object& object) noexcept {
@@ -1113,10 +1088,6 @@ duckdb::QualifiedName Printer::NameOf(
   return name;
 }
 
-duckdb::QualifiedName Printer::SubjectOf(const Object& object) const {
-  return _pretty ? NameOf(object) : Whole().NameOf(object);
-}
-
 bool Printer::CallsOnlyBuiltin(const Identifier& name,
                                const ArgumentNames& arguments) const {
   if (!_caller) {
@@ -1156,10 +1127,6 @@ void Printer::Shorten(std::vector<duckdb::OrderByNode>& orders) const {
       order.type = duckdb::OrderType::ORDER_DEFAULT;
     }
   }
-}
-
-std::string Printer::Name(const Object& object) const {
-  return NameOf(object).ToString();
 }
 
 std::string Printer::ArgumentTypes(const Object& function) const {

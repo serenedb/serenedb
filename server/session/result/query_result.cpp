@@ -47,8 +47,6 @@ BaseQueryResult::BaseQueryResult(ErrorData error)
   D_ASSERT(this->error.HasError());
 }
 
-BaseQueryResult::~BaseQueryResult() = default;
-
 void BaseQueryResult::ThrowError(const std::string& prepended_message) const {
   D_ASSERT(HasError());
   error.Throw(prepended_message);
@@ -70,33 +68,9 @@ bool BaseQueryResult::HasError() const {
   return !success;
 }
 
-const ExceptionType& BaseQueryResult::GetErrorType() const {
-  return error.Type();
-}
-
 const std::string& BaseQueryResult::GetError() const {
   D_ASSERT(HasError());
   return error.Message();
-}
-
-ErrorData& BaseQueryResult::GetErrorObject() { return error; }
-
-idx_t BaseQueryResult::ColumnCount() const { return types.size(); }
-
-StatementType BaseQueryResult::GetStatementType() const {
-  return statement_type;
-}
-
-const StatementProperties& BaseQueryResult::GetStatementProperties() const {
-  return properties;
-}
-
-const std::vector<LogicalType>& BaseQueryResult::GetTypes() const {
-  return types;
-}
-
-const std::vector<Identifier>& BaseQueryResult::GetNames() const {
-  return names;
 }
 
 //===--------------------------------------------------------------------===//
@@ -278,10 +252,6 @@ std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 const ResultFormat& QueryResult::Format() const {
   D_ASSERT(format);
   return *format;
-}
-
-void QueryResult::AdoptCollected(QueryResult& produced) {
-  collection = std::move(produced.collection);
 }
 
 void QueryResult::ThrowFormatMismatch(const char* expected) const {

@@ -16,15 +16,13 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/utils/system/user.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
 #ifdef _WIN32
 #include "iresearch/utils/system/windows_util.hpp"
-#ifdef __MINGW32__
-// need to manually define this for mingw
-extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
-                                                      PDWORD);
-#endif
 #else
 #include <unistd.h>
 
@@ -43,12 +41,7 @@ extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
 #include <climits>
 #include <cstring>
 #elif defined(__APPLE__)
-// See e.g.:
-// https://opensource.apple.com/source/CarbonHeaders/CarbonHeaders-18.1/TargetConditionals.h.auto.html
-#include <TargetConditionals.h>
-#if not(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE == 1)
 #include <libproc.h>
-#endif
 #endif
 
 namespace duckdb {
@@ -96,26 +89,18 @@ std::string FormatProcessDescription(std::string_view process_name,
 
 }  // namespace
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE
+#if defined(__APPLE__)
 
-std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
   std::string process_name, process_owner;
-  // macOS >= 10.7 has PROC_PIDT_SHORTBSDINFO
-#ifdef PROC_PIDT_SHORTBSDINFO
   struct proc_bsdshortinfo proc;
   if (proc_pidinfo(static_cast<pid_t>(pid), PROC_PIDT_SHORTBSDINFO, 0, &proc,
                    PROC_PIDT_SHORTBSDINFO_SIZE) ==
       PROC_PIDT_SHORTBSDINFO_SIZE) {
     process_name = proc.pbsi_comm;  // only a short version however, let's take
                                     // it in case proc_pidpath() below fails
-    auto pw = getpwuid(proc.pbsi_uid);
-    if (pw) {
-      process_owner = pw->pw_name;
-    }
+    process_owner = irs::UserNameOf(proc.pbsi_uid);
   }
-#else
-  return std::string();
-#endif
   // try to get a better process name (full path)
   char full_exec_path[PROC_PIDPATHINFO_MAXSIZE];
   if (proc_pidpath(static_cast<pid_t>(pid), full_exec_path,
@@ -127,55 +112,29 @@ std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
 
 #elif defined(__linux__)
 
-std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
-  std::string process_name, process_owner;
-
-  try {
-    auto cmdline_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/cmdline"),
-                                    FileFlags::FILE_FLAGS_READ);
-    auto cmdline = cmdline_file->ReadLine(QueryContext());
-    process_name = basename(const_cast<char*>(
-      cmdline.c_str()));  // NOLINT: old C API does not take const
-  } catch (std::exception&) {
-    // ignore
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
+  const auto directory = absl::StrCat("/proc/", pid);
+  std::string process_name;
+  if (auto command = irs::ReadFile(directory + "/cmdline")) {
+    process_name = basename(command->data());
   }
-
   // we would like to provide a full path to the executable if possible but we
   // might not have rights
-  {
-    char exe_target[PATH_MAX];
-    memset(exe_target, '\0', PATH_MAX);
-    auto proc_exe_link = absl::StrCat("/proc/", pid, "/exe");
-    auto readlink_n = readlink(proc_exe_link.c_str(), exe_target, PATH_MAX);
-    if (readlink_n > 0) {
-      process_name = exe_target;
-    }
+  char exe_target[PATH_MAX];
+  const auto length =
+    readlink((directory + "/exe").c_str(), exe_target, sizeof(exe_target));
+  if (length > 0) {
+    process_name.assign(exe_target, static_cast<size_t>(length));
   }
-
-  // try to find out who created that process
-  try {
-    auto loginuid_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/loginuid"),
-                                     FileFlags::FILE_FLAGS_READ);
-    auto loginuid = loginuid_file->ReadLine(QueryContext());
-    int32_t uid = 0;
-    if (fast_float::from_chars(loginuid.data(),
-                               loginuid.data() + loginuid.size(), uid)
-          .ec == std::errc{}) {
-      auto pw = getpwuid(uid);
-      if (pw) {
-        process_owner = pw->pw_name;
-      }
-    }
-  } catch (std::exception&) {
-    // ignore
-  }
-
-  return FormatProcessDescription(process_name, process_owner, pid);
+  const auto login = irs::ReadFile(directory + "/loginuid").value_or("");
+  const auto uid = irs::ParseNumber<int32_t>(absl::StripAsciiWhitespace(login));
+  return FormatProcessDescription(
+    process_name, uid ? irs::UserNameOf(static_cast<uint32_t>(*uid)) : "", pid);
 }
 
 #elif defined(_WIN32)
 
-std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
   auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
                              static_cast<DWORD>(pid));
   if (!process) {
@@ -195,7 +154,7 @@ std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
 
 #else
 
-std::string ProcessUtil::GetProcessDescription(FileSystem& fs, int64_t pid) {
+std::string ProcessUtil::GetProcessDescription(int64_t pid) {
   return std::string();
 }
 

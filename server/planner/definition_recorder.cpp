@@ -24,7 +24,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <ranges>
 #include <span>
+#include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -207,11 +209,6 @@ void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
 }
 
 void DefinitionRecorder::Found(uint32_t node,
-                               const sdb::catalog::Object& object) {
-  Found(node, object, ReferenceTo(object));
-}
-
-void DefinitionRecorder::Found(uint32_t node,
                                const sdb::catalog::Object& object,
                                Reference reference) {
   if (node == 0) {
@@ -345,16 +342,6 @@ void DefinitionRecorder::Name(uint32_t node, uint32_t parts_after,
   }
 }
 
-void DefinitionRecorder::JoinColumns(uint32_t node,
-                                     std::vector<Identifier> columns) {
-  _answers[node].join_columns = std::move(columns);
-}
-
-void DefinitionRecorder::InsertColumns(uint32_t node,
-                                       std::vector<Identifier> columns) {
-  _answers[node].insert_columns = std::move(columns);
-}
-
 void DefinitionRecorder::MergeColumns(
   uint32_t node, std::vector<Identifier> columns,
   std::vector<std::unique_ptr<ParsedExpression>> values) {
@@ -398,30 +385,6 @@ uint32_t DefinitionRecorder::DotCall(uint32_t node) {
   return _answers[node].dot_call;
 }
 
-void DefinitionRecorder::Arguments(
-  uint32_t node, std::vector<std::unique_ptr<ParsedExpression>> arguments) {
-  _answers[node].arguments = std::move(arguments);
-}
-
-void DefinitionRecorder::Replace(uint32_t node,
-                                 std::unique_ptr<ParsedExpression> columns) {
-  _answers[node].columns = std::move(columns);
-}
-
-void DefinitionRecorder::Replace(uint32_t node,
-                                 std::unique_ptr<TableRef> relation) {
-  _answers[node].relation = std::move(relation);
-}
-
-void DefinitionRecorder::EnumValues(uint32_t node, size_t pivot,
-                                    std::vector<PivotColumnEntry> entries) {
-  _answers[node].enum_values.emplace_back(pivot, std::move(entries));
-}
-
-void DefinitionRecorder::Order(uint32_t node, SortOrder order) {
-  _answers[node].order = order;
-}
-
 void DefinitionRecorder::SameAs(const ParsedExpression& item,
                                 const ParsedExpression& used) {
   const auto items = NodesOf(item);
@@ -448,34 +411,41 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
       column.type = WithoutRemoteName(column.type);
     }
   }
-  absl::c_copy(answer.virtual_columns, std::back_inserter(seen.columns));
+  seen.columns.append_range(answer.virtual_columns);
   return seen;
 }
 
 void DefinitionRecorder::Share() {
+  bool learned = true;
   const auto take = [&](Answer& to, const Answer& from) {
-    if (!to.reference && !to.in_tree) {
+    if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
       to.builtin_schema = from.builtin_schema;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
       to.virtual_columns = from.virtual_columns;
+      learned = true;
     }
-    if (to.column == 0) {
+    if (to.column == 0 && from.column != 0) {
       to.column = from.column;
       to.fields = from.fields;
+      learned = true;
     }
-    if (to.row_fields.empty()) {
+    if (to.row_fields.empty() && !from.row_fields.empty()) {
       to.row_fields = from.row_fields;
+      learned = true;
     }
-    if (!to.order) {
+    if (!to.order && from.order) {
       to.order = from.order;
+      learned = true;
     }
   };
-  for (const auto& [item, used] : _same) {
-    take(_answers[item], _answers[used]);
-    take(_answers[used], _answers[item]);
+  while (std::exchange(learned, false)) {
+    for (const auto& [item, used] : _same) {
+      take(_answers[item], _answers[used]);
+      take(_answers[used], _answers[item]);
+    }
   }
 }
 
@@ -629,8 +599,8 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                  !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         ThrowUnknown(function.FunctionName());
       }
-      absl::c_move(answer.arguments,
-                   std::back_inserter(function.GetArgumentsMutable()));
+      function.GetArgumentsMutable().append_range(
+        std::views::as_rvalue(answer.arguments));
       if (auto& order_bys = function.OrderByMutable()) {
         WriteOrders(order_bys->orders);
       }

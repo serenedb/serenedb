@@ -1,0 +1,45 @@
+statement ok
+PREPARE find_in_row AS
+SELECT struct_contains($1, $2) AS found, struct_position($1, $2) AS pos;
+
+query
+EXECUTE find_in_row(ROW(10, 20, 30), 20);
+----
+found	pos
+t	2
+
+query
+EXECUTE find_in_row(ROW((-128)::TINYINT, 127::TINYINT), (-128)::TINYINT);
+----
+found	pos
+t	1
+
+query
+EXECUTE find_in_row(ROW('first', 'second'), 'missing');
+----
+found	pos
+f	NULL
+
+query
+EXECUTE find_in_row(ROW(NULL::INTEGER, 3), NULL::INTEGER);
+----
+found	pos
+NULL	1
+
+query
+EXECUTE find_in_row(ROW([1], [2, NULL]), [2, NULL]);
+----
+found	pos
+t	2
+
+query
+EXECUTE find_in_row(ROW([1], [2, NULL]), [2]);
+----
+found	pos
+f	NULL
+
+query
+EXECUTE find_in_row(ROW([1, 2]::INTEGER[2], [3, 4]::INTEGER[2]), [3, 4]::INTEGER[2]);
+----
+found	pos
+t	2

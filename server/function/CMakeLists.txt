@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         aggregate/algebraic/decimal_avg.cpp
         aggregate/algebraic/kurtosis.cpp
+        aggregate/algebraic/pair_moments.cpp
         aggregate/algebraic/skew.cpp
         aggregate/distributive/approx_count.cpp
         aggregate/distributive/arg_min_max.cpp
@@ -27,10 +28,10 @@ target_sources(
         builtin/register.cpp
         scalar/generic/encode_key.cpp
         scalar/generic/hash_city64.cpp
+        scalar/generic/of_row.cpp
         scalar/json/array_length.cpp
         scalar/json/contains.cpp
         scalar/json/create.cpp
-        scalar/json/deep_merge.cpp
         scalar/json/exists.cpp
         scalar/json/extract.cpp
         scalar/json/functions.cpp
@@ -52,6 +53,8 @@ target_sources(
         scalar/json/type.cpp
         scalar/json/valid.cpp
         scalar/json/value.cpp
+        scalar/list/list_concat.cpp
+        scalar/list/list_distinct.cpp
         scalar/list/pg_array.cpp
         scalar/markdown/block_functions.cpp
         scalar/markdown/extraction_functions.cpp
@@ -68,7 +71,6 @@ target_sources(
         scalar/timestamptz/date_part.cpp
         scalar/timestamptz/date_sub.cpp
         scalar/timestamptz/date_trunc.cpp
-        scalar/timestamptz/list_range.cpp
         scalar/timestamptz/make_date.cpp
         scalar/timestamptz/register.cpp
         scalar/timestamptz/strptime.cpp
@@ -120,7 +122,6 @@ target_sources(
         table/autocomplete.cpp
         table/es.cpp
         table/otel.cpp
-        table/timestamptz_range.cpp
         types/aclitem.cpp
         types/bytea.cpp
         types/cast.cpp
@@ -143,6 +144,7 @@ target_sources(
         types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
+        window/order_index.cpp
 )
 
 sdb_unity_sources(
@@ -220,7 +222,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar
-    scalar/array/array_functions.cpp
     scalar/array/array_value.cpp
     scalar/array/vector_distance.cpp
     scalar/bit/bitstring.cpp
@@ -299,7 +300,6 @@ sdb_unity_sources(
     scalar/list/contains_or_position.cpp
     scalar/list/flatten.cpp
     scalar/list/list_aggregates.cpp
-    scalar/list/list_distinct_strings.cpp
     scalar/list/list_extract.cpp
     scalar/list/list_filter.cpp
     scalar/list/list_has_any_or_all.cpp
@@ -442,7 +442,6 @@ sdb_unity_sources(
     table/range.cpp
     table/read_file.cpp
     table/repeat.cpp
-    table/repeat_row.cpp
     table/summary.cpp
     table/unnest.cpp
 )
@@ -465,14 +464,13 @@ sdb_unity_sources(
     window/collection.cpp
     window/executor.cpp
     window/index_sort.cpp
-    window/index_tree.cpp
     window/match_recognize.cpp
     window/match_recognize_matcher.cpp
     window/rank.cpp
+    window/ranking.cpp
     window/row_number.cpp
     window/scalar.cpp
     window/shared_expressions.cpp
-    window/token_tree.cpp
     window/value.cpp
 )
 

@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE fragments AS
+SELECT seq, copies,
+       string_agg(label, '::' ORDER BY rank_no DESC NULLS LAST, seq, pos) EXPORT_STATE AS labels,
+       list(pos ORDER BY rank_no DESC NULLS LAST, seq, pos) EXPORT_STATE AS positions
+FROM (VALUES (1, 2, 1, 3, 'red'),
+             (1, 2, 2, 1, 'blue'),
+             (2, 1, 3, NULL, 'unranked fragment'),
+             (2, 1, 4, 2, 'green'),
+             (3, 0, 5, 5, 'hidden'),
+             (4, 3, 6, 2, NULL),
+             (5, 1, 7, 2, 'purple')) AS t(seq, copies, pos, rank_no, label)
+GROUP BY seq, copies;
+
+query
+SELECT seq, finalize(combine_aggr(labels, copies) OVER w) AS labels,
+       finalize(combine_aggr(positions, copies) OVER w) AS positions
+FROM fragments
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	labels	positions
+1	red::red::blue::blue	{1,1,2,2}
+2	red::red::green::blue::blue::unranked fragment	{1,1,4,2,2,3}
+3	green::unranked fragment	{4,3}
+4	NULL	{6,6,6}
+5	purple	{6,6,6,7}
+
+query
+WITH batches AS (
+    SELECT seq, copies, string_agg(label, '|') EXPORT_STATE AS labels
+    FROM (VALUES (1, 2, 'one longer piece'), (2, 4, NULL),
+                 (3, 0, 'hidden'), (4, 3, ''), (5, 1, '')) AS t(seq, copies, label)
+    GROUP BY seq, copies
+)
+SELECT seq, finalize(combine_aggr(labels, copies) OVER w) AS labels
+FROM batches
+WINDOW w AS (ORDER BY seq ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+ORDER BY seq;
+----
+seq	labels
+1	one longer piece|one longer piece
+2	one longer piece|one longer piece
+3	NULL
+4	||
+5	|||

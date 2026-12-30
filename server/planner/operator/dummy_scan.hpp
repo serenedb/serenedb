@@ -26,13 +26,15 @@ class LogicalDummyScan : public LogicalOperator {
     LogicalOperatorType::LOGICAL_DUMMY_SCAN;
 
  public:
-  explicit LogicalDummyScan(TableIndex table_index);
+  explicit LogicalDummyScan(TableIndex table_index)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_DUMMY_SCAN),
+      table_index(table_index) {}
 
   TableIndex table_index;
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override;
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
   std::vector<TableIndex> GetTableIndex() const override;

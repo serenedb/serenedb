@@ -30,8 +30,10 @@
 #include <utility>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -70,6 +72,15 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,
    .operands = 1},
+};
+
+constexpr std::string_view kSyntaxOnly[]{"greatest", "least", "nullif", "row",
+                                         "trim"};
+
+constexpr FunctionWord kOrderedSetWords[]{
+  {"mode", "mode"},
+  {"percentile_cont", "quantile_cont"},
+  {"percentile_disc", "quantile_disc"},
 };
 
 constexpr std::string_view kSimilar = "SIMILAR TO";
@@ -115,15 +126,18 @@ std::string AsOperator(const FunctionExpression& call) {
   return OperatorToString(call.GetQualifiedName(), operands);
 }
 
+const FunctionWord* FindWord(std::span<const FunctionWord> words,
+                             std::string_view name) {
+  return irs::FindBy(words, &FunctionWord::name, name);
+}
+
 }  // namespace
 
 const OperatorFunction* FindOperatorFunction(std::string_view symbol,
                                              size_t operands) {
-  const auto* known =
-    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
-      return entry.symbol == symbol && entry.operands == operands;
-    });
-  return known == std::end(kOperatorFunctions) ? nullptr : known;
+  return irs::FindIf(kOperatorFunctions, [&](const OperatorFunction& entry) {
+    return entry.symbol == symbol && entry.operands == operands;
+  });
 }
 
 std::string OperatorToString(const QualifiedName& function,
@@ -272,13 +286,18 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
   return result;
 }
 
+void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
+  if (is_operator && (distinct || arguments.empty())) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("Operator ", qualified_name.name.GetIdentifierName(),
+                   " can't have ", distinct ? "DISTINCT" : "0 operands"));
+  }
+}
+
 std::string FunctionExpression::ToString() const {
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
-    return absl::AsciiStrToUpper(
-      absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
-        return function.name == name;
-      })->word);
+    return absl::AsciiStrToUpper(FindWord(kFunctionWords, name)->word);
   }
   if (is_operator) {
     SDB_ASSERT(!distinct);
@@ -286,16 +305,32 @@ std::string FunctionExpression::ToString() const {
       return text;
     }
   }
+  const bool is_ours =
+    IsBuiltin() || (reference.oid == 0 && !qualified_name.IsQualified());
   const bool ordered = order_bys && !order_bys->orders.empty();
+  const auto* ordered_set =
+    is_ours && ordered && arguments.size() == (name == "mode" ? 0 : 1)
+      ? FindWord(kOrderedSetWords, name)
+      : nullptr;
   const bool counts_rows =
     IsBuiltin() && name == "count_star" && arguments.empty();
+  const bool trims_characters =
+    is_ours && name == "trim" && PositionalArgumentCount() == 2;
   return absl::StrCat(
-    counts_rows   ? "count"
+    ordered_set   ? std::string{ordered_set->word}
+    : counts_rows ? "count"
+    : is_ours && absl::c_contains(kSyntaxOnly, name)
+      ? absl::AsciiStrToUpper(name)
     : IsBuiltin() ? qualified_name.ToBuiltinString()
                   : qualified_name.ToString(),
     "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
-    absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered && !arguments.empty() ? " " : "", ordered ? "ORDER BY " : "",
+    trims_characters ? absl::StrCat("BOTH ", arguments[1].ToString(), " FROM ",
+                                    arguments[0].ToString())
+                     : absl::StrJoin(arguments, ", ", ToStringFormatter()),
+    ordered_set                     ? ") WITHIN GROUP ("
+    : ordered && !arguments.empty() ? " "
+                                    : "",
+    ordered ? "ORDER BY " : "",
     ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter())
             : std::string{},
     ")", filter ? " FILTER (WHERE " : "",

@@ -69,11 +69,6 @@ bool BlockCopyName::TryParse(const std::string& text, BlockCopyName& result) {
 }
 
 BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-                         MemoryTag tag_p, idx_t block_alloc_size_p)
-  : BlockMemory(buffer_manager, block_id_p, tag_p, block_alloc_size_p,
-                FileBufferType::BLOCK, DestroyBufferUpon::EVICTION) {}
-
-BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
                          MemoryTag tag_p, idx_t block_alloc_size_p,
                          FileBufferType buffer_type_p,
                          DestroyBufferUpon destroy_buffer_upon_p)
@@ -121,8 +116,6 @@ class LoadKick final : public InterruptListener {
 };
 
 }  // namespace
-
-void BlockMemory::WaitForLoad() { std::ignore = WaitForLoad(nullptr); }
 
 bool BlockMemory::WaitForLoad(InterruptListeners* interrupts) {
   auto current = loading.load(std::memory_order_acquire);

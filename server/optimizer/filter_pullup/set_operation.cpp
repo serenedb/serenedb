@@ -45,8 +45,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupSetOperation(
   if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
     auto& filter = downCast<LogicalFilter>(*op);
     auto& setop = downCast<LogicalSetOperation>(*filter.children[0]);
-    for (idx_t i = 0; i < filter.expressions.size(); ++i) {
-      ReplaceFilterTableIndex(*filter.expressions[i], setop);
+    for (const auto& expression : filter.expressions) {
+      ReplaceFilterTableIndex(*expression, setop);
     }
   }
   return op;

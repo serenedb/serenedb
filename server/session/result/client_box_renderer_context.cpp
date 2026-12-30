@@ -16,9 +16,6 @@
 
 namespace duckdb {
 
-ClientBoxRendererContext::ClientBoxRendererContext(ClientContext& context)
-  : context(context) {}
-
 bool ClientBoxRendererContext::IsInterrupted() const {
   return context.IsInterrupted();
 }

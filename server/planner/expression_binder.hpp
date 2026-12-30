@@ -44,7 +44,6 @@ class ColumnQualifier;
 class QueryNode;
 class SelectNode;
 
-class SimpleFunction;
 class HavingBinder;
 class ColumnAliasBinder;
 
@@ -119,16 +118,15 @@ struct BindResult {
 
 class ExpressionBinder {
  public:
-  ExpressionBinder(Binder& binder, ClientContext& context);
-  virtual ~ExpressionBinder();
+  ExpressionBinder(Binder& binder, ClientContext& context)
+    : binder(binder), context(context) {}
+  virtual ~ExpressionBinder() = default;
 
   virtual bool TryResolveAliasReference(
     ColumnRefExpression& colref, idx_t depth, bool root_expression,
     BindResult& result, std::unique_ptr<ParsedExpression>& expr_ptr) {
     return false;
   }
-
-  virtual bool IsLateralBinder() const { return false; }
 
   Binder& GetBinder() const { return binder; }
 
@@ -219,13 +217,13 @@ class ExpressionBinder {
 
   //! Whether this scope groups by the given expression, i.e. whether a
   //! reference to it resolves to a group
-  virtual bool MatchesGroup(ParsedExpression& expr);
+  virtual bool MatchesGroup(ParsedExpression& expr) { return false; }
   virtual bool ReadsRows() const { return true; }
 
   //! Whether the name matches a select-list alias of this scope. Such a scope
   //! owns the name even though qualification cannot resolve it, and it is the
   //! one that reports any error.
-  virtual bool ClaimsAlias(ColumnRefExpression& colref);
+  virtual bool ClaimsAlias(ColumnRefExpression& colref) { return false; }
 
   virtual bool KeepsUnknownType() const { return false; }
 
@@ -310,7 +308,8 @@ class ExpressionBinder {
   //! accumulator.
   [[nodiscard]] std::unique_ptr<Expression> BindChild(
     std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error);
-  static void ExtractCorrelatedExpressions(Binder& binder, Expression& expr);
+  static void ExtractCorrelatedExpressions(Binder& binder,
+                                           const Expression& expr);
 
   //! Bind the given expression. Unlike Bind(), this does *not* mute the given
   //! ParsedExpression. Exposed to be used from sub-binders that aren't
@@ -334,7 +333,9 @@ class ExpressionBinder {
     ColumnRefExpression& col_ref, ErrorData& error);
 
   //! Returns true if the function name is an alias for the UNNEST function
-  static bool IsUnnestFunction(const Identifier& function_name);
+  static bool IsUnnestFunction(const Identifier& function_name) {
+    return function_name == "unnest" || function_name == "unlist";
+  }
   //! Returns true if the catalog function returns a set (expands to rows) at
   //! the top level of a SELECT list, i.e. the select binder prefers its table
   //! variant and rewrites it through UNNEST. UNNEST itself is not a catalog
@@ -428,7 +429,9 @@ class ExpressionBinder {
     bool is_operator, QueryLocation location);
 
  protected:
-  virtual BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth);
+  virtual BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth) {
+    return BindResult("GROUPING function is not supported here");
+  }
   BindResult BindFunction(FunctionExpression& expr,
                           const sdb::catalog::Object& function, idx_t depth);
   std::unique_ptr<ParsedExpression> PresenceOf(const FunctionExpression& row);
@@ -445,7 +448,7 @@ class ExpressionBinder {
     const FunctionExpression& function, const sdb::catalog::Object& func,
     LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
     std::vector<std::unique_ptr<Expression>> bound_children,
-    std::vector<LogicalType> function_child_types, idx_t depth);
+    const std::vector<LogicalType>& function_child_types, idx_t depth);
   bool IsArgumentReference(const ColumnRefExpression& col_ref);
   virtual BindResult BindAggregate(FunctionExpression& expr,
                                    const sdb::catalog::Object& function,
@@ -453,9 +456,13 @@ class ExpressionBinder {
   BindResult BindWindow(FunctionExpression& expr,
                         const sdb::catalog::Object& function, idx_t depth);
   virtual BindResult BindUnnest(FunctionExpression& expr, idx_t depth,
-                                bool root_expression);
+                                bool root_expression) {
+    return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
+  }
   virtual bool ExpandsSets() const { return false; }
-  virtual BindResult BindSet(FunctionExpression& call, idx_t depth);
+  virtual BindResult BindSet(FunctionExpression& call, idx_t depth) {
+    return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
+  }
   std::unique_ptr<ParsedExpression> RowsOfCall(const FunctionExpression& call,
                                                idx_t depth);
   virtual BindResult BindStar(StarExpression& expr, idx_t depth,
@@ -520,15 +527,21 @@ class ExpressionBinder {
   std::unique_ptr<Expression> BindSubqueryArgument(
     const ParsedExpression& argument, idx_t depth, ErrorData& error);
   virtual std::unique_ptr<Expression> BindAggregateInput(
-    const ParsedExpression& input, idx_t depth, ErrorData& error);
+    const ParsedExpression& input, idx_t depth, ErrorData& error) {
+    return BindSubqueryArgument(input, depth, error);
+  }
   void BindInCaller(std::unique_ptr<ParsedExpression>& expr, idx_t depth);
   void ScanMacroArgument(ParsedExpression& argument, MacroArgumentScan& scan);
   const MacroArgumentScan& ScanMacroArgument(
     ParsedExpression& argument, std::optional<MacroArgumentScan>& scan);
 
-  virtual std::string UnsupportedAggregateMessage();
-  std::string UnsupportedWindowMessage();
-  std::string UnsupportedUnnestMessage();
+  virtual std::string UnsupportedAggregateMessage() {
+    return "Aggregate functions are not supported here";
+  }
+  std::string UnsupportedWindowMessage() {
+    return "Window functions are not supported here";
+  }
+  std::string UnsupportedUnnestMessage() { return "UNNEST not supported here"; }
 
   Binder& binder;
   ClientContext& context;
@@ -540,7 +553,7 @@ class ExpressionBinder {
   std::unique_ptr<Expression> BindLambdaSource(
     std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error);
 
-  virtual void ThrowIfUnnestInLambda(const ColumnBinding& column_binding);
+  virtual void ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {}
 };
 
 }  // namespace duckdb

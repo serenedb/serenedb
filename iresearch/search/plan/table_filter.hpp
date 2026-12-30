@@ -26,6 +26,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -46,6 +47,9 @@ struct TableFilter {
   virtual doc_id_t Live(doc_id_t doc) = 0;
 
   virtual bool Foldable() const noexcept = 0;
+
+  // Whether a check may only see the docs that the search itself returns.
+  virtual bool ChecksMatchesOnly() const noexcept = 0;
 
   virtual uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
                                  uint32_t words) = 0;

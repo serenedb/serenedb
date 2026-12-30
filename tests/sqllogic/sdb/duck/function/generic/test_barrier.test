@@ -235,6 +235,51 @@ EXPLAIN SELECT id FROM scored_idx WHERE body @@ 'apple' AND s <> 'x' AND __inter
 ----
 physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*IRESEARCH_SCAN[\s\S]*
 
+statement ok
+CREATE TABLE located(id INTEGER, a INTEGER, b INTEGER, s VARCHAR, emb FLOAT[3])
+
+statement ok
+INSERT INTO located SELECT i, i % 10, i % 7, i::VARCHAR, [i, 0, 0]::FLOAT[3] FROM range(1, 3000) t(i)
+
+statement ok
+INSERT INTO located VALUES (5000, 1, 1, 'hidden', [5000, 0, 0]), (5001, 9, 1, 'hidden', [2.5, 0, 0])
+
+statement ok
+CREATE INDEX located_idx ON located USING inverted(emb hnsw (metric = 'l2', quant = 'none'), a, b)
+
+query
+EXPLAIN SELECT id FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND id <> 1 AND __internal_barrier(s::INT > 2)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND a < 9 AND id <> 1 AND __internal_barrier(s::INT > 2)
+----
+3
+
+query
+SELECT id FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND a < 9 AND id <> 1 AND __internal_barrier(s::INT > 2) ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2
+----
+3
+4
+
+statement error
+SELECT count(*) FROM located_idx WHERE (a < 5 OR b = 1) AND emb <-> [0, 0, 0]::FLOAT[3] < 6 AND s::INT > 0
+----
+db error: ERROR: Could not convert string 'hidden' to INT32 when casting from source column s
+
+
+statement error
+SELECT id FROM located_idx WHERE (a < 5 OR b = 1) AND s::INT > 0 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 3
+----
+db error: ERROR: Could not convert string 'hidden' to INT32 when casting from source column s
+
+
+query
+EXPLAIN SELECT s FROM keyed WHERE rowid >= 0 AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*FILTER[\s\S]*rowid[\s\S]*IRESEARCH_SCAN[\s\S]*
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

@@ -51,7 +51,8 @@ class ReadAhead {
   static constexpr idx_t MAX_BATCH_BYTES = idx_t(1) << 27;
   static constexpr idx_t CHUNK_BYTES = idx_t(1) << 22;
 
-  explicit ReadAhead(const ReadAheadFile& file);
+  explicit ReadAhead(const ReadAheadFile& file_p)
+    : file(file_p), stop(file_p.size) {}
   ~ReadAhead();
   ReadAhead(const ReadAhead&) = delete;
   ReadAhead& operator=(const ReadAhead&) = delete;
@@ -68,7 +69,9 @@ class ReadAhead {
     bool cached = false;
   };
 
-  static bool Contains(const Batch& batch, idx_t position);
+  static bool Contains(const Batch& batch, idx_t position) {
+    return position >= batch.begin && position < batch.end;
+  }
   void Launch(Batch& batch, idx_t begin, idx_t wanted_end);
   static void Await(Batch& batch);
   static void Discard(Batch& batch);

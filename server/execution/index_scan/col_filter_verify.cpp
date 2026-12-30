@@ -35,8 +35,10 @@ namespace sdb::connector {
 void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
-                            irs::ColFilterStateCache& states) {
+                            irs::ColFilterStateCache& states,
+                            bool guards_barrier) {
   _chain.Clear();
+  _guards_barrier = guards_barrier;
   _active = active;
   _score_state = nullptr;
   bool any_col = false;
@@ -137,7 +139,7 @@ void ClassifySegmentColFilters(
     }
     const auto* column = seg.Column(spec.field);
     if (spec.row_gather) {
-      if (column == nullptr) {
+      if (!column) {
         out.segment_dead = true;
         out.active.clear();
         return;
@@ -146,14 +148,14 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* reader =
-      column != nullptr && !cf.extract_path.empty()
+      column && !cf.extract_path.empty()
         ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
         : column;
-    if (column != nullptr && reader == nullptr) {
+    if (column && !reader) {
       out.active.push_back(spec);
       continue;
     }
-    if (reader == nullptr) {
+    if (!reader) {
       if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
         out.segment_dead = true;
         out.active.clear();
@@ -194,8 +196,7 @@ void ClassifySegmentColFilters(
 }
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
-  return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+  return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
@@ -216,8 +217,7 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
           return duckdb::ExpressionBarrier::Contains(
             *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr);
         });
-      seg_cls.active.insert(first_barrier, column_form_cls.active.begin(),
-                            column_form_cls.active.end());
+      seg_cls.active.insert_range(first_barrier, column_form_cls.active);
     }
   }
   classified_seg = seg;
@@ -226,7 +226,8 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
                                       const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
-  verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states);
+  verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states,
+               g.Bind().score.guards_barrier);
   return verify.Empty() ? nullptr : &verify;
 }
 
@@ -242,10 +243,9 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
     return nullptr;
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
-  l.column_specs.insert(l.column_specs.end(), l.seg_cls.active.begin(),
-                        l.seg_cls.active.end());
-  l.column_verify.Begin(seg, l.column_specs, *g.client_context,
-                        l.filter_states);
+  l.column_specs.append_range(l.seg_cls.active);
+  l.column_verify.Begin(seg, l.column_specs, *g.client_context, l.filter_states,
+                        g.Bind().score.guards_barrier);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;
 }
 

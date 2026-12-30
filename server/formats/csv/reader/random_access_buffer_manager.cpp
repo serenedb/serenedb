@@ -25,10 +25,6 @@ CSVRandomAccessBufferManager::CSVRandomAccessBufferManager(
   Initialize();
 }
 
-void CSVRandomAccessBufferManager::Initialize() {
-  cached_buffers.resize(KnownBufferCount());
-}
-
 std::shared_ptr<CSVBufferHandle> CSVRandomAccessBufferManager::MappedBuffer(
   const idx_t pos) const {
   const idx_t count = KnownBufferCount();

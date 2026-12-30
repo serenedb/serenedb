@@ -12,6 +12,8 @@
 #pragma once
 
 #include <compare>
+#include <optional>
+#include <vector>
 
 #include "server/planner/expression/expression.hpp"
 
@@ -51,9 +53,19 @@ struct ExpressionBarrier {
   //! Whether evaluating this expression is observable from the outside, and it
   //! must therefore be wrapped in a barrier before it can be pushed into a
   //! secure view
-  static bool Required(const Expression& expr);
-  //! Wrap the given expression in a barrier
-  static std::unique_ptr<Expression> Wrap(std::unique_ptr<Expression> expr);
+  static bool Required(const Expression& expr) {
+    return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
+  }
+  //! Wrap the given expression in a barrier. `view_columns` are the columns of
+  //! the table that conditions inside the view read, null when that is unknown.
+  //! An expression that is a barrier already keeps those of the outer view,
+  //! whose conditions include the ones of the views inside it
+  static std::unique_ptr<Expression> Wrap(
+    std::unique_ptr<Expression> expr,
+    std::optional<std::vector<column_t>> view_columns);
+  //! Whether a condition on the column can come from inside the view that the
+  //! expression was wrapped for, so that the expression has to run after it
+  static bool WaitsFor(const Expression& expr, column_t column);
 };
 
 }  // namespace duckdb

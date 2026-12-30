@@ -28,8 +28,6 @@ SetColumns::SetColumns(const std::vector<LogicalType>* types_p,
   }
 }
 
-SetColumns::SetColumns() {}
-
 bool SetColumns::IsSet() const {
   if (!types) {
     return false;

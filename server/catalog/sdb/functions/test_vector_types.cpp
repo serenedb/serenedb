@@ -25,6 +25,7 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/execution/progress_data.hpp"
 
 namespace duckdb {
 
@@ -92,8 +93,8 @@ struct TestVectorFlat {
           auto child_values = GenerateValues(info, child_type.second);
 
           for (idx_t i = 0; i < child_values.size(); i++) {
-            struct_children[i].push_back(
-              std::make_pair(child_type.first, std::move(child_values[i])));
+            struct_children[i].emplace_back(child_type.first,
+                                            std::move(child_values[i]));
           }
         }
         for (auto& struct_child : struct_children) {
@@ -106,7 +107,7 @@ struct TestVectorFlat {
           auto& child_type = ListType::GetChildType(type);
           auto child_values = GenerateValues(info, child_type);
           result.push_back(Value::MAP(child_type, {child_values[0]}));
-          result.push_back(Value(type));
+          result.emplace_back(type);
           result.push_back(Value::MAP(child_type, {child_values[1]}));
           break;
         }
@@ -184,22 +185,9 @@ struct TestVectorSequence {
   static void GenerateVector(TestVectorInfo& info, const LogicalType& type,
                              Vector& result) {
     D_ASSERT(type == result.GetType());
-    switch (type.id()) {
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-        result.Sequence(3, 2, 3);
-#if STANDARD_VECTOR_SIZE <= 2
-        result.Flatten();
-#endif
-        return;
-      default:
-        break;
+    if (type.IsIntegral() && !LogicalType::Is128Bit(type.id())) {
+      result.Sequence(3, 2, 3);
+      return;
     }
     switch (type.InternalType()) {
       case PhysicalType::STRUCT: {
@@ -250,23 +238,7 @@ struct TestVectorSequence {
       GenerateVector(info, info.types[c], result->data[c]);
     }
     result->SetChildCardinality(SEQ_CARDINALITY);
-#if STANDARD_VECTOR_SIZE > 2
     info.entries.push_back(std::move(result));
-#else
-    // vsize = 2, split into two smaller data chunks
-    for (idx_t offset = 0; offset < SEQ_CARDINALITY;
-         offset += STANDARD_VECTOR_SIZE) {
-      auto new_result = std::make_unique<DataChunk>();
-      new_result->Initialize(Allocator::DefaultAllocator(), info.types);
-
-      idx_t copy_count =
-        std::min<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
-      result->Copy(*new_result, *FlatVector::IncrementalSelectionVector(),
-                   offset + copy_count, offset);
-
-      info.entries.push_back(std::move(new_result));
-    }
-#endif
   }
 };
 
@@ -333,7 +305,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
   std::map<LogicalTypeId, TestType> test_type_map;
   for (auto& test_type : test_types) {
     auto type_id = test_type.type.id();
-    test_type_map.insert(std::make_pair(type_id, std::move(test_type)));
+    test_type_map.emplace(type_id, std::move(test_type));
   }
 
   TestVectorInfo info(bind_data.types, test_type_map, result->entries);
@@ -368,11 +340,7 @@ static double TestVectorTypesProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
   auto& data = downCast<TestVectorTypesData>(*global_state);
-  if (data.entries.empty()) {
-    return 100.0;
-  }
-  return 100.0 * static_cast<double>(data.offset) /
-         static_cast<double>(data.entries.size());
+  return Percent(data.offset, data.entries.size());
 }
 
 TableFunction TestVectorTypes() {

@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -200,8 +201,7 @@ class BestValues {
   void Cut() {
     if (_are_distinct) {
       UnstableSort(std::span{_values}, _better);
-      const auto repeated = std::ranges::unique(_values);
-      _values.erase(repeated.begin(), repeated.end());
+      containers::Unique(_values);
     }
     if (_values.size() >= _k) {
       if (!_are_distinct) {

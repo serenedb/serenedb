@@ -28,6 +28,29 @@
 namespace duckdb {
 namespace {
 
+struct BarrierBindData final : public VariableReturnBindData {
+  BarrierBindData(LogicalType type,
+                  std::optional<std::vector<column_t>> view_columns)
+    : VariableReturnBindData(std::move(type)),
+      view_columns(std::move(view_columns)) {}
+
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<BarrierBindData>(stype, view_columns);
+  }
+
+  bool Equals(const FunctionData& other_p) const final {
+    const auto& other = downCast<BarrierBindData>(other_p);
+    return stype == other.stype && view_columns == other.view_columns;
+  }
+
+  std::optional<std::vector<column_t>> view_columns;
+};
+
+const BarrierBindData& BindDataOf(const Expression& barrier) {
+  return downCast<BarrierBindData>(
+    *downCast<BoundFunctionExpression>(barrier).BindInfo());
+}
+
 void BarrierFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   result.Reference(args.data[0]);
 }
@@ -36,8 +59,8 @@ std::unique_ptr<FunctionData> BarrierBind(BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   bound_function.SetReturnType(arguments[0]->GetReturnType());
-  return std::make_unique<VariableReturnBindData>(
-    bound_function.GetReturnType());
+  return std::make_unique<BarrierBindData>(bound_function.GetReturnType(),
+                                           std::nullopt);
 }
 
 std::unique_ptr<BaseStatistics> BarrierStats(ClientContext& context,
@@ -113,12 +136,20 @@ void ExpressionBarrier::Sort(
   });
 }
 
-bool ExpressionBarrier::Required(const Expression& expr) {
-  return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
+bool ExpressionBarrier::WaitsFor(const Expression& expr, column_t column) {
+  if (!IsBarrier(expr)) {
+    return true;
+  }
+  const auto& columns = BindDataOf(expr).view_columns;
+  return !columns || absl::c_contains(*columns, column);
 }
 
 std::unique_ptr<Expression> ExpressionBarrier::Wrap(
-  std::unique_ptr<Expression> expr) {
+  std::unique_ptr<Expression> expr,
+  std::optional<std::vector<column_t>> view_columns) {
+  if (IsBarrier(*expr)) {
+    view_columns = BindDataOf(*expr).view_columns;
+  }
   auto return_type = expr->GetReturnType();
   auto function = GetBarrierFunction(return_type);
 
@@ -126,7 +157,7 @@ std::unique_ptr<Expression> ExpressionBarrier::Wrap(
   arguments.push_back(std::move(expr));
   return std::make_unique<BoundFunctionExpression>(
     BoundScalarFunction(function), std::move(arguments),
-    std::make_unique<VariableReturnBindData>(return_type));
+    std::make_unique<BarrierBindData>(return_type, std::move(view_columns)));
 }
 
 }  // namespace duckdb

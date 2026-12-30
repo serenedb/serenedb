@@ -31,6 +31,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -235,6 +236,10 @@ class ProfiledChecks final : public detail::TableFilter {
 
   bool Foldable() const noexcept final { return _inner.Foldable(); }
 
+  bool ChecksMatchesOnly() const noexcept final {
+    return _inner.ChecksMatchesOnly();
+  }
+
   uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {
     const auto checked = CountWords(mask, words);
     const auto kept =
@@ -363,11 +368,6 @@ std::vector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
     }
   }
   return slots;
-}
-
-uint64_t QueryProfile::WindowDocs(const uint64_t* mask, doc_id_t min,
-                                  doc_id_t max) noexcept {
-  return max > min ? CountBitRange(mask, 0, max - min) : 0;
 }
 
 std::unique_ptr<detail::TableFilter> QueryProfile::WrapChecks(

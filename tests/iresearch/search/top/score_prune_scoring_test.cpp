@@ -192,6 +192,8 @@ class RowRuns final : public irs::detail::TableFilter {
 
   bool Foldable() const noexcept final { return !_bound; }
 
+  bool ChecksMatchesOnly() const noexcept final { return false; }
+
   double Share() const final { return irs::detail::kUnknownShare; }
 
   irs::doc_id_t Live(irs::doc_id_t doc) final {

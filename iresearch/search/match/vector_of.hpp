@@ -66,7 +66,7 @@ RawRecipe RecipeOf(const Query& query) {
   return {.column = state.vector_column,
           .reader = state.col_reader,
           .query = query.Query(),
-          .d = state.vector_column != nullptr
+          .d = state.vector_column
                  ? static_cast<uint32_t>(state.vector_column->ArraySize())
                  : state.d,
           .metric = query.Metric(),
@@ -76,7 +76,7 @@ RawRecipe RecipeOf(const Query& query) {
 template<typename Gate, typename Query, typename Emit>
 auto ResolveClusters(const Query& query, Emit&& emit) {
   const auto& state = query.State();
-  SDB_ASSERT(state.reader != nullptr);
+  SDB_ASSERT(state.reader);
   SDB_ASSERT(state.payload);
   SDB_ASSERT(!state.cookies.empty());
 
@@ -85,7 +85,7 @@ auto ResolveClusters(const Query& query, Emit&& emit) {
                                           state.cookies.size() * state.d};
   const auto count = state.cookies.size();
 
-  return Resolve(detail::DocOf(*state.reader), [&]<typename InputType>() {
+  return Resolve(detail::DocOf(*state.reader), [&]<typename InputType> {
     return emit.template operator()<VectorCluster<InputType, Gate>>(count,
                                                                     feed);
   });
@@ -97,7 +97,7 @@ auto ResolveVector(const Query& query, score_t edge, probe::Node::ptr inner,
   const auto recipe = RecipeOf(query);
   return ResolveClusters<Gate>(
     query, [&]<typename Cluster>(size_t count, const ClusterFeed& feed) {
-      return Resolve(inner != nullptr, [&]<bool HasInner>() {
+      return Resolve(inner != nullptr, [&]<bool HasInner> {
         using Slots = VectorSlots<Cluster, Gate, HasInner, Rescore>;
         return emit.template operator()<Slots>(count, feed, edge,
                                                std::move(inner), recipe);
@@ -107,7 +107,7 @@ auto ResolveVector(const Query& query, score_t edge, probe::Node::ptr inner,
 
 template<typename Query>
 probe::Node::ptr InnerProbe(const Query& query, const QueryBuilder* inner) {
-  if (inner == nullptr) {
+  if (!inner) {
     return {};
   }
   return inner->PlanProbe({}, query.State().estimation);
@@ -123,15 +123,15 @@ auto ResolveRescore(const Query& query, F&& f) {
 }
 
 template<typename Family, typename Gate, typename Query>
-typename Family::Result MakeVectorDocs(const Query& query,
-                                       const typename Family::DocsContext& ctx,
-                                       score_t edge) {
-  using Result = typename Family::Result;
+Family::Result MakeVectorDocs(const Query& query,
+                              const typename Family::DocsContext& ctx,
+                              score_t edge) {
+  using Result = Family::Result;
   auto inner = InnerProbe(query, query.Inner());
-  if (query.Inner() != nullptr && !inner) {
+  if (query.Inner() && !inner) {
     return {};
   }
-  return ResolveRescore<Gate>(query, [&]<bool Rescore>() {
+  return ResolveRescore<Gate>(query, [&]<bool Rescore> {
     return ResolveVector<Gate, Rescore>(
       query, edge, std::move(inner),
       [&]<typename Slots>(auto&&... args) -> Result {
@@ -143,21 +143,17 @@ typename Family::Result MakeVectorDocs(const Query& query,
 }
 
 template<typename Family, typename Gate, typename Query>
-typename Family::Result MakeVectorScored(
-  const Query& query, const typename Family::ScoredContext& ctx, score_t edge,
-  const QueryBuilder* prefilter) {
-  using Result = typename Family::Result;
+Family::Result MakeVectorScored(const Query& query,
+                                const typename Family::ScoredContext& ctx,
+                                score_t edge, const QueryBuilder* prefilter) {
+  using Result = Family::Result;
   auto inner = InnerProbe(query, prefilter);
   if (prefilter && !inner) {
     return {};
   }
   const auto& scoring = Family::Scoring(ctx);
-  const auto record = query.Stats(scoring);
-  const ScoreArgs score{.scorer = record.scorer,
-                        .stats = record.stats,
-                        .fetcher = scoring.fetcher,
-                        .boost = query.Boost()};
-  return ResolveRescore<Gate>(query, [&]<bool Rescore>() {
+  const auto score = ArgsOf(query, scoring);
+  return ResolveRescore<Gate>(query, [&]<bool Rescore> {
     return ResolveVector<Gate, Rescore>(
       query, edge, std::move(inner),
       [&]<typename Slots>(auto&&... args) -> Result {
@@ -170,8 +166,9 @@ typename Family::Result MakeVectorScored(
 }
 
 template<typename Family, typename Gate, typename Query>
-typename Family::Result MakeVectorScored(
-  const Query& query, const typename Family::ScoredContext& ctx, score_t edge) {
+Family::Result MakeVectorScored(const Query& query,
+                                const typename Family::ScoredContext& ctx,
+                                score_t edge) {
   return MakeVectorScored<Family, Gate>(query, ctx, edge, query.Inner());
 }
 
@@ -180,23 +177,20 @@ inline score_t Unbounded() noexcept {
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeKnnVector(const KnnVectorQuery& query,
-                                      const Ctx& ctx,
-                                      const QueryBuilder* prefilter) {
+Family::Result MakeKnnVector(const KnnVectorQuery& query, const Ctx& ctx,
+                             const QueryBuilder* prefilter) {
   return MakeVectorScored<Family, AcceptAll>(query, ctx, Unbounded(),
                                              prefilter);
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeKnnVector(const KnnVectorQuery& query,
-                                      const Ctx& ctx) {
+Family::Result MakeKnnVector(const KnnVectorQuery& query, const Ctx& ctx) {
   return MakeKnnVector<Family>(query, ctx, query.Inner());
 }
 
 template<typename Family, typename Ctx>
-typename Family::Result MakeQuery(const RangeVectorQuery& query,
-                                  const Ctx& ctx) {
-  return Resolve(query.Inclusive(), [&]<bool Inclusive>() {
+Family::Result MakeQuery(const RangeVectorQuery& query, const Ctx& ctx) {
+  return Resolve(query.Inclusive(), [&]<bool Inclusive> {
     if constexpr (kScoredPlan<Family, Ctx>) {
       return MakeVectorScored<Family, RadiusGate<Inclusive>>(query, ctx,
                                                              query.Threshold());

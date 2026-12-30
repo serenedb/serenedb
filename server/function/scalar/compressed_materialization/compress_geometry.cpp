@@ -11,8 +11,6 @@
 
 #include <absl/base/internal/endian.h>
 
-#include "iresearch/utils/serializer/deserializer.hpp"
-#include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
@@ -38,24 +36,19 @@ uhugeint_t GeometryPointCompress(const string_t& input) {
   // Pack the coordinates into a UHUGEINT, reversing the byte order so that an
   // unsigned integer comparison of the result matches the lexicographic
   // (memcmp) byte comparison.
-  uhugeint_t result;
-  const auto result_ptr = data_ptr_cast(&result);
-  for (idx_t i = 0; i < POINT_XY_COORD_SIZE; i++) {
-    result_ptr[i] = coords[POINT_XY_COORD_SIZE - 1 - i];
-  }
-  return absl::little_endian::ToHost(result);
+  return uhugeint_t(absl::big_endian::Load64(coords),
+                    absl::big_endian::Load64(coords + sizeof(uint64_t)));
 }
 
 void GeometryPointCompressFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
   UnaryExecutor::Execute<string_t, uhugeint_t>(
-    args.data[0], result, GeometryPointCompress, FunctionErrors::CANNOT_ERROR);
+    args.data[0], result,
+    [](const string_t& input) { return GeometryPointCompress(input); },
+    FunctionErrors::CANNOT_ERROR);
 }
 
 void GeometryPointDecompress(const uhugeint_t& input, const data_ptr_t output) {
-  const auto le_input = absl::little_endian::FromHost(input);
-  const auto le_input_ptr = const_data_ptr_cast(&le_input);
-
   // Reconstruct the fixed POINT-XY WKB header: little-endian byte order (1) +
   // WKB type POINT (1)
   Store<uint8_t>(1, output);
@@ -64,93 +57,35 @@ void GeometryPointDecompress(const uhugeint_t& input, const data_ptr_t output) {
   // Restore the coordinate bytes (inverse of the byte reversal in
   // GeometryPointCompress)
   const auto coords = output + POINT_XY_HEADER_SIZE;
-  for (idx_t i = 0; i < POINT_XY_COORD_SIZE; i++) {
-    coords[POINT_XY_COORD_SIZE - 1 - i] = le_input_ptr[i];
-  }
+  absl::big_endian::Store64(coords, input.upper);
+  absl::big_endian::Store64(coords + sizeof(uint64_t), input.lower);
 }
 
 void GeometryPointDecompressFunction(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
-  D_ASSERT(args.ColumnCount() == 1);
-  const auto count = args.size();
-
-  UnifiedVectorFormat input_data;
-  args.data[0].ToUnifiedFormat(input_data);
-  const auto input = UnifiedVectorFormat::GetData<uhugeint_t>(input_data);
-
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::GetDataMutable<string_t>(result);
-  auto& result_mask = FlatVector::ValidityMutable(result);
-
-  for (idx_t i = 0; i < count; i++) {
-    const auto idx = input_data.sel->get_index(i);
-    if (!input_data.validity.RowIsValid(idx)) {
-      result_mask.SetInvalid(i);
-      continue;
-    }
-    auto blob = StringVector::EmptyString(result, POINT_XY_BLOB_SIZE);
-    GeometryPointDecompress(input[idx], data_ptr_cast(blob.GetDataWriteable()));
-    blob.Finalize();
-    result_data[i] = blob;
-  }
-}
-
-void CMGeometryPointCompressSerialize(
-  Serializer& serializer, const optional_ptr<FunctionData> bind_data,
-  const BoundScalarFunction& function) {
-  serializer.WriteProperty(100, "arguments", function.GetArguments());
-  serializer.WriteProperty(101, "return_type", function.GetReturnType());
-}
-
-std::unique_ptr<FunctionData> CMGeometryPointCompressDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.GetArguments() =
-    deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
-  function.SetReturnType(
-    deserializer.ReadProperty<LogicalType>(101, "return_type"));
-  function.SetFunctionCallback(GeometryPointCompressFunction);
-  return nullptr;
-}
-
-void CMGeometryPointDecompressSerialize(
-  Serializer& serializer, const optional_ptr<FunctionData> bind_data,
-  const BoundScalarFunction& function) {
-  serializer.WriteProperty(100, "arguments", function.GetArguments());
-  serializer.WriteProperty(101, "return_type", function.GetReturnType());
-}
-
-std::unique_ptr<FunctionData> CMGeometryPointDecompressDeserialize(
-  Deserializer& deserializer, BoundScalarFunction& function) {
-  function.GetArguments() =
-    deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
-  function.SetReturnType(
-    deserializer.ReadProperty<LogicalType>(101, "return_type"));
-  function.SetFunctionCallback(GeometryPointDecompressFunction);
-  return nullptr;
+  UnaryExecutor::Execute<uhugeint_t, string_t>(
+    args.data[0], result,
+    [&](const uhugeint_t& input) {
+      auto blob = StringVector::EmptyString(result, POINT_XY_BLOB_SIZE);
+      GeometryPointDecompress(input, data_ptr_cast(blob.GetDataWriteable()));
+      blob.Finalize();
+      return blob;
+    },
+    FunctionErrors::CANNOT_ERROR);
 }
 
 }  // namespace
 
 ScalarFunction CMGeometryPointCompressFun::GetFunction() {
-  ScalarFunction result(Identifier("__internal_compress_geometry_point"),
-                        {LogicalType::GEOMETRY()}, LogicalType::UHUGEINT,
-                        GeometryPointCompressFunction, CMUtils::Bind);
-  result.GetSignature().GetParameter(0).SetName("value");
-  result.SetSerializeCallback(CMGeometryPointCompressSerialize);
-  result.SetDeserializeCallback(CMGeometryPointCompressDeserialize);
-  result.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-  return result;
+  return CMUtils::Create("__internal_compress_geometry_point",
+                         {LogicalType::GEOMETRY()}, LogicalType::UHUGEINT,
+                         GeometryPointCompressFunction);
 }
 
 ScalarFunction CMGeometryPointDecompressFun::GetFunction() {
-  ScalarFunction result(Identifier("__internal_decompress_geometry_point"),
-                        {LogicalType::UHUGEINT}, LogicalType::GEOMETRY(),
-                        GeometryPointDecompressFunction, CMUtils::Bind);
-  result.GetSignature().GetParameter(0).SetName("value");
-  result.SetSerializeCallback(CMGeometryPointDecompressSerialize);
-  result.SetDeserializeCallback(CMGeometryPointDecompressDeserialize);
-  result.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-  return result;
+  return CMUtils::Create("__internal_decompress_geometry_point",
+                         {LogicalType::UHUGEINT}, LogicalType::GEOMETRY(),
+                         GeometryPointDecompressFunction);
 }
 
 ScalarFunction InternalCompressGeometryPointFun::GetFunction() {
@@ -159,17 +94,6 @@ ScalarFunction InternalCompressGeometryPointFun::GetFunction() {
 
 ScalarFunction InternalDecompressGeometryPointFun::GetFunction() {
   return CMGeometryPointDecompressFun::GetFunction();
-}
-
-CMExpressionType CMUtils::GetGeometryType(const BoundScalarFunction& function) {
-  if (function.GetDeserializeCallback() == CMGeometryPointCompressDeserialize) {
-    return CMExpressionType::COMPRESS;
-  }
-  if (function.GetDeserializeCallback() ==
-      CMGeometryPointDecompressDeserialize) {
-    return CMExpressionType::DECOMPRESS;
-  }
-  return CMExpressionType::NONE;
 }
 
 }  // namespace duckdb

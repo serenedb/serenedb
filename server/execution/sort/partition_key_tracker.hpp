@@ -37,7 +37,9 @@ class PartitionKeyTracker {
 
   void StoreRepresentative(const DataChunk& keys, idx_t row_idx, hash_t hash,
                            idx_t bin_idx);
-  void MarkMixed(idx_t bin_idx);
+  void MarkMixed(idx_t bin_idx) {
+    states[bin_idx] = PartitionKeyTrackerState::MULTIPLE_KEYS;
+  }
 
   idx_t BuildCandidates(DataChunk& keys, Vector& input_hashes, idx_t count);
   idx_t CompactCandidates(idx_t candidate_count);

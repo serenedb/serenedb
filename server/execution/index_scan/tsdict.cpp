@@ -230,7 +230,8 @@ void TsDictLocalState::StartSegment(const irs::SegmentView& seg,
     _next_field = nullptr;
     return;
   }
-  _col_verify.Begin(seg, seg_cls.active, *g.client_context, filter_states);
+  _col_verify.Begin(seg, seg_cls.active, *g.client_context, filter_states,
+                    g.Bind().score.guards_barrier);
   count_mode =
     seg.LiveDocs() != seg.Docs() ? CountMode::Masked : CountMode::Meta;
   where_query = nullptr;
@@ -634,11 +635,8 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
   }
 
   for (const auto slot : field.foreign_slots) {
-    auto& validity = duckdb::FlatVector::ValidityMutable(output.data[slot]);
-    validity.EnsureWritable();
-    for (auto row = output_start, end = output_start + n; row != end; ++row) {
-      validity.SetInvalidUnsafe(row);
-    }
+    duckdb::FlatVector::ValidityMutable(output.data[slot])
+      .SetInvalidRange(output_start, output_start + n);
   }
   return n;
 }

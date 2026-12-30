@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <limits>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
@@ -153,9 +154,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     i--;
   }
   auto restore_barrier_filters = [&] {
-    for (auto& barrier_filter : barrier_filters) {
-      filters.push_back(std::move(barrier_filter));
-    }
+    filters.append_range(std::views::as_rvalue(barrier_filters));
     barrier_filters.clear();
   };
   auto push_remaining_filters = [&] {
@@ -164,8 +163,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       return;
     }
     idx_t kept = 0;
+    auto stuck_level = std::numeric_limits<idx_t>::max();
     for (auto& filter : filters) {
-      if (!get.function.pushdown_remaining_filter(get, filter->filter)) {
+      if (filter->barrier_level > stuck_level ||
+          !get.function.pushdown_remaining_filter(get, filter->filter)) {
+        stuck_level = std::min(stuck_level, filter->barrier_level);
         filters[kept++] = std::move(filter);
       }
     }

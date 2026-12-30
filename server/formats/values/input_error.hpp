@@ -34,7 +34,7 @@ namespace irs::pg {
 
 struct InputFailure;
 
-std::exception_ptr SqlError(int code, std::string message);
+std::exception_ptr SqlError(int code, std::string_view message);
 
 std::exception_ptr InvalidUtf8Error(std::string_view field);
 

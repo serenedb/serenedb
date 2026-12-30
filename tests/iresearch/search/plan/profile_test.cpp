@@ -34,6 +34,7 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -109,6 +110,8 @@ class EvenDocs final : public irs::detail::TableFilter {
   irs::doc_id_t Live(irs::doc_id_t doc) final { return doc; }
 
   bool Foldable() const noexcept final { return true; }
+
+  bool ChecksMatchesOnly() const noexcept final { return false; }
 
   uint64_t CountAndClear(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
     uint64_t kept = 0;

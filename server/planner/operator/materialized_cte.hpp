@@ -60,15 +60,12 @@ class LogicalMaterializedCTE : public LogicalCTE {
   std::unique_ptr<CTEFilterDependency> filter_dependency;
 
  public:
-  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   std::vector<ColumnBinding> GetColumnBindings() override {
     return GetDerivedColumnBindings();
   }
 
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
-
-  std::vector<TableIndex> GetTableIndex() const override;
 
  protected:
   void ResolveTypes() override { types = children[1]->types; }

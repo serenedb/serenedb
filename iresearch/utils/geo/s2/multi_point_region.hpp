@@ -53,7 +53,7 @@ class S2MultiPointRegion final : public S2Region {
   S2Cap GetCapBound() const final;
   S2LatLngRect GetRectBound() const final;
   void GetCellUnionBound(std::vector<S2CellId>* cell_ids) const final;
-  bool Contains(const S2Cell& cell) const final;
+  bool Contains(const S2Cell& cell) const final { return false; }
   bool MayIntersect(const S2Cell& cell) const final;
   bool Contains(const S2Point& p) const final;
 

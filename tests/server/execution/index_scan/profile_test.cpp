@@ -47,6 +47,8 @@ class EvenDocs final : public irs::detail::TableFilter {
 
   bool Foldable() const noexcept final { return true; }
 
+  bool ChecksMatchesOnly() const noexcept final { return false; }
+
   uint64_t CountAndClear(irs::doc_id_t, uint64_t* mask, uint32_t words) final {
     uint64_t kept = 0;
     for (uint32_t i = 0; i != words; ++i) {

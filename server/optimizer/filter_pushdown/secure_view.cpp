@@ -11,6 +11,13 @@
 
 #include "server/planner/operator/secure_view.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <functional>
+#include <optional>
+#include <span>
+#include <vector>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -18,6 +25,9 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
@@ -43,6 +53,74 @@ static bool RetainSecureViewFilter(std::unique_ptr<Expression>& expression,
       valid = RetainSecureViewFilter(child, view) && valid;
     });
   return valid;
+}
+
+static bool AddTableColumns(
+  const Expression& expr,
+  std::span<const std::reference_wrapper<const LogicalProjection>> projections,
+  const LogicalGet& get, std::vector<column_t>& columns) {
+  return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& ref) {
+      const auto& binding = ref.Binding();
+      if (ref.Depth() != 0) {
+        return false;
+      }
+      if (binding.table_index == get.table_index) {
+        const auto& column = get.GetColumnIds()[binding.column_index];
+        if (column.HasPrimaryIndex()) {
+          columns.push_back(column.GetPrimaryIndex());
+        }
+        return column.HasPrimaryIndex();
+      }
+      const auto projection =
+        absl::c_find_if(projections, [&](const LogicalProjection& proj) {
+          return proj.table_index == binding.table_index;
+        });
+      return projection != projections.end() &&
+             AddTableColumns(
+               *projection->get().expressions[binding.column_index],
+               projections, get, columns);
+    });
+}
+
+//! The columns of the table that conditions inside the view read. Null unless
+//! the view is a plain chain over one table, where all of them are known
+static std::optional<std::vector<column_t>> ConditionColumns(
+  const LogicalSecureView& view) {
+  std::vector<std::reference_wrapper<const LogicalProjection>> projections;
+  std::vector<std::reference_wrapper<const Expression>> conditions;
+  const LogicalOperator* op = view.children[0].get();
+  for (; op->type != LogicalOperatorType::LOGICAL_GET;
+       op = op->children[0].get()) {
+    if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      projections.emplace_back(downCast<LogicalProjection>(*op));
+    } else if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+      for (const auto& condition : op->expressions) {
+        conditions.emplace_back(*condition);
+      }
+    } else if (op->type != LogicalOperatorType::LOGICAL_SECURE_VIEW) {
+      return std::nullopt;
+    }
+  }
+  const auto& get = downCast<LogicalGet>(*op);
+  if (!get.children.empty() || get.table_filters.HasMultiColumnFilters()) {
+    return std::nullopt;
+  }
+  std::vector<column_t> columns;
+  for (const auto& entry : get.table_filters) {
+    const auto& column = get.GetColumnIds()[entry.GetIndex()];
+    if (!column.HasPrimaryIndex()) {
+      return std::nullopt;
+    }
+    columns.push_back(column.GetPrimaryIndex());
+  }
+  for (const Expression& condition : conditions) {
+    if (condition.HasSubquery() ||
+        !AddTableColumns(condition, projections, get, columns)) {
+      return std::nullopt;
+    }
+  }
+  return columns;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
@@ -74,7 +152,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
     // of the boundary node instead
     secure_view.pushed_filters.push_back(expr->ToString());
     if (ExpressionBarrier::Required(*expr)) {
-      expr = ExpressionBarrier::Wrap(std::move(expr));
+      expr =
+        ExpressionBarrier::Wrap(std::move(expr), ConditionColumns(secure_view));
     }
     if (child_pushdown.AddFilter(std::move(expr)) ==
         FilterResult::UNSATISFIABLE) {

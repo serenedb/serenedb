@@ -58,6 +58,18 @@ CREATE SECURE VIEW esvo_rowid AS SELECT id, s FROM esvo_data WHERE rowid <> 1;
 
 
 statement ok
+CREATE SECURE VIEW esvo_places AS SELECT id, s, r FROM (SELECT *, rowid AS r FROM esvo_data) q WHERE id > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_with_rowid AS SELECT id, s, rowid AS r FROM esvo_data WHERE a < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_places AS SELECT id, s FROM esvo_places WHERE r <> 1;
+
+
+statement ok
 CREATE SECURE VIEW esvo_inner AS SELECT * FROM esvo_data WHERE id > 0;
 
 
@@ -238,7 +250,7 @@ reads_table	reads_view
 f	t
 
 
-foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
+foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer_places esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
 
 connection esvo_r user=esvo_reader password=esvo_pw
 query
@@ -417,6 +429,20 @@ id	s
 
 query
 SELECT count(*) AS n FROM esvo_looked_up WHERE s::INT = 7;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM esvo_looked_up WHERE id <> 3 AND s <> 'x' AND s::INT > 0;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM esvo_with_rowid WHERE r >= 0 AND s <> 'x' AND s::INT = 7;
 ----
 n
 1

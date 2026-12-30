@@ -33,10 +33,8 @@
 namespace sdb::query {
 
 template<typename Key,
-         typename Hash =
-           typename irs::containers::FlatHashMap<Key, int>::hasher,
-         typename Eq =
-           typename irs::containers::FlatHashMap<Key, int, Hash>::key_equal>
+         typename Hash = irs::containers::FlatHashMap<Key, int>::hasher,
+         typename Eq = irs::containers::FlatHashMap<Key, int, Hash>::key_equal>
 class PreparedCache {
  public:
   template<typename Lookup>

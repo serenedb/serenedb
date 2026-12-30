@@ -54,12 +54,7 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
   if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
     return IsEffectfulSemanticExpression(*wrapped);
   }
-  bool effectful = false;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      effectful = effectful || IsEffectfulSemanticExpression(child);
-    });
-  if (effectful) {
+  if (ExpressionIterator::AnyChild(expression, IsEffectfulSemanticExpression)) {
     return true;
   }
   switch (expression.GetExpressionClass()) {
@@ -99,17 +94,10 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
 }
 
 static bool HasEffectfulExpressionSubtree(const LogicalOperator& op) {
-  for (auto& expression : LogicalPlanSQLExportHelpers::CollectExpressions(op)) {
-    if (IsEffectfulSemanticExpression(expression.get())) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (HasEffectfulExpressionSubtree(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return LogicalOperatorVisitor::AnyExpression(op,
+                                                 IsEffectfulSemanticExpression);
+  });
 }
 
 static bool OrderDistinguishesValues(ClientContext& context,
@@ -264,10 +252,8 @@ LogicalPlanSQLExportResult LogicalColumnDataGet::ToSQL(
   auto values = std::make_unique<ExpressionListRef>();
   values->alias = export_context.NextRelationAlias();
   values->expected_types = get.types;
-  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
-    values->expected_names.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  values->expected_names =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(fields.GetValue().size());
   idx_t remaining = get.collection->Count();
   bool repacked = false;
   for (auto& chunk : get.collection->Chunks(get.GetColumnIds())) {
@@ -319,7 +305,7 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ToSQL(
   auto& get = *this;
   D_ASSERT(get.children.size() == 1 && get.children[0]);
   D_ASSERT(!get.expressions.empty() && !get.expressions[0].empty());
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto column_count = get.expressions[0].size();
   D_ASSERT(get.expr_types.size() == column_count);
   for (auto& row : get.expressions) {
@@ -340,10 +326,8 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ToSQL(
   auto values = std::make_unique<ExpressionListRef>();
   values->alias = export_context.NextRelationAlias();
   values->expected_types = get.expr_types;
-  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
-    values->expected_names.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  values->expected_names =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(fields.GetValue().size());
   BoundExpressionSQLExportContext expression_context;
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(get);
   idx_t expression_ordinal = 0;
@@ -401,7 +385,7 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ExportSQLInput(
   rows->alias = row_alias;
   rows->expected_names.push_back(
     LogicalPlanSQLExportHelpers::FieldIdentifier(0));
-  rows->expected_types.push_back(LogicalType::BIGINT);
+  rows->expected_types.emplace_back(LogicalType::BIGINT);
   for (idx_t row = 0; row < get.expressions.size(); row++) {
     // Keep all expressions of a VALUES row in one evaluation group.
     std::vector<FunctionArgument> arguments;

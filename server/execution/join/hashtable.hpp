@@ -281,9 +281,7 @@ class JoinHashTable {
     Vector rhs_pointers;
     // it records the LHS sel vector for the result chunk
     SelectionVector lhs_sel_vector;
-    // these two variable records the last match results
     idx_t last_match_count;
-    SelectionVector last_sel_vector;
 
     // Thread-local probe match count, flushed when the current chunk's pointer
     // scan is exhausted.

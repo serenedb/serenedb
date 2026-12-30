@@ -20,6 +20,7 @@
 #include <bit>
 #include <magic_enum/magic_enum.hpp>
 #include <numeric>
+#include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -2081,7 +2082,7 @@ bool JoinHashTable::TryProbePerfectHashTable(ScanStructure& scan_structure,
       scan_structure.finished = false;
       scan_structure.count = 0;
       scan_structure.local_probe_matches += perfect_hash_table->ProbeMembership(
-        keys.data[0], scan_structure.found_match);
+        keys.data[0], scan_structure.found_match.get());
       return true;
   }
   return false;
@@ -2324,20 +2325,21 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
     count(0),
     sel_vector(STANDARD_VECTOR_SIZE),
     chain_match_sel_vector(STANDARD_VECTOR_SIZE),
-    chain_no_match_sel_vector(STANDARD_VECTOR_SIZE),
-    found_match(
-      ht_p.join_type == JoinType::INNER || ht_p.join_type == JoinType::RIGHT ||
-          ht_p.join_type == JoinType::SINGLE
-        ? nullptr
-        : std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
     ht(ht_p),
     finished(false),
     is_null(true),
-    rhs_pointers(LogicalType::POINTER),
-    lhs_sel_vector(STANDARD_VECTOR_SIZE),
+    rhs_pointers(LogicalType::POINTER, nullptr),
     last_match_count(0),
-    last_sel_vector(STANDARD_VECTOR_SIZE),
     dictionary_gather_state(ht.output_columns.size()) {
+  const auto type = ht.join_type;
+  const bool scan_keys = type == JoinType::LEFT || type == JoinType::SEMI ||
+                         type == JoinType::ANTI || type == JoinType::MARK;
+  if (scan_keys || type == JoinType::SINGLE) {
+    chain_no_match_sel_vector.Initialize();
+  }
+  if (scan_keys || type == JoinType::OUTER) {
+    found_match = std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE);
+  }
   if (ht.residual_predicate) {
     residual_executor = std::make_unique<ExpressionExecutor>(ht.context);
     residual_executor->AddExpression(*ht.residual_predicate);
@@ -2765,6 +2767,10 @@ static bool SelectionIsFullIdentity(const SelectionVector& sel, idx_t count,
 void ScanStructure::UpdateCompactionBuffer(idx_t base_count,
                                            SelectionVector& result_vector,
                                            idx_t result_count) {
+  if (!lhs_sel_vector.IsSet()) {
+    rhs_pointers.Initialize();
+    lhs_sel_vector.Initialize();
+  }
   // matches were found
   // record the result
   // on the LHS, we store result vector
@@ -2827,29 +2833,20 @@ void ScanStructure::NextMembershipJoin(DataChunk& keys, DataChunk& probe_data,
 
 void ScanStructure::NextInnerJoin(DataChunk& keys, DataChunk& probe_data,
                                   DataChunk& result) {
-  if (ht.join_type != JoinType::RIGHT_SEMI &&
-      ht.join_type != JoinType::RIGHT_ANTI) {
-    D_ASSERT(result.ColumnCount() ==
-             ht.lhs_output_in_probe.size() + ht.output_columns.size());
-  }
+  D_ASSERT(result.ColumnCount() ==
+           ht.lhs_output_in_probe.size() + ht.output_columns.size());
 
   idx_t base_count = 0;
-  idx_t result_count;
   while (this->count > 0) {
-    // if we have saved the match result, we need not call ScanInnerJoin again
-    if (last_match_count == 0) {
-      result_count = ScanInnerJoin(keys, probe_data, chain_match_sel_vector);
-    } else {
-      chain_match_sel_vector.Initialize(last_sel_vector);
-      result_count = last_match_count;
-      last_match_count = 0;
-    }
+    const auto result_count =
+      last_match_count
+        ? std::exchange(last_match_count, 0)
+        : ScanInnerJoin(keys, probe_data, chain_match_sel_vector);
 
     if (result_count > 0) {
       // the result chunk cannot contain more data, we record the match result
       // for future use
       if (base_count + result_count > STANDARD_VECTOR_SIZE) {
-        last_sel_vector.Initialize(chain_match_sel_vector);
         last_match_count = result_count;
         break;
       }
@@ -2858,28 +2855,19 @@ void ScanStructure::NextInnerJoin(DataChunk& keys, DataChunk& probe_data,
         ht.MarkMatchedRows(pointers, chain_match_sel_vector, result_count);
       }
 
-      if (ht.join_type != JoinType::RIGHT_SEMI &&
-          ht.join_type != JoinType::RIGHT_ANTI) {
-        // fast path: no chains longer than one
-        if (!ht.chains_longer_than_one.load(std::memory_order_relaxed)) {
-          // extract only OUTPUT columns from probe_data
-          const auto full_identity = SelectionIsFullIdentity(
-            chain_match_sel_vector, result_count, probe_data.size());
-          ProjectProbeColumns(probe_data, chain_match_sel_vector, result_count,
-                              result, full_identity);
-          // on the RHS, we need to fetch the data from the hash table
-          ht.GatherRHS(pointers, {chain_match_sel_vector, result_count}, result,
-                       ht.lhs_output_in_probe.size(), dictionary_gather_state);
+      if (!ht.chains_longer_than_one.load(std::memory_order_relaxed)) {
+        const auto full_identity = SelectionIsFullIdentity(
+          chain_match_sel_vector, result_count, probe_data.size());
+        ProjectProbeColumns(probe_data, chain_match_sel_vector, result_count,
+                            result, full_identity);
+        ht.GatherRHS(pointers, {chain_match_sel_vector, result_count}, result,
+                     ht.lhs_output_in_probe.size(), dictionary_gather_state);
 
-          AdvancePointers();
-          return;
-        }
-
-        // Common Path: use a buffer to store temporary data
-        UpdateCompactionBuffer(base_count, chain_match_sel_vector,
-                               result_count);
-        base_count += result_count;
+        AdvancePointers();
+        return;
       }
+      UpdateCompactionBuffer(base_count, chain_match_sel_vector, result_count);
+      base_count += result_count;
     }
     AdvancePointers();
   }
@@ -3265,7 +3253,7 @@ void ScanStructure::NextLeftJoin(DataChunk& keys, DataChunk& probe_data,
 void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
                                    DataChunk& result) {
   idx_t result_count = 0;
-  auto& result_sel = lhs_sel_vector;
+  auto& result_sel = chain_match_sel_vector;
 
   while (count > 0) {
     D_ASSERT(result_count + count <= result_sel.Capacity());

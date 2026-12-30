@@ -1069,10 +1069,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           return false;
         }
         for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
-          continue;
         }
         for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
-          continue;
         }
         continue;
       }
@@ -1643,8 +1641,6 @@ bool StrpTimeFormat::Parse(string_t str, ParseResult& result,
   idx_t size = str.GetSize();
   return Parse(data, size, result, strict);
 }
-
-bool StrTimeFormat::Empty() const { return format_specifier.empty(); }
 
 std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input,
                                                 optional_idx position) {

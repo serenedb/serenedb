@@ -47,6 +47,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/search_path.hpp"
@@ -88,15 +89,12 @@ idx_t ParseSizeOrShare(const Value& input, absl::FunctionRef<idx_t()> whole) {
   if (!absl::ConsumeSuffix(&number, "%")) {
     return ParseSize(input);
   }
-  double percentage = 0;
-  const auto* const end = number.data() + number.size();
-  const auto parsed = fast_float::from_chars(number.data(), end, percentage);
-  if (parsed.ec != std::errc{} || parsed.ptr != end ||
-      !(percentage >= 0 && percentage <= 100)) {
+  const auto percentage = irs::ParseNumber<double>(number);
+  if (!percentage || !(*percentage >= 0 && *percentage <= 100)) {
     Settings::ThrowInvalid("Unable to parse valid percentage (input: ", text,
                            ")");
   }
-  const auto bytes = percentage * static_cast<double>(whole()) / 100;
+  const auto bytes = *percentage * static_cast<double>(whole()) / 100;
   return bytes >= 0x1p64 ? std::numeric_limits<idx_t>::max()
                          : static_cast<idx_t>(bytes);
 }

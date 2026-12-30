@@ -130,8 +130,4 @@ void ExpressionBinder::QualifyColumnNames(
   qualifier.QualifyColumnNames(expr, lambda_params);
 }
 
-bool HavingBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return column_alias_binder.DoesColumnAliasExist(binder, colref);
-}
-
 }  // namespace duckdb

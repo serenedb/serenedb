@@ -414,8 +414,6 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
   return reader;
 }
 
-BoundStatement Binder::Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
-
 BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
   cte.Reference();
   const auto& name = cte.GetAlias();
@@ -473,7 +471,9 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
 
   auto types = TypesOf(columns);
   auto get = std::make_unique<LogicalGet>(
-    index, BoundTableFunction{std::move(scan.function)},
+    index,
+    BoundTableFunction{
+      std::make_shared<const TableFunction>(std::move(scan.function))},
     std::move(scan.bind_data), types, NamesOfNow(columns).bound,
     virtual_columns);
   if (at) {

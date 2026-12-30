@@ -38,6 +38,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/derived.hpp"

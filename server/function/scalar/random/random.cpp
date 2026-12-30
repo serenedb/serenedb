@@ -61,13 +61,14 @@ std::optional<timestamp_t> TimestampOf(hugeint_t uuid) {
 }
 
 void ExtractVersionFunction(DataChunk& args, ExpressionState&, Vector& result) {
-  UnaryExecutor::Execute<hugeint_t, uint32_t>(args.data[0], result, VersionOf);
+  UnaryExecutor::Execute<hugeint_t, uint32_t>(
+    args.data[0], result, [](hugeint_t uuid) { return VersionOf(uuid); });
 }
 
 void ExtractTimestampFunction(DataChunk& args, ExpressionState&,
                               Vector& result) {
-  UnaryExecutor::Execute<hugeint_t, timestamp_t>(args.data[0], result,
-                                                 TimestampOf);
+  UnaryExecutor::Execute<hugeint_t, timestamp_t>(
+    args.data[0], result, [](hugeint_t uuid) { return TimestampOf(uuid); });
 }
 
 struct RandomLocalState : public FunctionLocalState {

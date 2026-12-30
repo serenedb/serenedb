@@ -38,8 +38,6 @@ WindowNaiveAggregator::WindowNaiveAggregator(const BoundWindowExpression& wexpr,
   }
 }
 
-WindowNaiveAggregator::~WindowNaiveAggregator() = default;
-
 class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
  public:
   WindowNaiveGlobalState(ClientContext& client,
@@ -64,13 +62,13 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   };
 
   struct HashRow {
-    inline size_t operator()(const HashedRow& key) const { return key.hash; }
+    size_t operator()(const HashedRow& key) const { return key.hash; }
   };
 
   struct EqualRow {
     explicit EqualRow(WindowNaiveLocalState& state) : state(state) {}
 
-    inline bool operator()(const HashedRow& lhs, const HashedRow& rhs) const {
+    bool operator()(const HashedRow& lhs, const HashedRow& rhs) const {
       return lhs.hash == rhs.hash && state.KeyEqual(lhs.row, rhs.row);
     }
 
@@ -116,7 +114,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! The rows beginning updated.
   SelectionVector update_sel;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
   //! The optional hash table used for DISTINCT
@@ -135,7 +133,6 @@ WindowNaiveLocalState::WindowNaiveLocalState(
     aggregator(aggregator),
     statef(context.client, gstate.aggr),
     statep((LogicalType::POINTER)),
-    flush_count(0),
     hashes(LogicalType::HASH) {
   if (gstate.arg_order) {
     arg_order.emplace(context, *gstate.arg_order);

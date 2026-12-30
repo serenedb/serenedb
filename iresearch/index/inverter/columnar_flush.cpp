@@ -28,6 +28,7 @@
 #include <utility>
 #include <variant>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/term_view.hpp"

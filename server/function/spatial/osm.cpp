@@ -57,26 +57,26 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 
   // Set return types
   return_types.push_back(LogicalType::ENUM(varchar_vector, enum_values.size()));
-  names.push_back("kind");
+  names.emplace_back("kind");
 
-  return_types.push_back(LogicalType::BIGINT);
-  names.push_back("id");
+  return_types.emplace_back(LogicalType::BIGINT);
+  names.emplace_back("id");
 
   return_types.push_back(
     LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-  names.push_back("tags");
+  names.emplace_back("tags");
 
   return_types.push_back(LogicalType::LIST(LogicalType::BIGINT));
-  names.push_back("refs");
+  names.emplace_back("refs");
 
-  return_types.push_back(LogicalType::DOUBLE);
-  names.push_back("lat");
+  return_types.emplace_back(LogicalType::DOUBLE);
+  names.emplace_back("lat");
 
-  return_types.push_back(LogicalType::DOUBLE);
-  names.push_back("lon");
+  return_types.emplace_back(LogicalType::DOUBLE);
+  names.emplace_back("lon");
 
   return_types.push_back(LogicalType::LIST(LogicalType::VARCHAR));
-  names.push_back("ref_roles");
+  names.emplace_back("ref_roles");
 
   // Create an enum type for the member kind
   std::vector<string_t> member_enum_values = {"node", "way", "relation"};
@@ -93,7 +93,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
 
   return_types.push_back(LogicalType::LIST(
     LogicalType::ENUM(member_varchar_vector, member_enum_values.size())));
-  names.push_back("ref_types");
+  names.emplace_back("ref_types");
 
   if (input.inputs[0].IsNull()) {
     throw BinderException(
@@ -175,9 +175,9 @@ class GlobalState final : public GlobalTableFunctionState {
   absl::Mutex lock;
   std::unique_ptr<FileHandle> handle;
   idx_t file_size;
-  idx_t offset;
-  bool done;
-  idx_t blob_index;
+  idx_t offset{0};
+  bool done{false};
+  idx_t blob_index{0};
   std::atomic<idx_t> bytes_read;
   idx_t max_threads;
 
@@ -186,9 +186,6 @@ class GlobalState final : public GlobalTableFunctionState {
               idx_t max_threads)
     : handle(std::move(handle)),
       file_size(file_size),
-      offset(0),
-      done(false),
-      blob_index(0),
       bytes_read(0),
       max_threads(max_threads) {}
 
@@ -590,7 +587,7 @@ struct LocalState final : LocalTableFunctionState {
               if (len % 2 != 0) {
                 throw ParserException("An OSM node has a tag without a value");
               }
-              dense_node_tag_entries.push_back(list_entry_t{entry_offset, len});
+              dense_node_tag_entries.emplace_back(entry_offset, len);
               entry_offset = dense_node_tags.size();
             } else {
               dense_node_tags.push_back(tag);
@@ -791,7 +788,7 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
   GlobalTableFunctionState* global_state) {
   auto& global = downCast<GlobalState>(*global_state);
   const auto blob = global.GetNextBlob(context.client);
-  if (blob == nullptr) {
+  if (!blob) {
     return nullptr;
   }
   auto result = std::make_unique<LocalState>();
@@ -801,7 +798,7 @@ std::unique_ptr<LocalTableFunctionState> InitLocal(
 
 void Execute(ClientContext& context, TableFunctionInput& input,
              DataChunk& output) {
-  if (input.local_state == nullptr) {
+  if (!input.local_state) {
     return;
   }
 
@@ -816,7 +813,7 @@ void Execute(ClientContext& context, TableFunctionInput& input,
     bool done = local_state.TryRead(output, row_id, capacity);
     if (done) {
       auto next = global_state.GetNextBlob(context);
-      if (next.get() == nullptr) {
+      if (!next) {
         break;
       }
       auto next_block =

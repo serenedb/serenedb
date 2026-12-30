@@ -505,8 +505,8 @@ BoundCastInfo DefaultCasts::UnionCastSwitch(BindCastInput& input,
       child_list_t<LogicalType> varchar_members;
       for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(source);
            member_idx++) {
-        varchar_members.emplace_back(std::make_pair(
-          UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR));
+        varchar_members.emplace_back(
+          UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR);
       }
       auto varchar_type = LogicalType::UNION(std::move(varchar_members));
       return BoundCastInfo(

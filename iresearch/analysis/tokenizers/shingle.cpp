@@ -24,6 +24,7 @@
 
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs::analysis {

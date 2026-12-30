@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
@@ -33,6 +31,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 
 namespace duckdb {
 namespace {
@@ -292,6 +291,19 @@ bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,
     }
   }
   return true;
+}
+
+const ZoneLUT& ZoneLUT::Empty() {
+  static const ZoneLUT kEmpty = [] {
+    ZoneLUT result;
+    result.valid = false;
+    result.fixed = true;
+    result.offset_min_input = 1;
+    result.resolve_min_wall = 1;
+    result.fixed_min_day = 1;
+    return result;
+  }();
+  return kEmpty;
 }
 
 std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {

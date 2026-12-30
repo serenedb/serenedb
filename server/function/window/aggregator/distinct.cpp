@@ -148,7 +148,7 @@ class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
   //! Reused state pointers for combining tree elements
   Vector statel;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! The frame boundaries, used for the window functions
   SubFrames frames;
 };
@@ -163,8 +163,7 @@ WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
     gdstate(gdstate),
     statef(context.client, gdstate.aggr),
     statep(LogicalType::POINTER),
-    statel(LogicalType::POINTER),
-    flush_count(0) {
+    statel(LogicalType::POINTER) {
   InitSubFrames(frames, gdstate.aggregator.exclude_mode);
 }
 

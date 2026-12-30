@@ -28,7 +28,6 @@ sdb_unity_sources(
     sereneserver
     parser_expression
     expression/array_operator.cpp
-    expression/between.cpp
     expression/case.cpp
     expression/cast.cpp
     expression/collate.cpp
@@ -37,14 +36,11 @@ sdb_unity_sources(
     expression/conjunction.cpp
     expression/constant.cpp
     expression/constant_from_value.cpp
-    expression/default.cpp
     expression/function.cpp
     expression/lambda.cpp
     expression/lambdaref.cpp
     expression/operator.cpp
-    expression/parameter.cpp
     expression/pattern.cpp
-    expression/positional_reference.cpp
     expression/star.cpp
     expression/subquery.cpp
     expression/type.cpp

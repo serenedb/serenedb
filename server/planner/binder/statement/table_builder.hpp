@@ -51,7 +51,9 @@ class TableBuilder final {
 
   const sdb::catalog::Object& Table() const noexcept { return _table; }
   sdb::catalog::TableDefinition& Definition() noexcept { return *_definition; }
-  sdb::catalog::Oid NewOid() const;
+  sdb::catalog::Oid NewOid() const {
+    return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
+  }
 
   LogicalType BindType(const LogicalType& type, std::string_view column);
   void AddColumn(const ParsedColumn& column, sdb::catalog::Oid oid = 0);

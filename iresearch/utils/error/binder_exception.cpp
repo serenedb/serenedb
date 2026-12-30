@@ -19,14 +19,6 @@
 
 namespace duckdb {
 
-BinderException::BinderException(const std::string& msg)
-  : Exception(ExceptionType::BINDER, msg) {}
-
-BinderException::BinderException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  const std::string& msg)
-  : Exception(extra_info, ExceptionType::BINDER, msg) {}
-
 BinderException BinderException::ColumnNotFound(
   const Identifier& name, std::span<const Identifier> similar_bindings,
   QueryLocation location) {

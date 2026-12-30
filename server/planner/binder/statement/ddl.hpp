@@ -237,6 +237,11 @@ void AwaitLeft(ClientContext& context, const sdb::catalog::Object& place,
                std::string_view action, bool force = false);
 const sdb::catalog::Object* FindRole(Binder& binder, const RoleSpec& role,
                                      bool if_exists = false);
+//! The roles with the given names, each of which passes the check
+std::vector<sdb::catalog::Oid> OidsOf(
+  Binder& binder, const std::vector<RoleSpec>& roles,
+  absl::FunctionRef<void(const sdb::catalog::Object&)> check =
+    [](const sdb::catalog::Object&) {});
 std::vector<sdb::catalog::Oid> GranteesOf(Binder& binder,
                                           const std::vector<RoleSpec>& roles);
 

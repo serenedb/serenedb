@@ -391,7 +391,9 @@ class Writes {
                    std::vector<catalog::Oid> rules, bool snapshot_checked);
 
   bool Truncates(const Store& store) const;
-  void RequireAlone(const Store& store);
+  void RequireAlone(const Store& store) {
+    FindStoreWrites(store.GetId())->alone = true;
+  }
   bool HasChanges() const;
   bool WritesRows(const Store& store) const;
   const StoreWrites* FindDropped() const noexcept;
@@ -421,7 +423,9 @@ class Writes {
   std::string_view ConstraintOf(const KeySpec& spec) const;
   std::vector<ReferencingKey> Referencing(catalog::Oid table) const;
   StoreWrites* Related(const Store& store, StoreWrites& w);
-  void WaitFor(Tick commit) noexcept;
+  void WaitFor(Tick commit) noexcept {
+    _conflict.fetch_max(commit, std::memory_order_relaxed);
+  }
   LayoutPtr LayoutToPack(const StoreWrites& w);
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);

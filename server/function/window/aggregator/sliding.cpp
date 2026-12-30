@@ -472,10 +472,6 @@ bool WindowSlidingAggregator::CanAggregate(const BoundWindowExpression& wexpr,
          wexpr.ArgOrders().empty();
 }
 
-WindowSlidingAggregator::WindowSlidingAggregator(
-  const BoundWindowExpression& wexpr, WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr, shared) {}
-
 std::unique_ptr<GlobalSinkState> WindowSlidingAggregator::GetGlobalState(
   ClientContext& client, idx_t group_count,
   const ValidityMask& partition_mask) const {

@@ -415,9 +415,8 @@ std::unique_ptr<FunctionData> BindListConcat(
 }
 
 bool IsBitStringLiteral(const Expression& literal) {
-  return literal.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-         downCast<BoundConstantExpression>(literal).GetValue().DefaultTryCastAs(
-           LogicalType::BIT);
+  const auto* value = BoundConstantExpression::TryGet(literal);
+  return value && value->DefaultTryCastAs(LogicalType::BIT);
 }
 
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(

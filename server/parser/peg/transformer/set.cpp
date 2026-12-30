@@ -157,7 +157,7 @@ Identifier PEGTransformerFactory::TransformSettingPath(
     return setting_name;
   }
   std::vector<Identifier> path{setting_name};
-  path.insert(path.end(), dot_identifier->begin(), dot_identifier->end());
+  path.append_range(*dot_identifier);
   return sdb::SessionSettings::PathName(path);
 }
 

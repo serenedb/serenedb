@@ -20,7 +20,6 @@ class WindowNaiveAggregator : public WindowAggregator {
  public:
   WindowNaiveAggregator(const BoundWindowExpression& wexpr,
                         WindowSharedExpressions& shared);
-  ~WindowNaiveAggregator() override;
 
   std::unique_ptr<GlobalSinkState> GetGlobalState(
     ClientContext& client, idx_t group_count,

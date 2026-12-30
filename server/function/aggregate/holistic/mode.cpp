@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -33,29 +34,28 @@
 // NULL values are ignored. If all the values are NULL, or there are 0 rows,
 // then the function returns NULL.
 
-namespace std {}  // namespace std
-
 namespace duckdb {
 namespace {
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> child) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> child) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(child));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static std::unique_ptr<Expression> BindScalar(
-  ClientContext& context, std::string_view name,
-  std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
+std::unique_ptr<Expression> BindScalar(ClientContext& context,
+                                       std::string_view name,
+                                       std::unique_ptr<Expression> left,
+                                       std::unique_ptr<Expression> right) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(left));
   children.push_back(std::move(right));
   return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
+FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   FrequencyAggregateFinalizeInput& input) {
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(input.value));
@@ -90,15 +90,15 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteMode(
+std::unique_ptr<AggregateRewritePlan> RewriteMode(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, true,
                                            FinalizeModeRewrite);
 }
 
 struct ModeAttr {
-  ModeAttr() : count(0), first_row(std::numeric_limits<idx_t>::max()) {}
-  size_t count;
+  ModeAttr() : first_row(std::numeric_limits<idx_t>::max()) {}
+  size_t count{0};
   idx_t first_row;
 };
 
@@ -145,7 +145,7 @@ struct ModeString {
 
 template<typename KEY_TYPE, typename TYPE_OP>
 struct ModeState {
-  using Counts = typename TYPE_OP::Map;
+  using Counts = TYPE_OP::Map;
 
   ModeState() {}
 
@@ -189,12 +189,12 @@ struct ModeState {
     }
   }
 
-  inline sel_t RowOffset(idx_t row_idx) const {
+  sel_t RowOffset(idx_t row_idx) const {
     D_ASSERT(RowIsVisible(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - scan->current_row_index);
   }
 
-  inline bool RowIsVisible(idx_t row_idx) const {
+  bool RowIsVisible(idx_t row_idx) const {
     return (row_idx < scan->next_row_index &&
             scan->current_row_index <= row_idx);
   }
@@ -209,12 +209,12 @@ struct ModeState {
     return RowOffset(row_idx);
   }
 
-  inline const KEY_TYPE& GetCell(idx_t row_idx) {
+  const KEY_TYPE& GetCell(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return data[offset];
   }
 
-  inline bool RowIsValid(idx_t row_idx) {
+  bool RowIsValid(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return validity->RowIsValid(offset);
   }
@@ -301,7 +301,7 @@ struct ModeState {
     }
   }
 
-  typename Counts::const_iterator Scan() const {
+  Counts::const_iterator Scan() const {
     //! Initialize control variables to first variable of the frequency map
     auto highest_frequency = frequency_map->begin();
     for (auto i = highest_frequency; i != frequency_map->end(); ++i) {
@@ -318,10 +318,10 @@ struct ModeState {
 
 template<typename STATE>
 struct ModeIncluded {
-  inline explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
+  explicit ModeIncluded(const ValidityMask& fmask_p, STATE& state)
     : fmask(fmask_p), state(state) {}
 
-  inline bool operator()(const idx_t& idx) const {
+  bool operator()(const idx_t& idx) const {
     return fmask.RowIsValid(idx) && state.RowIsValid(idx);
   }
   const ValidityMask& fmask;
@@ -420,11 +420,11 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
     ModeIncluded<STATE>& included;
     AggregateInputData& aggr_input_data;
 
-    inline UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
-                             AggregateInputData& aggr_input_data)
+    UpdateWindowState(STATE& state, ModeIncluded<STATE>& included,
+                      AggregateInputData& aggr_input_data)
       : state(state), included(included), aggr_input_data(aggr_input_data) {}
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -442,7 +442,7 @@ struct ModeFunction : TypedModeFunction<TYPE_OP> {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
@@ -541,7 +541,9 @@ AggregateFunction GetFallbackModeFunction(const LogicalType& type) {
   return aggr;
 }
 
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE, typename TYPE_OP = std::conditional_t<
+                                std::is_same_v<INPUT_TYPE, string_t>,
+                                ModeString, ModeStandard<INPUT_TYPE>>>
 AggregateFunction GetTypedModeFunction(const LogicalType& type) {
   using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
   using OP = ModeFunction<TYPE_OP>;
@@ -556,38 +558,10 @@ AggregateFunction GetTypedModeFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetModeAggregate(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return GetTypedModeFunction<int8_t>(type);
-    case PhysicalType::UINT8:
-      return GetTypedModeFunction<uint8_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedModeFunction<int16_t>(type);
-    case PhysicalType::UINT16:
-      return GetTypedModeFunction<uint16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedModeFunction<int32_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedModeFunction<uint32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedModeFunction<int64_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedModeFunction<uint64_t>(type);
-    case PhysicalType::INT128:
-      return GetTypedModeFunction<hugeint_t>(type);
-    case PhysicalType::UINT128:
-      return GetTypedModeFunction<uhugeint_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedModeFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedModeFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return GetTypedModeFunction<interval_t>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedModeFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackModeFunction(type);
-  }
+  return irs::ResolveOr<NumericTypes::With<interval_t, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedModeFunction<T>(type); },
+    [&] { return GetFallbackModeFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindModeAggregate(
@@ -619,7 +593,7 @@ AggregateFunctionSet ModeFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 namespace {
 
-static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
+FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
   FrequencyAggregateFinalizeInput& input) {
   auto& context = input.rewrite_input.context;
   std::vector<std::unique_ptr<Expression>> total_children;
@@ -651,16 +625,13 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
     BindScalar(context, "/", std::move(weighted_ref), std::move(total_ref));
   auto entropy =
     BindScalar(context, "-", std::move(log_total), std::move(normalized));
-  auto coalesce = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE);
-  coalesce->GetChildrenMutable().push_back(std::move(entropy));
-  coalesce->GetChildrenMutable().push_back(
+  result.result = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE, std::move(entropy),
     std::make_unique<BoundConstantExpression>(Value::DOUBLE(0)));
-  result.result = std::move(coalesce);
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
+std::unique_ptr<AggregateRewritePlan> RewriteEntropy(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, false,
                                            FinalizeEntropyRewrite);
@@ -698,7 +669,9 @@ struct EntropyFallbackFunction : BaseModeFunction<TYPE_OP> {
   }
 };
 
-template<typename INPUT_TYPE, typename TYPE_OP = ModeStandard<INPUT_TYPE>>
+template<typename INPUT_TYPE, typename TYPE_OP = std::conditional_t<
+                                std::is_same_v<INPUT_TYPE, string_t>,
+                                ModeString, ModeStandard<INPUT_TYPE>>>
 AggregateFunction GetTypedEntropyFunction(const LogicalType& type) {
   using STATE = ModeState<INPUT_TYPE, TYPE_OP>;
   using OP = EntropyFunction<TYPE_OP>;
@@ -728,28 +701,12 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType& type) {
 }
 
 AggregateFunction GetEntropyFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::UINT16:
-      return GetTypedEntropyFunction<uint16_t>(type);
-    case PhysicalType::UINT32:
-      return GetTypedEntropyFunction<uint32_t>(type);
-    case PhysicalType::UINT64:
-      return GetTypedEntropyFunction<uint64_t>(type);
-    case PhysicalType::INT16:
-      return GetTypedEntropyFunction<int16_t>(type);
-    case PhysicalType::INT32:
-      return GetTypedEntropyFunction<int32_t>(type);
-    case PhysicalType::INT64:
-      return GetTypedEntropyFunction<int64_t>(type);
-    case PhysicalType::FLOAT:
-      return GetTypedEntropyFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return GetTypedEntropyFunction<double>(type);
-    case PhysicalType::VARCHAR:
-      return GetTypedEntropyFunction<string_t, ModeString>(type);
-    default:
-      return GetFallbackEntropyFunction(type);
-  }
+  return irs::ResolveOr<
+    PhysicalTypeAxis<uint16_t, uint32_t, uint64_t, int16_t, int32_t, int64_t,
+                     float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return GetTypedEntropyFunction<T>(type); },
+    [&] { return GetFallbackEntropyFunction(type); });
 }
 
 std::unique_ptr<FunctionData> BindEntropyAggregate(

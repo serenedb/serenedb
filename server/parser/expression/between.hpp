@@ -22,13 +22,22 @@ class BetweenExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::BETWEEN;
 
  public:
-  BetweenExpression(std::unique_ptr<ParsedExpression> input,
-                    std::unique_ptr<ParsedExpression> lower,
-                    std::unique_ptr<ParsedExpression> upper,
-                    bool symmetric = false);
+  BetweenExpression(std::unique_ptr<ParsedExpression> input_p,
+                    std::unique_ptr<ParsedExpression> lower_p,
+                    std::unique_ptr<ParsedExpression> upper_p,
+                    bool symmetric_p = false)
+    : ParsedExpression(ExpressionType::COMPARE_BETWEEN,
+                       ExpressionClass::BETWEEN),
+      input(std::move(input_p)),
+      lower(std::move(lower_p)),
+      upper(std::move(upper_p)),
+      symmetric(symmetric_p) {}
 
  public:
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return ToString<ParsedExpression>(Input(), LowerBound(), UpperBound(),
+                                      symmetric);
+  }
 
   bool Equals(const ParsedExpression& other) const override;
 
@@ -58,7 +67,7 @@ class BetweenExpression : public ParsedExpression {
   }
 
  private:
-  BetweenExpression();
+  BetweenExpression() : BetweenExpression(nullptr, nullptr, nullptr) {}
 
  private:
   std::unique_ptr<ParsedExpression> input;

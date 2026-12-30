@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/index/files.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -76,19 +77,8 @@ std::optional<AttributeEncoding> ParseEncoding(std::string_view name) {
   return std::nullopt;
 }
 
-const void* Vertices(const shp::Shape& shape, uint32_t first, uint32_t count,
-                     ArenaAllocator& arena) {
-  if constexpr (std::endian::native == std::endian::little) {
-    return shape.points + first * 2 * sizeof(double);
-  } else {
-    auto vertices = reinterpret_cast<double*>(
-      arena.AllocateAligned(count * 2 * sizeof(double)));
-    for (uint32_t i = 0; i < count; i++) {
-      vertices[i * 2] = shp::PointX(shape, first + i);
-      vertices[i * 2 + 1] = shp::PointY(shape, first + i);
-    }
-    return vertices;
-  }
+const void* Vertices(const shp::Shape& shape, uint32_t first) {
+  return shape.points + first * 2 * sizeof(double);
 }
 
 sgl::geometry* NewPart(ArenaAllocator& arena, sgl::geometry_type type) {
@@ -176,10 +166,11 @@ struct ST_ReadSHP {
     // a .cpg file, if so use that to determine the encoding
     const auto cpg_file =
       absl::StrCat(shp::BasePath(result->file_name), ".cpg");
-    if (fs.FileExists(cpg_file)) {
-      auto cpg_handle = fs.OpenFile(cpg_file, FileFlags::FILE_FLAGS_READ);
+    if (const auto cpg =
+          irs::TryReadWhole<std::string>(context, fs, cpg_file)) {
       result->attribute_encoding =
-        ParseEncoding(cpg_handle->ReadLine()).value_or(AttributeEncoding::BLOB);
+        ParseEncoding(cpg->substr(0, cpg->find('\n')))
+          .value_or(AttributeEncoding::BLOB);
     }
     for (auto& kv : input.named_parameters) {
       if (kv.first == "encoding") {
@@ -198,7 +189,7 @@ struct ST_ReadSHP {
     irs::containers::ReserveMore(return_types, fields.size() + 1);
     irs::containers::ReserveMore(result->attribute_types, fields.size());
     for (const auto& field : fields) {
-      const auto type = [&]() -> LogicalType {
+      const auto type = [&] -> LogicalType {
         switch (field.kind) {
           case shp::FieldKind::String:
             return result->attribute_encoding == AttributeEncoding::BLOB
@@ -224,7 +215,7 @@ struct ST_ReadSHP {
 
     // Always return geometry last
     return_types.push_back(LogicalType::GEOMETRY());
-    names.push_back("geom");
+    names.emplace_back("geom");
 
     // Deduplicate field names if necessary
     for (size_t i = 0; i < names.size(); i++) {
@@ -281,7 +272,7 @@ struct ST_ReadSHP {
     static void Convert(sgl::geometry& point, const shp::Shape& shape,
                         ArenaAllocator& arena) {
       point.set_type(sgl::geometry_type::POINT);
-      point.set_vertex_array(Vertices(shape, 0, 1, arena), 1);
+      point.set_vertex_array(Vertices(shape, 0), 1);
     }
   };
 
@@ -290,8 +281,7 @@ struct ST_ReadSHP {
                         ArenaAllocator& arena) {
       if (shape.part_count == 1) {
         line.set_type(sgl::geometry_type::LINESTRING);
-        line.set_vertex_array(Vertices(shape, 0, shape.point_count, arena),
-                              shape.point_count);
+        line.set_vertex_array(Vertices(shape, 0), shape.point_count);
         return;
       }
       line.set_type(sgl::geometry_type::MULTI_LINESTRING);
@@ -299,7 +289,7 @@ struct ST_ReadSHP {
         const auto start = shp::PartStart(shape, part);
         const auto size = PartEnd(shape, part) - start;
         auto part_ptr = NewPart(arena, sgl::geometry_type::LINESTRING);
-        part_ptr->set_vertex_array(Vertices(shape, start, size, arena), size);
+        part_ptr->set_vertex_array(Vertices(shape, start), size);
         line.append_part(part_ptr);
       }
     }
@@ -321,7 +311,7 @@ struct ST_ReadSHP {
       const auto start = shp::PartStart(shape, part);
       const auto size = PartEnd(shape, part) - start;
       auto ring = NewPart(arena, sgl::geometry_type::LINESTRING);
-      ring->set_vertex_array(Vertices(shape, start, size, arena), size);
+      ring->set_vertex_array(Vertices(shape, start), size);
       return ring;
     }
 
@@ -362,7 +352,7 @@ struct ST_ReadSHP {
       mpoint.set_type(sgl::geometry_type::MULTI_POINT);
       for (uint32_t point = 0; point < shape.point_count; point++) {
         auto point_ptr = NewPart(arena, sgl::geometry_type::POINT);
-        point_ptr->set_vertex_array(Vertices(shape, point, 1, arena), 1);
+        point_ptr->set_vertex_array(Vertices(shape, point), 1);
         mpoint.append_part(point_ptr);
       }
     }
@@ -725,14 +715,14 @@ struct Shapefile_Meta {
       });
       return GeoTypes::ENUM(irs::pg::kSdbShapeKind, "SHAPE_TYPE", names);
     }();
-    return_types.push_back(LogicalType::VARCHAR);
+    return_types.emplace_back(LogicalType::VARCHAR);
     return_types.push_back(shape_type);
     return_types.push_back(GeoTypes::BOX_2D());
-    return_types.push_back(LogicalType::INTEGER);
-    names.push_back("name");
-    names.push_back("shape_type");
-    names.push_back("bounds");
-    names.push_back("count");
+    return_types.emplace_back(LogicalType::INTEGER);
+    names.emplace_back("name");
+    names.emplace_back("shape_type");
+    names.emplace_back("bounds");
+    names.emplace_back("count");
     return std::move(result);
   }
 

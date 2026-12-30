@@ -17,17 +17,14 @@
 
 namespace duckdb {
 
-class ColumnAliasBinder;
-
 //! The LATERAL binder is responsible for binding an expression within a LATERAL
 //! join
 class LateralBinder : public ExpressionBinder {
  public:
-  LateralBinder(Binder& binder, ClientContext& context);
+  LateralBinder(Binder& binder, ClientContext& context)
+    : ExpressionBinder(binder, context) {}
 
   bool HasCorrelatedColumns() const { return !correlated_columns.empty(); }
-
-  bool IsLateralBinder() const override { return true; }
 
   static void ReduceExpressionDepth(LogicalOperator& op,
                                     const CorrelatedColumns& info);
@@ -45,12 +42,14 @@ class LateralBinder : public ExpressionBinder {
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return "LATERAL join cannot contain aggregates!";
+  }
 
  private:
   BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
                            idx_t depth, bool root_expression);
-  void ExtractCorrelatedColumns(Expression& expr);
+  void ExtractCorrelatedColumns(const Expression& expr);
 
  private:
   CorrelatedColumns correlated_columns;

@@ -196,8 +196,8 @@ size_t RowGroupCount(const ScanBindData& bind,
                      std::span<const irs::SegmentView> reader) {
   const auto rg_size = bind.relation.RowGroupSize();
   size_t row_groups = 0;
-  for (size_t seg = 0; seg < reader.size(); ++seg) {
-    row_groups += SegmentRowGroups{reader[seg], rg_size}.Count();
+  for (const auto& segment : reader) {
+    row_groups += SegmentRowGroups{segment, rg_size}.Count();
   }
   return row_groups;
 }
@@ -229,7 +229,7 @@ const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
     StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
-  if (!column || column->DataBlocks().size() == 0 || column->RowCount() < end ||
+  if (!column || column->DataBlocks().empty() || column->RowCount() < end ||
       column->Type().IsNested() ||
       column->Type() != bind.columns.types[column_index]) {
     return nullptr;

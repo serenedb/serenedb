@@ -54,7 +54,7 @@ class ManagedAsyncMemoryGovernor {
 
   //! Whether a TemporaryMemoryState reservation is tracking this queue's
   //! backlog.
-  bool IsActive() const;
+  bool IsActive() const { return memory_state != nullptr; }
   //! Grow the reservation coarsely until it covers current_pending_bytes;
   //! released only on Release().
   void UpdateReservation(idx_t current_pending_bytes);

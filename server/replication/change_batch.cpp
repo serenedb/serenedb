@@ -95,12 +95,12 @@ void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
       sink.SetNull();
       return;
     case TupleColKind::Text:
-      if (d.text != nullptr && d.text(dctx, col.data, sink)) {
+      if (d.text && d.text(dctx, col.data, sink)) {
         return;
       }
       break;
     case TupleColKind::Binary:
-      if (d.bin != nullptr && d.bin(dctx, col.data, sink)) {
+      if (d.bin && d.bin(dctx, col.data, sink)) {
         return;
       }
       break;
@@ -127,7 +127,7 @@ std::unique_ptr<duckdb::TableRef> MakeReplSrc(
   ref->alias = "src";
   irs::containers::ReserveMore(ref->column_name_alias, aliases.size());
   for (const auto& a : aliases) {
-    ref->column_name_alias.push_back(duckdb::Identifier{a});
+    ref->column_name_alias.emplace_back(a);
   }
   return ref;
 }
@@ -149,7 +149,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
   node->qualified_name = NameOf(table);
   irs::containers::ReserveMore(node->columns, cols.size());
   for (const auto& c : cols) {
-    node->columns.push_back(duckdb::Identifier{c});
+    node->columns.emplace_back(c);
   }
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
   node->overriding = duckdb::InsertOverriding::SYSTEM_VALUE;
@@ -262,7 +262,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
   irs::containers::ReserveMore(set_info->columns, sets.size());
   irs::containers::ReserveMore(set_info->expressions, sets.size());
   for (size_t j = 0; j < sets.size(); ++j) {
-    set_info->columns.push_back(duckdb::Identifier{sets[j]});
+    set_info->columns.emplace_back(sets[j]);
     set_info->expressions.push_back(Column("v" + std::to_string(j), "src"));
   }
   set_info->condition =
@@ -377,7 +377,7 @@ std::unique_ptr<duckdb::FunctionData> BindReplSource(
   std::vector<duckdb::Identifier>& names) {
   const ReplBatch* batch =
     ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  if (batch == nullptr || batch->rel == nullptr) {
+  if (!batch || !batch->rel) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("repl_src: no active replication batch"));
   }
@@ -410,7 +410,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
 void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
   auto& g = irs::utils::downCast<ReplSourceGlobalState>(*input.global_state);
-  if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
+  if (g.finished || !g.batch || !g.batch->stream) {
     output.SetCardinalityUnsafe(0);
     return;
   }
@@ -428,7 +428,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   duckdb::idx_t row = 0;
   while (row < STANDARD_VECTOR_SIZE) {
     const PgOutputMessage* m = stream.Current();
-    if (m == nullptr) {
+    if (!m) {
       if (row != 0) {
         break;
       }
@@ -465,7 +465,7 @@ void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     ++row;
   }
   output.SetChildCardinality(row);
-  if (g.batch->retained != nullptr && row != 0) {
+  if (g.batch->retained && row != 0) {
     g.batch->retained->Append(output);
   }
 }
@@ -679,10 +679,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
   auto statement = std::make_unique<duckdb::CopyStatement>();
   auto& info = *statement->info;
   info.table = NameOf(table);
-  info.select_list.reserve(columns.size());
-  for (const auto& column : columns) {
-    info.select_list.emplace_back(column);
-  }
+  info.select_list.append_range(columns);
   info.is_from = true;
   info.file_path = "/dev/stdin";
   info.format = binary ? "binary" : "text";

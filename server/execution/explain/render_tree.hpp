@@ -26,7 +26,6 @@ class LogicalOperator;
 class PhysicalOperator;
 class Pipeline;
 class ProfilingNode;
-struct PipelineRenderNode;
 
 struct RenderTreeNode {
  public:
@@ -81,12 +80,17 @@ struct RenderTree {
 
  public:
   optional_ptr<RenderTreeNode> GetNode(idx_t x, idx_t y);
-  void SetNode(idx_t x, idx_t y, std::unique_ptr<RenderTreeNode> node);
+  void SetNode(idx_t x, idx_t y, std::unique_ptr<RenderTreeNode> node) {
+    nodes[GetPosition(x, y)] = std::move(node);
+  }
   void SanitizeKeyNames();
+  //! An internal key such as "__some_metric__" is shown as "Some Metric", every
+  //! other key as it is
+  static std::string DisplayKey(const std::string& key);
   void LeaveOut(const ExplainParts& parts);
 
  private:
-  idx_t GetPosition(idx_t x, idx_t y);
+  idx_t GetPosition(idx_t x, idx_t y) { return y * width + x; }
 };
 
 }  // namespace duckdb

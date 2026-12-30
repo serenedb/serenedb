@@ -60,12 +60,12 @@ struct QuantileCursor {
     cannot_have_null = partition.all_valid[0];
   }
 
-  inline sel_t RowOffset(idx_t row_idx) const {
+  sel_t RowOffset(idx_t row_idx) const {
     D_ASSERT(RowIsVisible(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - scan.current_row_index);
   }
 
-  inline bool RowIsVisible(idx_t row_idx) const {
+  bool RowIsVisible(idx_t row_idx) const {
     return (row_idx < scan.next_row_index && scan.current_row_index <= row_idx);
   }
 
@@ -78,17 +78,17 @@ struct QuantileCursor {
     return RowOffset(row_idx);
   }
 
-  inline const INPUT_TYPE& operator[](idx_t row_idx) {
+  const INPUT_TYPE& operator[](idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return data[offset];
   }
 
-  inline bool RowIsValid(idx_t row_idx) {
+  bool RowIsValid(idx_t row_idx) {
     const auto offset = Seek(row_idx);
     return validity->RowIsValid(offset);
   }
 
-  inline bool CannotHaveNull() { return cannot_have_null; }
+  bool CannotHaveNull() { return cannot_have_null; }
 
   //! Windowed paging
   const ColumnDataCollection& inputs;
@@ -110,7 +110,7 @@ struct QuantileDirect {
   using INPUT_TYPE = T;
   using RESULT_TYPE = T;
 
-  inline const INPUT_TYPE& operator()(const INPUT_TYPE& x) const {
+  const INPUT_TYPE& operator()(const INPUT_TYPE& x) const {
     return x;  // NOLINT
   }
 };
@@ -118,7 +118,7 @@ struct QuantileDirect {
 // Accessed comparison
 template<typename ACCESSOR>
 struct QuantileCompare {
-  using INPUT_TYPE = typename ACCESSOR::INPUT_TYPE;
+  using INPUT_TYPE = ACCESSOR::INPUT_TYPE;
   const ACCESSOR& accessor;
   const bool desc;
 
@@ -180,7 +180,7 @@ struct QuantileInterpolator {
 template<>
 struct QuantileInterpolator<true> {
   static inline idx_t Index(const QuantileValue& q, const idx_t n) {
-    const auto floored = [&]() -> idx_t {
+    const auto floored = [&] -> idx_t {
       switch (q.val.type().id()) {
         case LogicalTypeId::DECIMAL: {
           // Integer arithmetic for accuracy
@@ -238,18 +238,17 @@ template<typename INPUT_TYPE>
 struct QuantileIncluded {
   using CURSOR_TYPE = QuantileCursor<INPUT_TYPE>;
 
-  inline explicit QuantileIncluded(const ValidityMask& fmask_p,
-                                   CURSOR_TYPE& dmask_p)
+  explicit QuantileIncluded(const ValidityMask& fmask_p, CURSOR_TYPE& dmask_p)
     : fmask(fmask_p), dmask(dmask_p) {}
 
-  inline bool operator()(const idx_t& idx) {
+  bool operator()(const idx_t& idx) {
     return fmask.RowIsValid(idx) && dmask.RowIsValid(idx);
   }
 
-  inline bool CannotHaveNull() {
+  bool CannotHaveNull() {
     return fmask.CannotHaveNull() && dmask.CannotHaveNull();
   }
-  inline bool AllValid() { return CannotHaveNull(); }
+  bool AllValid() { return CannotHaveNull(); }
 
   const ValidityMask& fmask;
   CURSOR_TYPE& dmask;

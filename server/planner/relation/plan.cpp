@@ -253,8 +253,8 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
   }
   std::vector<catalog::Oid> sorted_by;
   for (const auto& key : table.sort) {
-    absl::c_move(catalog::UsesOf(*key.expression),
-                 std::back_inserter(sorted_by));
+    sorted_by.append_range(
+      std::views::as_rvalue(catalog::UsesOf(*key.expression)));
   }
   const auto row = RowOf(table);
   const auto layout = StoreOf(local).CurrentLayout();

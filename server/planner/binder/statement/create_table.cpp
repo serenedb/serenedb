@@ -328,7 +328,7 @@ BoundStatement FillTable(Binder& binder, LogicalFillTable::Table table,
   properties.always_require_rebind = true;
   BoundStatement result;
   result.names.emplace_back("Count");
-  result.types.push_back(LogicalType::BIGINT);
+  result.types.emplace_back(LogicalType::BIGINT);
   result.plan = std::make_unique<LogicalFillTable>(
     std::move(table), binder.GetRunScope(), std::move(rows));
   return result;

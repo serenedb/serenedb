@@ -73,7 +73,8 @@ struct JSONStructureDescription {
   static constexpr uint32_t EVERY_FORMAT = ~uint32_t(0);
   static constexpr uint32_t NO_LEAF = ~uint32_t(0);
 
-  explicit JSONStructureDescription(LogicalTypeId type_p);
+  explicit JSONStructureDescription(const LogicalTypeId type_p)
+    : type(type_p) {}
   JSONStructureDescription(JSONStructureDescription&& other) noexcept = default;
 
   JSONStructureNode& GetOrCreateChild();

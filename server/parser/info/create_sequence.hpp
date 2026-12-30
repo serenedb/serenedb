@@ -55,7 +55,9 @@ struct SequenceChange {
 
 struct CreateSequenceInfo final
   : CreateInfoOf<CreateSequenceInfo, sdb::catalog::Kind::Sequence> {
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat(Head("SEQUENCE"), options.ToString(), ";");
+  }
 
   SequenceOptions options;
 };

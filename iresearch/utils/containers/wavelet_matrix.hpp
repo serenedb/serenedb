@@ -31,6 +31,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
@@ -191,7 +192,7 @@ class WaveletMatrix {
                                  std::array<uint64_t, M> ks) const noexcept {
     SDB_ASSERT(0 < count && count <= N);
     return Resolve<ByteAxis<N>>(static_cast<uint32_t>(count - 1),
-                                [&]<uint32_t Last>() IRS_FORCE_INLINE {
+                                [&]<uint32_t Last> IRS_FORCE_INLINE {
                                   return SelectIn<Last + 1>(ranges, ks);
                                 });
   }

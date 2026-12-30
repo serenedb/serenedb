@@ -12,6 +12,7 @@
 #include "server/optimizer/rule/regex_optimizations.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <algorithm>
 #include <memory>
@@ -44,7 +45,7 @@ bool AppendCodepoint(int32_t codepoint, bool is_like, std::string& text) {
     return false;
   }
   for (const char byte : std::string_view(bytes, size)) {
-    if (iscntrl(static_cast<unsigned char>(byte))) {
+    if (absl::ascii_iscntrl(byte)) {
       return false;
     }
     if (is_like && (byte == '%' || byte == '_' || byte == '\\')) {
@@ -288,13 +289,12 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
 
   std::string options_str = "k";
   if (root.GetChildrenMutable().size() == 4) {
-    auto& options_const =
-      downCast<BoundConstantExpression>(*root.GetChildrenMutable()[3]);
-    if (options_const.GetValue().IsNull() ||
-        options_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
+    const auto* options =
+      BoundConstantExpression::TryGetText(*root.GetChildrenMutable()[3]);
+    if (!options) {
       return nullptr;
     }
-    options_str = StringValue::Get(options_const.GetValue()) + options_str;
+    options_str = *options + options_str;
   }
 
   std::vector<std::unique_ptr<Expression>> extract_children;

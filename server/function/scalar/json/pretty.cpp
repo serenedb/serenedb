@@ -16,10 +16,6 @@ namespace duckdb {
 //! Pretty Print a given JSON Document
 static void PrettyPrintFunction(DataChunk& args, ExpressionState& state,
                                 Vector& result) {
-  auto json_type = args.data[0].GetType();
-  D_ASSERT(json_type == LogicalType::VARCHAR ||
-           json_type == LogicalType::JSON());
-
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   JSONStringWriter writer(JSONCommon::WRITE_PRETTY_FLAG);
   UnaryExecutor::Execute<string_t, string_t>(

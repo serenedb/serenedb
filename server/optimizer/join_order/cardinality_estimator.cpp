@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 #include <math.h>
 
+#include <algorithm>
+
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -134,13 +136,12 @@ struct FilterInfoWithTotalDomains {
 
 struct Subgraph2Denominator {
  public:
-  Subgraph2Denominator()
-    : relations(nullptr), numerator_relations(nullptr), denom(1) {}
+  Subgraph2Denominator() : relations(nullptr), numerator_relations(nullptr) {}
 
  public:
   optional_ptr<JoinRelationSet> relations;
   optional_ptr<JoinRelationSet> numerator_relations;
-  double denom;
+  double denom{1};
 };
 
 struct LeftJoinDenomInfo {
@@ -165,9 +166,7 @@ struct CompositeJoinPairStats {
       first_distinct_count = distinct_count;
       has_distinct_count = true;
     }
-    if (distinct_count > max_distinct_count) {
-      max_distinct_count = distinct_count;
-    }
+    max_distinct_count = std::max(max_distinct_count, distinct_count);
   }
 
   bool CanApplyCap(double cap) const {
@@ -308,7 +307,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
   for (auto predicate_ref : predicate_model.GetPredicates()) {
     auto& filter = predicate_ref.get().GetFilter();
     if (IsJoinOrFilter(filter)) {
-      state->or_filters.push_back(filter);
+      state->or_filters.emplace_back(filter);
       continue;
     }
     if (SingleColumnFilter(filter)) {
@@ -342,7 +341,7 @@ void CardinalityEstimator::InitEquivalentRelations() {
     }
     D_ASSERT(!domain_group.empty());
     state->relation_set_stats.emplace_back(domain_group);
-    state->relation_set_stats.back().predicates.push_back(predicate);
+    state->relation_set_stats.back().predicates.emplace_back(predicate);
   }
   RemoveEmptyTotalDomains();
 }
@@ -1044,7 +1043,7 @@ void CardinalityEstimator::InitCardinalityEstimatorProps(
   auto relation_cardinality = stats.cardinality;
 
   auto card_helper = CardinalityHelper((double)relation_cardinality);
-  state->relation_set_2_cardinality[*set] = card_helper;
+  state->relation_set_2_cardinality[*set] = std::move(card_helper);
 
   UpdateTotalDomains(set, stats);
 

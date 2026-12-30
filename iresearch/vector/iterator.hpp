@@ -169,11 +169,11 @@ class VectorIterator<VectorStructType<Args...>> {
                 "FlatStruct must have at least one child type");
 
   template<idx_t I>
-  using ChildTypeAt = typename std::tuple_element<I, std::tuple<Args...>>::type;
+  using ChildTypeAt = std::tuple_element_t<I, std::tuple<Args...>>;
   template<idx_t I>
   using ChildIteratorAt = VectorIterator<ChildTypeAt<I>>;
   template<idx_t I>
-  using ChildEntryAt = typename ChildIteratorAt<I>::ValueEntry;
+  using ChildEntryAt = ChildIteratorAt<I>::ValueEntry;
 
   using ChildIterators = std::tuple<VectorIterator<Args>...>;
 
@@ -293,7 +293,7 @@ template<typename T>
 class VectorIterator<VectorListType<T>> {
  private:
   using ChildIteratorType = VectorIterator<T>;
-  using ChildEntryType = typename ChildIteratorType::ValueEntry;
+  using ChildEntryType = ChildIteratorType::ValueEntry;
 
  public:
   explicit VectorIterator(const Vector& vector)

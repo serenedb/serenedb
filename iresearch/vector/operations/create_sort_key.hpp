@@ -26,7 +26,7 @@ namespace duckdb {
 
 struct OrderModifiers {
   OrderModifiers() = default;
-  OrderModifiers(OrderType order_type, OrderByNullType null_type)
+  constexpr OrderModifiers(OrderType order_type, OrderByNullType null_type)
     : order_type(order_type), null_type(null_type) {}
 
   OrderType order_type = OrderType::ASCENDING;
@@ -68,7 +68,9 @@ struct CreateSortKeyHelpers {
   static void AppendSortKey(const LogicalType& type, const_data_ptr_t value,
                             OrderModifiers modifiers, std::string& key);
   static void CreateSortKey(const Vector& input, OrderModifiers modifiers,
-                            Vector& result);
+                            Vector& result) {
+    CreateSortKey(input, input.size(), modifiers, result);
+  }
   static void CreateSortKey(const Vector& input, idx_t count,
                             OrderModifiers modifiers, Vector& result);
   static bool CreateCheckedSortKey(const Vector& input, idx_t count,

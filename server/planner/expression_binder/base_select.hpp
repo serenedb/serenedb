@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class BoundColumnRefExpression;
 class WindowExpression;
 
 class BoundSelectNode;
@@ -53,7 +52,8 @@ class BaseSelectBinder : public ExpressionBinder {
 
  public:
   BaseSelectBinder(Binder& binder, ClientContext& context,
-                   BoundSelectNode& node);
+                   BoundSelectNode& node)
+    : ExpressionBinder(binder, context), node(node) {}
 
   bool BoundAggregates() { return bound_aggregate; }
   void ResetBindings() {

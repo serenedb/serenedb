@@ -104,7 +104,7 @@ class WindowAggregator {
   WindowAggregator(const BoundWindowExpression& wexpr,
                    WindowSharedExpressions& shared,
                    bool arguments_in_sink = false);
-  virtual ~WindowAggregator();
+  virtual ~WindowAggregator() = default;
 
   DataChunk& Arguments(DataChunk& sink_chunk, DataChunk& coll_chunk) const {
     return arguments_in_sink ? sink_chunk : coll_chunk;
@@ -187,7 +187,7 @@ class WindowAggregatorLocalState : public LocalSinkState {
   explicit WindowAggregatorLocalState(ExecutionContext& context);
 
   void Sink(ExecutionContext& context, WindowAggregatorGlobalState& gastate,
-            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t row_idx);
+            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t input_idx) {}
   virtual void Finalize(ExecutionContext& context,
                         WindowAggregatorGlobalState& gastate,
                         CollectionPtr collection);

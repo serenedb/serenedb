@@ -30,8 +30,8 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
@@ -54,7 +54,7 @@ struct ICUScalarFast {
     return true;
   }
 
-  static inline bool Usable(const ICUDateFunc::BindData& info) {
+  static bool Usable(const ICUDateFunc::BindData& info) {
     return info.lut && info.lut->IsValid();
   }
 
@@ -296,16 +296,15 @@ struct ICUScalarFast {
     return true;
   }
 
-  static inline void Components(date_t date, dtime_t time, int64_t offset,
-                                int32_t (&data)[8]) {
+  static void Components(date_t date, dtime_t time, int64_t offset,
+                         int32_t (&data)[8]) {
     Date::Convert(date, data[0], data[1], data[2]);
     Time::Convert(time, data[3], data[4], data[5], data[6]);
     data[7] = int32_t(offset / Interval::MICROS_PER_SEC);
   }
 
   template<typename WRITE>
-  static inline void Emit(Vector& result, idx_t length, string_t& out,
-                          WRITE&& write) {
+  static void Emit(Vector& result, idx_t length, string_t& out, WRITE&& write) {
     out = StringVector::EmptyString(result, length);
     write(out.GetDataWriteable());
     out.Finalize();
@@ -353,7 +352,7 @@ struct ICUScalarFast {
 
   template<typename T>
   static bool ZonedSource(const Vector& source) {
-    const auto expected = std::is_same<T, timestamp_tz_ns_t>::value
+    const auto expected = std::is_same_v<T, timestamp_tz_ns_t>
                             ? LogicalTypeId::TIMESTAMP_TZ_NS
                             : LogicalTypeId::TIMESTAMP_TZ;
     return source.GetType().id() == expected;
@@ -384,8 +383,7 @@ struct ICUScalarFast {
       return false;
     }
     const auto& lut = *info.lut;
-    irs::containers::FlatHashMap<std::string, std::unique_ptr<StrfTimeFormat>>
-      cache;
+    irs::containers::NodeHashMap<std::string, StrfTimeFormat> cache;
     string_t last_spec;
     optional_ptr<StrfTimeFormat> last_format;
     BinaryExecutor::Execute<T, string_t, string_t>(
@@ -394,17 +392,15 @@ struct ICUScalarFast {
           return StringVector::AddString(result, Date::ToInfinity(input));
         }
         if (!last_format || spec != last_spec) {
-          auto entry = cache.find(spec.AsView());
-          if (entry == cache.end()) {
-            auto key = spec.GetString();
-            auto format = std::make_unique<StrfTimeFormat>();
-            if (!StrTimeFormat::ParseFormatSpecifier(key, *format).empty()) {
-              return fallback(input, spec);
-            }
-            entry = cache.emplace(std::move(key), std::move(format)).first;
+          const auto [entry, added] = cache.try_emplace(spec.AsView());
+          if (added &&
+              !StrTimeFormat::ParseFormatSpecifier(entry->first, entry->second)
+                 .empty()) {
+            cache.erase(entry);
+            return fallback(input, spec);
           }
           last_spec = spec;
-          last_format = entry->second.get();
+          last_format = &entry->second;
         }
         return FormatOrFallback(lut, input, *last_format, tz_name, result,
                                 [&] { return fallback(input, spec); });

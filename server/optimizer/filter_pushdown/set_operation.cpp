@@ -60,7 +60,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
   auto& setop = downCast<LogicalSetOperation>(*op);
 
   for (auto& child : op->children) {
-    const bool only_compared = compares_sides && &child != &op->children[0];
+    const bool only_compared = compares_sides && &child != op->children.data();
     auto child_bindings = child->GetColumnBindings();
 
     FilterPushdown child_pushdown(optimizer, options);

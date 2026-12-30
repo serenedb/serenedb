@@ -60,11 +60,6 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-void CompactTreeRenderer::ToStreamInternal(RenderTree& root,
-                                           BaseTreeRenderer& ss) {
-  RenderRecursive(root, ss, 0, 0, 0);
-}
-
 //! Collapse a (possibly multi-line) property value onto one line, quoted when
 //! it holds a separator, a brace or a quote
 static std::string CompactValue(const std::string& value) {
@@ -139,11 +134,7 @@ void CompactTreeRenderer::RenderRecursive(RenderTree& tree,
     if (entry.second.empty()) {
       continue;
     }
-    auto display_key =
-      absl::StartsWith(key, "__")
-        ? StringUtil::Title(absl::StrReplaceAll(
-            absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
-        : key;
+    auto display_key = RenderTree::DisplayKey(key);
     if (entry.second.IsStructured()) {
       structured.emplace_back(std::move(display_key), entry.second);
       continue;

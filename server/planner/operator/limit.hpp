@@ -27,13 +27,18 @@ class LogicalLimit : public LogicalOperator {
     LogicalOperatorType::LOGICAL_LIMIT;
 
  public:
-  LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val);
+  LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_LIMIT),
+      limit_val(std::move(limit_val)),
+      offset_val(std::move(offset_val)) {}
 
   BoundLimitNode limit_val;
   BoundLimitNode offset_val;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
   idx_t EstimateCardinality(ClientContext& context) override;
   optional_idx TotalRows() const;
 
@@ -41,7 +46,7 @@ class LogicalLimit : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
  protected:
-  void ResolveTypes() override;
+  void ResolveTypes() override { types = children[0]->types; }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();
   }

@@ -385,11 +385,8 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   PrunedJoinProjection info;
   const auto left_width = left.GetTypes().size();
   const auto right_width = right.GetTypes().size();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   info.expanded_left = expand_left && emits_left &&
                        IsPruningMap(op.left_projection_map, left_width);
   info.expanded_right = expand_right && emits_right &&
@@ -423,7 +420,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_left) {
     if (info.expanded_left) {
       auto& left_types = left.GetTypes();
-      emitted.insert(emitted.end(), left_types.begin(), left_types.end());
+      emitted.append_range(left_types);
       original_pos += info.left_map.size();
     } else {
       idx_t count = op.left_projection_map.empty()
@@ -441,7 +438,7 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   if (emits_right) {
     if (info.expanded_right) {
       auto& right_types = right.GetTypes();
-      emitted.insert(emitted.end(), right_types.begin(), right_types.end());
+      emitted.append_range(right_types);
     } else {
       emitted.insert(
         emitted.end(),
@@ -459,11 +456,8 @@ PhysicalOperator& PhysicalPlanGenerator::RestorePrunedJoinProjection(
     return join;
   }
   auto& emitted_types = join.GetTypes();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   std::vector<std::unique_ptr<Expression>> select_list;
   select_list.reserve(info.original_types.size());
   idx_t emitted_pos = 0;

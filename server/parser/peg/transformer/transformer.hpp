@@ -69,11 +69,8 @@ namespace duckdb {
 
 // Forward declare
 struct QualifiedName;
-struct CompiledGrammar;
 struct MatcherToken;
 struct GroupingExpressionMap;
-class Matcher;
-class TokenIterator;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,
@@ -192,8 +189,10 @@ class PEGTransformer {
                              PreparedParamType new_type);
   void SetParam(const Identifier& name, idx_t index, PreparedParamType type);
   bool GetParam(const Identifier& name, idx_t& index, PreparedParamType type);
-  void SetParamCount(idx_t new_count);
-  idx_t ParamCount() const;
+  void SetParamCount(idx_t new_count) {
+    prepared_statement_parameter_index = new_count;
+  }
+  idx_t ParamCount() const { return prepared_statement_parameter_index; }
   void PivotEntryCheck(std::string_view type) const;
   std::unique_ptr<CreateTableInfo> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
@@ -227,7 +226,7 @@ class PEGTransformer {
     height = 0;
     auto result = transform.template Run<T>(*this, parse_result);
     height++;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     VerifyResultHeight(parse_result, result);
 #endif
     height = std::max(height, siblings_height);
@@ -244,7 +243,7 @@ class PEGTransformer {
     return result;
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   void VerifyHeight(const ParseResult& parse_result,
                     ParsedExpression& expr) const;
 
@@ -316,11 +315,9 @@ class PEGTransformerFactory {
  public:
   static void RegisterDefaultTransforms(ParsedGrammar& grammar);
 
-  static ParseResult& ExtractResultFromParens(ParseResult& parse_result);
   static std::span<std::reference_wrapper<ParseResult>>
   ExtractParseResultsFromList(ParseResult& parse_result);
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
-  static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 
   [[noreturn]] static void ThrowRedundantOptions();
   static void RequireName(std::string_view name);
@@ -346,7 +343,7 @@ class PEGTransformerFactory {
   static LogicalType WithCollation(const LogicalType& type,
                                    std::string_view collation);
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
-  static FunctionClause Merge(std::vector<FunctionClause> clauses);
+  static FunctionClause Merge(const std::vector<FunctionClause>& clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
   static void Merge(SequenceChange& merged, const SequenceChange& added);
 

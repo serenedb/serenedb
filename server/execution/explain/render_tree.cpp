@@ -11,6 +11,7 @@
 
 #include "server/execution/explain/render_tree.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -39,7 +40,6 @@ using duckdb::LogicalOperator;
 using duckdb::LogicalOperatorType;
 using duckdb::PhysicalOperator;
 using duckdb::PhysicalOperatorType;
-using duckdb::PhysicalPositionalScan;
 using duckdb::PipelineRenderNode;
 using duckdb::RenderTreeNode;
 
@@ -48,7 +48,7 @@ using duckdb::RenderTreeNode;
 //! profiling tree the subtree has already been folded into the boundary node by
 //! the query profiler, so there is nothing left to hide there.
 template<typename T>
-static bool HidesChildren(const T& op) {
+bool HidesChildren(const T& op) {
   return false;
 }
 
@@ -75,7 +75,7 @@ class TreeChildrenIterator {
   }
   template<typename T>
   static void Iterate(const T& op,
-                      const std::function<void(const T& child)>& callback) {
+                      absl::FunctionRef<void(const T& child)> callback) {
     if (HidesChildren(op)) {
       return;
     }
@@ -92,7 +92,7 @@ bool TreeChildrenIterator::HasChildren(const PhysicalOperator& op) {
 template<>
 void TreeChildrenIterator::Iterate(
   const PhysicalOperator& op,
-  const std::function<void(const PhysicalOperator& child)>& callback) {
+  absl::FunctionRef<void(const PhysicalOperator& child)> callback) {
   if (HidesChildren(op)) {
     return;
   }
@@ -109,7 +109,7 @@ bool TreeChildrenIterator::HasChildren(const PipelineRenderNode& op) {
 template<>
 void TreeChildrenIterator::Iterate(
   const PipelineRenderNode& op,
-  const std::function<void(const PipelineRenderNode& child)>& callback) {
+  absl::FunctionRef<void(const PipelineRenderNode& child)> callback) {
   if (op.child && !HidesChildren(op)) {
     callback(*op.child);
   }
@@ -224,13 +224,6 @@ optional_ptr<RenderTreeNode> RenderTree::GetNode(idx_t x, idx_t y) {
   return nodes[GetPosition(x, y)].get();
 }
 
-idx_t RenderTree::GetPosition(idx_t x, idx_t y) { return y * width + x; }
-
-void RenderTree::SetNode(idx_t x, idx_t y,
-                         std::unique_ptr<RenderTreeNode> node) {
-  nodes[GetPosition(x, y)] = std::move(node);
-}
-
 std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(
   const LogicalOperator& op) {
   return CreateTree<LogicalOperator>(op);
@@ -244,6 +237,12 @@ std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(
 std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(
   const ProfilingNode& op) {
   return CreateTree<ProfilingNode>(op);
+}
+
+std::string RenderTree::DisplayKey(const std::string& key) {
+  return key.starts_with("__") ? StringUtil::Title(absl::StrReplaceAll(
+                                   key, {{"__", ""}, {"_", " "}}))
+                               : key;
 }
 
 static ExplainNode WithoutTimings(const ExplainNode& node);
@@ -305,14 +304,7 @@ void RenderTree::SanitizeKeyNames() {
     }
     InsertionOrderPreservingMap<ExplainValue> new_map;
     for (auto& entry : nodes[i]->extra_text) {
-      auto key = entry.first;
-      if (absl::StartsWith(key, "__")) {
-        absl::StrReplaceAll({{"__", ""}}, &key);
-        absl::StrReplaceAll({{"_", " "}}, &key);
-        key = StringUtil::Title(key);
-      }
-      auto& value = entry.second;
-      new_map.insert(std::make_pair(key, value));
+      new_map.insert(DisplayKey(entry.first), entry.second);
     }
     nodes[i]->extra_text = std::move(new_map);
   }

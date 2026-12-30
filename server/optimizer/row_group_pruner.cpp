@@ -39,8 +39,6 @@
 
 namespace duckdb {
 
-RowGroupPruner::RowGroupPruner(ClientContext& context_p) : context(context_p) {}
-
 static std::shared_ptr<const Expression> LimitNodeExpression(
   const BoundLimitNode& node) {
   if (node.Type() == LimitNodeType::EXPRESSION_VALUE) {

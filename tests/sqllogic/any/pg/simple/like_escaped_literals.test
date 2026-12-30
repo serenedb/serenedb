@@ -1,0 +1,93 @@
+# A pattern whose wildcards are only at its ends, with escaped wildcards in between, is compared as text.
+
+statement ok
+CREATE TABLE lel_words (i INT, w TEXT);
+
+statement ok
+INSERT INTO lel_words VALUES (1, '50% off'), (2, '500 items'), (3, 'up to 50%'), (4, 'a_b'), (5, 'axb'), (6, 'x a_b y'), (7, 'C:\dir'), (8, '100%'), (9, NULL), (10, '%'), (11, '');
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '50\%%' ORDER BY i;
+----
+i
+1
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '%50\%' ORDER BY i;
+----
+i
+3
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '%a\_b%' ORDER BY i;
+----
+i
+4
+6
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE 'a\_b' ORDER BY i;
+----
+i
+4
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '%\\dir' ORDER BY i;
+----
+i
+7
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '\%' ORDER BY i;
+----
+i
+10
+
+
+query
+SELECT i FROM lel_words WHERE w NOT LIKE '%a\_b%' ORDER BY i;
+----
+i
+1
+2
+3
+5
+7
+8
+10
+11
+
+
+query
+SELECT i FROM lel_words WHERE w NOT LIKE '100\%' ORDER BY i;
+----
+i
+1
+2
+3
+4
+5
+6
+7
+10
+11
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '\a\_\b' ORDER BY i;
+----
+i
+4
+
+
+query
+SELECT i FROM lel_words WHERE w LIKE '%\_b_%' ORDER BY i;
+----
+i
+6

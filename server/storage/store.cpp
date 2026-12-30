@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -100,7 +101,7 @@ std::vector<std::string> UnpinnedFiles(
         pins.ParkIfHeld(root, id, names)) {
       return true;
     }
-    absl::c_move(names, std::back_inserter(files));
+    files.append_range(std::views::as_rvalue(names));
     return false;
   });
   return files;
@@ -130,17 +131,6 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
     released.Return(std::move(segments));
   }
 }
-
-struct RecoveryTask final : duckdb::BaseExecutorTask {
-  RecoveryTask(duckdb::TaskExecutor& executor, absl::AnyInvocable<void()> run)
-    : BaseExecutorTask{executor}, run{std::move(run)} {}
-
-  void ExecuteTask() final { run(); }
-
-  std::string TaskType() const final { return "SearchRecovery"; }
-
-  absl::AnyInvocable<void()> run;
-};
 
 std::vector<irs::DocMap> MergeMaps(
   std::span<const std::shared_ptr<const StoreEntry>> entries,
@@ -276,7 +266,7 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
              irs::SegmentDirectory::RenumberType renumber)
   : _on_disk{!path.empty()},
     _read_only{read_only},
-    _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
+    _remote{duckdb::FileSystem::IsRemoteFile(path)},
     _serial{NextStoreSerial()},
     _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
     _root{_on_disk ? std::move(path)
@@ -356,7 +346,7 @@ void Store::Start() {
   if (_read_only || IsDropped() || IsBroken()) {
     return;
   }
-  _released->OnRelease([weak = weak_from_this()]() noexcept {
+  _released->OnRelease([weak = weak_from_this()] noexcept {
     if (const auto store = weak.lock()) {
       store->RequestCleanup();
     }
@@ -1058,9 +1048,9 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     End(std::move(merge));
     return;
   }
-  self._running->OnFinished([merge = std::move(merge)]() mutable noexcept {
+  self._running->OnFinished([merge = std::move(merge)] mutable noexcept {
     irs::AsyncRuntime::Get()
-      .Run([merge = std::move(merge)]() mutable { End(std::move(merge)); })
+      .Run([merge = std::move(merge)] mutable { End(std::move(merge)); })
       .Detach();
   });
 }
@@ -1326,14 +1316,15 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
     }
     for (auto& piece : _replay.Cut()) {
       replays.ScheduleTask(
-        std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
+        [this, &context, &piece] {
           try {
             piece.written =
               ReplayPiece(context, *CurrentLayout(), _replay.Chunks(piece));
           } catch (const std::exception& e) {
             Break(duckdb::ErrorData{e}.RawMessage());
           }
-        }));
+        },
+        "SearchRecovery");
     }
   } catch (const std::exception& e) {
     Break(duckdb::ErrorData{e}.RawMessage());
@@ -1380,10 +1371,6 @@ bool Store::FinishReplay() {
     Break(duckdb::ErrorData{e}.RawMessage());
     return false;
   }
-}
-
-std::shared_ptr<const StoreVersion> Store::PreloadState() const {
-  return !_remote && _on_disk && !IsBroken() ? State() : nullptr;
 }
 
 }  // namespace sdb::search

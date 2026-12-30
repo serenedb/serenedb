@@ -30,8 +30,11 @@ class LogicalTopN : public LogicalOperator {
     LogicalOperatorType::LOGICAL_TOP_N;
 
  public:
-  LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset);
-  ~LogicalTopN() override;
+  LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_TOP_N),
+      orders(std::move(orders)),
+      limit(limit),
+      offset(offset) {}
 
   std::vector<BoundOrderByNode> orders;
   //! The maximum amount of elements to emit

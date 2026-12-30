@@ -474,7 +474,7 @@ class geometry {
     D_ASSERT(part);
 
     const auto tail = get_last_part();
-    if (tail == nullptr) {
+    if (!tail) {
       D_ASSERT(size == 0);
       part->next = part;
     } else {
@@ -756,8 +756,8 @@ class box_polygon : public geometry {
 //======================================================================================================================
 // Math
 //======================================================================================================================
-namespace sgl {
-namespace math {
+
+namespace sgl::math {
 
 inline double haversine_distance(const double lat1_p, const double lon1_p,
                                  const double lat2_p, const double lon2_p) {
@@ -857,5 +857,4 @@ T hilbert_scale(T min, T max) {
   return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : T(0);
 }
 
-}  // namespace math
-}  // namespace sgl
+}  // namespace sgl::math

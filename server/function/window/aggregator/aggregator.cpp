@@ -38,8 +38,6 @@ WindowAggregator::WindowAggregator(const BoundWindowExpression& wexpr,
   }
 }
 
-WindowAggregator::~WindowAggregator() = default;
-
 WindowAggregatorGlobalState::WindowAggregatorGlobalState(
   ClientContext& client, const WindowAggregator& aggregator_p,
   idx_t group_count)
@@ -65,11 +63,6 @@ std::unique_ptr<GlobalSinkState> WindowAggregator::GetGlobalState(
 WindowAggregatorLocalState::WindowAggregatorLocalState(
   ExecutionContext& context)
   : allocator(BufferAllocator::Get(context.client)) {}
-
-void WindowAggregatorLocalState::Sink(ExecutionContext& context,
-                                      WindowAggregatorGlobalState& gastate,
-                                      DataChunk& sink_chunk,
-                                      DataChunk& coll_chunk, idx_t input_idx) {}
 
 void WindowAggregator::Sink(ExecutionContext& context, DataChunk& sink_chunk,
                             DataChunk& coll_chunk, idx_t input_idx,

@@ -23,8 +23,7 @@
 #include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
 
-namespace duckdb {
-namespace iceberg_avro_codec {
+namespace duckdb::iceberg_avro_codec {
 
 //! Writes a manifest or a manifest list and returns its size. `write_rows`
 //! fills a chunk with `rows` records from `offset` on. The property
@@ -39,5 +38,4 @@ idx_t WriteAvroFile(
   absl::FunctionRef<void(DataChunk& chunk, idx_t offset, idx_t rows)>
     write_rows);
 
-}  // namespace iceberg_avro_codec
-}  // namespace duckdb
+}  // namespace duckdb::iceberg_avro_codec

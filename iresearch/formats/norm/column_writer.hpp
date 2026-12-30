@@ -106,7 +106,8 @@ class NormColumnWriter final {
  public:
   using Open = std::function<duckdb::WriteStream&()>;
 
-  NormColumnWriter(field_id id, uint32_t row_group_size, Open open);
+  NormColumnWriter(field_id id, uint32_t row_group_size, Open open)
+    : _id{id}, _open{std::move(open)}, _row_group_size{row_group_size} {}
 
   NormColumnWriter(const NormColumnWriter&) = delete;
   NormColumnWriter& operator=(const NormColumnWriter&) = delete;

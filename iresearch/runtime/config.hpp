@@ -106,7 +106,9 @@ struct RuntimeConfig {
   void SetDisabledCompressionMethods(std::vector<CompressionType> methods);
 
   bool CanAccessFile(const std::string& path, FileType type) const;
-  std::string SanitizeAllowedPath(const std::string& path) const;
+  std::string SanitizeAllowedPath(const std::string& path) const {
+    return file_system->CanonicalizePath(path);
+  }
   void SetAllowedDirectories(std::span<const Value> directories);
   void AddAllowedDirectory(const std::string& path);
   void SetAllowedPaths(std::span<const Value> paths);

@@ -24,7 +24,7 @@ namespace duckdb {
 // Linear interpolation between two values
 struct InterpolateOperator {
   template<typename TARGET_TYPE>
-  static inline TARGET_TYPE Operation(const TARGET_TYPE& lo, const double d,
+  static TARGET_TYPE Operation(const TARGET_TYPE& lo, const double d,
                                       const TARGET_TYPE& hi) {
     if constexpr (std::is_same_v<TARGET_TYPE, int64_t> ||
                   std::is_same_v<TARGET_TYPE, uint64_t>) {

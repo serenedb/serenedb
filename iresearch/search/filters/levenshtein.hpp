@@ -38,8 +38,6 @@ namespace irs {
 
 class ByEditDistance;
 class LevenshteinAutomatonFilter;
-struct FilterVisitor;
-struct PayAttr;
 
 struct ByEditDistanceAllOptions {
   using pdp_f = const ParametricDescription& (*)(uint8_t, bool);

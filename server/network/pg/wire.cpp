@@ -387,8 +387,7 @@ void WriteExecute(duckdb::message::Buffer& out, std::string_view portal,
 }
 
 SqlErrorData ParseErrorResponse(std::string_view body) {
-  SqlErrorData error;
-  error.errcode = ERRCODE_INTERNAL_ERROR;
+  SqlErrorData error{.errcode = ERRCODE_INTERNAL_ERROR, .remote = true};
   ForEachField(body, [&](char field, std::string_view value) {
     switch (field) {
       case 'C':

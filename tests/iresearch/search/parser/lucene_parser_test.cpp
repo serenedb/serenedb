@@ -2823,7 +2823,7 @@ TEST_F(LuceneParserTest, FnMaxWidthTooNarrowIsRefused) {
     irs::ParseQuery(ctx, "fn:maxwidth(2 fn:ordered(alpha beta gamma))");
     ADD_FAILURE() << "parsed";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.message(),
+    EXPECT_EQ(e.Message(),
               "maxwidth 2 is narrower than the phrase, which spans at least 3 "
               "positions");
   }

@@ -78,7 +78,7 @@ struct Literal {
   static Literal String(std::string text) {
     return Literal(LiteralKind::STRING, std::move(text));
   }
-  //! Validates the hex digits (throws ParserException)
+  //! Validates the hex digits (throws irs::InvalidTextRepresentation)
   static Literal Hex(std::string text);
   //! Validates the bit digits (throws irs::InvalidTextRepresentation)
   static Literal Bit(std::string text);

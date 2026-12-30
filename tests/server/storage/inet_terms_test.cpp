@@ -36,8 +36,8 @@ namespace {
 inet_terms::Inet Parse(std::string_view text) {
   const auto ip = ipaddress_from_string(text).value();
   const auto value =
-    inet_terms::FromAddress(static_cast<inet_terms::Family>(ip->type),
-                            ip->address.upper, ip->address.lower, ip->mask);
+    inet_terms::FromAddress(static_cast<inet_terms::Family>(ip.type),
+                            ip.address.upper, ip.address.lower, ip.mask);
   EXPECT_TRUE(value.has_value()) << text;
   return *value;
 }

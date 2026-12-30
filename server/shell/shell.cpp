@@ -2983,7 +2983,7 @@ bool ShellState::ProcessFile(const std::string& file, InputMode input_mode,
     // when reading the init file we only error if the file is explicitly
     // specified by the user
     PrintDatabaseError(
-      absl::StrCat("IO Error: Failed to open file \"", file, "\""));
+      absl::StrCat("Error: Failed to open file \"", file, "\""));
     return false;
   }
   return true;
@@ -3590,7 +3590,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
       if (!memory_database) {
         if (std::string_view{z} != ":memory:") {
           data.PrintDatabaseError(absl::StrCat(
-            "Invalid Input Error: cannot open \"", z,
+            "Error: cannot open \"", z,
             "\": the shell works in memory and opens no database files"));
           return 1;
         }

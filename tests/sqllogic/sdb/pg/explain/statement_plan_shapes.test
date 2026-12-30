@@ -1,0 +1,26 @@
+statement ok
+SET explain_output = 'optimized_only';
+
+query
+EXPLAIN (FORMAT compact) DESCRIBE SELECT 42;
+----
+QUERY PLAN
+PROJECTION (est=1) Expressions: column_name, column_type, null, key, default, extra
+  CHUNK_GET (est=1)
+
+query
+DESCRIBE SELECT 42;
+----
+column_name	column_type	null	key	default	extra
+?column?	INTEGER	YES	NULL	NULL	NULL
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT 42) q WHERE 1 > 2;
+----
+QUERY PLAN
+EMPTY_RESULT (est=0)
+
+query
+SELECT * FROM (SELECT 42) q WHERE 1 > 2;
+----
+?column?

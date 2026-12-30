@@ -26,7 +26,7 @@ class ManifestListReader : public BaseManifestReader {
   void Read();
 
  public:
-  static void ReadChunk(DataChunk& chunk, idx_t table_format_version,
+  static void ReadChunk(DataChunk& chunk, int32_t table_format_version,
                         std::vector<IcebergManifestListEntry>& result);
 };
 

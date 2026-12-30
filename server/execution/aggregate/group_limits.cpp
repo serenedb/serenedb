@@ -542,7 +542,7 @@ size_t GroupCounter::Count(std::span<const duckdb::hash_t> hashes,
     }
     begin = end;
   }
-  AddPoints();
+  TryAddPoints();
   return found;
 }
 
@@ -664,6 +664,7 @@ size_t GroupBoundFilter::Select(const duckdb::TupleDataCollection& groups,
     _gathered.Initialize(_allocator, _bound.keys.OrderTypes());
   }
   GatherKeys(_bound, groups, rows, count, _gathered);
+  _filter.TakeNewest(_bound.boundary);
   return _filter.Select(_bound.boundary, _gathered, true, sel);
 }
 
@@ -1323,7 +1324,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                             const std::vector<duckdb::idx_t>& filter,
                             size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
-  AddPoints();
+  TryAddPoints();
   table.KeepNewRows(!_keeps_all && !waits_for_limit);
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
@@ -1401,10 +1402,15 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
   return in_bound.Count();
 }
 
-void BoundedGroups::AddPoints() {
+void BoundedGroups::TryAddPoints() {
   if (!_points_in_ranges.empty()) {
-    _bound.rows_in_ranges.Add(_points_in_ranges);
+    _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   }
+  _counter.TryAddPoints();
+}
+
+void BoundedGroups::AddPoints() {
+  _bound.rows_in_ranges.Add(_points_in_ranges);
   _counter.AddPoints();
 }
 
@@ -1647,7 +1653,7 @@ bool BoundedGroups::CountInRange(const NewGroups& groups) {
   }
   _groups_in_ranges += distinct;
   _points_in_ranges.push_back({groups.last_key, distinct});
-  _bound.rows_in_ranges.Add(_points_in_ranges);
+  _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   return true;
 }
 
@@ -1720,10 +1726,11 @@ void BoundedGroups::ForgetTable(duckdb::GroupedAggregateHashTable& table) {
 }
 
 std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
+  if (_own && table.Count() >= _bound.limit) {
+    ReadNewGroups(table);
+  }
+  AddPoints();
   if (_own) {
-    if (table.Count() >= _bound.limit) {
-      ReadNewGroups(table);
-    }
     return {};
   }
   if (!_bound.boundary.Key().HasValue()) {
@@ -1761,6 +1768,7 @@ std::vector<duckdb::data_ptr_t> BoundedGroups::BestRows(
     return RowsOf(table);
   }
   _own->Cut();
+  _own->PublishCut();
   const auto* const rows =
     FlatVector::GetData<duckdb::data_ptr_t>(_own->Rows().data.back());
   const auto oldest = table.OldestRows();

@@ -1,0 +1,72 @@
+control substitution on
+
+statement ok
+COPY (SELECT DATE '2024-01-02' AS d FROM range(3)) TO '${__TEST_DIR__}/sample.csv' (HEADER);
+
+query
+SELECT d, COUNT(*) AS n FROM read_csv('${__TEST_DIR__}/sample.csv', union_by_name = true)
+GROUP BY d;
+----
+d	n
+2024-01-02	3
+
+query
+SELECT d, COUNT(*) AS n FROM read_csv(['${__TEST_DIR__}/sample.csv', '${__TEST_DIR__}/sample.csv'])
+GROUP BY d;
+----
+d	n
+2024-01-02	6
+
+query
+SELECT COUNT(*) AS n, COUNT(a) AS na, COUNT(b) AS nb, COUNT(c) AS nc, COUNT(ts) AS nts
+FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn1.csv',
+               '${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn2.csv'], union_by_name = true);
+----
+n	na	nb	nc	nts
+7	7	7	3	4
+
+statement ok
+COPY (SELECT * FROM (VALUES (1), (2), (3)) t(i)) TO '${__TEST_DIR__}/numbers.csv' (HEADER false);
+
+query
+SELECT i FROM read_csv('${__TEST_DIR__}/numbers.csv', columns = {'i':'INTEGER'}, header = false)
+ORDER BY i;
+----
+i
+1
+2
+3
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/numbers.csv') AS t(i) ORDER BY i;
+----
+i
+1
+2
+3
+
+statement ok
+COPY (SELECT DATE '2016-01-01' AS d, 23 AS temp) TO '${__TEST_DIR__}/weather.csv' (HEADER);
+
+query
+SELECT d FROM read_csv('${__TEST_DIR__}/weather.csv') LIMIT 1;
+----
+d
+2016-01-01
+
+statement ok
+COPY (SELECT i FROM range(10000) AS t(i)) TO '${__TEST_DIR__}/rows.parquet'
+(FORMAT parquet, ROW_GROUP_SIZE 2048);
+
+query
+SELECT COUNT(*) AS n, SUM(i) AS total FROM read_parquet('${__TEST_DIR__}/rows.parquet');
+----
+n	total
+10000	49995000
+
+query
+SELECT COUNT(*) AS n, SUM(i) AS total FROM read_parquet('${__TEST_DIR__}/rows.parquet',
+    schema = MAP {'i': {'name':'i', 'type':'BIGINT', 'default_value':NULL}});
+----
+n	total
+10000	49995000

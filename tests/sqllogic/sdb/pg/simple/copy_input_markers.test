@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+CREATE TABLE forced (a VARCHAR, b VARCHAR);
+
+statement ok
+COPY (SELECT from_hex('2c780a')) TO '${__TEST_DIR__}/forced.csv' (FORMAT blob);
+
+statement ok
+COPY forced FROM '${__TEST_DIR__}/forced.csv' (FORMAT csv, FORCE_NOT_NULL (A));
+
+query
+SELECT a IS NULL AS missing, length(a) AS n, b FROM forced;
+----
+missing	n	b
+f	0	x
+
+statement ok
+CREATE TABLE numbers (a INTEGER);
+
+statement ok
+COPY (SELECT from_hex('310a320a')) TO '${__TEST_DIR__}/clean.txt' (FORMAT blob);
+
+statement ok
+COPY (SELECT from_hex('330a780a340a')) TO '${__TEST_DIR__}/mixed.txt' (FORMAT blob);
+
+loop pass 0 2
+
+statement ok
+COPY numbers FROM '${__TEST_DIR__}/clean.txt' (FORMAT text, ON_ERROR IGNORE, RENDERING duckdb);
+
+endloop
+
+statement ok
+COPY numbers FROM '${__TEST_DIR__}/mixed.txt' (FORMAT text, ON_ERROR IGNORE, RENDERING duckdb);
+
+query
+SELECT sum(a) AS total, count(*) AS rows_read FROM numbers;
+----
+total	rows_read
+13	6

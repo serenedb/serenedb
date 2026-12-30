@@ -60,6 +60,7 @@ struct OrderModifiers {
 };
 
 struct CreateSortKeyHelpers {
+  static idx_t FixedWidth(PhysicalType type);
   static void CreateSortKey(DataChunk& input,
                             std::span<const OrderModifiers> modifiers,
                             Vector& result);
@@ -87,7 +88,7 @@ struct CreateSortKeyHelpers {
   static void CopyValidity(const Vector& input, idx_t count, Vector& result);
   static void CreateSortKeyOfArguments(
     DataChunk& arguments, std::span<const OrderModifiers> modifiers,
-    bool all_constant, Vector& result);
+    Vector& result);
 
   static void CreateExactSortKey(const Vector& input, idx_t count,
                                  OrderModifiers modifiers, Vector& result);

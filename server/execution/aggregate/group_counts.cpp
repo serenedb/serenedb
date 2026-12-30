@@ -427,8 +427,9 @@ void GroupCounts::ChooseFirstBins() {
   const auto sample = std::span<const uint64_t>{_loads}.first(kSampledBins);
   std::vector<uint64_t> scratch;
   const uint64_t typical = NthLargest(sample, kSampledBins / 2, scratch);
-  const uint64_t spread =
-    NthLargest(sample, kSampledBins / 4, scratch) - typical;
+  const uint64_t upper = NthLargest(sample, kSampledBins / 4, scratch);
+  const uint64_t lower = NthLargest(sample, 3 * kSampledBins / 4, scratch);
+  const uint64_t spread = std::max(upper - typical, typical - lower);
   const uint64_t rest = typical + kWidestSpread * spread;
   _usual_load = typical + rest;
   _rounds.Start(_loads, _limit, _usual_load, rest);

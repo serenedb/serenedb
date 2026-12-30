@@ -1646,54 +1646,66 @@ class BareLinks {
     : _text{text}, _reads_brackets{reads_brackets} {}
 
   bool Contains(idx_t at) {
-    while (_end <= at) {
-      Advance();
+    if (at >= _word_end) {
+      ReadWordAround(at);
     }
-    return _begin <= at;
+    return _link <= at;
   }
 
  private:
-  void Advance() {
-    auto from = _end;
+  static bool EndsWord(char c) { return absl::ascii_isspace(c) || c == '<'; }
+
+  void ReadWordAround(idx_t at) {
+    _link = std::string_view::npos;
+    auto from = at;
+    while (from > _word_end && !EndsWord(_text[from - 1])) {
+      --from;
+    }
+    _word_end = at + 1;
+    if (EndsWord(_text[at])) {
+      return;
+    }
+    while (_word_end < _text.size() && !EndsWord(_text[_word_end])) {
+      ++_word_end;
+    }
+    const auto word = _text.substr(0, _word_end);
     while (true) {
-      const auto www = _text.find("www.", from);
-      const auto colon = _text.find("://", from);
+      const auto www = word.find("www.", from);
+      const auto colon = word.find("://", from);
       const auto found = std::min(www, colon);
       if (found == std::string_view::npos) {
-        _begin = _end = _text.size();
         return;
       }
-      _begin = found;
+      auto link = found;
       auto domain = found;
       bool starts = false;
       if (found == www) {
-        starts = found == 0 || absl::ascii_isspace(_text[found - 1]) ||
-                 absl::StrContains("*_~(", _text[found - 1]);
+        starts = found == 0 || absl::ascii_isspace(word[found - 1]) ||
+                 absl::StrContains("*_~(", word[found - 1]);
       } else {
-        while (_begin > from && absl::ascii_isalpha(_text[_begin - 1])) {
-          --_begin;
+        while (link > from && absl::ascii_isalpha(word[link - 1])) {
+          --link;
         }
-        const auto scheme = _text.substr(_begin, colon - _begin);
+        const auto scheme = word.substr(link, colon - link);
         starts = absl::EqualsIgnoreCase(scheme, "https") ||
                  absl::EqualsIgnoreCase(scheme, "http") ||
                  absl::EqualsIgnoreCase(scheme, "ftp");
         domain += 3;
       }
-      _end =
-        std::min(_text.find_first_of(" \t\n\v\f\r<", domain), _text.size());
-      if (starts && IsLinkedDomain(_text.substr(domain, _end - domain)) &&
-          !IsInBrackets()) {
+      if (starts && IsLinkedDomain(word.substr(domain)) &&
+          !IsInBrackets(link)) {
+        _link = link;
         return;
       }
       from = found + 3;
     }
   }
 
-  bool IsInBrackets() {
+  bool IsInBrackets(idx_t at) {
     if (!_reads_brackets) {
       return false;
     }
-    for (; _counted < _begin; ++_counted) {
+    for (; _counted < at; ++_counted) {
       if (_text[_counted] == '[') {
         ++_open;
       } else if (_text[_counted] == ']' && _open != 0) {
@@ -1705,8 +1717,8 @@ class BareLinks {
 
   const std::string_view _text;
   const bool _reads_brackets;
-  idx_t _begin = 0;
-  idx_t _end = 0;
+  idx_t _link = std::string_view::npos;
+  idx_t _word_end = 0;
   idx_t _counted = 0;
   idx_t _open = 0;
 };

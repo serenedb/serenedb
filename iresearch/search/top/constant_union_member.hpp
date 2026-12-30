@@ -27,6 +27,7 @@
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/top/union_member.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {

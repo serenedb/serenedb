@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
 #include <string_view>
 
 #include "server/optimizer/expression_rewriter.hpp"
@@ -37,7 +38,7 @@ class Optimizer {
   std::unique_ptr<LogicalOperator> LowerMandatoryAggregateRewrites(
     std::unique_ptr<LogicalOperator> plan);
   //! Return a reference to the client context of this optimizer
-  ClientContext& GetContext();
+  ClientContext& GetContext() { return context; }
   //! Whether the specific optimizer is disabled
   bool OptimizerDisabled(OptimizerType type);
   static bool OptimizerDisabledInternal(ClientContext& context,
@@ -59,7 +60,7 @@ class Optimizer {
   friend class FilterStatisticsOptimizer;
 
   void RunBuiltInOptimizers();
-  void RunOptimizer(OptimizerType type, const std::function<void()>& callback);
+  void RunOptimizer(OptimizerType type, absl::FunctionRef<void()> callback);
   void Verify(LogicalOperator& op);
 
  public:

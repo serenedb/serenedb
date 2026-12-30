@@ -59,11 +59,11 @@ class HyperLogLogP : public HyperLogLogBase {
     Update(i, z);
   }
 
-  inline void Update(const idx_t& i, const uint8_t& z) {
+  void Update(const idx_t& i, const uint8_t& z) {
     k[i] = std::max<uint8_t>(k[i], z);
   }
 
-  inline uint8_t GetRegister(const idx_t& i) const { return k[i]; }
+  uint8_t GetRegister(const idx_t& i) const { return k[i]; }
 
   //! Overwrites a register, for importing an exported sketch. A register holds
   //! the position of the first set bit of a hash, at most Q + 1 - ExtractCounts
@@ -179,7 +179,7 @@ class HyperLogLog : public HyperLogLogP<6> {
 //! Utility for computing HLL in parallel
 class ParallelHyperLogLogLocalState {
  public:
-  ParallelHyperLogLogLocalState() : count(0) {}
+  ParallelHyperLogLogLocalState() {}
 
  public:
   void Update(const Vector& hashes) {
@@ -205,7 +205,7 @@ class ParallelHyperLogLogLocalState {
 
  private:
   HyperLogLog hll ABSL_GUARDED_BY(lock);
-  idx_t count ABSL_GUARDED_BY(lock);
+  idx_t count ABSL_GUARDED_BY(lock) = 0;
 };
 
 class ParallelHyperLogLogGlobalState {

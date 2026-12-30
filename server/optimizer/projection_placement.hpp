@@ -23,8 +23,9 @@ class Optimizer;
 class ProjectionPlacementOptimizer {
  public:
   ProjectionPlacementOptimizer(
-    Optimizer& optimizer,
-    column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map);
+    Optimizer& optimizer_p,
+    column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map_p)
+    : optimizer(optimizer_p), statistics_map(statistics_map_p) {}
 
   void Optimize(std::unique_ptr<LogicalOperator>& plan);
 

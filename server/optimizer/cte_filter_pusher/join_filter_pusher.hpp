@@ -26,7 +26,7 @@ class Optimizer;
 
 class CTEJoinFilterPusher {
  public:
-  explicit CTEJoinFilterPusher(Optimizer& optimizer);
+  explicit CTEJoinFilterPusher(Optimizer& optimizer) : optimizer(optimizer) {}
   void Optimize(LogicalOperator& op);
 
  private:

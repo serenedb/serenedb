@@ -15,18 +15,6 @@
 
 namespace duckdb {
 
-LogicalOrder::LogicalOrder(std::vector<BoundOrderByNode> orders)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_ORDER_BY),
-    orders(std::move(orders)) {}
-
-std::vector<ColumnBinding> LogicalOrder::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalOrder::GetBindingChild() {
-  return children[0].get();
-}
-
 void LogicalOrder::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
   if (HasProjectionMap()) {
     bindings = MapBindings(bindings, projection_map);

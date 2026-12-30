@@ -413,7 +413,7 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
     auto& write = irs::utils::downCast<WriteToRemote>(
       planner.Make<WriteToRemote>(std::move(target)));
     write.columns = std::move(row_ids);
-    write.columns.insert(write.columns.end(), values.begin(), values.end());
+    write.columns.append_range(values);
     write.children.push_back(child);
     return write;
   }

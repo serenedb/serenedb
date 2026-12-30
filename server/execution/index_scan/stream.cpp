@@ -69,7 +69,7 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   }
   const auto span = g.UnitSpan(l.unit);
   if constexpr (Scored) {
-    SDB_ENSURE(g.scorer_obj != nullptr,
+    SDB_ENSURE(g.scorer_obj,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
     l.root = irs::hits::MakeRoot(

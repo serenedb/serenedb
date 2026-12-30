@@ -32,9 +32,6 @@
 
 namespace duckdb {
 
-ColumnRefExpression::ColumnRefExpression()
-  : ParsedExpression{ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF} {}
-
 ColumnRefExpression::ColumnRefExpression(Identifier column_name,
                                          const QualifiedName& table)
   : ColumnRefExpression{table.Parts()} {
@@ -83,17 +80,9 @@ void ColumnRefExpression::DropParts(size_t count) {
                      column_names.begin() + static_cast<ptrdiff_t>(count));
 }
 
-bool ColumnRefExpression::IsQualified() const {
-  return column_names.size() > 1;
-}
-
 const Identifier& ColumnRefExpression::GetColumnName() const {
   SDB_ASSERT(!column_names.empty());
   return column_names.back();
-}
-
-Identifier ColumnRefExpression::GetName() const {
-  return !alias.empty() ? alias : column_names.back();
 }
 
 std::string ColumnRefExpression::ToString() const {

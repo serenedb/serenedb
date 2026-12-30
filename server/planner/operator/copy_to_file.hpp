@@ -73,7 +73,7 @@ class LogicalCopyToFile : public LogicalOperator {
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override;
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   void Serialize(Serializer& serializer) const override;
   std::vector<TableIndex> GetTableIndex() const override;
 

@@ -52,19 +52,11 @@ namespace {
 // re-shapes (struct field projection) are NOT peeled -- they carry data
 // changes the filter builder must respect.
 const duckdb::Expression& PeelSameTypeIdCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr)) {
-    return expr;
-  }
-  const auto& cast =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto& child = duckdb::BoundCastExpression::Child(cast);
-  if (cast.GetReturnType().id() != child.GetReturnType().id()) {
-    return expr;
-  }
-  if (cast.GetReturnType().IsNested()) {
-    return expr;
-  }
-  return child;
+  return duckdb::BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto& child) {
+      return cast.GetReturnType().id() == child.GetReturnType().id() &&
+             !cast.GetReturnType().IsNested();
+    });
 }
 
 // Populate the iresearch geo filter base options from the column's geo

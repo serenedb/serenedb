@@ -34,6 +34,7 @@
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
@@ -496,8 +497,9 @@ class TokenSink : util::Noncopyable {
                  uint32_t first, uint32_t count, const uint64_t* valid) {
     static_assert(L != TokenLayout::TermsPosOffs);
     uint32_t remaining = count;
-    if (valid) {
-      remaining = CountValid(valid, first, first + count);
+    if (valid && count != 0) {
+      remaining =
+        static_cast<uint32_t>(CountBitRange(valid, first, first + count));
     }
     uint32_t si = first;
     if constexpr (Stable) {
@@ -524,14 +526,15 @@ class TokenSink : util::Noncopyable {
         if constexpr (Stable) {
           slot = term;
           continue;
-        }
-        const auto size = term.GetSize();
-        const char* data = term.GetData();
-        if (size <= duckdb::string_t::INLINE_LENGTH ||
-            (data >= vbeg && data + size <= vend)) [[likely]] {
-          slot = term;
         } else {
-          slot = CopyTerm(data, size);
+          const auto size = term.GetSize();
+          const char* data = term.GetData();
+          if (size <= duckdb::string_t::INLINE_LENGTH ||
+              (data >= vbeg && data + size <= vend)) [[likely]] {
+            slot = term;
+          } else {
+            slot = CopyTerm(data, size);
+          }
         }
       }
       remaining -= static_cast<uint32_t>(dst.size());

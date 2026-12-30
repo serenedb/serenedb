@@ -72,21 +72,11 @@ using RegrSYYOperation =
 }  // namespace
 
 AggregateFunction RegrSXXFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrSState, double, double,
-                                                double, RegrSXXOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrSState, RegrSXXOperation>();
 }
 
 AggregateFunction RegrSYYFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrSState, double, double,
-                                                double, RegrSYYOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrSState, RegrSYYOperation>();
 }
 
 }  // namespace duckdb

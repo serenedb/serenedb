@@ -74,7 +74,7 @@ void NameConstraints(const Change& change, const Header& header,
                      TableDefinition& table);
 
 void RenameColumn(Change& change, const Object& table, const Column& column,
-                  std::string new_name);
+                  const std::string& new_name);
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
 [[noreturn]] void ThrowCannotTruncate(const Object& table,

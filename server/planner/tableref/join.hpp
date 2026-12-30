@@ -21,8 +21,7 @@ namespace duckdb {
 //! Represents a join
 class BoundJoinRef {
  public:
-  explicit BoundJoinRef(JoinRefType ref_type)
-    : type(JoinType::INNER), ref_type(ref_type), lateral(false) {}
+  explicit BoundJoinRef(JoinRefType ref_type) : ref_type(ref_type) {}
 
   //! The binder used to bind the LHS of the join
   std::shared_ptr<Binder> left_binder;
@@ -35,11 +34,11 @@ class BoundJoinRef {
   //! The join condition
   std::unique_ptr<Expression> condition;
   //! The join type
-  JoinType type;
+  JoinType type{JoinType::INNER};
   //! Join condition type
   JoinRefType ref_type;
   //! Whether or not this is a lateral join
-  bool lateral;
+  bool lateral{false};
   bool left_per_outer_row = false;
   //! The correlated columns of the right-side with the left-side
   CorrelatedColumns correlated_columns;

@@ -142,11 +142,6 @@ void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
     });
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("timestamp out of range"));
-}
-
 struct MakeTimestampOperator {
   template<typename T>
   static timestamp_t Operation(T year, T month, T day, T hour, T minute,
@@ -155,7 +150,7 @@ struct MakeTimestampOperator {
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {
-      ThrowTimestampOutOfRange();
+      Timestamp::ThrowOutOfRange();
     }
     return result;
   }
@@ -175,8 +170,9 @@ template<typename T>
 void ExecuteMakeTimestamp(DataChunk& input, ExpressionState& state,
                           Vector& result) {
   if (input.ColumnCount() == 1) {
-    auto func = MakeTimestampOperator::Operation<T, timestamp_t>;
-    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, func);
+    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, [](T value) {
+      return MakeTimestampOperator::Operation<T, timestamp_t>(value);
+    });
     return;
   }
 
@@ -195,9 +191,9 @@ void ExecuteMakeTimestampNs(DataChunk& input, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
 
-  auto func = MakeTimestampOperator::Operation<T, timestamp_ns_t>;
-  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, func);
-  return;
+  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, [](T value) {
+    return MakeTimestampOperator::Operation<T, timestamp_ns_t>(value);
+  });
 }
 
 }  // namespace

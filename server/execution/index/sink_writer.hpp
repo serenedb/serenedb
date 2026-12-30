@@ -64,17 +64,6 @@ inline EntryInfoProvider MakeEntryInfoProvider(
     [&config](irs::field_id field_id) { return config.FindEntry(field_id); };
 }
 
-inline std::vector<ColumnId> IndexedColumnIds(
-  const search::IndexConfig& config) {
-  std::vector<ColumnId> ids;
-  for (const auto& [field_id, field] : config.fields) {
-    if (field_id < kFirstSyntheticColumnId) {
-      ids.emplace_back(field_id);
-    }
-  }
-  return ids;
-}
-
 inline EntryInfoProvider NoEntryInfoProvider() {
   return [](irs::field_id) -> const search::FormField* { return nullptr; };
 }
@@ -144,7 +133,6 @@ class SearchSinkInsertBaseImpl {
       return *string_analyzer;
     }
 
-    void PrepareForKeywordStringValue();
     // Binds (does not consume) the analyzer: the sink's tokenizer cache owns
     // the pool lease for its own lifetime.
     void PrepareForStringValue(search::ColumnTokenizer& column_analyzer,
@@ -321,12 +309,6 @@ class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,
     if (_indexed.contains(col.id)) {
       SwitchFieldImpl(col.id, col.type, vec, count);
     }
-    return false;
-  }
-
-  bool SwitchExpression(const ExpressionDescriptor& expr_desc,
-                        const duckdb::Vector& vec, duckdb::idx_t count) final {
-    SwitchExpressionImpl(expr_desc.field_id, expr_desc.type, vec, count);
     return false;
   }
 

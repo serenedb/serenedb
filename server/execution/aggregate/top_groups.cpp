@@ -296,7 +296,7 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
   return met.once >= kLeastRare * met.runs &&
          std::min(met.Groups(), most_groups) >= least_groups &&
-         (bytes_of_runs <= memory || bytes_of_groups > memory);
+         bytes_of_runs <= std::max(memory, bytes_of_groups);
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

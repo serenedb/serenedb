@@ -26,6 +26,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
 
+#include <bit>
 #include <bitset>
 #include <deque>
 #include <iterator>
@@ -203,11 +204,11 @@ bool HasUniqueKeys(const StoreWrites& w) noexcept {
     w.keys, [](const KeySpec& spec) { return spec.kind == KeyKind::Unique; });
 }
 
-const KeySpec* UniqueSpec(const StoreWrites& w, irs::field_id field) {
-  const auto it = absl::c_find_if(w.keys, [&](const KeySpec& spec) {
+const KeySpec* UniqueSpec(std::span<const KeySpec> keys, irs::field_id field) {
+  const auto it = absl::c_find_if(keys, [&](const KeySpec& spec) {
     return spec.kind == KeyKind::Unique && spec.key.field == field;
   });
-  return it == w.keys.end() ? nullptr : &*it;
+  return it == keys.end() ? nullptr : &*it;
 }
 
 struct KeyColumns {
@@ -235,29 +236,42 @@ KeyColumns ColumnsToRead(const connector::ConstraintKeyEncoder& encoder,
   return columns;
 }
 
-// Visits the keys under unique key `spec` of rows `docs` of `segment`.
-void ForEachRowKey(duckdb::ClientContext& context, const KeySpec& spec,
-                   const irs::SegmentView& segment,
-                   const irs::DocumentMask& docs,
-                   absl::FunctionRef<void(std::string_view key)> visit) {
-  if (docs.Empty()) {
-    return;
-  }
+struct RemovedKeyReader {
+  duckdb::ClientContext& context;
+  const KeySpec& spec;
+  duckdb::StringHeap& heap;
+  std::vector<duckdb::string_t>& keys;
   connector::ConstraintKeyEncoder encoder{context, spec.key};
-  const auto columns =
-    ColumnsToRead(encoder, [&](size_t part) { return spec.types[part]; });
-  ScanRows(context, segment, &docs, columns.ids, columns.types,
-           [&](duckdb::DataChunk& chunk) {
-             auto values =
-               encoder.Encode(chunk, columns.ids).Values<duckdb::string_t>();
-             for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
-               if (const auto entry = values[row]; entry.IsValid()) {
-                 const auto& value = entry.GetValue();
-                 visit(value.AsView());
-               }
-             }
-           });
-}
+
+  void Append(const duckdb::Vector& encoded) {
+    auto values = encoded.Values<duckdb::string_t>();
+    const auto count =
+      duckdb::FlatVector::Validity(encoded).CountValid(values.size());
+    if (!count) {
+      return;
+    }
+    const auto total = keys.size() + count;
+    if (total > keys.capacity()) {
+      keys.reserve(std::bit_ceil(total));
+    }
+    for (const auto value : values) {
+      if (value.IsValid()) {
+        keys.push_back(heap.CopyBlob(value.GetValue()));
+      }
+    }
+  }
+
+  void Read(const irs::SegmentView& segment, const irs::DocumentMask* docs) {
+    if (!docs || docs->Empty()) {
+      return;
+    }
+    SDB_ASSERT(spec.key.expressions.empty() && spec.key.predicate.empty());
+    ScanRows(context, segment, docs, spec.key.columns, spec.types,
+             [&](duckdb::DataChunk& chunk) {
+               Append(encoder.Encode(chunk, spec.key.columns));
+             });
+  }
+};
 
 // Feeds `visit` the key under `key` of every row of `chunk` holding one, with
 // the document each row is: `first` for the first row.
@@ -1199,33 +1213,30 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
   duckdb::StringHeap heap;
   if (const auto referencing = Referencing(store->GetId());
       !referencing.empty()) {
-    std::vector<KeySpec> specs;
-    {
-      absl::MutexLock lock{&w.mutex};
-      for (const auto& reference : referencing) {
-        if (const auto* spec =
-              UniqueSpec(w, reference.constraint->referenced_key);
-            spec && absl::c_none_of(specs, [&](const KeySpec& taken) {
-              return taken.key.field == spec->key.field;
-            })) {
-          specs.push_back(*spec);
-        }
-      }
-    }
+    const auto layout = [&] {
+      absl::ReaderMutexLock lock{&w.mutex};
+      return w.layout;
+    }();
     irs::containers::FlatHashMap<uint64_t, const irs::SegmentView*> segments;
+    segments.reserve(reader.Segments().size());
     for (const auto& segment : reader.Segments()) {
       segments.emplace(segment.Id(), &segment);
     }
-    for (const auto& spec : specs) {
+    for (const auto& reference : referencing) {
+      const auto field = reference.constraint->referenced_key;
+      const auto* spec = UniqueSpec(layout->Committed().keys, field);
+      if (!spec || absl::c_any_of(removed, [&](const auto& keys) {
+            return keys.field == field;
+          })) {
+        continue;
+      }
       auto& keys =
-        removed.emplace_back(StoreWrites::RemovedKeys{.field = spec.key.field});
+        removed.emplace_back(StoreWrites::RemovedKeys{.field = field});
+      RemovedKeyReader collect{context, *spec, heap, keys.keys};
       for (const auto& group : removal->groups) {
         if (const auto it = segments.find(group.segment);
             it != segments.end()) {
-          ForEachRowKey(
-            context, spec, *it->second, group.docs, [&](std::string_view key) {
-              keys.keys.push_back(heap.AddBlob(key.data(), key.size()));
-            });
+          collect.Read(*it->second, &group.docs);
         }
       }
     }
@@ -1795,7 +1806,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
   const auto referencing = Referencing(w.store->GetId());
   std::optional<TableRows> own;
   for (auto& removed : w.removed_keys) {
-    const auto* unique = UniqueSpec(w, removed.field);
+    const auto* unique = UniqueSpec(w.keys, removed.field);
     std::vector<duckdb::string_t> keys;
     for (const auto& child : referencing) {
       if (!unique || child.constraint->referenced_key != removed.field) {
@@ -2357,7 +2368,7 @@ void ConflictArbiter::Replace(
 void Writes::CatchUpKey(duckdb::ClientContext& context, StoreWrites& w,
                         StoreWrites::VerifiedKey& verified, bool last) {
   const auto& spec = verified.spec;
-  if (!UniqueSpec(w, spec.key.field)) {
+  if (!UniqueSpec(w.keys, spec.key.field)) {
     return;
   }
   CatchUp(w, verified.state, last,
@@ -2605,7 +2616,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       if (it != w.removed_keys.end() && it->complete) {
         continue;
       }
-      const auto* spec = UniqueSpec(w, field);
+      const auto* spec = UniqueSpec(w.keys, field);
       if (!spec) {
         continue;
       }
@@ -2616,22 +2627,13 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       it->keys.clear();
       it->checked = 0;
       it->complete = true;
-      const auto collect = [&](const irs::SegmentView& reader,
-                               const irs::DocumentMask* removed) {
-        if (removed) {
-          ForEachRowKey(context, *spec, reader, *removed,
-                        [&](std::string_view key) {
-                          it->keys.push_back(
-                            w.removed_heap.AddBlob(key.data(), key.size()));
-                        });
-        }
-      };
+      RemovedKeyReader collect{context, *spec, w.removed_heap, it->keys};
       for (const auto& live_segment : now().Segments()) {
-        collect(*live_segment.segment, live_segment.removed);
+        collect.Read(*live_segment.segment, live_segment.removed);
       }
       for (const auto& segment : w.own_segments) {
-        collect(segment.written.View(),
-                now().Removed(segment.written.segment->Id()));
+        collect.Read(segment.written.View(),
+                     now().Removed(segment.written.segment->Id()));
       }
     }
     CheckRemovedKeys(context, role, w, true);

@@ -826,6 +826,7 @@ struct ValueCounter {
   bool keeps_blocks = false;
   irs::ColFilterChain::Col* filter = nullptr;
   const duckdb::TableFilter* text_filter = nullptr;
+  uint64_t passed_blocks = 0;
   uint64_t asked = 0;
   uint64_t passed = 0;
   bool emits = false;

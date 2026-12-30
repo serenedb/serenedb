@@ -68,9 +68,8 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
   const auto share =
     duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context) /
     kMemoryShares;
-  if (const auto memory = (kMemoryShares - 1) * share; bytes > memory) {
-    _takes_all = true;
-    _blocks_in_memory = static_cast<double>(blocks) * memory / bytes;
+  if (const double memory = (kMemoryShares - 1) * share; bytes > memory) {
+    _share_in_memory = memory / bytes;
     _room_for_all = share / 2;
     values = _room_for_all / sizeof(CountedValue);
   }
@@ -143,8 +142,9 @@ void FrequentValues::CheckRoom(Worker& worker, uint64_t added) {
   const auto values =
     _values.fetch_add(added, std::memory_order_relaxed) + added;
   const auto bytes = _bytes.fetch_add(grown, std::memory_order_relaxed) + grown;
-  if (_takes_all.load(std::memory_order_relaxed) && bytes > _room_for_all) {
-    _takes_all.store(false, std::memory_order_relaxed);
+  if (bytes > _room_for_all &&
+      _share_in_memory.load(std::memory_order_relaxed) < 1) {
+    _share_in_memory.store(1, std::memory_order_relaxed);
   }
   if (values > kMostPerSlot << (64 - _shift) || !HasRoom(bytes)) {
     _gives_up.store(true, std::memory_order_relaxed);
@@ -185,7 +185,7 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-bool FrequentValues::AddBlock(uint32_t worker, double progress, uint32_t seg,
+bool FrequentValues::AddBlock(uint32_t worker, uint64_t passed, uint32_t seg,
                               uint32_t block,
                               const duckdb::TableFilter* filter,
                               std::span<const uint32_t> counts,
@@ -202,9 +202,10 @@ bool FrequentValues::AddBlock(uint32_t worker, double progress, uint32_t seg,
   }
   own.rows += rows;
   const auto added = _added_blocks.fetch_add(1, std::memory_order_relaxed) + 1;
+  passed += _passed_blocks.fetch_add(passed, std::memory_order_relaxed);
+  const auto in_memory = _share_in_memory.load(std::memory_order_relaxed);
   if (values <= kFewValues || GivesUp() ||
-      (_takes_all.load(std::memory_order_relaxed) &&
-       added > progress * _blocks_in_memory)) {
+      (in_memory < 1 && added > in_memory * passed)) {
     ListEntries<uint8_t>(packed, chosen, 1);
     own.arena.ShrinkHead(counts.size());
     return false;

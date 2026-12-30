@@ -80,6 +80,7 @@ irs::codecs::DictionaryBlock& OpenDictionary(const irs::ColumnReader& column,
 
 void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   auto& c = l.counter;
+  ++c.passed_blocks;
   const auto row = l.doc_cursor;
   const auto* column = CountedColumn(g, l.unit.seg);
   const bool has_blocks = column && !column->DataBlocks().empty();
@@ -375,7 +376,7 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
         AddNulls(top, nulls);
       }
       c.keeps_blocks |= top.frequent->AddBlock(
-        l.worker, g.units.Progress() / 100, l.unit.seg,
+        l.worker, std::exchange(c.passed_blocks, 0), l.unit.seg,
         static_cast<uint32_t>(c.window.block), c.text_filter, c.counts,
         c.entries);
       KeepAccepted(g, l, c.text_filter);

@@ -157,7 +157,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=9688, rows=279, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=9688, rows=279, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=9690, rows=279, time=0.000000s) Table: rep_gone_runs; Projections: r, s
+            TABLE_SCAN (est=9690, rows=280, time=0.000000s) Table: rep_gone_runs; Projections: r, s
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
                 Column {Field: r; Check: (r >= 9) AND (r <= 93)}

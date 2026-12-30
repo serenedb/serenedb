@@ -439,15 +439,18 @@ class RunsReader final : public FrameReader<T> {
     };
   }
 
-  void RunValues(uint32_t first, std::span<const uint64_t> ended,
-                 uint64_t count, T* out) const noexcept {
-    const auto* values = _values.data() + first;
-    if (ended.empty()) {
-      std::memcpy(out, values, count * sizeof(T));
+  void RunValues(const PickedRuns& picked, T* out) const noexcept {
+    const auto* values = _values.data() + picked.first;
+    if (!picked.runs.empty()) {
+      for (size_t i = 0; i != picked.runs.size(); ++i) {
+        out[i] = std::bit_cast<T>(values[picked.runs[i]]);
+      }
+    } else if (!picked.ended.empty()) {
+      numeric::ExpandRuns(picked.ended.data(), values, picked.count, out);
     } else {
-      numeric::ExpandRuns(ended.data(), values, count, out);
+      std::memcpy(out, values, picked.count * sizeof(T));
     }
-    this->Rescale(out, count);
+    this->Rescale(out, picked.count);
   }
 
   Runs ReadRuns(uint64_t row, uint64_t count, std::span<T> values) noexcept {

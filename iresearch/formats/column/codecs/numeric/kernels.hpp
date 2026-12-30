@@ -503,7 +503,7 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
   std::memset(marks, 0, size_t{words} * kBits);
 #pragma clang loop unroll_count(4)
   for (; run < next; ++run) {
-    marks[ends[run] - row - 1] = 0xFF;
+    marks[size_t{ends[run]} - row - 1] = 0xFF;
   }
   for (uint32_t word = 0; word < words; ++word) {
     ended[word] =

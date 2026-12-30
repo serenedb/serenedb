@@ -85,6 +85,10 @@ class RowCodes {
     });
   }
 
+  numeric::RunsReader<uint32_t>* Runs() noexcept {
+    return _runs ? &*_runs : nullptr;
+  }
+
   template<typename F>
   IRS_FORCE_INLINE decltype(auto) Visit(F&& f) {
     return Resolve<CodesAxis>(_shape,
@@ -1191,25 +1195,37 @@ struct DictionaryScan final : SegmentScanState {
       dict_count{dictionary.Strings().entries.header.entry_count},
       streams{dictionary.Strings().entries.streams} {}
 
-  const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
-    if (!code_sel || code_sel_size < count) {
-      code_sel_size = count;
-      code_sel = std::make_shared<duckdb::SelectionVector>(count);
-    }
-    auto* codes = code_sel->data();
+  RowCodes& CodeFrames() {
     if (!code_frames) {
       const auto& entries = dictionary.Strings().entries;
       code_frames.emplace(entries.base, entries.header);
     }
-    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
-    duckdb::sel_t max_code = 0;
-    for (idx_t i = 0; i < count; ++i) {
-      max_code = std::max(max_code, codes[i]);
+    return *code_frames;
+  }
+
+  duckdb::sel_t* CodeBuffer(idx_t count) {
+    if (!code_sel || code_sel_size < count) {
+      code_sel_size = count;
+      code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
-    if (max_code >= dict_count) [[unlikely]] {
+    return code_sel->data();
+  }
+
+  duckdb::sel_t LargestCode(const duckdb::sel_t* codes, idx_t count) const {
+    duckdb::sel_t largest = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      largest = std::max(largest, codes[i]);
+    }
+    if (largest >= dict_count) [[unlikely]] {
       ThrowCorrupted("text", "dictionary code is out of range");
     }
-    batch_max = max_code;
+    return largest;
+  }
+
+  const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
+    auto* codes = CodeBuffer(count);
+    CodeFrames().Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    batch_max = LargestCode(codes, count);
     return *code_sel;
   }
 
@@ -1271,6 +1287,78 @@ struct DictionaryScan final : SegmentScanState {
       result);
   }
 
+  FrameRuns RunsAt(uint64_t row, duckdb::TableFilterState* filter_state,
+                   bool few_rows) {
+    SDB_ASSERT(!streams);
+    const uint64_t rows = dictionary.Strings().entries.header.row_count;
+    auto* runs = CodeFrames().Runs();
+    if (!runs || (filter_state && (!kFilters || filter_state->can_throw))) {
+      return {.begin = row, .end = rows};
+    }
+    if (filter_state) {
+      Judge(*filter_state, !few_rows);
+      if (!verdicts.Lazy() && verdicts.Matches() == 0) {
+        return {.begin = rows, .end = rows};
+      }
+    }
+    return runs->RunsAt(row);
+  }
+
+  idx_t FilterRuns(const ColumnScanState& state, const PickedRuns& picked,
+                   duckdb::TableFilterState& filter_state,
+                   duckdb::SelectionVector& passed) {
+    auto count = picked.count;
+    const bool lazy = verdicts.Lazy();
+    const auto matches = verdicts.Matches();
+    if (!lazy && (matches == 0 || matches == dict_count)) {
+      return matches == 0 ? 0 : count;
+    }
+    duckdb::sel_t codes[STANDARD_VECTOR_SIZE];
+    ReadRunCodes(picked, codes);
+    if (!run_sel.IsSet()) {
+      run_sel.Initialize(STANDARD_VECTOR_SIZE);
+    }
+    passed.Initialize(run_sel);
+    const duckdb::SelectionVector listed{codes, count};
+    if (lazy) {
+      FilterTouchedEntries(state, listed, count, passed, count, filter_state);
+      return count;
+    }
+    return verdicts.KeepAccepted(listed, passed, count, count);
+  }
+
+  void WriteRuns(const PickedRuns& picked, duckdb::Vector& result, idx_t at) {
+    const auto count = picked.count;
+    auto* codes = CodeBuffer(STANDARD_VECTOR_SIZE) + at;
+    ReadRunCodes(picked, codes);
+    const RowsAsked asked{
+      .count = count,
+      .span = count,
+      .rest = count,
+      .seen = count,
+      .decodes = 4 * count >= dict_count,
+    };
+    const bool refers_to_list =
+      at == 0 ? dictionary.ServesWhole(asked)
+              : result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR;
+    if (refers_to_list) {
+      if (at == 0) {
+        result.Dictionary(dictionary.Whole(), *code_sel, count);
+      } else {
+        result.BufferMutable().SetVectorSizeOnly(at + count);
+      }
+      return;
+    }
+    dictionary.Write(
+      asked, [&](idx_t i) IRS_FORCE_INLINE { return codes[i]; },
+      [at](idx_t i) IRS_FORCE_INLINE { return at + i; }, result);
+  }
+
+  void ReadRunCodes(const PickedRuns& picked, duckdb::sel_t* codes) {
+    CodeFrames().Runs()->RunValues(picked, codes);
+    LargestCode(codes, picked.count);
+  }
+
   BlockEntries OpenEntries(ColumnScanState& state,
                            duckdb::TableFilterState* filter_state) {
     SDB_ASSERT(!streams);
@@ -1314,11 +1402,7 @@ struct DictionaryScan final : SegmentScanState {
       [](idx_t i) { return i; }, result);
   }
 
-  void Filter(const ColumnScanState& state, duckdb::Vector& result,
-              idx_t vector_count, duckdb::SelectionVector& sel,
-              idx_t& sel_count, duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(!streams);
-    const bool dense = sel_count * 4 >= vector_count;
+  void Judge(duckdb::TableFilterState& filter_state, bool dense) {
     const bool every_entry = !filter_state.can_throw;
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
@@ -1334,6 +1418,15 @@ struct DictionaryScan final : SegmentScanState {
     } else if (every_entry && verdicts.Lazy() && dense) {
       FilterEveryEntry(filter);
     }
+  }
+
+  void Filter(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t vector_count, duckdb::SelectionVector& sel,
+              idx_t& sel_count, duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!streams);
+    const bool dense = sel_count * 4 >= vector_count;
+    auto& strings = dictionary.Strings();
+    Judge(filter_state, dense);
     const bool lazy = verdicts.Lazy();
     if (!lazy && verdicts.Matches() == 0) {
       sel_count = 0;
@@ -1432,6 +1525,7 @@ struct DictionaryScan final : SegmentScanState {
   duckdb::sel_t batch_max = 0;
   std::shared_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
+  duckdb::SelectionVector run_sel;
   FilterVerdicts verdicts;
   std::vector<uint32_t> accepted;
   uint32_t first_entry = 0;
@@ -1445,10 +1539,13 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.init_scan = InitScan<Scan>;
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;
+  f.runs = RunsAt<Scan>;
+  f.run_values = RunValues<Scan>;
   f.entries = Entries<Scan>;
   f.entry_values = EntryValues<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
+    f.filter_runs = FilterRuns<Scan>;
   }
   return f;
 }();

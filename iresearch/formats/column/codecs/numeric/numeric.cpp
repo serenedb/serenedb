@@ -1284,7 +1284,8 @@ uint64_t SkipDeadFrames(const ColumnSegment& segment, ScanState<R>& scan,
 
 template<typename R>
 FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
-                 [[maybe_unused]] duckdb::TableFilterState* filter_state) {
+                 [[maybe_unused]] duckdb::TableFilterState* filter_state,
+                 bool) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
   uint64_t row = state.GetPositionInSegment();
   if constexpr (std::is_integral_v<typename R::Value>) {
@@ -1297,12 +1298,11 @@ FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 template<typename R>
-void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-               std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result, idx_t at) {
+void RunValues(const ColumnSegment&, ColumnScanState& state,
+               const PickedRuns& picked, duckdb::Vector& result, idx_t at) {
   utils::downCast<ScanState<R>>(*state.scan_state)
     .frames.RunValues(
-      first, ended, count,
+      picked,
       duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
 }
 

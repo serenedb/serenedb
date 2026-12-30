@@ -1,0 +1,374 @@
+control substitution on
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE rep_text_runs (
+  id INTEGER, k TEXT USING COMPRESSION dict_fsst, z TEXT USING COMPRESSION dict_lz4, many TEXT USING COMPRESSION dict_fsst,
+  turns TEXT USING COMPRESSION dict_zstd, short TEXT USING COMPRESSION dict_fsst, plain TEXT USING COMPRESSION fsst, same TEXT,
+  u BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+
+statement ok
+CREATE TABLE rep_text_rows (
+  id INTEGER, k TEXT USING COMPRESSION uncompressed, z TEXT USING COMPRESSION uncompressed, many TEXT USING COMPRESSION uncompressed,
+  turns TEXT USING COMPRESSION uncompressed, short TEXT USING COMPRESSION uncompressed, plain TEXT USING COMPRESSION uncompressed,
+  same TEXT USING COMPRESSION uncompressed, u BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+
+foreach table rep_text_runs rep_text_rows
+
+
+statement count 98304
+INSERT INTO ${table}
+SELECT i, CASE WHEN i // 40 % 11 = 5 THEN NULL WHEN i // 40 % 4 <> 1 THEN '' ELSE 'model ' || i // 40 % 37 END,
+  'zone ' || i::BIGINT // 16 * 7919 % 300, 'one of many texts, number ' || i::BIGINT // 8 * 7919 % 7000,
+  CASE WHEN i % 16384 < 8192 THEN 'turn ' || i // 64 % 50 ELSE 'turn ' || i::BIGINT * 7919 % 50 END, 'short ' || i::BIGINT * 7919 % 500,
+  'plain ' || i // 100, CASE WHEN i // 16384 <> 2 THEN 'one text' END,
+  i::BIGINT // 25 % 1500 * 1000003, CASE WHEN i // 30 % 7 <> 2 THEN i // 30 % 900 END
+FROM generate_series(0, 98303) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+
+endloop
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('rep_text_runs')
+WHERE segment_type <> 'VALIDITY' AND column_name <> 'id'
+GROUP BY column_name ORDER BY column_name
+----
+column_name	compression
+k	DICT_FSST
+many	DICT_FSST
+n	RLE
+plain	FSST
+same	Constant
+short	DICT_FSST
+turns	DICT_ZSTD
+u	RLE
+z	DICT_LZ4
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT k, u FROM rep_text_runs) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT k, u FROM rep_text_runs WHERE k <> '') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT n, k, u FROM rep_text_runs WHERE k = 'model 9') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT many, z FROM rep_text_runs WHERE z LIKE '%7') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT many, u FROM rep_text_runs WHERE u < 5000015) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT turns, u FROM rep_text_runs WHERE turns = 'turn 7') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT short, u FROM rep_text_runs WHERE short = 'short 7') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT plain, k FROM rep_text_runs WHERE k <> '') q
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=98303, rows=3377, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=98303, rows=3377, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=98304, rows=5101, time=0.000000s) Projections: __internal_compress_string_uhugeint(k), CAST(u AS INTEGER)
+              TABLE_SCAN (est=98304, rows=5101, time=0.000000s) Table: rep_text_runs; Projections: k, u
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=1342, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=1342, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=1343, time=0.000000s) Projections: __internal_compress_string_uhugeint(k), CAST(u AS INTEGER)
+              TABLE_SCAN (est=19660, rows=1343, time=0.000000s) Table: rep_text_runs; Projections: k, u
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: k; Check: k != ''}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=49, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=49, time=0.000000s) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
+            PROJECTION (est=19660, rows=49, time=0.000000s) Projections: CAST(n AS SMALLINT), __internal_compress_string_uhugeint(k), CAST(u AS INTEGER)
+              TABLE_SCAN (est=19660, rows=49, time=0.000000s) Table: rep_text_runs; Projections: k, n, u
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: k; Check: k = 'model 9'}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=1230, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=1230, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=1230, time=0.000000s) Projections: many, __internal_compress_string_uhugeint(z)
+              TABLE_SCAN (est=19660, rows=1230, time=0.000000s) Table: rep_text_runs; Projections: z, many
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: z; Check: suffix(z, '7')}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=60, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=60, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=60, time=0.000000s) Projections: many, CAST(u AS INTEGER)
+              TABLE_SCAN (est=19660, rows=60, time=0.000000s) Table: rep_text_runs; Projections: u, many
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: u; Check: u < 5000015}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=715, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=715, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=1943, time=0.000000s) Projections: __internal_compress_string_ubigint(turns), CAST(u AS INTEGER)
+              TABLE_SCAN (est=19660, rows=1943, time=0.000000s) Table: rep_text_runs; Projections: turns, u
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: turns; Check: turns = 'turn 7'}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=75, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=75, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=197, time=0.000000s) Projections: __internal_compress_string_uhugeint(short), CAST(u AS INTEGER)
+              TABLE_SCAN (est=19660, rows=197, time=0.000000s) Table: rep_text_runs; Projections: short, u
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: short; Check: short = 'short 7'}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=19659, rows=671, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=19659, rows=671, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=19660, rows=22344, time=0.000000s) Projections: __internal_compress_string_uhugeint(plain), __internal_compress_string_uhugeint(k)
+              TABLE_SCAN (est=19660, rows=22344, time=0.000000s) Table: rep_text_runs; Projections: k, plain
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: k; Check: k != ''}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT k, count(DISTINCT u) AS u FROM rep_text_runs WHERE k <> '' GROUP BY k ORDER BY u DESC, k LIMIT 3
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: u DESC, k ASC
+      PROJECTION (est=4915, rows=3, time=0.000000s) Projections: __internal_decompress_string(#0), #1
+        HASH_GROUP_BY (est=4915, rows=3, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 3
+          PROJECTION (est=9830, rows=1342, time=0.000000s) Projections: #0
+            HASH_GROUP_BY (est=9830, rows=1342, time=0.000000s) Groups: #0, #1; Unread Groups: #1
+              PROJECTION (est=19660, rows=1343, time=0.000000s) Projections: __internal_compress_string_uhugeint(k), CAST(u AS INTEGER)
+                TABLE_SCAN (est=19660, rows=1343, time=0.000000s) Table: rep_text_runs; Projections: k, u
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                  Column Filter:
+                    Column {Field: k; Check: k != ''}
+
+
+statement ok
+RESET profiling_renderer_settings
+
+
+foreach table rep_text_runs rep_text_rows
+
+
+query
+SELECT k, count(DISTINCT u) AS u, count(DISTINCT n) AS n FROM ${table} WHERE k <> '' GROUP BY k ORDER BY u DESC, k LIMIT 3
+----
+k	u	n
+model 16	40	27
+model 28	39	28
+model 4	39	27
+
+
+query
+SELECT 'every row' AS filter, count(*) AS rows, count(k) AS k, min(k) AS low, max(k) AS high, sum(u) AS u, sum(n) AS n FROM (SELECT DISTINCT k, u, n FROM ${table}) q
+UNION ALL SELECT 'not empty', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k <> '') q
+UNION ALL SELECT 'empty', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k = '') q
+UNION ALL SELECT 'one text', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k = 'model 9') q
+UNION ALL SELECT 'list', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k IN ('model 1', 'model 36', 'no such model')) q
+UNION ALL SELECT 'no such text', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k = 'model 99') q
+UNION ALL SELECT 'pattern', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k LIKE '%2%') q
+UNION ALL SELECT 'only NULL', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k IS NULL) q
+UNION ALL SELECT 'not NULL', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k IS NOT NULL) q
+UNION ALL SELECT 'NULL passes', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE coalesce(k, 'model 9') = 'model 9') q
+UNION ALL SELECT 'guarded cast', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k <> '' AND ltrim(k, 'model ')::INTEGER > 30) q
+UNION ALL SELECT 'number', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE u BETWEEN 5000015 AND 90000270) q
+UNION ALL SELECT 'number or NULL', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE n > 700 OR n IS NULL) q
+UNION ALL SELECT 'number, NULL drops out', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE n % 3 = 1) q
+UNION ALL SELECT 'two columns', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k <> '' AND n > 100) q
+UNION ALL SELECT 'column not read', count(*), count(k), min(k), max(k), sum(u), sum(n) FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE id % 2 = 0) q
+----
+filter	rows	k	low	high	u	n
+every row	7285	6572	(empty)	model 9	4979199937555	2642833
+not empty	1788	1788	model 0	model 9	1219258657765	645023
+empty	4784	4784	(empty)	(empty)	3277283831822	1741838
+one text	49	49	model 9	model 9	33783101349	18612
+list	97	97	model 1	model 36	64024192072	34562
+no such text	0	0	NULL	NULL	NULL	NULL
+pattern	630	630	model 12	model 32	423921271760	229297
+only NULL	713	0	NULL	NULL	482657447968	255972
+not NULL	6572	6572	(empty)	model 9	4496542489587	2386861
+NULL passes	762	49	model 9	model 9	516440549317	274584
+guarded cast	287	287	model 31	model 36	190326570978	102479
+number	468	422	(empty)	model 9	22187066561	155764
+number or NULL	2147	1940	(empty)	model 9	1307927923772	912781
+number, NULL drops out	2094	1893	(empty)	model 9	1428591285761	881565
+two columns	1340	1340	model 0	model 9	938642815920	635238
+column not read	7285	6572	(empty)	model 9	4979199937555	2642833
+
+
+query
+SELECT 'many texts' AS columns, count(*) AS rows, min(a) AS a_low, max(a) AS a_high, min(b) AS b_low, max(b) AS b_high, sum(u) AS u FROM (SELECT DISTINCT many AS a, z AS b, u FROM ${table}) q
+UNION ALL SELECT 'many, one text', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT many AS a, z AS b, u FROM ${table} WHERE many = 'one of many texts, number 77') q
+UNION ALL SELECT 'many, few zones', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT many AS a, z AS b, u FROM ${table} WHERE z LIKE '%77') q
+UNION ALL SELECT 'many, most zones', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT many AS a, z AS b, u FROM ${table} WHERE z <> 'zone 7') q
+UNION ALL SELECT 'runs end', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT turns AS a, k AS b, u FROM ${table} WHERE turns >= 'turn 4') q
+UNION ALL SELECT 'no runs', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT short AS a, k AS b, u FROM ${table} WHERE short < 'short 2') q
+UNION ALL SELECT 'no list of texts', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT plain AS a, k AS b, u FROM ${table} WHERE k <> '') q
+UNION ALL SELECT 'constant', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT same AS a, k AS b, u FROM ${table} WHERE k <> '') q
+UNION ALL SELECT 'constant, NULL passes', count(*), min(a), max(a), min(b), max(b), sum(u) FROM (SELECT DISTINCT same AS a, k AS b, u FROM ${table} WHERE coalesce(same, 'x') = 'x') q
+UNION ALL SELECT 'one column', count(*), min(a), max(a), NULL, NULL, NULL FROM (SELECT DISTINCT z AS a FROM ${table} WHERE z > 'zone 5') q
+----
+columns	rows	a_low	a_high	b_low	b_high	u
+many texts	15729	one of many texts, number 0	one of many texts, number 999	zone 0	zone 99	10730348190948
+many, one text	2	one of many texts, number 77	one of many texts, number 77	zone 279	zone 79	1340004020
+many, few zones	122	one of many texts, number 1073	one of many texts, number 954	zone 177	zone 77	84706254118
+many, most zones	15666	one of many texts, number 0	one of many texts, number 999	zone 0	zone 99	10688267064705
+runs end	14537	turn 4	turn 9	(empty)	model 9	9819525458488
+no runs	15264	short 0	short 199	(empty)	model 9	10893672680920
+no list of texts	1342	plain 0	plain 99	model 0	model 9	915753747253
+constant	1342	one text	one text	model 0	model 9	915753747253
+constant, NULL passes	850	NULL	NULL	(empty)	model 9	485054455159
+one column	54	zone 50	zone 99	NULL	NULL	NULL
+
+
+query
+SELECT min(u) AS u, max(z) AS z, count(DISTINCT many) AS many FROM ${table} WHERE k = 'model 9'
+----
+u	z	many
+14000042	zone 98	80
+
+
+query error
+SELECT count(*) FROM (SELECT DISTINCT k, u FROM ${table} WHERE k <> 'model 9' AND k::INTEGER > 30) q
+----
+db error: ERROR: Could not convert string '' to INT32 when casting from source column k
+
+
+endloop
+
+
+foreach threads 2 8
+
+
+statement ok
+SET threads = ${threads}
+
+
+foreach table rep_text_runs rep_text_rows
+
+
+query
+SELECT k, count(DISTINCT u) AS u FROM ${table} WHERE k <> '' GROUP BY k ORDER BY u DESC, k LIMIT 3
+----
+k	u
+model 16	40
+model 28	39
+model 4	39
+
+
+endloop
+
+
+endloop
+
+
+foreach table rep_text_runs rep_text_rows
+
+
+query
+SELECT 'many' AS slice, count(*) AS rows, count(u) AS u, min(f) AS low, max(f) AS high FROM (SELECT DISTINCT u, left(many, 40) AS f FROM ${table} WHERE u IS DISTINCT FROM 5000015) q
+UNION ALL SELECT 'k', count(*), count(u), min(f), max(f) FROM (SELECT DISTINCT n, u, left(k, 40) AS f FROM ${table} WHERE n IS DISTINCT FROM 7) q
+UNION ALL SELECT 'z', count(*), count(u), min(f), max(f) FROM (SELECT DISTINCT u, substr(z, 1, 60) AS f FROM ${table} WHERE u > 5000015) q
+UNION ALL SELECT 'turns', count(*), count(u), min(f), max(f) FROM (SELECT DISTINCT u, left(turns, 40) AS f FROM ${table} WHERE u IS DISTINCT FROM 5000015) q
+----
+slice	rows	u	low	high
+many	15717	15717	one of many texts, number 0	one of many texts, number 999
+k	7277	7277	(empty)	model 9
+z	9786	9786	zone 0	zone 99
+turns	35552	35552	turn 0	turn 9
+
+
+endloop
+
+
+foreach table rep_text_runs rep_text_rows
+
+
+statement ok
+DELETE FROM ${table} WHERE id BETWEEN 100 AND 20000 AND id % 3 = 0
+
+
+statement ok
+UPDATE ${table} SET k = 'model new' WHERE id BETWEEN 40000 AND 40100
+
+
+query
+SELECT count(*) AS rows, count(k) AS k, min(k) AS low, max(k) AS high, sum(u) AS u, sum(n) AS n FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k <> '') q
+----
+rows	k	low	high	u	n
+1792	1792	model 0	model new	1219665658986	646762
+
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table}
+
+
+query
+SELECT count(*) AS rows, count(k) AS k, min(k) AS low, max(k) AS high, sum(u) AS u, sum(n) AS n FROM (SELECT DISTINCT k, u, n FROM ${table} WHERE k <> '') q
+----
+rows	k	low	high	u	n
+1792	1792	model 0	model new	1219665658986	646762
+
+
+endloop
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE rep_text_starts (a INTEGER USING COMPRESSION uncompressed, b INTEGER, t TEXT) WITH (compaction_interval = 0, row_group_size = 4096)
+
+
+statement count 32768
+INSERT INTO rep_text_starts
+SELECT CASE WHEN i % 997 <> 3 THEN i // 1000 END, CASE WHEN i % 997 <> 3 THEN 0 END,
+  CASE WHEN i % 997 = 3 THEN NULL WHEN i // 4096 % 2 = 0 THEN 'text ' || i // 200 ELSE md5(i::TEXT) END
+FROM generate_series(0, 32767) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_text_starts
+
+
+query
+SELECT bool_or(compression LIKE 'DICT%') AS with_list, bool_or(compression NOT LIKE 'DICT%') AS without
+FROM pragma_storage_info('rep_text_starts')
+WHERE column_name = 't' AND segment_type <> 'VALIDITY'
+----
+with_list	without
+t	t
+
+
+query
+SELECT 'b' AS filter, count(*) AS rows, count(a) AS a, count(b) AS other FROM (SELECT DISTINCT a, b FROM rep_text_starts WHERE b IS NULL) q
+UNION ALL SELECT 't', count(*), count(a), count(t) FROM (SELECT DISTINCT a, t FROM rep_text_starts WHERE t IS NULL) q
+UNION ALL SELECT 'one text', count(*), count(a), count(t) FROM (SELECT DISTINCT a, t FROM rep_text_starts WHERE t = 'text 47') q
+UNION ALL SELECT 'texts', count(*), count(a), count(t) FROM (SELECT DISTINCT a, t FROM rep_text_starts WHERE t LIKE 'text 9%') q
+----
+filter	rows	a	other
+b	1	0	0
+t	1	0	0
+one text	1	1	1
+texts	11	11	11

@@ -425,18 +425,61 @@ TEST_F(LogTest, ATornRecordLongerThanItsFileIsCleared) {
   EXPECT_EQ(Find(0, Payload('B')), std::string::npos);
 }
 
-TEST_F(LogTest, ChunksTheSnapshotCoversAreRemovedOnRestart) {
+TEST_F(LogTest, ChunksASnapshotLeftBehindAreRemovedAfterTheNextOne) {
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Half('A')));
     log->Append(Bytes(Half('B')));
     Snapshot(*log, a, {Half('A')});
   }
-  EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+  {
+    auto log = Open();
+    EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+    log->DropCovered();
+    EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+    Snapshot(*log, log->End(), {Half('A'), Half('B')});
+    log->DropCovered();
+    EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
+    EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
+  }
   Open();
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+}
+
+TEST_F(LogTest, ASnapshotNamesAFileThatIsOnTheDisk) {
+  const auto named = [&] {
+    return Log::ReadHead(*_fs, SnapshotPath().string())->number;
+  };
+  {
+    auto log = Open();
+    const auto a = log->Append(Bytes(Half('A')));
+    const auto b = WriteUnsynced(*log, Half('B'));
+    EXPECT_EQ(b.begin, a);
+    Snapshot(*log, a, {Half('A')});
+    log->DropCovered();
+    EXPECT_EQ(named(), 0);
+    EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+    log->Sync(b.end);
+    Snapshot(*log, a, {Half('A')});
+    log->DropCovered();
+    EXPECT_EQ(named(), 1);
+    EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+}
+
+TEST_F(LogTest, ASnapshotNamesTheFileThatANewVersionBegan) {
+  {
+    const tests::FakeBuild old{1, 1, 1};
+    Open()->Append(Bytes(Payload('A')));
+  }
+  const tests::FakeBuild next{2, 1, 2};
+  auto log = Open();
+  Snapshot(*log, log->End(), {Payload('A')});
+  log->DropCovered();
+  EXPECT_EQ(Log::ReadHead(*_fs, SnapshotPath().string())->number, 1);
   EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
-  EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
 }
 
 TEST_F(LogTest, ASnapshotOfTheWholeLogKeepsTheCurrentChunk) {
@@ -1182,6 +1225,14 @@ TEST_F(LogTest, APowerCutAfterAKillLosesNothingThatWasSynced) {
       log->Append(Bytes(written.back()));
       synced = written.size();
       cut_power();
+      Snapshot(*log, log->End(), written);
+      log->DropCovered();
+      cut_power();
+    }
+    const auto needed = Log::ReadHead(fs, (live / "snapshot").string());
+    for (const auto& file : std::filesystem::directory_iterator{live / "wal"}) {
+      EXPECT_GE(file.path().filename().string(),
+                Log::ChunkName(needed->number));
     }
     return killed;
   };

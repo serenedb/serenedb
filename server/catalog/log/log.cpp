@@ -692,16 +692,6 @@ Log::Replayed Log::Replay(Closes apply) {
             [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
               closed = apply(payload, version);
             });
-  const bool snapshot_covers_files =
-    scanned.first != 0 && _fs.FileExists(ChunkPath(scanned.first - 1));
-  if (snapshot_covers_files && !duckdb::Path::IsRemote(_snapshot_path)) {
-    _fs.SyncDirectory(_fs.JoinPath(_snapshot_path, ".."));
-  }
-  bool removed = false;
-  for (auto number = scanned.first;
-       number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
-    removed = true;
-  }
   RemoveFrom(_fs, _dir, scanned.next);
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> chunks;
   for (const auto& linked : scanned.chain) {
@@ -738,18 +728,14 @@ Log::Replayed Log::Replay(Closes apply) {
                             .file = std::move(file),
                           }));
     ++next;
-    removed = true;
+    SyncDirectory();
   }
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
   _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
   _covered.store(scanned.covered, std::memory_order_release);
-  _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
-  if (removed) {
-    SyncDirectory();
-  }
   absl::MutexLock lock{&_mutex};
   _next_number = next;
   _oldest.store(chunks.begin()->first, std::memory_order_relaxed);
@@ -988,17 +974,13 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   header.covered = covered;
   {
     absl::MutexLock lock{&_mutex};
-    SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
-    for (auto it = _chunks.begin(); it != _chunks.end() && it->first <= covered;
-         ++it) {
-      header.number = it->second->number;
-      header.begin = it->first;
-    }
-  }
-  const bool file_may_be_unflushed = header.begin == covered;
-  if (file_may_be_unflushed) {
-    OpenChunk(header.number)->Sync();
-    SyncDirectory();
+    const auto durable = _durable.load(std::memory_order_acquire);
+    SDB_ASSERT(covered <= durable);
+    const auto on_disk = std::max(_replayed + 1, durable);
+    const auto it =
+      std::prev(_chunks.lower_bound(std::min(covered + 1, on_disk)));
+    header.number = it->second->number;
+    header.begin = it->first;
   }
   const auto index = SegmentsRecord(segments);
   SDB_IF_FAILURE("fail_log_snapshot_write") {
@@ -1035,11 +1017,15 @@ void Log::DropCovered() {
     }
     _oldest.store(_chunks.begin()->first, std::memory_order_relaxed);
   }
-  if (dropped.empty()) {
+  auto number = dropped.empty() ? first : dropped.front()->number;
+  while (number != 0 && _fs.FileExists(ChunkPath(number - 1))) {
+    --number;
+  }
+  if (number == first) {
     return;
   }
-  for (const auto& chunk : dropped) {
-    _fs.TryRemoveFile(ChunkPath(chunk->number));
+  for (; number != first; ++number) {
+    _fs.TryRemoveFile(ChunkPath(number));
   }
   SyncDirectory();
 }

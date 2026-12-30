@@ -729,8 +729,9 @@ void Store::MergePiecesLocked(
   if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
+    const auto live = Store::PieceView(pieces, /*keep_deleted=*/false);
     written = RunMerge(
-      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, views), nullptr);
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, live), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }

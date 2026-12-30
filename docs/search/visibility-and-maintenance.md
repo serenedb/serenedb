@@ -228,7 +228,7 @@ The `sdb_merges` system table lists the merges running now, one row each, and `s
 | `vacuum` | `VACUUM (COMPACT_*)` |
 | `rewrite` | The rewrite of the segment with the most deletes and updates, when a table frees [write memory](#write-memory) |
 | `write_out` | The write of the rows a table holds in memory to a segment, on its own or with `VACUUM (FLUSH_*)` |
-| `pieces` | A merge of at least `row_group_size` rows a table holds in memory into a larger batch, still in memory. Smaller batches are joined without a merge and are not listed |
+| `pieces` | A merge of at least `row_group_size` rows a table holds in memory into a larger batch, still in memory. Deleted rows stay in it until the batch is written to a segment. Smaller batches are joined without a merge and are not listed |
 
 While [`compaction_max_merges`](#background-compaction) holds back the next background compaction check of a table, `sdb_merges` shows a `waiting` row for that table, with `NULL` in the columns of a running merge. When its turn comes, the check may find nothing to merge, and the row goes without a merge appearing.
 
@@ -246,7 +246,7 @@ While [`compaction_max_merges`](#background-compaction) holds back the next back
 | `input_docs` | Rows of those segments, deleted rows included |
 | `input_live_docs` | Rows of those segments that are not deleted |
 | `input_bytes` | Size of those segments, in bytes |
-| `estimated_bytes` | Expected size of the result: `input_bytes` scaled down by the share of deleted rows |
+| `estimated_bytes` | Expected size of the result: `input_bytes` scaled down by the share of deleted rows. A `pieces` merge keeps those rows, so there it is `input_bytes` |
 | `parts_done` | Parts of the merge finished |
 | `parts_planned` | Parts planned so far; a merge plans the parts of each of its stages when the stage before ends, so this grows while it runs |
 | `memory_bytes` | Memory it holds now, counted against [`memory_limit`](../reference/settings.md#memory-limit) |

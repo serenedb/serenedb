@@ -69,8 +69,11 @@ duckdb::DataChunk& KeyReader::Read(duckdb::DataChunk& rows) {
 
 HashRunWriter::HashRunWriter(duckdb::ClientContext& context,
                              const GroupKeys& keys,
-                             std::span<HashRunWindow> windows)
-  : _context{context}, _windows{windows}, _keys{context, keys} {}
+                             std::span<HashRunWindow> windows, bool samples)
+  : _context{context},
+    _windows{windows},
+    _samples{samples},
+    _keys{context, keys} {}
 
 void HashRunWriter::AddLoadsTo(std::span<uint64_t> sums,
                                size_t first_bin) const {
@@ -109,7 +112,15 @@ HashRunBlock& HashRunWriter::BlockFor(size_t words) {
 
 void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
                           const duckdb::SelectionVector* sel) {
-  _runs.Hash(_keys.Read(rows), _hashes);
+  auto& keys = _runs.Reduce(_keys.Read(rows));
+  if (_samples) {
+    for (auto& key : keys.data) {
+      if (key.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
+        key.Flatten();
+      }
+    }
+  }
+  keys.Hash(_hashes);
   SDB_IF_FAILURE("group_hashes_collide") {
     _hashes.Flatten();
     auto* const hashes =

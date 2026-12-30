@@ -208,11 +208,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
 }  // namespace
 
 irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
-                          std::span<const duckdb::LogicalType> types,
                           const irs::GroupKeys& keys, size_t top) {
   static constexpr size_t kPlaces = 16;
   static constexpr size_t kLeastPlaces = 4;
-  static constexpr size_t kWindowsPerSampled = 64;
+  static constexpr size_t kWindowsPerPlace = 64;
+  static constexpr size_t kWindowsPerSampled = 256;
   static constexpr size_t kStepWithinGroup = 37;
   std::vector<SegmentRowGroups> segments;
   std::vector<size_t> ends;
@@ -224,16 +224,17 @@ irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
     ends.push_back(row_groups);
     windows += irs::math::DivCeil64(segment.Docs(), STANDARD_VECTOR_SIZE);
   }
-  const size_t places = std::min(windows / kWindowsPerSampled, kPlaces);
+  const size_t places = std::min(windows / kWindowsPerPlace, kPlaces);
   if (places < kLeastPlaces) {
     return {};
   }
-  const size_t per_place = windows / kWindowsPerSampled / places;
+  const size_t per_place =
+    std::max<size_t>(windows / kWindowsPerSampled / places, 1);
   size_t step = std::max<size_t>(row_groups * 5 / 8, 1);
   while (std::gcd(step, row_groups) != 1) {
     ++step;
   }
-  std::vector<bool> is_key(types.size());
+  std::vector<bool> is_key(g.projected_types.size());
   for (const auto& key : g.cs_projections) {
     is_key[key.output_slot] = true;
   }
@@ -246,10 +247,10 @@ irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
   std::atomic<size_t> windows_read{0};
   irs::ParallelFor(context, writers.size(), [&](size_t task) {
     writers[task] =
-      std::make_unique<irs::HashRunWriter>(context, keys, std::span{runs});
+      std::make_unique<irs::HashRunWriter>(context, keys, runs, true);
     auto& writer = *writers[task];
     duckdb::DataChunk rows;
-    rows.Initialize(context, types, is_key);
+    rows.Initialize(context, g.projected_types, is_key);
     ColScanLocalState l;
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);

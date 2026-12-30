@@ -170,6 +170,11 @@ class TopCandidates {
   int64_t LeastKept() const { return std::max(_floor.Proven(), _least_kept); }
   std::span<Item> Items() { return {_items.data(), _size}; }
 
+  void Reserve(size_t count) {
+    if (count > _items.size()) {
+      _items.resize(count);
+    }
+  }
   Item* RoomAtEnd(size_t count) {
     if (_size + count > _items.size()) {
       _items.resize(std::max(_size + count, 2 * _items.size()));
@@ -218,13 +223,15 @@ class TopCandidates {
     }
     const size_t room = _most_ties - std::min(_most_ties, known);
     if (least > proven && room != 0) {
+      static constexpr bool kAnyTies = std::is_same_v<Before, std::nullptr_t>;
+      const size_t most = kAnyTies ? kept + room : _size;
       size_t end = kept;
-      for (size_t i = kept; i < _size; ++i) {
+      for (size_t i = kept; i < _size && end < most; ++i) {
         items[end] = items[i];
         end += amounts[i] == proven;
       }
       const size_t last = std::min(end, kept + room);
-      if constexpr (!std::is_same_v<Before, std::nullptr_t>) {
+      if constexpr (!kAnyTies) {
         std::nth_element(items + kept, items + last, items + end, before);
       }
       kept = last;

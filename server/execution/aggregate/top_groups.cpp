@@ -172,7 +172,10 @@ std::string_view TopGroups::Way() const {
   return _counts_first ? "counted first" : "pruned while combining";
 }
 
-bool TopGroups::MayCount() const { return _read == Read::Sample; }
+bool TopGroups::MayCount() const {
+  static const bool kNever = std::getenv("NO_SAMPLE");
+  return _read == Read::Sample && !kNever;
+}
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context,
                             const KeySample& sample) {

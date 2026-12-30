@@ -82,7 +82,7 @@ struct HashRunWindow {
 class HashRunWriter {
  public:
   HashRunWriter(duckdb::ClientContext& context, const GroupKeys& keys,
-                std::span<HashRunWindow> windows);
+                std::span<HashRunWindow> windows, bool samples = false);
 
   void Write(duckdb::DataChunk& rows, size_t window, size_t offset,
              const duckdb::SelectionVector* sel);
@@ -98,6 +98,7 @@ class HashRunWriter {
 
   duckdb::ClientContext& _context;
   const std::span<HashRunWindow> _windows;
+  const bool _samples;
   KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};

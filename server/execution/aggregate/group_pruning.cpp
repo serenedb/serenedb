@@ -232,6 +232,8 @@ void RowCandidates::Reset(const idx_t partition_rows) {
     std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE),
     partition_rows / 16);
   top.Clear();
+  top.Reserve(std::min<idx_t>(2 * maximum, partition_rows) +
+              STANDARD_VECTOR_SIZE);
   next_compaction = FirstCompaction();
   filtering = false;
   distinct = true;

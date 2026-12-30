@@ -265,7 +265,7 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
 namespace {
 
 void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
-                 const duckdb::PhysicalOperator& scan, irs::TopGroups& top) {
+                 irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
@@ -284,8 +284,8 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                   [&](const auto& projection) { return !is_key(projection); });
   }
   if (!top.Counts() &&
-      !top.CountsFirst(
-        context, SampleKeys(g, context, scan.types, top.Keys(), top.Limit()))) {
+      !top.CountsFirst(context,
+                       SampleKeys(g, context, top.Keys(), top.Limit()))) {
     g.cs_projections = std::move(all);
     return;
   }
@@ -500,7 +500,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     if (const auto& top =
           irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
             .top_groups) {
-      CountGroups(*state, context, *input.op, *top);
+      CountGroups(*state, context, *top);
     }
   }
   BuildClaimPlan(*state, context);

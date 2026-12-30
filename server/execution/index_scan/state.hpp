@@ -890,7 +890,6 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
 bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg);
 irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
-                          std::span<const duckdb::LogicalType> types,
                           const irs::GroupKeys& keys, size_t top);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);

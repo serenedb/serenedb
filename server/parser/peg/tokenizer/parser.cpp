@@ -30,10 +30,6 @@ bool ParserTokenizerBehavior::IsEmptyQuotedIdentifier(std::string_view sql,
          sql.substr(start, 2) == "\"\"";
 }
 
-ParserTokenizerBehavior::ParserTokenizerBehavior(
-  std::string_view sql, std::vector<MatcherToken>& tokens)
-  : TokenizerBehavior(sql, tokens) {}
-
 void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                                         bool unterminated) {
   if (type == TokenType::COMMENT && unterminated) {
@@ -54,7 +50,7 @@ void ParserTokenizerBehavior::CheckName(idx_t start, idx_t end) {
   std::string decoded;
   if (HasUnicodePrefix(name)) {
     decoded.resize(name.size());
-    decoded.resize(ParseResultAllocator::CopyUnicode(name, 3, decoded.data()));
+    decoded.resize(ParseResultAllocator::CopyUnicode(name, decoded.data()));
     name = decoded;
   } else if (name.starts_with('"')) {
     name = name.substr(1, name.size() - 2);

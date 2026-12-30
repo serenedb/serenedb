@@ -31,8 +31,7 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ArrowWriteBindData : public TableFunctionData {
@@ -255,7 +254,7 @@ void ArrowWriteAppend(ArrowWriteGlobalState& global_state,
     }
     const auto rows = std::min<idx_t>(
       input.size() - offset, batch_rows - local_state.appender->RowCount());
-    local_state.appender->Append(input, offset, offset + rows, input.size());
+    local_state.appender->Append(input, offset, offset + rows);
     offset += rows;
     if (local_state.appender->RowCount() == batch_rows) {
       ArrowWriteFlushAppender(global_state, local_state);
@@ -400,5 +399,4 @@ void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

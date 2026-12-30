@@ -89,6 +89,8 @@
 
 namespace sdb::network::pg {
 
+inline constexpr size_t kLibpqReadSize = 8192;
+
 // `tls` is non-null when TLS is configured; then the pg endpoint answers
 // SSLRequest with 'S' + an in-band upgrade.
 struct PgServerContext {
@@ -157,7 +159,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _auth_timeout{ctx.auth_timeout},
       _proxy_from{ctx.proxy_from},
       _frames{this->_recv},
-      _max_conn{ctx.max_connections} {}
+      _max_conn{ctx.max_connections} {
+    this->_stream.LimitLastRecord(kLibpqReadSize);
+  }
 
   void OnDeadline() { Stop(); }
   void Terminate() final { this->TerminateSoon(); }
@@ -171,7 +175,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                                  std::string_view password);
   yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
                             std::string_view user, std::string_view password);
-  yaclib::Task<std::string> Ident();
+  yaclib::Task<std::string> Ident() {
+    return this->QueryClientIdent(_auth_timeout);
+  }
 
  protected:
   friend class StreamTransport<PgWireSession>;
@@ -211,7 +217,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   void CommitAndReportReady();
 
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
-  catalog::Session& Session() const noexcept;
+  catalog::Session& Session() const noexcept {
+    return _conn->context->Session();
+  }
   void RequireNotAborted(const duckdb::SQLStatement* statement) const;
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
@@ -275,7 +283,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> ExecutePrepared(Portal& portal, uint64_t max_rows);
   void HandleClose(std::string_view payload);
   void RevalidatePlan(Statement& stmt);
-  bool IsForgotten(std::string_view name, const Statement& stmt) const;
+  bool IsForgotten(std::string_view name, const Statement& stmt) const {
+    return stmt.Entry() && !_conn->context->prepared_statements.contains(name);
+  }
   void DropForgotten(std::string_view name);
   void ReleaseForgotten();
   StatementPtr& FindStatement(std::string_view name);

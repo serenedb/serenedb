@@ -61,14 +61,13 @@ constexpr auto kFileIndex =
   duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX;
 
 bool IsImmutable(const duckdb::LogicalOperator& plan) {
-  bool immutable = true;
-  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<duckdb::Expression>* expression) {
-      immutable = immutable && (*expression)->IsConsistent();
+  return !duckdb::LogicalOperatorVisitor::AnyOperator(
+    plan, [](const duckdb::LogicalOperator& op) {
+      return duckdb::LogicalOperatorVisitor::AnyExpression(
+        op, [](const duckdb::Expression& expression) {
+          return !expression.IsConsistent();
+        });
     });
-  return immutable && absl::c_all_of(plan.children, [](const auto& child) {
-           return IsImmutable(*child);
-         });
 }
 
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& plan,
@@ -140,9 +139,9 @@ bool ScanOnly(duckdb::LogicalGet& scan, duckdb::ProjectionIndex file_index,
 
 class ViewRow final {
  public:
-  ViewRow(duckdb::ClientContext& context, const catalog::Object& view,
+  ViewRow(duckdb::Binder& binder, const catalog::Object& view,
           duckdb::BoundStatement& rows)
-    : _context{context},
+    : _binder{binder},
       _view{view},
       _types{rows.types},
       _bindings{rows.plan->GetColumnBindings()} {}
@@ -155,7 +154,9 @@ class ViewRow final {
   std::unique_ptr<duckdb::Expression> Compute(
     const duckdb::ParsedExpression& expression,
     const duckdb::LogicalType& type) const {
-    auto bound = BindOverColumns(_context, _view, expression, type);
+    auto bound = BindOverColumns(_binder.context, _view, expression, type);
+    _binder.GetStatementProperties().parallel_unsafe |=
+      bound->IsParallelUnsafe();
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
       bound, [&](const duckdb::BoundColumnRefExpression& column,
@@ -166,7 +167,7 @@ class ViewRow final {
   }
 
  private:
-  duckdb::ClientContext& _context;
+  duckdb::Binder& _binder;
   const catalog::Object& _view;
   std::span<const duckdb::LogicalType> _types;
   std::vector<duckdb::ColumnBinding> _bindings;
@@ -285,7 +286,7 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   }
   input.key_parts = static_cast<uint32_t>(key.size());
 
-  const ViewRow row{context, view, rows};
+  const ViewRow row{binder, view, rows};
   if (definition.predicate) {
     auto kept = std::make_unique<duckdb::LogicalFilter>(
       row.Compute(*definition.predicate, duckdb::LogicalType::BOOLEAN));

@@ -64,7 +64,7 @@ tests::IndexOptions HnswWriterOptions(std::vector<irs::SortKey> sort = {}) {
   irs::AnnFieldsByColumn anns;
   anns[kVec].push_back(kVec);
   return tests::merge::WriterOptions(
-    DEFAULT_ROW_GROUP_SIZE,
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     [](irs::field_id id) {
       irs::ColumnOptions col;
       if (id == kVec) {

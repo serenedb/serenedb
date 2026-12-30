@@ -56,8 +56,4 @@ bool ConstantScore::equals(const Scorer& other) const noexcept {
   return irs::utils::downCast<ConstantScore>(other)._value == _value;
 }
 
-std::string ConstantScore::ToString() const {
-  return absl::StrCat("constant(value=", _value, ")");
-}
-
 }  // namespace irs

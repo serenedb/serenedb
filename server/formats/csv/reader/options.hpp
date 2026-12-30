@@ -177,9 +177,11 @@ struct CSVReaderOptions {
   std::map<LogicalTypeId, bool> has_format = {
     {LogicalTypeId::DATE, false}, {LogicalTypeId::TIMESTAMP, false}};
 
-  void SetHeader(bool has_header);
+  void SetHeader(bool input) { this->dialect_options.header.Set(input); }
 
-  idx_t GetSkipRows() const;
+  idx_t GetSkipRows() const {
+    return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
+  }
 
   void SetDelimiter(const std::string& delimiter);
 
@@ -190,7 +192,9 @@ struct CSVReaderOptions {
   //! How many skipped rows we tolerate before failing the scan (0 = no limit)
   idx_t RejectTolerance() const;
 
-  void SetRFC4180(bool rfc4180);
+  void SetRFC4180(bool input) {
+    this->dialect_options.state_machine_options.strict_mode.Set(input);
+  }
 
   void ApplyOption(const CsvOptionValue& option, const Identifier& key,
                    std::span<const Identifier> expected_names, bool write);
@@ -216,6 +220,7 @@ struct CSVReaderOptions {
   bool WasTypeManuallySet(idx_t i) const;
   std::vector<optional_idx> TypesByName(
     const std::vector<Identifier>& names) const;
+  bool DeclaresType(const std::vector<Identifier>& names, idx_t column) const;
 
   std::string NewLineIdentifierToString() const {
     switch (dialect_options.state_machine_options.new_line.GetValue()) {

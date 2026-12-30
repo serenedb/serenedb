@@ -76,6 +76,7 @@ target_sources(
         iceberg/metadata/partition_constants.cpp
         iceberg/metadata/partition_spec.cpp
         iceberg/metadata/puffin_metadata.cpp
+        iceberg/metadata/record_columns.cpp
         iceberg/metadata/snapshot.cpp
         iceberg/metadata/snapshot_metrics.cpp
         iceberg/metadata/sort_order.cpp

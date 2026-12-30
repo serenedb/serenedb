@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -562,10 +563,7 @@ static void NameAfterSubquery(const BoundSelectNode& node,
     }
     part = node.groups.group_expressions[column.column_index].get();
   }
-  while (BoundCastExpression::IsCast(*part)) {
-    part =
-      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*part));
-  }
+  part = &BoundCastExpression::BelowCasts(*part);
   if (part->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
     return;
   }
@@ -608,6 +606,22 @@ static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
   ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<Expression>& child) {
       InlineLateralAliases(child, node);
+    });
+}
+
+static void RefuseAggregatesAndWindows(const Expression& group,
+                                       const BoundSelectNode& node) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    group, [&](const BoundColumnRefExpression& column) {
+      const auto& binding = column.Binding();
+      if (binding.table_index == node.aggregate_index) {
+        throw BinderException(
+          "Cannot mix aggregates with non-aggregated columns!");
+      }
+      if (binding.table_index == node.window_index) {
+        RefuseAggregatesAndWindows(*node.windows[binding.column_index], node);
+        throw BinderException("Cannot group on a window clause");
+      }
     });
 }
 
@@ -836,7 +850,6 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
      }));
 
   for (idx_t i = 0; i < statement.select_list.size(); i++) {
-    bool is_window = statement.select_list[i]->IsWindow();
     idx_t unnest_count = result.unnests.SelectList().size();
     LogicalType result_type;
     auto expr =
@@ -895,12 +908,10 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
         throw BinderException(
           "Cannot mix aggregates with non-aggregated columns!");
       }
-      if (is_window) {
-        throw BinderException("Cannot group on a window clause");
-      }
       // we are forcing aggregates, and the node has columns bound
       // this entry becomes a group
       InlineLateralAliases(expr, result);
+      RefuseAggregatesAndWindows(*expr, result);
       group_by_all_indexes.push_back(i);
     }
 

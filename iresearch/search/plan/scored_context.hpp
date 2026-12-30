@@ -38,10 +38,19 @@ struct ScoredCtx {
   ColumnArgsFetcher* fetcher = nullptr;
 };
 
+template<typename Query>
+ScoreArgs ArgsOf(const Query& query, const ScoredCtx& ctx) {
+  return ArgsOf(query.Stats(ctx), ctx.fetcher, query.Boost());
+}
+
 }  // namespace detail
 namespace hits {
 
+struct Root;
+
 struct Context {
+  using Root = hits::Root;
+
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
   detail::FoldReach span = 0;

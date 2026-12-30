@@ -218,7 +218,9 @@ class ChunkSerializer {
   static void ExactSize(const duckdb::TextColumn& column, duckdb::idx_t begin,
                         duckdb::idx_t count, uint32_t* sizes);
   static void ExactWrite(const duckdb::TextColumn& column, duckdb::idx_t begin,
-                         duckdb::idx_t count, char** cursors);
+                         duckdb::idx_t count, char** cursors) {
+    BoundedRender(column.state, begin, count, cursors);
+  }
   static void BoundedRender(const void* state, duckdb::idx_t begin,
                             duckdb::idx_t count, char** cursors);
   static void FieldSize(const duckdb::TextColumn& column, duckdb::idx_t begin,

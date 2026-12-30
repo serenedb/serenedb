@@ -16,8 +16,7 @@
 #include "iresearch/utils/error/data.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 //! Exposes an IPC reader as an Arrow C stream
 class IpcArrayStream {
@@ -26,7 +25,8 @@ class IpcArrayStream {
   //! Streams from a reader that the caller keeps alive for longer than the
   //! stream; next, if given, makes the batches instead of the reader
   explicit IpcArrayStream(IPCStreamReader& borrowed_reader,
-                          std::function<void(ArrowArray*)> next = nullptr);
+                          std::function<void(ArrowArray*)> next = nullptr)
+    : reader(&borrowed_reader), next(std::move(next)) {}
 
   void ToArrayStream(ArrowArrayStream* stream);
 
@@ -48,5 +48,4 @@ class IpcArrayStream {
   std::string last_msg;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

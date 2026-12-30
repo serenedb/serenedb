@@ -44,12 +44,6 @@ struct RegrAvgFunction : public PairAggregate<RegrAvgFunction<SUM>> {
     return PairMoments::MeansOf(y, x, rows);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target.sum += source.sum;
-    target.count += source.count;
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -67,21 +61,11 @@ using RegrAvgYFunction = RegrAvgFunction<&PairMoments::sum_y>;
 }  // namespace
 
 AggregateFunction RegrAvgxFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrState, double, double,
-                                                double, RegrAvgXFunction>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrState, RegrAvgXFunction>();
 }
 
 AggregateFunction RegrAvgyFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrState, double, double,
-                                                double, RegrAvgYFunction>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrState, RegrAvgYFunction>();
 }
 
 }  // namespace duckdb

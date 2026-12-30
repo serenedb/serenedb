@@ -1,0 +1,81 @@
+statement ok
+CREATE TABLE products(sku INTEGER);
+
+statement ok
+INSERT INTO products VALUES (1), (1), (2), (3), (5), (7);
+
+statement ok
+CREATE TABLE suppliers(id INTEGER, region TEXT);
+
+statement ok
+INSERT INTO suppliers VALUES (10, 'east'), (20, 'west'), (30, 'east'), (40, NULL);
+
+statement ok
+CREATE TABLE offers(sku INTEGER, supplier INTEGER, backup INTEGER, price INTEGER);
+
+statement ok
+INSERT INTO offers VALUES
+    (1, 10, 20, 7), (1, 20, 10, 2), (1, 30, 20, 11),
+    (2, 20, 10, 3), (2, 10, 30, 12), (2, 10, 30, 15),
+    (3, 30, 20, 6), (4, 10, 20, 1), (5, 20, 10, 5), (7, 40, 20, 90);
+
+statement ok
+CREATE VIEW eastern_offers AS
+SELECT p.sku, o.supplier, o.backup, o.price
+FROM products p
+JOIN offers o ON o.sku = p.sku
+JOIN suppliers s ON s.id = o.supplier
+WHERE s.region = 'east';
+
+query
+WITH catalog AS MATERIALIZED (SELECT * FROM eastern_offers), cheapest AS (
+    SELECT o.sku, min(o.price) AS price, count(DISTINCT o.supplier) AS suppliers
+    FROM offers o JOIN suppliers s ON s.id = o.supplier
+    WHERE s.region = 'east' AND o.sku IN (SELECT sku FROM catalog)
+    GROUP BY o.sku
+)
+SELECT c.sku, c.supplier, c.price, b.suppliers, count(*) AS listings
+FROM catalog c JOIN cheapest b ON b.sku = c.sku AND b.price = c.price
+GROUP BY c.sku, c.supplier, c.price, b.suppliers
+ORDER BY c.sku, c.supplier;
+----
+sku	supplier	price	suppliers	listings
+1	10	7	2	2
+2	10	12	1	1
+3	30	6	1	1
+
+query
+WITH catalog AS MATERIALIZED (SELECT * FROM eastern_offers)
+SELECT o.sku, min(o.price) AS low, max(o.price) AS high
+FROM offers o JOIN suppliers s ON s.id = o.backup
+WHERE s.region = 'east' AND o.sku IN (SELECT sku FROM catalog)
+GROUP BY o.sku
+ORDER BY o.sku;
+----
+sku	low	high
+1	2	2
+2	3	15
+
+query
+WITH catalog AS MATERIALIZED (SELECT * FROM eastern_offers)
+SELECT o.sku, min(o.price) AS low, max(o.price) AS high
+FROM offers o JOIN suppliers s ON s.id = o.supplier
+WHERE s.region = 'west' AND o.sku IN (SELECT sku FROM catalog)
+GROUP BY o.sku
+ORDER BY o.sku;
+----
+sku	low	high
+1	2	2
+2	3	3
+
+query
+WITH catalog AS MATERIALIZED (SELECT * FROM eastern_offers WHERE price > 8)
+SELECT o.sku, min(o.price) AS low, max(o.price) AS high
+FROM offers o JOIN suppliers s ON s.id = o.supplier
+WHERE s.region = 'east' AND o.sku IN (SELECT sku FROM catalog)
+GROUP BY o.sku
+ORDER BY o.sku;
+----
+sku	low	high
+1	7	11
+2	12	15

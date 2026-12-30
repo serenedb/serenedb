@@ -22,6 +22,7 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/subquery.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -29,8 +30,8 @@
 
 namespace duckdb {
 
-void ExpressionDepthCheck::Verify(const ParsedExpression& expression,
-                                  idx_t depth) {
+IRS_NO_INLINE void ExpressionDepthCheck::Verify(
+  const ParsedExpression& expression, idx_t depth) {
   deepest = std::max(deepest, depth);
   ParsedExpressionIterator::EnumerateChildren(
     expression,
@@ -41,7 +42,8 @@ void ExpressionDepthCheck::Verify(const ParsedExpression& expression,
   }
 }
 
-void ExpressionDepthCheck::Verify(const QueryNode& query, idx_t depth) {
+IRS_NO_INLINE void ExpressionDepthCheck::Verify(const QueryNode& query,
+                                                idx_t depth) {
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     const_cast<QueryNode&>(query),
     [&](std::unique_ptr<ParsedExpression>& child) {

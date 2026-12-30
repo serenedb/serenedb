@@ -1,0 +1,83 @@
+query
+SELECT id, s SIMILAR TO p ESCAPE esc AS matched, s NOT SIMILAR TO p ESCAPE esc AS missed
+FROM (VALUES (1, 'a', NULL, '#'),
+             (2, 'a%b', 'a[%_]b', '#'),
+             (3, 'a_b', 'a[^%_]b', '#'),
+             (4, 'a\b', 'a[\]b', '#'),
+             (5, 'a]b', 'a[]%]b', '#'),
+             (6, 'a^b', 'a[^^]b', '#'),
+             (7, 'a"b', 'a[#"]b', '#'),
+             (8, 'a7b', 'a[[:digit:]]b', '#'),
+             (9, 'a7bx', 'a[[:digit:]]b_', '#'),
+             (10, 'a\bc', 'a[\]b%', ''),
+             (11, 'aéβ', 'a[é§%]_', '§'),
+             (12, 'a😀', 'a[^]]', '#'),
+             (13, NULL, '[ab]', '#')) t(id, s, p, esc)
+ORDER BY id
+----
+id	matched	missed
+1	NULL	NULL
+2	t	f
+3	f	t
+4	t	f
+5	t	f
+6	f	t
+7	t	f
+8	t	f
+9	t	f
+10	t	f
+11	t	f
+12	t	f
+13	NULL	NULL
+
+query
+SELECT id, s SIMILAR TO p ESCAPE '#' AS matched
+FROM (VALUES (1, chr(1), '#cA'),
+             (2, chr(31), '#cA'),
+             (3, chr(7) || '9', '#079'),
+             (4, chr(63) || '7', '#0777'),
+             (5, chr(9) || 'g', '#x9g'),
+             (6, 'Ω1', '#u03A91'),
+             (7, '🦆f', '#U0001F986f'),
+             (8, '🦆', '#x1F986'),
+             (9, '🦆', '#U0001F985'),
+             (10, 'ø', '#ø')) t(id, s, p)
+ORDER BY id
+----
+id	matched
+1	t
+2	f
+3	t
+4	t
+5	t
+6	t
+7	t
+8	t
+9	f
+10	t
+
+query
+SELECT id, substring(s SIMILAR '%#"[[:digit:]]+[%_]#"%' ESCAPE '#') AS piece
+FROM (VALUES (1, 'save 15% and 20%'), (2, 'ref 123_4'), (3, '15 dollars'),
+             (4, 'x8_9%'), (5, NULL)) t(id, s)
+ORDER BY id
+----
+id	piece
+1	15%
+2	123_
+3	NULL
+4	8_
+5	NULL
+
+skipif serenedb
+statement error
+SELECT 'x' SIMILAR TO '#x' ESCAPE '#'
+----
+db error: ERROR: invalid regular expression: invalid escape \ sequence
+
+
+onlyif serenedb
+statement error
+SELECT 'x' SIMILAR TO '#x' ESCAPE '#'
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \x)$

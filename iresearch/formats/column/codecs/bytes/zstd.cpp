@@ -86,11 +86,6 @@ Zstd::Decompressor::Decompressor() : _ctx{ZSTD_createDCtx()} {
   SDB_ENSURE(_ctx, "zstd: cannot create a decompression context");
 }
 
-bool Zstd::Decompressor::Decompress(const char* src, size_t size, char* dst,
-                                    size_t raw_size) {
-  return Run(src, size, dst, raw_size, nullptr);
-}
-
 bool Zstd::Decompressor::DecompressStored(const char* src, size_t size,
                                           char* dst, size_t raw_size) noexcept {
   return Lz4::Decompressor::Decompress(src, size, dst, raw_size);

@@ -48,7 +48,7 @@ struct Variant {
 struct Candidate {
   duckdb::CompressionType codec = COMPRESSION_UNCOMPRESSED;
   double price = 1.0;
-  std::span<const Variant> variants = {};
+  std::span<const Variant> variants;
 };
 
 constexpr double kLeastShift = 1.1;
@@ -349,8 +349,8 @@ double Analyze(const Asked& asked, uint8_t level, const Candidates& type,
     (type.input ? input >= kMoreInput * hint.input
                 : now - hint.refreshed > kOldHint ||
                     features[kStoredWidth] != hint.features[kStoredWidth]);
-  const bool estimated = data.contested && count > 1 &&
-                         asked.codec->compression.front().estimate != nullptr;
+  const bool estimated =
+    data.contested && count > 1 && asked.codec->compression.front().estimate;
   SDB_ASSERT(hint.variant < count);
   size_t last = hint.variant;
   if (every && estimated) {

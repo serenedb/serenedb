@@ -107,7 +107,7 @@ inline void Write(const tests::IndexDir& dir, duckdb::CompressionType codec,
     kField, duckdb::LogicalType::VARCHAR,
     {.row_group_size = rg_size, .compression = codec, .codec_params = params});
   AppendValues(cw, rows, value);
-  ASSERT_TRUE(w.Commit(0));
+  w.Commit(0);
   dir.Seal(kSeg, *w.TakeReader());
 }
 

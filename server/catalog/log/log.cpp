@@ -24,6 +24,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/crc/crc32c.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
@@ -42,6 +43,7 @@
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/io/files/buffered_file_reader.hpp"
 #include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -434,7 +436,7 @@ std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
                [&](duckdb::OpenFileInfo& info) {
                  if (!duckdb::FileSystem::IsDirectory(info) &&
                      info.path.size() == kChunkNameBytes &&
-                     absl::c_all_of(info.path, absl::ascii_isxdigit)) {
+                     absl::c_all_of(info.path, absl::IsHexDigit)) {
                    files.push_back(std::move(info.path));
                  }
                },
@@ -469,9 +471,9 @@ struct Scanned {
   Lsn end = 0;
   Lsn covered = 0;
   bool clean = false;
+  bool next_is_prepared = false;
   uint64_t snapshot_bytes = 0;
   uint64_t oids = 0;
-  bool next_is_prepared = false;
 };
 
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
@@ -551,10 +553,6 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
 }
 
 }  // namespace
-
-std::string Log::ChunkName(uint64_t number) {
-  return absl::StrFormat("%016x", number);
-}
 
 std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
                                        const std::string& snapshot) {
@@ -684,16 +682,10 @@ Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)
     _dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
 }
 
-std::string Log::ChunkPath(uint64_t number) const {
-  return _fs.JoinPath(_dir, ChunkName(number));
-}
-
 std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
   return _fs.OpenFile(ChunkPath(number), duckdb::FileFlags::FILE_FLAGS_READ |
                                            duckdb::FileFlags::FILE_FLAGS_WRITE);
 }
-
-void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
 Log::Replayed Log::Replay(Closes apply) {
   absl::MutexLock files{&_files_mutex};
@@ -719,16 +711,6 @@ Log::Replayed Log::Replay(Closes apply) {
   auto prepared = closed && scanned.next_is_prepared && !begins_file
                     ? OpenChunk(scanned.next)
                     : nullptr;
-  const bool snapshot_covers_files =
-    scanned.first != 0 && _fs.FileExists(ChunkPath(scanned.first - 1));
-  if (snapshot_covers_files && !duckdb::Path::IsRemote(_snapshot_path)) {
-    _fs.SyncDirectory(_fs.JoinPath(_snapshot_path, ".."));
-  }
-  bool removed = false;
-  for (auto number = scanned.first;
-       number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
-    removed = true;
-  }
   RemoveFrom(_fs, _dir, scanned.next + (prepared ? 1 : 0));
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> chunks;
   for (const auto& linked : scanned.chain) {
@@ -766,16 +748,14 @@ Log::Replayed Log::Replay(Closes apply) {
                             .file = std::move(file),
                           }));
     ++next;
-    removed = true;
   }
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
   _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
   _covered.store(scanned.covered, std::memory_order_release);
-  _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
-  if (removed || !names_are_flushed) {
+  if (begins_file || !names_are_flushed) {
     SyncDirectory();
   }
   absl::MutexLock lock{&_mutex};
@@ -813,7 +793,8 @@ Log::Range Log::Reserve(size_t payload_size) {
       break;
     }
     if (_preparing) {
-      _mutex.Await(absl::Condition{this, &Log::NotPreparing});
+      duckdb::TaskScheduler::Await(_mutex, [this] ABSL_SHARED_LOCKS_REQUIRED(
+                                             _mutex) { return !_preparing; });
       continue;
     }
     StartChunk();
@@ -940,11 +921,7 @@ void Log::AdvanceWritten() noexcept {
       continue;
     }
     ++seq;
-    auto written = _written.load(std::memory_order_relaxed);
-    while (written < end && !_written.compare_exchange_weak(
-                              written, end, std::memory_order_release,
-                              std::memory_order_relaxed)) {
-    }
+    _written.fetch_max(end, std::memory_order_release);
     advanced = true;
   }
   if (advanced) {
@@ -1029,17 +1006,13 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   header.covered = covered;
   {
     absl::MutexLock lock{&_mutex};
-    SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
-    for (auto it = _chunks.begin(); it != _chunks.end() && it->first <= covered;
-         ++it) {
-      header.number = it->second->number;
-      header.begin = it->first;
-    }
-  }
-  const bool file_may_be_unflushed = header.begin == covered;
-  if (file_may_be_unflushed) {
-    OpenChunk(header.number)->Sync();
-    SyncDirectory();
+    const auto durable = _durable.load(std::memory_order_acquire);
+    SDB_ASSERT(covered <= durable);
+    const auto on_disk = std::max(_replayed + 1, durable);
+    const auto it =
+      std::prev(_chunks.lower_bound(std::min(covered + 1, on_disk)));
+    header.number = it->second->number;
+    header.begin = it->first;
   }
   const auto index = SegmentsRecord(segments);
   SDB_IF_FAILURE("fail_log_snapshot_write") {
@@ -1076,11 +1049,15 @@ void Log::DropCovered() {
     }
     _oldest.store(_chunks.begin()->first, std::memory_order_relaxed);
   }
-  if (dropped.empty()) {
+  auto number = dropped.empty() ? first : dropped.front()->number;
+  while (number != 0 && _fs.FileExists(ChunkPath(number - 1))) {
+    --number;
+  }
+  if (number == first) {
     return;
   }
-  for (const auto& chunk : dropped) {
-    _fs.TryRemoveFile(ChunkPath(chunk->number));
+  for (; number != first; ++number) {
+    _fs.TryRemoveFile(ChunkPath(number));
   }
   SyncDirectory();
 }

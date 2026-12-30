@@ -53,7 +53,9 @@ class ColFileWriter final {
 
   uint64_t Append(std::string_view bytes);
 
-  uint64_t AppendAligned(std::span<const std::string_view> parts);
+  uint64_t AppendAligned(std::span<const std::string_view> parts) {
+    return Write(true, parts);
+  }
 
   uint64_t AppendString(std::string_view string);
 

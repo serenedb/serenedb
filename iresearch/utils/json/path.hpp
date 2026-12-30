@@ -19,44 +19,11 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-//! JSONKey / json_key_map_t speeds up mapping from JSON key to column ID
-struct JSONKey {
-  const char* ptr;
-  size_t len;
-};
-
-struct JSONKeyHash {
-  inline std::size_t operator()(const JSONKey& k) const {
-    size_t result;
-    if (k.len >= sizeof(size_t)) {
-      memcpy(&result, k.ptr + k.len - sizeof(size_t), sizeof(size_t));
-    } else {
-      result = 0;
-      memcpy(&result, k.ptr, k.len);
-    }
-    return result;
-  }
-};
-
-struct JSONKeyEquality {
-  inline bool operator()(const JSONKey& a, const JSONKey& b) const {
-    if (a.len != b.len) {
-      return false;
-    }
-    return memcmp(a.ptr, b.ptr, a.len) == 0;
-  }
-};
-
-template<typename T>
-using json_key_map_t =
-  irs::containers::FlatHashMap<JSONKey, T, JSONKeyHash, JSONKeyEquality>;
 
 //! The type of a single element of a JSON path
 enum class JSONPathElementType : uint8_t {
@@ -149,20 +116,14 @@ struct JSONCommon {
  public:
   //! Constant JSON type strings
   static constexpr const char* TYPE_STRING_NULL = "NULL";
-  static constexpr const char* TYPE_STRING_BOOLEAN = "BOOLEAN";
-  static constexpr const char* TYPE_STRING_BIGINT = "BIGINT";
-  static constexpr const char* TYPE_STRING_UBIGINT = "UBIGINT";
-  static constexpr const char* TYPE_STRING_DOUBLE = "DOUBLE";
-  static constexpr const char* TYPE_STRING_HUGEINT = "HUGEINT";
-  static constexpr const char* TYPE_STRING_VARCHAR = "VARCHAR";
   static constexpr const char* TYPE_STRING_ARRAY = "ARRAY";
   static constexpr const char* TYPE_STRING_OBJECT = "OBJECT";
 
-  static inline const char* ValTypeToString(const JSONNode& val) {
+  static const char* ValTypeToString(const JSONNode& val) {
     return JSONTypeName(val.type);
   }
 
-  static inline string_t ValTypeToStringT(const JSONNode& val) {
+  static string_t ValTypeToStringT(const JSONNode& val) {
     return string_t(ValTypeToString(val));
   }
 
@@ -192,9 +153,9 @@ struct JSONCommon {
   }
 
  public:
-  static inline const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
-                                                   const string_t& input,
-                                                   JSONParseError& error) {
+  static const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
+                                            const string_t& input,
+                                            JSONParseError& error) {
     return parser.ParseBorrowed(input.GetData(), input.GetSize(), error);
   }
   static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
@@ -206,8 +167,8 @@ struct JSONCommon {
     }
     return *root;
   }
-  static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
-                                             const string_t& input) {
+  static const JSONNode& ReadDocument(JSONTreeParser& parser,
+                                      const string_t& input) {
     return ReadDocument(parser, input.GetData(), input.GetSize());
   }
   static inline const JSONNode& ReadBorrowedDocument(JSONTreeParser& parser,
@@ -261,8 +222,8 @@ struct JSONCommon {
     });
     return result;
   }
-  static inline string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
-                                  Vector& vector) {
+  static string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
+                           Vector& vector) {
     return WriteTo(vector, 0, writer, [&] { writer.Value(val); });
   }
   static std::string Truncate(std::string_view text, idx_t max_len) {

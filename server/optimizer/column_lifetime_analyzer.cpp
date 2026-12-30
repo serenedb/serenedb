@@ -35,9 +35,9 @@ namespace duckdb {
 void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(
   const std::vector<ColumnBinding>& bindings,
   column_binding_set_t& unused_bindings) {
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    if (column_references.find(bindings[i]) == column_references.end()) {
-      unused_bindings.insert(bindings[i]);
+  for (const auto& binding : bindings) {
+    if (column_references.find(binding) == column_references.end()) {
+      unused_bindings.insert(binding);
     }
   }
 }
@@ -249,7 +249,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
 }
 
 void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (!SDB_FAILURE_ARMED("verification_projection")) {
     return;
@@ -323,9 +323,7 @@ void ColumnLifetimeAnalyzer::AddVerificationProjection(
   // Create a projection and swap the operators accordingly
   auto projection =
     std::make_unique<LogicalProjection>(table_index, std::move(expressions));
-  if (child->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(child->estimated_cardinality);
-  }
+  projection->CopyEstimateFrom(*child);
   projection->children.emplace_back(std::move(child));
   child = std::move(projection);
 

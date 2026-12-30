@@ -47,7 +47,8 @@ class CollateExpression : public ParsedExpression {
   std::string collation;
 
  private:
-  CollateExpression();
+  CollateExpression()
+    : ParsedExpression(ExpressionType::COLLATE, ExpressionClass::COLLATE) {}
 };
 
 }  // namespace duckdb

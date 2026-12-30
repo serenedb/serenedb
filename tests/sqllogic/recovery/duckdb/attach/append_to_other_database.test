@@ -1,0 +1,83 @@
+control substitution on
+
+statement ok
+CREATE DATABASE destination;
+
+statement ok
+CREATE TABLE destination.public.appended(i INTEGER);
+
+statement ok
+INSERT INTO destination.public.appended SELECT 2 FROM range(200);
+
+query
+SELECT SUM(i) AS total FROM destination.public.appended;
+----
+total
+400
+
+statement ok
+CREATE DATABASE other_db;
+
+statement ok
+CREATE TABLE other_db.public.appended(i INTEGER);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO other_db.public.appended VALUES (1);
+
+statement ok
+INSERT INTO destination.public.appended VALUES (2);
+
+statement ok
+COMMIT;
+
+query
+SELECT (SELECT SUM(i) FROM other_db.public.appended) AS first_db,
+       (SELECT SUM(i) FROM destination.public.appended) AS second_db;
+----
+first_db	second_db
+1	402
+
+connection backup
+statement ok
+SELECT pg_backup_start('destination');
+
+system ok
+mkdir -p $__TEST_DIR__/frozen && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/frozen/
+
+connection backup
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+ATTACH '${__TEST_DIR__}/frozen' AS frozen (TYPE serenedb, READ_ONLY, DATABASE 'destination');
+
+query
+SELECT SUM(i) AS total FROM frozen.public.appended;
+----
+total
+402
+
+statement error
+INSERT INTO frozen.public.appended VALUES (3);
+----
+db error: ERROR: cannot write to foreign table "appended"
+DETAIL: Its server reads the directory of another instance.
+
+
+statement ok
+CREATE TEMP TABLE appended(i INTEGER);
+
+statement ok
+INSERT INTO appended VALUES (3);
+
+query
+SELECT i, (SELECT SUM(i) FROM frozen.public.appended) AS frozen_sum FROM appended;
+----
+i	frozen_sum
+3	402
+
+statement ok
+DETACH frozen;

@@ -16,12 +16,9 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/keyword_reference.hpp"
+#include "server/planner/column_qualifier.hpp"
 
 namespace duckdb {
-
-ConstantBinder::ConstantBinder(Binder& binder, ClientContext& context,
-                               std::string clause)
-  : ExpressionBinder(binder, context), clause(std::move(clause)) {}
 
 BindResult ConstantBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -30,7 +27,11 @@ BindResult ConstantBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
       auto& colref = downCast<ColumnRefExpression>(expr);
-      if (IsArgumentReference(colref)) {
+      if (auto parameter =
+            ColumnQualifier(binder, lambda_bindings).LambdaParameter(colref)) {
+        return BindExpression(parameter, depth, root_expression);
+      }
+      if (colref.IsMacroArgument()) {
         return ExpressionBinder::BindExpression(expr_ptr, depth,
                                                 root_expression);
       }
@@ -52,10 +53,6 @@ BindResult ConstantBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string ConstantBinder::UnsupportedAggregateMessage() {
-  return absl::StrCat(clause, " cannot contain aggregates!");
 }
 
 }  // namespace duckdb

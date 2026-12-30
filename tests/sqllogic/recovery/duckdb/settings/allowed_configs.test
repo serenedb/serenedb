@@ -51,8 +51,32 @@ SELECT current_setting('statement_timeout')
 statement ok
 RESET statement_timeout
 
-statement error Cannot change configuration option "max_execution_time" - the configuration has been locked
+statement ok
 SET max_execution_time=5
+
+query
+SELECT current_setting('statement_timeout')
+----
+5ms
+
+statement ok
+RESET ALL
+
+query
+SELECT current_setting('statement_timeout')
+----
+0
+
+statement ok
+SET statement_timeout='5s'
+
+statement ok
+DISCARD ALL
+
+query
+SELECT current_setting('statement_timeout')
+----
+0
 
 # other settings are still locked
 statement error configuration has been locked

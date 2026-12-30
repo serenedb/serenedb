@@ -253,10 +253,12 @@ void Change::Follow(const Object& before, const Object& after) {
       });
     }
   }
-  FollowRow(after, how == RowChange::Types);
+  FollowType(after, how == RowChange::Types ? TypeChange::FieldTypes
+                                            : TypeChange::Fields);
 }
 
-void Change::FollowRow(const Object& after, bool is_retyped) {
+void Change::FollowType(const Object& after, TypeChange change) {
+  const bool keeps_rows = change == TypeChange::Labels;
   const auto row = duckdb::TypeOf(after);
   const auto refuse = [&](std::string_view user) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -272,7 +274,8 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
       if (!user || key.object == after.header.oid) {
         return;
       }
-      if (const auto* table = user->If<TableDefinition>()) {
+      const auto* table = user->If<TableDefinition>();
+      if (table && !keeps_rows) {
         const auto* column = ColumnOf(*table, key.part);
         if (column && HoldsType(column->type, row.Oid())) {
           refuse(_names.Sees(*user)
@@ -280,7 +283,7 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
                                   column->name, "\"")
                    : OtherObjects(1));
         }
-      } else if (key.kind == Kind::Index && key.part != 0) {
+      } else if (key.kind == Kind::Index && key.part != 0 && !keeps_rows) {
         refuse(DescribeDependent(_names, *user));
       } else if (retyped.insert(key.object).second) {
         if (auto definition = Retyped(*user, row)) {
@@ -293,7 +296,7 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
       }
       if (IsBoundAgain(user->header.kind)) {
         AddUser(key.object);
-      } else if (is_retyped) {
+      } else if (change == TypeChange::FieldTypes) {
         refuse(DescribeDefinition(_names, *user, key.part));
       }
     });
@@ -307,6 +310,12 @@ const Object& Change::Put(const Object& before, Header header) {
 const Object& Change::Put(const Object& before,
                           std::shared_ptr<const Definition> definition) {
   return Put({before.header, std::move(definition), before.running});
+}
+
+void Change::PutLabels(const Object& before,
+                       std::shared_ptr<const Definition> definition) {
+  _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
+  FollowType(Put(before, std::move(definition)), TypeChange::Labels);
 }
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }

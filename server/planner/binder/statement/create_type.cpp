@@ -55,6 +55,7 @@ namespace {
 
 constexpr std::string_view kCreateType = "CREATE_TYPE";
 constexpr std::string_view kAlterDomain = "ALTER_DOMAIN";
+constexpr std::string_view kAlterType = "ALTER_TYPE";
 
 [[noreturn]] void ThrowConstraintExists(const Object& type,
                                         std::string_view name) {
@@ -156,6 +157,62 @@ Object MakeType(Binder& binder, const CreateTypeInfo& info, LogicalType type,
   return object;
 }
 
+std::string LabelExists(std::string_view label) {
+  return absl::StrCat("enum label \"", label, "\" already exists");
+}
+
+class Labels final {
+ public:
+  explicit Labels(const LogicalType& type) {
+    _labels.reserve(EnumType::GetSize(type) + 1);
+    for (const auto label :
+         EnumType::GetValuesInsertOrder(type).Values<string_t>()) {
+      _labels.push_back(label.GetValue().AsView());
+    }
+  }
+
+  bool Has(std::string_view label) const {
+    return absl::c_linear_search(_labels, label);
+  }
+
+  void Do(const AlterEnumInfo::AddValue& add) {
+    RequireNew(add.value);
+    auto place = _labels.end();
+    if (const auto& neighbor = add.neighbor) {
+      place = Find(neighbor->value) +
+              (neighbor->place == AlterEnumInfo::Place::After);
+    }
+    _labels.insert(place, add.value);
+  }
+
+  void Do(const AlterEnumInfo::RenameValue& rename) {
+    const auto label = Find(rename.value);
+    RequireNew(rename.new_value);
+    *label = rename.new_value;
+  }
+
+  LogicalType Type() const { return EnumOf(_labels); }
+
+ private:
+  std::vector<std::string_view>::iterator Find(std::string_view label) {
+    const auto it = absl::c_find(_labels, label);
+    if (it == _labels.end()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("\"", label, "\" is not an existing enum label"));
+    }
+    return it;
+  }
+
+  void RequireNew(std::string_view label) const {
+    if (Has(label)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG(LabelExists(label)));
+    }
+  }
+
+  std::vector<std::string_view> _labels;
+};
+
 class CreateEnum final : public LabelCommand {
  public:
   CreateEnum(sdb::catalog::NewObject created,
@@ -239,6 +296,39 @@ BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info) {
     binder,
     std::make_unique<CreateEnum>(std::move(object), binder.GetRunScope()),
     PlanLabels(binder, *info.values));
+}
+
+BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kAlterType, found, info)) {
+    return *std::move(elsewhere);
+  }
+  const auto& object = *found.object;
+  const auto& definition = object.As<TypeDefinition>();
+  if (definition.type.id() != LogicalTypeId::ENUM ||
+      definition.type.HasBase()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG(object.header.name, " is not an enum"));
+  }
+  Labels labels{definition.type};
+  if (const auto* add = std::get_if<AlterEnumInfo::AddValue>(&info.action);
+      add && add->if_not_exists && labels.Has(add->value)) {
+    return BindNotice(binder, kAlterType,
+                      absl::StrCat(LabelExists(add->value), ", skipping"));
+  }
+  std::visit([&](const auto& action) { labels.Do(action); }, info.action);
+  auto after = std::make_shared<TypeDefinition>(definition);
+  after->type = labels.Type();
+  return BindChange(binder, kAlterType,
+                    [oid = object.header.oid, before = object.definition,
+                     after = std::shared_ptr<const TypeDefinition>{
+                       std::move(after)}](Change& change) {
+                      const auto& now = change.Get(oid);
+                      if (now.definition != before) {
+                        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
+                      }
+                      change.PutLabels(now, after);
+                    });
 }
 
 BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {

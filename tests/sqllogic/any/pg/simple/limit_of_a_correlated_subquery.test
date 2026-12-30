@@ -1,0 +1,201 @@
+# LIMIT and OFFSET of a correlated subquery take a parameter, a subquery and a column of the outer query
+
+statement ok
+CREATE TABLE locs_users (id INT, name TEXT);
+
+
+statement ok
+INSERT INTO locs_users VALUES (1, 'ann'), (2, 'bob'), (3, 'cid');
+
+
+statement ok
+CREATE TABLE locs_posts (id INT, user_id INT, title TEXT);
+
+
+statement ok
+INSERT INTO locs_posts VALUES (1, 1, 'a1'), (2, 1, 'a2'), (3, 1, 'a3'), (4, 2, 'b1'), (5, 2, 'b2');
+
+
+statement ok
+PREPARE latest (BIGINT) AS SELECT u.name, p.title FROM locs_users AS u, LATERAL (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id DESC LIMIT $1) AS p ORDER BY u.name, p.title;
+
+
+query
+EXECUTE latest(1);
+----
+name	title
+ann	a3
+bob	b2
+
+
+query
+EXECUTE latest(2);
+----
+name	title
+ann	a2
+ann	a3
+bob	b1
+bob	b2
+
+
+query
+EXECUTE latest(0);
+----
+name	title
+
+
+query
+EXECUTE latest(NULL);
+----
+name	title
+ann	a1
+ann	a2
+ann	a3
+bob	b1
+bob	b2
+
+
+statement error
+EXECUTE latest(-1);
+
+
+statement ok
+DEALLOCATE latest;
+
+
+statement ok
+PREPARE page (BIGINT, BIGINT) AS SELECT u.name, p.title FROM locs_users AS u LEFT JOIN LATERAL (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT $1 OFFSET $2) AS p ON true ORDER BY u.name, p.title;
+
+
+query
+EXECUTE page(1, 1);
+----
+name	title
+ann	a2
+bob	b2
+cid	NULL
+
+
+query
+EXECUTE page(9223372036854775807, 2);
+----
+name	title
+ann	a3
+bob	NULL
+cid	NULL
+
+
+query
+EXECUTE page(NULL, NULL);
+----
+name	title
+ann	a1
+ann	a2
+ann	a3
+bob	b1
+bob	b2
+cid	NULL
+
+
+statement ok
+DEALLOCATE page;
+
+
+statement ok
+PREPARE one (BIGINT) AS SELECT name, (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT $1) AS first, (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id DESC OFFSET $1 LIMIT 1) AS second_last FROM locs_users AS u ORDER BY name;
+
+
+query
+EXECUTE one(1);
+----
+name	first	second_last
+ann	a1	a2
+bob	b1	b1
+cid	NULL	NULL
+
+
+statement error
+EXECUTE one(2);
+
+
+statement ok
+DEALLOCATE one;
+
+
+# The number can come from a subquery
+
+query
+SELECT u.name, p.title FROM locs_users AS u, LATERAL (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT (SELECT count(*) FROM locs_users) - 1) AS p ORDER BY u.name, p.title;
+----
+name	title
+ann	a1
+ann	a2
+bob	b1
+bob	b2
+
+
+query
+SELECT u.name, p.title FROM locs_users AS u, LATERAL (SELECT upper(title) AS title FROM locs_posts WHERE user_id = u.id ORDER BY id OFFSET (SELECT count(*) FROM locs_posts WHERE id < 0) + 1 LIMIT 1) AS p ORDER BY u.name, p.title;
+----
+name	title
+ann	A2
+bob	B2
+
+
+query
+SELECT u.name, p.title FROM locs_users AS u, LATERAL (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT (SELECT u.id)) AS p ORDER BY u.name, p.title;
+----
+name	title
+ann	a1
+bob	b1
+bob	b2
+
+
+# or be a column of the outer query
+
+query
+SELECT u.name, p.title FROM locs_users AS u, LATERAL (SELECT title FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT u.id) AS p ORDER BY u.name, p.title;
+----
+name	title
+ann	a1
+bob	b1
+bob	b2
+
+
+query
+SELECT c, (SELECT sum(x) FROM (SELECT x FROM generate_series(1, 5) AS s(x) ORDER BY x LIMIT c OFFSET c - 1) AS q) AS total FROM (VALUES (1), (2), (3)) AS t(c) ORDER BY c;
+----
+c	total
+1	1
+2	5
+3	12
+
+
+query
+SELECT c, (SELECT 'one' LIMIT c) AS limited, (SELECT 'one' OFFSET c) AS skipped FROM (VALUES (0), (1), (NULL)) AS t(c) ORDER BY c;
+----
+c	limited	skipped
+0	NULL	one
+1	one	NULL
+NULL	one	one
+
+
+statement error
+SELECT id FROM locs_users LIMIT id;
+
+
+query
+SELECT u.name, EXISTS (SELECT 1 FROM locs_posts WHERE user_id = u.id ORDER BY id LIMIT 1 OFFSET (SELECT 2)) AS third FROM locs_users AS u ORDER BY u.name;
+----
+name	third
+ann	t
+bob	f
+cid	f
+
+
+statement ok
+DROP TABLE locs_users;
+
+
+statement ok
+DROP TABLE locs_posts;

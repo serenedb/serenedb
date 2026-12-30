@@ -1,10 +1,26 @@
 # description: Issue #4978 (issue 48): Another Binder Issue
 
+onlyif duckdb
 statement error Correlated columns not supported in LIMIT/OFFSET
 SELECT avg(0) c0, (SELECT 0 OFFSET c0);
 
+skipif duckdb
+query
+SELECT avg(0) c0, (SELECT 0 OFFSET c0) AS val;
+----
+c0	val
+0	0
+
+onlyif duckdb
 statement error Correlated columns not supported in LIMIT/OFFSET
 SELECT avg(0) c0, (SELECT 0 OFFSET c0 + 1);
+
+skipif duckdb
+query
+SELECT avg(0) c0, (SELECT 0 OFFSET c0 + 1) AS val;
+----
+c0	val
+0	NULL
 
 query
 SELECT 1 c0, (SELECT 0 OFFSET c0 - 1) AS val;

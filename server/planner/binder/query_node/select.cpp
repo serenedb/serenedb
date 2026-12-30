@@ -88,7 +88,13 @@ BoundLimitNode Binder::BindLimitValue(
   expr_binder.target_type = target_type;
   auto original_limit = limit_val->Copy();
   auto expr = expr_binder.Bind(limit_val);
-  if (expr->HasSubquery()) {
+  const auto& columns = new_binder->correlated_columns;
+  const bool reads_outer_rows =
+    order_binder.HasExtraList() && !columns.empty() &&
+    absl::c_none_of(columns, [](const CorrelatedColumnInfo& column) {
+      return column.depth == 1;
+    });
+  if (expr->HasSubquery() || reads_outer_rows) {
     if (!order_binder.HasExtraList()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

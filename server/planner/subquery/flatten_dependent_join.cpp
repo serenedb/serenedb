@@ -1927,8 +1927,35 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
   return reads_unbounded || read_width > computed_width;
 }
 
+static bool ReadsColumn(const BoundLimitNode& count) {
+  return count.GetExpression() &&
+         ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+           *count.GetExpression(),
+           [](const BoundColumnRefExpression&) { return true; });
+}
+
+static std::unique_ptr<Expression> CountOf(ClientContext& context,
+                                           const BoundLimitNode& count,
+                                           int64_t of_null) {
+  if (count.Type() == LimitNodeType::CONSTANT_VALUE) {
+    return std::make_unique<BoundConstantExpression>(
+      static_cast<int64_t>(count.GetConstantValue()));
+  }
+  auto positive = BoundCastExpression::AddCastToType(
+    context, count.GetValueExpression().Copy(), LogicalType::UBIGINT);
+  return std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, LogicalType::BIGINT,
+    BoundCastExpression::AddCastToType(context, std::move(positive),
+                                       LogicalType::BIGINT),
+    std::make_unique<BoundConstantExpression>(of_null));
+}
+
 bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   std::unique_ptr<LogicalOperator>& plan) const {
+  const auto& limit = downCast<LogicalLimit>(*plan);
+  if (ReadsColumn(limit.limit_val) || ReadsColumn(limit.offset_val)) {
+    return false;
+  }
   auto& limited = plan->children[0];
   const bool is_sorted = limited->type == LogicalOperatorType::LOGICAL_ORDER_BY;
   auto& input = is_sorted ? limited->children[0] : limited;
@@ -1956,9 +1983,7 @@ bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
     [](const std::unique_ptr<Expression>& expr) { return expr->CanThrow(); });
   const auto costs_more = [&] {
     return !runs_once &&
-           ReadsMoreThanItReturns(
-             projection,
-             BecomesAggregate(downCast<LogicalLimit>(*plan), orders));
+           ReadsMoreThanItReturns(projection, BecomesAggregate(limit, orders));
   };
   if ((can_fail ? is_sorted : costs_more()) ||
       !projection.TryLiftAboveSort(orders)) {
@@ -1980,18 +2005,10 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Limit percent operator not supported in correlated subquery"));
-    case LimitNodeType::EXPRESSION_VALUE:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Non-constant limit not supported in correlated subquery"));
     default:
       break;
   }
   switch (limit.offset_val.Type()) {
-    case LimitNodeType::EXPRESSION_VALUE:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Non-constant offset not supported in correlated subquery"));
     case LimitNodeType::CONSTANT_PERCENTAGE:
     case LimitNodeType::EXPRESSION_PERCENTAGE:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -2015,6 +2032,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
     ColumnBindingRewrite::ApplyToOperatorBindings(*order_by,
                                                   result.replacement_graph);
   }
+  ColumnBindingRewrite::ApplyToOperatorBindings(limit,
+                                                result.replacement_graph);
   auto child = std::move(plan->children[0]);
   auto child_column_count = child->GetColumnBindings().size();
 
@@ -2037,7 +2056,22 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
     ColumnBinding(window_index, ProjectionIndex(0)));
   std::unique_ptr<Expression> condition = nullptr;
 
-  if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+  if (limit.limit_val.Type() == LimitNodeType::EXPRESSION_VALUE ||
+      (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+       limit.offset_val.Type() == LimitNodeType::EXPRESSION_VALUE)) {
+    std::unique_ptr<Expression> taken = row_num_ref->Copy();
+    if (limit.offset_val.Type() != LimitNodeType::UNSET) {
+      std::vector<std::unique_ptr<Expression>> children;
+      children.push_back(std::move(taken));
+      children.push_back(CountOf(binder.context, limit.offset_val, 0));
+      taken = FunctionBinder{binder.context}.BindScalarFunction(
+        "-", std::move(children), true);
+    }
+    condition = BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_LESSTHANOREQUALTO, std::move(taken),
+      CountOf(binder.context, limit.limit_val,
+              std::numeric_limits<int64_t>::max()));
+  } else if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
     auto limit_val = limit.limit_val.GetConstantValue();
     if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
         !TryAddOperator::Operation(
@@ -2053,12 +2087,10 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
       std::move(upper_bound));
   }
 
-  if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto lower_bound = std::make_unique<BoundConstantExpression>(
-      int64_t(limit.offset_val.GetConstantValue()));
+  if (limit.offset_val.Type() != LimitNodeType::UNSET) {
     auto lower_comp = BoundComparisonExpression::Create(
       ExpressionType::COMPARE_GREATERTHAN, row_num_ref->Copy(),
-      std::move(lower_bound));
+      CountOf(binder.context, limit.offset_val, 0));
 
     // Stitch together with AND if both bounds exist
     condition = BoundConjunctionExpression::Combine(

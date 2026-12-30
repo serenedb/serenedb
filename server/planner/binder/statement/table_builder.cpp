@@ -151,7 +151,7 @@ const Column& RequireColumn(const TableDefinition& table,
 const Constraint& ReferencedKey(const TableDefinition& parent,
                                 std::string_view table,
                                 const std::vector<Oid>& columns) {
-  const auto throw_deferred = [&](std::string_view noun) {
+  const auto throw_deferrable = [&](std::string_view noun) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("cannot use a deferrable ", noun,
                             " for referenced table \"", table, "\""));
@@ -163,23 +163,23 @@ const Constraint& ReferencedKey(const TableDefinition& parent,
                       ERR_MSG("there is no primary key for referenced table \"",
                               table, "\""));
     }
-    if (key->IsDeferred()) {
-      throw_deferred("primary key");
+    if (key->IsDeferrable()) {
+      throw_deferrable("primary key");
     }
     return *key;
   }
-  const Constraint* deferred = nullptr;
+  const Constraint* deferrable = nullptr;
   for (const auto& key : parent.constraints) {
     if (!key.IsKey() || !absl::c_is_permutation(key.columns, columns)) {
       continue;
     }
-    if (!key.IsDeferred()) {
+    if (!key.IsDeferrable()) {
       return key;
     }
-    deferred = &key;
+    deferrable = &key;
   }
-  if (deferred) {
-    throw_deferred("unique constraint");
+  if (deferrable) {
+    throw_deferrable("unique constraint");
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
                   ERR_MSG("there is no unique constraint matching given keys "
@@ -562,6 +562,7 @@ void TableBuilder::AddReference(const ParsedConstraint& parsed) {
     .referenced_table = parent.header.oid,
     .type = Constraint::Type::Foreign,
     .validated = parsed.validated,
+    .check_mode = parsed.check_mode,
     .name = std::string{parsed.name},
   };
   constexpr std::string_view kUse = " referenced in foreign key constraint";

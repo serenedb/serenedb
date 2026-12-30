@@ -62,10 +62,6 @@ struct ParsedConstraint {
     Alone,
   };
 
-  bool IsDeferred() const noexcept {
-    return check_mode == ConstraintCheckMode::DEFERRED;
-  }
-
   std::string ToString(Place place) const;
 
   sdb::catalog::Constraint::Type type = sdb::catalog::Constraint::Type::NotNull;

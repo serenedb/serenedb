@@ -73,6 +73,7 @@ AlterTableAction <-
 	AddColumn /
 	DropConstraint /
 	DropColumn /
+	AlterConstraint /
 	AlterColumn /
 	AddConstraint /
 	ValidateTableConstraint /
@@ -101,6 +102,7 @@ AlwaysFireMode <- 'ALWAYS'
 TriggerTarget <- AllTriggers / ColId
 AllTriggers <- 'ALL' / 'USER'
 DropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
+AlterConstraint <- 'ALTER' 'CONSTRAINT' ConstraintName ConstraintAttributes
 RenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
 AddColumn <- 'ADD' 'COLUMN'? IfNotExists? AddColumnEntry
 AddColumnEntry <- DottedIdentifier Type? GeneratedColumn? ColumnConstraint*

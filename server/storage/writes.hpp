@@ -167,6 +167,9 @@ struct StoreWrites {
     missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
+  // The keys and references whose check waits for the commit, or for a SET
+  // CONSTRAINTS ... IMMEDIATE.
+  irs::containers::FlatHashSet<irs::field_id> postponed;
   using CheckedByForeignKey =
     irs::containers::FlatHashMap<irs::field_id,
                                  std::shared_ptr<const StoreVersion>>;
@@ -373,6 +376,10 @@ class Writes {
 
   void CheckStatement(duckdb::ClientContext& context);
 
+  void SetConstraints(duckdb::ClientContext& context,
+                      std::span<const catalog::Oid> constraints, bool deferred);
+  void SetAllConstraints(duckdb::ClientContext& context, bool deferred);
+
   // Refuses the rows of `table`, the whole table, whose reference key `spec`
   // the referenced table does not hold; the commit checks them again if the
   // referenced table changes before it.
@@ -433,6 +440,17 @@ class Writes {
                        const KeySpec& spec,
                        std::span<const duckdb::string_t> keys,
                        KeepsMissing keeps);
+  bool Defers(catalog::Oid constraint,
+              duckdb::ConstraintCheckMode mode) const noexcept;
+  void CheckOwnUnique(duckdb::ClientContext& context,
+                      const catalog::RoleAccess& role, StoreWrites& w,
+                      const KeySpec& spec,
+                      std::span<const KeyProbe::Segment> segments,
+                      const LiveSegments& live);
+  void CheckOwnReferences(duckdb::ClientContext& context,
+                          const catalog::RoleAccess& role, StoreWrites& w,
+                          const KeySpec& spec, const LiveSegments& live);
+  void CheckPostponed(duckdb::ClientContext& context);
   void CheckRemovedKeys(duckdb::ClientContext& context,
                         const catalog::RoleAccess& role, StoreWrites& w,
                         bool commit);
@@ -454,6 +472,8 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::atomic<Tick> _conflict{0};
+  std::optional<bool> _all_deferred;
+  irs::containers::FlatHashMap<catalog::Oid, bool> _own_deferred;
   // Node-based: the entry is well past FlatHashMap's size cut-off, and the
   // buffer is held by reference across a statement, so the nodes must not
   // move.

@@ -155,6 +155,7 @@ std::string_view NameOf(const Action& action) {
         return "VALIDATE CONSTRAINT";
       },
       [](const Info::DropConstraint&) -> Name { return "DROP CONSTRAINT"; },
+      [](const Info::AlterConstraint&) -> Name { return "ALTER CONSTRAINT"; },
       [](const Info::RenameConstraint&) -> Name { return "RENAME CONSTRAINT"; },
       [](const Info::SetTriggerFiring& set) -> Name {
         return set.firing == TriggerFiring::DISABLED ? "DISABLE TRIGGER"
@@ -667,12 +668,26 @@ class TableAlteration final {
     }
   }
 
-  void Take(const Info::ValidateConstraint& validate) {
-    const auto oid =
-      sdb::catalog::RequireConstraint(_table.Table(), validate.name).oid;
-    auto& constraint = *absl::c_find_if(
+  Constraint& ConstraintNamed(const Identifier& name) {
+    const auto oid = sdb::catalog::RequireConstraint(_table.Table(), name).oid;
+    return *absl::c_find_if(
       Definition().constraints,
       [&](const Constraint& candidate) { return candidate.oid == oid; });
+  }
+
+  void Take(const Info::AlterConstraint& alter) {
+    auto& constraint = ConstraintNamed(alter.name);
+    if (constraint.type != Constraint::Type::Foreign) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+        ERR_MSG("constraint \"", constraint.name, "\" of relation \"",
+                _before.header.name, "\" is not a foreign key constraint"));
+    }
+    constraint.check_mode = alter.check_mode;
+  }
+
+  void Take(const Info::ValidateConstraint& validate) {
+    auto& constraint = ConstraintNamed(validate.name);
     if (constraint.IsKey()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
@@ -683,7 +698,7 @@ class TableAlteration final {
     }
     if (!constraint.validated) {
       constraint.validated = true;
-      _validated.push_back(oid);
+      _validated.push_back(constraint.oid);
     }
   }
 

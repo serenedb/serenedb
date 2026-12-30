@@ -166,6 +166,8 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(downCast<VacuumStatement>(statement));
     case StatementType::REINDEX_STATEMENT:
       return Bind(downCast<ReindexStatement>(statement));
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return Bind(downCast<SetConstraintsStatement>(statement));
     case StatementType::DISCARD_STATEMENT:
       return Bind(downCast<DiscardStatement>(statement));
     case StatementType::DEALLOCATE_STATEMENT:

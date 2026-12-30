@@ -202,6 +202,7 @@ class Search final {
   const Object* Find(NameSet set);
   NamedType FindType();
   Functions FindFunctions(const ArgumentNames& arguments);
+  std::vector<const Constraint*> GetConstraints();
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
   WayToSchema WayTo(Oid schema, NameSet set);
@@ -1411,6 +1412,39 @@ void Search::ThrowMissing(NameSet set) {
   Throw(set, absl::StrJoin(_name.Parts(), "."), reason);
 }
 
+std::vector<const Constraint*> Search::GetConstraints() {
+  const std::string_view wanted = _name.name;
+  std::vector<const Constraint*> found;
+  ForEachSchema(NameSet::Relations, [&](const SchemaPlace& in) {
+    if (in.IsRemote() || in.directory) {
+      return false;
+    }
+    in.version->ForEachIn(
+      in.schema->header.oid, NameSet::Relations,
+      [&](std::string_view name, const ObjectPtr& object) {
+        const auto* table = object->If<TableDefinition>();
+        if (!table || name != object->header.name || !Sees(*object)) {
+          return;
+        }
+        for (const auto& constraint : table->constraints) {
+          if (constraint.name == wanted) {
+            found.push_back(&constraint);
+          }
+        }
+      });
+    return !found.empty();
+  });
+  if (!found.empty()) {
+    return found;
+  }
+  if (_missing != Missing::Object) {
+    Throw(NameSet::Schemas, _name.schema,
+          WhyMissing(NameSet::Schemas, _name.schema));
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("constraint \"", wanted, "\" does not exist"));
+}
+
 Acting Complete(Acting acting, const duckdb::ClientContext& context) {
   if (!acting.current_user) {
     acting.current_user = &ConnectionContext::Get(context).Role();
@@ -1542,6 +1576,11 @@ Functions Lookup::GetFunctions(const Asked& asked,
     return found;
   }
   search.ThrowMissing(NameSet::Functions);
+}
+
+std::vector<const Constraint*> Lookup::GetConstraints(
+  const Asked& asked) const {
+  return Search{_context, *this, _on_path, asked}.GetConstraints();
 }
 
 std::vector<SchemaOnPath> Lookup::SchemasOnPath(bool implicit) const {

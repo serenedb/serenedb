@@ -98,6 +98,7 @@ bool IsQuery(const duckdb::SQLStatement& statement) {
       return set.scope == duckdb::SetScope::VARIABLE &&
              set.set_type == duckdb::SetType::SET;
     }
+    case duckdb::StatementType::SET_CONSTRAINTS_STATEMENT:
     case duckdb::StatementType::VARIABLE_SET_STATEMENT:
     case duckdb::StatementType::PRAGMA_STATEMENT:
     case duckdb::StatementType::PREPARE_STATEMENT:

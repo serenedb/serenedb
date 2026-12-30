@@ -19,6 +19,19 @@ enum class ConstraintCheckMode : uint8_t {
   DEFAULT,
   IMMEDIATE,
   DEFERRED,
+  DEFERRABLE,
 };
+
+constexpr std::string_view AttributesOf(ConstraintCheckMode mode) noexcept {
+  switch (mode) {
+    case ConstraintCheckMode::DEFAULT:
+    case ConstraintCheckMode::IMMEDIATE:
+      return "";
+    case ConstraintCheckMode::DEFERRED:
+      return " DEFERRABLE INITIALLY DEFERRED";
+    case ConstraintCheckMode::DEFERRABLE:
+      return " DEFERRABLE";
+  }
+}
 
 }  // namespace duckdb

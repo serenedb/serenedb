@@ -677,14 +677,14 @@ void IResearchSetScanOrder(
   }
   if (bd.score.vector) {
     const auto& vector = *bd.score.vector;
-    // a search for the nearest rows checks a condition on the distance on
-    // estimates, and removes some rows only after it ran the barrier on them
-    const bool estimates_guard =
-      bd.score.guards_barrier &&
-      (vector.maxsim || vector.quant != irs::VectorQuantization::None);
     if (options->order_type != vector.natural_order ||
-        options->null_order == duckdb::OrderByNullType::NULLS_FIRST ||
-        estimates_guard) {
+        options->null_order == duckdb::OrderByNullType::NULLS_FIRST) {
+      return;
+    }
+    // a barrier may only run on rows whose exact distance is known
+    const bool starts_with_estimates =
+      vector.maxsim || vector.quant != irs::VectorQuantization::None;
+    if (bd.score.guards_barrier && starts_with_estimates) {
       return;
     }
     take_limit();

@@ -297,6 +297,102 @@ SELECT (SELECT list(id ORDER BY id) FROM (SELECT id FROM estimated_idx WHERE emb
 ----
 true
 
+statement ok
+CREATE TABLE double_keyed(s VARCHAR, z VARCHAR, c INTEGER, a INTEGER, b INTEGER, PRIMARY KEY (a, b))
+
+statement ok
+INSERT INTO double_keyed VALUES ('7', 'm', 5, 1, 1), ('hidden', 'm', 5, 2, 5), ('8', 'm', 5, 3, 2)
+
+query
+EXPLAIN SELECT s FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > random() - 1)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT + c > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(rowid::VARCHAR::INT >= 0) AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND rowid >= 0 AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND rowid >= 0 AND NOT __internal_barrier(s::INT <= 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0) AND __internal_barrier(s::INT > 0)
+----
+2
+
+statement ok
+PREPARE by_two_keys AS SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > $1)
+
+query
+EXECUTE by_two_keys(7)
+----
+1
+
+statement ok
+CREATE TABLE numbered AS SELECT i::INTEGER AS n, CASE WHEN i = 7 THEN 'hidden' ELSE i::VARCHAR END AS v, 'm' AS z FROM range(1, 1000) t(i)
+
+statement ok
+CREATE TABLE bounds AS SELECT 5 AS x, 9 AS y, 'm' AS z
+
+query
+SELECT count(*) FROM (SELECT * FROM numbered WHERE __internal_barrier(1 // (n - 7) < 5) AND v <> 'hidden' AND __internal_barrier(length(v)::VARCHAR::INT > 0)) q JOIN bounds ON q.z = bounds.z AND n > x AND n < y
+----
+2
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id <> 1
+----
+99
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id < 5000 AND __internal_barrier(s::INT > 1)
+----
+98
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id < 5000 AND __internal_barrier(s::INT > 1)
+----
+analyzed_plan	<REGEX>:[\s\S]*98 rows[\s\S]*
+
+query
+SELECT count(*) FROM scored_idx WHERE body @@ 'apple' AND id <> 2 AND s <> 'hidden' AND __internal_barrier(s::INT > 0) AND __internal_barrier(1 / bm25(scored_idx.tableoid)::VARCHAR::FLOAT > 0)
+----
+2
+
+statement ok
+CREATE TABLE many_vectors AS SELECT i::INTEGER AS id, i::VARCHAR AS s, [[sin(i), cos(i)], [sin(i * 3), cos(i * 3)]]::FLOAT[2][] AS toks FROM range(1, 500) t(i)
+
+statement ok
+CREATE INDEX many_vectors_idx ON many_vectors USING inverted(toks hnsw (metric = 'ip', quant = 'none'))
+
+query
+SELECT count(*) FROM (SELECT id FROM many_vectors_idx WHERE maxsim(toks, [[1, 0], [0, 1]]) > 0.5 AND id <> 1 AND __internal_barrier(s::INT > 0) ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 5) q
+----
+5
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

@@ -56,13 +56,13 @@ struct ExpressionBarrier {
   static bool Required(const Expression& expr) {
     return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
   }
-  //! Wrap the given expression in a barrier. `view_columns` are the columns of
-  //! the table that conditions inside the view read, null when that is unknown.
-  //! An expression that is a barrier already keeps those of the outer view,
-  //! whose conditions include the ones of the views inside it
+  //! Wrap the given expression in a barrier. `view_condition_columns` are the
+  //! columns of the table that conditions inside the view read, null when that
+  //! is unknown. An expression that is a barrier already keeps those of the
+  //! outer view, whose conditions include the ones of the views inside it
   static std::unique_ptr<Expression> Wrap(
     std::unique_ptr<Expression> expr,
-    std::optional<std::vector<column_t>> view_columns);
+    std::optional<std::vector<column_t>> view_condition_columns);
   //! Whether a condition on the column can come from inside the view that the
   //! expression was wrapped for, so that the expression has to run after it
   static bool WaitsFor(const Expression& expr, column_t column);

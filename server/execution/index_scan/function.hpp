@@ -95,9 +95,11 @@ bool IResearchPushdownExpression(duckdb::ClientContext& context,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr);
 
-// Takes a barrier on one column to the end of the filters that the scan runs on
+// Takes a barrier on `column` to the end of the filters that the scan runs on
 // whole rows, when it has such filters. Returns whether it did.
-bool PushBarrierToRows(duckdb::LogicalGet& get, const duckdb::Expression& expr);
+bool PushBarrierToRows(duckdb::LogicalGet& get,
+                       const duckdb::BoundColumnRefExpression& column,
+                       const duckdb::Expression& expr);
 
 bool IResearchPushdownProjectionExpression(
   duckdb::ClientContext& context,

@@ -61,25 +61,21 @@ static bool AddTableColumns(
   const LogicalGet& get, std::vector<column_t>& columns) {
   return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& ref) {
-      const auto& binding = ref.Binding();
-      if (ref.Depth() != 0) {
-        return false;
-      }
-      if (binding.table_index == get.table_index) {
-        const auto& column = get.GetColumnIds()[binding.column_index];
-        if (column.HasPrimaryIndex()) {
-          columns.push_back(column.GetPrimaryIndex());
-        }
-        return column.HasPrimaryIndex();
-      }
+      const auto& [table_index, column_index] = ref.Binding();
       const auto projection =
         absl::c_find_if(projections, [&](const LogicalProjection& proj) {
-          return proj.table_index == binding.table_index;
+          return proj.table_index == table_index;
         });
-      return projection != projections.end() &&
-             AddTableColumns(
-               *projection->get().expressions[binding.column_index],
-               projections, get, columns);
+      if (projection != projections.end()) {
+        return AddTableColumns(*projection->get().expressions[column_index],
+                               projections, get, columns);
+      }
+      const bool known = table_index == get.table_index &&
+                         get.GetColumnIds()[column_index].HasPrimaryIndex();
+      if (known) {
+        columns.push_back(get.GetColumnIds()[column_index].GetPrimaryIndex());
+      }
+      return known;
     });
 }
 
@@ -103,24 +99,15 @@ static std::optional<std::vector<column_t>> ConditionColumns(
     }
   }
   const auto& get = downCast<LogicalGet>(*op);
-  if (!get.children.empty() || get.table_filters.HasMultiColumnFilters()) {
-    return std::nullopt;
-  }
   std::vector<column_t> columns;
-  for (const auto& entry : get.table_filters) {
-    const auto& column = get.GetColumnIds()[entry.GetIndex()];
-    if (!column.HasPrimaryIndex()) {
-      return std::nullopt;
-    }
-    columns.push_back(column.GetPrimaryIndex());
-  }
-  for (const Expression& condition : conditions) {
-    if (condition.HasSubquery() ||
-        !AddTableColumns(condition, projections, get, columns)) {
-      return std::nullopt;
-    }
-  }
-  return columns;
+  const bool known =
+    get.children.empty() && !get.table_filters.HasFilters() &&
+    !get.table_filters.HasMultiColumnFilters() &&
+    absl::c_all_of(conditions, [&](const Expression& condition) {
+      return !condition.HasSubquery() &&
+             AddTableColumns(condition, projections, get, columns);
+    });
+  return known ? std::optional{std::move(columns)} : std::nullopt;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(

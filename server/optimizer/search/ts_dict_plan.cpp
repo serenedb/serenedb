@@ -2547,13 +2547,16 @@ void ClaimTsDictFilter(
 
 bool IResearchPushdownRemainingFilter(
   duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter) {
+  const auto* column = OnlyColumn(*filter);
+  if (!column) {
+    return false;
+  }
   if (!irs::utils::downCast<connector::ScanBindData>(*get.bind_data)
          .ts_dict.Active()) {
-    return connector::PushBarrierToRows(get, *filter);
+    return connector::PushBarrierToRows(get, *column, *filter);
   }
   const PlannedScan scan{get};
-  const auto* column = OnlyColumn(*filter);
-  if (!column || !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+  if (!IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
     return false;
   }
   const auto column_index = column->Binding().column_index;

@@ -166,8 +166,8 @@ bool FiltersUnstoredColumn(const ScanBindData& bind,
     const auto& column = get.GetColumnIds()[entry.GetIndex()];
     return !IsScore(bind, column) && !IsStoreServed(bind, column) &&
            LevelsOf(entry.Filter()).lowest < level &&
-           (!column.HasPrimaryIndex() || duckdb::ExpressionBarrier::WaitsFor(
-                                           barrier, column.GetPrimaryIndex()));
+           duckdb::ExpressionBarrier::WaitsFor(barrier,
+                                               column.GetPrimaryIndex());
   });
 }
 
@@ -257,24 +257,13 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
 }
 
 bool PushBarrierToRows(duckdb::LogicalGet& get,
+                       const duckdb::BoundColumnRefExpression& ref,
                        const duckdb::Expression& expr) {
   auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
-  const auto level = duckdb::ExpressionBarrier::Level(expr);
-  if (level == 0 || !FiltersRows(bind) || expr.IsVolatile() ||
-      expr.HasParameter() || expr.HasSubquery() || ReadsSeveralColumns(expr) ||
-      FiltersUnstoredColumn(bind, get, expr) ||
-      absl::c_any_of(get.table_filters, [&](const auto& entry) {
-        return LevelsOf(entry.Filter()).highest > level;
-      })) {
-    return false;
-  }
-  std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
-  if (bindings.empty()) {
-    return false;
-  }
-  const auto& column = get.GetColumnIds()[bindings[0].column_index];
-  if (column.HasChildren() || !IsStoreServed(bind, column)) {
+  const auto& column = get.GetColumnIds()[ref.Binding().column_index];
+  if (!duckdb::ExpressionBarrier::Contains(expr) || !FiltersRows(bind) ||
+      expr.IsVolatile() || expr.HasParameter() ||
+      !IsStoreServed(bind, column) || FiltersUnstoredColumn(bind, get, expr)) {
     return false;
   }
   const auto index = column.GetPrimaryIndex();

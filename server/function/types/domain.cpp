@@ -196,8 +196,8 @@ std::unique_ptr<duckdb::Expression> BindCheck(
   duckdb::ClientContext& context, const duckdb::BodyScope* statement,
   const catalog::Object& domain, const duckdb::ParsedExpression& check,
   const duckdb::LogicalType& value) {
-  const auto binder =
-    duckdb::BinderToRun(context, statement ? statement->run.get() : nullptr);
+  const auto binder = duckdb::BinderToRun(
+    context, statement ? statement->GetRunScope().get() : nullptr);
   binder->Enter(duckdb::RunsIn(
     *binder, ConnectionContext::Get(context).View().PlaceOf(domain)));
   binder->Scope().unchecked = statement && statement->unchecked;

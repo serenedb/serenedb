@@ -293,6 +293,10 @@ struct BodyScope : CastScope {
     uses;
   irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
   irs::containers::NodeHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+
+  const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
+    return runs_in->run;
+  }
 };
 
 struct UnfoldedQuery {
@@ -455,7 +459,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::CatalogView& View() const { return scope->lookup.View(); }
   BodyScope& Scope() const { return *scope; }
   const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
-    return scope->runs_in->run;
+    return scope->GetRunScope();
   }
   const sdb::catalog::RoleAccess& CheckAs() const;
   const sdb::catalog::RoleAccess& ActsAs() const;

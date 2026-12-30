@@ -28,7 +28,6 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <bitset>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -848,15 +847,8 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   void FindUnsorted(std::span<const string_t> keys, uint32_t* found) {
     EnsureDictionary();
     std::fill_n(found, keys.size(), 0);
-    std::bitset<256> sizes;
-    for (const auto& key : keys) {
-      sizes.set(key.GetSize() % sizes.size());
-    }
     for (uint32_t e = kFirstEntry; e < entries.header.entry_count; ++e) {
       const auto& value = entries.values[e];
-      if (!sizes.test(value.GetSize() % sizes.size())) {
-        continue;
-      }
       const auto at = PartitionIndex(0, keys.size(),
                                      [&](size_t i) { return keys[i] < value; });
       if (at < keys.size() && keys[at] == value) {

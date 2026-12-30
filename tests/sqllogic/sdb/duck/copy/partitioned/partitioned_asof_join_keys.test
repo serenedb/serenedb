@@ -57,6 +57,14 @@ rows	lefts
 
 endloop
 
+query
+SELECT count(*) AS rows, sum(qv) AS lefts, sum(rv) AS rights
+FROM files_q q ASOF LEFT JOIN table_r r
+  ON q.ts < r.ts AND q.b IS NOT DISTINCT FROM r.b AND q.c = r.c AND q.a = r.a;
+----
+rows	lefts	rights
+6000	17997000	17992665
+
 statement ok
 DROP VIEW files_q, files_r;
 

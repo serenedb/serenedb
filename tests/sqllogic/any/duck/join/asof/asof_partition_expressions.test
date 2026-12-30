@@ -1,0 +1,60 @@
+statement ok
+SET asof_loop_join_threshold = 0;
+
+statement ok
+CREATE TABLE trades(id INTEGER, market VARCHAR, symbol VARCHAR, ts INTEGER);
+
+statement ok
+INSERT INTO trades VALUES
+    (1, 'X', NULL, 4), (2, 'X', 'ABC', 9), (3, 'Y', 'ABC', 6),
+    (4, 'Y', 'AAA', 12), (5, 'Z', 'AXY', 13);
+
+statement ok
+CREATE TABLE prices(id INTEGER, market VARCHAR, symbol VARCHAR, ts INTEGER);
+
+statement ok
+INSERT INTO prices VALUES
+    (11, 'x', NULL, 4), (12, 'x', 'ABC', 7), (13, 'y', 'ABC', 8),
+    (14, 'y', 'AAA', 10), (15, 'x', 'ABC', 11), (16, 'Z', 'AXY', 13);
+
+query
+SELECT t.id AS trade_id, p.id AS price_id
+FROM trades t ASOF LEFT JOIN prices p
+  ON t.ts >= p.ts
+ AND t.symbol IS NOT DISTINCT FROM p.symbol
+ AND lower(t.market) = p.market
+ORDER BY t.id;
+----
+trade_id	price_id
+1	11
+2	12
+3	NULL
+4	14
+5	NULL
+
+query
+SELECT t.id AS trade_id, p.id AS price_id
+FROM trades t ASOF LEFT JOIN prices p
+  ON lower(t.market) = lower(p.market)
+ AND t.ts <= p.ts
+ AND t.symbol IS NOT DISTINCT FROM p.symbol
+ORDER BY t.id;
+----
+trade_id	price_id
+1	11
+2	15
+3	13
+4	NULL
+5	16
+
+query
+SELECT t.id AS trade_id, p.id AS price_id
+FROM trades t ASOF LEFT JOIN prices p ON t.ts <= p.ts
+ORDER BY t.id;
+----
+trade_id	price_id
+1	11
+2	14
+3	12
+4	16
+5	16

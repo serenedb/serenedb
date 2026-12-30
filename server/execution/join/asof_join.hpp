@@ -24,9 +24,7 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
 
  public:
   PhysicalAsOfJoin(PhysicalPlan& physical_plan, LogicalComparisonJoin& op,
-                   PhysicalOperator& left, PhysicalOperator& right,
-                   std::vector<column_t> lhs_partition_cols,
-                   std::vector<column_t> rhs_partition_cols);
+                   PhysicalOperator& left, PhysicalOperator& right);
 
   std::vector<LogicalType> join_key_types;
   std::vector<column_t> null_sensitive;

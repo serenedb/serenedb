@@ -73,6 +73,7 @@
 #include "server/optimizer/window_self_join.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/execute.hpp"
+#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/operator/projection.hpp"
@@ -111,12 +112,46 @@ std::unique_ptr<Expression> Optimizer::OptimizeExpression(
   return std::move(expressions[0]);
 }
 
+static bool WritesPlanAsSQL(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PREPARE:
+    case LogicalOperatorType::LOGICAL_EXECUTE:
+      return absl::c_any_of(
+        op.children, [](const auto& child) { return WritesPlanAsSQL(*child); });
+    case LogicalOperatorType::LOGICAL_EXPLAIN:
+      return downCast<LogicalExplain>(op).explain_type ==
+             ExplainType::EXPLAIN_SQL;
+    default:
+      return false;
+  }
+}
+
+static bool HasSQLForm(OptimizerType type) {
+  switch (type) {
+    case OptimizerType::COMPRESSED_MATERIALIZATION:
+    case OptimizerType::JOIN_FILTER_PUSHDOWN:
+    case OptimizerType::LATE_MATERIALIZATION:
+    case OptimizerType::PARTITIONED_EXECUTION:
+    case OptimizerType::REMOTE_PUSHDOWN:
+    case OptimizerType::ROW_GROUP_PRUNER:
+    case OptimizerType::ROW_NUMBER_REWRITER:
+    case OptimizerType::SCALAR_FN_PUSHDOWN:
+    case OptimizerType::SEARCH_CALL_REWRITE:
+    case OptimizerType::SPATIAL_JOIN:
+    case OptimizerType::TYPE_PUSHDOWN:
+      return false;
+    default:
+      return true;
+  }
+}
+
 bool Optimizer::OptimizerDisabled(OptimizerType type) {
   if (!enable_optimizer) {
     // all optimizers are disabled
     return true;
   }
-  return OptimizerDisabledInternal(context, type);
+  return (becomes_sql && !HasSQLForm(type)) ||
+         OptimizerDisabledInternal(context, type);
 }
 
 bool Optimizer::OptimizerDisabled(ClientContext& context_p,
@@ -623,6 +658,7 @@ std::unique_ptr<LogicalOperator> Optimizer::Optimize(
   }
   Verify(*plan_p);
 
+  becomes_sql = WritesPlanAsSQL(*plan_p);
   this->plan = std::move(plan_p);
 
   RunBuiltInOptimizers();

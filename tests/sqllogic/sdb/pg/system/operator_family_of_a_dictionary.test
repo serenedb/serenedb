@@ -1,0 +1,12 @@
+# A text search dictionary is an operator class of the inverted index, in a family of its own.
+statement ok
+CREATE TEXT SEARCH DICTIONARY ofd_words AS split_text() WITH (frequency, position);
+
+query
+SELECT c.opcname, f.opfname, f.opfnamespace::regnamespace AS schema, f.opfowner = c.opcowner AS same_owner, a.amname FROM pg_opclass c JOIN pg_opfamily f ON f.oid = c.opcfamily JOIN pg_am a ON a.oid = f.opfmethod WHERE c.opcname IN ('ofd_words', 'ivf', 'hnsw', 'included') ORDER BY 1;
+----
+opcname	opfname	schema	same_owner	amname
+hnsw	hnsw	pg_catalog	t	inverted
+included	included	pg_catalog	t	inverted
+ivf	ivf	pg_catalog	t	inverted
+ofd_words	ofd_words	public	t	inverted

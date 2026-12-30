@@ -141,7 +141,7 @@ BindResult ExpressionBinder::BindHypotheticalSet(
                     ERR_MSG(function.Distinct() ? "DISTINCT" : "EXPORT_STATE",
                             " is not supported for ", name));
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   for (const auto& argument : arguments) {
     auto direct = argument.GetExpression().Copy();
     if (!BindChild(direct, depth, error)) {

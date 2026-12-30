@@ -381,6 +381,28 @@ statement count 2
 COPY cco FROM '${__TEST_DIR__}/cco_detected.csv' (FORMAT csv, AUTO_DETECT, HEADER MATCH);
 
 
+# comment lines don't stop the detection when the columns are known, also before the header
+statement ok
+COPY (SELECT encode(E'# made by hand\nid;name;tags;day\n1;"a;b";{1,2};2024-01-02\n# in between\n2;c;;'))
+TO '${__TEST_DIR__}/cco_detected_comment.csv' (FORMAT blob);
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_detected_comment.csv' (COMMENT '#');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	a;b	{1,2}	2024-01-02
+2	c	NULL	NULL
+
+
 # QUOTING says where a quote counts: anywhere in a value (postgres) or around a whole value (duckdb)
 statement ok
 COPY (SELECT encode(E'1,a"b,c"d\n2,"x"')) TO '${__TEST_DIR__}/cco_quoting.csv' (FORMAT blob);

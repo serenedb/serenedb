@@ -240,7 +240,7 @@ def test_copy_from_stdin_csv_reader_option_and_encoding(
 @pytest.mark.parametrize(
     "fmt,head,row",
     [
-        ("csv", 'Title, "quoted\nx||label\n', '{0}||"a|b {0}"\n'),
+        ("csv", 'A "title"\nx||label\n', '{0}||"a|b {0}"\n'),
         ("text", "Title\\\\\nx||label\n", "{0}||a\\|b {0}\n"),
     ],
     ids=["csv", "text"],

@@ -48,17 +48,15 @@ std::string CopyInvalidUtf8(std::string_view bytes);
 
 struct CsvNullMatcher {
   CsvNullMatcher() = default;
-  CsvNullMatcher(std::vector<std::string> strings_p, bool quoted_p,
+  CsvNullMatcher(std::vector<std::string> strings, bool quoted_p,
                  bool unquoted_p = true)
-    : strings(std::move(strings_p)),
-      skips{!unquoted_p, !quoted_p},
-      empty_only(strings.size() == 1 && strings[0].empty()),
-      empty_always(empty_only && quoted_p && unquoted_p) {}
+    : unquoted(unquoted_p ? strings : std::vector<std::string>()),
+      quoted(quoted_p ? std::move(strings) : std::vector<std::string>()),
+      empty_only(unquoted.size() == 1 && unquoted[0].empty()),
+      empty_always(empty_only && quoted_p) {}
 
-  bool Quoted() const { return !skips[true]; }
-  bool Unquoted() const { return !skips[false]; }
-
-  bool Is(const char* value, idx_t size) const {
+  static bool AnyOf(const std::vector<std::string>& strings, const char* value,
+                    idx_t size) {
     for (const auto& null_string : strings) {
       if (size == null_string.size() &&
           memcmp(null_string.data(), value, size) == 0) {
@@ -72,17 +70,17 @@ struct CsvNullMatcher {
     if (empty_always) {
       return size == 0;
     }
-    if (skips[quoted_field]) {
-      return false;
+    if (quoted_field) {
+      return AnyOf(quoted, value, size);
     }
     if (empty_only) {
       return size == 0;
     }
-    return Is(value, size);
+    return AnyOf(unquoted, value, size);
   }
 
-  std::vector<std::string> strings;
-  bool skips[2] = {false, false};
+  std::vector<std::string> unquoted;
+  std::vector<std::string> quoted;
   bool empty_only = false;
   bool empty_always = false;
 };

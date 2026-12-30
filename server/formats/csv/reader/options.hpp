@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <optional>
 #include <span>
@@ -65,6 +66,7 @@ struct CSVReaderOptions {
   CopyLogVerbosity log_verbosity = CopyLogVerbosity::SILENT;
   std::string default_str;
   idx_t reject_limit = 0;
+  static_assert(magic_enum::enum_count<CopyOptionId>() <= 64);
   uint64_t given = 0;
 
   //! Thousands separator option (to be able to accept "100,000.220" as a double

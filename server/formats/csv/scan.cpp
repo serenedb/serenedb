@@ -154,7 +154,7 @@ struct LeanFields {
       if (source.copy_text) {
         value = data + begin;
         size = end - begin;
-        if (nulls.Is(value, size)) {
+        if (CsvNullMatcher::AnyOf(nulls.unquoted, value, size)) {
           return LeanField::NULL_VALUE;
         }
         return IsDefault(value, size) ? LeanField::RETRY : LeanField::ESCAPED;
@@ -533,7 +533,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
       if (filter.column != DConstants::INVALID_INDEX &&
           expression_filter.column_indexes.empty() &&
           !columns[filter.column].force_not_null &&
-          columns[filter.column].nulls.Unquoted()) {
+          !columns[filter.column].nulls.unquoted.empty()) {
         auto& column = columns[filter.column];
         const bool string_column =
           column.type.id() == LogicalTypeId::VARCHAR &&
@@ -1845,7 +1845,7 @@ LeanSource CsvScan::LeanSourceFor(const CsvScanColumn& column, idx_t first,
   source.doubled = cursor.doubled;
   source.padded = cursor.padded;
   source.spaced = global.lean->Dialect().quoted_spaces;
-  source.pad_empty = column.force_not_null || !column.nulls.Unquoted();
+  source.pad_empty = column.force_not_null || column.nulls.unquoted.empty();
   source.nulls = &column.nulls;
   source.selected = selected_only ? &selected : nullptr;
   source.rows = survivors ? survivors->data() : nullptr;
@@ -1858,7 +1858,7 @@ LeanSource CsvScan::LeanSourceFor(const CsvScanColumn& column, idx_t first,
     source.retry_flagged = true;
     source.copy_quoted = !global.rules.text &&
                          global.rules.escape == global.rules.quote &&
-                         !column.nulls.Quoted();
+                         column.nulls.quoted.empty();
     source.reject_nul = true;
     source.copy_text = global.rules.text;
   }
@@ -2055,49 +2055,69 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
   if (copy_tail_reported || (copy_ended && !global.copy_tail_fails)) {
     return 0;
   }
+  const idx_t columns = global.num_columns;
   const idx_t shift = cursor.anchor - bytes->offset;
-  idx_t rows = copy_ended ? 0 : count;
-  bool published = false;
-  for (idx_t row = first; row < first + count; row++) {
-    const bool empty =
-      reader.RowEnd(row) - bytes->offset == fields.rows[row] + shift;
-    if (empty) {
-      continue;
+  const auto data_row = [&](idx_t row) {
+    while (row < first + count &&
+           reader.RowEnd(row) - bytes->offset == fields.rows[row] + shift) {
+      row++;
     }
-    if (copy_ended) {
-      tail = row;
-      break;
+    return row;
+  };
+  const auto marker_row = [&] {
+    uint32_t flags = 0;
+    for (idx_t row = first; row < first + count; row++) {
+      flags |= fields.ends[row * columns];
     }
-    const auto marker = RawField(0, row);
-    if (marker == "\\." &&
-        marker.data() + marker.size() < bytes->data + bytes->size) {
-      const auto* anomaly =
-        fields.HasAnomalies() ? fields.Anomaly(row) : nullptr;
-      if ((anomaly ? anomaly->fields : global.num_columns) == 1) {
-        copy_ended = true;
-        rows = row - first;
-        global.copy_marker_range.fetch_min(range);
-        if (!global.copy_tail_fails) {
-          break;
-        }
-        if (global.copy_data_range.load() > range) {
-          tail = row;
-          break;
-        }
+    if (!(flags & ROW_FIELD_FLAG)) {
+      return first + count;
+    }
+    idx_t row = first;
+    for (; row < first + count; row++) {
+      if (!(fields.ends[row * columns] & ROW_FIELD_FLAG)) {
         continue;
       }
+      const auto marker = RawField(0, row);
+      if (marker != "\\." ||
+          marker.data() + marker.size() >= bytes->data + bytes->size) {
+        continue;
+      }
+      const auto* anomaly =
+        fields.HasAnomalies() ? fields.Anomaly(row) : nullptr;
+      if ((anomaly ? anomaly->fields : columns) == 1) {
+        break;
+      }
     }
-    if (!published) {
-      published = true;
+    return row;
+  };
+  idx_t rows = 0;
+  idx_t after = first;
+  if (!copy_ended) {
+    const idx_t marker = marker_row();
+    if (data_row(first) < marker) {
       global.copy_data_range.fetch_max(range);
       if (global.copy_marker_range.load() < range) {
         copy_ended = true;
-        rows = 0;
-        if (global.copy_tail_fails) {
-          tail = row;
-        }
-        break;
       }
+    }
+    if (!copy_ended) {
+      rows = marker - first;
+      if (marker == first + count) {
+        return rows;
+      }
+      copy_ended = true;
+      global.copy_marker_range.fetch_min(range);
+      after = marker + 1;
+      if (global.copy_tail_fails && global.copy_data_range.load() > range) {
+        tail = marker;
+        return rows;
+      }
+    }
+  }
+  if (global.copy_tail_fails) {
+    const idx_t row = data_row(after);
+    if (row < first + count) {
+      tail = row;
     }
   }
   return rows;
@@ -2495,7 +2515,7 @@ void CsvScan::SniffColumns(std::vector<CsvSniffColumn> columns,
       continue;
     }
     if (global.columns[i].force_not_null ||
-        !global.columns[i].nulls.Unquoted()) {
+        global.columns[i].nulls.unquoted.empty()) {
       column.decode = CsvSniffDecode::STRINGS;
       continue;
     }

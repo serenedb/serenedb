@@ -664,10 +664,10 @@ id	body
 3	pudge qt gamma
 
 query
-SELECT id, body FROM p_csv_qt_idx WHERE body @@ 'manga';
+SELECT id, '<' || body || '>' AS body FROM p_csv_qt_idx WHERE body @@ 'manga';
 ----
 id	body
-2	manga qt beta (space)
+2	<manga qt beta >
 
 
 # ============================================================================
@@ -681,8 +681,8 @@ TO '${__TEST_DIR__}/p_csv_tx.txt' (FORMAT BLOB);
 statement ok
 CREATE VIEW p_csv_tx_v AS
   SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_tx.txt',
-                          escape_sequences=true, quote='', escape='\\',
-                          delim='||', nullstr='\\N', comment='#',
+                          escape_sequences=true, quote='', escape='\',
+                          delim='||', nullstr='\N', comment='#',
                           columns={'id': 'INTEGER', 'body': 'VARCHAR'});
 
 statement ok

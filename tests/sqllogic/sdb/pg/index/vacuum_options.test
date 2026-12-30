@@ -527,7 +527,7 @@ db error: ERROR: VACUUM accepts at most one SereneDB option (got both 'compact_s
 statement error
 VACUUM (COMPACT_TABLE, ANALYZE) public.docs;
 ----
-db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with standard VACUUM options
+db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with ANALYZE
 
 
 # Cleanup

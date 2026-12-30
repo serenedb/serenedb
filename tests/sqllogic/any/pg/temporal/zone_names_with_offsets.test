@@ -87,3 +87,8 @@ zone	value
 
 statement ok
 RESET TimeZone;
+
+statement error
+SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE '<+03';
+----
+<REGEX>:(?s).*<\+03.*

@@ -23,7 +23,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <fast_float/fast_float.h>
 
+#include <cmath>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -93,6 +95,9 @@ constexpr PostgresOption kPostgresOptions[] = {
   {"verbose", OptionKind::Unsupported, true},
 };
 
+constexpr int64_t kSmallestRing = 128;
+constexpr int64_t kLargestRing = 16 * 1024 * 1024;
+
 [[noreturn]] void ThrowUnsupported(std::string_view option) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -112,6 +117,30 @@ bool IsWorkerCount(const GenericCopyOption& option) {
   }
   const auto workers = option.children[0].GetValue<hugeint_t>();
   return 0 <= workers && workers <= 1024;
+}
+
+bool IsRingSize(const GenericCopyOption& option) {
+  static constexpr std::pair<std::string_view, double> kKilobytes[] = {
+    {"", 1},      {"B", 1.0 / 1024},   {"kB", 1},
+    {"MB", 1024}, {"GB", 1024 * 1024}, {"TB", 1024.0 * 1024 * 1024},
+  };
+  if (option.children.empty()) {
+    return false;
+  }
+  const auto text = option.children[0].ToString();
+  const auto trimmed = absl::StripAsciiWhitespace(text);
+  double number = 0;
+  const auto [end, error] = fast_float::from_chars(
+    trimmed.data(), trimmed.data() + trimmed.size(), number);
+  const auto unit = absl::StripLeadingAsciiWhitespace(
+    trimmed.substr(static_cast<size_t>(end - trimmed.data())));
+  const auto* known = absl::c_find_if(
+    kKilobytes, [&](const auto& candidate) { return candidate.first == unit; });
+  if (error != std::errc{} || known == std::end(kKilobytes)) {
+    return false;
+  }
+  const auto size = std::rint(number * known->second);
+  return size == 0 || (kSmallestRing <= size && size <= kLargestRing);
 }
 
 void CheckValue(OptionKind kind, const GenericCopyOption& option) {
@@ -137,6 +166,12 @@ void CheckValue(OptionKind kind, const GenericCopyOption& option) {
       if (option.children.empty() && !option.expression) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG(name, " requires a parameter"));
+      }
+      if (!IsRingSize(option)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(absl::AsciiStrToUpper(name), " option must be 0 or between ",
+                  kSmallestRing, " kB and ", kLargestRing, " kB"));
       }
       return;
     case OptionKind::Unsupported:
@@ -174,6 +209,11 @@ std::unique_ptr<SQLStatement> Vacuum(
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(
   PEGTransformer& transformer, const std::optional<VacuumOptions>& options,
   std::optional<std::vector<VacuumTarget>> targets) {
+  if (options && options->only_database_stats && targets) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("ONLY_DATABASE_STATS cannot be specified with a list of tables"));
+  }
   return Vacuum(options.value_or(VacuumOptions{.vacuum = true}),
                 std::move(targets));
 }
@@ -227,7 +267,20 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("VACUUM SereneDB option '",
               VacuumMaintenanceOption(options.maintenance, options.scope),
-              "' cannot be combined with standard VACUUM options"));
+              "' cannot be combined with ANALYZE"));
+  }
+  const auto is_on = [&](std::string_view name) {
+    return absl::c_any_of(written, [&](const GenericCopyOption& option) {
+      return option.name.GetIdentifierName() == name && option.IsOn();
+    });
+  };
+  options.only_database_stats = is_on("only_database_stats");
+  if (options.only_database_stats &&
+      (options.analyze || options.maintenance != VacuumMaintenance::NONE ||
+       is_on("skip_database_stats") || is_on("skip_locked"))) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("ONLY_DATABASE_STATS cannot be specified with "
+                            "other VACUUM options"));
   }
   return options;
 }

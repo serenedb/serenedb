@@ -1,0 +1,77 @@
+query
+SELECT i, items::VARCHAR AS list_text, pairs::VARCHAR AS map_text
+FROM (VALUES (1, []::VARCHAR[], MAP()::MAP(VARCHAR, VARCHAR)),
+             (2, ['a,b', '', NULL, 'NULL'], MAP(['k,1', 'plain'], ['v=1', NULL])),
+             (3, ['x'], MAP(['a=b'], ['NULL'])), (4, NULL, NULL)) AS r(i,items,pairs)
+ORDER BY i;
+----
+i	list_text	map_text
+1	[]	{}
+2	['a,b', '', NULL, 'NULL']	{'k,1'='v=1', plain=NULL}
+3	[x]	{'a=b'='NULL'}
+4	NULL	NULL
+
+
+query
+SELECT i, vals::VARCHAR AS array_text, nested::VARCHAR AS list_text
+FROM (VALUES (1, ['a,b', 'plain', NULL]::VARCHAR[3], [[1, 2], NULL, [3]]),
+             (2, [NULL, '', 'NULL']::VARCHAR[3], [[], [4]]),
+             (3, NULL, NULL)) AS t(i,vals,nested)
+ORDER BY i;
+----
+i	array_text	list_text
+1	['a,b', plain, NULL]	[[1, 2], NULL, [3]]
+2	[NULL, '', 'NULL']	[[], [4]]
+3	NULL	NULL
+
+
+query
+WITH fields AS (
+    SELECT i, n, list_transform(range(n), lambda k:
+               CASE k % 2 WHEN 0 THEN 'long,map,key,' ELSE 'plain' END || k) AS keys,
+           list_transform(range(n), lambda k:
+               CASE k % 4 WHEN 0 THEN 'a long value with no quotes' WHEN 1 THEN 'v=1'
+                          WHEN 2 THEN 'NULL' ELSE NULL END) AS vals
+    FROM (VALUES (1, 0), (2, 1), (3, 64), (4, 65), (5, 129), (6, 4097), (7, 3), (8, 0)) AS t(i,n)
+)
+SELECT i, n, vals::VARCHAR::VARCHAR[] = vals AS list_ok,
+       MAP(keys, vals)::VARCHAR::MAP(VARCHAR, VARCHAR) = MAP(keys, vals) AS map_ok
+FROM fields ORDER BY i;
+----
+i	n	list_ok	map_ok
+1	0	t	t
+2	1	t	t
+3	64	t	t
+4	65	t	t
+5	129	t	t
+6	4097	t	t
+7	3	t	t
+8	0	t	t
+
+
+query
+SELECT id, m::VARCHAR AS map_text, a::VARCHAR AS array_text
+FROM (VALUES (1, MAP([1, 2], [NULL, 42]), [4, 5]::INTEGER[2]),
+             (2, MAP([3], [4]), [NULL, -7]::INTEGER[2])) AS t(id,m,a)
+ORDER BY id;
+----
+id	map_text	array_text
+1	{1=NULL, 2=42}	[4, 5]
+2	{3=4}	[NULL, -7]
+
+
+query
+WITH strings AS (
+    SELECT i, 'a long, quoted string ' || i AS s FROM range(6145) t(i)
+), items AS (
+    SELECT i, s, [s, NULL, 'plain'] AS l, [NULL, s]::VARCHAR[2] AS a,
+           MAP(['key,1', 'plain'], [NULL, s]) AS m FROM strings
+)
+SELECT count(*) AS rows_seen,
+       count(*) FILTER (WHERE l::VARCHAR = '[''' || s || ''', NULL, plain]') AS lists,
+       count(*) FILTER (WHERE a::VARCHAR = '[NULL, ''' || s || ''']') AS arrays,
+       count(*) FILTER (WHERE m::VARCHAR = '{''key,1''=NULL, plain=''' || s || '''}') AS maps
+FROM items WHERE i % 3 <> 1;
+----
+rows_seen	lists	arrays	maps
+4097	4097	4097	4097

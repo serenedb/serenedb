@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -22,7 +24,7 @@ struct ListBoundCastData : public BoundCastData {
     : child_cast_info(std::move(child_cast)) {}
 
   BoundCastInfo child_cast_info;
-  std::vector<NestedChildText> child_texts;
+  std::array<const NestedChildText*, 2> child_texts{};
   static std::unique_ptr<BoundCastData> BindListToListCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
   static std::unique_ptr<FunctionLocalState> InitListLocalState(
@@ -41,7 +43,7 @@ struct ArrayBoundCastData : public BoundCastData {
     : child_cast_info(std::move(child_cast)) {}
 
   BoundCastInfo child_cast_info;
-  NestedChildText child_text{};
+  const NestedChildText* child_text = nullptr;
 
   static std::unique_ptr<BoundCastData> BindArrayToArrayCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
@@ -60,6 +62,17 @@ struct ArrayBoundCastData : public BoundCastData {
 };
 
 struct ListCast {
+  static const LogicalType& VarcharListType() {
+    static const auto type = LogicalType::LIST(LogicalType::VARCHAR);
+    return type;
+  }
+
+  static const LogicalType& VarcharMapType() {
+    static const auto type =
+      LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
+    return type;
+  }
+
   static bool ListToListCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters);
   static void WriteText(const Vector& elements,

@@ -14,23 +14,10 @@
 #include <absl/strings/match.h>
 
 #include "iresearch/types/cast/array_tokenizer.hpp"
-#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
-
-NestedChildText VectorCastHelpers::BindChildText(BindCastInput& input,
-                                                 const LogicalType& type) {
-  if (!type.IsNested()) {
-    return {CalculateEscapedStringLength<false>, WriteEscapedString<false>};
-  }
-  if (type.IsNamed() &&
-      input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
-    return {CalculateOwnTextLength, WriteEscapedString<false>};
-  }
-  return {CalculateStringLength, WriteString};
-}
 
 // ------- Helper functions for splitting string nested types  -------
 static bool IsNull(const char* buf, idx_t pos, idx_t end_pos) {

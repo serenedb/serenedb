@@ -433,8 +433,8 @@ struct VectorCastHelpers {
     return QuotedLength(string.AsView());
   }
 
-  static NestedChildText BindChildText(BindCastInput& input,
-                                       const LogicalType& type);
+  static const NestedChildText& BindChildText(BindCastInput& input,
+                                              const LogicalType& type);
 
   template<bool STRUCT_KEY>
   static idx_t WriteEscapedString(void* dest, const string_t& string,

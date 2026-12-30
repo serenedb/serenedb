@@ -151,11 +151,11 @@ static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
 //------------------------------------------------------------------------------
 static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
+  Vector varchar_list(ListCast::VarcharListType(), count);
   ArrayToListCast(source, varchar_list, count, parameters);
   ListCast::WriteText(
     varchar_list,
-    downCast<ArrayBoundCastData>(*parameters.cast_data).child_text, result,
+    *downCast<ArrayBoundCastData>(*parameters.cast_data).child_text, result,
     count);
   return true;
 }
@@ -165,12 +165,12 @@ BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput& input,
                                             const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::VARCHAR: {
-      auto data = BindArrayToListCast(input, source,
-                                      LogicalType::LIST(LogicalType::VARCHAR));
+      auto data =
+        BindArrayToListCast(input, source, ListCast::VarcharListType());
       auto& array_data = downCast<ArrayBoundCastData>(*data);
       auto& child_type = ArrayType::GetChildType(source);
       array_data.child_text =
-        VectorCastHelpers::BindChildText(input, child_type);
+        &VectorCastHelpers::BindChildText(input, child_type);
       NestedToVarcharCast::WrapChildCast(input, child_type,
                                          array_data.child_cast_info);
       return BoundCastInfo(ArrayToVarcharCast, std::move(data),

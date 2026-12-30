@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 
 #include "iresearch/types/cast/bound_data.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -120,6 +121,20 @@ bool QuotedVariantCast(Vector& source, Vector& result, idx_t count,
 }
 
 }  // namespace
+
+const NestedChildText& VectorCastHelpers::BindChildText(
+  BindCastInput& input, const LogicalType& type) {
+  if (!type.IsNested()) {
+    return QUOTED;
+  }
+  if (type.IsNamed() &&
+      input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
+    static constexpr NestedChildText kOwnText{CalculateOwnTextLength,
+                                              WriteEscapedString<false>};
+    return kOwnText;
+  }
+  return AS_IS;
+}
 
 void NestedToVarcharCast::WrapChildCast(BindCastInput& input,
                                         const LogicalType& child_type,

@@ -14,6 +14,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -38,9 +39,7 @@ std::unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(
 static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
   auto constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  auto varchar_type =
-    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-  Vector varchar_map(varchar_type, count);
+  Vector varchar_map(ListCast::VarcharMapType(), count);
   FlatVector::SetSize(varchar_map, count);
 
   // since map's physical type is a list, the ListCast can be utilized
@@ -70,17 +69,19 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
 
   const auto& child_texts =
     downCast<ListBoundCastData>(*parameters.cast_data).child_texts;
-  const auto& key_text = child_texts[0];
+  const auto& key_text = *child_texts[0];
   auto key_strlen_func = key_text.length;
   auto key_write_func = key_text.write;
 
-  const auto& value_text = child_texts[1];
+  const auto& value_text = *child_texts[1];
   auto value_strlen_func = value_text.length;
   auto value_write_func = value_text.write;
 
-  std::unique_ptr<bool[]> key_needs_quotes;
-  std::unique_ptr<bool[]> value_needs_quotes;
-  idx_t needs_quotes_length = DConstants::INVALID_INDEX;
+  struct Quotes {
+    bool key;
+    bool value;
+  };
+  NestedQuoteFlags<Quotes> quotes;
   auto result_data = FlatVector::Writer<string_t>(result, count);
   for (idx_t i = 0; i < count; i++) {
     if (!validity.RowIsValid(i)) {
@@ -91,11 +92,7 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
     idx_t string_length = 2;  // {}
     auto list = list_data[i];
 
-    if (!key_needs_quotes || list.length > needs_quotes_length) {
-      key_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      value_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      needs_quotes_length = list.length;
-    }
+    const auto needs_quotes = quotes.ForRow(list.length);
     for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
       if (list_idx > 0) {
         string_length += SEP_LENGTH;
@@ -113,11 +110,11 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
         continue;
       }
       string_length +=
-        key_strlen_func(key_data[idx], key_needs_quotes[list_idx]);
+        key_strlen_func(key_data[idx], needs_quotes[list_idx].key);
       string_length += KEY_VALUE_SEP_LENGTH;
       if (val_validity.RowIsValid(idx)) {
         string_length +=
-          value_strlen_func(val_data[idx], value_needs_quotes[list_idx]);
+          value_strlen_func(val_data[idx], needs_quotes[list_idx].value);
       } else {
         string_length += NULL_LENGTH;
       }
@@ -146,11 +143,11 @@ static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
         continue;
       }
       offset += key_write_func(dataptr + offset, key_data[idx],
-                               key_needs_quotes[list_idx]);
+                               needs_quotes[list_idx].key);
       dataptr[offset++] = '=';
       if (val_validity.RowIsValid(idx)) {
         offset += value_write_func(dataptr + offset, val_data[idx],
-                                   value_needs_quotes[list_idx]);
+                                   needs_quotes[list_idx].value);
       } else {
         memcpy(dataptr + offset, "NULL", NULL_LENGTH);
         offset += NULL_LENGTH;
@@ -226,14 +223,12 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
         ListBoundCastData::BindListToListCast(input, source, target),
         ListBoundCastData::InitListLocalState);
     case LogicalTypeId::VARCHAR: {
-      auto varchar_type =
-        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-      auto data =
-        ListBoundCastData::BindListToListCast(input, source, varchar_type);
+      auto data = ListBoundCastData::BindListToListCast(
+        input, source, ListCast::VarcharMapType());
       auto& map_data = downCast<ListBoundCastData>(*data);
       map_data.child_texts = {
-        VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
-        VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
+        &VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
+        &VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
       if (auto entry_data = map_data.child_cast_info.GetCastData()) {
         NestedToVarcharCast::WrapChildCasts(
           input, StructType::GetChildTypes(ListType::GetChildType(source)),

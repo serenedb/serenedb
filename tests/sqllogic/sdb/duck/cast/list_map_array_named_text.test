@@ -1,0 +1,7 @@
+query
+SELECT [p, NULL]::VARCHAR AS list_text, [p, NULL]::POINT_2D[2]::VARCHAR AS array_text,
+       MAP(['key,1', 'plain'], [p, NULL])::VARCHAR AS map_text
+FROM (SELECT ST_Point2D(1, 2) AS p) AS t;
+----
+list_text	array_text	map_text
+['POINT (1 2)', NULL]	['POINT (1 2)', NULL]	{'key,1'='POINT (1 2)', plain=NULL}

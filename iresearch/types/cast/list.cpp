@@ -16,6 +16,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -154,8 +155,7 @@ void ListCast::WriteText(const Vector& elements,
 
   static constexpr idx_t SEP_LENGTH = 2;
   static constexpr idx_t NULL_LENGTH = 4;
-  std::unique_ptr<bool[]> needs_quotes;
-  idx_t needs_quotes_length = DConstants::INVALID_INDEX;
+  NestedQuoteFlags<bool> quotes;
 
   auto result_data = FlatVector::Writer<string_t>(result, count);
   for (idx_t i = 0; i < count; i++) {
@@ -165,11 +165,7 @@ void ListCast::WriteText(const Vector& elements,
       continue;
     }
     auto list = list_entry.GetValue();
-    // figure out how long the result needs to be
-    if (!needs_quotes || list.length > needs_quotes_length) {
-      needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      needs_quotes_length = list.length;
-    }
+    const auto needs_quotes = quotes.ForRow(list.length);
     idx_t list_length = 2;  // "[" and "]"
     idx_t list_idx = 0;
     for (auto child_value : list_entry.GetChildValues()) {
@@ -212,14 +208,14 @@ void ListCast::WriteText(const Vector& elements,
 static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
   // first cast the child vector to varchar[]
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
+  Vector varchar_list(ListCast::VarcharListType(), count);
   FlatVector::SetSize(varchar_list, count);
   ListCast::ListToListCast(source, varchar_list, count, parameters);
 
   // now construct the actual varchar vector
   ListCast::WriteText(
     varchar_list,
-    downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0], result,
+    *downCast<ListBoundCastData>(*parameters.cast_data).child_texts[0], result,
     count);
   return true;
 }
@@ -383,11 +379,11 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
         ListBoundCastData::InitListLocalState);
     case LogicalTypeId::VARCHAR: {
       auto data = ListBoundCastData::BindListToListCast(
-        input, source, LogicalType::LIST(LogicalType::VARCHAR));
+        input, source, ListCast::VarcharListType());
       auto& list_data = downCast<ListBoundCastData>(*data);
       auto& child_type = ListType::GetChildType(source);
-      list_data.child_texts = {
-        VectorCastHelpers::BindChildText(input, child_type)};
+      list_data.child_texts[0] =
+        &VectorCastHelpers::BindChildText(input, child_type);
       NestedToVarcharCast::WrapChildCast(input, child_type,
                                          list_data.child_cast_info);
       return BoundCastInfo(ListToVarcharCast, std::move(data),

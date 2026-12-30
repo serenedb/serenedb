@@ -18,6 +18,7 @@
 #include "server/parser/expression/window.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/window_bounds.hpp"
 
 namespace duckdb {
 
@@ -30,11 +31,6 @@ BoundWindowExpression::BoundWindowExpression(
     aggregate(std::move(aggregate)),
     window(std::move(window)),
     bind_info(std::move(bind_info)) {}
-
-static bool IsPeerBoundary(const WindowBoundary boundary) {
-  return boundary == WindowBoundary::CURRENT_ROW_RANGE ||
-         boundary == WindowBoundary::CURRENT_ROW_GROUPS;
-}
 
 bool BoundWindowExpression::FramesArePartitions() const {
   const auto all_are_peers = orders.empty();

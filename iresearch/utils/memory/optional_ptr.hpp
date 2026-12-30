@@ -13,7 +13,6 @@
 
 #include <memory>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/system/memory_safety.hpp"
 
 namespace duckdb {

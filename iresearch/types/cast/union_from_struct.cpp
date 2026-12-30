@@ -15,6 +15,8 @@
 
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -76,7 +78,9 @@ static std::string InvalidUnionMessage(UnionInvalidReason reason) {
     case UnionInvalidReason::NULL_TAG:
       return "One or more rows in the produced UNION have a NULL tag";
     default:
-      throw InternalException("Struct to union cast failed for unknown reason");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Struct to union cast failed for unknown reason"));
   }
 }
 
@@ -150,7 +154,8 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
       if (reason == UnionInvalidReason::VALID) {
         continue;
       }
-      HandleCastError::AssignError(InvalidUnionMessage(reason), parameters);
+      HandleCastError::AssignError(InvalidUnionMessage(reason), parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       set_null(row);
       all_converted = false;
     }

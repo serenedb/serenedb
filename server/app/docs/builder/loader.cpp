@@ -45,7 +45,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
 #include "server/app/docs/builder/data.hpp"
@@ -430,8 +430,7 @@ Image BuildImage(std::span<const Doc> docs) {
     }
     return image;
   } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_ERROR(STARTUP, "cannot build the docs index: ", e.what());
     return {};
   }
 }

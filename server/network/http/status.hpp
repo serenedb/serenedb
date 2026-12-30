@@ -94,6 +94,8 @@ enum class HttpStatus : uint16_t {
 
 std::string_view StatusLine(HttpStatus status) noexcept;
 std::string_view ReasonPhrase(uint16_t code) noexcept;
+HttpStatus StatusOf(int errcode) noexcept;
+int ErrcodeOf(uint16_t code) noexcept;
 
 }  // namespace sdb::network::http
 

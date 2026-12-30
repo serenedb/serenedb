@@ -267,10 +267,10 @@ CreateIndexRequest ParseCreateIndexBody(std::string_view index,
   try {
     utils::JsonSource source{json.Document()};
     irs::utils::ReadObject(source, request);
-  } catch (const std::exception& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("Failed to parse mapping for index [", index, "]: ", e.what()));
+  } catch (const irs::SqlError& e) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse mapping for index [", index,
+                            "]: ", e.Message()));
   }
   return request;
 }

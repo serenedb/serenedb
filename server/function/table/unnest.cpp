@@ -16,6 +16,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/table/range.hpp"
@@ -64,14 +66,16 @@ static std::unique_ptr<FunctionData> UnnestBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   if (input.input_table_types.empty()) {
-    throw BinderException(
-      "UNNEST requires at least one list or array as input");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("UNNEST requires at least one list or array as input"));
   }
   for (idx_t i = 0; i < input.input_table_types.size(); i++) {
     auto& input_type = input.input_table_types[i];
     if (input_type.id() != LogicalTypeId::LIST &&
         input_type.id() != LogicalTypeId::ARRAY) {
-      throw BinderException("UNNEST requires list or array arguments");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("UNNEST requires list or array arguments"));
     }
     const auto& type = input_type.id() == LogicalTypeId::LIST
                          ? ListType::GetChildType(input_type)

@@ -1016,3 +1016,4 @@ Elasticsearch features without a direct SereneDB equivalent, and what to use ins
 - [Inverted Index](../../../../search/index.md) · [Full-Text Search](../../../../search/full-text-search.md)
 - [`tsquery` data type](../../types/tsquery.md)
 - [CREATE TEXT SEARCH DICTIONARY](../../statements/create-text-search-dictionary/index.md)
+- [A text search dictionary is an SQL expression](https://serenedb.com/blog/text-search-dictionary-expressions) — every stage of a dictionary is also a function you can run with `ts_lexize` or in a `SELECT`

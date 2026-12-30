@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -244,7 +245,7 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
 
 bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
                                  duckdb::DataChunk& chunk) {
-  static constexpr double kLeastLooks = 8;
+  static constexpr double kLeastLooks = 4;
   if (!_shared) {
     return false;
   }
@@ -268,8 +269,14 @@ bool TopGroups::CountsFirstAfter(duckdb::ClientContext& context, Trial& trial,
   const auto met = _shared->looks.Add(*trial.look);
   const auto memory = static_cast<double>(
     duckdb::BufferManager::GetBufferManager(context).GetOperatorMemoryLimit());
-  if (met.looks < kLeastLooks ||
-      !PaysToCount(met, Note(trial).rows_of_table, memory)) {
+  if (met.looks < kLeastLooks) {
+    return false;
+  }
+  if (met.rows_of_top > met.keys_of_looks) {
+    _shared->next_look = std::numeric_limits<size_t>::max();
+    return false;
+  }
+  if (!PaysToCount(met, Note(trial).rows_of_table, memory)) {
     return false;
   }
   _counts_first.store(true, std::memory_order_relaxed);
@@ -288,7 +295,6 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
   const double bytes_of_runs =
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
   return met.once >= kLeastRare * met.runs &&
-         met.rows_of_top <= met.keys_of_looks &&
          std::min(met.Groups(), most_groups) >= least_groups &&
          (bytes_of_runs <= memory || bytes_of_groups > memory);
 }

@@ -274,14 +274,11 @@ bool LeanParses(const LeanSource& source, idx_t count, PARSE parse) {
   return true;
 }
 
-template<typename T>
+template<typename T, typename REFUSE>
 class FormatBatch {
  public:
-  FormatBatch(FormatParser<T> parse, Vector& vector, std::vector<idx_t>& retry)
-    : parse(parse),
-      vector(vector),
-      out(FlatVector::GetDataMutable<T>(vector)),
-      retry(retry) {}
+  FormatBatch(FormatParser<T> parse, T* out, REFUSE refuse)
+    : parse(parse), out(out), refuse(std::move(refuse)) {}
 
   bool Add(const char* value, idx_t size, T& target) {
     if (!plan || size != plan->layout.size) {
@@ -320,8 +317,7 @@ class FormatBatch {
            rest &= rest - 1) {
         const idx_t i = at + std::countr_zero(rest);
         if (!parse(values[i], plan->layout.size, out[rows[i]])) {
-          retry.push_back(rows[i]);
-          FlatVector::SetNull(vector, rows[i], true);
+          refuse(rows[i]);
         }
       }
     }
@@ -332,9 +328,8 @@ class FormatBatch {
   static constexpr idx_t ROWS = irs::civil::kMaxRows;
 
   const FormatParser<T> parse;
-  Vector& vector;
   T* const out;
-  std::vector<idx_t>& retry;
+  const REFUSE refuse;
   const irs::civil::ReadPlan* plan = nullptr;
   idx_t count = 0;
   std::array<const char*, ROWS> values;
@@ -347,7 +342,11 @@ template<typename T>
 void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
                 Vector& vector, FormatParser<T> parse,
                 std::vector<idx_t>& retry) {
-  FormatBatch<T> batch(parse, vector, retry);
+  FormatBatch batch(parse, FlatVector::GetDataMutable<T>(vector),
+                    [&](idx_t row) {
+                      retry.push_back(row);
+                      FlatVector::SetNull(vector, row, true);
+                    });
   LeanValues<T>(
     source, count, force_not_null, vector,
     [&](const char* value, idx_t size, T& target) {
@@ -355,6 +354,35 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
     },
     retry);
   batch.Finish();
+}
+
+template<typename T, typename PARSE>
+bool LeanParses(const LeanSource& source, idx_t count, PARSE parse, T least) {
+  if constexpr (std::is_same_v<PARSE, FormatParser<T>>) {
+    std::array<T, irs::civil::kMaxRows> read;
+    idx_t taken = 0;
+    bool passes = true;
+    FormatBatch batch(parse, read.data(), [&](idx_t) { passes = false; });
+    const auto finish = [&] {
+      batch.Finish();
+      for (idx_t i = 0; i < taken; i++) {
+        passes &= read[i] >= least;
+      }
+      taken = 0;
+      return passes;
+    };
+    return LeanParses<T>(source, count,
+                         [&](const char* value, idx_t size, T&) {
+                           return batch.Add(value, size, read[taken++]) &&
+                                  (taken < read.size() || finish());
+                         }) &&
+           finish();
+  } else {
+    return LeanParses<T>(source, count,
+                         [&](const char* value, idx_t size, T& out) {
+                           return parse(value, size, out) && out >= least;
+                         });
+  }
 }
 
 void LeanRawPredicates(const LeanSource& source, idx_t count,
@@ -2629,16 +2657,13 @@ bool CsvScan::ColumnParses(idx_t column, idx_t first, idx_t count) const {
     sniffed.type, context, [&]<typename T>(ParsedAs<T>, auto parse) {
       if constexpr (std::is_same_v<T, date_t> ||
                     std::is_same_v<T, timestamp_t>) {
-        if (sniffed.long_years) {
-          const auto year_100 =
-            Cast::Operation<date_t, T>(Date::FromDate(100, 1, 1));
-          return LeanParses<T>(
-            values, count, [&](const char* value, idx_t size, T& out) {
-              return parse(value, size, out) && out >= year_100;
-            });
-        }
+        return LeanParses(values, count, parse,
+                          sniffed.long_years ? Cast::Operation<date_t, T>(
+                                                 Date::FromDate(100, 1, 1))
+                                             : T::ninfinity());
+      } else {
+        return LeanParses<T>(values, count, parse);
       }
-      return LeanParses<T>(values, count, parse);
     });
 }
 

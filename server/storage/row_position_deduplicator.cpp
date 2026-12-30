@@ -20,11 +20,9 @@
 
 #include "server/storage/row_position_deduplicator.hpp"
 
-#include <array>
 #include <bit>
 #include <limits>
 
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/storage/row_position.hpp"
@@ -32,20 +30,10 @@
 namespace sdb::connector {
 namespace {
 
-constexpr uint32_t kWordBits = irs::BitsRequired<uint64_t>();
+constexpr uint32_t kWordBits = RowPositions::kWordDocs;
 constexpr uint32_t kPageShift = irs::DocumentMask::kChunkShift;
 constexpr uint32_t kPageLow = (uint32_t{1} << kPageShift) - 1;
 static_assert(kPageShift <= kRowPositionDocBits);
-
-bool IsRun(const int64_t* positions, uint32_t count) {
-  int64_t other = positions[count - 1] ^ (positions[0] + count - 1);
-  if (other == 0) {
-    for (uint32_t i = 0; i < count; ++i) {
-      other |= positions[i] ^ (positions[0] + i);
-    }
-  }
-  return other == 0;
-}
 
 }  // namespace
 
@@ -90,67 +78,40 @@ uint64_t* RowPositionDeduplicator::WordsOf(uint32_t segment,
 duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
                                                 duckdb::idx_t rowid) {
   const auto count = chunk.size();
-  duckdb::UnifiedVectorFormat format;
-  chunk.data[rowid].ToUnifiedFormat(format);
-  const auto* positions = duckdb::UnifiedVectorFormat::GetData<int64_t>(format);
-  std::array<int64_t, STANDARD_VECTOR_SIZE> gathered;
-  if (format.sel->IsSet()) {
-    SDB_ASSERT(count <= gathered.size());
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      gathered[i] = positions[format.sel->get_index(i)];
-    }
-    positions = gathered.data();
-  }
+  const RowPositions positions{chunk.data[rowid], count};
   duckdb::SelectionVector keep;
   duckdb::idx_t kept = 0;
   auto cached = std::numeric_limits<uint64_t>::max();
   uint64_t* words = nullptr;
   for (duckdb::idx_t i = 0; i < count;) {
-    const auto first = static_cast<uint64_t>(positions[i]);
+    const auto [first, docs, end] = positions.WordAt(i);
     const uint32_t doc = RowPositionDoc(first);
-    const auto shift = doc % kWordBits;
-    const auto rest = kWordBits - shift;
-    uint64_t mask = 0;
-    auto end = i;
-    if (rest <= count - i && IsRun(positions + i, rest)) {
-      mask = ~uint64_t{0} << shift;
-      end += rest;
-    } else {
-      auto position = first;
-      do {
-        mask |= uint64_t{1} << position % kWordBits;
-        ++end;
-      } while (end < count &&
-               (position = static_cast<uint64_t>(positions[end])) / kWordBits ==
-                 first / kWordBits);
-    }
     if (const auto page = first >> kPageShift; page != cached) {
       words = WordsOf(RowPositionIndex(first), doc);
       cached = page;
     }
     auto seen =
-      mask & std::atomic_ref{words[(doc & kPageLow) / kWordBits]}.fetch_or(
-               mask, std::memory_order_relaxed);
+      docs & std::atomic_ref{words[(doc & kPageLow) / kWordBits]}.fetch_or(
+               docs, std::memory_order_relaxed);
     const bool all_new =
-      seen == 0 && static_cast<uint32_t>(std::popcount(mask)) == end - i;
+      seen == 0 && static_cast<uint32_t>(std::popcount(docs)) == end - i;
     if (all_new && !keep.IsSet()) {
       kept += end - i;
-    } else {
-      if (!keep.IsSet()) {
-        keep.Initialize(count);
-        for (duckdb::idx_t j = 0; j < kept; ++j) {
-          keep.set_index(j, j);
-        }
-      }
-      for (auto j = i; j < end; ++j) {
-        const auto bit = uint64_t{1}
-                         << static_cast<uint64_t>(positions[j]) % kWordBits;
-        keep.set_index(kept, j);
-        kept += (seen & bit) == 0;
-        seen |= bit;
+      i = end;
+      continue;
+    }
+    if (!keep.IsSet()) {
+      keep.Initialize(count);
+      for (duckdb::idx_t j = 0; j < kept; ++j) {
+        keep.set_index(j, j);
       }
     }
-    i = end;
+    for (; i < end; ++i) {
+      const auto bit = uint64_t{1} << positions[i] % kWordBits;
+      keep.set_index(kept, i);
+      kept += (seen & bit) == 0;
+      seen |= bit;
+    }
   }
   if (kept != count) {
     chunk.Slice(keep, kept);

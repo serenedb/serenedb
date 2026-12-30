@@ -20,10 +20,13 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -45,6 +48,72 @@ inline uint32_t RowPositionIndex(uint64_t position) noexcept {
 inline irs::doc_id_t RowPositionDoc(uint64_t position) noexcept {
   return position & kRowPositionDocMask;
 }
+
+class RowPositions final {
+ public:
+  static constexpr uint32_t kWordDocs = irs::BitsRequired<uint64_t>();
+
+  struct Word {
+    uint64_t first = 0;
+    uint64_t docs = 0;
+    duckdb::idx_t end = 0;
+  };
+
+  RowPositions(const duckdb::Vector& rows, duckdb::idx_t count)
+    : _count{count} {
+    rows.ToUnifiedFormat(_format);
+    _positions = duckdb::UnifiedVectorFormat::GetData<int64_t>(_format);
+    if (_format.sel->IsSet()) {
+      SDB_ASSERT(count <= _gathered.size());
+      for (duckdb::idx_t i = 0; i < count; ++i) {
+        _gathered[i] = _positions[_format.sel->get_index(i)];
+      }
+      _positions = _gathered.data();
+    }
+  }
+
+  RowPositions(const RowPositions&) = delete;
+  RowPositions& operator=(const RowPositions&) = delete;
+
+  uint64_t operator[](duckdb::idx_t i) const noexcept {
+    return static_cast<uint64_t>(_positions[i]);
+  }
+
+  bool IsRun(duckdb::idx_t i, duckdb::idx_t count) const noexcept {
+    const auto first = (*this)[i];
+    if ((*this)[i + count - 1] != first + count - 1) {
+      return false;
+    }
+    uint64_t other = 0;
+    for (duckdb::idx_t j = 0; j < count; ++j) {
+      other |= (*this)[i + j] ^ (first + j);
+    }
+    return other == 0;
+  }
+
+  Word WordAt(duckdb::idx_t i) const noexcept {
+    const auto first = (*this)[i];
+    const auto shift = first % kWordDocs;
+    const auto rest = kWordDocs - shift;
+    if (rest <= _count - i && IsRun(i, rest)) {
+      return {.first = first, .docs = ~uint64_t{0} << shift, .end = i + rest};
+    }
+    Word word{.first = first, .end = i};
+    auto position = first;
+    do {
+      word.docs |= uint64_t{1} << position % kWordDocs;
+      ++word.end;
+    } while (word.end < _count &&
+             (position = (*this)[word.end]) / kWordDocs == first / kWordDocs);
+    return word;
+  }
+
+ private:
+  duckdb::UnifiedVectorFormat _format;
+  std::array<int64_t, STANDARD_VECTOR_SIZE> _gathered;
+  const int64_t* _positions = nullptr;
+  duckdb::idx_t _count = 0;
+};
 
 inline void FillRowPositions(uint32_t index,
                              std::span<const irs::doc_id_t> docs,

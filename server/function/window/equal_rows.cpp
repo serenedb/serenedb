@@ -155,8 +155,10 @@ void WindowEqualRows::Finalize(ExecutionContext& context,
   }
 }
 
-void WindowEqualRows::KeepFirst(const std::span<bool> rows) {
-  static constexpr idx_t UNIT_ROWS = 1 << 16;
+void WindowEqualRows::KeepFirst(
+  const std::span<bool> rows,
+  const absl::FunctionRef<void(idx_t begin, idx_t end)> kept) {
+  static constexpr idx_t UNIT_ROWS = 1 << 14;
   idx_t seen = 0;
   idx_t partition = 0;
   _steps.RunRows(
@@ -177,8 +179,9 @@ void WindowEqualRows::KeepFirst(const std::span<bool> rows) {
           partition = first;
         });
       seen = end;
+      kept(begin, end);
     });
-  _steps.Run(FREE, 1, [&](idx_t) { irs::containers::FreeMemory(_previous); });
+  _steps.Help(FREE, 1, [&](idx_t) { irs::containers::FreeMemory(_previous); });
 }
 
 WindowEqualRows::Run& WindowEqualRows::AddRun(const idx_t begin) {

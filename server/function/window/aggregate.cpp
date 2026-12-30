@@ -357,7 +357,10 @@ void WindowAggregateExecutor::Finalize(ExecutionContext& context,
 
   if (gastate.equal_rows) {
     gastate.equal_rows->Finalize(context, sink.interrupt_state);
-    gastate.equal_rows->KeepFirst(gastate.first_rows);
+    gastate.equal_rows->KeepFirst(gastate.first_rows,
+                                  [&](const idx_t begin, const idx_t end) {
+                                    aggregator->KeepMasked(*gsink, begin, end);
+                                  });
   }
   auto& lastate = downCast<WindowAggregateExecutorLocalState>(sink.local_state);
   OperatorSinkInput asink{*gsink, *lastate.aggregator_state,

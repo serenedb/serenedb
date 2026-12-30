@@ -20,7 +20,6 @@
 
 #include "server/function/window/aggregator/count.hpp"
 
-#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -44,21 +43,6 @@ class WindowCountGlobalState : public WindowAggregatorGlobalState {
     }
   }
 
-  void Finish() {
-    static constexpr idx_t UNIT_ROWS = 1 << 16;
-    if (counts_all) {
-      return;
-    }
-    steps.RunRows(KEEP_MASKED, filter_mask.Capacity(), UNIT_ROWS,
-                  [&](const idx_t begin, const idx_t end) {
-                    filter_mask.VisitWords(
-                      begin, end, [&](const idx_t word, const uint64_t rows) {
-                        counted.KeepInWord(word, rows);
-                      });
-                  });
-    steps.Run(FINISH, 1, [&](idx_t) { counted.Finish(); });
-  }
-
   idx_t Count(const idx_t begin, const idx_t end) const {
     if (begin >= end) {
       return 0;
@@ -68,15 +52,6 @@ class WindowCountGlobalState : public WindowAggregatorGlobalState {
 
   const bool counts_all;
   irs::RankBitVector counted;
-
- private:
-  enum Step : uint8_t {
-    KEEP_MASKED,
-    FINISH,
-    STEPS,
-  };
-
-  SharedSteps steps{STEPS};
 };
 
 class WindowCountLocalState : public WindowAggregatorLocalState {
@@ -128,11 +103,26 @@ void WindowCountAggregator::Sink(ExecutionContext& context,
   rows.AddTo(gstate.counted, input_idx);
 }
 
+void WindowCountAggregator::KeepMasked(GlobalSinkState& gstate,
+                                       const idx_t begin,
+                                       const idx_t end) const {
+  auto& cgstate = downCast<WindowCountGlobalState>(gstate);
+  cgstate.filter_mask.VisitWords(begin, end,
+                                 [&](const idx_t word, const uint64_t rows) {
+                                   cgstate.counted.KeepInWord(word, rows);
+                                 });
+}
+
 void WindowCountAggregator::Finalize(ExecutionContext& context,
                                      CollectionPtr collection,
                                      const FrameStats& stats,
                                      OperatorSinkInput& sink) {
-  downCast<WindowCountGlobalState>(sink.global_state).Finish();
+  auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
+  absl::MutexLock guard(gstate.lock);
+  if (!gstate.finalized && !gstate.counts_all) {
+    gstate.counted.Finish();
+  }
+  ++gstate.finalized;
 }
 
 void WindowCountAggregator::Evaluate(ExecutionContext& context,

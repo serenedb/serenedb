@@ -122,6 +122,8 @@ class WindowAggregator {
                     DataChunk& coll_chunk, idx_t input_idx,
                     optional_ptr<SelectionVector> filter_sel, idx_t filtered,
                     OperatorSinkInput& sink);
+  virtual void KeepMasked(GlobalSinkState& gstate, idx_t begin,
+                          idx_t end) const {}
   virtual void Finalize(ExecutionContext& context, CollectionPtr collection,
                         const FrameStats& stats, OperatorSinkInput& sink);
 

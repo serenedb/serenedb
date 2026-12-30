@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
@@ -81,7 +82,8 @@ class WindowEqualRows {
                   bool links_next);
 
   void Finalize(ExecutionContext& context, InterruptState& interrupt);
-  void KeepFirst(std::span<bool> rows);
+  void KeepFirst(std::span<bool> rows,
+                 absl::FunctionRef<void(idx_t begin, idx_t end)> kept);
 
   std::span<const idx_t> Previous() const { return _previous; }
   std::span<const idx_t> Next() const { return _next; }

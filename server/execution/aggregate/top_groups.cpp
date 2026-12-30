@@ -218,21 +218,22 @@ bool TopGroups::Trial::Add(size_t more_rows) {
 bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
                       size_t threads, LookAtGroups look_at_groups) {
   static constexpr double kMostTrial = 0.1;
-  static constexpr size_t kMostLooks = 8;
+  static constexpr size_t kLooks = 8;
   const auto chunks =
     static_cast<double>(Raise(_read_chunks, trial.noted_chunks, trial.chunks));
   const size_t read_rows = Raise(_read_rows, trial.noted_rows, trial.rows);
   const double part_read = chunks / static_cast<double>(_live_windows);
   const double rows = static_cast<double>(read_rows) / part_read;
-  const auto trial_rows = static_cast<double>(
-    duckdb::TaskScheduler::QueryThreads(context) * kRowsPerLook);
+  const auto query_threads = duckdb::TaskScheduler::QueryThreads(context);
+  const auto trial_rows =
+    static_cast<double>(std::max(query_threads, kLooks) * kRowsPerLook);
+  const size_t looks = std::min(threads, kLooks);
   if (part_read > kMostTrial || trial_rows > kMostTrial * rows ||
-      trial.rows < kRowsPerLook) {
+      trial.rows < kLooks * kRowsPerLook / looks) {
     return false;
   }
-  const auto looks = static_cast<double>(std::min(threads, kMostLooks));
-  if (trial.seen.looks != 0 ||
-      _seen.front().load(std::memory_order_relaxed) >= looks) {
+  if (trial.seen.looks != 0 || _seen.front().load(std::memory_order_relaxed) >=
+                                 static_cast<double>(looks)) {
     size_t due = _next_decision.load(std::memory_order_relaxed);
     if (read_rows < due ||
         (due != 0 && !_next_decision.compare_exchange_strong(
@@ -246,7 +247,7 @@ bool TopGroups::Judge(duckdb::ClientContext& context, Trial& trial,
     return false;
   }
   const auto seen = Add(trial, *look, key_bits);
-  if (seen.rows < looks * kRowsPerLook) {
+  if (seen.rows < static_cast<double>(kLooks * kRowsPerLook)) {
     return false;
   }
   if (!PaysToCount(context, seen, rows)) {

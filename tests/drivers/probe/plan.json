@@ -1,0 +1,6 @@
+{
+  "sides": {"off": "?SIX_NB=32", "on": "", "noplan": "?SIX_NB=1", "nolook": "?SIX_NB=2", "nonote": "?SIX_NB=4", "near": "?SIX_NB=8", "offnear": "?SIX_NB=40"},
+  "queries": [1, 7],
+  "rounds": 14,
+  "tries": 6
+}

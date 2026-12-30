@@ -462,7 +462,6 @@ struct LogicalType {
 		bool VARIANT = false;
 		bool GEOMETRY = false;
 		bool GEOGRAPHY = false;
-		bool operator==(const Isset&) const = default;
 	} __isset;
 	void __set_STRING(StringType value_p) {
 		STRING = value_p;

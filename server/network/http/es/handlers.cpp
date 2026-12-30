@@ -108,7 +108,8 @@ void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
 
 std::string ReadDocuments(std::string_view columns, std::string_view index,
                           std::string_view condition) {
-  const auto documents = absl::StrCat("\"es\".", duckdb::SQLQuotedIdentifier::ToString(index));
+  const auto documents =
+    absl::StrCat("\"es\".", duckdb::SQLQuotedIdentifier::ToString(index));
   return absl::StrCat("SELECT ", columns, " FROM ", documents, " WHERE ",
                       duckdb::SQLString::ToString(documents),
                       "::regclass IS NOT NULL AND \"_id\" ", condition);
@@ -351,7 +352,8 @@ class GetDocHandler final : public HttpHandler {
     const auto id = request.Param("id");
     auto result = co_await RunSql(
       ctx,
-      ReadDocuments("\"_source\"", index, absl::StrCat("= ", duckdb::SQLString::ToString(id))),
+      ReadDocuments("\"_source\"", index,
+                    absl::StrCat("= ", duckdb::SQLString::ToString(id))),
       writer, index);
     if (!result) {
       co_return {};
@@ -386,7 +388,8 @@ class GetSourceHandler final : public HttpHandler {
     const auto id = request.Param("id");
     auto result = co_await RunSql(
       ctx,
-      ReadDocuments("\"_source\"", index, absl::StrCat("= ", duckdb::SQLString::ToString(id))),
+      ReadDocuments("\"_source\"", index,
+                    absl::StrCat("= ", duckdb::SQLString::ToString(id))),
       writer, index);
     if (!result) {
       co_return {};
@@ -1419,7 +1422,8 @@ class MgetHandler final : public HttpHandler {
         read.push_back({.index = item.index});
       }
       auto& ids = read[it->second].ids;
-      absl::StrAppend(&ids, ids.empty() ? "IN (" : ",", duckdb::SQLString::ToString(item.id));
+      absl::StrAppend(&ids, ids.empty() ? "IN (" : ",",
+                      duckdb::SQLString::ToString(item.id));
     }
     for (auto& documents : read) {
       documents.result = co_await ctx.RunQuery(
@@ -1615,7 +1619,8 @@ class ExistsDocHandler final : public HttpHandler {
       ctx,
       ReadDocuments(
         "1", index,
-        absl::StrCat("= ", duckdb::SQLString::ToString(request.Param("id")), " LIMIT 1")),
+        absl::StrCat("= ", duckdb::SQLString::ToString(request.Param("id")),
+                     " LIMIT 1")),
       writer, index);
     if (!result) {
       co_return {};

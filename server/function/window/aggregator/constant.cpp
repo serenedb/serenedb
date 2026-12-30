@@ -132,11 +132,10 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(
     states(client, aggr) {}
 
 void WindowConstantAggregatorGlobalState::Prepare() {
-  steps.RunRows(COUNT, row_count, UNIT_ROWS,
-                [&](const idx_t begin, const idx_t end) {
-                  starts_before[begin / UNIT_ROWS] =
-                    partition_mask.CountValid(begin, end);
-                });
+  steps.RunRows(
+    COUNT, row_count, UNIT_ROWS, [&](const idx_t begin, const idx_t end) {
+      starts_before[begin / UNIT_ROWS] = partition_mask.CountValid(begin, end);
+    });
   steps.Run(ALLOCATE, 1, [&](idx_t) {
     for (auto& starts : starts_before) {
       starts = std::exchange(partition_count, partition_count + starts);

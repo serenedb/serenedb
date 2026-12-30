@@ -27,6 +27,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar_function.hpp"
@@ -156,10 +157,10 @@ struct WrappingOperator<MultiplyOperatorOverflowCheck> {
 
 template<typename T, typename WRAPPING_OP, bool LEFT_CONSTANT,
          bool RIGHT_CONSTANT>
-bool OverflowCheckFlatLoop(const T* __restrict left_data,
-                           const T* __restrict right_data,
-                           T* __restrict result_data, const ValidityMask& mask,
-                           idx_t count) {
+bool OverflowCheckFlatLoop(const T* IRS_RESTRICT left_data,
+                           const T* IRS_RESTRICT right_data,
+                           T* IRS_RESTRICT result_data,
+                           const ValidityMask& mask, idx_t count) {
   bool overflow = false;
   auto compute_row = [&](idx_t row) {
     result_data[row] = WRAPPING_OP::DenseOperation(

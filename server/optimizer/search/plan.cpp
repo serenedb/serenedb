@@ -784,15 +784,7 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
 
-  const auto* column_ref =
-    column.GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF
-      ? &irs::utils::downCast<duckdb::BoundColumnRefExpression>(column)
-      : nullptr;
-  const auto anchor =
-    column_ref ? column_ref->Binding()
-               : duckdb::ColumnBinding{*anchor_ti, duckdb::ProjectionIndex{0}};
-  const auto source = rewrite.index.Column(anchor);
-  auto* scan = source.scan;
+  auto* scan = rewrite.index.Scan(*anchor_ti);
   if (!scan) {
     return nullptr;
   }
@@ -802,12 +794,7 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
 
-  const auto source_id =
-    column_ref ? scan->IdOf(source.binding) : connector::kInvalidColumnId;
-  const auto call_field_id =
-    source_id != connector::kInvalidColumnId
-      ? source_id
-      : ResolveAnnTargetFieldId(column, *scan, context);
+  const auto call_field_id = ResolveAnnTargetFieldId(column, *scan, context);
   if (!irs::field_limits::valid(call_field_id)) {
     return nullptr;
   }
@@ -845,7 +832,8 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     }
   }
 
-  auto ref = MakeScoreRef(rewrite, *scan, anchor);
+  auto ref =
+    MakeScoreRef(rewrite, *scan, {*anchor_ti, duckdb::ProjectionIndex{0}});
   const auto& want_type = func.GetReturnType();
   if (want_type.id() != duckdb::LogicalTypeId::FLOAT) {
     ref = duckdb::BoundCastExpression::AddCastToType(context, std::move(ref),

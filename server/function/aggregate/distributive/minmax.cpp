@@ -240,12 +240,17 @@ struct StringMinMaxOperation : public StringMinMaxBase {
                           const SelectionVector& entries,
                           const ValidityMask& validity, idx_t begin,
                           idx_t end) {
+    const INPUT_TYPE* best = nullptr;
     for (auto i = begin; i < end; ++i) {
       const auto entry = entries.get_index(rows ? rows[i] : i);
-      if (validity.RowIsValid(entry)) {
-        OP::template Operation<INPUT_TYPE, STATE, OP>(state, texts[entry],
-                                                      input);
+      if (validity.RowIsValid(entry) &&
+          (!best ||
+           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
+        best = &texts[entry];
       }
+    }
+    if (best) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }
   }
 };
@@ -344,9 +349,13 @@ template<typename OP, typename OP_STRING, typename OP_VECTOR>
 AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
-    case PhysicalType::VARCHAR:
-      return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
-                                               string_t, OP_STRING>(type, type);
+    case PhysicalType::VARCHAR: {
+      auto function =
+        AggregateFunction::UnaryAggregate<MinMaxStringState, string_t, string_t,
+                                          OP_STRING>(type, type);
+      function.SetGathersRows(false);
+      return function;
+    }
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:

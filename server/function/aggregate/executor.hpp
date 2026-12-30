@@ -629,9 +629,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP,
            typename FOR_EACH_GROUP>
-  static void UpdateRanked(const Vector& input,
-                           AggregateInputData& aggr_input_data,
-                           FOR_EACH_GROUP&& for_each_group) {
+  static idx_t UpdateRanked(const Vector& input,
+                            AggregateInputData& aggr_input_data,
+                            FOR_EACH_GROUP&& for_each_group) {
     const auto& dictionary = DictionaryVector::Child(input);
     const auto values = FlatVector::GetData<INPUT_TYPE>(dictionary);
     std::array<STATE_TYPE*, STANDARD_VECTOR_SIZE> found;
@@ -659,6 +659,44 @@ class AggregateExecutor {
       OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
         *state, values[OP::Rank(state->best_rank)], unary_input);
       state->best_rank = 0;
+    }
+    return found_count;
+  }
+
+  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
+  static void UnaryScatterRanked(const Vector& input, STATE_TYPE* const* groups,
+                                 AggregateInputData& aggr_input_data,
+                                 idx_t count) {
+    static constexpr idx_t FIRST_ROWS = 128;
+    const auto update = [&](idx_t from, idx_t to) {
+      return UpdateRanked<STATE_TYPE, INPUT_TYPE, OP>(
+        input, aggr_input_data, [&](const sel_t* entries, auto&& offer) {
+          for (idx_t i = from; i < to; i++) {
+            offer(*groups[i], OP::Rank(entries[i]));
+          }
+        });
+    };
+    const auto& dictionary = DictionaryVector::Child(input);
+    const auto* values = FlatVector::GetData<INPUT_TYPE>(dictionary);
+    const auto* entries = DictionaryVector::SelVector(input).data();
+    const auto first = std::min(count, FIRST_ROWS);
+    const bool short_texts =
+      std::all_of(entries, entries + first, [&](sel_t entry) {
+        return OP::Rank(entry) == 0 || values[entry].IsInlined();
+      });
+    const idx_t begin = short_texts ? first : 0;
+    const bool groups_repeat = 20 * update(0, begin) <= 19 * begin;
+    if (groups_repeat) {
+      update(begin, count);
+      return;
+    }
+    AggregateUnaryInput unary_input(aggr_input_data,
+                                    FlatVector::Validity(dictionary));
+    for (idx_t i = begin; i < count; i++) {
+      if (OP::Rank(entries[i]) != 0) {
+        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
+          *groups[i], values[entries[i]], unary_input);
+      }
     }
   }
 
@@ -739,13 +777,9 @@ class AggregateExecutor {
     if constexpr (AggregateRanksEntries<OP>) {
       if (DictionaryVector::IsSorted(input)) {
         states.Flatten();
-        const auto groups = FlatVector::GetData<STATE_TYPE*>(states);
-        UpdateRanked<STATE_TYPE, INPUT_TYPE, OP>(
-          input, aggr_input_data, [&](const sel_t* entries, auto&& offer) {
-            for (idx_t i = 0; i < count; i++) {
-              offer(*groups[i], OP::Rank(entries[i]));
-            }
-          });
+        UnaryScatterRanked<STATE_TYPE, INPUT_TYPE, OP>(
+          input, FlatVector::GetData<STATE_TYPE*>(states), aggr_input_data,
+          count);
         return;
       }
     }

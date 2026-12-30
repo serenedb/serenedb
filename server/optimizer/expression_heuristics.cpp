@@ -21,6 +21,7 @@
 
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/lambda_functions.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -84,17 +85,21 @@ void ReorderFast(std::span<std::unique_ptr<Expression>> expressions) {
       return;
     }
   }
-  absl::FixedArray<ExpressionCosts, 12> costs(expressions.size());
+  absl::FixedArray<ExpressionCosts, 12,
+                   irs::DefaultInitAllocator<ExpressionCosts>>
+    costs(expressions.size());
   auto non_failing = costs.begin();
   auto failing = costs.end();
   idx_t max_cost = 0;
   for (auto& expr : expressions) {
-    if (&expr != &expressions.back() && expr->CanThrow()) {
-      *--failing = {std::move(expr), std::exchange(max_cost, 0)};
+    const bool can_throw = &expr != &expressions.back() && expr->CanThrow();
+    auto& entry = can_throw ? *--failing : *non_failing++;
+    entry.expr.swap(expr);
+    if (can_throw) {
+      entry.cost = std::exchange(max_cost, 0);
     } else {
-      const auto cost = ExpressionHeuristics::Cost(*expr);
-      *non_failing++ = {std::move(expr), cost};
-      max_cost = std::max(max_cost, cost);
+      entry.cost = ExpressionHeuristics::Cost(*entry.expr);
+      max_cost = std::max(max_cost, entry.cost);
     }
   }
   absl::c_sort(std::span{costs.begin(), failing});

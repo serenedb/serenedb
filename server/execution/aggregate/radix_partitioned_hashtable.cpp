@@ -1395,9 +1395,12 @@ static bool AddToFirstGroups(const RadixHTGlobalSinkState& gstate,
 
 idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
-  const auto abandoned =
-    lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
-  return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
+  auto groups = lstate.ht ? lstate.AddedGroups() : 0;
+  groups += lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
+  for (const auto& exported : lstate.abandoned_exported_data) {
+    groups += exported ? exported->Count() : 0;
+  }
+  return groups;
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,

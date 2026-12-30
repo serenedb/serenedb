@@ -23,7 +23,6 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/object.hpp"
@@ -39,22 +38,14 @@ struct BodyName {
   std::string_view name;
 };
 
-[[noreturn]] void ThrowInBody(irs::SqlException& error, BodyName body);
-[[noreturn]] void ThrowInBody(ExceptionWithContext& error, BodyName body);
-[[noreturn]] void ThrowInBody(const Exception& error, BodyName body);
-[[noreturn]] void ThrowAt(const irs::SqlException& error,
-                          QueryLocation location);
-[[noreturn]] void ThrowAt(const Exception& error, QueryLocation location);
+[[noreturn]] void ThrowInBody(const irs::SqlError& error, BodyName body);
+[[noreturn]] void ThrowAt(const irs::SqlError& error, QueryLocation location);
 
 template<typename Bind>
 decltype(auto) InBody(BodyName body, Bind&& bind) {
   try {
     return std::forward<Bind>(bind)();
-  } catch (irs::SqlException& error) {
-    ThrowInBody(error, body);
-  } catch (ExceptionWithContext& error) {
-    ThrowInBody(error, body);
-  } catch (const Exception& error) {
+  } catch (const irs::SqlError& error) {
     ThrowInBody(error, body);
   }
 }
@@ -63,9 +54,7 @@ template<typename Bind>
 decltype(auto) WithLocation(QueryLocation location, Bind&& bind) {
   try {
     return std::forward<Bind>(bind)();
-  } catch (const irs::SqlException& error) {
-    ThrowAt(error, location);
-  } catch (const Exception& error) {
+  } catch (const irs::SqlError& error) {
     ThrowAt(error, location);
   }
 }

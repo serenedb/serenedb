@@ -13,8 +13,8 @@
 
 #include <absl/strings/ascii.h>
 
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -105,8 +105,9 @@ bool TryGetDatePartSpecifier(std::string_view specifier_p,
 DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
   DatePartSpecifier result;
   if (!TryGetDatePartSpecifier(specifier, result)) {
-    throw ConversionException("extract specifier \"%s\" not recognized",
-                              specifier);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("extract specifier \"", specifier, "\" not recognized"));
   }
   return result;
 }
@@ -164,8 +165,9 @@ std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
     case DatePartSpecifier::INVALID:
       break;
   }
-  throw InternalException(
-    "Unrecognized DatePartSpecifier in DatePartUnaryFunctionName");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unrecognized DatePartSpecifier in DatePartUnaryFunctionName"));
 }
 
 }  // namespace duckdb

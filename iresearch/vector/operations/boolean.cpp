@@ -175,7 +175,7 @@ struct TernaryOr {
 
 struct NotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
+  static TR Operation(TA left) {
     return !left;
   }
 };

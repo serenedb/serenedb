@@ -16,6 +16,7 @@
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -47,9 +48,9 @@ auto DispatchComparison(ExpressionType comparison, FUNC& func) {
 template<bool STRINGS = true, typename FUNC>
 auto DispatchComparison(PhysicalType type, ExpressionType comparison,
                         FUNC&& func) {
-  return VisitPhysicalType<STRINGS>(type, [&]<typename T>() {
-    return DispatchComparison<T>(comparison, func);
-  });
+  return irs::Resolve<
+    std::conditional_t<STRINGS, PrimitiveTypes, FixedWidthTypes>>(
+    type, [&]<typename T> { return DispatchComparison<T>(comparison, func); });
 }
 
 struct InlineComparison {

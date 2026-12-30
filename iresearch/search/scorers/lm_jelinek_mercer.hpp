@@ -76,7 +76,9 @@ class LMJelinekMercer final : public irs::ScorerBase<LMJelinekMercer, LMStats> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("lm_jm(lambda=", _lambda, ")");
+  }
 
   score_t lambda() const noexcept { return _lambda; }
 

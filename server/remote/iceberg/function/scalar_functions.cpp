@@ -15,9 +15,9 @@
 // https://iceberg.apache.org/spec/#appendix-b-32-bit-hash-requirements
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/remote/iceberg/expression/hash.hpp"
@@ -68,24 +68,10 @@ static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(
   auto& bound_function = input.GetBoundFunction();
   auto& decimal_type = input.GetArguments()[1]->GetReturnType();
   bound_function.GetArguments()[1] = decimal_type;
-  switch (decimal_type.InternalType()) {
-    case PhysicalType::INT16:
-      bound_function.SetFunctionCallback(
-        IcebergBucket<int16_t, IcebergHash::HashDecimalInt64>);
-      break;
-    case PhysicalType::INT32:
-      bound_function.SetFunctionCallback(
-        IcebergBucket<int32_t, IcebergHash::HashDecimalInt64>);
-      break;
-    case PhysicalType::INT64:
-      bound_function.SetFunctionCallback(
-        IcebergBucket<int64_t, IcebergHash::HashDecimalInt64>);
-      break;
-    default:  // INT128
-      bound_function.SetFunctionCallback(
-        IcebergBucket<hugeint_t, IcebergHash::HashDecimalHugeInt>);
-      break;
-  }
+  irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+    bound_function.SetFunctionCallback(
+      IcebergBucket<T, IcebergHash::HashDecimal<T>>);
+  });
   return nullptr;
 }
 
@@ -167,7 +153,7 @@ static void IcebergTruncateVarchar(DataChunk& input, ExpressionState& state,
     input.data[0], input.data[1], result, input.size(),
     [&result](int32_t L, string_t val) -> string_t {
       auto data = val.GetData();
-      auto length = IcebergHash::TruncatedStringLength(
+      auto length = Utf8CharacterOffset(
         data, val.GetSize(), static_cast<idx_t>(IcebergHash::TruncateWidth(L)));
       return StringVector::AddString(result, data, length);
     });
@@ -199,20 +185,9 @@ static std::unique_ptr<FunctionData> IcebergTruncateDecimalBind(
   auto& decimal_type = input.GetArguments()[1]->GetReturnType();
   bound_function.GetArguments()[1] = decimal_type;
   bound_function.SetReturnType(decimal_type);
-  switch (decimal_type.InternalType()) {
-    case PhysicalType::INT16:
-      bound_function.SetFunctionCallback(IcebergTruncateDecimal<int16_t>);
-      break;
-    case PhysicalType::INT32:
-      bound_function.SetFunctionCallback(IcebergTruncateDecimal<int32_t>);
-      break;
-    case PhysicalType::INT64:
-      bound_function.SetFunctionCallback(IcebergTruncateDecimal<int64_t>);
-      break;
-    default:  // INT128
-      bound_function.SetFunctionCallback(IcebergTruncateDecimal<hugeint_t>);
-      break;
-  }
+  irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
+    bound_function.SetFunctionCallback(IcebergTruncateDecimal<T>);
+  });
   return nullptr;
 }
 

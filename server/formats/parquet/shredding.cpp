@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -35,10 +36,6 @@ ChildShreddingTypes ChildShreddingTypes::Copy() const {
   }
   return result;
 }
-
-ShreddingType::ShreddingType() : set(false) {}
-
-ShreddingType::ShreddingType(const LogicalType& type) : set(true), type(type) {}
 
 ShreddingType ShreddingType::Copy() const {
   auto result = set ? ShreddingType(type) : ShreddingType();
@@ -73,17 +70,9 @@ static ShreddingType ConvertShreddingTypeRecursive(const LogicalType& type) {
       type.ToString()));
 }
 
-void ShreddingType::AddChild(const Identifier& name, ShreddingType&& child) {
-  children.types->emplace(name, std::move(child));
-}
-
 optional_ptr<const ShreddingType> ShreddingType::GetChild(
   const Identifier& name) const {
-  auto it = children.types->find(name.GetIdentifierName());
-  if (it == children.types->end()) {
-    return nullptr;
-  }
-  return it->second;
+  return irs::FindIn(*children.types, name.GetIdentifierName());
 }
 
 ShreddingType ShreddingType::GetShreddingTypes(const Value& val,

@@ -472,18 +472,6 @@ const CatalogVersion& RightsInVersion::VersionOf(Oid oid) const noexcept {
   return &_version == &stored || !_version.Find(oid) ? stored : _version;
 }
 
-const Object* RightsInVersion::Find(Oid oid) const noexcept {
-  return VersionOf(oid).Find(oid).get();
-}
-
-Oid RightsInVersion::PlaceOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).PlaceOf(object);
-}
-
-const RoleAccess& RightsInVersion::RoleIn(Oid place) const noexcept {
-  return _version.Roles().In(_role, place);
-}
-
 AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
                               bool grant_option) const {
   const auto& header = object.header;
@@ -822,11 +810,8 @@ bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
          access.Uses(duckdb::RoleCapability::ReadAllStats);
 }
 
-std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
-  const auto allowed = RightsOf(kind).privileges;
-  if (absl::EqualsIgnoreCase(keyword, "ALL")) {
-    return allowed;
-  }
+std::optional<AclMode> FindPrivilege(std::string_view keyword,
+                                     AclMode allowed) {
   if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
     keyword = "TEMPORARY";
   }
@@ -838,6 +823,13 @@ std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
     return std::nullopt;
   }
   return it->mode;
+}
+
+std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
+  const auto allowed = RightsOf(kind).privileges;
+  return absl::EqualsIgnoreCase(keyword, "ALL")
+           ? allowed
+           : FindPrivilege(keyword, allowed);
 }
 
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,

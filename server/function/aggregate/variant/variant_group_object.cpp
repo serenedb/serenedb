@@ -32,7 +32,7 @@ namespace {
 
 // Pack the key and value of a row together so they are considered one entry in
 // the list aggregate state.
-static LogicalType GetInternalBufferType() {
+LogicalType GetInternalBufferType() {
   return LogicalType::STRUCT(
     {{"key", LogicalType::VARCHAR}, {"value", LogicalType::VARIANT()}});
 }

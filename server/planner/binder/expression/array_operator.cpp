@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -223,7 +223,7 @@ std::unique_ptr<Expression> CallForElements(
   auto call = BindBuiltinScalarFunction(
     context, is_any ? ListAnyFun::Name : ListAllFun::Name,
     std::move(arguments));
-  absl::c_move(captures, std::back_inserter(call->GetChildrenMutable()));
+  call->GetChildrenMutable().append_range(std::views::as_rvalue(captures));
   return call;
 }
 

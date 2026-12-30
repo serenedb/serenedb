@@ -17,26 +17,9 @@
 namespace duckdb {
 namespace {
 
-struct PathJoinBindData : public FunctionData {
-  explicit PathJoinBindData(idx_t path_count_p) : path_count(path_count_p) {}
-
-  idx_t path_count;
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<PathJoinBindData>(path_count);
-  }
-
-  bool Equals(const FunctionData& other) const override {
-    auto& o = downCast<PathJoinBindData>(other);
-    return path_count == o.path_count;
-  }
-};
-
 // Process one output row; returns false if any input is NULL.
-static bool ProcessRow(idx_t row_idx,
-                       std::span<const VectorIterator<string_t>> inputs,
-                       idx_t col_count, std::string& out_result) {
+bool ProcessRow(idx_t row_idx, std::span<const VectorIterator<string_t>> inputs,
+                idx_t col_count, std::string& out_result) {
   Path out_path;
   for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {
     auto& vdata = inputs[col_idx];

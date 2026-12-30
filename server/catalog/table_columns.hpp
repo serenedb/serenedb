@@ -26,6 +26,7 @@
 #include <ranges>
 #include <span>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/oid.hpp"
@@ -40,19 +41,13 @@ inline auto RowColumns(const catalog::TableDefinition& table) {
 
 inline const catalog::Column* FindColumn(const catalog::TableDefinition& table,
                                          ColumnId storage) noexcept {
-  const auto it = absl::c_find_if(
-    table.columns,
-    [&](const catalog::Column& column) { return column.storage == storage; });
-  return it == table.columns.end() ? nullptr : &*it;
+  return irs::FindBy(table.columns, &catalog::Column::storage, storage);
 }
 
 inline const catalog::Constraint* PrimaryKeyOf(
   const catalog::TableDefinition& table) noexcept {
-  const auto it = absl::c_find_if(
-    table.constraints, [](const catalog::Constraint& constraint) {
-      return constraint.type == catalog::Constraint::Type::Primary;
-    });
-  return it == table.constraints.end() ? nullptr : &*it;
+  return irs::FindBy(table.constraints, &catalog::Constraint::type,
+                     catalog::Constraint::Type::Primary);
 }
 
 constexpr bool ForbidsNull(const catalog::Constraint& constraint) noexcept {

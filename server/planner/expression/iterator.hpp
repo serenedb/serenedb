@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <type_traits>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/case.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
@@ -43,10 +45,13 @@ class ExpressionIterator {
   }
   template<typename F>
   static bool AllChild(const Expression& expression, F&& predicate) {
+    return !AnyChild(expression, std::not_fn(std::ref(predicate)));
+  }
+  template<typename F>
+  static bool AllChild(Expression& expression, F&& predicate) {
     return !VisitChildrenUntil(
-      (Expression&)expression, [&](std::unique_ptr<Expression>& child) {
-        return !predicate(static_cast<const Expression&>(*child));
-      });
+      expression,
+      [&](std::unique_ptr<Expression>& child) { return !predicate(*child); });
   }
 
   template<typename F>
@@ -135,6 +140,24 @@ class ExpressionIterator {
     });
   }
 
+  template<typename T, typename F>
+  static bool AllExpression(const Expression& expr, F&& predicate) {
+    return !AnyExpression<T>(expr,
+                             [&](const T& child) { return !predicate(child); });
+  }
+  template<typename F>
+  static bool AnyNode(const Expression& expr, F&& predicate) {
+    return predicate(expr) || AnyChild(expr, [&](const Expression& child) {
+             return AnyNode(child, predicate);
+           });
+  }
+
+  static bool IsCorrelated(const Expression& expr) {
+    return AnyExpression<BoundColumnRefExpression>(
+      expr, [](const BoundColumnRefExpression& colref) {
+        return colref.Depth() > 0;
+      });
+  }
   static bool CapturesErrors(const Expression& expr,
                              bool lazy_arguments = false);
   static bool IsGuarded(const Expression& expr, const Expression& child,

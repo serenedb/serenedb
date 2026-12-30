@@ -36,7 +36,9 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
 
-#define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
+#define TESTS_STRINGIFY(x) #x
+#define TESTS_TO_STRING(x) TESTS_STRINGIFY(x)
+#define SOURCE_LOCATION (__FILE__ ":" TESTS_TO_STRING(__LINE__))
 
 namespace irs {
 

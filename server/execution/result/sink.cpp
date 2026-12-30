@@ -26,11 +26,6 @@
 
 namespace duckdb {
 
-PhysicalResultSink::PhysicalResultSink(PhysicalPlan& physical_plan,
-                                       PreparedStatementData& data,
-                                       ResultOrdering ordering)
-  : PhysicalResultCollector(physical_plan, data), ordering(ordering) {}
-
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -339,8 +334,6 @@ bool PhysicalResultSink::ParallelSink() const {
   // Source order is preserved by keeping the sink single-threaded
   return ordering != ResultOrdering::SOURCE_ORDERED;
 }
-
-bool PhysicalResultSink::SinkOrderDependent() const { return !BatchOrdered(); }
 
 bool PhysicalResultSink::IsStreaming() const {
   // Producers may park: the buffer's lifetime decides whether they drain or

@@ -13,8 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
@@ -32,17 +32,6 @@
 #include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
-
-MultiStageAggregateRewriter::MultiStageAggregateRewriter(
-  Optimizer& optimizer_p, AggregateRewritePolicy policy_p,
-  bool rewrite_distinct_p,
-  optional_ptr<const column_binding_map_t<std::unique_ptr<BaseStatistics>>>
-    statistics_p)
-  : optimizer(optimizer_p),
-    policy(policy_p),
-    rewrite_distinct(rewrite_distinct_p),
-    statistics(statistics_p) {}
-
 namespace {
 
 struct DistinctAggregateSet {
@@ -75,7 +64,7 @@ struct BranchResult {
   std::vector<idx_t> aggregate_indices;
 };
 
-static optional_idx FindExpression(
+optional_idx FindExpression(
   const std::vector<std::unique_ptr<Expression>>& expressions,
   const Expression& needle) {
   for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
@@ -86,8 +75,8 @@ static optional_idx FindExpression(
   return optional_idx();
 }
 
-static void AddOrderExpressions(DistinctAggregateSet& set,
-                                const BoundAggregateExpression& aggregate) {
+void AddOrderExpressions(DistinctAggregateSet& set,
+                         const BoundAggregateExpression& aggregate) {
   if (!aggregate.GetOrderBys()) {
     return;
   }
@@ -101,7 +90,7 @@ static void AddOrderExpressions(DistinctAggregateSet& set,
   }
 }
 
-static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
+std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
   const BoundAggregateExpression& source, const DistinctAggregateSet& set,
   TableIndex input_table, idx_t input_column_offset, idx_t order_column_offset,
   optional_idx filter_column_offset = optional_idx()) {
@@ -149,7 +138,7 @@ static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
   return result;
 }
 
-static std::unique_ptr<LogicalOperator> CreateProjection(
+std::unique_ptr<LogicalOperator> CreateProjection(
   Optimizer& optimizer, std::unique_ptr<LogicalOperator> child,
   TableIndex child_group_index, TableIndex child_aggregate_index,
   const std::vector<std::unique_ptr<Expression>>& groups,
@@ -170,13 +159,11 @@ static std::unique_ptr<LogicalOperator> CreateProjection(
       ColumnBinding(child_aggregate_index, ProjectionIndex(aggregate_idx))));
   }
   projection_index = optimizer.binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(
-    projection_index, std::move(projection_expressions));
-  projection->children.push_back(std::move(child));
-  return std::move(projection);
+  return std::make_unique<LogicalProjection>(
+    projection_index, std::move(projection_expressions), std::move(child));
 }
 
-static BranchResult CreateDistinctBranch(
+BranchResult CreateDistinctBranch(
   Optimizer& optimizer, LogicalAggregate& aggr, const DistinctAggregateSet& set,
   std::unique_ptr<LogicalOperator> input,
   const column_binding_map_t<ColumnBinding>& input_replacements) {
@@ -243,9 +230,7 @@ static BranchResult CreateDistinctBranch(
     final_group_index, final_aggregate_index, std::move(final_aggregates));
   final->groups = std::move(final_groups);
   final->children.push_back(std::move(distinct));
-  if (aggr.has_estimated_cardinality) {
-    final->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  final->CopyEstimateFrom(aggr);
 
   BranchResult result;
   result.aggregate_indices = set.aggregate_indices;
@@ -256,7 +241,7 @@ static BranchResult CreateDistinctBranch(
   return result;
 }
 
-static void RebindRewriteExpression(
+void RebindRewriteExpression(
   std::unique_ptr<Expression>& expr,
   const column_binding_map_t<ColumnBinding>& replacement_map) {
   if (!expr || replacement_map.empty()) {
@@ -271,7 +256,7 @@ static void RebindRewriteExpression(
     });
 }
 
-static optional_idx FindExpression(
+optional_idx FindExpression(
   const std::vector<std::unique_ptr<Expression>>& expressions,
   const std::vector<std::unique_ptr<Expression>>& additional,
   const Expression& needle) {
@@ -287,8 +272,8 @@ static optional_idx FindExpression(
   return optional_idx();
 }
 
-static bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
-                            AggregateRewritePlan& candidate) {
+bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
+                     AggregateRewritePlan& candidate) {
   if (target.plan->stages.size() != candidate.stages.size() ||
       target.plan->result_stage != candidate.result_stage) {
     return false;
@@ -336,16 +321,15 @@ static bool TryMergeRewrite(AggregateRewriteSet& target, idx_t source_index,
   auto result = std::move(candidate.result);
   RebindRewriteExpression(result, replacements);
   for (idx_t stage_idx = 0; stage_idx < additions.size(); stage_idx++) {
-    for (auto& aggregate : additions[stage_idx]) {
-      target.plan->stages[stage_idx].aggregates.push_back(std::move(aggregate));
-    }
+    target.plan->stages[stage_idx].aggregates.append_range(
+      std::views::as_rvalue(additions[stage_idx]));
   }
   target.aggregate_indices.push_back(source_index);
   target.results.push_back(std::move(result));
   return true;
 }
 
-static BranchResult CreateRewriteBranch(
+BranchResult CreateRewriteBranch(
   Optimizer& optimizer, LogicalAggregate& aggr, AggregateRewriteSet& set,
   std::unique_ptr<LogicalOperator> input,
   const column_binding_map_t<ColumnBinding>& input_replacements) {
@@ -586,10 +570,8 @@ static BranchResult CreateRewriteBranch(
   BranchResult result;
   result.aggregate_indices = set.aggregate_indices;
   result.table_index = optimizer.binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(
-    result.table_index, std::move(projection_expressions));
-  projection->children.push_back(std::move(current));
-  result.plan = std::move(projection);
+  result.plan = std::make_unique<LogicalProjection>(
+    result.table_index, std::move(projection_expressions), std::move(current));
 
   for (idx_t stage_idx = outputs.size(); stage_idx > 0; stage_idx--) {
     auto& output = outputs[stage_idx - 1];
@@ -614,7 +596,7 @@ static BranchResult CreateRewriteBranch(
   return result;
 }
 
-static BranchResult CreateRegularBranch(
+BranchResult CreateRegularBranch(
   Optimizer& optimizer, LogicalAggregate& aggr,
   const std::vector<idx_t>& aggregate_indices,
   std::unique_ptr<LogicalOperator> input,
@@ -640,9 +622,7 @@ static BranchResult CreateRegularBranch(
     std::move(regular_aggregates));
   regular->groups = std::move(regular_groups);
   regular->children.push_back(std::move(input));
-  if (aggr.has_estimated_cardinality) {
-    regular->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  regular->CopyEstimateFrom(aggr);
 
   BranchResult result;
   result.aggregate_indices = aggregate_indices;
@@ -653,7 +633,7 @@ static BranchResult CreateRegularBranch(
   return result;
 }
 
-static std::unique_ptr<LogicalOperator> JoinBranches(
+std::unique_ptr<LogicalOperator> JoinBranches(
   const std::vector<BranchResult>& branches,
   std::vector<std::unique_ptr<LogicalOperator>> branch_plans,
   const std::vector<std::unique_ptr<Expression>>& groups) {
@@ -755,8 +735,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
       return false;
     }
     for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
-      if (aggr.grouping_sets[0].find(ProjectionIndex(group_idx)) ==
-          aggr.grouping_sets[0].end()) {
+      if (!aggr.grouping_sets[0].contains(ProjectionIndex(group_idx))) {
         return false;
       }
     }
@@ -942,9 +921,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
   std::unique_ptr<LogicalOperator> result = std::make_unique<LogicalProjection>(
     final_projection_index, std::move(projection_expressions));
   result->children.push_back(std::move(joined));
-  if (aggr.has_estimated_cardinality) {
-    result->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  result->CopyEstimateFrom(aggr);
 
   if (needs_cte) {
     // DEFAULT keeps the shared input eligible for direct streaming fan-out
@@ -955,9 +932,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
       std::move(cte_name), cte_index, input_types.size(),
       std::move(op->children[0]), std::move(result),
       CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-    if (aggr.has_estimated_cardinality) {
-      result->SetEstimatedCardinality(aggr.estimated_cardinality);
-    }
+    result->CopyEstimateFrom(aggr);
   }
 
   result->ResolveOperatorTypes();
@@ -971,8 +946,6 @@ void MultiStageAggregateRewriter::VisitOperator(
   LogicalOperatorVisitor::VisitOperator(op);
   TryRewrite(op);
 }
-
-bool MultiStageAggregateRewriter::WasChanged() const { return changed; }
 
 std::unique_ptr<Expression> MultiStageAggregateRewriter::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {

@@ -42,10 +42,6 @@ BindResult WhereBinder::BindExpression(
   }
 }
 
-std::string WhereBinder::UnsupportedAggregateMessage() {
-  return "WHERE clause cannot contain aggregates!";
-}
-
 bool WhereBinder::TryResolveAliasReference(
   ColumnRefExpression& colref, idx_t depth, bool root_expression,
   BindResult& result, std::unique_ptr<ParsedExpression>& expr_ptr) {

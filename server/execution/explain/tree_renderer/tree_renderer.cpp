@@ -41,10 +41,6 @@ void TreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-std::unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
-  return std::make_unique<PrinterTreeRenderer>();
-}
-
 std::string TreeRenderer::RenderProfilerDisabled() {
   return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to "
          "enable profiling!";

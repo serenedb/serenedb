@@ -150,7 +150,7 @@ inline bool TryDivideInterval(interval_t left, double right,
 
 struct MultiplyOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left * right;
   }
 };
@@ -252,8 +252,8 @@ template<>
 inline bool TryDecimalMultiply::Operation(hugeint_t left, hugeint_t right,
                                           hugeint_t& result) {
   return TryMultiplyOperator::Operation(left, right, result) &&
-         result > -Hugeint::POWERS_OF_TEN[38] &&
-         result < Hugeint::POWERS_OF_TEN[38];
+         result > -kPowersOfTen<hugeint_t>[38] &&
+         result < kPowersOfTen<hugeint_t>[38];
 }
 
 struct DecimalMultiplyOverflowCheck {

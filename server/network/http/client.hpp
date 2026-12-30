@@ -39,6 +39,7 @@
 
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "server/network/http/method.hpp"
 
 namespace duckdb {
 
@@ -50,25 +51,15 @@ namespace irs::http {
 
 using Clock = std::chrono::steady_clock;
 
-enum class Method : uint8_t {
-  Get,
-  Head,
-  Put,
-  Post,
-  Delete,
-  Options,
-  Patch,
-};
-
-inline constexpr size_t kMethods = 7;
 inline constexpr uint64_t kUnknownSize = std::numeric_limits<uint64_t>::max();
-
-std::string_view MethodName(Method method) noexcept;
 
 struct Header {
   std::string_view name;
   std::string_view value;
 };
+
+std::string BasicCredentials(std::string_view user, std::string_view password);
+bool SecureUrl(std::string_view url);
 
 struct Stats {
   std::atomic<uint64_t> requests[kMethods] = {};
@@ -222,7 +213,9 @@ class Exchange final : public duckdb::InterruptListener {
   bool Attempt();
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
-  bool Retry(bool throttled, std::string_view retry_after);
+  bool Retry(bool throttled, std::string_view retry_after) {
+    return _budget.Wait(throttled, retry_after) && !Stopped();
+  }
   bool Repeatable() const noexcept {
     return _method != Method::Post && !_request.once;
   }
@@ -348,6 +341,7 @@ struct Response {
 
 //! Throws irs::QueryCanceled when the running query is cancelled meanwhile
 Response Fetch(const Request& request, const Options& options);
+Response Fetch(Request request, std::string_view body, const Options& options);
 
 void SetPoolCapacity(std::optional<size_t> capacity);
 void FitPoolCapacity(int64_t async_threads);

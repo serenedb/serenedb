@@ -28,12 +28,10 @@ class LambdaRefExpression : public ParsedExpression {
 
  public:
   idx_t LambdaIndex() const { return lambda_idx; }
-  idx_t& LambdaIndexMutable() { return lambda_idx; }
   const Identifier& ColumnName() const { return column_name; }
-  Identifier& ColumnNameMutable() { return column_name; }
 
   bool IsScalar() const override;
-  Identifier GetName() const override;
+  Identifier GetName() const override { return column_name; }
   std::string ToString() const override;
   bool Equals(const ParsedExpression& other) const override;
   hash_t NodeHash() const override;

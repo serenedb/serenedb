@@ -123,8 +123,8 @@ GenericCopyOption PEGTransformerFactory::TransformExplainOption(
     copy_option.children.push_back(
       downCast<ConstantExpression>(*expr).GetLiteral().ToValue());
   } else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    copy_option.children.push_back(
-      Value(downCast<ColumnRefExpression>(*expr).GetColumnName()));
+    copy_option.children.emplace_back(
+      downCast<ColumnRefExpression>(*expr).GetColumnName());
   } else {
     copy_option.expression = std::move(expr);
   }

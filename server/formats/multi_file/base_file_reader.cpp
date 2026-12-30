@@ -18,36 +18,17 @@
 
 namespace duckdb {
 
-std::unique_ptr<BaseStatistics> BaseFileReader::GetStatistics(
-  ClientContext& context, const Identifier& name) {
-  return nullptr;
-}
-
-std::unique_ptr<BaseStatistics> BaseFileReader::GetVirtualColumnStatistics(
-  ClientContext& context, column_t virtual_column_id) {
-  return nullptr;
-}
-
 std::shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Union by name not supported for reader of type ",
                           GetReaderType()));
 }
 
-void BaseFileReader::PrepareScan(ClientContext&, GlobalTableFunctionState&,
-                                 LocalTableFunctionState&) {}
-
 AsyncResult BaseFileReader::ScheduleIO(ClientContext&,
                                        GlobalTableFunctionState&,
                                        LocalTableFunctionState&) {
   return SourceResultType::HAVE_MORE_OUTPUT;
 }
-
-void BaseFileReader::PrepareReader(ClientContext& context,
-                                   GlobalTableFunctionState&) {}
-
-void BaseFileReader::PrepareReadAhead(ClientContext& context,
-                                      GlobalTableFunctionState&) {}
 
 void BaseFileReader::Lookup(ClientContext&, GlobalTableFunctionState&,
                             LocalTableFunctionState&, std::span<const int64_t>,
@@ -57,18 +38,8 @@ void BaseFileReader::Lookup(ClientContext&, GlobalTableFunctionState&,
     ERR_MSG("Reader ", GetReaderType(), " does not support Lookup"));
 }
 
-void BaseFileReader::FinishFile(ClientContext& context,
-                                GlobalTableFunctionState& gstate) {}
-
-double BaseFileReader::GetProgressInFile(ClientContext& context) { return 0; }
-
 InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
   return {};
-}
-
-bool BaseFileReader::ListPartitions(ClientContext& context,
-                                    std::vector<PartitionStatistics>& result) {
-  return false;
 }
 
 void BaseFileReader::SetPartitionsToScan(
@@ -76,11 +47,6 @@ void BaseFileReader::SetPartitionsToScan(
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("Reader ", GetReaderType(),
                           " does not support SetPartitionsToScan"));
-}
-
-std::unique_ptr<BaseStatistics> BaseUnionData::GetStatistics(
-  ClientContext& context, const Identifier& name) {
-  return nullptr;
 }
 
 }  // namespace duckdb

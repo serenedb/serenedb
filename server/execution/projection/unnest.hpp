@@ -37,10 +37,14 @@ class PhysicalUnnest : public PhysicalOperator {
 
  public:
   std::unique_ptr<OperatorState> GetOperatorState(
-    ExecutionContext& context) const override;
+    ExecutionContext& context) const override {
+    return PhysicalUnnest::GetState(context, select_list);
+  }
   OperatorResultType Execute(ExecutionContext& context, DataChunk& input,
-                             DataChunk& chunk, GlobalOperatorState& gstate,
-                             OperatorState& state) const override;
+                             DataChunk& chunk, GlobalOperatorState&,
+                             OperatorState& state) const override {
+    return ExecuteInternal(context, input, chunk, state, select_list);
+  }
 
   bool ParallelOperator() const override { return true; }
 

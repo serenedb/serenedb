@@ -54,12 +54,4 @@ const AxisOrder& AxisOrder::Get(const ExpressionState& state) {
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
 }
 
-std::unique_ptr<FunctionData> AxisOrder::Copy() const {
-  return std::make_unique<AxisOrder>(always_xy);
-}
-
-bool AxisOrder::Equals(const FunctionData& other) const {
-  return always_xy == downCast<AxisOrder>(other).always_xy;
-}
-
 }  // namespace duckdb

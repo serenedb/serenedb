@@ -35,6 +35,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "server/catalog/builtin_text.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
@@ -102,12 +103,7 @@ std::unique_ptr<ParsedExpression> ParameterReference(const Identifier& name) {
 }
 
 size_t PositionOf(const ParameterExpression& parameter) {
-  const std::string_view written = parameter.Identifier();
-  size_t position = 0;
-  const auto* end = written.data() + written.size();
-  const auto [parsed, error] =
-    fast_float::from_chars(written.data(), end, position);
-  return error == std::errc{} && parsed == end ? position : 0;
+  return irs::ParseNumber<size_t>(parameter.Identifier()).value_or(0);
 }
 
 void NameParameters(std::unique_ptr<ParsedExpression>& expression,

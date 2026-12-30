@@ -71,7 +71,7 @@ struct CSVOption {  // NOLINT: work-around bug in clang-tidy
   bool operator==(const T& other) const { return value == other; }
 
   //! Returns CSV Option value
-  inline const T& GetValue() const { return value; }
+  const T& GetValue() const { return value; }
   bool IsSetByUser() const { return set_by_user; }
 
   //! Returns a formatted string with information regarding how this option was

@@ -12,8 +12,10 @@
 #include <cmath>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -53,84 +55,37 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
   return result;
 }
 
-date_t ICUMakeDate::ToDate(ClientContext& context, timestamp_tz_t instant) {
-  return Operation(BindData::Gregorian(context)->calendar.get(), instant);
-}
-
+template<typename SOURCE>
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto& cast_data = downCast<CastData>(*parameters.cast_data);
-  auto& info = downCast<BindData>(*cast_data.info);
-  CalendarPtr calendar;
-  auto row = [&](timestamp_tz_t input) {
-    if (!calendar) {
-      calendar = info.calendar->Copy();
-    }
-    return Operation(calendar.get(), input);
-  };
-  if (ICUZoneCasts::TryCast<timestamp_tz_t, date_t>(info.lut.get(), source,
-                                                    result, count, row)) {
-    return true;
-  }
-  UnaryExecutor::Execute<timestamp_tz_t, date_t>(source, result, count, row);
-  return true;
-}
-
-bool ICUMakeDate::CastNsToDate(Vector& source, Vector& result, idx_t count,
-                               CastParameters& parameters) {
-  auto& cast_data = downCast<CastData>(*parameters.cast_data);
-  auto& info = downCast<BindData>(*cast_data.info);
-  CalendarPtr calendar(info.calendar->Copy());
-
-  UnaryExecutor::Execute<timestamp_tz_ns_t, date_t>(
-    source, result, count, [&](timestamp_tz_ns_t input) {
+  CalendarRows rows(parameters);
+  ICUZoneCasts::Execute<SOURCE, date_t>(
+    rows.GetTable(), source, result, count, [&](SOURCE input) {
       if (!input.IsFinite()) {
         return Timestamp::GetDate(timestamp_t(input.value));
       }
-      // the date only needs the microsecond instant: floor the nanoseconds so
-      // no instant moves past midnight
-      const auto nanos = input.value;
-      const auto micros = nanos / Interval::NANOS_PER_MICRO -
-                          (nanos % Interval::NANOS_PER_MICRO < 0);
-      return Operation(calendar.get(), timestamp_tz_t(micros));
+      return Operation(rows.GetCalendar(), DateTrunc::ToMicros(input));
     });
   return true;
 }
 
-static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
-  BindCastInput& input) {
-  if (!input.context) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Missing context for TIMESTAMPTZ to DATE cast."));
-  }
-  if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CANNOT_COERCE),
-      ERR_MSG(
-        "Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit "
-        "time zone has been disabled  - use \"AT TIME ZONE ...\""));
-  }
-  return std::make_unique<ICUDateFunc::CastData>(
-    ICUDateFunc::BindData::Gregorian(*input.context));
-}
+template bool ICUMakeDate::CastToDate<timestamp_tz_t>(Vector&, Vector&, idx_t,
+                                                      CastParameters&);
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput& input,
                                           const LogicalType& source,
                                           const LogicalType& target) {
-  return BoundCastInfo(CastToDate, BindCastToDateData(input));
-}
-
-BoundCastInfo ICUMakeDate::BindCastNsToDate(BindCastInput& input,
-                                            const LogicalType& source,
-                                            const LogicalType& target) {
-  return BoundCastInfo(CastNsToDate, BindCastToDateData(input));
+  auto cast_data = BindImplicitZone(input, "TIMESTAMP WITH TIME ZONE", "DATE");
+  return irs::Resolve<LogicalInstantTypes>(source.id(), [&]<typename SOURCE> {
+    return BoundCastInfo(CastToDate<SOURCE>, std::move(cast_data));
+  });
 }
 
 void ICUMakeDate::AddCasts(BuiltinFunctions& loader) {
   loader.AddCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::DATE,
                          BindCastToDate);
   loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::DATE,
-                         BindCastNsToDate);
+                         BindCastToDate);
 }
 
 struct ICUMakeTimestampTZFunc : public ICUDateFunc {
@@ -218,32 +173,17 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
     }
   }
 
-  template<typename TA>
-  static ScalarFunction GetSenaryFunction(const LogicalTypeId& type) {
-    ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, Execute<TA>, Bind);
-    function.GetSignature()
-      .AddParameter("year", type)
-      .AddParameter("month", type)
-      .AddParameter("day", type)
-      .AddParameter("hour", type)
-      .AddParameter("minute", type)
-      .AddParameter("seconds", LogicalType::DOUBLE);
-    function.SetFallible();
-    function.SetInitStateCallback(InitCalendarCache);
-    return function;
-  }
-
-  template<typename TA>
-  static ScalarFunction GetSeptenaryFunction(const LogicalTypeId& type) {
-    ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, Execute<TA>, Bind);
-    function.GetSignature()
-      .AddParameter("year", type)
-      .AddParameter("month", type)
-      .AddParameter("day", type)
-      .AddParameter("hour", type)
-      .AddParameter("minute", type)
-      .AddParameter("seconds", LogicalType::DOUBLE)
-      .AddParameter("timezone", LogicalType::VARCHAR);
+  static ScalarFunction GetFieldsFunction(bool with_zone) {
+    ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, Execute<int64_t>,
+                            Bind);
+    auto& signature = function.GetSignature();
+    for (const auto* field : {"year", "month", "day", "hour", "minute"}) {
+      signature.AddParameter(field, LogicalType::BIGINT);
+    }
+    signature.AddParameter("seconds", LogicalType::DOUBLE);
+    if (with_zone) {
+      signature.AddParameter("timezone", LogicalType::VARCHAR);
+    }
     function.SetFallible();
     function.SetInitStateCallback(InitCalendarCache);
     return function;
@@ -251,8 +191,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 
   static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
     ScalarFunctionSet set{name};
-    set.AddFunction(GetSenaryFunction<int64_t>(LogicalType::BIGINT));
-    set.AddFunction(GetSeptenaryFunction<int64_t>(LogicalType::BIGINT));
+    set.AddFunction(GetFieldsFunction(false));
+    set.AddFunction(GetFieldsFunction(true));
     ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, FromMicros<int64_t>);
     function.GetSignature().AddParameter("micros", LogicalType::BIGINT);
     function.SetFallible();

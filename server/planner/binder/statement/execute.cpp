@@ -149,19 +149,18 @@ bool IsAssigned(const LogicalType& from, const LogicalType& to) {
 
 size_t CountFailingCasts(LogicalOperator& plan) {
   size_t count = 0;
-  for (const auto& child : plan.children) {
-    count += CountFailingCasts(*child);
-  }
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](std::unique_ptr<Expression>* root) {
-      ExpressionIterator::EnumerateExpression(
-        *root, [&](std::unique_ptr<Expression>& expression) {
-          count += BoundCastExpression::IsCast(*expression) &&
-                   BoundCastExpression::GetBoundCast(
-                     downCast<BoundFunctionExpression>(*expression))
-                     .IsNullCast();
-        });
-    });
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    LogicalOperatorVisitor::EnumerateExpressions(
+      op, [&](std::unique_ptr<Expression>* root) {
+        ExpressionIterator::EnumerateExpression(
+          *root, [&](std::unique_ptr<Expression>& expression) {
+            count += BoundCastExpression::IsCast(*expression) &&
+                     BoundCastExpression::GetBoundCast(
+                       downCast<BoundFunctionExpression>(*expression))
+                       .IsNullCast();
+          });
+      });
+  });
   return count;
 }
 

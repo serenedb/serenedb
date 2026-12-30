@@ -170,7 +170,7 @@ struct RuntimeNullBinaryWrapper {
     return left + right;
   }
 
-  static bool AddsNulls() { return true; }
+  static constexpr bool ADDS_NULLS = true;
 };
 
 struct TernaryAdd {

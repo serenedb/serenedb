@@ -51,7 +51,7 @@ struct ST_GeneratePoints {
     auto result = std::make_unique<GeneratePointsBindData>();
 
     return_types.push_back(GeoTypes::POINT_2D());
-    names.push_back("point");
+    names.emplace_back("point");
 
     if (absl::c_any_of(input.inputs, std::mem_fn(&Value::IsNull))) {
       return std::move(result);
@@ -90,10 +90,9 @@ struct ST_GeneratePoints {
   //------------------------------------------------------------------------------------------------------------------
   struct GeneratePointsState final : GlobalTableFunctionState {
     RandomEngine rng;
-    idx_t current_idx;
+    idx_t current_idx{0};
 
-    explicit GeneratePointsState(const int64_t seed)
-      : rng(seed), current_idx(0) {}
+    explicit GeneratePointsState(const int64_t seed) : rng(seed) {}
   };
 
   static std::unique_ptr<GlobalTableFunctionState> Init(

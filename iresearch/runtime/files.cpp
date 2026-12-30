@@ -50,19 +50,15 @@ FileSystem& RuntimeFileSystem::GetFileSystem() const {
   return *irs::Runtime::Get().Config().file_system;
 }
 
-bool RuntimeFileSystem::IsRemote(std::string_view path) {
-  return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
-}
-
 void RuntimeFileSystem::ForgetRemoteFile(const std::string& path) {
-  if (IsRemote(path)) {
+  if (IsRemoteFile(path)) {
     irs::Runtime::Get().FileCache().ForgetFile(path);
   }
 }
 
 std::shared_ptr<InputFile> RuntimeFileSystem::OpenBlockFile(
   const std::string& path, optional_ptr<const WrittenFile> written) {
-  if (!IsRemote(path)) {
+  if (!IsRemoteFile(path)) {
     return OpenerFileSystem::OpenBlockFile(path, written);
   }
   auto& cache = irs::Runtime::Get().FileCache();
@@ -246,7 +242,7 @@ class RemoteFileWriter final : public FileWriter {
 
 std::unique_ptr<FileWriter> RuntimeFileSystem::OpenFileWriter(
   const std::string& path, optional_ptr<FileOpener> opener) {
-  if (!IsRemote(path)) {
+  if (!IsRemoteFile(path)) {
     return OpenerFileSystem::OpenFileWriter(path, opener);
   }
   auto handle = OpenFile(
@@ -321,7 +317,7 @@ bool RuntimeFileSystem::RemoveDirectoryExtended(
   optional_ptr<FileOpener> opener) {
   const auto removed =
     OpenerFileSystem::RemoveDirectoryExtended(directory, options, opener);
-  if (IsRemote(directory)) {
+  if (IsRemoteFile(directory)) {
     irs::Runtime::Get().FileCache().ForgetDirectory(directory);
   }
   return removed;
@@ -340,7 +336,5 @@ static FileSystem& ResolveLocalFileSystem(std::unique_ptr<FileSystem>& owned) {
 
 RuntimeLocalFileSystem::RuntimeLocalFileSystem()
   : local_fs(ResolveLocalFileSystem(owned_file_system)) {}
-
-FileSystem& RuntimeLocalFileSystem::GetFileSystem() const { return local_fs; }
 
 }  // namespace duckdb

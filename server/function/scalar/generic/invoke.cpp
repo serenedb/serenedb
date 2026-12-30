@@ -28,8 +28,8 @@
 namespace duckdb {
 namespace {
 
-static void PropagateLambdaProperties(BoundScalarFunction& function,
-                                      const Expression& lambda_expr) {
+void PropagateLambdaProperties(BoundScalarFunction& function,
+                               const Expression& lambda_expr) {
   if (lambda_expr.IsVolatile()) {
     function.SetVolatile();
   }
@@ -53,11 +53,7 @@ struct LambdaInvokeData final : public LambdaFunctionData {
     return LambdaExpressionEquals(lambda_expr, other.lambda_expr);
   }
 
-  //! Writes nothing: the lambda is serialized as the first child
-  static void Serialize(Serializer&, const optional_ptr<FunctionData>,
-                        const BoundScalarFunction&) {}
-
-  //! Deserializes a lambda function's bind data
+  //! The lambda is serialized as the first child
   static std::unique_ptr<FunctionData> Deserialize(
     Deserializer& deserializer, BoundScalarFunction& function) {
     const auto& arguments =
@@ -379,7 +375,6 @@ ScalarFunction InvokeFun::GetFunction() {
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   fun.SetBindLambdaCallback(LambdaInvokeBindParameters);
   fun.SetInitStateCallback(LambdaInvokeState::Init);
-  fun.SetSerializeCallback(LambdaInvokeData::Serialize);
   fun.SetDeserializeCallback(LambdaInvokeData::Deserialize);
   // the lambda expression that is executed for every row can throw
   fun.SetFallible();

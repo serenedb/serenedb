@@ -16,9 +16,6 @@
 
 namespace duckdb {
 
-PipelineEvent::PipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
-
 void PipelineEvent::Schedule() {
   auto event = shared_from_this();
   auto& executor = pipeline->executor;
@@ -29,11 +26,5 @@ void PipelineEvent::Schedule() {
     executor.PushError(irs::pg::ToSqlError(std::current_exception()));
   }
 }
-
-bool PipelineEvent::AutoFinishWithoutTasks() const {
-  return !pipeline->IsExternalInput();
-}
-
-void PipelineEvent::FinishEvent() {}
 
 }  // namespace duckdb

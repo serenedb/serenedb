@@ -79,20 +79,6 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
   return &get;
 }
 
-LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function,
-                       std::unique_ptr<FunctionData> bind_data,
-                       std::vector<LogicalType> returned_types,
-                       std::vector<Identifier> returned_names,
-                       virtual_column_map_t virtual_columns_p)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_GET),
-    table_index(table_index),
-    function(std::move(function)),
-    bind_data(std::move(bind_data)),
-    returned_types(std::move(returned_types)),
-    names(std::move(returned_names)),
-    virtual_columns(std::move(virtual_columns_p)),
-    extra_info() {}
-
 const sdb::catalog::TableDefinition* LogicalGet::GetTable() const {
   const auto* local =
     relation ? std::get_if<sdb::catalog::LocalRelation>(&*relation) : nullptr;
@@ -126,21 +112,7 @@ void LogicalGet::AddScanParams(MAP& result) const {
   }
   result["Column Filter"] = std::move(filters_info);
 
-  if (extra_info.sample_options) {
-    result["Sample Method"] = absl::StrCat(
-      "System: ", extra_info.sample_options->sample_size.ToString(),
-      extra_info.sample_options->is_percentage ? "%" : " rows");
-  }
-
-  if (!extra_info.file_filters.empty()) {
-    result["File Filters"] = extra_info.file_filters;
-    if (extra_info.filtered_files.IsValid() &&
-        extra_info.total_files.IsValid()) {
-      result["Scanning Files"] =
-        absl::StrCat(extra_info.filtered_files.GetIndex(), "/",
-                     extra_info.total_files.GetIndex());
-    }
-  }
+  extra_info.AddParams(result);
 }
 
 InsertionOrderPreservingMap<std::string> LogicalGet::ParamsToString() const {
@@ -172,22 +144,10 @@ InsertionOrderPreservingMap<ExplainValue> LogicalGet::ParamsToValue() const {
   return result;
 }
 
-void LogicalGet::SetColumnIds(std::vector<ColumnIndex>&& column_ids) {
-  this->column_ids = std::move(column_ids);
-}
-
 ProjectionIndex LogicalGet::AddColumnId(column_t column_id) {
   ProjectionIndex result(column_ids.size());
   column_ids.emplace_back(column_id);
   return result;
-}
-
-const std::vector<ColumnIndex>& LogicalGet::GetColumnIds() const {
-  return column_ids;
-}
-
-std::vector<ColumnIndex>& LogicalGet::GetMutableColumnIds() {
-  return column_ids;
 }
 
 ProjectionIndex LogicalGet::TryGetProjectionIndex(idx_t col_idx) const {
@@ -206,11 +166,6 @@ const ColumnIndex& LogicalGet::GetColumnIndex(ColumnBinding binding) const {
                             "match LogicalGet table index"));
   }
   return column_ids[binding.column_index];
-}
-
-const ColumnIndex& LogicalGet::GetColumnIndex(
-  ProjectionIndex proj_index) const {
-  return GetColumnIndex(ColumnBinding(table_index, proj_index));
 }
 
 std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {

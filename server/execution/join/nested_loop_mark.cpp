@@ -11,7 +11,9 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -96,7 +98,7 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
     ConstantVector::Reference(left_reference, count_t(rcount), left, i, lcount);
     ValidityMask null_mask(rcount);
     null_mask.SetAllValid(rcount);
-    const auto count = [&]() -> idx_t {
+    const auto count = [&] -> idx_t {
       switch (comparison_type) {
         case ExpressionType::COMPARE_EQUAL:
           return VectorOperations::Equals(left_reference, right, nullptr,
@@ -144,54 +146,15 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
 template<typename OP>
 static void MarkJoinSwitch(const Vector& left, const Vector& right,
                            idx_t lcount, idx_t rcount, bool found_match[]) {
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TemplatedMarkJoin<int8_t, OP>(left, right, lcount, rcount,
-                                           found_match);
-    case PhysicalType::INT16:
-      return TemplatedMarkJoin<int16_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT32:
-      return TemplatedMarkJoin<int32_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT64:
-      return TemplatedMarkJoin<int64_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::INT128:
-      return TemplatedMarkJoin<hugeint_t, OP>(left, right, lcount, rcount,
-                                              found_match);
-    case PhysicalType::UINT8:
-      return TemplatedMarkJoin<uint8_t, OP>(left, right, lcount, rcount,
-                                            found_match);
-    case PhysicalType::UINT16:
-      return TemplatedMarkJoin<uint16_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT32:
-      return TemplatedMarkJoin<uint32_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT64:
-      return TemplatedMarkJoin<uint64_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    case PhysicalType::UINT128:
-      return TemplatedMarkJoin<uhugeint_t, OP>(left, right, lcount, rcount,
-                                               found_match);
-    case PhysicalType::FLOAT:
-      return TemplatedMarkJoin<float, OP>(left, right, lcount, rcount,
-                                          found_match);
-    case PhysicalType::DOUBLE:
-      return TemplatedMarkJoin<double, OP>(left, right, lcount, rcount,
-                                           found_match);
-    case PhysicalType::INTERVAL:
-      return TemplatedMarkJoin<interval_t, OP>(left, right, lcount, rcount,
-                                               found_match);
-    case PhysicalType::VARCHAR:
-      return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount,
-                                             found_match);
-    default:
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      return TemplatedMarkJoin<T, OP>(left, right, lcount, rcount, found_match);
+    },
+    [&] {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for mark join!"));
-  }
+    });
 }
 
 static void MarkJoinComparisonSwitch(const Vector& left, const Vector& right,

@@ -394,12 +394,12 @@ struct ICUStrptime : public ICUDateFunc {
       str, len, us, true, has_offset, tz, nanos, parameters.strict);
     if (success != TimestampCastResult::SUCCESS) {
       const bool out_of_range = success == TimestampCastResult::ERROR_RANGE;
-      HandleCastError::AssignError(out_of_range ? Timestamp::RangeError(input)
-                                                : Timestamp::FormatError(input),
-                                   parameters,
-                                   out_of_range
-                                     ? ERRCODE_DATETIME_FIELD_OVERFLOW
-                                     : ERRCODE_INVALID_DATETIME_FORMAT);
+      HandleCastError::AssignError(
+        out_of_range ? Timestamp::RangeError(input.AsView())
+                     : Timestamp::FormatError(input.AsView()),
+        parameters,
+        out_of_range ? ERRCODE_DATETIME_FIELD_OVERFLOW
+                     : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
       // Convert parts to a TZ (default or parsed) if no offset was provided
@@ -457,7 +457,8 @@ struct ICUStrptime : public ICUDateFunc {
         timestamp_t us(ts_us->value);
         timestamp_ns_t result;
         if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+          HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
+                                       parameters,
                                        ERRCODE_DATETIME_FIELD_OVERFLOW);
           all_converted = false;
           return std::nullopt;
@@ -470,8 +471,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimeTZ(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
     CalendarPtr cal(info.calendar->Copy());
     const auto& session_zone = cal->GetTimeZone();
@@ -737,8 +737,7 @@ struct ICUStrftime : public ICUDateFunc {
   template<typename T>
   static bool CastToVarchar(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     const auto zone = info.zone.get();
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
       return CastOperation<T>(zone, input, result);

@@ -11,7 +11,9 @@
 
 #include "server/parser/expression/window.hpp"
 
-#include "iresearch/types/name/quoting.hpp"
+#include <ranges>
+
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -41,27 +43,6 @@ static std::unique_ptr<Expression> CastWindowExpression(
   return BoundCastExpression::AddCastToType(binder, std::move(bound), type);
 }
 
-static bool IsRangeType(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static LogicalType BindRangeExpression(
   ClientContext& context, std::string_view name,
   std::unique_ptr<Expression>& bound, std::unique_ptr<Expression>& bound_order,
@@ -87,7 +68,8 @@ static LogicalType BindRangeExpression(
     function_binder.BindScalarFunction(name, std::move(children), true);
   // +/- can be applied to non-scalar types,
   // so we can't rely on function binding to catch all problems.
-  if (!IsRangeType(function->GetReturnType())) {
+  if (!NumericTypes::With<interval_t>::Contains(
+        function->GetReturnType().InternalType())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Invalid type for Window RANGE expression"),
                     CURSOR_POS(error_context));
@@ -298,21 +280,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
                                     bound_order->GetReturnType());
   }
 
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(window.GetArguments().size());
-  for (idx_t arg_idx = 0; arg_idx < window.GetArgumentsMutable().size();
-       arg_idx++) {
-    auto& arg = window.GetArgumentsMutable()[arg_idx];
-    auto bound_arg = std::move(bound_args[arg_idx]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments =
+    FunctionBinder::WithNames(window.GetArguments(), std::move(bound_args));
 
   //  Determine the function type.
   LogicalType sql_type;
@@ -417,9 +386,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     sql_type, std::move(aggregate), std::move(window_func),
     std::move(bind_info));
   result->GetChildrenMutable() = std::move(children);
-  for (auto& bound_partition : bound_partitions) {
-    result->PartitionsMutable().push_back(std::move(bound_partition));
-  }
+  result->PartitionsMutable().append_range(
+    std::views::as_rvalue(bound_partitions));
   result->IgnoreNullsMutable() = window.IgnoreNulls();
   result->DistinctMutable() = window.Distinct();
 

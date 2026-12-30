@@ -11,6 +11,7 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -136,11 +137,11 @@ class WKTParser {
   const char* beg;
   const char* end;
   const char* pos;
-  uint32_t depth;
+  uint32_t depth{0};
 
  private:
   WKTParser(const char* text, size_t size)
-    : beg(text), end(text + size), pos(text), depth(0) {}
+    : beg(text), end(text + size), pos(text) {}
 
   bool TryMatch(char c) {
     if (pos < end && *pos == c) {
@@ -308,7 +309,7 @@ class WKTParser {
   }
 };
 
-static std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
+std::string TryExtractIDFromWKTNode(const WKTKeyword& keyword) {
   auto& children = keyword.GetChildren();
   for (const auto& child : children) {
     if (!child->IsKeyword()) {
@@ -562,51 +563,16 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
 //----------------------------------------------------------------------------------------------------------------------
 bool CoordinateReferenceSystem::TryParseAuthCode(
   std::string_view text, CoordinateReferenceSystem& result) {
-  auto beg = text.data();
-  auto end = beg + text.size();
-
-  // Remove whitespace
-  while (beg != end) {
-    if (!absl::ascii_isspace(*beg)) {
-      break;
-    }
-    beg++;
+  text = absl::StripAsciiWhitespace(text);
+  const auto colon = text.find(':');
+  if (colon == std::string_view::npos ||
+      !absl::c_all_of(text.substr(0, colon), absl::ascii_isalpha) ||
+      !absl::c_all_of(text.substr(colon + 1), absl::ascii_isalnum)) {
+    return false;
   }
-  while (end != beg) {
-    if (!absl::ascii_isspace(*(end - 1))) {
-      break;
-    }
-    end--;
-  }
-
-  for (auto colon_pos = beg; colon_pos != end; colon_pos++) {
-    if (*colon_pos == ':') {
-      bool auth_valid = true;
-      for (auto ptr = beg; ptr != colon_pos; ptr++) {
-        if (!absl::ascii_isalpha(*ptr)) {
-          auth_valid = false;
-          break;
-        }
-      }
-
-      bool code_valid = true;
-      for (auto ptr = colon_pos + 1; ptr != end; ptr++) {
-        if (!absl::ascii_isalnum(*ptr)) {
-          code_valid = false;
-          break;
-        }
-      }
-
-      if (auth_valid && code_valid) {
-        // Valid AUTH:CODE
-        result.type = CoordinateReferenceSystemType::AUTH_CODE;
-        result.definition.assign(beg, UnsafeNumericCast<size_t>(end - beg));
-        return true;
-      }
-      break;
-    }
-  }
-  return false;
+  result.type = CoordinateReferenceSystemType::AUTH_CODE;
+  result.definition = text;
+  return true;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -614,21 +580,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(
 //----------------------------------------------------------------------------------------------------------------------
 void CoordinateReferenceSystem::ParseDefinition(
   std::string_view definition, CoordinateReferenceSystem& result) {
-  if (definition.empty()) {
-    result.type = CoordinateReferenceSystemType::INVALID;
-    return;
-  }
-
-  // Check if the text is all whitespace
-  auto all_space = true;
-  for (const auto c : definition) {
-    if (!absl::ascii_isspace(c)) {
-      all_space = false;
-      break;
-    }
-  }
-
-  if (all_space) {
+  if (absl::StripAsciiWhitespace(definition).empty()) {
     result.type = CoordinateReferenceSystemType::INVALID;
     return;
   }

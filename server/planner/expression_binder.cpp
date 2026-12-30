@@ -18,6 +18,7 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -26,24 +27,30 @@
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/match_recognize.hpp"
-#include "server/parser/expression/list.hpp"
+#include "server/parser/expression/array_operator.hpp"
+#include "server/parser/expression/between.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/lambdaref.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/parameter.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/type.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 
 namespace duckdb {
-
-BindResult::BindResult(irs::pg::SqlErrorData error)
-  : error(std::make_unique<irs::pg::SqlErrorData>(std::move(error))) {}
-
-BindResult::BindResult(absl::FunctionRef<void(irs::pg::SqlErrorData&)> fill)
-  : BindResult(irs::pg::MakeSqlErrorData(fill)) {}
-
-ExpressionBinder::ExpressionBinder(Binder& binder, ClientContext& context)
-  : binder(binder), context(context) {}
-
-ExpressionBinder::~ExpressionBinder() = default;
 
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression& col_ref) {
   if (col_ref.IsMacroArgument()) {
@@ -239,16 +246,13 @@ std::unique_ptr<Expression> ExpressionBinder::BindChild(
 }
 
 void ExpressionBinder::ExtractCorrelatedExpressions(Binder& binder,
-                                                    Expression& expr) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
-    if (bound_colref.Depth() > 0) {
-      binder.AddCorrelatedColumn(CorrelatedColumnInfo(bound_colref));
-    }
-  }
-  ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-    ExtractCorrelatedExpressions(binder, child);
-  });
+                                                    const Expression& expr) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& colref) {
+      if (colref.Depth() > 0) {
+        binder.AddCorrelatedColumn(CorrelatedColumnInfo(colref));
+      }
+    });
 }
 
 std::unique_ptr<Expression> ExpressionBinder::Bind(
@@ -362,10 +366,6 @@ BindResult ExpressionBinder::BindUnsupportedExpression(
     return BindResult(std::move(error));
   }
   return BIND_ERROR(ERR_CODE(errcode), ERR_MSG(message), CURSOR_POS(expr));
-}
-
-bool ExpressionBinder::IsUnnestFunction(const Identifier& function_name) {
-  return function_name == "unnest" || function_name == "unlist";
 }
 
 bool ExpressionBinder::IsSelectListSetReturningFunction(

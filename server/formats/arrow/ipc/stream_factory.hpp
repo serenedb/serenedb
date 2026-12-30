@@ -32,7 +32,8 @@ class IPCFileStreamReader;
 class ArrowIPCStreamFactory : public ArrowScanFactory {
  public:
   ~ArrowIPCStreamFactory() override = default;
-  explicit ArrowIPCStreamFactory(Allocator& allocator);
+  explicit ArrowIPCStreamFactory(Allocator& allocator_p)
+    : allocator(allocator_p) {}
 
   //! The schema of the arrow object, as a fresh copy the caller releases
   void GetSchema(ArrowSchema& schema) override;

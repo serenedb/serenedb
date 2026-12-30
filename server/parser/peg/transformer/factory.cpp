@@ -89,13 +89,6 @@ PEGTransformerFactory::ExtractParseResultsFromList(ParseResult& parse_result) {
   return downCast<ListParseResult>(parse_result).GetChildren();
 }
 
-ParseResult& PEGTransformerFactory::ExtractResultFromParens(
-  ParseResult& parse_result) {
-  // Parens(D) <- '(' D ')'
-  auto& list_pr = downCast<ListParseResult>(parse_result);
-  return list_pr.GetChild(1);
-}
-
 bool PEGTransformerFactory::ExpressionIsEmptyStar(
   const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::STAR) {
@@ -226,31 +219,6 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
     }());
   }
   return values;
-}
-
-LogicalType PEGTransformerFactory::GetIntervalTargetType(
-  DatePartSpecifier date_part) {
-  switch (date_part) {
-    case DatePartSpecifier::YEAR:
-    case DatePartSpecifier::MONTH:
-    case DatePartSpecifier::DAY:
-    case DatePartSpecifier::WEEK:
-    case DatePartSpecifier::QUARTER:
-    case DatePartSpecifier::DECADE:
-    case DatePartSpecifier::CENTURY:
-    case DatePartSpecifier::MILLENNIUM:
-      return LogicalType::INTEGER;
-    case DatePartSpecifier::HOUR:
-    case DatePartSpecifier::MINUTE:
-    case DatePartSpecifier::MICROSECONDS:
-      return LogicalType::BIGINT;
-    case DatePartSpecifier::MILLISECONDS:
-    case DatePartSpecifier::SECOND:
-      return LogicalType::DOUBLE;
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unsupported interval post-fix"));
-  }
 }
 
 }  // namespace duckdb

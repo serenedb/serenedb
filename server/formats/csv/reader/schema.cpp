@@ -161,7 +161,7 @@ void CSVSchema::Initialize(std::span<const Identifier> names,
     // Populate our little schema
     const auto& name = names.at(i);
     const auto& type = types.at(i);
-    columns.push_back({name, type});
+    columns.emplace_back(name, type);
     name_idx_map[names[i]] = i;
   }
 }
@@ -189,10 +189,6 @@ void CSVSchema::ReplaceNullWithVarchar() {
     }
   }
 }
-
-bool CSVSchema::Empty() const { return columns.empty(); }
-
-idx_t CSVSchema::GetRowsRead() const { return rows_read; }
 
 bool CSVSchema::SchemasMatch(std::string& error_message,
                              SnifferResult& sniffer_result,

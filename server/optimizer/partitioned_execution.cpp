@@ -12,6 +12,7 @@
 #include "server/optimizer/partitioned_execution.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <optional>
@@ -29,8 +30,13 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/deep_copy.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
 namespace duckdb {
 
@@ -343,8 +349,7 @@ PartitionedExecutionCollectStatsNodes(
 static void PartitionedExecutionGrowPartition(
   const std::vector<PartitionedExecutionStatsNode>& stats_nodes, idx_t& i,
   int64_t& current_overlap, idx_t& partition_count,
-  double& partition_overlap_ratio,
-  const std::function<bool()>& stopping_criterion,
+  double& partition_overlap_ratio, absl::FunctionRef<bool()> stopping_criterion,
   const std::function<void()>& update_callback = [] {}) {
   while (i < stats_nodes.size() && !stopping_criterion()) {
     const auto& node = stats_nodes[i++];

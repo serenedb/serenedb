@@ -245,10 +245,6 @@ void Prompt::ParsePrompt(const std::string& prompt) {
   }
 }
 
-duckdb::Connection& Prompt::GetConnection(ShellState& state) {
-  return *state.conn;
-}
-
 std::vector<std::string> Prompt::GetSupportedSettings() {
   return std::vector<std::string>{
     "current_database", "current_schema", "current_database_and_schema",

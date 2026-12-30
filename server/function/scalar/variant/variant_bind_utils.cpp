@@ -20,7 +20,6 @@
 
 namespace duckdb {
 
-VariantPathBindData::VariantPathBindData() : FunctionData() {}
 VariantPathBindData::VariantPathBindData(const std::string& input_path)
   : FunctionData() {
   if (input_path.empty()) {
@@ -39,10 +38,6 @@ VariantPathBindData::VariantPathBindData(
       paths.push_back({VariantPathComponent(path)});
     }
   }
-}
-
-std::unique_ptr<FunctionData> VariantPathBindData::Copy() const {
-  return std::make_unique<VariantPathBindData>(*this);
 }
 
 bool VariantPathBindData::Equals(const FunctionData& other) const {

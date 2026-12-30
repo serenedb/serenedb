@@ -29,9 +29,6 @@ MemoryStream::MemoryStream(Allocator& allocator_p, idx_t capacity_p)
 MemoryStream::MemoryStream(idx_t capacity)
   : MemoryStream(Allocator::DefaultAllocator(), capacity) {}
 
-MemoryStream::MemoryStream(data_ptr_t buffer, idx_t capacity_p)
-  : capacity(capacity_p), data(buffer) {}
-
 MemoryStream::~MemoryStream() {
   if (allocator && data) {
     allocator->FreeData(data, capacity);
@@ -79,10 +76,6 @@ void MemoryStream::Park(idx_t position) {
   CloseWindow();
   CloseReadWindow();
   write_offset = position;
-}
-
-void MemoryStream::Overflow(const_data_ptr_t source, idx_t write_size) {
-  memcpy(Alloc(write_size), source, write_size);
 }
 
 data_ptr_t MemoryStream::Alloc(idx_t size) {

@@ -24,7 +24,7 @@ class BssDecoder {
  public:
   /// Create a decoder object. buffer/buffer_len is the encoded data.
   BssDecoder(data_ptr_t buffer, uint32_t buffer_len)
-    : buffer_(buffer, buffer_len), value_offset_(0) {}
+    : buffer_(buffer, buffer_len) {}
 
  public:
   template<typename T>
@@ -61,7 +61,7 @@ class BssDecoder {
 
  private:
   ByteBuffer buffer_;
-  uint32_t value_offset_;
+  uint32_t value_offset_{0};
 };
 
 }  // namespace duckdb

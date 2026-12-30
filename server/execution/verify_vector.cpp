@@ -11,6 +11,8 @@
 
 #include "server/execution/verify_vector.hpp"
 
+#include <algorithm>
+
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -32,9 +34,9 @@ PhysicalVerifyVector::PhysicalVerifyVector(PhysicalPlan& physical_plan,
 
 class VerifyVectorState : public OperatorState {
  public:
-  explicit VerifyVectorState() : const_idx(0) {}
+  explicit VerifyVectorState() {}
 
-  idx_t const_idx;
+  idx_t const_idx{0};
 };
 
 OperatorResultType VerifyEmitConstantVectors(const DataChunk& input,
@@ -247,9 +249,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
         break;
       }
     }
-    if (info.values.size() > max_length) {
-      max_length = info.values.size();
-    }
+    max_length = std::max<idx_t>(max_length, info.values.size());
     infos.push_back(std::move(info));
   }
   // go over each of the columns again and construct either (1) a dictionary

@@ -85,8 +85,8 @@ class MergeExecutorTest : public ::testing::Test {
   explicit MergeExecutorTest(size_t docs) : _docs{docs} {}
 
   void SetUp() final {
-    _writer =
-      OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+    _writer = OpenWriter(
+      _dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns));
     Generator gen{57};
     size_t next_id = 0;
     for (const double delete_ratio : {0.0, 0.3, 0.0, 0.1}) {
@@ -152,11 +152,11 @@ class MergeExecutorTest : public ::testing::Test {
   std::vector<const irs::SegmentView*> _inputs;
   irs::FunctionFieldOptions _plain{PlainColumns,
                                    tests::MakeNormColumnIdProvider(),
-                                   DEFAULT_ROW_GROUP_SIZE,
+                                   duckdb::DEFAULT_ROW_GROUP_SIZE,
                                    {}};
-  irs::FunctionFieldOptions _vectors{VectorColumns,
-                                     tests::MakeNormColumnIdProvider(),
-                                     DEFAULT_ROW_GROUP_SIZE, VectorAnns()};
+  irs::FunctionFieldOptions _vectors{
+    VectorColumns, tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE, VectorAnns()};
   irs::MergeDocMap _doc_map;
   irs::SegmentWriterOptions _options;
   uint64_t _id = 0;
@@ -298,7 +298,7 @@ TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
     [](irs::field_id id) {
       return id == kIvfColumn ? irs::ColumnOptions{} : VectorColumns(id);
     },
-    tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
+    tests::MakeNormColumnIdProvider(), duckdb::DEFAULT_ROW_GROUP_SIZE,
     std::move(hnsw_anns)};
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, hnsw_only);

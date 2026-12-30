@@ -88,12 +88,7 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
       *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
          .LambdaExpr());
   }
-  bool reads = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expression, [&](const duckdb::Expression& child) {
-      reads = reads || ReadsCatalog(child);
-    });
-  return reads;
+  return duckdb::ExpressionIterator::AnyChild(expression, ReadsCatalog);
 }
 
 void EvaluateConstants(duckdb::ClientContext& context,
@@ -128,11 +123,10 @@ void CheckExpression(duckdb::ClientContext& context,
       ERR_HINT("Index the OID column and compare it with a reg* value, such "
                "as oid_column = 'name'::regclass."));
   }
-  bool reads_column = false;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expression,
-    [&](const duckdb::BoundColumnRefExpression&) { reads_column = true; });
-  if (!reads_column) {
+  if (!duckdb::ExpressionIterator::AnyExpression<
+        duckdb::BoundColumnRefExpression>(
+        expression,
+        [](const duckdb::BoundColumnRefExpression&) { return true; })) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
                     ERR_MSG("indexed expression must reference at least one "
                             "base table column"));

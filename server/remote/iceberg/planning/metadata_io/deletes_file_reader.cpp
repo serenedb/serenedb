@@ -18,15 +18,6 @@
 
 namespace duckdb {
 
-IcebergDeleteFileReader::IcebergDeleteFileReader(
-  std::shared_ptr<TableFunctionInfo> function_info)
-  : function_info(function_info) {}
-
-std::unique_ptr<MultiFileReader> IcebergDeleteFileReader::CreateInstance(
-  const BoundTableFunction& table) {
-  return std::make_unique<IcebergDeleteFileReader>(table.function_info);
-}
-
 std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>& paths,
   const FileGlobInput& glob_input) {

@@ -99,7 +99,7 @@ class PostingHeads final : public PreparedStateVisitor {
 
   void Add(const TermReader* reader, const PostingMeta& meta,
            const PostingPositions* positions) {
-    if (reader == nullptr) {
+    if (!reader) {
       return;
     }
     const auto handles = reader->Handles();

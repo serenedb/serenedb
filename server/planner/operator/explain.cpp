@@ -99,8 +99,6 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(
     table_index, std::move(result_types), std::move(collection));
 }
 
-idx_t LogicalExplain::EstimateCardinality(ClientContext& context) { return 3; }
-
 void LogicalExplain::ResolveTypes() {
   if (output_shape == ExplainFormatShape::SERVER) {
     types = {LogicalType::VARCHAR};

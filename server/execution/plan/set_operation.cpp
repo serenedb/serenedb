@@ -121,7 +121,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
       // ROW_NUMBER into the scans and join to get bag semantics.
       if (op.setop_all) {
         std::vector<LogicalType> window_types = types;
-        window_types.push_back(LogicalType::BIGINT);
+        window_types.emplace_back(LogicalType::BIGINT);
 
         auto select_list = CreatePartitionedRowNumExpression(context, types);
         auto& left_window =
@@ -141,7 +141,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
         conditions.push_back(CreateNotDistinctComparison(
           context, LogicalType::BIGINT, types.size()));
         // join (created below) now includes the row number result column
-        op.types.push_back(LogicalType::BIGINT);
+        op.types.emplace_back(LogicalType::BIGINT);
       }
 
       // EXCEPT is ANTI join

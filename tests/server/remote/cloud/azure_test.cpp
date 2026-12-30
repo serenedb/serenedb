@@ -40,6 +40,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "server/catalog/secret/key_value_secret.hpp"
 #include "server/remote/cloud/azure/credentials.hpp"
 #include "server/remote/files/azure/config.hpp"
 #include "server/remote/files/azure/store.hpp"
@@ -147,6 +148,25 @@ TEST_F(AzureCredentialsTest, ExchangesClientSecretsAndFederatedTokens) {
   EXPECT_EQ(Form(bodies[2], "client_secret"), "environment");
 }
 
+TEST_F(AzureCredentialsTest, StatementsShareTheTokensOfASecret) {
+  std::atomic<int> calls = 0;
+  Server server{[&](const std::string&, const std::string&) {
+    return Reply{Token(absl::StrCat("token-", ++calls))};
+  }};
+  env.Set("AZURE_AUTHORITY_HOST", server.Url(""));
+  const duckdb::KeyValueSecret secret{{}, "azure", "service_principal", "s"};
+  const auto tokens = [&](const http::Proxy& proxy) {
+    return secret.Tokens(proxy, [&] {
+      return ClientSecret("tenant-s", "client-s", "secret", proxy);
+    });
+  };
+  EXPECT_EQ(Value(tokens({})), "token-1");
+  EXPECT_EQ(Value(tokens({})), "token-1");
+  const http::Proxy through{.host = "127.0.0.1", .port = server.Port()};
+  EXPECT_EQ(Value(tokens(through)), "token-2");
+  EXPECT_EQ(Value(tokens({})), "token-1");
+}
+
 TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
   std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{EVP_RSA_gen(2048),
                                                           &EVP_PKEY_free};
@@ -190,8 +210,8 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
       EXPECT_TRUE(parsed_header && parsed);
       if (parsed_header && parsed) {
         EXPECT_EQ(parsed_header->Text("x5t"), thumbprint);
-        EXPECT_EQ(parsed->Text("iss"), "client-3");
-        EXPECT_EQ(parsed->Text("sub"), "client-3");
+        EXPECT_EQ(parsed->Text("iss"), "client-\"3\"");
+        EXPECT_EQ(parsed->Text("sub"), "client-\"3\"");
         EXPECT_TRUE(
           absl::EndsWith(parsed->Text("aud"), "/tenant-2/oauth2/v2.0/token"));
       }
@@ -212,9 +232,10 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
     return Reply{Token("certificate-token")};
   }};
   env.Set("AZURE_AUTHORITY_HOST", server.Url(""));
-  EXPECT_EQ(ClientCertificate("tenant-2", "client-3", path)->Current()->value,
-            "certificate-token");
-  EXPECT_THROW(ClientCertificate("tenant-2", "client-3",
+  EXPECT_EQ(
+    ClientCertificate("tenant-2", "client-\"3\"", path)->Current()->value,
+    "certificate-token");
+  EXPECT_THROW(ClientCertificate("tenant-2", "client-\"3\"",
                                  directory.Write("empty.pem", "nothing")),
                irs::InvalidParameterValue);
 }

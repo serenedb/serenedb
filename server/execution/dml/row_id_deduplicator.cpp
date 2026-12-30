@@ -34,10 +34,6 @@ RowIdDeduplicator::RowIdDeduplicator(ClientContext& context,
 
 RowIdDeduplicator::~RowIdDeduplicator() = default;
 
-LockedRowIdSet::LockedRowIdSet(ClientContext& context,
-                               std::vector<LogicalType> row_id_types)
-  : rows(context, std::move(row_id_types)) {}
-
 idx_t LockedRowIdSet::Register(DataChunk& input, idx_t row_id_start) {
   absl::MutexLock guard(lock);
   return rows.Register(input, row_id_start);

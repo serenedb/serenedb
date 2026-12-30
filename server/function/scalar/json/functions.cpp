@@ -128,10 +128,6 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(
   }
 }
 
-std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
-  return std::make_unique<JSONReadManyFunctionData>(paths, lens);
-}
-
 bool JSONReadManyFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<JSONReadManyFunctionData>(other_p);
   return paths == other.paths && lens == other.lens;
@@ -219,12 +215,6 @@ const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
   return zone.get();
 }
 
-std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  return std::make_unique<JSONFunctionLocalState>(state.GetContext());
-}
-
 std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
   CastLocalStateParameters& parameters) {
   return parameters.context
@@ -254,7 +244,7 @@ std::vector<ScalarFunctionSet> JSONFunctions::GetScalarFunctions() {
   functions.push_back(GetArrayFunction());
   functions.push_back(GetObjectFunction());
   AddAliases({"to_json", "json_quote"}, GetToJSONFunction(), functions);
-  functions.push_back(ScalarFunctionSet(GetJSONCopyToJSONFunction()));
+  functions.emplace_back(GetJSONCopyToJSONFunction());
   functions.push_back(GetArrayToJSONFunction());
   functions.push_back(GetRowToJSONFunction());
   functions.push_back(GetMergePatchFunction());

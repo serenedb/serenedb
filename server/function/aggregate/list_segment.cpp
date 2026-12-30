@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -837,11 +838,6 @@ void ListSegmentFunctions::InitializeScan(const LinkedList& linked_list,
   state.children.clear();
 }
 
-idx_t ListSegmentFunctions::Scan(ListSegmentScanState& state,
-                                 Vector& result) const {
-  return scan_data(*this, state, STANDARD_VECTOR_SIZE, result, 0);
-}
-
 void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
                                            Vector& result,
                                            idx_t total_count) const {
@@ -901,61 +897,16 @@ void SegmentPrimitiveFunction(ListSegmentFunctions& functions) {
   functions.write_data = WriteDataToPrimitiveSegment<T>;
   functions.scan_data = ScanPrimitiveData<T>;
   functions.value_bytes = sizeof(T);
+  if constexpr (sizeof(T) == 1) {
+    functions.initial_capacity = 8;
+  }
 }
 
-void GetSegmentDataFunctions(ListSegmentFunctions& functions,
-                             const LogicalType& type) {
-  if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
-
-  auto physical_type = type.InternalType();
-  switch (physical_type) {
+static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
+                                     const LogicalType& type) {
+  switch (type.InternalType()) {
     case PhysicalType::BIT:
-    case PhysicalType::BOOL:
       SegmentPrimitiveFunction<bool>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::INT8:
-      SegmentPrimitiveFunction<int8_t>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::INT16:
-      SegmentPrimitiveFunction<int16_t>(functions);
-      break;
-    case PhysicalType::INT32:
-      SegmentPrimitiveFunction<int32_t>(functions);
-      break;
-    case PhysicalType::INT64:
-      SegmentPrimitiveFunction<int64_t>(functions);
-      break;
-    case PhysicalType::UINT8:
-      SegmentPrimitiveFunction<uint8_t>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::UINT16:
-      SegmentPrimitiveFunction<uint16_t>(functions);
-      break;
-    case PhysicalType::UINT32:
-      SegmentPrimitiveFunction<uint32_t>(functions);
-      break;
-    case PhysicalType::UINT64:
-      SegmentPrimitiveFunction<uint64_t>(functions);
-      break;
-    case PhysicalType::FLOAT:
-      SegmentPrimitiveFunction<float>(functions);
-      break;
-    case PhysicalType::DOUBLE:
-      SegmentPrimitiveFunction<double>(functions);
-      break;
-    case PhysicalType::INT128:
-      SegmentPrimitiveFunction<hugeint_t>(functions);
-      break;
-    case PhysicalType::UINT128:
-      SegmentPrimitiveFunction<uhugeint_t>(functions);
-      break;
-    case PhysicalType::INTERVAL:
-      SegmentPrimitiveFunction<interval_t>(functions);
       break;
     case PhysicalType::VARCHAR: {
       functions.create_segment = CreateListSegment;
@@ -993,10 +944,10 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       // recurse
       const auto& child_types = StructType::GetChildTypes(type);
       functions.child_functions.reserve(child_types.size());
-      for (idx_t i = 0; i < child_types.size(); i++) {
+      for (const auto& child_type : child_types) {
         functions.child_functions.emplace_back();
         auto& child_functions = functions.child_functions.back();
-        GetSegmentDataFunctions(child_functions, child_types[i].second);
+        GetSegmentDataFunctions(child_functions, child_type.second);
         functions.value_bytes += child_functions.value_bytes;
         if (child_functions.nested_bytes) {
           functions.nested_bytes = NestedBytesOfStruct;
@@ -1021,6 +972,18 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("LIST aggregate not yet implemented for ", type.ToString()));
   }
+}
+
+void GetSegmentDataFunctions(ListSegmentFunctions& functions,
+                             const LogicalType& type) {
+  if (type.id() == LogicalTypeId::UNKNOWN) {
+    throw irs::ParameterNotResolved{};
+  }
+
+  irs::ResolveOr<FixedWidthTypes>(
+    type.InternalType(),
+    [&]<typename T> { SegmentPrimitiveFunction<T>(functions); },
+    [&] { GetVariableSizeFunctions(functions, type); });
 }
 
 }  // namespace duckdb

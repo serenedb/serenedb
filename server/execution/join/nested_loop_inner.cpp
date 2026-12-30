@@ -10,9 +10,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {
@@ -98,68 +98,12 @@ static idx_t NestedLoopJoinTypeSwitch(const Vector& left, const Vector& right,
                                       SelectionVector& lvector,
                                       SelectionVector& rvector,
                                       idx_t current_match_count) {
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return NLTYPE::template Operation<int8_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::INT16:
-      return NLTYPE::template Operation<int16_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::INT32:
-      return NLTYPE::template Operation<int32_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::INT64:
-      return NLTYPE::template Operation<int64_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::UINT8:
-      return NLTYPE::template Operation<uint8_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::UINT16:
-      return NLTYPE::template Operation<uint16_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::UINT32:
-      return NLTYPE::template Operation<uint32_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::UINT64:
-      return NLTYPE::template Operation<uint64_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::INT128:
-      return NLTYPE::template Operation<hugeint_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::UINT128:
-      return NLTYPE::template Operation<uhugeint_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::FLOAT:
-      return NLTYPE::template Operation<float, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::DOUBLE:
-      return NLTYPE::template Operation<double, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::INTERVAL:
-      return NLTYPE::template Operation<interval_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case PhysicalType::VARCHAR:
-      return NLTYPE::template Operation<string_t, OP>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unimplemented type for join!"));
-  }
+  return irs::Resolve<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      return NLTYPE::template Operation<T, OP>(left, right, left_size,
+                                               right_size, lpos, rpos, lvector,
+                                               rvector, current_match_count);
+    });
 }
 
 template<typename NLTYPE>

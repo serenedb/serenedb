@@ -144,10 +144,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   std::vector<LogicalType> return_types = result.types;
 
   // Bind specified keys to the referenced column
-  for (idx_t expr_idx = 0; expr_idx < statement.key_targets.size();
-       expr_idx++) {
-    auto& expr = statement.key_targets[expr_idx];
-
+  for (auto& expr : statement.key_targets) {
     if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
       if (expr->HasAlias()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -432,13 +429,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     }
     auto add_branch = [&](std::unique_ptr<LogicalOperator> node,
                           int32_t branch) {
-      auto bindings = node->GetColumnBindings();
       std::vector<std::unique_ptr<Expression>> expressions;
-      expressions.reserve(bindings.size() + 1);
-      for (idx_t i = 0; i < bindings.size(); i++) {
-        expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-          internal_types[i], bindings[i]));
-      }
+      expressions.reserve(internal_types.size() + 1);
+      AppendColumnRefs(expressions, node->GetColumnBindings(), internal_types);
       expressions.push_back(
         std::make_unique<BoundConstantExpression>(Value::INTEGER(branch)));
       auto projection = std::make_unique<LogicalProjection>(

@@ -840,8 +840,8 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
 }
 
 void RegisterTSQueryAliasCasts(duckdb::BuiltinFunctions& loader) {
-  const auto tsq = MakeTSQueryType();
-  const auto modifier = MakeModifierTSQueryType();
+  const auto& tsq = MakeTSQueryType();
+  const auto& modifier = MakeModifierTSQueryType();
 
   for (const auto& target : {tsq, modifier}) {
     loader.AddCastFunction(duckdb::LogicalType::VARCHAR, target,
@@ -1136,7 +1136,7 @@ void RegisterTSQueryConstructors(duckdb::BuiltinFunctions& loader) {
       set.AddFunction(TSQConstructor({first_arg}));
       set.AddFunction(
         TSQConstructor({first_arg, duckdb::LogicalType::VARCHAR}));
-      for (auto texts :
+      for (const auto& texts :
            {duckdb::LogicalType::LIST(first_arg),
             duckdb::LogicalType::ARRAY(first_arg, duckdb::optional_idx{})}) {
         const auto tokens = duckdb::LogicalType::LIST(MakeTSQueryType());

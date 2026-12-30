@@ -33,16 +33,13 @@ namespace duckdb {
 
 class BufferedData;
 class ClientContext;
-class DataChunk;
 class PhysicalOperator;
 class PipelineExecutor;
 class ProgressVerifier;
-class OperatorState;
 class QueryProfiler;
 class ThreadContext;
 class Task;
 
-struct PipelineEventStack;
 struct ProducerToken;
 struct ScheduleEventData;
 
@@ -82,10 +79,10 @@ class Executor {
   //! Push a new error
   void PushError(irs::pg::SqlErrorData exception);
 
-  irs::pg::SqlErrorData GetError();
+  irs::pg::SqlErrorData GetError() { return error_manager.GetError(); }
 
   //! True if an error has been thrown
-  bool HasError();
+  bool HasError() { return error_manager.HasError(); }
   //! Throw the exception that was pushed using PushError.
   //! Should only be called if HasError returns true
   void ThrowException();
@@ -115,10 +112,14 @@ class Executor {
   ProducerToken& GetToken() { return *producer; }
   void AddEvent(std::shared_ptr<Event> event);
 
-  void AddRecursiveCTE(PhysicalOperator& rec_cte);
+  void AddRecursiveCTE(PhysicalOperator& rec_cte) {
+    recursive_ctes.emplace_back(rec_cte);
+  }
 
   //! Whether or not the root of the pipeline is a result collector object
-  bool HasResultCollector();
+  bool HasResultCollector() {
+    return physical_plan->type == PhysicalOperatorType::RESULT_COLLECTOR;
+  }
   //! Whether or not the root of the pipeline is a streaming result collector
   //! object
   bool HasStreamingResultCollector();
@@ -127,7 +128,9 @@ class Executor {
   std::unique_ptr<QueryResult> GetResult();
 
   //! Returns true if all pipelines have been completed
-  bool ExecutionIsFinished();
+  bool ExecutionIsFinished() {
+    return completed_pipelines >= total_pipelines || HasError();
+  }
 
   void RegisterTask() { executor_tasks++; }
   void UnregisterTask();
@@ -141,10 +144,6 @@ class Executor {
     caller_drives = caller_drives_p;
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
-
-  idx_t GetTotalPipelines() const { return total_pipelines; }
-
-  idx_t GetCompletedPipelines() const { return completed_pipelines.load(); }
 
   optional_ptr<ProgressVerifier> GetProgressVerifier() {
     return progress_verifier.get();

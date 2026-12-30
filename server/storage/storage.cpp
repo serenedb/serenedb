@@ -143,7 +143,7 @@ StorageConfig ReadStorageConfig() {
   }
   const auto resolve = [&](std::string path, std::string_view name) {
     if (path.empty()) {
-      return fs.JoinPath(directory, std::string{name});
+      return fs.JoinPath(directory, name);
     }
     return fs.IsPathAbsolute(path) ? path : fs.JoinPath(directory, path);
   };

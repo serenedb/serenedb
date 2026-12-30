@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
@@ -31,6 +32,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -43,14 +45,7 @@ namespace duckdb {
 
 static_assert(sizeof(Literal) == 32);
 
-Literal::Literal(LiteralKind kind_p, std::string text_p)
-  : kind(kind_p), text(std::move(text_p)) {}
-
 Literal Literal::Null() { return Literal(LiteralKind::NULL_LITERAL, {}); }
-
-Literal Literal::Boolean(bool value) {
-  return Literal(LiteralKind::BOOLEAN, value ? "true" : "false");
-}
 
 Literal Literal::Integer(int64_t value) {
   return Integer(value < 0, value < 0 ? 0 - static_cast<uint64_t>(value)
@@ -371,10 +366,6 @@ Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
   return Literal(LiteralKind::INTEGER, std::move(decimal));
 }
 
-Literal Literal::String(std::string text) {
-  return Literal(LiteralKind::STRING, std::move(text));
-}
-
 Literal Literal::Hex(std::string text) {
   if (text.size() % 2 != 0) {
     THROW_SQL_ERROR(
@@ -382,7 +373,7 @@ Literal Literal::Hex(std::string text) {
       ERR_MSG("Hex string literal must have an even number of hex digits"));
   }
   for (auto c : text) {
-    if (!absl::ascii_isxdigit(c)) {
+    if (!absl::IsHexDigit(c)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Hex string literal contains a non-hexadecimal character '",
@@ -408,12 +399,6 @@ Literal Literal::Pointer(uintptr_t address) {
   return Literal(LiteralKind::POINTER, Value::POINTER(address).ToString());
 }
 
-bool Literal::IsNumeric() const {
-  return kind == LiteralKind::INTEGER || kind == LiteralKind::NUMERIC;
-}
-
-bool Literal::IsNull() const { return kind == LiteralKind::NULL_LITERAL; }
-
 bool Literal::TryGetInt64(int64_t& result) const {
   if (kind != LiteralKind::INTEGER) {
     return false;
@@ -433,6 +418,16 @@ Literal Literal::Negate() const {
     return Literal(kind, text.substr(1));
   }
   return Literal(kind, absl::StrCat("-", text));
+}
+
+static uintptr_t ParsePointer(std::string_view text) {
+  uintptr_t address;
+  if (!text.starts_with("0x") || !absl::SimpleHexAtoi(text, &address)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not convert string '", text, "' to a pointer"));
+  }
+  return address;
 }
 
 static Value NumberToValue(std::string_view val) {
@@ -498,19 +493,16 @@ Value Literal::ToValue() const {
       return Value(text);
     case LiteralKind::HEX: {
       std::string bytes;
-      bytes.reserve(text.size() / 2);
-      for (idx_t i = 0; i + 1 < text.size(); i += 2) {
-        auto byte = StringUtil::GetHexValue(text[i]) * 16 +
-                    StringUtil::GetHexValue(text[i + 1]);
-        bytes.push_back(static_cast<char>(byte));
-      }
+      bytes.resize_and_overwrite(text.size() / 2, [&](char* data, size_t size) {
+        irs::HexToBytes(text, data_ptr_cast(data));
+        return size;
+      });
       return Value::BLOB_RAW(std::move(bytes));
     }
     case LiteralKind::BIT:
       return Value::BIT(text);
     case LiteralKind::POINTER:
-      return Value::POINTER(
-        CastToPointer::Operation<string_t, uintptr_t>(string_t(text)));
+      return Value::POINTER(ParsePointer(text));
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Cannot convert an invalid literal to a value"));

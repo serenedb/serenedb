@@ -103,13 +103,6 @@ VariantColumnReader::VariantColumnReader(
   }
 }
 
-VariantColumnReader::VariantColumnReader(
-  ClientContext& context, const ParquetReader& reader,
-  const ParquetColumnSchema& schema,
-  std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
-  : VariantColumnReader(context, reader, schema, std::move(child_readers_p),
-                        {}) {}
-
 void VariantColumnReader::InitializeRead(idx_t row_group_idx_p,
                                          idx_t row_group_num_rows,
                                          const ArenaSpan<ColumnChunk>& columns,
@@ -124,8 +117,8 @@ void VariantColumnReader::InitializeRead(idx_t row_group_idx_p,
 }
 
 std::unique_ptr<BaseStatistics> VariantColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
-  auto result = ColumnReader::Stats(row_group_idx_p, columns);
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  auto result = ColumnReader::Stats(row_group, row_group_idx);
   if (result && index.IsPushdownExtract()) {
     auto storage_index = StorageIndex::FromColumnIndex(index);
     return result->PushdownExtract(storage_index.GetChildIndexes()[0]);
@@ -273,9 +266,7 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
     //! OBJECT (...)
     auto& object_fields = StructType::GetChildTypes(typed_value);
     child_list_t<LogicalType> children;
-    for (auto& object_field : object_fields) {
-      auto& name = object_field.first;
-      auto& field = object_field.second;
+    for (const auto& [name, field] : object_fields) {
       if (name.empty()) {
         //! An empty key can't be a STRUCT member name
         return false;

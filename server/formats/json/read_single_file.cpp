@@ -209,9 +209,9 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
     for (auto& column_index : input.column_indexes) {
       const auto col_id = column_index.GetPrimaryIndex();
       if (col_id == MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-        result->scanned_types.push_back(LogicalType::BIGINT);
+        result->scanned_types.emplace_back(LogicalType::BIGINT);
       } else if (IsVirtualColumn(col_id)) {
-        result->scanned_types.push_back(LogicalType::BOOLEAN);
+        result->scanned_types.emplace_back(LogicalType::BOOLEAN);
       } else {
         result->scanned_types.push_back(json_data.types[col_id]);
       }

@@ -58,8 +58,6 @@ Allocator& ArenaMemory(ParserOptions& options) {
 Parser::Parser(ParserOptions options_p)
   : options(options_p), parse_results(ArenaMemory(options)) {}
 
-Parser::~Parser() = default;
-
 Parser Parser::GetBuiltinParser() { return Parser(ParserOptions{}); }
 
 //! Throw if `query` contains invalid UTF-8, so the tokenizer never reads past
@@ -283,7 +281,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
       ExpressionDepthCheck check;
       VerifyStatementDepth(*statement, check);
     } else {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
         ExpressionDepthCheck measure;
         VerifyStatementDepth(*statement, measure);

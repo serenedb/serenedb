@@ -29,14 +29,12 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/csv/encoder.hpp"
 
@@ -44,12 +42,12 @@ namespace duckdb {
 namespace {
 
 template<typename FORM>
-constexpr bool IS_POSTGRES = std::is_same<FORM, TextForm::Postgres>::value;
+constexpr bool IS_POSTGRES = std::is_same_v<FORM, TextForm::Postgres>;
 template<typename FORM>
-constexpr bool IS_JSON = std::is_same<FORM, TextForm::Json>::value;
+constexpr bool IS_JSON = std::is_same_v<FORM, TextForm::Json>;
 template<typename FORM>
-using TextOf = typename std::conditional<IS_POSTGRES<FORM>, TextForm::Postgres,
-                                         TextForm::DuckDB>::type;
+using TextOf =
+  std::conditional_t<IS_POSTGRES<FORM>, TextForm::Postgres, TextForm::DuckDB>;
 
 template<typename V>
 struct Unprepared {
@@ -108,7 +106,7 @@ struct IntegerText {
   }
   static uint32_t Size(const ValueTextState&, T value) {
     uint32_t negative = 0;
-    if constexpr (std::is_signed<T>::value) {
+    if constexpr (std::is_signed_v<T>) {
       negative = value < 0;
     }
     return negative + NumberText::Digits(NumberText::Magnitude(value));
@@ -120,7 +118,7 @@ struct IntegerText {
       state.choice, [&](auto arch) __attribute__((always_inline)) {
         using ARCH = decltype(arch);
         fn([](char* out, T value) __attribute__((always_inline)) {
-          if constexpr (std::is_signed<T>::value && !ARCH::NON_NEGATIVE) {
+          if constexpr (std::is_signed_v<T> && !ARCH::NON_NEGATIVE) {
             *out = '-';
             out += value < 0;
           }
@@ -166,7 +164,7 @@ struct HugeText : Unprepared<T> {
   [[gnu::always_inline]] static inline void With(const ValueTextState&,
                                                  FN&& fn) {
     fn([](char* out, const T& value) {
-      if constexpr (std::is_same<T, uhugeint_t>::value) {
+      if constexpr (std::is_same_v<T, uhugeint_t>) {
         return NumberText::WriteUnsigned(value, out);
       } else {
         return NumberText::WriteSigned(value, out);
@@ -181,10 +179,9 @@ struct HugeDecimalText : Unprepared<hugeint_t> {
   template<typename FN>
   [[gnu::always_inline]] static inline void With(const ValueTextState& state,
                                                  FN&& fn) {
-    const uint8_t width = state.width;
     const uint8_t scale = state.scale;
     fn([=](char* out, const hugeint_t& value) {
-      return NumberText::WriteDecimal<hugeint_t>(value, width, scale, out);
+      return NumberText::WriteDecimal(value, scale, out);
     });
   }
 };
@@ -244,8 +241,7 @@ struct DateText : Unprepared<date_t> {
     return static_cast<uint32_t>(WriteDate<FORM>(value, buffer) - buffer);
   }
   template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState&,
-                                                 FN&& fn) {
+  [[gnu::always_inline]] static void With(const ValueTextState&, FN&& fn) {
     fn([](char* out, date_t value) __attribute__((always_inline)) {
       return WriteDate<FORM>(value, out);
     });
@@ -257,8 +253,7 @@ struct TimeText : Unprepared<T> {
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = TimeToStringCast::MAX_LENGTH;
   template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState&,
-                                                 FN&& fn) {
+  [[gnu::always_inline]] static void With(const ValueTextState&, FN&& fn) {
     fn([](char* out, T value) {
       return out + TimeToStringCast::Write(value, out);
     });
@@ -269,8 +264,7 @@ struct TimeTzText : Unprepared<dtime_tz_t> {
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = TimeTzToStringCast::MAX_LENGTH;
   template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState&,
-                                                 FN&& fn) {
+  [[gnu::always_inline]] static void With(const ValueTextState&, FN&& fn) {
     fn([](char* out, dtime_tz_t value) {
       return out + TimeTzToStringCast::Write(value, out);
     });
@@ -285,8 +279,8 @@ struct TimestampText : Unprepared<T> {
   [[gnu::always_inline]] static inline void With(const ValueTextState&,
                                                  FN&& fn) {
     fn([](char* out, T value) {
-      if constexpr (std::is_same<T, timestamp_sec_t>::value ||
-                    std::is_same<T, timestamp_ms_t>::value) {
+      if constexpr (std::is_same_v<T, timestamp_sec_t> ||
+                    std::is_same_v<T, timestamp_ms_t>) {
         const auto micros = Cast::Operation<T, timestamp_t>(value);
         if constexpr (IS_POSTGRES<FORM>) {
           return WritePostgresTimestamp(micros, out);
@@ -294,7 +288,7 @@ struct TimestampText : Unprepared<T> {
           return out + TimestampToStringCast::Write(micros, out);
         }
       } else if constexpr (IS_POSTGRES<FORM> &&
-                           std::is_same<T, timestamp_t>::value) {
+                           std::is_same_v<T, timestamp_t>) {
         return WritePostgresTimestamp(value, out);
       } else {
         return out + TimestampToStringCast::Write(value, out);
@@ -312,8 +306,7 @@ struct TimestampTzText : Unprepared<T> {
                                                  FN&& fn) {
     const auto zone = state.framing.zone;
     fn([zone](char* out, T value) {
-      if constexpr (IS_POSTGRES<FORM> &&
-                    std::is_same<T, timestamp_tz_t>::value) {
+      if constexpr (IS_POSTGRES<FORM> && std::is_same_v<T, timestamp_tz_t>) {
         return WritePostgresTimestampTz(value, zone, out);
       } else {
         return WriteDuckDBTimestampTz(value, zone, out);
@@ -326,8 +319,7 @@ struct IntervalText : Unprepared<interval_t> {
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = IntervalToStringCast::MAX_LENGTH;
   template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState&,
-                                                 FN&& fn) {
+  [[gnu::always_inline]] static void With(const ValueTextState&, FN&& fn) {
     fn([](char* out, interval_t value) {
       return out + IntervalToStringCast::Format(value, out);
     });
@@ -352,7 +344,7 @@ struct UuidText : Unprepared<hugeint_t> {
 
 template<typename CORE>
 struct Quoted {
-  using Value = typename CORE::Value;
+  using Value = CORE::Value;
   static constexpr bool EXACT = CORE::EXACT;
   static constexpr idx_t MAX_BYTES = CORE::MAX_BYTES + 2;
   static void Prepare(ValueTextState& state, const Value* values,
@@ -378,7 +370,7 @@ struct Quoted {
 
 template<typename CORE>
 struct DelimiterEscaped {
-  using Value = typename CORE::Value;
+  using Value = CORE::Value;
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = 2 * CORE::MAX_BYTES;
   static void Prepare(ValueTextState& state, const Value* values,
@@ -403,7 +395,7 @@ struct DelimiterEscaped {
 
 template<typename CORE, bool FORCE, uint8_t CHECKS>
 struct CsvQuotedText {
-  using Value = typename CORE::Value;
+  using Value = CORE::Value;
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = 2 * CORE::MAX_BYTES + 2;
   static void Prepare(ValueTextState& state, const Value* values,
@@ -432,7 +424,7 @@ struct CsvQuotedText {
 
 template<typename CORE, bool ESCAPE>
 struct NestedQuotedText {
-  using Value = typename CORE::Value;
+  using Value = CORE::Value;
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = 2 * CORE::MAX_BYTES;
   static void Prepare(ValueTextState& state, const Value* values,
@@ -482,7 +474,7 @@ bool CsvMayQuote(const CsvQuoting& quoting, std::string_view alphabet) {
     return false;
   }
   for (const char c : quoting.null_str) {
-    if (alphabet.find(c) == std::string_view::npos) {
+    if (!alphabet.contains(c)) {
       return false;
     }
   }
@@ -637,16 +629,13 @@ struct ValueBinder {
       case LogicalTypeId::DECIMAL:
         state.width = DecimalType::GetWidth(type);
         state.scale = DecimalType::GetScale(type);
-        switch (type.InternalType()) {
-          case PhysicalType::INT16:
-            return Bind<DecimalText<int16_t>>();
-          case PhysicalType::INT32:
-            return Bind<DecimalText<int32_t>>();
-          case PhysicalType::INT64:
-            return Bind<DecimalText<int64_t>>();
-          default:
+        return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+          if constexpr (std::is_same_v<T, hugeint_t>) {
             return Bind<HugeDecimalText>();
-        }
+          } else {
+            return Bind<DecimalText<T>>();
+          }
+        });
       case LogicalTypeId::FLOAT:
         return BindFloat<FORM, float>();
       case LogicalTypeId::DOUBLE:
@@ -705,9 +694,8 @@ std::string_view ValueTextColumn::Alphabet(LogicalTypeId id) {
       return IS_JSON<FORM> ? "-+.0123456789e" : "-.0123456789";
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
-      return std::is_same<FORM, TextForm::DuckDB>::value
-               ? "-+.0123456789enaif"
-               : "-+.0123456789eNaInfity";
+      return std::is_same_v<FORM, TextForm::DuckDB> ? "-+.0123456789enaif"
+                                                    : "-+.0123456789eNaInfity";
     case LogicalTypeId::DATE:
       return "-0123456789infty (BC)";
     case LogicalTypeId::TIME:

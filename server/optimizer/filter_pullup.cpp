@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -151,9 +152,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
   op = std::make_unique<LogicalCrossProduct>(std::move(op->children[0]),
                                              std::move(op->children[1]));
   if (can_pullup) {
-    for (auto& expr : expressions) {
-      filters_expr_pullup.push_back(std::move(expr));
-    }
+    filters_expr_pullup.append_range(std::views::as_rvalue(expressions));
   } else {
     op = GeneratePullupFilter(std::move(op), expressions);
   }
@@ -169,13 +168,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(
 std::unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(
   std::unique_ptr<LogicalOperator> child,
   std::vector<std::unique_ptr<Expression>>& expressions) {
-  std::unique_ptr<LogicalFilter> filter = std::make_unique<LogicalFilter>();
-  for (idx_t i = 0; i < expressions.size(); ++i) {
-    filter->expressions.push_back(std::move(expressions[i]));
-  }
-  expressions.clear();
-  filter->children.push_back(std::move(child));
-  return std::move(filter);
+  return std::make_unique<LogicalFilter>(std::exchange(expressions, {}),
+                                         std::move(child));
 }
 
 std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(

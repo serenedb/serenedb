@@ -70,10 +70,6 @@ IRS_NO_INLINE StringHeap& VectorStringBuffer::AllocateHeap() {
   return result;
 }
 
-idx_t StringHeapHolder::GetAllocationSize() const {
-  return heap.AllocationSize();
-}
-
 void VectorStringBuffer::CopyInternal(const Vector& source,
                                       const SelectionVector& source_sel,
                                       idx_t source_offset, idx_t target_offset,
@@ -220,14 +216,6 @@ VectorStringBuffer& StringVector::GetStringBuffer(Vector& vector) {
   return downCast<VectorStringBuffer>(vector.BufferMutable());
 }
 
-ArenaAllocator& StringVector::GetStringAllocator(Vector& vector) {
-  return GetStringBuffer(vector).GetStringAllocator();
-}
-
-StringHeap& StringVector::GetStringHeap(Vector& vector) {
-  return GetStringBuffer(vector).GetHeap();
-}
-
 string_t StringVector::AddStringOrBlob(Vector& vector, std::string_view data) {
   auto& buffer = GetStringBuffer(vector);
   return data.size() <= string_t::INLINE_LENGTH
@@ -246,15 +234,6 @@ string_t StringVector::EmptyString(Vector& vector, idx_t len) {
   return len <= string_t::INLINE_LENGTH
            ? string_t{UnsafeNumericCast<uint32_t>(len)}
            : buffer.GetHeap().EmptyString(len);
-}
-
-void StringVector::AddAuxiliaryData(Vector& vector,
-                                    std::unique_ptr<AuxiliaryDataHolder> data) {
-  vector.AddAuxiliaryData(std::move(data));
-}
-
-void StringVector::AddHeapReference(Vector& vector, const Vector& other) {
-  vector.AddHeapReference(other);
 }
 
 }  // namespace duckdb

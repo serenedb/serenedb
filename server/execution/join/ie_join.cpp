@@ -87,14 +87,6 @@ PhysicalIEJoin::PhysicalIEJoin(
   }
 }
 
-PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan& physical_plan,
-                               LogicalComparisonJoin& op,
-                               PhysicalOperator& left, PhysicalOperator& right,
-                               std::vector<JoinCondition> cond,
-                               JoinType join_type, idx_t estimated_cardinality)
-  : PhysicalIEJoin(physical_plan, op, left, right, std::move(cond), join_type,
-                   estimated_cardinality, nullptr) {}
-
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -105,8 +97,7 @@ class IEJoinGlobalState : public GlobalSinkState {
   using GlobalSortedTable = PhysicalRangeJoin::GlobalSortedTable;
 
  public:
-  IEJoinGlobalState(ClientContext& context, const PhysicalIEJoin& op)
-    : child(1) {
+  IEJoinGlobalState(ClientContext& context, const PhysicalIEJoin& op) {
     tables.resize(2);
     const auto& lhs = op.children[0].get();
     tables[0] = std::make_unique<GlobalSortedTable>(
@@ -146,7 +137,7 @@ class IEJoinGlobalState : public GlobalSinkState {
   //! The two input tables (IEJoin materialises both sides)
   std::vector<std::unique_ptr<GlobalSortedTable>> tables;
   //! The child that is being materialised (right/1 then left/0)
-  size_t child;
+  size_t child{1};
   //! The global filter states to push down (if any)
   std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 };
@@ -260,17 +251,6 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   gstate.Materialize(pipeline, event);
 
   return res;
-}
-
-//===--------------------------------------------------------------------===//
-// Operator
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalIEJoin::ExecuteInternal(ExecutionContext& context,
-                                                   DataChunk& input,
-                                                   DataChunk& chunk,
-                                                   GlobalOperatorState& gstate,
-                                                   OperatorState& state) const {
-  return OperatorResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//
@@ -484,9 +464,7 @@ class IEJoinLocalSourceState : public LocalSourceState {
       left_executor(client),
       right_executor(client),
       simple_sel(STANDARD_VECTOR_SIZE),
-      pred_executor(client),
-      left_matches(nullptr),
-      right_matches(nullptr)
+      pred_executor(client)
 
   {
     auto& op = gsource.op;
@@ -676,8 +654,8 @@ class IEJoinLocalSourceState : public LocalSourceState {
   std::vector<idx_t> outer_sel;
   idx_t outer_idx;
   idx_t outer_count;
-  bool* left_matches;
-  bool* right_matches;
+  bool* left_matches{nullptr};
+  bool* right_matches{nullptr};
 
   //! Simple Joins
   idx_t anti_lsel = 0;
@@ -914,9 +892,9 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
       ResolveInnerJoin(context, result);
       break;
     case IEJoinSourceStage::OUTER:
-      if (left_matches != nullptr) {
+      if (left_matches) {
         ExecuteLeftTask(context, result);
-      } else if (right_matches != nullptr) {
+      } else if (right_matches) {
         ExecuteRightTask(context, result);
       }
       break;

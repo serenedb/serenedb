@@ -82,10 +82,6 @@ BindResult RowBinder::BindExpression(
   }
 }
 
-std::string RowBinder::UnsupportedAggregateMessage() {
-  return absl::StrCat("aggregate functions are not allowed in ", _clause.all);
-}
-
 std::unique_ptr<Expression> RowBinder::BindOverRow(
   std::unique_ptr<ParsedExpression>& expression) {
   auto result = Bind(expression);

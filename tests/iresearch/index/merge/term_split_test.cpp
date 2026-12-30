@@ -214,7 +214,7 @@ class StepRecorder {
 class TermSplitTest : public ::testing::Test {
  protected:
   void Open(std::vector<irs::SortKey> sort = {}) {
-    _writer = OpenWriter(_dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE,
+    _writer = OpenWriter(_dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE,
                                              SketchedColumns, std::move(sort)));
   }
 
@@ -362,7 +362,7 @@ class TermSplitTest : public ::testing::Test {
   tests::Reader _reader;
   irs::FunctionFieldOptions _field_options{SketchedColumns,
                                            tests::MakeNormColumnIdProvider(),
-                                           DEFAULT_ROW_GROUP_SIZE,
+                                           duckdb::DEFAULT_ROW_GROUP_SIZE,
                                            {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
@@ -1171,8 +1171,8 @@ TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
 }
 
 TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
-  _writer = OpenWriter(
-    _dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns()));
+  _writer = OpenWriter(_dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                           IvfColumns, {}, IvfAnns()));
   const auto type =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kVectorDim);
   std::mt19937_64 rng{17};
@@ -1196,8 +1196,8 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   }
   const auto inputs = Snapshot();
   const irs::FunctionFieldOptions ivf_options{
-    IvfColumns, tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
-    IvfAnns()};
+    IvfColumns, tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE, IvfAnns()};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);
   ASSERT_TRUE(PreparePlan(plan, 4));

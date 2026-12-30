@@ -22,22 +22,30 @@
 #include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/barrier.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/type.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
-
-SingleJoinRelation::SingleJoinRelation(LogicalOperator& op,
-                                       optional_ptr<LogicalOperator> parent,
-                                       RelationStats stats)
-  : op(op), parent(parent), stats(std::move(stats)) {}
-
-RelationManager::RelationManager(ClientContext& context) : context(context) {}
 
 static bool OperatorNeedsRelation(LogicalOperatorType op_type);
 static bool OperatorIsNonReorderable(LogicalOperatorType op_type);
@@ -58,18 +66,11 @@ static bool CanReuseAlignedStats(LogicalOperatorType op_type) {
 
 const std::vector<RelationStats> RelationManager::GetRelationStats() {
   std::vector<RelationStats> ret;
-  for (idx_t i = 0; i < relations.size(); i++) {
-    ret.push_back(relations[i]->stats);
+  for (const auto& relation : relations) {
+    ret.push_back(relation->stats);
   }
   return ret;
 }
-
-std::vector<std::unique_ptr<SingleJoinRelation>>
-RelationManager::GetRelations() {
-  return std::move(relations);
-}
-
-idx_t RelationManager::NumRelations() { return relations.size(); }
 
 bool RelationManager::AddRelation(LogicalOperator& op,
                                   optional_ptr<LogicalOperator> parent,
@@ -139,8 +140,6 @@ std::optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(
   return {};
 }
 
-bool RelationManager::HasCompleteStats() const { return stats_complete; }
-
 void RelationManager::RegisterRelationBindings(LogicalOperator& op,
                                                RelationIndex relation_id,
                                                const RelationStats& stats) {
@@ -206,22 +205,12 @@ static bool OperatorIsNonReorderable(LogicalOperatorType op_type) {
 }
 
 bool ExpressionContainsColumnRef(const Expression& root_expr) {
-  bool contains_column_ref = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    root_expr, [&](const BoundColumnRefExpression& colref) {
-  // Here you have a filter on a single column in a table. Return a binding for
-  // the column being filtered on so the filter estimator knows what HLL count
-  // to pull
-#ifdef DEBUG
-      (void)colref.Depth();
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    root_expr, []([[maybe_unused]] const BoundColumnRefExpression& colref) {
       D_ASSERT(colref.Depth() == 0);
       D_ASSERT(colref.Binding().table_index.IsValid());
-#endif
-      // map the base table index to the relation index
-      // used by the JoinOrderOptimizer
-      contains_column_ref = true;
+      return true;
     });
-  return contains_column_ref;
 }
 
 static void PinFilterAfterLeftJoin(FilterInfo& filter,
@@ -243,16 +232,10 @@ static void PinFilterAfterLeftJoin(FilterInfo& filter,
 }
 
 static bool ContainsRecurringCTERef(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      downCast<LogicalCTERef>(op).is_recurring) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecurringCTERef(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+           downCast<LogicalCTERef>(op).is_recurring;
+  });
 }
 
 static bool IsMarkFilterInPlace(const LogicalOperator& op) {
@@ -362,7 +345,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(
           op.children[child_idx]->GetColumnBindings())) {
       return {};
     }
-    child_references.push_back(child_stats[child_idx]);
+    child_references.emplace_back(child_stats[child_idx]);
   }
   auto derived = RelationStatisticsHelper::ExtractOperatorStats(
     op, context, child_references);
@@ -501,9 +484,9 @@ bool RelationManager::ExtractRelations(
     selections.Add({*op, 0});
     if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
       if (HasNonReorderableChild(*op, in_recursive_cte)) {
-        datasource_filters.push_back(*op);
+        datasource_filters.emplace_back(*op);
       }
-      filter_operators.push_back(*op);
+      filter_operators.emplace_back(*op);
     }
     op = op->children[0].get();
   }
@@ -516,7 +499,7 @@ bool RelationManager::ExtractRelations(
   if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     if (JoinIsReorderable(*op, in_recursive_cte)) {
       // extract join conditions from inner join
-      filter_operators.push_back(*op);
+      filter_operators.emplace_back(*op);
     } else {
       non_reorderable_operation = true;
     }
@@ -1087,8 +1070,8 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           }
         }
       }
-      return std::make_pair(GetJoinRelations(left_bindings, set_manager),
-                            GetJoinRelations(right_bindings, set_manager));
+      return std::pair{GetJoinRelations(left_bindings, set_manager),
+                       GetJoinRelations(right_bindings, set_manager)};
     };
   for (auto& filter_op : filter_operators) {
     auto& f_op = filter_op.get();
@@ -1107,10 +1090,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
                                         semantic_right_bindings);
           auto conditions = normalize_conditions(join, semantic_left_bindings,
                                                  semantic_right_bindings);
-          auto semantic_sets = get_semantic_sets(
+          auto [left_set, right_set] = get_semantic_sets(
             conditions, semantic_left_bindings, semantic_right_bindings);
-          auto left_set = semantic_sets.first;
-          auto right_set = semantic_sets.second;
+
           D_ASSERT(left_set && left_set->count > 0);
           D_ASSERT(right_set && right_set->count == 1);
           auto conjunction_expression =
@@ -1175,10 +1157,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
                                         semantic_right_bindings);
           auto conditions = normalize_conditions(join, semantic_left_bindings,
                                                  semantic_right_bindings);
-          auto semantic_sets = get_semantic_sets(
+          auto [full_left_set, full_right_set] = get_semantic_sets(
             conditions, semantic_left_bindings, semantic_right_bindings);
-          auto full_left_set = semantic_sets.first;
-          auto full_right_set = semantic_sets.second;
+
           D_ASSERT(full_left_set && full_left_set->count > 0);
           D_ASSERT(full_right_set && full_right_set->count == 1);
           auto& full_set = set_manager.Union(*full_left_set, *full_right_set);
@@ -1369,9 +1350,8 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     join_operators.push_back(std::move(descriptor));
 
     auto subtree_operators = std::move(left.operators);
-    subtree_operators.insert(subtree_operators.end(), right.operators.begin(),
-                             right.operators.end());
-    subtree_operators.push_back(current_operator);
+    subtree_operators.append_range(right.operators);
+    subtree_operators.emplace_back(current_operator);
     return {set_manager.Union(left.relations, right.relations),
             std::move(subtree_operators)};
   };

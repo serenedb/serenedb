@@ -9,13 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <exception>
+#include <algorithm>
 #include <memory>
 
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "server/formats/csv/reader/options.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
@@ -26,7 +28,7 @@ constexpr idx_t NEW_LINE_PIECE = 1 << 16;
 constexpr idx_t NEW_LINE_FIRST_PIECE = 1 << 10;
 
 std::vector<std::exception_ptr> ForEachCandidate(
-  ClientContext& context, idx_t count, const std::function<void(idx_t)>& work) {
+  ClientContext& context, idx_t count, absl::FunctionRef<void(idx_t)> work) {
   std::vector<std::exception_ptr> errors(count);
   std::atomic<idx_t> next{0};
   const auto run = [&] {
@@ -181,8 +183,8 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
 
   if (options.quote.IsSetByUser() && options.escape.IsSetByUser()) {
     // User set quote and escape, that's our only candidate then
-    quote_escape_candidates.push_back(
-      {options.quote.GetValue(), options.escape.GetValue()});
+    quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                         options.escape.GetValue());
   } else if (options.quote.IsSetByUser()) {
     // Only quote is set, look for escape matches.
     for (auto& candidate : default_quote_escape) {
@@ -192,12 +194,12 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon quote
-      quote_escape_candidates.push_back(
-        {options.quote.GetValue(), options.quote.GetValue()});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\0'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\\'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\"'});
-      quote_escape_candidates.push_back({options.quote.GetValue(), '\''});
+      quote_escape_candidates.emplace_back(options.quote.GetValue(),
+                                           options.quote.GetValue());
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\0');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\\');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\"');
+      quote_escape_candidates.emplace_back(options.quote.GetValue(), '\'');
     }
   } else if (options.escape.IsSetByUser()) {
     // Only Escape is set, look for quote matches
@@ -208,10 +210,10 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
     }
     if (quote_escape_candidates.empty()) {
       // This is an uncommon escape
-      quote_escape_candidates.push_back(
-        {options.escape.GetValue(), options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\"', options.escape.GetValue()});
-      quote_escape_candidates.push_back({'\'', options.escape.GetValue()});
+      quote_escape_candidates.emplace_back(options.escape.GetValue(),
+                                           options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\"', options.escape.GetValue());
+      quote_escape_candidates.emplace_back('\'', options.escape.GetValue());
     }
   } else {
     // Nothing is set
@@ -350,9 +352,8 @@ void CSVSniffer::AnalyzeDialectCandidate(
   idx_t ignored_rows = 0;
   const bool allow_padding = options.null_padding;
   bool first_valid = false;
-  if (sniffed_column_counts.result_position > stats.rows_read) {
-    stats.rows_read = sniffed_column_counts.result_position;
-  }
+  stats.rows_read =
+    std::max(stats.rows_read, sniffed_column_counts.result_position);
   const bool first_last_value_empty =
     sniffed_column_counts.result_position == 0 ||
     sniffed_column_counts[0].last_value_always_empty;
@@ -728,9 +729,9 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
     std::move(candidates);
   if (!successful_candidates.empty()) {
     bool ever_quoted = false;
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
+    for (auto& successful_candidate : successful_candidates) {
       std::unique_ptr<CsvColumnCounter> cc_best_candidate =
-        std::move(successful_candidates[i]);
+        std::move(successful_candidate);
       if (cc_best_candidate->ever_quoted) {
         if (cc_best_candidate->ever_escaped) {
           // It can't be better than this
@@ -750,12 +751,10 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
   }
   if (candidates.size() > 1) {
     successful_candidates = std::move(candidates);
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
-      if (successful_candidates[i]
-            ->state_machine->state_machine_options.quote ==
-          successful_candidates[i]
-            ->state_machine->state_machine_options.escape) {
-        candidates.push_back(std::move(std::move(successful_candidates[i])));
+    for (auto& successful_candidate : successful_candidates) {
+      if (successful_candidate->state_machine->state_machine_options.quote ==
+          successful_candidate->state_machine->state_machine_options.escape) {
+        candidates.push_back(std::move(std::move(successful_candidate)));
         return;
       }
     }
@@ -808,10 +807,7 @@ void CSVSniffer::DetectDialect() {
   GenerateStateMachineSearchSpace(csv_state_machines, dialect_candidates);
   // Step 2: Analyze all candidates on the first chunk
   CsvCandidateBytes bytes(*buffer_manager, csv_state_machines);
-  std::vector<idx_t> all(csv_state_machines.size());
-  for (idx_t index = 0; index < all.size(); index++) {
-    all[index] = index;
-  }
+  auto all = irs::Indexes<idx_t>(csv_state_machines.size());
   const auto errors =
     CountCandidates(buffer_manager->context, csv_state_machines, all, bytes);
   for (idx_t index = 0; index < csv_state_machines.size(); index++) {

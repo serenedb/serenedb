@@ -11,8 +11,7 @@
 
 #include "server/parser/peg/parsed_grammar.hpp"
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/peg/inlined_grammar.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"
@@ -46,11 +45,7 @@ ParsedGrammar ParsedGrammar::CreateDefault() {
 
 optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(
   std::string_view rule_name) const {
-  auto entry = rules.find(rule_name);
-  if (entry == rules.end()) {
-    return nullptr;
-  }
-  return *entry->second;
+  return irs::FindIn(rules, rule_name);
 }
 ParsedGrammarRule& ParsedGrammar::GetMutableRule(std::string_view rule_name) {
   auto entry = rules.find(rule_name);

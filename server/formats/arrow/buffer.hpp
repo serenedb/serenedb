@@ -13,6 +13,7 @@
 
 #include <bit>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -21,14 +22,10 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
-struct ArrowSchema;
-
 namespace duckdb {
 
 struct ArrowBuffer {
-  static constexpr const idx_t MINIMUM_SHRINK_SIZE = 4096;
-
-  ArrowBuffer() : dataptr(nullptr), count(0), capacity(0) {}
+  ArrowBuffer() {}
   ~ArrowBuffer() {
     if (!dataptr) {
       return;
@@ -42,7 +39,7 @@ struct ArrowBuffer {
   ArrowBuffer(const ArrowBuffer& other) = delete;
   ArrowBuffer& operator=(const ArrowBuffer&) = delete;
   //! enable move constructors
-  ArrowBuffer(ArrowBuffer&& other) noexcept : count(0), capacity(0) {
+  ArrowBuffer(ArrowBuffer&& other) noexcept {
     std::swap(dataptr, other.dataptr);
     std::swap(count, other.count);
     std::swap(capacity, other.capacity);
@@ -72,8 +69,8 @@ struct ArrowBuffer {
 
   void resize(idx_t bytes, data_t value) {  // NOLINT
     reserve(bytes);
-    for (idx_t i = count; i < bytes; i++) {
-      dataptr[i] = value;
+    if (bytes > count) {
+      std::memset(dataptr + count, value, bytes - count);
     }
     count = bytes;
   }

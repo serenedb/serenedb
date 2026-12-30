@@ -20,6 +20,7 @@
 
 #include "server/remote/files/s3/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/cache/validation.hpp"
@@ -29,6 +30,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
@@ -50,10 +52,7 @@ void ReadOnly(const Version& version) {
 }
 
 std::string DirectoryPath(std::string_view directory) {
-  while (!directory.empty() && directory.back() == '/') {
-    directory.remove_suffix(1);
-  }
-  return absl::StrCat(directory, "/");
+  return absl::StrCat(url::WithoutSlashes(directory), "/");
 }
 
 std::string Fingerprint(const S3Store& store) {
@@ -95,11 +94,6 @@ std::string Fingerprint(const S3Store& store) {
 }
 
 }  // namespace
-
-S3FileSystem::Target S3FileSystem::Open(
-  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  return Open(path, opener, Resolve(opener, path));
-}
 
 S3FileSystem::Target S3FileSystem::Open(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -186,12 +180,12 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     auto config = UploadConfig::Create(
       store->Policy(),
       duckdb::RuntimeConfig::ParseMemoryLimit(
-        Setting<std::string>(opener, "s3_uploader_max_filesize", "80GB")),
-      Setting<uint64_t>(opener, "s3_uploader_max_parts_per_file", 10000));
+        Setting<duckdb::S3UploaderMaxFilesizeSetting>(opener)),
+      Setting<duckdb::S3UploaderMaxPartsPerFileSetting>(opener));
     config.parts_in_flight = static_cast<uint32_t>(
-      Setting<uint64_t>(opener, "s3_uploader_parts_in_flight", kPartsInFlight));
+      Setting<duckdb::S3UploaderPartsInFlightSetting>(opener));
     config.checksum =
-      config.checksum && Setting(opener, "s3_upload_checksum", true);
+      config.checksum && Setting<duckdb::S3UploadChecksumSetting>(opener);
     config.exclusive = flags.ExclusiveCreate();
     handle->upload =
       std::make_unique<Upload>(store, handle->key, _buffers, config);
@@ -276,7 +270,7 @@ bool S3FileSystem::CreateDirectoryExtended(
 bool S3FileSystem::List(
   const std::string& directory, bool recursive, bool markers,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const std::function<void(duckdb::OpenFileInfo&)>& callback) {
+  absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback) {
   const auto path = DirectoryPath(directory);
   auto [object, store] = Open(path, opener);
   return ListDirectory(*store, object.key, recursive, markers, opener,
@@ -287,10 +281,14 @@ void S3FileSystem::RemoveDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   const auto path = DirectoryPath(directory);
-  std::vector<std::string> paths;
-  List(path, true, true, opener,
-       [&](duckdb::OpenFileInfo& file) { paths.push_back(path + file.path); });
-  RemoveFiles(paths, opener);
+  auto [object, store] = Open(path, opener);
+  std::vector<std::string> keys;
+  ListDirectory(*store, object.key, true, true, opener,
+                [&](duckdb::OpenFileInfo& file) {
+                  Forget(path + file.path);
+                  keys.push_back(object.key + file.path);
+                });
+  store->DeleteMany(keys);
 }
 
 duckdb::FileExistence S3FileSystem::TryDirectoryExists(
@@ -313,14 +311,6 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
   } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
-}
-
-bool S3FileSystem::ListFilesExtended(
-  const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
-  duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const duckdb::ListFilesOptions& options) {
-  return List(directory, options.recursive, false, opener, callback);
 }
 
 std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(

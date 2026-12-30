@@ -33,6 +33,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
@@ -540,10 +541,6 @@ idx_t InputFile::BlockBytes(idx_t block) const {
 // ExternalFileCacheAppender
 //===--------------------------------------------------------------------===//
 
-ExternalFileCacheAppender::ExternalFileCacheAppender(
-  std::shared_ptr<InputFile> file_p)
-  : file(std::move(file_p)) {}
-
 void ExternalFileCacheAppender::Append(const_data_ptr_t data, idx_t count) {
   while (count > 0) {
     const auto window = Window();
@@ -579,10 +576,6 @@ void ExternalFileCacheAppender::Commit(idx_t count) {
   if (offset + count == blocks.BlockSize()) {
     current.Reset();
   }
-}
-
-FilePin ExternalFileCacheAppender::ShareWindow(idx_t count) {
-  return current.Share(file->Blocks().OffsetInBlock(size), count);
 }
 
 void ExternalFileCacheAppender::Finish(const std::string& version_tag,
@@ -702,7 +695,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
   std::vector<std::reference_wrapper<BlockMemory>> dropped;
   blocks.ForEach([&](idx_t, ExternalFileCacheSlot& slot) {
     if (auto memory = slot.exchange(nullptr, std::memory_order_seq_cst)) {
-      dropped.push_back(*memory);
+      dropped.emplace_back(*memory);
     }
   });
   std::vector<std::shared_ptr<BlockHandle>> copies;
@@ -710,7 +703,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
     absl::MutexLock guard(blocks.lock);
     copies.reserve(blocks.copies.size());
     for (auto& copy : blocks.copies) {
-      dropped.push_back(copy.second.handle->GetMemory());
+      dropped.emplace_back(copy.second.handle->GetMemory());
       copies.push_back(std::move(copy.second.handle));
     }
     blocks.copies.clear();
@@ -1065,11 +1058,6 @@ void ExternalFileCache::TightenDeadline(const InputFile& file,
     CacheValidation::TightenDeadline(
       entry->second.info.validation.cache_valid_until, deadline);
   }
-}
-
-bool ExternalFileCache::IsHeld(const InputFile& file, idx_t offset,
-                               idx_t size) const {
-  return IsCached(file, offset, size) || HoldsCopy(file, offset, size);
 }
 
 FilePin ExternalFileCache::PinCopy(InputFile& file, idx_t offset, idx_t size) {
@@ -1940,19 +1928,19 @@ void ExternalFileCache::ReadSource(InputFile& file, FileHandle& source,
   const auto bytes = FileReadTarget::TotalSize(targets);
   {
     absl::MutexLock guard(read_lock);
-    const auto has_room = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    const auto has_room = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
       return reading == 0 || reading + bytes <= MAX_BURST;
     };
     if (background) {
       const auto turn = read_turns++;
-      const auto admitted = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+      const auto admitted = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
         return turn == read_turn && awaited_reads == 0 && has_room();
       };
-      read_lock.Await(absl::Condition(&admitted));
+      TaskScheduler::Await(read_lock, admitted);
       read_turn++;
     } else {
       awaited_reads++;
-      read_lock.Await(absl::Condition(&has_room));
+      TaskScheduler::Await(read_lock, has_room);
       awaited_reads--;
     }
     reading += bytes;

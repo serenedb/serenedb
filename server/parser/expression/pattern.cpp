@@ -266,7 +266,6 @@ std::unique_ptr<ParsedExpression> AlternationExpression::Deserialize(
 //===--------------------------------------------------------------------===//
 // Anchor
 //===--------------------------------------------------------------------===//
-std::string AnchorExpression::ToString() const { return at_end ? "$" : "^"; }
 
 bool AnchorExpression::Equals(const ParsedExpression& other_p) const {
   if (!ParsedExpression::Equals(other_p)) {

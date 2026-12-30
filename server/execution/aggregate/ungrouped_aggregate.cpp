@@ -101,7 +101,7 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
  public:
   UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate& op,
                                     ClientContext& client)
-    : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
+    : state(BufferAllocator::Get(client), op.aggregates) {
     if (op.distinct_data) {
       const AggregateInput input{op.InputCardinality(),
                                  op.distinct_data->TableCount()};
@@ -111,7 +111,7 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
   }
 
   //! Whether or not the aggregate is finished
-  bool finished;
+  bool finished{false};
   //! The global aggregate state
   GlobalUngroupedAggregateState state;
   //! The data related to the distinct aggregates (if there are any)
@@ -144,10 +144,7 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
   const std::vector<std::unique_ptr<Expression>>& aggregates,
   std::span<const LogicalType> child_types)
-  : aggregates(aggregates),
-    child_executor(context),
-    aggregate_input_chunk(),
-    filter_set() {
+  : aggregates(aggregates), child_executor(context) {
   std::vector<LogicalType> payload_types;
   auto& allocator = BufferAllocator::Get(context);
   for (auto& aggregate : aggregates) {
@@ -274,7 +271,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 
     for (auto& idx : distinct_info.indices) {
       idx_t table_idx = distinct_info.table_map[idx];
-      if (data.radix_tables[table_idx] == nullptr) {
+      if (!data.radix_tables[table_idx]) {
         // This aggregate has identical input as another aggregate, so no table
         // is created for it
         continue;
@@ -288,9 +285,6 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-  return AggregateObject::AnyDependsOnOrder(aggregates);
-}
 
 std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(
   ClientContext& context) const {
@@ -454,9 +448,7 @@ class UngroupedDistinctAggregateFinalizeEvent : public BasePipelineEvent {
     : BasePipelineEvent(pipeline_p),
       context(context),
       op(op_p),
-      gstate(gstate_p),
-      tasks_scheduled(0),
-      tasks_done(0) {}
+      gstate(gstate_p) {}
 
  public:
   void Schedule() override;
@@ -476,8 +468,8 @@ class UngroupedDistinctAggregateFinalizeEvent : public BasePipelineEvent {
   UngroupedAggregateGlobalSinkState& gstate;
 
   absl::Mutex lock;
-  idx_t tasks_scheduled;
-  idx_t tasks_done;
+  idx_t tasks_scheduled{0};
+  idx_t tasks_done{0};
 
  public:
   std::vector<std::unique_ptr<GlobalSourceState>> global_source_states;
@@ -714,7 +706,7 @@ PhysicalUngroupedAggregate::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalUngroupedAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<UngroupedAggregateGlobalSourceState>(gstate);
-  return ProgressData{state.finished ? 1.0 : 0.0, 1.0, false};
+  return ProgressData::Of(state.finished, 1);
 }
 
 void VerifyNullHandling(

@@ -47,8 +47,6 @@ BaseQueryResult::BaseQueryResult(irs::pg::SqlErrorData error,
   SDB_ASSERT(HasError());
 }
 
-BaseQueryResult::~BaseQueryResult() = default;
-
 void BaseQueryResult::ThrowIfError(std::string_view prepended_message) const {
   if (HasError()) {
     auto thrown = error;
@@ -66,24 +64,6 @@ void BaseQueryResult::SetError(irs::pg::SqlErrorData error,
 std::string BaseQueryResult::GetError() const {
   SDB_ASSERT(HasError());
   return irs::pg::FullMessage(error, failed_query);
-}
-
-idx_t BaseQueryResult::ColumnCount() const { return types.size(); }
-
-StatementType BaseQueryResult::GetStatementType() const {
-  return statement_type;
-}
-
-const StatementProperties& BaseQueryResult::GetStatementProperties() const {
-  return properties;
-}
-
-const std::vector<LogicalType>& BaseQueryResult::GetTypes() const {
-  return types;
-}
-
-const std::vector<Identifier>& BaseQueryResult::GetNames() const {
-  return names;
 }
 
 //===--------------------------------------------------------------------===//
@@ -266,10 +246,6 @@ std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 const ResultFormat& QueryResult::Format() const {
   D_ASSERT(format);
   return *format;
-}
-
-void QueryResult::AdoptCollected(QueryResult& produced) {
-  collection = std::move(produced.collection);
 }
 
 void QueryResult::ThrowFormatMismatch(const char* expected) const {

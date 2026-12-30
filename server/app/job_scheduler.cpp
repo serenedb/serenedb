@@ -303,7 +303,7 @@ void JobState::AwaitRuns() {
     _mutex.AssertHeld();
     return _status.running == 0;
   };
-  _mutex.Await(absl::Condition{&idle});
+  duckdb::TaskScheduler::Await(_mutex, idle);
 }
 
 void JobState::Arm() {

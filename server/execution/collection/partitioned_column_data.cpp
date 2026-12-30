@@ -28,12 +28,6 @@ PartitionedColumnData::PartitionedColumnData(PartitionedColumnDataType type_p,
     types(std::move(types_p)),
     allocators(std::make_shared<PartitionColumnDataAllocators>()) {}
 
-PartitionedColumnData::PartitionedColumnData(const PartitionedColumnData& other)
-  : type(other.type),
-    context(other.context),
-    types(other.types),
-    allocators(other.allocators) {}
-
 std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
   switch (type) {
     case PartitionedColumnDataType::RADIX:
@@ -45,8 +39,6 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
         ERR_MSG("CreateShared for this type of PartitionedColumnData"));
   }
 }
-
-PartitionedColumnData::~PartitionedColumnData() = default;
 
 void PartitionedColumnData::InitializeAppendState(
   PartitionedColumnDataAppendState& state) const {
@@ -245,11 +237,6 @@ void PartitionedColumnData::Combine(PartitionedColumnData& other) {
       }
     }
   }
-}
-
-std::vector<std::unique_ptr<ColumnDataCollection>>&
-PartitionedColumnData::GetPartitions() {
-  return partitions;
 }
 
 void PartitionedColumnData::CreateAllocator() {

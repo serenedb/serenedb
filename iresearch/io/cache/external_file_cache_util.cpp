@@ -87,9 +87,8 @@ CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(
   const OpenFileInfo& info, optional_ptr<ClientContext> client_context) {
   // First check if explicitly set in OpenFileInfo options (per-file override).
   bool validate_cache;
-  if (info.extended_info != nullptr &&
-      info.extended_info->TryGetOption("validate_external_file_cache",
-                                       validate_cache)) {
+  if (info.extended_info && info.extended_info->TryGetOption(
+                              "validate_external_file_cache", validate_cache)) {
     return validate_cache ? CacheValidationMode::VALIDATE_ALL
                           : CacheValidationMode::NO_VALIDATION;
   }

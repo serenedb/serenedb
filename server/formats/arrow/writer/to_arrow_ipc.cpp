@@ -25,8 +25,7 @@
 #include "server/function/table_function.hpp"
 #include "server/session/connection_context.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ToArrowIpcFunctionData : public TableFunctionData {
   ToArrowIpcFunctionData() = default;
@@ -149,12 +148,10 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
   } else {
     if (!local_state.appender) {
       local_state.appender = std::make_unique<ArrowAppender>(
-        input.GetTypes(), data.chunk_size, data.options,
-        ArrowTypeExtensionData::GetExtensionTypes(context.client,
-                                                  input.GetTypes()));
+        input.GetTypes(), data.chunk_size, data.options);
     }
 
-    local_state.appender->Append(input, 0, input.size(), input.size());
+    local_state.appender->Append(input, 0, input.size());
     local_state.current_count += input.size();
 
     if (caching_disabled || local_state.current_count >= data.chunk_size) {
@@ -207,5 +204,4 @@ void ToArrowIPCFunction::RegisterToIPCFunction(BuiltinFunctions& loader) {
   loader.AddFunction(function);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

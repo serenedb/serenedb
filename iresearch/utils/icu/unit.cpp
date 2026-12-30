@@ -24,13 +24,13 @@
 
 #include <memory>
 
-#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "zstd.h"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 class UnitCache {
@@ -40,15 +40,22 @@ class UnitCache {
     return cache;
   }
 
-  LoadedUnit Load(const TextUnit& unit) {
+  LoadedUnit Load(const TextUnit& unit, std::span<const uint8_t> dictionary) {
     absl::MutexLock guard(lock);
     auto& loaded = units[&unit];
     if (!loaded) {
-      auto data = std::unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
-      std::string error;
-      if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data,
-                                      unit.compressed_size, data.get(),
-                                      unit.size, error)) {
+      auto data = std::make_unique_for_overwrite<uint8_t[]>(unit.size);
+      const std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(
+        ZSTD_createDCtx(), &ZSTD_freeDCtx);
+      if (!context) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                        ERR_MSG("Failed to allocate the zstd decoder",
+                                irs::pg::kOutOfMemoryAdvice));
+      }
+      const auto size = ZSTD_decompress_usingDict(
+        context.get(), data.get(), unit.size, unit.data, unit.compressed_size,
+        dictionary.data(), dictionary.size());
+      if (ZSTD_isError(size) || size != unit.size) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Failed to decompress the text data"));
       }
@@ -59,22 +66,20 @@ class UnitCache {
 
  private:
   absl::Mutex lock;
-  BlockDecompressor decompressor;
   irs::containers::FlatHashMap<const TextUnit*, std::unique_ptr<uint8_t[]>>
     units;
 };
 
 }  // namespace
 
-LoadedUnit LoadUnit(const TextUnit& unit) {
-  return UnitCache::Get().Load(unit);
+LoadedUnit LoadUnit(const TextUnit& unit, std::span<const uint8_t> dictionary) {
+  return UnitCache::Get().Load(unit, dictionary);
 }
 
 TextUnitReader::TextUnitReader(LoadedUnit unit, uint32_t array_count)
   : counts(reinterpret_cast<const uint32_t*>(unit.data)),
     position(unit.data),
-    end(unit.data + unit.size),
-    array(0) {
+    end(unit.data + unit.size) {
   auto header = array_count * sizeof(uint32_t);
   header += (8 - header % 8) % 8;
   position += header;
@@ -88,5 +93,4 @@ void TextUnitReader::Check() const {
   }
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

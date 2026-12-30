@@ -192,6 +192,4 @@ int64_t ZStdFileSystem::DefaultCompressionLevel() {
   return ZSTD_defaultCLevel();
 }
 
-int64_t ZStdFileSystem::MaximumCompressionLevel() { return ZSTD_maxCLevel(); }
-
 }  // namespace duckdb

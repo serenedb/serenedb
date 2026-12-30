@@ -20,8 +20,7 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/planner/operator/type.hpp"
 
@@ -81,7 +80,9 @@ struct LogicalPlanVerificationTypeMismatch {
   LogicalType expected_type;
   LogicalType actual_type;
 
-  bool IsValid() const;
+  bool IsValid() const {
+    return expected_type.IsComplete() && actual_type.IsComplete();
+  }
   bool operator==(const LogicalPlanVerificationTypeMismatch& other) const =
     default;
 };
@@ -183,8 +184,7 @@ class LogicalPlanVerificationResult {
     for (auto& issue : issues) {
       issue.Normalize();
     }
-    absl::c_sort(issues);
-    issues.erase(std::ranges::unique(issues).begin(), issues.end());
+    irs::containers::SortUnique(issues);
     return LogicalPlanVerificationResult(std::optional<T>(), std::move(issues));
   }
 

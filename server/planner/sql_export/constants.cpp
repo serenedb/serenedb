@@ -41,7 +41,7 @@ BoundExpressionSQLExportState::CastToConstructedType(
     FunctionExpression::Builtin("cast_to_type", std::move(arguments)));
 }
 
-BoundExpressionSQLExportResult BoundExpressionSQLExportState::RestoreResultType(
+BoundExpressionSQLExportResult BoundExpressionSQLExportState::CastToResultType(
   const LogicalType& type, std::unique_ptr<ParsedExpression> result,
   const LogicalPlanVerificationPath& path) {
   if (RequiresConstantConstructor(type)) {

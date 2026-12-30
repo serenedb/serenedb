@@ -24,8 +24,6 @@
 
 namespace duckdb {
 
-RetainedResultCollection::~RetainedResultCollection() = default;
-
 //===--------------------------------------------------------------------===//
 // ChunkRetainedCollection
 //===--------------------------------------------------------------------===//
@@ -59,12 +57,6 @@ ChunkRetainedCollection::ChunkRetainedCollection(
                               magic_enum::enum_name(memory_type)));
   }
 }
-
-ChunkRetainedCollection::ChunkRetainedCollection(
-  std::unique_ptr<ColumnDataCollection> collection_p)
-  : batch_ordered(false), collection(std::move(collection_p)) {}
-
-ChunkRetainedCollection::~ChunkRetainedCollection() = default;
 
 void ChunkRetainedCollection::Append(DataChunk& chunk, idx_t batch_index) {
   if (batch_ordered) {

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <optional>
@@ -274,7 +274,7 @@ struct ParserContext {
   }
 
   irs::ByPhrase& EndPhrase() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto& f = *phrase;
     phrase = nullptr;
     f.options().CheckWidth();
@@ -453,7 +453,7 @@ struct ParserContext {
   }
 
   void AddNGram(std::string_view word) {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     const auto text = Unescape(word);
     const auto tokens = Tokens(text);
     auto& ngrams = ngram->mutable_options()->ngrams;
@@ -466,7 +466,7 @@ struct ParserContext {
   }
 
   irs::ByNGramSimilarity& EndNGram() {
-    SDB_ASSERT(ngram != nullptr);
+    SDB_ASSERT(ngram);
     auto& f = *ngram;
     ngram = nullptr;
     _built_is_blank = f.options().ngrams.empty();
@@ -679,19 +679,6 @@ struct ParserContext {
     return EndPhrase();
   }
 
-  static uint32_t Hex(char c) noexcept {
-    if (c >= '0' && c <= '9') {
-      return static_cast<uint32_t>(c - '0');
-    }
-    if (c >= 'a' && c <= 'f') {
-      return static_cast<uint32_t>(c - 'a') + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-      return static_cast<uint32_t>(c - 'A') + 10;
-    }
-    return 16;
-  }
-
   static irs::bstring Unescape(std::string_view word) {
     irs::bstring out;
     out.reserve(word.size());
@@ -708,21 +695,18 @@ struct ParserContext {
       uint32_t code = 0;
       size_t digits = 0;
       for (; digits != 4; ++digits) {
-        const auto digit = Hex(word[i + 1 + digits]);
-        if (digit > 15) {
+        const auto digit = word[i + 1 + digits];
+        if (!absl::IsHexDigit(digit)) {
           break;
         }
-        code = code * 16 + digit;
+        code = code * 16 + static_cast<uint32_t>(absl::HexDigitValue(digit));
       }
       if (digits != 4) {
         out += static_cast<irs::byte_type>(next);
         continue;
       }
       i += 4;
-      const re2::Rune rune = code;
-      char utf8[re2::UTFmax];
-      out.append(reinterpret_cast<const irs::byte_type*>(utf8),
-                 re2::runetochar(utf8, &rune));
+      irs::utf8_utils::AppendChar32(out, code);
     }
     return out;
   }
@@ -753,7 +737,7 @@ struct ParserContext {
 
   template<typename Part>
   Part& Emplace() {
-    SDB_ASSERT(phrase != nullptr);
+    SDB_ASSERT(phrase);
     auto* options = phrase->mutable_options();
     auto& part = has_gap ? options->push_back<Part>(offs_min, offs_max)
                          : options->push_back<Part>();

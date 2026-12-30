@@ -19,6 +19,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/role_capability.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -50,14 +52,6 @@
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
-
-MultiFileGlobalState::MultiFileGlobalState(MultiFileList& file_list_p)
-  : file_list(file_list_p) {}
-
-MultiFileGlobalState::MultiFileGlobalState(
-  std::unique_ptr<MultiFileList> owned_file_list_p)
-  : file_list(*owned_file_list_p),
-    owned_file_list(std::move(owned_file_list_p)) {}
 
 MultiFileGlobalState::~MultiFileGlobalState() {
   if (read_ahead) {
@@ -821,7 +815,7 @@ class MultiFileFunction : public TableFunction {
         intermediate_chunk_types.push_back(expression->GetReturnType());
       } else if (local_id.IsRowIdColumn()) {
         //! FIXME: should this generically check for all virtual columns??
-        intermediate_chunk_types.push_back(LogicalType::ROW_TYPE);
+        intermediate_chunk_types.emplace_back(LogicalType::ROW_TYPE);
       } else {
         auto& col = local_columns[primary_index];
         //! FIXME: do we need to check whether the MultiFileInfo implementation
@@ -894,7 +888,7 @@ class MultiFileFunction : public TableFunction {
     if (bind_data.file_list->GetExpandResult() ==
           FileExpandResult::SINGLE_FILE &&
         bind_data.reader_bind.schema.empty()) {
-      if (bind_data.IsHivePartitioningColumn(
+      if (bind_data.reader_bind.FindHivePartition(
             order.column_idx.GetPrimaryIndex())) {
         return optional_idx();
       }
@@ -932,48 +926,6 @@ class MultiFileFunction : public TableFunction {
       return local_id;
     }
     return optional_idx();
-  }
-
-  //! Runs work(file_idx) for every file of the scan, on as many threads as the
-  //! query has
-  class PlanFileTask final : public BaseExecutorTask {
-   public:
-    PlanFileTask(TaskExecutor& executor, std::atomic<idx_t>& next_file,
-                 idx_t file_count, const std::function<void(idx_t)>& work)
-      : BaseExecutorTask(executor),
-        next_file(next_file),
-        file_count(file_count),
-        work(work) {}
-
-    TaskExecutionResult ExecuteTaskStep() override {
-      const auto file_idx = next_file++;
-      if (file_idx >= file_count) {
-        return TaskExecutionResult::TASK_FINISHED;
-      }
-      work(file_idx);
-      return next_file < file_count ? TaskExecutionResult::TASK_NOT_FINISHED
-                                    : TaskExecutionResult::TASK_FINISHED;
-    }
-
-    std::string TaskType() const override { return "PlanFileTask"; }
-
-   private:
-    std::atomic<idx_t>& next_file;
-    const idx_t file_count;
-    const std::function<void(idx_t)>& work;
-  };
-
-  static void ForEachFile(ClientContext& context, idx_t file_count,
-                          const std::function<void(idx_t)>& work) {
-    std::atomic<idx_t> next_file{0};
-    const auto task_count =
-      std::min<idx_t>(file_count, TaskScheduler::QueryThreads(context));
-    TaskExecutor executor(context);
-    for (idx_t i = 0; i < task_count; i++) {
-      executor.ScheduleTask(
-        std::make_unique<PlanFileTask>(executor, next_file, file_count, work));
-    }
-    executor.WorkOnTasks();
   }
 
   //! The partitions of one file of a planned scan, with the statistics of the
@@ -1017,7 +969,7 @@ class MultiFileFunction : public TableFunction {
       if (opened) {
         reader_data.reader->SetPartitionsToScan(
           std::move(reader_data.planned_partitions),
-          std::move(reader_data.planned_sampling));
+          reader_data.planned_sampling);
         reader_data.reader->PrepareReader(context, *gstate.global_state);
         if (gstate.read_ahead) {
           reader_data.reader->PrepareReadAhead(context, *gstate.global_state);
@@ -1134,7 +1086,7 @@ class MultiFileFunction : public TableFunction {
     // the files are opened and their partitions listed in parallel, as a scan
     // opens the files it reads
     std::vector<FilePartitions> listed(gstate.readers.size());
-    ForEachFile(context, listed.size(), [&](idx_t file_idx) {
+    irs::ParallelFor(context, listed.size(), [&](size_t file_idx) {
       ListFilePartitions(context, bind_data, gstate, file_idx,
                          listed[file_idx]);
     });
@@ -1946,7 +1898,7 @@ class MultiFileFunction : public TableFunction {
   static MultiFileReaderData& GetLookupReader(
     ClientContext& context, const MultiFileBindData& bind_data,
     MultiFileGlobalState& gstate, idx_t file_index) {
-    auto& reader_data = [&]() -> MultiFileReaderData& {
+    auto& reader_data = [&] -> MultiFileReaderData& {
       absl::MutexLock guard(gstate.lock);
       if (gstate.readers.size() <= file_index) {
         gstate.readers.resize(file_index + 1);
@@ -2091,14 +2043,15 @@ class MultiFileFunction : public TableFunction {
                         *lstate.workspaces[0], group, result);
       }
     } else {
-      RunLookupTasks(
-        context.client, tasks, lstate.groups.size(),
-        [&](idx_t task, idx_t group) {
-          LookupFileGroup(context.client, bind_data, gstate, lstate,
-                          *lstate.workspaces[task], lstate.groups[group],
-                          result);
-        },
-        pool);
+      auto workers = irs::QueryWorkers(context.client);
+      workers.queue = pool;
+      workers.width = tasks;
+      irs::ParallelFor(workers, lstate.groups.size(),
+                       [&](size_t group, size_t worker) {
+                         LookupFileGroup(context.client, bind_data, gstate,
+                                         lstate, *lstate.workspaces[worker],
+                                         lstate.groups[group], result);
+                       });
     }
     output.SetCardinalityUnsafe(result.found);
     return OperatorResultType::NEED_MORE_INPUT;
@@ -2446,11 +2399,8 @@ class MultiFileFunction : public TableFunction {
     // a hive partitioning column overrides any file column of the same name -
     // the statistics stored in the file describe the overridden column and can
     // even have a different type, so they cannot be used here
-    for (auto& hive_partitioning_index :
-         bind_data.reader_bind.hive_partitioning_indexes) {
-      if (hive_partitioning_index.index == primary_index) {
-        return nullptr;
-      }
+    if (bind_data.reader_bind.FindHivePartition(primary_index)) {
+      return nullptr;
     }
 
     // NOTE: we do not want to parse the file metadata for the sole purpose of
@@ -2498,11 +2448,7 @@ class MultiFileFunction : public TableFunction {
       // the planned partitions are claimed across the files - the claims made
       // tell the progress
       absl::MutexLock parallel_lock(gstate.lock);
-      if (gstate.planned_files.empty()) {
-        return 100.0;
-      }
-      return 100.0 * static_cast<double>(gstate.planned_claim) /
-             static_cast<double>(gstate.planned_files.size());
+      return Percent(gstate.planned_claim, gstate.planned_files.size());
     }
 
     gstate.shows_progress.store(true, std::memory_order_relaxed);
@@ -2771,14 +2717,15 @@ class ScannedFilePartition final : public PartitionRowGroup {
 
   optionally_owned_ptr<const BaseStatistics> GetColumnStatistics(
     const StorageIndex& storage_index) final {
-    if (bind_data.IsHivePartitioningColumn(storage_index.GetPrimaryIndex())) {
+    if (bind_data.reader_bind.FindHivePartition(
+          storage_index.GetPrimaryIndex())) {
       return {};
     }
     return file->GetColumnStatistics(storage_index);
   }
 
   bool MinMaxIsExact(const StorageIndex& storage_index) final {
-    return !bind_data.IsHivePartitioningColumn(
+    return !bind_data.reader_bind.FindHivePartition(
              storage_index.GetPrimaryIndex()) &&
            file->MinMaxIsExact(storage_index);
   }

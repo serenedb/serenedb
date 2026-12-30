@@ -233,7 +233,7 @@ std::string Binder::ReplaceColumnsAlias(std::string_view alias,
                   "a number"));
       }
       if (alias[c] == '\\') {
-        result += "\\";
+        result += '\\';
         continue;
       }
       if (alias[c] < '0' || alias[c] > '9') {
@@ -376,7 +376,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
     // "* LIKE '%literal%'
     // -> COLUMNS(list_filter(*, x -> x LIKE '%literal%'))
     std::vector<std::string> named_parameters;
-    named_parameters.push_back("__lambda_col");
+    named_parameters.emplace_back("__lambda_col");
     function.GetArgumentsMutable()[0] =
       FunctionArgument(std::make_unique<ColumnRefExpression>("__lambda_col"));
     function.GetArgumentsMutable()[1] = std::move(right);

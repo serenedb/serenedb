@@ -201,13 +201,13 @@ void Executor::ScheduleEvents(
 
 void Executor::VerifyScheduledEvents(
   std::span<const std::shared_ptr<Event>> events) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
   std::vector<std::reference_wrapper<Event>> vertices;
   vertices.reserve(count);
   for (const auto& event : events) {
-    vertices.push_back(*event);
+    vertices.emplace_back(*event);
   }
   std::vector<bool> visited(count, false);
   std::vector<bool> recursion_stack(count, false);
@@ -258,10 +258,6 @@ void Executor::VerifyScheduledEventsInternal(
   recursion_stack[vertex] = false;
 }
 
-void Executor::AddRecursiveCTE(PhysicalOperator& rec_cte) {
-  recursive_ctes.push_back(rec_cte);
-}
-
 bool Executor::NextExecutor() {
   if (root_pipeline_idx >= root_pipelines.size()) {
     return false;
@@ -278,11 +274,10 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
   auto operators = pipeline.GetOperators();
   for (auto& other_pipeline : pipelines) {
     auto other_operators = other_pipeline->GetOperators();
-    for (idx_t op_idx = 0; op_idx < operators.size(); op_idx++) {
-      for (idx_t other_idx = 0; other_idx < other_operators.size();
-           other_idx++) {
-        auto& left = operators[op_idx].get();
-        auto& right = other_operators[other_idx].get();
+    for (const auto op : operators) {
+      for (const auto other : other_operators) {
+        auto& left = op.get();
+        auto& right = other.get();
         if (left.Equals(right)) {
           D_ASSERT(right.Equals(left));
         } else {
@@ -294,7 +289,7 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
 }
 
 void Executor::VerifyPipelines() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   for (auto& pipeline : pipelines) {
     VerifyPipeline(*pipeline);
@@ -620,10 +615,6 @@ void Executor::NotifyFinished() {
   }
 }
 
-bool Executor::ExecutionIsFinished() {
-  return completed_pipelines >= total_pipelines || HasError();
-}
-
 QueryResultState Executor::ExecuteTask(
   std::function<void()> on_reschedule_arg) {
   DriverScope driver_scope(*this);
@@ -813,10 +804,6 @@ void Executor::PushError(irs::pg::SqlErrorData exception) {
   NotifyFinished();
 }
 
-bool Executor::HasError() { return error_manager.HasError(); }
-
-irs::pg::SqlErrorData Executor::GetError() { return error_manager.GetError(); }
-
 void Executor::ThrowException() { error_manager.ThrowException(); }
 
 void Executor::Flush(ThreadContext& thread_context) {
@@ -849,10 +836,6 @@ idx_t Executor::GetPipelinesProgress(
   }
   return count_invalid;
 }  // LCOV_EXCL_STOP
-
-bool Executor::HasResultCollector() {
-  return physical_plan->type == PhysicalOperatorType::RESULT_COLLECTOR;
-}
 
 bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {

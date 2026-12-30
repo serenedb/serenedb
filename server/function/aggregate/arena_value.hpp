@@ -28,8 +28,40 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
+
+//! Keeps the string of an aggregate state in the arena, in the buffer of an
+//! earlier string where that is large enough
+class ArenaString {
+ public:
+  string_t Keep(ArenaAllocator& allocator, const string_t& input) {
+    if (input.IsInlined()) {
+      return input;
+    }
+    const uint64_t size = input.GetSize();
+    if (uint64_t{1} << (_buffer >> kAddressBits) < size) {
+      const uint64_t shift = std::bit_width(size - 1);
+      _buffer =
+        cast_pointer_to_uint64(allocator.Allocate(uint64_t{1} << shift)) |
+        shift << kAddressBits;
+    }
+    auto* data = cast_uint64_to_pointer<char>(
+      _buffer & ((uint64_t{1} << kAddressBits) - 1));
+    std::memcpy(data, input.GetPointer(), size);
+    string_t result = input;
+    result.SetPointer(data);
+    return result;
+  }
+
+ private:
+  static constexpr int kAddressBits = 56;
+
+  //! The address of the buffer and, in the highest byte, which addresses leave
+  //! free, the power of two that is the buffer's size
+  uint64_t _buffer = 0;
+};
 
 template<typename T>
 struct ArenaValue {
@@ -41,21 +73,10 @@ struct ArenaValue {
 template<>
 struct ArenaValue<string_t> {
   string_t value;
-  idx_t capacity = 0;
-  data_ptr_t data = nullptr;
+  ArenaString buffer;
 
   void Assign(ArenaAllocator& allocator, const string_t& val) {
-    value = val;
-    if (val.IsInlined()) {
-      return;
-    }
-    const auto size = val.GetSize();
-    if (capacity < size) {
-      capacity = std::bit_ceil(size);
-      data = allocator.Allocate(capacity);
-    }
-    std::memcpy(data, val.GetPointer(), size);
-    value.SetPointer(char_ptr_cast(data));
+    value = buffer.Keep(allocator, val);
   }
 };
 

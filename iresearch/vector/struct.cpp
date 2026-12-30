@@ -84,8 +84,6 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
   }
 }
 
-VectorStructBuffer::~VectorStructBuffer() = default;
-
 void VectorStructBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
   for (auto& child : children) {
@@ -189,8 +187,8 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
 std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i], offset, end);
+  for (auto& child : children) {
+    result_children.emplace_back(child, offset, end);
   }
   auto count = count_t(end - offset);
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
@@ -200,17 +198,12 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   return result;
 }
 
-std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
-  const LogicalType& type, const SelectionVector& sel, idx_t count) {
-  return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
-}
-
 std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i],
-                                 *ConstantVector::ZeroSelectionVector(), count);
+  for (auto& child : children) {
+    result_children.emplace_back(child, *ConstantVector::ZeroSelectionVector(),
+                                 count);
   }
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
                                                      capacity_t(1ULL));
@@ -281,8 +274,8 @@ Value VectorStructBuffer::GetValue(const LogicalType& type, idx_t index) const {
     }
     default: {
       std::vector<Value> child_values;
-      for (idx_t i = 0; i < children.size(); i++) {
-        child_values.push_back(children[i].GetValue(index));
+      for (const auto& child : children) {
+        child_values.push_back(child.GetValue(index));
       }
       return Value::STRUCT(type, std::move(child_values));
     }
@@ -362,10 +355,6 @@ std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::STRUCT_BUFFER);
   return downCast<VectorStructBuffer>(vector.BufferMutable()).GetChildren();
-}
-
-const std::vector<Vector>& StructVector::GetEntries(const Vector& vector) {
-  return GetEntries((Vector&)vector);
 }
 
 const std::vector<Vector>& VectorIteratorGetStructEntries(

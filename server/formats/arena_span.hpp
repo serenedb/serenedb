@@ -36,7 +36,7 @@ namespace duckdb {
 //! in the arena, whose old storage is freed with the arena
 template<typename T>
 class ArenaSpan {
-  static_assert(std::is_trivially_destructible<T>::value,
+  static_assert(std::is_trivially_destructible_v<T>,
                 "arena elements are never destroyed");
 
  public:
@@ -98,7 +98,7 @@ class ArenaSpan {
 
  private:
   void Grow(ArenaAllocator& arena, uint32_t grown) {
-    if constexpr (std::is_trivially_copyable<T>::value) {
+    if constexpr (std::is_trivially_copyable_v<T>) {
       if (elements) {
         elements = reinterpret_cast<T*>(arena.ReallocateAligned(
           data_ptr_cast(elements), AlignValue<idx_t>(capacity * sizeof(T)),

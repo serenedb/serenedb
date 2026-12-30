@@ -142,7 +142,7 @@ add_library(
     io/buffer/variable_block_reuse_test.cpp
     io/cache/cache_pinning_test.cpp
     io/cache/cached_file_reader_test.cpp
-    io/cache/caching_file_system_wrapper_test.cpp
+    io/cache/cached_file_test.cpp
     io/cache/external_cache_policy_test.cpp
     io/cache/external_cache_spill_test.cpp
     io/cache/external_file_cache_test.cpp
@@ -236,11 +236,15 @@ add_library(
     search/top/score_prune_test.cpp
     types/bignum_encoding_test.cpp
     types/bignum_test.cpp
+    types/blob_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
+    types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
     types/operator/checked_arithmetic_test.cpp
+    types/operator/temporal_cast_test.cpp
+    types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
     types/string_type_test.cpp
     types/string_view_test.cpp
@@ -249,7 +253,10 @@ add_library(
     types/text/number_test.cpp
     types/text/parse_test.cpp
     types/text/value_parsers_test.cpp
+    types/value_operations_test.cpp
+    types/value_test.cpp
     types/variant/builder_test.cpp
+    types/variant/shredding_stats_test.cpp
     utils/automaton/levenshtein_description_test.cpp
     utils/automaton/re2_literal_finder_test.cpp
     utils/automaton/re2_owned_dfa_test.cpp
@@ -259,6 +266,7 @@ add_library(
     utils/automaton/regexp_pattern_test.cpp
     utils/automaton/wildcard_pattern_test.cpp
     utils/bits/bytes_io_test.cpp
+    utils/bits/digits_test.cpp
     utils/bits/encoding_test.cpp
     utils/bits/simd_test.cpp
     utils/bits/words_test.cpp
@@ -273,7 +281,6 @@ add_library(
     utils/containers/insertion_order_preserving_map_test.cpp
     utils/containers/lru_admission_test.cpp
     utils/containers/lru_cache_test.cpp
-    utils/containers/object_pool_test.cpp
     utils/containers/ranked_multiset_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp
@@ -283,10 +290,12 @@ add_library(
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
+    utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp
+    utils/icu/text_wrap_test.cpp
     utils/icu/unicode_text_test.cpp
     utils/icu/utf8_grapheme_test.cpp
     utils/icu/utf8_utils_test.cpp
@@ -316,12 +325,15 @@ add_library(
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
     utils/string/byte_escaper_test.cpp
+    utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
     utils/string/string_util_test.cpp
+    utils/string/url_test.cpp
     utils/sync/blocking_once_test.cpp
     utils/sync/group_commit_test.cpp
     utils/sync/lazy_test.cpp
     utils/sync/published_test.cpp
+    utils/sync/single_attempt_test.cpp
     utils/system/cgroup_test.cpp
     utils/system/cpu_groups_test.cpp
     utils/system/number_of_cores_test.cpp

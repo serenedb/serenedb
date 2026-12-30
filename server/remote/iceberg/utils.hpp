@@ -24,9 +24,11 @@ namespace duckdb {
 class IcebergUtils {
  public:
   //! Downloads a file fully into a string
-  static std::string FileToString(const std::string& path, FileSystem& fs);
+  static std::string FileToString(const std::string& path, FileSystem& fs,
+                                  CachingMode caching);
   //! Downloads a gz file fully into a string
-  static std::string GzFileToString(const std::string& path, FileSystem& fs);
+  static std::string GzFileToString(const std::string& path, FileSystem& fs,
+                                    CachingMode caching);
   //! What follows 'location' in a path below it
   static std::optional<std::string_view> RelativeTo(std::string_view location,
                                                     std::string_view path);

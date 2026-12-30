@@ -27,8 +27,6 @@ struct MetricsTimer;
 // Top level query metrics
 struct QueryMetrics {
  public:
-  ~QueryMetrics();
-
   idx_t system_peak_buffer_memory = 0;
   idx_t system_peak_streaming_buffer_size = 0;
   idx_t system_peak_temp_dir_size = 0;
@@ -78,7 +76,7 @@ struct QueryMetrics {
 
 struct MetricsTimer {
  public:
-  MetricsTimer() : metric_name(""), is_active(false) {}
+  MetricsTimer() : is_active(false) {}
   MetricsTimer(QueryMetrics& query_metrics, std::string key,
                const bool is_active = true)
     : query_metrics(query_metrics),

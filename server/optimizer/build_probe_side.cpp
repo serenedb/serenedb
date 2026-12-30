@@ -47,28 +47,16 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
 };
 
-static void GetRowidBindings(LogicalOperator& op,
+static void GetRowidBindings(LogicalOperator& plan,
                              std::vector<ColumnBinding>& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    auto get_bindings = get.GetColumnBindings();
-    auto& column_ids = get.GetColumnIds();
-    bool has_row_id = false;
-    for (auto& col_id : column_ids) {
-      if (col_id.IsRowIdColumn()) {
-        has_row_id = true;
-        break;
-      }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_GET &&
+        absl::c_any_of(
+          downCast<LogicalGet>(op).GetColumnIds(),
+          [](const auto& column) { return column.IsRowIdColumn(); })) {
+      bindings.append_range(op.GetColumnBindings());
     }
-    if (has_row_id) {
-      for (auto& binding : get_bindings) {
-        bindings.push_back(binding);
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    GetRowidBindings(*child, bindings);
-  }
+  });
 }
 
 BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext& context,
@@ -90,16 +78,15 @@ static void FlipChildren(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalComparisonJoin>(op);
       join.join_type = InverseJoinType(join.join_type);
-      for (idx_t i = 0; i < join.conditions.size(); i++) {
-        auto& cond = join.conditions[i];
+      for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
           auto left_expr = cond.RightReference()->Copy();
           auto right_expr = cond.LeftReference()->Copy();
           auto flipped_comparison =
             FlipComparisonExpression(cond.GetComparisonType());
 
-          join.conditions[i] = JoinCondition(
-            std::move(left_expr), std::move(right_expr), flipped_comparison);
+          cond = JoinCondition(std::move(left_expr), std::move(right_expr),
+                               flipped_comparison);
         }
       }
       std::swap(join.left_projection_map, join.right_projection_map);
@@ -211,7 +198,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator& op,
 double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types,
                                              const idx_t cardinality) {
   // Row width in the hash table
-  types.push_back(LogicalType::HASH);
+  types.emplace_back(LogicalType::HASH);
   auto tuple_layout = TupleDataLayout();
   tuple_layout.Initialize(types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   auto row_width = tuple_layout.GetRowWidth();
@@ -396,23 +383,13 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
 
 bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
   const LogicalOperator& op) const {
-  if (active_recursive_cte_indexes.empty()) {
-    return false;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_ref = downCast<LogicalCTERef>(op);
-    for (auto& active_cte_index : active_recursive_cte_indexes) {
-      if (cte_ref.cte_index == active_cte_index) {
-        return true;
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    if (ContainsActiveRecursiveReference(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return !active_recursive_cte_indexes.empty() &&
+         LogicalOperatorVisitor::AnyOperator(
+           op, [&](const LogicalOperator& child) {
+             return child.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+                    active_recursive_cte_indexes.contains(
+                      downCast<LogicalCTERef>(child).cte_index);
+           });
 }
 
 RecursiveProbeSidePreference
@@ -520,9 +497,9 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     } else {
       VisitOperator(*op.children[0]);
     }
-    active_recursive_cte_indexes.push_back(cte.table_index);
+    active_recursive_cte_indexes.insert(cte.table_index);
     VisitOperator(*op.children[1]);
-    active_recursive_cte_indexes.pop_back();
+    active_recursive_cte_indexes.erase(cte.table_index);
     return;
   }
 

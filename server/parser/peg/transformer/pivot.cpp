@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -93,9 +95,7 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
       select->groups.grouping_sets.push_back(std::move(set));
     }
     if (aggregates) {
-      for (auto& aggregate : *aggregates) {
-        select->select_list.push_back(std::move(aggregate));
-      }
+      select->select_list.append_range(std::views::as_rvalue(*aggregates));
     }
     return std::make_unique<SelectStatement>(std::move(select));
   }
@@ -162,8 +162,8 @@ PEGTransformerFactory::TransformUnpivotStatement(
     column = std::move(names->column);
     unpivot->unpivot_names = std::move(names->unpivot_names);
   } else {
-    column.unpivot_names.push_back("name");
-    unpivot->unpivot_names.push_back("value");
+    column.unpivot_names.emplace_back("name");
+    unpivot->unpivot_names.emplace_back("value");
   }
   for (auto& target : targets) {
     PivotColumnEntry entry;

@@ -15,6 +15,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -109,13 +110,6 @@ bool IcebergPartitionSpec::IsPartitioned() const {
   return false;
 }
 
-bool IcebergPartitionSpec::IsUnpartitioned() const { return !IsPartitioned(); }
-
-const std::vector<IcebergPartitionSpecField>& IcebergPartitionSpec::GetFields()
-  const {
-  return fields;
-}
-
 void IcebergPartitionSpecField::SetPartitionSpecFieldName(
   const std::string& column_name) {
   std::string transform_raw_type = transform.RawType();
@@ -129,19 +123,10 @@ void IcebergPartitionSpecField::SetPartitionSpecFieldName(
                       column_name, "_", source_id);
 }
 
-const std::string& IcebergPartitionSpecField::GetPartitionSpecFieldName()
-  const {
-  return name;
-}
-
 optional_ptr<const IcebergPartitionSpecField>
 IcebergPartitionSpec::TryGetFieldBySourceId(idx_t source_id) const {
-  for (auto& field : fields) {
-    if (field.source_id == source_id) {
-      return field;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(
+    fields, [&](const auto& field) { return field.source_id == source_id; });
 }
 
 rest_api_objects::PartitionSpec IcebergPartitionSpec::ToRESTObject() const {

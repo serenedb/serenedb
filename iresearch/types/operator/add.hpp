@@ -88,7 +88,7 @@ inline bool TryAddOperator::Operation(date_t left, int32_t right,
 
 struct AddOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
+  static TR Operation(TA left, TB right) {
     return left + right;
   }
 };
@@ -244,8 +244,8 @@ template<>
 inline bool TryDecimalAdd::Operation(hugeint_t left, hugeint_t right,
                                      hugeint_t& result) {
   return TryAddOperator::Operation(left, right, result) &&
-         result > -Hugeint::POWERS_OF_TEN[38] &&
-         result < Hugeint::POWERS_OF_TEN[38];
+         result > -kPowersOfTen<hugeint_t>[38] &&
+         result < kPowersOfTen<hugeint_t>[38];
 }
 
 struct DecimalAddOverflowCheck {

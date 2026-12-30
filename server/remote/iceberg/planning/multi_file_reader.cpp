@@ -139,7 +139,7 @@ static ColumnIndex CreateColumnIndex(std::span<const idx_t> column_path) {
 
 IcebergMultiFileReader::IcebergMultiFileReader(
   std::shared_ptr<TableFunctionInfo> function_info)
-  : function_info(function_info) {
+  : function_info(std::move(function_info)) {
   row_id_column =
     std::make_unique<MultiFileColumnDefinition>("_row_id", LogicalType::BIGINT);
   row_id_column->identifier = Value::INTEGER(MultiFileReader::ROW_ID_FIELD_ID);
@@ -148,11 +148,6 @@ IcebergMultiFileReader::IcebergMultiFileReader(
                                                 LogicalType::BIGINT);
   last_updated_sequence_number_column->identifier =
     Value::INTEGER(MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID);
-}
-
-std::unique_ptr<MultiFileReader> IcebergMultiFileReader::CreateInstance(
-  const BoundTableFunction& table) {
-  return std::make_unique<IcebergMultiFileReader>(table.function_info);
 }
 
 std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(
@@ -229,15 +224,6 @@ IcebergMultiFileReaderGlobalState::~IcebergMultiFileReaderGlobalState() {
         dynamic_cast<const IcebergMultiFileList*>(file_list.get())) {
     iceberg_list->GetScanPlanner().StopPrefetch();
   }
-}
-
-std::unique_ptr<MultiFileReaderGlobalState>
-IcebergMultiFileReader::InitializeGlobalState(
-  ClientContext& context, const MultiFileOptions& file_options,
-  const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
-  std::span<const MultiFileColumnDefinition> global_columns,
-  const std::vector<ColumnIndex>& global_column_ids) {
-  return std::make_unique<IcebergMultiFileReaderGlobalState>(file_list);
 }
 
 // TODO: Audit equality-delete projection against Iceberg's normal projection
@@ -445,8 +431,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   auto read_columns = AddEqualityDeleteColumns(
     schemas, delete_plan.equality_deletes, scan_columns, scan_column_ids,
     reader_data, context);
-  auto equality_delete_state =
-    std::make_unique<IcebergEqualityDeleteReadState>(std::move(read_columns));
+  IcebergEqualityDeleteReadState equality_delete_state(std::move(read_columns));
 
   MultiFileReader::FinalizeBind(
     reader_data, bind_data.file_options, bind_data.reader_bind, scan_columns,
@@ -473,7 +458,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
       local_field_ids.insert(entry.first);
     }
     auto built = iceberg_state.GetOrCreateEqualityDeleteFastFilter(
-      delete_plan.equality_deletes, *equality_delete_state, local_field_ids,
+      delete_plan.equality_deletes, equality_delete_state, local_field_ids,
       context, BufferAllocator::Get(context));
     if (!delete_plan.equality_deletes.empty()) {
       idx_t accelerated_count = 0;
@@ -485,12 +470,12 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
         "Accelerated %llu of %llu equality-delete files using a hash filter",
         accelerated_count, delete_plan.equality_deletes.size());
     }
-    equality_delete_state->fast_filter = std::move(built.filter);
+    equality_delete_state.fast_filter = std::move(built.filter);
     accelerated_files = std::move(built.accelerated_files);
   }
-  equality_delete_state->expression =
+  equality_delete_state.expression =
     CreateEqualityDeleteExpression(delete_plan.equality_deletes, local_columns,
-                                   *equality_delete_state, accelerated_files);
+                                   equality_delete_state, accelerated_files);
   iceberg_state.CacheEqualityDeleteReadState(file_id,
                                              std::move(equality_delete_state));
 
@@ -585,41 +570,21 @@ IcebergMultiFileReader::CreateEqualityDeleteExpression(
             ExpressionType::COMPARE_DISTINCT_FROM, std::move(bound_ref),
             std::make_unique<BoundConstantExpression>(constant)));
         } else {
-          auto is_not_null = std::make_unique<BoundOperatorExpression>(
-            ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-          is_not_null->GetChildrenMutable().push_back(std::move(bound_ref));
-          equalities.push_back(std::move(is_not_null));
+          equalities.push_back(std::make_unique<BoundOperatorExpression>(
+            ExpressionType::OPERATOR_IS_NOT_NULL, std::move(bound_ref)));
         }
       }
 
-      std::unique_ptr<Expression> filter;
-      D_ASSERT(!equalities.empty());
-      if (equalities.size() > 1) {
-        auto conjunction_or = std::make_unique<BoundConjunctionExpression>(
-          ExpressionType::CONJUNCTION_OR);
-        conjunction_or->GetChildrenMutable() = std::move(equalities);
-        filter = std::move(conjunction_or);
-      } else {
-        filter = std::move(equalities[0]);
-      }
-      rows.push_back(std::move(filter));
+      rows.push_back(BoundConjunctionExpression::Create(
+        ExpressionType::CONJUNCTION_OR, std::move(equalities)));
     }
   }
   if (rows.empty()) {
     return nullptr;
   }
 
-  std::unique_ptr<Expression> equality_delete_filter;
-  D_ASSERT(!rows.empty());
-  if (rows.size() == 1) {
-    equality_delete_filter = std::move(rows[0]);
-  } else {
-    auto conjunction_and = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
-    conjunction_and->GetChildrenMutable() = std::move(rows);
-    equality_delete_filter = std::move(conjunction_and);
-  }
-  return equality_delete_filter;
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(rows));
 }
 
 void IcebergMultiFileReader::FinalizeChunk(
@@ -713,7 +678,7 @@ IcebergMultiFileReader::GetVirtualColumnExpression(
         if (entry == options.end()) {
           //! There is no parent 'first_row_id' to inherit, simply reference the
           //! existing column
-          return MultiFileReaderVirtualColumnBinding(*row_id_column.get());
+          return MultiFileReaderVirtualColumnBinding(*row_id_column);
         }
 
         auto computed_row_id = ConstructVirtualRowIdExpression(
@@ -766,12 +731,12 @@ IcebergMultiFileReader::GetVirtualColumnExpression(
           //! There is no parent 'sequence_number' to inherit, simply reference
           //! the existing column
           return MultiFileReaderVirtualColumnBinding(
-            *last_updated_sequence_number_column.get());
+            *last_updated_sequence_number_column);
         }
         auto& reader = *reader_data.reader;
         // add a projection for the _row_id column we found in the local schema
         reader.column_ids.push_back(MultiFileLocalColumnId(i));
-        reader.column_indexes.push_back(ColumnIndex(i));
+        reader.column_indexes.emplace_back(i);
 
         auto computed_sequence_number =
           std::make_unique<BoundConstantExpression>(entry->second);

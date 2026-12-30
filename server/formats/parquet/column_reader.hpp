@@ -100,7 +100,7 @@ class ColumnReader {
  public:
   ColumnReader(const ParquetReader& reader,
                const ParquetColumnSchema& schema_p);
-  virtual ~ColumnReader();
+  virtual ~ColumnReader() = default;
 
  public:
   static std::unique_ptr<ColumnReader> CreateReader(
@@ -118,17 +118,17 @@ class ColumnReader {
   static void ApplyFilter(Vector& v, const TableFilter& filter,
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
-  virtual void Skip(idx_t num_values);
+  virtual void Skip(idx_t num_values) { pending_skips += num_values; }
 
-  const ParquetReader& Reader();
+  const ParquetReader& Reader() { return reader; }
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
   virtual bool ReadsByteLengths() const { return false; }
 
-  inline idx_t ColumnIndex() const { return column_schema.column_index; }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t ColumnIndex() const { return column_schema.column_index; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
-  inline bool IsSkipped() const { return !chunk; }
+  bool IsSkipped() const { return !chunk; }
   //! Set the parent reader (the composite reader this reader is a child of).
   //! Top-level readers have no parent.
   void SetParent(ColumnReader& parent_p) { parent = parent_p; }
@@ -141,14 +141,14 @@ class ColumnReader {
   virtual idx_t FileOffset() const;
   virtual void GatherColumnChunks(
     irs::containers::FlatHashSet<idx_t>& column_chunks) const;
-  virtual idx_t GroupRowsAvailable();
+  virtual idx_t GroupRowsAvailable() { return group_rows_available; }
 
   // register the range this reader will touch for prefetching
   virtual void RegisterPrefetch(ThriftFileTransport& transport,
                                 bool allow_merge);
 
   virtual std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns);
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx);
   virtual std::unique_ptr<BaseStatistics> PageStats(
     const duckdb_parquet::Statistics& page_stats) const;
   void ValidateColumnMetadata(idx_t row_group_num_rows,
@@ -309,7 +309,7 @@ class ColumnReader {
                                   const uint64_t num_values,
                                   idx_t row_offset = 0) {
     if (!HAS_DEFINES && CONVERSION::PlainConstantSize() > 0) {
-      if (CHECKED) {
+      if constexpr (CHECKED) {
         plain_data.inc(num_values * CONVERSION::PlainConstantSize());
       } else {
         plain_data.unsafe_inc(num_values * CONVERSION::PlainConstantSize());
@@ -382,7 +382,9 @@ class ColumnReader {
                      idx_t result_offset, Vector& result);
   virtual void Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
                      uint8_t* defines, idx_t num_values, idx_t result_offset,
-                     Vector& result);
+                     Vector& result) {
+    Plain(*plain_data, defines, num_values, result_offset, result);
+  }
   virtual void PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,
                            const SelectionVector& sel, idx_t count,
@@ -391,9 +393,9 @@ class ColumnReader {
   // applies any skips that were registered using Skip()
   virtual void ApplyPendingSkips(data_ptr_t define_out, data_ptr_t repeat_out);
 
-  inline bool HasDefines() const { return MaxDefine() > 0; }
+  bool HasDefines() const { return MaxDefine() > 0; }
 
-  inline bool HasRepeats() const { return MaxRepeat() > 0; }
+  bool HasRepeats() const { return MaxRepeat() > 0; }
 
  protected:
   const ParquetColumnSchema& column_schema;
@@ -402,7 +404,7 @@ class ColumnReader {
   idx_t pending_skips = 0;
   bool page_is_filtered_out = false;
 
-  virtual void ResetPage();
+  virtual void ResetPage() {}
   virtual void PlainPage(const ByteBuffer& values) {}
 
  private:
@@ -425,7 +427,7 @@ class ColumnReader {
   optional_ptr<ColumnReader> parent;
 
   ThriftFileTransport* transport;
-  idx_t page_rows_available;
+  idx_t page_rows_available{0};
   idx_t group_rows_available;
   idx_t chunk_read_offset;
   uint16_t page_ordinal = 0;

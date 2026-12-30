@@ -21,8 +21,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/arrow/appender.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 void CheckEncodableField(const ArrowSchema& field, const char* column) {
@@ -58,22 +57,12 @@ ArrowIpcBytes CopyBytes(Allocator& allocator, const std::string& bytes) {
 ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
                                         std::span<const Identifier> names,
                                         ClientProperties& options) {
-  ArrowSchemaWrapper schema;
-  ArrowConverter::ToArrowSchema(schema.get(), types,
-                                IdentifiersToStrings(names), options);
+  auto schema = ToArrowSchema(types, names, options);
   for (int64_t i = 0; i < schema->n_children; i++) {
     CheckEncodableField(*schema->children[i], schema->children[i]->name);
   }
   return schema;
 }
-
-ColumnDataCollectionSerializer::ColumnDataCollectionSerializer(
-  ClientProperties options, Allocator& allocator,
-  ArrowIpcCompressionOptions compression, bool track_body_size)
-  : options(std::move(options)),
-    allocator(allocator),
-    compression(compression),
-    track_body_size(track_body_size) {}
 
 void ColumnDataCollectionSerializer::Init(
   const ArrowSchema* schema, const std::vector<LogicalType>& logical_types) {
@@ -85,14 +74,11 @@ void ColumnDataCollectionSerializer::Init(
       options.client_context, allocator, compression);
   }
   types = logical_types;
-  extension_types = ArrowTypeExtensionData::GetExtensionTypes(
-    *options.client_context, logical_types);
 }
 
 std::unique_ptr<ArrowAppender> ColumnDataCollectionSerializer::NewAppender(
   idx_t capacity) const {
-  return std::make_unique<ArrowAppender>(types, capacity, options,
-                                         extension_types);
+  return std::make_unique<ArrowAppender>(types, capacity, options);
 }
 
 void ColumnDataCollectionSerializer::SetHeader(const std::string& message) {
@@ -183,7 +169,7 @@ idx_t ColumnDataCollectionSerializer::Serialize(
   }
   auto appender = NewAppender(buffer.Count());
   for (auto& chunk : buffer.Chunks()) {
-    appender->Append(chunk, 0, chunk.size(), chunk.size());
+    appender->Append(chunk, 0, chunk.size());
   }
   return Serialize(*appender);
 }
@@ -264,5 +250,4 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
   return message;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

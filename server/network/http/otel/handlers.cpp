@@ -67,14 +67,12 @@ namespace sdb::otel {
 
 using network::HttpHandler;
 using network::HttpHeader;
-using network::HttpMethod;
 using network::HttpRequest;
 using network::PreparedSlotId;
 using network::RequestContext;
 using network::http::FlattenBody;
 using network::http::HttpResponseWriter;
 using network::http::HttpStatus;
-using network::http::kJsonContentType;
 using network::http::StatusOf;
 
 namespace {
@@ -194,7 +192,7 @@ InsertOutcome Failed(const irs::pg::SqlErrorData& error) {
     case HttpStatus::ServiceUnavailable:
       return {HttpStatus::ServiceUnavailable, kCodeUnavailable, message};
     default:
-      return {HttpStatus::InternalError, kCodeInternal, message};
+      return {HttpStatus::InternalServerError, kCodeInternal, message};
   }
 }
 
@@ -226,7 +224,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   RequestContext& ctx, size_t target, const typename Signal::Request& request) {
   static_assert(Signal::kSlots.size() == Signal::kTargets.size());
   static_assert(Signal::kSources.size() == Signal::kTargets.size());
-  using Request = const typename Signal::Request;
+  using Request = const Signal::Request;
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);
@@ -394,8 +392,7 @@ class ExportHandler final : public HttpHandler {
       }
     } else {
       const auto present = Signal::Present(decoded);
-      const bool transaction =
-        std::count(present.begin(), present.end(), true) > 1;
+      const bool transaction = absl::c_count(present, true) > 1;
       InsertOutcome outcome;
       if (transaction) {
         outcome = co_await RunTransaction(ctx, PreparedSlotId::Begin, "BEGIN");

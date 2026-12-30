@@ -151,7 +151,8 @@ std::shared_ptr<const Segment> OpenWritten(
       WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
       WriteSegmentIndex(out, keep_index ? kept_index : index.meta);
     },
-    docs < DEFAULT_ROW_GROUP_SIZE ? compression::kLz4 : compression::kLz4Hc3);
+    docs < duckdb::DEFAULT_ROW_GROUP_SIZE ? compression::kLz4
+                                          : compression::kLz4Hc3);
   const auto written = tracker.Kinds();
   auto files = tracker.Written(id);
   if (kept.from) {

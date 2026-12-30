@@ -30,6 +30,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
@@ -41,6 +42,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -74,7 +76,6 @@
 
 namespace duckdb {
 
-using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Type;
 
 static bool KnowsDeprecatedOrder(
@@ -267,31 +268,17 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
           }
           return Value::DECIMAL(Load<int64_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY:
-          switch (type.InternalType()) {
-            case PhysicalType::INT16:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int16_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT32:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int32_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT64:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<int64_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            case PhysicalType::INT128:
-              return Value::DECIMAL(
-                ParquetDecimalUtils::ReadDecimalValue<hugeint_t>(
-                  stats_data, stats.size(), schema_ele),
-                width, scale);
-            default:
+          return irs::ResolveOr<DecimalTypes>(
+            type.InternalType(),
+            [&]<typename T> {
+              return Value::DECIMAL(ParquetDecimalUtils::ReadDecimalValue<T>(
+                                      stats_data, stats.size(), schema_ele),
+                                    width, scale);
+            },
+            [&] {
               THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                               ERR_MSG("Unsupported internal type for decimal"));
-          }
+            });
         default:
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("Unrecognized Parquet type for Decimal"));
@@ -835,20 +822,17 @@ static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
   }
   auto& column = *children[0];
   for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-    if (children[child_idx]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT) {
-      return nullptr;
-    }
-    auto& constant =
-      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
-    if (!constant.IsNull() && column.GetReturnType() != constant.type()) {
+    const auto* constant =
+      BoundConstantExpression::TryGet(*children[child_idx]);
+    if (!constant ||
+        (!constant->IsNull() && column.GetReturnType() != constant->type())) {
       return nullptr;
     }
   }
   return in_expr;
 }
 
-static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
+static const Value* GetBloomFilterConstant(
   const Expression& expr, ParquetBloomFilterHashStrategy hash_strategy) {
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return nullptr;
@@ -858,26 +842,13 @@ static optional_ptr<const BoundConstantExpression> GetBloomFilterConstant(
       comp.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
     return nullptr;
   }
-  auto& left = BoundComparisonExpression::Left(comp);
-  auto& right = BoundComparisonExpression::Right(comp);
-  optional_ptr<const Expression> column;
-  optional_ptr<const BoundConstantExpression> constant;
-  if (IsBloomFilterColumn(left, hash_strategy) &&
-      right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = left;
-    constant = downCast<BoundConstantExpression>(right);
-  } else if (IsBloomFilterColumn(right, hash_strategy) &&
-             left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = right;
-    constant = downCast<BoundConstantExpression>(left);
-  } else {
-    return nullptr;
-  }
-  if (constant->GetValue().IsNull() ||
-      column->GetReturnType() != constant->GetValue().type()) {
-    return nullptr;
-  }
-  return constant;
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(comp);
+  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
+  return value && IsBloomFilterColumn(column, hash_strategy) &&
+             column.GetReturnType() == value->type()
+           ? value
+           : nullptr;
 }
 
 static bool HasFilterConstants(const Expression& expr,
@@ -1048,39 +1019,19 @@ static std::optional<uint64_t> ValueXXH64(
       break;
   }
 
-  switch (constant.type().InternalType()) {
-    case PhysicalType::UINT8:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::INT8:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT16:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::INT16:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT32:
-      return ValueXH64FixedWidth<uint32_t>(constant);
-    case PhysicalType::INT32:
-      return ValueXH64FixedWidth<int32_t>(constant);
-    case PhysicalType::UINT64:
-      return ValueXH64FixedWidth<uint64_t>(constant);
-    case PhysicalType::INT64:
-      return ValueXH64FixedWidth<int64_t>(constant);
-    case PhysicalType::INT128:
-      // We do not support bloom filter hashing for hugeints/large decimals yet.
-      // Returning nullopt safely disables pruning. Throwing an exception would
-      // crash valid reads.
-      return std::nullopt;
-    case PhysicalType::FLOAT:
-      return ValueXH64FixedWidth<float>(constant);
-    case PhysicalType::DOUBLE:
-      return ValueXH64FixedWidth<double>(constant);
-    case PhysicalType::VARCHAR: {
-      auto& val = StringValue::Get(constant);
-      return XXH64(val.data(), val.size(), 0);
-    }
-    default:
-      return std::nullopt;
-  }
+  return irs::ResolveOr<IntegerTypes::With<float, double, string_t>>(
+    constant.type().InternalType(),
+    [&]<typename T> -> std::optional<uint64_t> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        auto& val = StringValue::Get(constant);
+        return XXH64(val.data(), val.size(), 0);
+      } else {
+        return ValueXH64FixedWidth<
+          std::conditional_t<(sizeof(T) < sizeof(int32_t)), int32_t, T>>(
+          constant);
+      }
+    },
+    [] { return std::nullopt; });
 }
 
 static bool BloomFilterExcludes(const Value& constant,
@@ -1130,20 +1081,17 @@ static bool ApplyBloomFilter(const Expression& expr,
     if (!constant) {
       return false;
     }
-    return BloomFilterExcludes(constant->GetValue(), bloom_filter, schema,
-                               hash_strategy);
+    return BloomFilterExcludes(*constant, bloom_filter, schema, hash_strategy);
   }
   auto in_expr = GetBloomFilterInExpression(expr, hash_strategy);
   if (in_expr) {
     auto& children = in_expr->GetChildren();
     // An IN filter is excluded only when every candidate is absent.
     for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-      auto& constant =
-        downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
-      if (constant.IsNull()) {
-        continue;
-      }
-      if (!BloomFilterExcludes(constant, bloom_filter, schema, hash_strategy)) {
+      const auto* constant =
+        BoundConstantExpression::TryGetNotNull(*children[child_idx]);
+      if (constant && !BloomFilterExcludes(*constant, bloom_filter, schema,
+                                           hash_strategy)) {
         return false;
       }
     }
@@ -1369,7 +1317,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   auto bloom_filter_data_start = transport.GetLocation();
   auto bloom_filter_data_size =
     UnsafeNumericCast<idx_t>(filter_header.numBytes);
-  if (bloom_filter_data_size % sizeof(ParquetBloomBlock) != 0) {
+  if (bloom_filter_data_size % ParquetBloomFilter::BLOCK_SIZE != 0) {
     return false;
   }
   const auto stored_size =
@@ -1410,39 +1358,39 @@ ParquetBloomFilter::ParquetBloomFilter(
   const double bytes = std::min(-n / std::log1p(-std::pow(f, 1 / k)),
                                 LossyNumericCast<double>(MAXIMUM_SIZE));
   const auto b = std::max<idx_t>(
-    std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / sizeof(ParquetBloomBlock),
-    1);
+    std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / BLOCK_SIZE, 1);
 
   D_ASSERT(std::has_single_bit(b));
 
   data = std::make_unique<ResizeableBuffer>(Allocator::DefaultAllocator(),
-                                            sizeof(ParquetBloomBlock) * b);
+                                            BLOCK_SIZE * b);
   data->zero();
-  block_count = data->len / sizeof(ParquetBloomBlock);
-  D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
+  block_count = b;
 }
 
 ParquetBloomFilter::ParquetBloomFilter(
   std::unique_ptr<ResizeableBuffer> data_p) {
-  D_ASSERT(data_p->len % sizeof(ParquetBloomBlock) == 0);
+  D_ASSERT(data_p->len % BLOCK_SIZE == 0);
   data = std::move(data_p);
-  block_count = data->len / sizeof(ParquetBloomBlock);
-  D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
+  block_count = data->len / BLOCK_SIZE;
 }
 
-void ParquetBloomFilter::FilterInsert(uint64_t x) {
-  auto blocks = reinterpret_cast<ParquetBloomBlock*>(data->ptr);
-  uint64_t i = ((x >> 32) * block_count) >> 32;
-  auto& b = blocks[i];
-  ParquetBloomBlock::BlockInsert(b, x);
+static irs::simd::U32x8 BloomBits(uint64_t hash) {
+  using irs::simd::U32x8;
+  constexpr U32x8 SALT{0x47b6137bU, 0x44974d91U, 0x8824ad5bU, 0xa2b7289dU,
+                       0x705495c7U, 0x2df1424bU, 0x9efc4947U, 0x5c6bfb31U};
+  return (U32x8{} + 1) << ((SALT * static_cast<uint32_t>(hash)) >> 27);
 }
 
-bool ParquetBloomFilter::FilterCheck(uint64_t x) {
-  auto blocks = reinterpret_cast<ParquetBloomBlock*>(data->ptr);
-  auto i = ((x >> 32) * block_count) >> 32;
-  return ParquetBloomBlock::BlockCheck(blocks[i], x);
+void ParquetBloomFilter::FilterInsert(uint64_t hash) {
+  auto* block = BlockOf(hash);
+  irs::simd::Store(block,
+                   irs::simd::Load<irs::simd::U32x8>(block) | BloomBits(hash));
 }
 
-ResizeableBuffer* ParquetBloomFilter::Get() { return data.get(); }
+bool ParquetBloomFilter::FilterCheck(uint64_t hash) const {
+  const auto block = irs::simd::Load<irs::simd::U32x8>(BlockOf(hash));
+  return !irs::simd::AnyLane(BloomBits(hash) & ~block);
+}
 
 }  // namespace duckdb

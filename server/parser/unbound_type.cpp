@@ -27,10 +27,6 @@
 
 namespace duckdb {
 
-UnboundTypeInfo::UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::UNBOUND_TYPE_INFO),
-    expr(std::move(expr_p)) {}
-
 std::string UnboundTypeInfo::ToString() const {
   const bool parenthesize = expr->GetExpressionType() != ExpressionType::TYPE;
   return absl::StrCat(parenthesize ? "(" : "", expr->ToString(),

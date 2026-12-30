@@ -17,20 +17,14 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/peg/keywords/keywords.hpp"
+#include "server/parser/peg/matcher/end_of_input.hpp"
 #include "server/parser/peg/matcher/factory.hpp"
+#include "server/parser/peg/matcher/identifier.hpp"
+#include "server/parser/peg/matcher/number_literal.hpp"
+#include "server/parser/peg/matcher/operator.hpp"
+#include "server/parser/peg/matcher/string_literal.hpp"
 
 namespace duckdb {
-
-CompiledGrammar::CompiledGrammar(
-  MatcherAllocator&& allocator_p,
-  std::unique_ptr<PEGKeywordHelper>&& keyword_helper_p,
-  std::unique_ptr<Tokenizer>&& tokenizer_p, compiled_rules_map_t&& rules_p,
-  MatchProgram&& match_program_p)
-  : allocator(std::move(allocator_p)),
-    keyword_helper(std::move(keyword_helper_p)),
-    tokenizer(std::move(tokenizer_p)),
-    rules(std::move(rules_p)),
-    match_program(std::move(match_program_p)) {}
 
 static void ValidateParsedGrammarRoot(const ParsedGrammar& grammar) {
   if (!grammar.GetRule("TopLevelStatement")) {

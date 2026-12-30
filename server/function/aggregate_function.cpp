@@ -232,12 +232,6 @@ BoundAggregateFunction::BoundAggregateFunction(
   : BoundAggregateFunction{
       std::make_shared<const AggregateFunction>(function)} {}
 
-BoundAggregateFunction::BoundAggregateFunction(
-  std::shared_ptr<const AggregateFunction> function)
-  : BaseAggregateFunction{*function},
-    BoundSimpleFunction{*function},
-    _definition{std::move(function)} {}
-
 bool BoundAggregateFunction::operator==(
   const BoundAggregateFunction& other) const {
   return GetCallbacks() == other.GetCallbacks() &&

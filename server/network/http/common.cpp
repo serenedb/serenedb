@@ -22,76 +22,7 @@
 
 #include <cstring>
 
-#include "iresearch/utils/error/errcodes.hpp"
-
 namespace sdb::network::http {
-
-HttpStatus StatusOf(int errcode) noexcept {
-  switch (errcode) {
-    case ERRCODE_UNDEFINED_TABLE:
-      return HttpStatus::NotFound;
-    case ERRCODE_UNIQUE_VIOLATION:
-      return HttpStatus::Conflict;
-    case ERRCODE_INSUFFICIENT_PRIVILEGE:
-      return HttpStatus::Forbidden;
-    case ERRCODE_TOO_MANY_CONNECTIONS:
-      return HttpStatus::TooManyRequests;
-    default:
-      break;
-  }
-  switch (ERRCODE_TO_CATEGORY(errcode)) {
-    case ERRCODE_FEATURE_NOT_SUPPORTED:
-    case ERRCODE_CARDINALITY_VIOLATION:
-    case ERRCODE_DATA_EXCEPTION:
-    case ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION:
-    case ERRCODE_DEPENDENT_PRIVILEGE_DESCRIPTORS_STILL_EXIST:
-    case ERRCODE_UNDEFINED_DATABASE:
-    case ERRCODE_UNDEFINED_SCHEMA:
-    case ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION:
-    case ERRCODE_WITH_CHECK_OPTION_VIOLATION:
-    case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-    case ERRCODE_PLPGSQL_ERROR:
-      return HttpStatus::BadRequest;
-    case ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION:
-      return HttpStatus::Forbidden;
-    case ERRCODE_CONNECTION_EXCEPTION:
-    case ERRCODE_TRANSACTION_ROLLBACK:
-    case ERRCODE_INSUFFICIENT_RESOURCES:
-    case ERRCODE_OPERATOR_INTERVENTION:
-    case ERRCODE_SYSTEM_ERROR:
-      return HttpStatus::ServiceUnavailable;
-    default:
-      return HttpStatus::InternalError;
-  }
-}
-
-std::string SqlLiteral(std::string_view text) {
-  std::string out;
-  out.reserve(text.size() + 2);
-  out.push_back('\'');
-  for (const char c : text) {
-    if (c == '\'') {
-      out.push_back('\'');
-    }
-    out.push_back(c);
-  }
-  out.push_back('\'');
-  return out;
-}
-
-std::string SqlIdentifier(std::string_view name) {
-  std::string out;
-  out.reserve(name.size() + 2);
-  out.push_back('"');
-  for (const char c : name) {
-    if (c == '"') {
-      out.push_back('"');
-    }
-    out.push_back(c);
-  }
-  out.push_back('"');
-  return out;
-}
 
 std::string FlattenBody(const message::SequenceView& body, size_t padding) {
   const size_t length = body.Size();

@@ -29,9 +29,11 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
@@ -42,13 +44,10 @@ namespace {
 constexpr const char* kHttpSecret[] = {"http"};
 
 std::string Join(std::string_view base, std::string_view segment) {
-  while (!base.empty() && base.back() == '/') {
-    base.remove_suffix(1);
-  }
-  while (!segment.empty() && segment.front() == '/') {
+  while (segment.starts_with('/')) {
     segment.remove_prefix(1);
   }
-  return absl::StrCat(base, "/", segment);
+  return absl::StrCat(url::WithoutSlashes(base), "/", segment);
 }
 
 [[noreturn]] void HfUrlError(std::string_view url) {
@@ -87,15 +86,12 @@ std::string NextPage(std::string_view link) {
 HfUrl ParseHf(std::string_view path,
               duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto url = HfUrl::Parse(path);
-  auto endpoint = Setting<std::string>(opener, "hf_endpoint", {});
+  auto endpoint = Setting<duckdb::HfEndpointSetting>(opener);
   if (endpoint.empty()) {
     endpoint = cloud::Env("HF_ENDPOINT");
   }
-  while (endpoint.ends_with('/')) {
-    endpoint.pop_back();
-  }
-  if (!endpoint.empty()) {
-    url.endpoint = std::move(endpoint);
+  if (const auto host = url::WithoutSlashes(endpoint); !host.empty()) {
+    url.endpoint = host;
   }
   return url;
 }
@@ -118,8 +114,6 @@ HttpStore::HttpStore(std::string url, std::string display,
   _options = std::move(options);
 }
 
-std::string HttpStore::Display(std::string_view) const { return _display; }
-
 void HttpStore::Prepare(const Call& call, std::string& url,
                         http::HeaderMap& headers, Attempts&) {
   url = _url;
@@ -135,8 +129,8 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
 
 std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
-  if (path.find('*') != std::string::npos && opener &&
-      !Setting(opener, "allow_asterisks_in_http_paths", false)) {
+  if (path.contains('*') && opener &&
+      !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(
@@ -279,7 +273,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const auto pattern = url.path;
   const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);
-  const auto limit = Setting<uint64_t>(opener, "hf_max_per_page", 0);
+  const auto limit = Setting<duckdb::HfMaxPerPageSetting>(opener);
   std::vector<std::string> files;
   std::vector<std::string> directories{
     slash == std::string::npos ? std::string{} : url.path.substr(0, slash)};
@@ -296,12 +290,14 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
                       ERR_MSG(response.error, " for HTTP GET to '", page, "'"));
     }
     if (response.status != 200) {
+      const std::string_view body{response.body};
       THROW_SQL_ERROR(
-        ERR_REMOTE(), ERR_CODE(duckdb::ErrcodeForHttpStatus(response.status)),
-        ERR_MSG(
-          "HTTP GET error listing '", page, "' (HTTP ", response.status, " ",
-          duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(response.status)),
-          ")"));
+        ERR_REMOTE(), ERR_CODE(sdb::network::http::ErrcodeOf(response.status)),
+        ERR_MSG("HTTP GET error listing '", page, "' (HTTP ", response.status,
+                " ", sdb::network::http::ReasonPhrase(response.status), ")"),
+        ERR_DETAIL(body.substr(
+          0, irs::utf8_utils::ValidPrefixLength(
+               body.data(), std::min<size_t>(body.size(), 500)))));
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

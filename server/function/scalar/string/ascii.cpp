@@ -16,7 +16,7 @@ namespace duckdb {
 
 struct AsciiOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     auto str = input.GetData();
     int utf8_bytes = 4;
     return irs::utf8_utils::Utf8ToCodepoint(str, utf8_bytes, input.GetSize());

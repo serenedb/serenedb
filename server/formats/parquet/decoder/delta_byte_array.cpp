@@ -35,9 +35,6 @@ namespace duckdb {
 class Allocator;
 class Vector;
 
-DeltaByteArrayDecoder::DeltaByteArrayDecoder(ColumnReader& reader)
-  : reader(reader) {}
-
 void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
                                         ResizeableBuffer& buffer,
                                         ResizeableBuffer& result_buffer,

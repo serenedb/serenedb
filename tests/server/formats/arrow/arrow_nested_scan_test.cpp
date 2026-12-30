@@ -31,16 +31,14 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/session/connection.hpp"
 
 namespace duckdb::tests {
 namespace {
 
 template<typename Check>
 void CheckColumn(ArrowSchema& schema, ArrowArray& array, Check check) {
-  Connection connection;
-  auto type = ArrowType::GetArrowLogicalType(*connection.context, schema);
-  ArrowArrayScanState state{*connection.context};
+  auto type = ArrowType::GetArrowLogicalType(schema);
+  ArrowArrayScanState state;
   state.owned_data = std::make_shared<ArrowArrayWrapper>();
   for (int64_t start = 0; start < array.length; start += STANDARD_VECTOR_SIZE) {
     const auto count =
@@ -201,14 +199,13 @@ struct Scan : ArrowTableFunction {
 };
 
 TEST(ArrowNestedScanTest, view_in_another_column_prevents_filter_pushdown) {
-  Connection connection;
   const auto supports_filter = [&](ArrowSchema* extra) {
     ArrowScanFunctionData data{nullptr};
     data.arrow_table.AddColumn(
       0, std::make_shared<ArrowType>(LogicalType::INTEGER), "id");
     if (extra) {
-      data.arrow_table.AddColumn(
-        1, ArrowType::GetArrowLogicalType(*connection.context, *extra), "name");
+      data.arrow_table.AddColumn(1, ArrowType::GetArrowLogicalType(*extra),
+                                 "name");
     }
     return Scan::ArrowPushdownType(data, 0);
   };

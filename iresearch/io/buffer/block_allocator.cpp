@@ -19,8 +19,8 @@
 #include <span>
 #include <vector>
 
+#include "concurrentqueue.h"
 #include "iresearch/io/buffer/block_size.hpp"
-#include "iresearch/parallel/concurrentqueue.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -46,11 +46,6 @@ static void SortBlocks(std::vector<uint32_t>& blocks) {
 // Memory Helpers
 //===--------------------------------------------------------------------===//
 static data_ptr_t AllocateVirtualMemory(const idx_t size) {
-#if INTPTR_MAX == INT32_MAX
-  // Disable on 32-bit
-  return nullptr;
-#endif
-
 #if defined(_WIN32)
   // This returns nullptr on failure
   return data_ptr_t(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS));
@@ -303,31 +298,11 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size,
   physical_memory_size = new_physical_memory_size;
 }
 
-idx_t BlockAllocator::GetPhysicalMemorySize() const {
-  return physical_memory_size.load(std::memory_order_relaxed);
-}
-
-bool BlockAllocator::IsActive() const {
-  return virtual_memory_space.load(std::memory_order_relaxed);
-}
-
-bool BlockAllocator::IsEnabled() const {
-  return physical_memory_size.load(std::memory_order_relaxed) != 0;
-}
-
 bool BlockAllocator::IsInPool(const data_ptr_t pointer) const {
   const auto base = reinterpret_cast<uintptr_t>(
     virtual_memory_space.load(std::memory_order_relaxed));
   return base &&
          reinterpret_cast<uintptr_t>(pointer) - base < virtual_memory_size;
-}
-
-idx_t BlockAllocator::ModuloBlockSize(const idx_t n) const {
-  return n & (block_size - 1);
-}
-
-idx_t BlockAllocator::DivBlockSize(const idx_t n) const {
-  return n >> block_size_div_shift;
 }
 
 uint32_t BlockAllocator::GetBlockID(const data_ptr_t pointer) const {
@@ -411,10 +386,6 @@ void BlockAllocator::FlushAll(const optional_idx extra_memory) const {
   }
 }
 
-idx_t BlockAllocator::GetDeallocatedSinceFlush() const {
-  return deallocated_since_flush.Get(false);
-}
-
 idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
   if (!SupportsFlush()) {
     return 0;
@@ -426,10 +397,6 @@ idx_t BlockAllocator::ClaimDeallocated(const idx_t threshold) const {
     return 0;
   }
   return claimed;
-}
-
-void BlockAllocator::AddDeallocated(const idx_t size) const {
-  deallocated_since_flush.Add(size, SharedCounter::SlotIndex());
 }
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {

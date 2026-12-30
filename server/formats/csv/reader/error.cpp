@@ -27,9 +27,40 @@
 namespace duckdb {
 namespace {
 
-constexpr std::string_view kDisableStrictModeFix =
-  "* Disable the parser's strict mode (strict_mode=false) to allow "
-  "reading rows that do not comply with the CSV standard.\n";
+std::string_view StrictModeFix(const CSVReaderOptions& options) {
+  return options.dialect_options.state_machine_options.strict_mode.GetValue()
+           ? "* Disable the parser's strict mode (strict_mode=false) to allow "
+             "reading rows that do not comply with the CSV standard.\n"
+           : "";
+}
+
+template<typename T>
+std::string SettingFix(std::string_view name, const CSVOption<T>& option,
+                       std::string_view how_to_set) {
+  return option.IsSetByUser()
+           ? absl::StrCat("* ", name, " is set to '", option.FormatValue(),
+                          "'. Consider unsetting it.\n")
+           : absl::StrCat("* Set ", how_to_set, "\n");
+}
+
+std::string IgnoreErrorsFix(const CSVReaderOptions& options,
+                            std::string_view purpose) {
+  return options.ignore_errors.GetValue()
+           ? std::string{}
+           : absl::StrCat("* Enable ignore errors (ignore_errors=true) to ",
+                          purpose, "\n");
+}
+
+std::string NullPaddingFix(const CSVReaderOptions& options,
+                           std::string_view purpose) {
+  return options.null_padding
+           ? std::string{}
+           : absl::StrCat("* Enable null padding (null_padding=true) to ",
+                          purpose, "\n");
+}
+
+constexpr std::string_view kHowToSkip =
+  "skip (skip=${n}) to skip ${n} lines at the top of the file";
 
 int ErrcodeOf(CSVErrorType type) {
   switch (type) {
@@ -53,13 +84,6 @@ int ErrcodeOf(CSVErrorType type) {
 }
 
 }  // namespace
-
-LinesPerBoundary::LinesPerBoundary() {}
-LinesPerBoundary::LinesPerBoundary(idx_t boundary_idx_p, idx_t lines_in_batch_p)
-  : boundary_idx(boundary_idx_p), lines_in_batch(lines_in_batch_p) {}
-
-CSVErrorHandler::CSVErrorHandler(bool ignore_errors_p, idx_t reject_tolerance_p)
-  : ignore_errors(ignore_errors_p), reject_tolerance(reject_tolerance_p) {}
 
 void CSVErrorHandler::ThrowCopyError(const CSVError& csv_error) {
   const auto context =
@@ -303,12 +327,6 @@ void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {
 }
 
 CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
-                   LinesPerBoundary error_info_p)
-  : error_message(std::move(error_message_p)),
-    type(type_p),
-    error_info(error_info_p) {}
-
-CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
                    idx_t column_idx_p, std::string csv_row_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position,
                    optional_idx byte_position_p,
@@ -428,10 +446,9 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
                                 std::string& csv_row, idx_t row_byte_position,
                                 optional_idx byte_position,
                                 std::string_view current_path) {
-  std::string how_to_fix_it;
-  if (options.dialect_options.state_machine_options.strict_mode.GetValue()) {
-    how_to_fix_it = absl::StrCat("Possible fixes:\n", kDisableStrictModeFix);
-  }
+  const auto strict_mode = StrictModeFix(options);
+  const auto how_to_fix_it =
+    absl::StrCat(strict_mode.empty() ? "" : "Possible fixes:\n", strict_mode);
   return CSVError(
     "The CSV Parser state machine reached an invalid state.\nThis can happen "
     "when is not possible to "
@@ -443,8 +460,6 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
 CSVError CSVError::HeaderSniffingError(
   const CSVReaderOptions& options, std::span<const HeaderValue> best_header_row,
   const idx_t column_count, const std::string& delimiter) {
-  const bool header_set = options.dialect_options.header.IsSetByUser();
-  const bool skip_set = options.dialect_options.skip_rows.IsSetByUser();
   return CSVError(
     absl::StrCat(
       "Error when sniffing file \"", options.file_path,
@@ -458,29 +473,13 @@ CSVError CSVError::HeaderSniffingError(
                       out->append(value.is_null ? std::string_view{"NULL"}
                                                 : value.value);
                     }),
-      "\nPossible fixes:\n",
-      options.dialect_options.state_machine_options.strict_mode.GetValue()
-        ? kDisableStrictModeFix
-        : "",
-      header_set ? "* Header is set to '"
-                 : "* Set header (header = true) if your CSV has a header, or "
-                   "(header = false) if it doesn't\n",
-      header_set ? absl::StrCat(options.dialect_options.header.GetValue())
-                 : std::string_view(),
-      header_set ? "'. Consider unsetting it.\n" : "",
-      skip_set
-        ? "* Skip is set to '"
-        : "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n",
-      skip_set ? absl::StrCat(options.dialect_options.skip_rows.GetValue())
-               : std::string_view(),
-      skip_set ? "'. Consider unsetting it.\n" : "",
-      options.ignore_errors.GetValue()
-        ? ""
-        : "* Enable ignore errors (ignore_errors=true) to ignore potential "
-          "errors\n",
-      options.null_padding ? ""
-                           : "* Enable null padding (null_padding=true) to pad "
-                             "missing columns with NULL values\n"),
+      "\nPossible fixes:\n", StrictModeFix(options),
+      SettingFix("Header", options.dialect_options.header,
+                 "header (header = true) if your CSV has a header, or "
+                 "(header = false) if it doesn't"),
+      SettingFix("Skip", options.dialect_options.skip_rows, kHowToSkip),
+      IgnoreErrorsFix(options, "ignore potential errors"),
+      NullPaddingFix(options, "pad missing columns with NULL values")),
     SNIFFING, {});
 }
 
@@ -488,57 +487,30 @@ CSVError CSVError::SniffingError(const CSVReaderOptions& options,
                                  const std::string& search_space,
                                  idx_t max_columns_found,
                                  SetColumns& set_columns, bool type_detection) {
-  auto& state_machine_options = options.dialect_options.state_machine_options;
-  const bool columns_set = options.columns_set;
-  const bool delimiter_set = state_machine_options.delimiter.IsSetByUser();
-  const bool quote_set = state_machine_options.quote.IsSetByUser();
-  const bool escape_set = state_machine_options.escape.IsSetByUser();
-  const bool comment_set = state_machine_options.comment.IsSetByUser();
+  const auto& marks = options.dialect_options.state_machine_options;
   auto error = absl::StrCat(
     "Error when sniffing file \"", options.file_path,
     "\".\nIt was not possible to automatically detect the CSV parsing ",
     type_detection ? "types" : "dialect", "\nThe search space used was:\n",
     search_space, "Encoding: ", options.encoding, "\nPossible fixes:\n",
-    state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
-    columns_set ? "* Columns are set as: \"" : "",
-    columns_set ? set_columns.ToString() : std::string(),
-    columns_set ? "\", and they contain: " : "",
-    columns_set ? absl::StrCat(set_columns.Size()) : std::string_view(),
-    columns_set ? " columns. It does not match the number of columns found by "
-                  "the sniffer: "
-                : "",
-    columns_set ? absl::StrCat(max_columns_found) : std::string_view(),
-    columns_set ? ". Verify the columns parameter is correctly set.\n" : "",
+    StrictModeFix(options),
+    options.columns_set
+      ? absl::StrCat("* Columns are set as: \"", set_columns.ToString(),
+                     "\", and they contain: ", set_columns.Size(),
+                     " columns. It does not match the number of columns found "
+                     "by the sniffer: ",
+                     max_columns_found,
+                     ". Verify the columns parameter is correctly set.\n")
+      : std::string{},
     "* Make sure you are using the correct file encoding. If not, set it "
     "(e.g., encoding = 'utf-16').\n",
-    delimiter_set ? "* Delimiter is set to '"
-                  : "* Set delimiter (e.g., delim=',')\n",
-    delimiter_set ? state_machine_options.delimiter.GetValue()
-                  : std::string_view{},
-    delimiter_set ? "'. Consider unsetting it.\n" : "",
-    quote_set ? "* Quote is set to '" : "* Set quote (e.g., quote='\"')\n",
-    quote_set ? std::string_view(&state_machine_options.quote.GetValue(), 1)
-              : "",
-    quote_set ? "'. Consider unsetting it.\n" : "",
-    escape_set ? "* Escape is set to '" : "* Set escape (e.g., escape='\"')\n",
-    escape_set ? std::string_view(&state_machine_options.escape.GetValue(), 1)
-               : "",
-    escape_set ? "'. Consider unsetting it.\n" : "",
-    comment_set ? "* Comment is set to '"
-                : "* Set comment (e.g., comment='#')\n",
-    comment_set ? std::string_view(&state_machine_options.comment.GetValue(), 1)
-                : "",
-    comment_set ? "'. Consider unsetting it.\n" : "",
-    options.dialect_options.skip_rows.IsSetByUser()
-      ? ""
-      : "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n",
-    options.ignore_errors.GetValue()
-      ? ""
-      : "* Enable ignore errors (ignore_errors=true) to ignore potential "
-        "errors\n",
-    options.null_padding ? ""
-                         : "* Enable null padding (null_padding=true) to pad "
-                           "missing columns with NULL values\n",
+    SettingFix("Delimiter", marks.delimiter, "delimiter (e.g., delim=',')"),
+    SettingFix("Quote", marks.quote, "quote (e.g., quote='\"')"),
+    SettingFix("Escape", marks.escape, "escape (e.g., escape='\"')"),
+    SettingFix("Comment", marks.comment, "comment (e.g., comment='#')"),
+    SettingFix("Skip", options.dialect_options.skip_rows, kHowToSkip),
+    IgnoreErrorsFix(options, "ignore potential errors"),
+    NullPaddingFix(options, "pad missing columns with NULL values"),
     "* Check you are using the correct file compression, otherwise set it "
     "(e.g., compression = 'zstd')\n"
     "* Be sure that the maximum line size is set to an appropriate value, "
@@ -552,10 +524,7 @@ CSVError CSVError::UnterminatedQuotesError(
   LinesPerBoundary error_info, std::string& csv_row, idx_t row_byte_position,
   optional_idx byte_position, std::string_view current_path) {
   const auto how_to_fix_it = absl::StrCat(
-    "Possible fixes:\n",
-    options.dialect_options.state_machine_options.strict_mode.GetValue()
-      ? kDisableStrictModeFix
-      : "",
+    "Possible fixes:\n", StrictModeFix(options),
     "* Enable ignore errors (ignore_errors=true) to skip this row\n"
     "* Set quote to empty or to a different value (e.g., quote='')\n");
   return CSVError("Value with unterminated quote found.\n", UNTERMINATED_QUOTES,
@@ -568,17 +537,10 @@ CSVError CSVError::IncorrectColumnAmountError(
   LinesPerBoundary error_info, std::string& csv_row, idx_t row_byte_position,
   optional_idx byte_position, std::string_view current_path) {
   // We don't have a fix for this
-  const auto how_to_fix_it = absl::StrCat(
-    "Possible fixes:\n",
-    options.dialect_options.state_machine_options.strict_mode.GetValue()
-      ? kDisableStrictModeFix
-      : "",
-    options.null_padding ? ""
-                         : "* Enable null padding (null_padding=true) to "
-                           "replace missing values with NULL\n",
-    options.ignore_errors.GetValue()
-      ? ""
-      : "* Enable ignore errors (ignore_errors=true) to skip this row\n");
+  const auto how_to_fix_it =
+    absl::StrCat("Possible fixes:\n", StrictModeFix(options),
+                 NullPaddingFix(options, "replace missing values with NULL"),
+                 IgnoreErrorsFix(options, "skip this row"));
   // How many columns were expected and how many were found
   auto error = absl::StrCat(
     "Expected Number of Columns: ", options.dialect_options.num_cols,
@@ -634,14 +596,6 @@ bool CSVErrorHandler::PrintLineNumber(const CSVError& error) const {
     default:
       return false;
   }
-}
-
-bool CSVErrorHandler::CanGetLine(idx_t boundary_index) {
-  return lines.Known(boundary_index);
-}
-
-idx_t CSVErrorHandler::GetLineInternal(const LinesPerBoundary& error_info) {
-  return lines.Line(error_info.boundary_idx, error_info.lines_in_batch);
 }
 
 }  // namespace duckdb

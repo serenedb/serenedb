@@ -424,7 +424,7 @@ string_t CsvRemoveEscape(const char* value, idx_t size, char escape, char quote,
 }
 
 void CsvSanitize(std::string& text) {
-  text.resize(irs::utf8_utils::MakeValid(&text[0], text.size()));
+  text.resize(irs::utf8_utils::MakeValid(text.data(), text.size()));
 }
 
 static CsvScanSource FileSource(CSVFileScan& file) {
@@ -468,9 +468,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
       options.dialect_options.state_machine_options.delimiter.GetValue()[0];
     rules->options.null_str =
       options.null_str.empty() ? std::string() : options.null_str[0];
-    for (auto& name : source.names) {
-      rules->names.push_back(name);
-    }
+    rules->names.append_range(source.names);
     rules->protocol = false;
     text_rules = std::move(rules);
     copy = text_rules.get();
@@ -645,10 +643,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
 void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
   if (skip_rows == 0) {
     char head[3];
-    start = 0;
-    if (skip_bom) {
-      StringUtil::SkipBOM(head, rows.ReadFully(head, sizeof(head), 0), start);
-    }
+    start = skip_bom ? StringUtil::ByteOrderMarkSize(
+                         {head, rows.ReadFully(head, sizeof(head), 0)})
+                     : 0;
     start_lines = 0;
     return;
   }
@@ -1262,7 +1259,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
         }
         copy_buffer.resize_and_overwrite(
           size, [](char*, size_t buffer_size) { return buffer_size; });
-        return &copy_buffer[0];
+        return copy_buffer.data();
       },
       value);
   } catch (const irs::SqlError& ex) {
@@ -1332,7 +1329,7 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
                                     global.decimal_separator};
     success = WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         return parse(value, size, FlatVector::GetDataMutable<T>(vector)[row]);
       });
   } else {
@@ -1485,7 +1482,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
           return {1, error.column};
       }
     };
-    auto chosen = &errors[0];
+    auto chosen = errors.data();
     for (auto& error : errors) {
       if (order(error) < order(*chosen)) {
         chosen = &error;
@@ -1863,7 +1860,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
       global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         const auto stripped = [&](const char* value, idx_t size, T& out) {
           if (size > NUMBER_BYTES) {
             return false;
@@ -1898,7 +1895,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
                                     global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         LeanValues<T>(source, count, force, vector, parse, retry);
         return true;
       });
@@ -2029,10 +2026,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
       if ((anomaly ? anomaly->fields : global.num_columns) == 1) {
         copy_ended = true;
         rows = row - first;
-        auto marker = global.copy_marker_range.load();
-        while (range < marker &&
-               !global.copy_marker_range.compare_exchange_weak(marker, range)) {
-        }
+        global.copy_marker_range.fetch_min(range);
         if (!global.copy_tail_fails) {
           break;
         }
@@ -2045,10 +2039,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
     }
     if (!published) {
       published = true;
-      auto latest = global.copy_data_range.load();
-      while (latest < range &&
-             !global.copy_data_range.compare_exchange_weak(latest, range)) {
-      }
+      global.copy_data_range.fetch_max(range);
       if (global.copy_marker_range.load() < range) {
         copy_ended = true;
         rows = 0;

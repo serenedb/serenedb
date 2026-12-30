@@ -23,6 +23,7 @@
 #include <absl/time/clock.h>
 #include <gtest/gtest.h>
 #include <openssl/sha.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <chrono>
@@ -34,7 +35,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/refresh.hpp"
@@ -405,8 +406,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
   env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
-  const auto cached = DefaultProvider().Current();
-  DefaultProvider().Refresh(cached.get());
+  const auto cached = SharedProvider({})->Current();
+  SharedProvider({})->Refresh(cached.get());
   requests.clear();
   credentials = Fetch({.chain = "sts",
                        .assume_role_arn = "arn:aws:iam::1:role/direct",
@@ -492,6 +493,9 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
   EXPECT_EQ(credentials->access_key_id, "sso-key");
   EXPECT_EQ(credentials->expiration, 4070908800);
   EXPECT_EQ(refreshes.load(), 1);
+  struct stat info{};
+  ASSERT_EQ(::stat(cache.c_str(), &info), 0);
+  EXPECT_EQ(info.st_mode & 0777, 0600);
   const auto rewritten = ReadFile(cache);
   ASSERT_TRUE(rewritten);
   auto stored = cloud::Json::Parse(*rewritten);

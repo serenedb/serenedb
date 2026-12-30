@@ -88,30 +88,12 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
 //===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//
-TableFunctionFileReader::TableFunctionFileReader(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p, OpenFileInfo file_p)
-  : BaseFileReader(std::move(file_p)),
-    info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings),
-    file_is_assigned(false),
-    exhausted(false) {}
-
-TableFunctionFileReader::~TableFunctionFileReader() = default;
-
-std::string TableFunctionFileReader::GetReaderType() const {
-  return settings.reader_type;
-}
 
 bool TableFunctionFileReader::UseCastMap() const {
   // when the function can produce columns as a different type than it bound
   // them, the conversion is pushed into the function instead of being applied
   // to its output
   return settings.supports_cast_map;
-}
-
-bool TableFunctionFileReader::UseExpressionMap() const {
-  return settings.supports_expression_map;
 }
 
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
@@ -571,11 +553,6 @@ double TableFunctionFileReader::GetProgressInFile(ClientContext& context) {
                                       global_state.get());
 }
 
-InsertionOrderPreservingMap<Value> TableFunctionFileReader::GetMetadata()
-  const {
-  return metadata;
-}
-
 bool TableFunctionFileReader::ListPartitions(
   ClientContext& context, std::vector<PartitionStatistics>& result) {
   if (!settings.scans_partitions || !function.get_partition_stats ||
@@ -607,17 +584,12 @@ void TableFunctionFileReader::SetPartitionsToScan(
   std::vector<idx_t> partitions_p, std::optional<ScanSamplingInfo> sampling_p) {
   D_ASSERT(settings.scans_partitions && !global_state);
   partitions = std::make_unique<std::vector<idx_t>>(std::move(partitions_p));
-  sampling = std::move(sampling_p);
+  sampling = sampling_p;
 }
 
 //===--------------------------------------------------------------------===//
 // Interface
 //===--------------------------------------------------------------------===//
-TableFunctionMultiFileWrapper::TableFunctionMultiFileWrapper(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p)
-  : info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings) {}
 
 std::unique_ptr<TableFunctionMultiFileWrapper>
 TableFunctionMultiFileWrapper::Copy() const {
@@ -642,14 +614,14 @@ TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction& function,
     if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
       return {};
     }
-    return std::make_pair(param.GetName(), param.GetType());
+    return std::pair{param.GetName(), param.GetType()};
   }
   auto option_schema = signature.GetTypedKwargs();
   auto option = option_schema ? option_schema->Find(key) : nullptr;
   if (!option) {
     return {};
   }
-  return std::make_pair(option->name, option->type);
+  return std::pair{option->name, option->type};
 }
 
 bool TableFunctionMultiFileWrapper::ParseNamedParameter(

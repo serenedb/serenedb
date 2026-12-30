@@ -17,6 +17,7 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -140,22 +141,10 @@ static Value NegatePercentileValue(const Value& v, const bool desc) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int16_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int32_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(Cast::Operation<hugeint_t, int64_t>(-integral),
-                                width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(-integral, width, scale);
-        default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("Unknown DECIMAL type"));
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(Cast::Operation<hugeint_t, T>(-integral), width,
+                              scale);
+      });
     }
     default:
       // Everything else can just be a DOUBLE
@@ -309,33 +298,20 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // all children bound successfully - collect them (with their explicit names,
   // if any) into the full argument list. The positional/named split and (for
   // legacy calls) the alias capture are resolved later, per candidate overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+  auto arguments =
+    FunctionBinder::WithNames(aggr.GetArguments(), std::move(bound_arguments));
 
   if (ordered_set_agg) {
-    const bool order_sensitive = (aggr.FunctionName() == "mode");
-    // Inject missing ordering arguments as positional arguments
-    if (aggr.GetArguments().size() < ordered_set_agg) {
-      for (auto& bound_order : bound_orders) {
-        if (order_sensitive) {
-          arguments.emplace_back(std::string(), bound_order->Copy());
-        } else {
-          arguments.emplace_back(std::string(), std::move(bound_order));
-        }
-      }
+    const bool order_sensitive = aggr.FunctionName() == "mode";
+    // Inject the missing ordering argument as the first positional argument
+    if (arguments.size() < ordered_set_agg) {
+      auto& order = bound_orders[0];
+      arguments.emplace(arguments.begin(), std::string(),
+                        order_sensitive ? order->Copy() : std::move(order));
     }
     if (!order_sensitive) {
       aggr.OrderByMutable()->orders.clear();
     }
-  }
-
-  for (idx_t arg_idx = 0; arg_idx < aggr.GetArgumentsMutable().size();
-       arg_idx++) {
-    auto& arg = aggr.GetArgumentsMutable()[arg_idx];
-    auto bound_arg = std::move(bound_arguments[arg_idx]);
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
   }
 
   // Bind any sort columns, unless the aggregate is order-insensitive

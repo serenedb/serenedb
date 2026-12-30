@@ -17,9 +17,6 @@
 
 namespace duckdb {
 
-UpdateQueryNode::UpdateQueryNode()
-  : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {}
-
 std::string UpdateQueryNode::ToString() const {
   D_ASSERT(table && set_info);
   auto& condition = set_info->condition;

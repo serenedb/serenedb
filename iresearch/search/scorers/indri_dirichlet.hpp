@@ -68,7 +68,9 @@ class IndriDirichlet final : public irs::ScorerBase<IndriDirichlet, LMStats> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("indri_dirichlet(mu=", _mu, ")");
+  }
 
   score_t mu() const noexcept { return _mu; }
 

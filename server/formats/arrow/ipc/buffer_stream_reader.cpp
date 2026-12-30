@@ -11,15 +11,7 @@
 
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
-
-namespace duckdb {
-namespace ext_arrow {
-
-IPCBufferStreamReader::IPCBufferStreamReader(
-  std::vector<ArrowIPCBuffer> buffers, Allocator& allocator)
-  : IPCStreamReader(allocator), buffers(std::move(buffers)) {}
+namespace duckdb::ext_arrow {
 
 ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {
   if ((!initialized && cur_idx == buffers.size()) || finished) {
@@ -87,5 +79,4 @@ ArrowIpcBody IPCBufferStreamReader::GetBody() {
   return result;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

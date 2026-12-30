@@ -870,7 +870,7 @@ void PgReplicationClient::ReplicationLoop() {
     bool ok = false;
     try {
       const auto* message = _stream.Current();
-      if (message == nullptr) {
+      if (!message) {
         if (!_remote_txn) {
           FlushCommit();
         }
@@ -962,10 +962,6 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
   }
   CheckTargetColumns(relation.name, relation.missing_columns,
                      relation.generated_columns);
-}
-
-bool PgReplicationClient::ApplyChanges(const RelInfo& relation) const {
-  return relation.ready && _final_lsn >= relation.sync_lsn;
 }
 
 bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {

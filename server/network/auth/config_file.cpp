@@ -28,7 +28,7 @@
 #include <simdutf.h>
 
 #include <exception>
-#include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/index/files.hpp"
@@ -262,7 +262,7 @@ class Tokenizer {
     }
     for (auto& expanded : lines) {
       for (auto& tokens : expanded.fields) {
-        absl::c_move(tokens, std::back_inserter(field));
+        field.append_range(std::views::as_rvalue(tokens));
       }
     }
     return true;

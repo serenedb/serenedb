@@ -309,48 +309,24 @@ static bool IsVariantReference(const Expression& expr) {
 }
 
 static bool MatchBoundsExpression(ClientContext& context,
-                                  const std::unique_ptr<Expression>& expr_p,
+                                  const Expression& expr,
                                   const IcebergPredicateStats& stats,
                                   const IcebergTransform& transform) {
-  auto& expr = *expr_p;
   if (BoundComparisonExpression::IsComparison(expr)) {
-    auto& compare_expr = downCast<BoundFunctionExpression>(expr);
-    auto comparison_type = compare_expr.GetExpressionType();
-    auto& left = BoundComparisonExpression::Left(compare_expr);
-    auto& right = BoundComparisonExpression::Right(compare_expr);
-    const bool right_is_const =
-      right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-    const bool left_is_const =
-      left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-
-    const bool left_is_ref = IsDirectReference(left);
-    const bool right_is_ref = IsDirectReference(right);
-
-    const bool is_identity = transform.Type() == IcebergTransformType::IDENTITY;
-
-    if (right_is_const && left_is_const) {
+    const auto [input, constant, comparison_type] =
+      BoundComparisonExpression::ConstantOnTheRight(
+        downCast<BoundFunctionExpression>(expr));
+    const auto* value = BoundConstantExpression::TryGet(constant);
+    if (!value) {
       return true;
-    } else if (right_is_const) {
-      if (left_is_ref) {
-        return MatchBoundsConstant(
-          downCast<BoundConstantExpression>(right).GetValue(), comparison_type,
-          stats, transform);
-      } else if (is_identity && IsVariantReference(left)) {
-        return MatchVariantBounds(context, comparison_type, left, right, stats,
-                                  transform);
-      }
-    } else if (left_is_const) {
-      if (right_is_ref) {
-        return MatchBoundsConstant(
-          downCast<BoundConstantExpression>(left).GetValue(),
-          FlipComparisonExpression(comparison_type), stats, transform);
-      } else if (is_identity && IsVariantReference(right)) {
-        return MatchVariantBounds(context,
-                                  FlipComparisonExpression(comparison_type),
-                                  right, left, stats, transform);
-      }
     }
-    return true;
+    if (IsDirectReference(input)) {
+      return MatchBoundsConstant(*value, comparison_type, stats, transform);
+    }
+    return transform.Type() != IcebergTransformType::IDENTITY ||
+           !IsVariantReference(input) ||
+           MatchVariantBounds(context, comparison_type, input, constant, stats,
+                              transform);
   }
 
   switch (expr.GetExpressionClass()) {
@@ -358,7 +334,7 @@ static bool MatchBoundsExpression(ClientContext& context,
       const auto& children =
         downCast<BoundConjunctionExpression>(expr).GetChildren();
       const auto matches = [&](const std::unique_ptr<Expression>& child) {
-        return MatchBoundsExpression(context, child, stats, transform);
+        return MatchBoundsExpression(context, *child, stats, transform);
       };
       return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
                ? absl::c_all_of(children, matches)
@@ -395,15 +371,11 @@ static bool MatchBoundsExpression(ClientContext& context,
             return true;
           }
           for (idx_t i = 1; i < bound_operator_expr.GetChildren().size(); i++) {
-            if (bound_operator_expr.GetChildren()[i]->GetExpressionClass() !=
-                ExpressionClass::BOUND_CONSTANT) {
-              return true;
-            }
-            auto& value = downCast<BoundConstantExpression>(
-                            *bound_operator_expr.GetChildren()[i])
-                            .GetValue();
-            if (MatchBoundsConstant(value, ExpressionType::COMPARE_EQUAL, stats,
-                                    transform)) {
+            const auto* value = BoundConstantExpression::TryGet(
+              *bound_operator_expr.GetChildren()[i]);
+            if (!value ||
+                MatchBoundsConstant(*value, ExpressionType::COMPARE_EQUAL,
+                                    stats, transform)) {
               return true;
             }
           }
@@ -420,32 +392,9 @@ static bool MatchBoundsExpression(ClientContext& context,
         return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
       }
 
-      auto& func = downCast<BoundFunctionExpression>(expr);
-      if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
-          func.BindInfo()) {
-        auto& data = downCast<OptionalFilterFunctionData>(*func.BindInfo());
-        if (data.child_filter_expr) {
-          return MatchBoundsExpression(context, data.child_filter_expr, stats,
-                                       transform);
-        }
-        //! child filter wasn't populated (yet?) for some reason, just be
-        //! conservative
-        return true;
-      }
-      if (func.Function().GetName() ==
-            SelectivityOptionalFilterScalarFun::NAME &&
-          func.BindInfo()) {
-        auto& data =
-          downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
-        if (data.child_filter_expr) {
-          return MatchBoundsExpression(context, data.child_filter_expr, stats,
-                                       transform);
-        }
-        //! child filter wasn't populated (yet?) for some reason, just be
-        //! conservative
-        return true;
-      }
-      return true;
+      //! without the filter behind an optional one, just be conservative
+      const auto child = ExpressionFilter::GetOptionalFilterChild(expr);
+      return !child || MatchBoundsExpression(context, *child, stats, transform);
     }
     default:
       //! Conservative approach: we don't know what this is, just say it doesn't
@@ -458,7 +407,7 @@ bool IcebergPredicate::MatchBounds(ClientContext& context,
                                    const ExpressionFilter& filter,
                                    const IcebergPredicateStats& stats,
                                    const IcebergTransform& transform) {
-  return MatchBoundsExpression(context, filter.expr, stats, transform);
+  return MatchBoundsExpression(context, *filter.expr, stats, transform);
 }
 
 }  // namespace duckdb

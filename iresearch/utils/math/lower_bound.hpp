@@ -122,8 +122,9 @@ IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
     return begin + CountLess<kLowerBoundGroup>(begin, value);
   } else {
     for (size_t step = N / 2; step != 0; step /= 2) {
-      begin =
-        IRS_UNPREDICTABLE(compare(begin[step], value)) ? begin + step : begin;
+      begin = __builtin_unpredictable(compare(begin[step], value))
+                ? begin + step
+                : begin;
     }
     return begin + compare(*begin, value);
   }
@@ -186,7 +187,7 @@ IRS_FORCE_INLINE It BranchlessPartitionPoint(It begin, size_t len,
   const auto end = begin + len;
   size_t step = std::bit_floor(len);
   if (step != len) {
-    const bool right = IRS_UNPREDICTABLE(pred(begin[step]));
+    const bool right = __builtin_unpredictable(pred(begin[step]));
     const size_t tail = std::bit_ceil(len - step - 1);
     begin = right ? end - tail : begin;
     step = right ? tail : step;
@@ -196,7 +197,7 @@ IRS_FORCE_INLINE It BranchlessPartitionPoint(It begin, size_t len,
     __builtin_prefetch(&begin[step / 2 + step / 4]);
     __builtin_prefetch(&begin[step + step / 4]);
     __builtin_prefetch(&begin[step + step / 2 + step / 4]);
-    begin = IRS_UNPREDICTABLE(pred(begin[step])) ? begin + step : begin;
+    begin = __builtin_unpredictable(pred(begin[step])) ? begin + step : begin;
   }
   return begin + pred(*begin);
 }
@@ -207,7 +208,7 @@ IRS_FORCE_INLINE size_t PartitionIndex(size_t lo, size_t hi, Pred&& pred) {
   size_t len = hi - lo + 1;
   while (len > 1) {
     const size_t half = len / 2;
-    base += IRS_UNPREDICTABLE(pred(base + half - 1)) ? half : 0;
+    base += __builtin_unpredictable(pred(base + half - 1)) ? half : 0;
     len -= half;
   }
   return base;

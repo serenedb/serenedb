@@ -31,7 +31,10 @@ class OrderBinder {
   static constexpr std::string_view kItem = "item";
 
   OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
-              SelectBindState& bind_state);
+              SelectBindState& bind_state)
+    : binders(std::move(binders)),
+      extra_list(nullptr),
+      bind_state(bind_state) {}
   OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
               SelectNode& node, SelectBindState& bind_state);
 

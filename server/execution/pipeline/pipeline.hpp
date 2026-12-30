@@ -75,7 +75,7 @@ class PipelineBuildState {
  public:
   //! How much to increment batch indexes when multiple pipelines share the same
   //! source
-  constexpr static idx_t BATCH_INCREMENT = 10000000000000;
+  static constexpr idx_t BATCH_INCREMENT = 10000000000000;
 
  public:
   PipelineBuildState();
@@ -152,7 +152,9 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void AddDataflowDependency(std::shared_ptr<Pipeline>& pipeline);
   void RemoveDataflowDependency(const std::shared_ptr<Pipeline>& pipeline);
   //! The dependencies of this pipeline on pipelines of other MetaPipelines
-  std::vector<std::weak_ptr<Pipeline>> GetDependencies() const;
+  std::vector<std::weak_ptr<Pipeline>> GetDependencies() const {
+    return dependencies;
+  }
   //! The dependencies of this pipeline on pipelines of the same MetaPipeline
   const std::vector<PipelineDependency>& GetIntraDependencies() const {
     return intra_dependencies;
@@ -202,7 +204,9 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetOperators()
     const;
   const std::vector<std::reference_wrapper<PhysicalOperator>>&
-  GetIntermediateOperators() const;
+  GetIntermediateOperators() const {
+    return operators;
+  }
 
   optional_ptr<PhysicalOperator> GetSink() { return sink; }
 
@@ -254,7 +258,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
  private:
   //! Whether or not the pipeline has been readied
-  bool ready;
+  bool ready{false};
   //! Whether or not the pipeline has been initialized
   std::atomic<bool> initialized;
   //! How this pipeline receives input chunks
@@ -313,7 +317,9 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void RemoveDependency(const std::shared_ptr<Pipeline>& pipeline);
   //! Add a dependency on a pipeline within the same MetaPipeline (or sibling
   //! MetaPipelines in case of recursive dependencies)
-  void AddIntraDependency(Pipeline& dependency, PipelineDependencyType type);
+  void AddIntraDependency(Pipeline& dependency, PipelineDependencyType type) {
+    intra_dependencies.emplace_back(dependency, type);
+  }
   //! Remove an optional dependency on the given pipeline, returns whether one
   //! was removed
   bool RemoveOptionalIntraDependency(const Pipeline& dependency);

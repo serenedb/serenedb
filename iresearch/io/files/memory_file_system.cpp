@@ -20,6 +20,7 @@
 
 #include "iresearch/io/files/memory_file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -192,7 +193,7 @@ class MemoryFileHandle : public FileHandle {
  public:
   MemoryFileHandle(MemoryFileSystem& fs, std::shared_ptr<MemoryFile> file_p,
                    FileOpenFlags flags)
-    : FileHandle(fs, file_p->path, flags), file(std::move(file_p)) {}
+    : FileHandle(fs, file_p->path, std::move(flags)), file(std::move(file_p)) {}
 
   void Close() override {}
 
@@ -223,27 +224,12 @@ class MemoryFileMapping : public MemoryMappedFile {
 
 }  // namespace
 
-MemoryFileSystem::MemoryFileSystem(MemoryFileBacking backing_p)
-  : backing(backing_p) {}
-
-MemoryFileSystem::~MemoryFileSystem() = default;
-
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
   const auto prefix = strlen(PREFIX);
   while (path.size() > prefix && path.back() == '/') {
     path.remove_suffix(1);
   }
   return path;
-}
-
-bool MemoryFileSystem::CanHandleFile(const std::string& fpath) {
-  return absl::StartsWith(fpath, PREFIX);
-}
-
-std::string MemoryFileSystem::GetName() const { return "MemoryFileSystem"; }
-
-std::string MemoryFileSystem::PathSeparator(const std::string& path) {
-  return "/";
 }
 
 std::shared_ptr<MemoryFile> MemoryFileSystem::Find(std::string_view path) {
@@ -454,10 +440,6 @@ timestamp_t MemoryFileSystem::GetLastModifiedTime(FileHandle& handle) {
   return downCast<MemoryFileHandle>(handle).file->created;
 }
 
-FileType MemoryFileSystem::GetFileType(FileHandle& handle) {
-  return FileType::FILE_TYPE_REGULAR;
-}
-
 FileExistence MemoryFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
   optional_ptr<irs::pg::SqlErrorData> error) {
@@ -470,9 +452,6 @@ FileExistence MemoryFileSystem::TryDirectoryExists(
   }
   return FileExistence::MISSING;
 }
-
-void MemoryFileSystem::CreateDirectory(const std::string& directory,
-                                       optional_ptr<FileOpener> opener) {}
 
 void MemoryFileSystem::RemoveDirectory(const std::string& directory,
                                        optional_ptr<FileOpener> opener) {
@@ -490,7 +469,7 @@ void MemoryFileSystem::RemoveDirectory(const std::string& directory,
 
 bool MemoryFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   FileOpener* opener) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
   std::vector<std::pair<std::string, bool>> entries;
@@ -515,12 +494,6 @@ bool MemoryFileSystem::ListFiles(
     callback(entry.first, entry.second);
   }
   return !entries.empty();
-}
-
-FileExistence MemoryFileSystem::TryFileExists(
-  const std::string& filename, optional_ptr<FileOpener> opener,
-  optional_ptr<irs::pg::SqlErrorData> error) {
-  return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
 }
 
 void MemoryFileSystem::RemoveFile(const std::string& filename,
@@ -552,9 +525,5 @@ void MemoryFileSystem::Seek(FileHandle& handle, idx_t location) {
 idx_t MemoryFileSystem::SeekPosition(FileHandle& handle) {
   return downCast<MemoryFileHandle>(handle).position;
 }
-
-bool MemoryFileSystem::CanSeek() { return true; }
-
-bool MemoryFileSystem::OnDiskFile(FileHandle& handle) { return false; }
 
 }  // namespace duckdb

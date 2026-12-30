@@ -323,7 +323,7 @@ std::vector<Choice> NamedPlaces(std::string_view name) {
         places.push_back(std::move(page));
       }
     });
-  absl::c_move(directories, std::back_inserter(places));
+  places.append_range(std::views::as_rvalue(directories));
   return places;
 }
 
@@ -694,7 +694,7 @@ class Session {
         auto under = ListDirectory(choice.path);
         parts.push_back(Render(
           request, Listing(UnderHeading(choice.path), under, listed.size())));
-        absl::c_move(under, std::back_inserter(listed));
+        listed.append_range(std::views::as_rvalue(under));
       } else if (auto rendered = RenderChoice(request, choice, nullptr)) {
         parts.push_back(std::move(*rendered));
       }

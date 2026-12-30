@@ -11,7 +11,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -72,7 +72,7 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression>& expr,
     }
     expression_list_t columns;
     AddChild(argument.GetExpressionMutable(), columns, star_list, star, regex);
-    absl::c_move(columns, std::back_inserter(arguments));
+    arguments.append_range(std::views::as_rvalue(columns));
   }
   function_expr.GetArgumentsMutable() = std::move(arguments);
 

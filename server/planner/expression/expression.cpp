@@ -16,7 +16,6 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "server/parser/expression_util.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 
 namespace duckdb {
 

@@ -23,6 +23,7 @@
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -1073,18 +1074,13 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
     return false;
   }
   auto wkb = heap.EmptyString(hex.GetSize() / 2);
-  const auto digits = hex.GetData();
-  const auto out = wkb.GetDataWriteable();
-  for (idx_t i = 0; i < wkb.GetSize(); i++) {
-    const auto high = digits[2 * i];
-    const auto low = digits[2 * i + 1];
-    if (!absl::IsHexDigit(high) || !absl::IsHexDigit(low)) {
-      error_message = absl::StrCat("Invalid character in HEX WKB string: '",
-                                   std::string_view(digits + 2 * i, 2), "'");
-      return false;
-    }
-    out[i] = static_cast<char>(absl::HexDigitValue(high) << 4 |
-                               absl::HexDigitValue(low));
+  const auto digits = hex.AsView();
+  const auto valid =
+    irs::HexToBytes(digits, data_ptr_cast(wkb.GetDataWriteable()));
+  if (valid != digits.size()) {
+    error_message = absl::StrCat("Invalid character in HEX WKB string: '",
+                                 digits.substr(valid - valid % 2, 2), "'");
+    return false;
   }
   wkb.Finalize();
   if (!TryNormalizeBinary(wkb, result, heap, mixed_dimensions, error_message)) {

@@ -34,7 +34,9 @@ class OperatorExpression : public ParsedExpression {
     ExpressionType type, std::unique_ptr<ParsedExpression> left = nullptr,
     std::unique_ptr<ParsedExpression> right = nullptr);
   OperatorExpression(ExpressionType type,
-                     std::vector<std::unique_ptr<ParsedExpression>> children);
+                     std::vector<std::unique_ptr<ParsedExpression>> children)
+    : ParsedExpression(type, ExpressionClass::OPERATOR),
+      children(std::move(children)) {}
 
   //! The placeholder for an omitted slice bound (arr[:n], arr[n:]): an empty
   //! list constructor
@@ -63,7 +65,8 @@ class OperatorExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  OperatorExpression();
+  OperatorExpression()
+    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::OPERATOR) {}
 
   void VerifyChildCount(const Deserializer& deserializer) const;
 

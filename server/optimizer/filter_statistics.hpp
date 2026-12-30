@@ -24,7 +24,8 @@ class Optimizer;
 
 class FilterStatisticsOptimizer {
  public:
-  FilterStatisticsOptimizer(Optimizer& optimizer, bool compares_lookup);
+  FilterStatisticsOptimizer(Optimizer& optimizer, bool compares_lookup)
+    : optimizer(optimizer), compares_lookup(compares_lookup) {}
 
   static bool ComparesLookup(const LogicalOperator& op);
   void Optimize(std::unique_ptr<LogicalOperator>& plan);

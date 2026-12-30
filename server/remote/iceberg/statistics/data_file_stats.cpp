@@ -28,8 +28,8 @@
 namespace duckdb {
 namespace {
 
-static bool HasMapParent(std::span<const std::string> column_names,
-                         const IcebergTableSchema& table_schema) {
+bool HasMapParent(std::span<const std::string> column_names,
+                  const IcebergTableSchema& table_schema) {
   std::vector<Identifier> path;
   for (idx_t i = 0; i + 1 < column_names.size(); i++) {
     path.emplace_back(column_names[i]);
@@ -41,12 +41,12 @@ static bool HasMapParent(std::span<const std::string> column_names,
   return false;
 }
 
-static std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
-                                           idx_t source_id) {
+std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
+                                    idx_t source_id) {
   return schema.GetColumnByFieldId(source_id).name;
 }
 
-static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
+std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
   if (pos >= input.size() || input[pos] != '"') {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Failed to parse quoted value - expected a quote"));
@@ -68,8 +68,8 @@ static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
                   ERR_MSG("Failed to parse quoted value - unterminated quote"));
 }
 
-static std::vector<std::string> ParseQuotedList(const std::string& input,
-                                                char list_separator) {
+std::vector<std::string> ParseQuotedList(const std::string& input,
+                                         char list_separator) {
   std::vector<std::string> result;
   if (input.empty()) {
     return result;
@@ -109,8 +109,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(
   irs::containers::FlatHashMap<int32_t, IcebergVariantBounds> variant_bounds;
   auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
-  for (idx_t col_idx = 0; col_idx < map_children.size(); col_idx++) {
-    auto& struct_children = StructValue::GetChildren(map_children[col_idx]);
+  for (const auto& child : map_children) {
+    auto& struct_children = StructValue::GetChildren(child);
     auto& col_name = StringValue::Get(struct_children[0]);
     auto& col_stats = MapValue::GetChildren(struct_children[1]);
     auto column_names = ParseQuotedList(col_name, '.');

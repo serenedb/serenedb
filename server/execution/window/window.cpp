@@ -18,6 +18,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -90,12 +91,12 @@ class WindowHashGroup {
   ExecutorGlobalStates& GetGlobalStates(ClientContext& client);
 
   // The total number of tasks we will execute per thread
-  inline idx_t GetTaskCount() const {
+  idx_t GetTaskCount() const {
     return GetThreadCount() *
            (uint8_t(WindowGroupStage::DONE) - uint8_t(WindowGroupStage::SORT));
   }
   // The total number of threads we will use
-  inline idx_t GetThreadCount() const { return group_threads; }
+  idx_t GetThreadCount() const { return group_threads; }
   // Set up the task parameters
   idx_t InitTasks(idx_t per_thread);
 
@@ -223,7 +224,7 @@ class WindowHashGroup {
   //! Count of completed tasks
   std::atomic<idx_t> completed;
   //! The output ordering batch index this hash group starts at
-  idx_t batch_base;
+  idx_t batch_base{0};
 };
 
 class WindowGlobalSinkState : public GlobalSinkState {
@@ -322,7 +323,7 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(
   if (wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
     return std::make_unique<WindowAggregateExecutor>(wexpr, client, shared);
   } else {
-    if (!wexpr.WindowFunction().get()) {
+    if (!wexpr.WindowFunction()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Window expression type ",
@@ -339,10 +340,9 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow& op,
            ExpressionClass::BOUND_WINDOW);
   auto& wexpr = downCast<BoundWindowExpression>(*op.select_list[op.order_idx]);
 
-  for (idx_t expr_idx = 0; expr_idx < op.select_list.size(); ++expr_idx) {
-    D_ASSERT(op.select_list[expr_idx]->GetExpressionClass() ==
-             ExpressionClass::BOUND_WINDOW);
-    auto& wexpr = downCast<BoundWindowExpression>(*op.select_list[expr_idx]);
+  for (const auto& expr : op.select_list) {
+    D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_WINDOW);
+    auto& wexpr = downCast<BoundWindowExpression>(*expr);
     auto wexec = WindowExecutorFactory(wexpr, client, shared);
     executors.emplace_back(std::move(wexec));
   }
@@ -556,7 +556,7 @@ void WindowGlobalSourceState::CreateTaskList() {
     }
     partition_blocks.emplace_back(window_hash_group->planned_blocks, group_idx);
   }
-  absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
+  absl::c_sort(partition_blocks, std::greater{});
 
   // Schedule the largest group on as many threads as possible
   const auto threads = TaskScheduler::QueryThreads(client);
@@ -592,8 +592,7 @@ WindowHashGroup::WindowHashGroup(WindowGlobalSinkState& gsink,
     masked(0),
     sunk(0),
     finalized(0),
-    completed(0),
-    batch_base(0) {
+    completed(0) {
   // There are three types of partitions:
   // 1. No partition (no sorting)
   // 2. One partition (sorting, but no hashing)
@@ -772,11 +771,6 @@ class WindowLocalSourceState : public LocalSourceState {
 
   explicit WindowLocalSourceState(WindowGlobalSourceState& gsource);
 
-  void ReleaseLocalStates() {
-    auto& local_states = window_hash_group->thread_states.at(task->thread_idx);
-    local_states.clear();
-  }
-
   //! Does the task have more work to do?
   bool TaskFinished() const {
     return !task || task->begin_idx == task->end_idx;
@@ -790,7 +784,7 @@ class WindowLocalSourceState : public LocalSourceState {
   //! The shared source state
   WindowGlobalSourceState& gsource;
   //! The current batch index (for output reordering)
-  idx_t batch_index;
+  idx_t batch_index{0};
   //! The task this thread is working on
   TaskPtr task;
   //! The task storage
@@ -1027,7 +1021,6 @@ void WindowLocalSourceState::Finalize(ExecutionContext& context,
 
 WindowLocalSourceState::WindowLocalSourceState(WindowGlobalSourceState& gsource)
   : gsource(gsource),
-    batch_index(0),
     coll_exec(gsource.client),
     sink_exec(gsource.client),
     eval_exec(gsource.client) {

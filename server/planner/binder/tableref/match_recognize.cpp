@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -240,12 +242,7 @@ static bool HasExclusion(const ParsedExpression& expr) {
       downCast<QuantifiedExpression>(expr).excluded) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || HasExclusion(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, HasExclusion);
 }
 
 //! PREV and NEXT walk the ordered partition rather than the match, so a
@@ -327,9 +324,9 @@ static void HoistMeasureNavigation(
       window.SetQualifiedName(
         Identifier{function_name == "PREV" ? "lag" : "lead"});
       window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
-      window.GetArgumentsMutable().push_back(std::move(inner));
+      window.GetArgumentsMutable().emplace_back(std::move(inner));
       if (arguments.size() == 2) {
-        window.GetArgumentsMutable().push_back(
+        window.GetArgumentsMutable().emplace_back(
           std::move(arguments[1].GetExpressionMutable()));
       }
       auto column = names.Reserve("__mr_win");
@@ -715,7 +712,6 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
   }
   for (auto& condition : conditions) {
     bool reads_match_number = false;
-    bool reads_navigation = false;
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       condition, [&](BoundColumnRefExpression& colref,
                      std::unique_ptr<Expression>& child) {
@@ -730,12 +726,12 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
           match_data.match_number_field + slot);
         reads_match_number = reads_match_number || slot == 0;
       });
-    ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-      *condition, [&](const BoundReferenceExpression& bound_ref) {
-        reads_navigation = reads_navigation ||
-                           navigation_fields.count(bound_ref.Index()) > 0 ||
-                           aggregate_fields.count(bound_ref.Index()) > 0;
-      });
+    const bool reads_navigation =
+      ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+        *condition, [&](const BoundReferenceExpression& bound_ref) {
+          return navigation_fields.contains(bound_ref.Index()) ||
+                 aggregate_fields.contains(bound_ref.Index());
+        });
     match_data.row_scoped.push_back(reads_navigation || reads_match_number);
     match_data.depends_on_match_number =
       match_data.depends_on_match_number || reads_match_number;
@@ -865,7 +861,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(
   bound_window_result.types.push_back(
     WindowMatchRecognizeExecutor::ResultType());
   bound_window_result.names = bound_define.names;
-  bound_window_result.names.push_back(Identifier(spans_column));
+  bound_window_result.names.emplace_back(spans_column);
   bound_window_result.plan = std::move(logical_window);
 
   auto spans_binder = Binder::CreateBinder(context, &binder);
@@ -989,9 +985,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
       output_node->select_list.push_back(
         std::make_unique<ColumnRefExpression>(column));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
     output_node->select_list.push_back(std::move(output_star));
   } else {
     // ONE ROW PER MATCH reports the match rather than its rows, so the only
@@ -1009,9 +1003,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
       partition->SetAlias(partition_names[i]);
       output_node->select_list.push_back(std::move(partition));
     }
-    for (auto& measure : measure_list) {
-      output_node->select_list.push_back(std::move(measure));
-    }
+    output_node->select_list.append_range(std::views::as_rvalue(measure_list));
   }
   if (MatchRecognizeReportsRows(config.rows_per_match)) {
     // an excluded row still belongs to the match, so it is dropped here rather
@@ -1222,9 +1214,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef& ref) {
   // something has asked for that column.
   auto refs_node = MakeSelectNode(std::move(input_ref));
   refs_node->select_list.push_back(std::make_unique<StarExpression>());
-  for (auto& expr : input_refs.select_list) {
-    refs_node->select_list.push_back(std::move(expr));
-  }
+  refs_node->select_list.append_range(
+    std::views::as_rvalue(input_refs.select_list));
   std::unique_ptr<TableRef> input_table =
     std::make_unique<SubqueryRef>(MakeSelectStatement(std::move(refs_node)));
 

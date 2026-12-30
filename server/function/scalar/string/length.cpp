@@ -32,14 +32,14 @@ namespace {
 // length returns the number of unicode codepoints
 struct StringLengthOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return Length<TA, TR>(input);
   }
 };
 
 struct GraphemeCountOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return GraphemeCount<TA, TR>(input);
   }
 };
@@ -47,14 +47,14 @@ struct GraphemeCountOperator {
 // strlen returns the size in bytes
 struct StrLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(input.GetSize());
   }
 };
 
 struct OctetLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(Bit::OctetLength(input));
   }
 };
@@ -62,7 +62,7 @@ struct OctetLenOperator {
 // bitlen returns the size in bits
 struct BitLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(8 * input.GetSize());
   }
 };
@@ -70,7 +70,7 @@ struct BitLenOperator {
 // bitstringlen returns the amount of bits in a bitstring
 struct BitStringLenOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
+  static TR Operation(const TA& input) {
     return UnsafeNumericCast<TR>(Bit::BitLength(input));
   }
 };
@@ -87,7 +87,7 @@ std::unique_ptr<BaseStatistics> LengthPropagateStats(
   }
   auto result = NumericStats::CreateUnknown(expr.GetReturnType());
   if (auto range = StringStats::TryGetCodePointRange(child_stats[0])) {
-    if (!COUNTS_CODEPOINTS) {
+    if constexpr (!COUNTS_CODEPOINTS) {
       range->min = std::min<idx_t>(range->min, 1);
     }
     NumericStats::SetMin(result,

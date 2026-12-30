@@ -20,7 +20,9 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -319,20 +321,8 @@ struct MinMaxWidenedValue {
   using TYPE = int64_t;
   using EXTRA_STATE = Vector;
 
-  static bool CanWiden(PhysicalType type) {
-    switch (type) {
-      case PhysicalType::BOOL:
-      case PhysicalType::INT8:
-      case PhysicalType::INT16:
-      case PhysicalType::UINT8:
-      case PhysicalType::UINT16:
-      case PhysicalType::UINT32:
-      case PhysicalType::UINT64:
-        return true;
-      default:
-        return false;
-    }
-  }
+  using Types = PhysicalTypeAxis<bool, int8_t, int16_t, uint8_t, uint16_t,
+                                 uint32_t, uint64_t>;
 
   static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
     return UnifiedVectorFormat::GetData<int64_t>(format)[idx];
@@ -342,33 +332,9 @@ struct MinMaxWidenedValue {
 
   static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
                           UnifiedVectorFormat& format, const bool nulls_last) {
-    switch (input.GetType().InternalType()) {
-      case PhysicalType::BOOL:
-        Widen<bool>(input, extra_state);
-        break;
-      case PhysicalType::INT8:
-        Widen<int8_t>(input, extra_state);
-        break;
-      case PhysicalType::INT16:
-        Widen<int16_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT8:
-        Widen<uint8_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT16:
-        Widen<uint16_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT32:
-        Widen<uint32_t>(input, extra_state);
-        break;
-      case PhysicalType::UINT64:
-        Widen<uint64_t>(input, extra_state);
-        break;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("MinMaxWidenedValue: unsupported type ",
-                                input.GetType().ToString()));
-    }
+    irs::Resolve<Types>(
+      input.GetType().InternalType(),
+      [&]<typename T> IRS_FORCE_INLINE { Widen<T>(input, extra_state); });
     extra_state.ToUnifiedFormat(format);
   }
 
@@ -379,7 +345,9 @@ struct MinMaxWidenedValue {
     for (auto entry : input.Values<T>()) {
       if (!entry.IsValid()) {
         writer.WriteNull();
-      } else if (std::is_same_v<T, uint64_t>) {
+        continue;
+      }
+      if constexpr (std::is_same_v<T, uint64_t>) {
         writer.WriteValue(static_cast<int64_t>(
           static_cast<uint64_t>(entry.GetValue()) ^ (uint64_t(1) << 63)));
       } else {

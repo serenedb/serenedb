@@ -87,9 +87,9 @@ struct ProgressBarPrompt : public Prompt {
  protected:
   std::vector<std::string> GetSupportedSettings() override {
     auto supported = Prompt::GetSupportedSettings();
-    supported.push_back("progress_bar_percentage");
-    supported.push_back("progress_bar");
-    supported.push_back("eta");
+    supported.emplace_back("progress_bar_percentage");
+    supported.emplace_back("progress_bar");
+    supported.emplace_back("eta");
     return supported;
   }
 
@@ -246,10 +246,6 @@ void ShellProgressBarDisplay::PrintProgressInternal(
 }
 
 AgentProgressBarDisplay::AgentProgressBarDisplay() {}
-
-void AgentProgressBarDisplay::Finish() {
-  PrintProgressInternal(100, GetElapsedDuration(), true);
-}
 
 void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage,
                                                     double seconds,

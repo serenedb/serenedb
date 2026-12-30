@@ -55,17 +55,7 @@ static void StructValuesFunction(DataChunk& args, ExpressionState& state,
     result.BufferMutable().SetVectorTypeOnly(VectorType::FLAT_VECTOR);
 
     // Make result validity to mirror input's nulls
-    auto validity_entries = input.Validity();
-
-    if (validity_entries.CanHaveNull()) {
-      auto& validity = FlatVector::ValidityMutable(result);
-
-      for (idx_t i = 0; i < count; i++) {
-        if (!validity_entries.IsValid(i)) {
-          validity.SetInvalid(i);
-        }
-      }
-    }
+    FlatVector::ValidityMutable(result).Combine(input, count);
   }
 }
 

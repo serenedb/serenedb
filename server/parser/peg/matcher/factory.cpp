@@ -11,31 +11,22 @@
 
 #include "server/parser/peg/matcher/factory.hpp"
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
-#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/keyword.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 #include "server/parser/peg/parser.hpp"
 
 namespace duckdb {
-
-void MatcherFactory::MatcherConstructionState::Register(string_t rule_name) {
-  unconstructed.insert(rule_name);
-}
 
 void MatcherFactory::MatcherConstructionState::Schedule(string_t rule_name) {
   if (unconstructed.count(rule_name) && scheduled.insert(rule_name).second) {
     pending.push(rule_name);
   }
-}
-
-bool MatcherFactory::MatcherConstructionState::Begin(string_t rule_name) {
-  return unconstructed.erase(rule_name);
-}
-
-bool MatcherFactory::MatcherConstructionState::HasScheduled() const {
-  return !pending.empty();
 }
 
 string_t MatcherFactory::MatcherConstructionState::TakeNext() {
@@ -70,21 +61,21 @@ Matcher& MatcherFactory::CreateMatcher(
                                 "' expected a single argument"));
       }
       std::vector<std::reference_wrapper<Matcher>> function_parameters;
-      function_parameters.push_back(
+      function_parameters.emplace_back(
         CreateMatcher(expression.children[0], parameter_map, parameters));
       return CreateMatcher(expression.text, function_parameters);
     }
     case PEGExpression::Type::SEQUENCE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return List(std::move(children));
     }
     case PEGExpression::Type::CHOICE: {
       std::vector<std::reference_wrapper<Matcher>> children;
       for (auto& child : expression.children) {
-        children.push_back(CreateMatcher(child, parameter_map, parameters));
+        children.emplace_back(CreateMatcher(child, parameter_map, parameters));
       }
       return Choice(std::move(children));
     }
@@ -118,11 +109,7 @@ Matcher& MatcherFactory::CreateMatcher(
 
 optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(
   std::string_view rule_name) const {
-  auto entry = rules.find(rule_name);
-  if (entry == rules.end()) {
-    return nullptr;
-  }
-  return *entry->second;
+  return irs::FindIn(rules, rule_name);
 }
 
 Matcher& MatcherFactory::CreateMatcher(
@@ -176,7 +163,7 @@ Matcher& MatcherFactory::CreateMatcher(
     matcher.matchers =
       std::move(downCast<ListMatcher>(expression_matcher).matchers);
   } else {
-    matcher.matchers.push_back(expression_matcher);
+    matcher.matchers.emplace_back(expression_matcher);
   }
 
   auto rule_p = GetRule(rule_name.AsView());
@@ -202,10 +189,6 @@ Matcher& MatcherFactory::CreateMatcher(
   return matcher;
 }
 
-void MatcherFactory::AddKeywordOverride(const char* name, KeywordInfo info) {
-  keyword_overrides.insert(std::make_pair(name, info));
-}
-
 void MatcherFactory::AddRuleOverride(const char* name,
                                      std::unique_ptr<Matcher>&& matcher_p) {
   auto& matcher = allocator.Allocate(std::move(matcher_p));
@@ -224,24 +207,6 @@ void MatcherFactory::AddRuleOverride(const char* name,
   }
   matchers.emplace(name, std::reference_wrapper<Matcher>(matcher));
 }
-
-void MatcherFactory::AddPackratMemoizedRule(const char* name) {
-  packrat_memoized_rules.insert(name);
-}
-
-void MatcherFactory::SuppressSuggestions(const char* name) {
-  no_suggestion_rules.insert(name);
-}
-
-MatcherFactory::MatcherFactory(
-  MatcherAllocator& allocator, const ParsedGrammar& grammar_p,
-  const compiled_rules_map_t& rules, const PEGKeywordHelper& keyword_helper_p,
-  terminal_rule_overrides_t terminal_rule_overrides_p)
-  : allocator(allocator),
-    grammar(grammar_p),
-    rules(rules),
-    keyword_helper(keyword_helper_p),
-    terminal_rule_overrides(std::move(terminal_rule_overrides_p)) {}
 
 Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
   // keyword overrides

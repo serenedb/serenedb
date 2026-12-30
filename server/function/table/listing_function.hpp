@@ -43,6 +43,7 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/table_function.hpp"
 
 namespace duckdb {
@@ -221,11 +222,7 @@ class ListedRows {
   Row* Next(ClientContext&) {
     return next < rows.size() ? &rows[next++] : nullptr;
   }
-  double Progress() const {
-    return rows.empty() ? 100.0
-                        : 100.0 * static_cast<double>(next) /
-                            static_cast<double>(rows.size());
-  }
+  double Progress() const { return Percent(next, rows.size()); }
 
  private:
   std::vector<Row> rows;

@@ -37,7 +37,6 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
@@ -87,7 +86,6 @@ struct CallArguments {
 
 namespace {
 
-using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableFunctionDefinition;
@@ -145,15 +143,14 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
 }
 
 bool SupportsCache(const LogicalOperator& plan) {
-  StackDepth::Check();
-  if (plan.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(plan);
-    if (get.bind_data && !get.bind_data->SupportStatementCache()) {
-      return false;
-    }
-  }
-  return absl::c_all_of(
-    plan.children, [](const auto& child) { return SupportsCache(*child); });
+  return LogicalOperatorVisitor::AllOperators(
+    plan, [](const LogicalOperator& op) {
+      if (op.type != LogicalOperatorType::LOGICAL_GET) {
+        return true;
+      }
+      const auto& get = downCast<LogicalGet>(op);
+      return !get.bind_data || get.bind_data->SupportStatementCache();
+    });
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -456,7 +453,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     ordinality = OrdinalityName(shown.names.bound, aliases);
     if (counts_itself || projects_ordinality) {
       ordinality_column = result.types.size();
-      result.types.push_back(LogicalType::BIGINT);
+      result.types.emplace_back(LogicalType::BIGINT);
       shown.Append(ordinality, LogicalType::BIGINT);
     }
   }
@@ -514,27 +511,22 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   const auto& name = count < aliases.size() ? aliases[count] : ordinality;
   row_number->SetAlias(name);
   window->expressions.push_back(std::move(row_number));
-  window->types.push_back(LogicalType::BIGINT);
+  window->types.emplace_back(LogicalType::BIGINT);
   window->children.push_back(std::move(get));
   if (projects_ordinality) {
     std::vector<std::unique_ptr<Expression>> columns;
     columns.reserve(result.types.size());
-    for (idx_t i = 0; i < own_types.size(); ++i) {
-      columns.push_back(std::make_unique<BoundColumnRefExpression>(
-        own_types[i], ColumnBinding{own_index, ProjectionIndex{i}}));
-    }
+    AppendColumnRefs(columns, own_index, own_types);
     columns.push_back(std::make_unique<BoundColumnRefExpression>(
       LogicalType::BIGINT, ColumnBinding{window_index, ProjectionIndex{0}}));
-    auto projection =
-      std::make_unique<LogicalProjection>(index, std::move(columns));
-    projection->children.push_back(std::move(window));
-    result.plan = std::move(projection);
+    result.plan = std::make_unique<LogicalProjection>(index, std::move(columns),
+                                                      std::move(window));
     return result;
   }
   bind_context.AddGenericBinding(window_index, alias, {name},
                                  {LogicalType::BIGINT});
   result.names.push_back(name);
-  result.types.push_back(LogicalType::BIGINT);
+  result.types.emplace_back(LogicalType::BIGINT);
   result.plan = std::move(window);
   return result;
 }

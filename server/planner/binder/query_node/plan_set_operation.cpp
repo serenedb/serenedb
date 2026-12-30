@@ -81,10 +81,8 @@ std::unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(
       }
       select_list.push_back(std::move(result));
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      GenerateTableIndex(), std::move(select_list));
-    projection->children.push_back(std::move(op));
-    return std::move(projection);
+    return std::make_unique<LogicalProjection>(
+      GenerateTableIndex(), std::move(select_list), std::move(op));
   }
 }
 

@@ -15,6 +15,7 @@
 
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -43,9 +44,9 @@ static bool QuantileDescending(const Value& q) {
 
 template<typename INPUT_TYPE>
 struct IndirectLess {
-  inline explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
+  explicit IndirectLess(const INPUT_TYPE* inputs_p) : inputs(inputs_p) {}
 
-  inline bool operator()(const idx_t& lhi, const idx_t& rhi) const {
+  bool operator()(const idx_t& lhi, const idx_t& rhi) const {
     return inputs[lhi] < inputs[rhi];
   }
 
@@ -65,25 +66,11 @@ inline Value QuantileAbs(const Value& v) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            QuantileAbs<int16_t>(Cast::Operation<hugeint_t, int16_t>(integral)),
-            width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            QuantileAbs<int32_t>(Cast::Operation<hugeint_t, int32_t>(integral)),
-            width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            QuantileAbs<int64_t>(Cast::Operation<hugeint_t, int64_t>(integral)),
-            width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(QuantileAbs<hugeint_t>(integral), width, scale);
-        default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("Unknown DECIMAL type"));
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(
+          QuantileAbs<T>(Cast::Operation<hugeint_t, T>(integral)), width,
+          scale);
+      });
     }
     default:
       return Value::DOUBLE(QuantileAbs<double>(v.GetValue<double>()));
@@ -93,7 +80,6 @@ inline Value QuantileAbs(const Value& v) {
 //===--------------------------------------------------------------------===//
 // Quantile Bind Data
 //===--------------------------------------------------------------------===//
-QuantileBindData::QuantileBindData(ClientContext& context) : context(context) {}
 
 QuantileBindData::QuantileBindData(ClientContext& context,
                                    const Value& quantile_p)
@@ -127,12 +113,6 @@ QuantileBindData::QuantileBindData(ClientContext& context,
   for (const auto& q : normalised) {
     quantiles.emplace_back(q);
   }
-}
-
-QuantileBindData::QuantileBindData(const QuantileBindData& other) = default;
-
-std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
-  return std::make_unique<QuantileBindData>(*this);
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {
@@ -193,7 +173,7 @@ struct QuantileScalarOperation : public QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT = typename STATE::InputType;
+    using INPUT = STATE::InputType;
     SelectQuantiles<INPUT, DISCRETE>(
       finalize_data, state.linked_list,
       [&](idx_t, const auto& interp, const INPUT* values) {
@@ -305,7 +285,7 @@ static void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
                                   string_t sort_key, Vector& result,
                                   idx_t result_idx) {
   const OrderModifiers modifiers;
-  if (COLLATED) {
+  if constexpr (COLLATED) {
     auto& key =
       downCast<CollatedQuantileValues>(*finalize_data.input.local_state).key;
     key.Reset();
@@ -364,7 +344,7 @@ struct QuantileListOperation : QuantileOperation {
                         ridx + bind_data.quantiles.size());
     auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
 
-    using INPUT = typename STATE::InputType;
+    using INPUT = STATE::InputType;
     SelectQuantiles<INPUT, DISCRETE>(
       finalize_data, state.linked_list,
       [&](const idx_t q, const auto& interp, const INPUT* values) {
@@ -470,28 +450,11 @@ struct QuantileListFallback : QuantileOperation {
 //===--------------------------------------------------------------------===//
 template<typename OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return OP::template GetFunction<int8_t>(type);
-    case PhysicalType::INT16:
-      return OP::template GetFunction<int16_t>(type);
-    case PhysicalType::INT32:
-      return OP::template GetFunction<int32_t>(type);
-    case PhysicalType::INT64:
-      return OP::template GetFunction<int64_t>(type);
-    case PhysicalType::INT128:
-      return OP::template GetFunction<hugeint_t>(type);
-    case PhysicalType::FLOAT:
-      return OP::template GetFunction<float>(type);
-    case PhysicalType::DOUBLE:
-      return OP::template GetFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return OP::template GetFunction<interval_t>(type);
-    case PhysicalType::VARCHAR:
-      return OP::template GetFunction<string_t>(type);
-    default:
-      return OP::GetFallback(type);
-  }
+  return irs::ResolveOr<
+    DecimalTypes::With<int8_t, float, double, interval_t, string_t>>(
+    type.InternalType(),
+    [&]<typename T> { return OP::template GetFunction<T>(type); },
+    [&] { return OP::GetFallback(type); });
 }
 
 struct ScalarDiscreteQuantile {
@@ -643,20 +606,14 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
       return OP::template GetFunction<double, double>(LogicalType::DOUBLE,
                                                       LogicalType::DOUBLE);
     case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return OP::template GetFunction<int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return OP::template GetFunction<int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return OP::template GetFunction<int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return OP::template GetFunction<hugeint_t, hugeint_t>(type, type);
-        default:
+      return irs::ResolveOr<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> { return OP::template GetFunction<T, T>(type, type); },
+        [&] {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Unimplemented continuous quantile DECIMAL aggregate"));
-      }
+        });
     case LogicalTypeId::DATE:
       return OP::template GetFunction<date_t, timestamp_t>(
         type, LogicalType::TIMESTAMP);

@@ -121,12 +121,10 @@ LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
   }
 }
 
-using sdb::catalog::NameSet;
-
 Value ConstantOf(ClientContext& context, const Expression& bound,
                  std::string_view what, QueryLocation location) {
-  if (bound.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return downCast<BoundConstantExpression>(bound).GetValue();
+  if (const auto* value = BoundConstantExpression::TryGet(bound)) {
+    return *value;
   }
   if (!bound.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),

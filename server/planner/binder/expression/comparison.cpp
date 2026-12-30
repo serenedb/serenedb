@@ -77,7 +77,7 @@ bool BoundComparisonExpression::TryBindComparison(
     return true;
   }
   LogicalType res;
-  const auto is_equality = [&]() -> bool {
+  const auto is_equality = [&] -> bool {
     switch (comparison_type) {
       case ExpressionType::COMPARE_EQUAL:
       case ExpressionType::COMPARE_NOTEQUAL:
@@ -104,11 +104,11 @@ bool BoundComparisonExpression::TryBindComparison(
       // over width
       std::vector<LogicalType> argument_types = {left_type, right_type};
       uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
-      for (idx_t i = 0; i < argument_types.size(); i++) {
+      for (const auto& argument_type : argument_types) {
         uint8_t width, scale;
-        auto can_convert = argument_types[i].GetDecimalProperties(width, scale);
+        auto can_convert = argument_type.GetDecimalProperties(width, scale);
         if (!can_convert) {
-          result_type = res;
+          result_type = std::move(res);
           return true;
         }
         max_width = std::max<uint8_t>(width, max_width);
@@ -118,11 +118,9 @@ bool BoundComparisonExpression::TryBindComparison(
       }
       max_width =
         std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
-      if (max_width > Decimal::MAX_WIDTH_DECIMAL) {
-        // target width does not fit in decimal: truncate the scale (if
-        // possible) to try and make it fit
-        max_width = Decimal::MAX_WIDTH_DECIMAL;
-      }
+      // target width does not fit in decimal: truncate the scale (if possible)
+      // to try and make it fit
+      max_width = std::min<uint8_t>(max_width, Decimal::MAX_WIDTH_DECIMAL);
       res = LogicalType::DECIMAL(max_width, max_scale);
       break;
     }
@@ -153,7 +151,7 @@ bool BoundComparisonExpression::TryBindComparison(
     default:
       break;
   }
-  result_type = res;
+  result_type = std::move(res);
   return true;
 }
 

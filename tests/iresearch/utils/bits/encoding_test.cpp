@@ -21,6 +21,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <random>
 
 #include "iresearch/types/decimal.hpp"
@@ -176,6 +177,12 @@ void CheckDecimal(std::mt19937_64& random,
     const bool fits = value >= minimum && value <= maximum;
     const auto bytes = BigEndian(value);
     const auto* end = bytes.data() + bytes.size();
+    if (T exact; fits && duckdb::Hugeint::TryCast(value, exact)) {
+      uint8_t shortest[sizeof(hugeint_t)];
+      const auto size = Decimal::EncodeShortest(exact, shortest);
+      ASSERT_EQ(MinimalSize(value, end), size) << value.ToString();
+      ASSERT_EQ(0, std::memcmp(end - size, shortest, size)) << value.ToString();
+    }
     for (idx_t size = MinimalSize(value, end); size <= bytes.size();
          size += 1 + random() % 4) {
       T decoded;

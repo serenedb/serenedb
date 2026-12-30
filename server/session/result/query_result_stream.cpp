@@ -60,8 +60,6 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result,
 
 ResultStreamBase::~ResultStreamBase() { Close(); }
 
-void ResultStreamBase::Close() { handle->Close(); }
-
 std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(
   sdb::ConnectionLock& lock) {
   auto& buffer = *handle->buffer;
@@ -102,18 +100,6 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
     return nullptr;
   }
   return unit;
-}
-
-bool ResultStreamBase::HasError() const { return handle->HasError(); }
-
-std::string ResultStreamBase::GetError() const { return handle->GetError(); }
-
-const std::vector<LogicalType>& ResultStreamBase::GetTypes() const {
-  return handle->GetTypes();
-}
-
-const std::vector<Identifier>& ResultStreamBase::GetNames() const {
-  return handle->GetNames();
 }
 
 }  // namespace duckdb

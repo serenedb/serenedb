@@ -37,8 +37,6 @@ void BinaryDeserializer::OnPropertyBegin(const field_id_t field_id,
   }
 }
 
-void BinaryDeserializer::OnPropertyEnd() {}
-
 bool BinaryDeserializer::OnOptionalPropertyBegin(const field_id_t field_id,
                                                  const char* s) {
   auto next_field = PeekField();
@@ -48,8 +46,6 @@ bool BinaryDeserializer::OnOptionalPropertyBegin(const field_id_t field_id,
   }
   return present;
 }
-
-void BinaryDeserializer::OnOptionalPropertyEnd(bool present) {}
 
 void BinaryDeserializer::OnObjectBegin() {
   StackDepth::Check();
@@ -66,58 +62,9 @@ void BinaryDeserializer::OnObjectEnd() {
   nesting_level--;
 }
 
-idx_t BinaryDeserializer::OnListBegin() { return VarIntDecode<idx_t>(); }
-
-void BinaryDeserializer::OnListEnd() {}
-
-bool BinaryDeserializer::OnNullableBegin() { return ReadBool(); }
-
-void BinaryDeserializer::OnNullableEnd() {}
-
-bool BinaryDeserializer::CanDeserializeProperty(const field_id_t field_id,
-                                                const char* tag) {
-  auto next_field = PeekField();
-  return next_field == field_id;
-}
-
 //-------------------------------------------------------------------------
 // Primitive Types
 //-------------------------------------------------------------------------
-bool BinaryDeserializer::ReadBool() {
-  return static_cast<bool>(ReadPrimitive<uint8_t>());
-}
-
-char BinaryDeserializer::ReadChar() { return ReadPrimitive<char>(); }
-
-int8_t BinaryDeserializer::ReadSignedInt8() { return VarIntDecode<int8_t>(); }
-
-uint8_t BinaryDeserializer::ReadUnsignedInt8() {
-  return VarIntDecode<uint8_t>();
-}
-
-int16_t BinaryDeserializer::ReadSignedInt16() {
-  return VarIntDecode<int16_t>();
-}
-
-uint16_t BinaryDeserializer::ReadUnsignedInt16() {
-  return VarIntDecode<uint16_t>();
-}
-
-int32_t BinaryDeserializer::ReadSignedInt32() {
-  return VarIntDecode<int32_t>();
-}
-
-uint32_t BinaryDeserializer::ReadUnsignedInt32() {
-  return VarIntDecode<uint32_t>();
-}
-
-int64_t BinaryDeserializer::ReadSignedInt64() {
-  return VarIntDecode<int64_t>();
-}
-
-uint64_t BinaryDeserializer::ReadUnsignedInt64() {
-  return VarIntDecode<uint64_t>();
-}
 
 float BinaryDeserializer::ReadFloat() {
   auto value = ReadPrimitive<float>();

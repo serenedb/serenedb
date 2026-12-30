@@ -167,7 +167,7 @@ bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
 //! ----------------------------------- //
 struct IntCastToBignum {
   template<typename SRC>
-  static inline bignum_t Operation(SRC input, StringHeap& heap) {
+  static bignum_t Operation(SRC input, StringHeap& heap) {
     return IntToBignum(heap, input);
   }
 };
@@ -205,7 +205,7 @@ bool TryCastToBignum::Operation(string_t input_value, bignum_t& result_value,
 
 struct BignumCastToVarchar {
   template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
+  static string_t Operation(SRC input, StringHeap& heap) {
     return heap.AddBlob(Bignum::BignumToVarchar(input));
   }
 };

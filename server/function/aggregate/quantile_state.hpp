@@ -27,6 +27,7 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -49,7 +50,7 @@ namespace duckdb {
 //! alive re-use it across finalize calls.
 template<typename INPUT_TYPE>
 struct FlattenedQuantileValues : FunctionLocalState {
-  FlattenedQuantileValues() : capacity(0) {}
+  FlattenedQuantileValues() {}
 
   static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction&,
                                                   optional_ptr<FunctionData>) {
@@ -91,7 +92,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
   //! into the chunk's string heap
   DataChunk chunk;
   //! The allocated capacity of the chunk
-  idx_t capacity;
+  idx_t capacity{0};
 };
 
 template<typename INPUT_TYPE>
@@ -545,7 +546,7 @@ struct QuantileWindowValuesOf<string_t> {
 };
 
 template<typename T>
-using QuantileWindowValues = typename QuantileWindowValuesOf<T>::Type;
+using QuantileWindowValues = QuantileWindowValuesOf<T>::Type;
 
 template<typename INPUT_TYPE>
 struct WindowQuantileState {
@@ -563,7 +564,7 @@ struct WindowQuantileState {
     CursorType& entering;
     IncludedType& entering_included;
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -581,7 +582,7 @@ struct WindowQuantileState {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   void UpdateFrames(const WindowPartitionInput& partition, CursorType& data,
@@ -687,25 +688,11 @@ inline Value QuantileNeg(const Value& v) {
       const auto integral = IntegralValue::Get(v);
       const auto width = DecimalType::GetWidth(type);
       const auto scale = DecimalType::GetScale(type);
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return Value::DECIMAL(
-            QuantileNeg<int16_t>(Cast::Operation<hugeint_t, int16_t>(integral)),
-            width, scale);
-        case PhysicalType::INT32:
-          return Value::DECIMAL(
-            QuantileNeg<int32_t>(Cast::Operation<hugeint_t, int32_t>(integral)),
-            width, scale);
-        case PhysicalType::INT64:
-          return Value::DECIMAL(
-            QuantileNeg<int64_t>(Cast::Operation<hugeint_t, int64_t>(integral)),
-            width, scale);
-        case PhysicalType::INT128:
-          return Value::DECIMAL(QuantileNeg<hugeint_t>(integral), width, scale);
-        default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("Unknown DECIMAL type"));
-      }
+      return irs::Resolve<DecimalTypes>(type.InternalType(), [&]<typename T> {
+        return Value::DECIMAL(
+          QuantileNeg<T>(Cast::Operation<hugeint_t, T>(integral)), width,
+          scale);
+      });
     }
     default:
       return Value::DOUBLE(QuantileNeg<double>(v.GetValue<double>()));

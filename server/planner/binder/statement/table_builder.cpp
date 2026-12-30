@@ -197,10 +197,6 @@ TableBuilder::TableBuilder(Binder& binder, sdb::catalog::Change& change,
     _table{std::move(header), _definition},
     _constraints_before{definition.constraints.size()} {}
 
-Oid TableBuilder::NewOid() const {
-  return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
-}
-
 LogicalType TableBuilder::BindType(const LogicalType& type,
                                    std::string_view column) {
   if (!_types) {

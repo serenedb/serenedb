@@ -30,44 +30,58 @@ Vector& MapVector::GetValues(Vector& vector) {
   return entries[1];
 }
 
-const Vector& MapVector::GetKeys(const Vector& vector) {
-  return GetKeys((Vector&)vector);
-}
-const Vector& MapVector::GetValues(const Vector& vector) {
-  return GetValues((Vector&)vector);
-}
-
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
     keys(keys),
     key_validity(keys.Validity()) {}
 
+const VectorIterator<string_t>& MapValidityChecker::KeyTexts() {
+  if (!key_texts) {
+    if (keys.GetType().InternalType() == PhysicalType::VARCHAR) {
+      key_texts.emplace(keys);
+    } else {
+      sort_keys.emplace(LogicalType::BLOB, keys.size());
+      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(), *sort_keys);
+      key_texts.emplace(*sort_keys);
+    }
+  }
+  return *key_texts;
+}
+
 MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
-  auto entry = entries[row];
+  const auto entry = entries[row];
   if (!entry.IsValid()) {
     return MapInvalidReason::VALID;
   }
-  auto& list = entry.GetValue();
-  const bool check_duplicates = list.length > 1;
-  if (check_duplicates) {
-    if (!sort_keys) {
-      sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
-                                          *sort_key_data);
-      sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
-    }
-    seen.clear();
+  const auto [offset, length] = entry.GetValue();
+  idx_t valid = 0;
+  while (valid < length && key_validity.IsValid(offset + valid)) {
+    valid++;
   }
-  for (idx_t i = 0; i < list.length; i++) {
-    const auto key = list.offset + i;
-    if (!key_validity.IsValid(key)) {
-      return MapInvalidReason::NULL_KEY;
+  const auto unless_duplicate =
+    valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
+  if (valid < 2) {
+    return unless_duplicate;
+  }
+  const auto& texts = KeyTexts();
+  if (valid <= SMALL_MAP) {
+    for (idx_t i = 1; i < valid; i++) {
+      const string_t key = texts[offset + i].GetValue();
+      for (idx_t j = 0; j < i; j++) {
+        if (texts[offset + j].GetValue() == key) {
+          return MapInvalidReason::DUPLICATE_KEY;
+        }
+      }
     }
-    if (check_duplicates && !seen.insert((*sort_keys)[key].GetValue()).second) {
+    return unless_duplicate;
+  }
+  seen.clear();
+  for (idx_t i = 0; i < valid; i++) {
+    if (!seen.insert(texts[offset + i].GetValue()).second) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }
-  return MapInvalidReason::VALID;
+  return unless_duplicate;
 }
 
 MapInvalidReason MapVector::CheckMapValidity(const Vector& map, idx_t count,

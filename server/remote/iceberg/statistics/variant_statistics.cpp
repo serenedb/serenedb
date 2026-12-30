@@ -135,8 +135,8 @@ static std::string BuildJsonPath(std::span<const std::string> field_names) {
 //! Serialize a bounds object (a struct keyed by JSON path) to the
 //! parquet-variant encoding by casting it to VARIANT and calling
 //! variant_to_parquet_variant, then concatenating the metadata and value blobs.
-static std::optional<std::string> SerializeBoundsVariant(ClientContext& context,
-                                                         Value bounds_struct) {
+static std::optional<std::string> SerializeBoundsVariant(
+  ClientContext& context, const Value& bounds_struct) {
   auto variant_value = bounds_struct.DefaultTryCastAs(LogicalType::VARIANT());
   if (!variant_value) {
     return std::nullopt;
@@ -250,10 +250,6 @@ void IcebergVariantBounds::AddStatsEntry(std::span<const std::string> full_path,
   }
 }
 
-bool IcebergVariantBounds::HasBounds() const {
-  return variant_type_str && !fields.empty();
-}
-
 bool IcebergVariantBounds::Finalize(ClientContext& context,
                                     std::optional<std::string>& lower_blob,
                                     std::optional<std::string>& upper_blob) {
@@ -276,7 +272,7 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
     for (auto& partial_path : partial_paths) {
       //! A present typed container can have unshredded object fields without
       //! invalidating its children.
-      if (non_null_containers.count(partial_path) ||
+      if (non_null_containers.contains(partial_path) ||
           partial_path.size() > field.field_names.size()) {
         continue;
       }

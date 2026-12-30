@@ -39,7 +39,10 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/network/io/asio_ns.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/files/settings.hpp"
 
@@ -56,6 +59,9 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
   {"r2://", Kind::R2},
 }};
 
+constexpr std::string_view kOtherSchemes[] = {
+  "http", "https", "azure", "az", "abfss", "abfs", "hf", "file"};
+
 constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
                                                "http"};
 
@@ -70,80 +76,25 @@ bool ValidScheme(std::string_view scheme) {
   });
 }
 
-bool ValidIpv4(std::string_view address) {
-  std::vector<std::string_view> parts = absl::StrSplit(address, '.');
-  if (parts.size() != 4) {
-    return false;
-  }
-  return absl::c_all_of(parts, [](std::string_view part) {
-    uint32_t value = 0;
-    return !part.empty() && part.size() <= 3 &&
-           absl::c_all_of(
-             part,
-             [](char c) {
-               return absl::ascii_isdigit(static_cast<unsigned char>(c));
-             }) &&
-           absl::SimpleAtoi(part, &value) && value <= 255;
-  });
+bool IsIpv4(std::string_view text) {
+  asio_ns::error_code ec;
+  asio_ns::ip::make_address_v4(text, ec);
+  return !ec;
 }
 
-bool ValidIpv6Groups(std::string_view section, bool ipv4, size_t& groups) {
-  if (section.empty()) {
-    return true;
-  }
-  std::vector<std::string_view> parts = absl::StrSplit(section, ':');
-  for (size_t i = 0; i != parts.size(); ++i) {
-    const auto part = parts[i];
-    if (part.empty()) {
-      return false;
-    }
-    if (part.find('.') != std::string_view::npos) {
-      if (!ipv4 || i + 1 != parts.size() || !ValidIpv4(part)) {
-        return false;
-      }
-      groups += 2;
-      continue;
-    }
-    if (part.size() > 4 || !absl::c_all_of(part, [](char c) {
-          return absl::ascii_isxdigit(static_cast<unsigned char>(c));
-        })) {
-      return false;
-    }
-    ++groups;
-  }
-  return true;
+bool IsIpv6(std::string_view text) {
+  asio_ns::error_code ec;
+  asio_ns::ip::make_address_v6(text, ec);
+  return !ec && !text.contains('%');
 }
 
-bool ValidIpv6(std::string_view address) {
-  if (address.empty() || address.find('%') != std::string_view::npos) {
-    return false;
-  }
-  const auto compressed = address.find("::");
-  size_t groups = 0;
-  if (compressed == std::string_view::npos) {
-    return ValidIpv6Groups(address, true, groups) && groups == 8;
-  }
-  if (address.find("::", compressed + 2) != std::string_view::npos) {
-    return false;
-  }
-  return ValidIpv6Groups(address.substr(0, compressed), false, groups) &&
-         ValidIpv6Groups(address.substr(compressed + 2), true, groups) &&
-         groups < 8;
-}
-
-uint16_t ParsePort(std::string_view text) {
-  uint32_t port = 0;
-  if (text.empty() ||
-      !absl::c_all_of(text,
-                      [](char c) {
-                        return absl::ascii_isdigit(
-                          static_cast<unsigned char>(c));
-                      }) ||
-      !absl::SimpleAtoi(text, &port) || port == 0 || port > 65535) {
+uint16_t PortOf(std::string_view text) {
+  const auto port = ParsePort(text);
+  if (!port) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Invalid S3 endpoint port '", text, "'"));
   }
-  return static_cast<uint16_t>(port);
+  return *port;
 }
 
 bool R2Endpoint(const Endpoint& endpoint) {
@@ -197,7 +148,10 @@ class Reader final : public duckdb::KeyValueSecretReader {
  public:
   Reader(duckdb::FileOpener& opener, std::string_view path)
     : KeyValueSecretReader{opener, path, kSecretTypes},
-      _environment{Setting(&opener, "enable_global_s3_configuration", true)} {}
+      _environment{
+        Setting<duckdb::EnableGlobalS3ConfigurationSetting>(&opener)} {}
+
+  using KeyValueSecretReader::Secret;
 
   bool Environment() const noexcept { return _environment; }
   bool Anonymous() const noexcept { return Provider() == "none"; }
@@ -256,58 +210,53 @@ class GoogleReader final : public duckdb::KeyValueSecretReader {
 };
 
 void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
-                 std::string_view gcs_provider, Config& config) {
+                 const Reader& gcs, Config& config) {
   if (!config.credentials.Empty() || !config.bearer.empty()) {
     return;
   }
-  auto proxy = [&] { return RequestOptions(&opener, path).proxy; };
-  if (gcs_provider == "credential_chain") {
-    config.tokens = gcp::Default(gcp::kScope, proxy());
+  const auto tokens = [&](const duckdb::KeyValueSecret& secret) {
+    const auto proxy = RequestOptions(&opener, path).proxy;
+    return secret.Tokens(proxy, [&] {
+      return secret.GetProvider() == "service_account"
+               ? gcp::FromFile(
+                   secret.TryGetValue("service_account_key_path").ToString(),
+                   gcp::kScope, proxy)
+               : gcp::Default(gcp::kScope, proxy);
+    });
+  };
+  if (gcs.Provider() == "credential_chain") {
+    config.tokens = tokens(*gcs.Secret());
     return;
   }
   GoogleReader reader{opener, path};
   if (!reader.Matched()) {
     return;
   }
-  const auto provider = reader.Provider();
-  if (provider == "access_token") {
+  if (reader.Provider() == "access_token") {
     config.bearer = reader.Text("access_token");
-  } else if (provider == "service_account") {
-    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"),
-                                  gcp::kScope, proxy());
   } else {
-    config.tokens = gcp::Default(gcp::kScope, proxy());
+    config.tokens = tokens(*reader.Secret());
   }
-}
-
-std::string_view NextParameter(std::string_view& query) {
-  const auto amp = query.find('&');
-  auto parameter = query.substr(0, amp);
-  query =
-    amp == std::string_view::npos ? std::string_view{} : query.substr(amp + 1);
-  return parameter;
 }
 
 containers::FlatHashMap<std::string, std::string> QueryParameters(
   std::string_view query) {
   containers::FlatHashMap<std::string, std::string> result;
-  while (!query.empty()) {
-    const auto parameter = NextParameter(query);
-    const auto equals = parameter.find('=');
-    if (equals == 0 || parameter.empty()) {
-      continue;
-    }
-    auto key = duckdb::StringUtil::URLDecode(
-      std::string{parameter.substr(0, equals)}, true);
-    auto value = equals == std::string_view::npos
-                   ? std::string{}
-                   : duckdb::StringUtil::URLDecode(
-                       std::string{parameter.substr(equals + 1)}, true);
-    if (!result.try_emplace(key, std::move(value)).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
-    }
-  }
+  url::ForEachParameter(
+    query, [&](std::string_view name, std::optional<std::string_view> value) {
+      if (name.empty()) {
+        return;
+      }
+      auto key = duckdb::StringUtil::URLDecode(name, true);
+      if (!result
+             .try_emplace(
+               key, duckdb::StringUtil::URLDecode(value.value_or(""), true))
+             .second) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
+      }
+    });
   return result;
 }
 
@@ -548,8 +497,7 @@ bool ReservedScheme(std::string_view scheme) {
            kBuiltin,
            [&](const auto& entry) { return entry.first == prefix; }) ||
          prefix == duckdb::MemoryFileSystem::PREFIX ||
-         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
-         scheme == "abfs";
+         absl::c_linear_search(kOtherSchemes, scheme);
 }
 
 std::optional<Route> MatchBuiltin(std::string_view url) {
@@ -674,14 +622,14 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("S3 endpoint authority cannot be empty"));
   }
-  if (authority.find('@') != std::string_view::npos) {
+  if (authority.contains('@')) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("S3 endpoints cannot contain user information"));
   }
   if (authority[0] == '[') {
     const auto bracket = authority.find(']');
     if (bracket == std::string_view::npos || bracket == 1 ||
-        !ValidIpv6(authority.substr(1, bracket - 1))) {
+        !IsIpv6(authority.substr(1, bracket - 1))) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Invalid bracketed IPv6 S3 endpoint"));
     }
@@ -693,7 +641,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Invalid bracketed IPv6 S3 endpoint authority"));
       }
-      result.port = ParsePort(authority.substr(bracket + 2));
+      result.port = PortOf(authority.substr(bracket + 2));
     }
   } else {
     const auto colon = authority.find(':');
@@ -716,7 +664,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     }
     result.host = absl::AsciiStrToLower(host);
     if (colon != std::string_view::npos) {
-      result.port = ParsePort(authority.substr(colon + 1));
+      result.port = PortOf(authority.substr(colon + 1));
     }
   }
   if (path != std::string_view::npos) {
@@ -728,9 +676,8 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
           ERR_MSG("S3 endpoint paths cannot contain backslashes"));
       }
       if (base[i] == '%' &&
-          (i + 2 >= base.size() ||
-           !absl::ascii_isxdigit(static_cast<unsigned char>(base[i + 1])) ||
-           !absl::ascii_isxdigit(static_cast<unsigned char>(base[i + 2])))) {
+          (i + 2 >= base.size() || !absl::IsHexDigit(base[i + 1]) ||
+           !absl::IsHexDigit(base[i + 2]))) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("S3 endpoint paths contain an invalid percent escape"));
@@ -743,15 +690,12 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
           ERR_MSG("S3 endpoint paths cannot contain '.' or '..' segments"));
       }
     }
-    while (!base.empty() && base.back() == '/') {
-      base.remove_suffix(1);
-    }
-    result.base_path = base;
+    result.base_path = url::WithoutSlashes(base);
   }
   return result;
 }
 
-bool Endpoint::Address() const noexcept { return ipv6 || ValidIpv4(host); }
+bool Endpoint::Address() const { return ipv6 || IsIpv4(host); }
 
 std::string Endpoint::Authority() const {
   auto result = ipv6 ? absl::StrCat("[", host, "]") : host;
@@ -808,7 +752,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   auto& config = raw.config;
   config.refresh =
-    Setting(opener, "httpfs_enable_credential_refresh", config.refresh);
+    Setting<duckdb::HttpfsEnableCredentialRefreshSetting>(opener);
   Reader reader{*opener, path};
   if (config.refresh && reader.Uses(refused)) {
     reader.Renew();
@@ -833,7 +777,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
              raw.compatibility);
-  raw.url_parameters = Setting(opener, kUrlParameters, false);
+  raw.url_parameters =
+    Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
   reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);
@@ -849,7 +794,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     }
     reader.Get("user_project", "gcs_user_project", config.user_project);
     reader.Secret("bearer_token", config.bearer);
-    ApplyGoogle(*opener, path, reader.Provider(), config);
+    ApplyGoogle(*opener, path, reader, config);
   } else {
     SetEndpoint(raw, std::move(endpoint));
   }
@@ -867,7 +812,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                              std::string_view path) {
-  const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
+  const bool merge =
+    Setting<duckdb::MergeHttpSecretIntoS3RequestSetting>(opener);
   return HttpOptions(
     opener, path,
     std::span{kRequestSecretTypes, std::size(kRequestSecretTypes) - !merge});
@@ -937,8 +883,7 @@ std::string Display(std::string_view url, const Config& config) {
 }
 
 std::string LegacyUrlHint(const Config& config, std::string_view url) {
-  if (config.url_parameters || config.compatibility ||
-      url.find('?') == std::string_view::npos) {
+  if (config.url_parameters || config.compatibility || !url.contains('?')) {
     return {};
   }
   return absl::StrCat(

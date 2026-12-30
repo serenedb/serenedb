@@ -24,10 +24,6 @@
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/session/log_types.hpp"
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-#include "server/execution/sleep_async_task.hpp"
-#endif
-
 namespace duckdb {
 
 struct AsyncBatchCompletion {
@@ -238,35 +234,6 @@ bool AsyncResult::HasTasks() const {
   D_ASSERT(result_type == AsyncResultType::BLOCKED);
   return true;
 }
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-bool AsyncResult::TryGenerateTestResult(AsyncResult& result) {
-  std::vector<std::unique_ptr<AsyncTask>> tasks;
-  auto random_number = rand() % 16;
-  switch (random_number) {
-    case 0:
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-#ifndef AVOID_DUCKDB_DEBUG_ASYNC_THROW
-    case 1:
-      tasks.push_back(std::make_unique<ThrowAsyncTask>(rand() % 32));
-#endif
-    default:
-      break;
-  }
-  if (tasks.empty()) {
-    return false;
-  }
-  result = AsyncResult(std::move(tasks));
-  return true;
-}
-#endif
 
 AsyncResultsExecutionMode AsyncResult::ConvertToAsyncResultExecutionMode(
   const PhysicalTableScanExecutionStrategy& execution_mode) {

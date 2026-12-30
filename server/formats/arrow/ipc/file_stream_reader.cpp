@@ -15,6 +15,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/io/files/file_system.hpp"
@@ -27,8 +29,7 @@
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/rows/input.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 //! Ranges nearer than this are read together, sized for one seek on a local
@@ -229,10 +230,6 @@ std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(
   }
 }
 
-IpcBytes IPCFileStreamReader::FooterWindow() const {
-  return IpcBytes(footer_window.get(), footer_window.GetSize());
-}
-
 void IPCFileStreamReader::LoadFooter(IpcBytes window) {
   SetSchema(ArrowIpcDecodeFooterSchema(
     window.data, window.size - kArrowIPCFileFooterTailSize));
@@ -391,11 +388,6 @@ void IPCFileStreamReader::ReadFileEnd() {
                                   kArrowIPCFileMagicSize);
 }
 
-void IPCFileStreamReader::TrackProgress(
-  std::shared_ptr<std::atomic<idx_t>> offset) {
-  progress_offset = std::move(offset);
-}
-
 ArrowIpcBody IPCFileStreamReader::GetBody() {
   // A fetched block shares its allocation with neighbours, so the body points
   // where it starts
@@ -495,9 +487,7 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
   const auto gap = CoalesceGap();
   for (const auto& range : ranges) {
     if (!merged.empty() && range.begin <= merged.back().end + gap) {
-      if (range.end > merged.back().end) {
-        merged.back().end = range.end;
-      }
+      merged.back().end = std::max(merged.back().end, range.end);
     } else {
       merged.push_back(range);
     }
@@ -640,10 +630,6 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
   }
 }
 
-idx_t IPCFileStreamReader::SequentialOffset() {
-  return read_ahead || host ? read_offset : file_reader.CurrentOffset();
-}
-
 void IPCFileStreamReader::SequentialSeek(idx_t location) {
   if (host) {
     read_offset = location;
@@ -735,8 +721,6 @@ bool IPCFileStreamReader::BlocksResident() const {
                    (skip_bodies ? 0 : static_cast<idx_t>(last.body_length));
   return rows->Mapping()->IsCached(begin, end - begin);
 }
-
-void IPCFileStreamReader::FetchBlocks(bool whole) { FetchBlocks(whole, false); }
 
 bool IPCFileStreamReader::TryFetchBlocksWithoutWaiting() {
   if (rows) {
@@ -908,15 +892,6 @@ void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {
   file_reader.handle->ReadInPlace(context, size, location);
 }
 
-const_data_ptr_t IPCFileStreamReader::Mapped(idx_t location, idx_t size) const {
-  return rows->Mapping()->GetData(location, size);
-}
-
-std::shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin,
-                                                       idx_t end) const {
-  return std::make_shared<MappedRange>(rows->Mapping(), begin, end);
-}
-
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
                                             const FetchedBlock& fetched) {
   std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
@@ -1043,10 +1018,6 @@ bool IPCFileStreamReader::ClaimsStream() {
   return !positional && !HasDictionary(*GetBaseSchema());
 }
 
-IpcBytes IPCFileStreamReader::MessageWindow() const {
-  return IpcBytes(message_header.get(), header_size_bytes);
-}
-
 bool IPCFileStreamReader::ReadMessages(idx_t min_body_bytes,
                                        StreamMessages& out) {
   out = StreamMessages();
@@ -1170,5 +1141,4 @@ void IPCFileStreamReader::EnsureInputStreamAligned() {
   D_ASSERT((SequentialOffset() % 8) == 0);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -42,19 +42,17 @@ void JSONCommon::ThrowValFormatError(std::string_view prefix,
 
 struct JSONKeyReadResult {
  public:
-  static inline JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
+  static JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
 
-  static inline JSONKeyReadResult WildCard() { return {1, false, true}; }
+  static JSONKeyReadResult WildCard() { return {1, false, true}; }
 
-  static inline JSONKeyReadResult RecWildCard() { return {2, true, true}; }
+  static JSONKeyReadResult RecWildCard() { return {2, true, true}; }
 
-  static inline JSONKeyReadResult RecWildCardShortcut() {
-    return {1, true, true};
-  }
+  static JSONKeyReadResult RecWildCardShortcut() { return {1, true, true}; }
 
-  inline bool IsValid() { return (chars_read != 0); }
+  bool IsValid() { return (chars_read != 0); }
 
-  inline bool IsWildCard() { return wildcard; }
+  bool IsWildCard() { return wildcard; }
 
  public:
   idx_t chars_read;
@@ -311,7 +309,7 @@ const JSONNode* JSONCommon::GetPath(const JSONNode* val, const char* ptr,
   // Path has been validated at this point
   JSONPathIterator iterator(ptr, len);
   JSONPathElement element;
-  while (val != nullptr && iterator.Next(element)) {
+  while (val && iterator.Next(element)) {
     val = GetPathElement(val, element);
   }
   return val;

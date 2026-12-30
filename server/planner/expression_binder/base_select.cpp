@@ -35,10 +35,6 @@
 
 namespace duckdb {
 
-BaseSelectBinder::BaseSelectBinder(Binder& binder, ClientContext& context,
-                                   BoundSelectNode& node)
-  : ExpressionBinder(binder, context), node(node) {}
-
 std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
   const ParsedExpression& input, idx_t depth,
   std::unique_ptr<irs::pg::SqlErrorData>& error) {
@@ -133,12 +129,6 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
   return entry->second;
 }
 
-BindResult BaseSelectBinder::BindColumnRef(
-  std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
-  bool root_expression) {
-  return ExpressionBinder::BindExpression(expr_ptr, depth);
-}
-
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
                                                   idx_t depth) {
   if (node.groups.group_expressions.empty()) {
@@ -151,7 +141,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
   if (op.GetChildren().empty()) {
     // No arguments provided - use all group columns
     for (idx_t i = 0; i < node.groups.group_expressions.size(); i++) {
-      group_indexes.push_back(ProjectionIndex(i));
+      group_indexes.emplace_back(i);
     }
   } else {
     for (auto& child : op.GetChildrenMutable()) {
@@ -229,9 +219,7 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression& expr, idx_t depth,
     auto sql_null =
       std::make_unique<BoundConstantExpression>(Value(return_type));
     auto when_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-    when_expr->GetChildrenMutable().push_back(
-      std::move(collated_group_expression));
+      ExpressionType::OPERATOR_IS_NULL, std::move(collated_group_expression));
     auto then_expr =
       std::make_unique<BoundConstantExpression>(Value(return_type));
     auto else_expr = std::move(uncollated_first_expression);

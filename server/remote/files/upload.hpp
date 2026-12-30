@@ -76,8 +76,11 @@ class Upload {
   };
 
   Upload(std::shared_ptr<Store> store, std::string key,
-         duckdb::BufferManager& buffers, UploadConfig config);
-  ~Upload();
+         duckdb::BufferManager& buffers, UploadConfig config)
+    : _store{std::move(store)},
+      _key{std::move(key)},
+      _buffers{buffers},
+      _config{config} {}
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
               absl::crc32c_t held_crc,

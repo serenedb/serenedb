@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -168,10 +169,7 @@ SubscriptionDefinition::SynchronousCommit ParseSynchronousCommit(
     magic_enum::enum_cast<SubscriptionDefinition::SynchronousCommit>(
       text, magic_enum::case_insensitive);
   if (!level) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"synchronous_commit\": \"", text,
-              "\""));
+    duckdb::Settings::ThrowInvalidValue("synchronous_commit", text);
   }
   return *level;
 }

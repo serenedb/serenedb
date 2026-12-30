@@ -133,10 +133,10 @@ enum TypeId : uint8_t {
   TYPE_LARGE_LIST_VIEW,
 };
 
-static constexpr idx_t SWAP_MONTH_DAY_NANO = 3;
-static constexpr int64_t FEATURE_DICTIONARY_REPLACEMENT = 1;
-static constexpr int64_t FEATURE_COMPRESSED_BODY = 2;
-static constexpr idx_t MAX_DEPTH = 64;
+constexpr idx_t SWAP_MONTH_DAY_NANO = 3;
+constexpr int64_t FEATURE_DICTIONARY_REPLACEMENT = 1;
+constexpr int64_t FEATURE_COMPRESSED_BODY = 2;
+constexpr idx_t MAX_DEPTH = 64;
 
 char UnitChar(int16_t unit) {
   switch (unit) {
@@ -1259,13 +1259,13 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
   out.buffers = data->buffers.empty() ? nullptr : data->buffers.data();
 
   data->children.reserve(child_fields.size());
-  for (idx_t i = 0; i < child_fields.size(); i++) {
+  for (const auto child_field : child_fields) {
     auto child = new ArrowArray();
     child->release = nullptr;
     data->children.push_back(child);
     out.n_children = NumericCast<int64_t>(data->children.size());
     out.children = data->children.data();
-    Decode(message, body, child_fields[i], state, *child);
+    Decode(message, body, child_field, state, *child);
   }
 
   const auto child_length = [&](idx_t i) { return data->children[i]->length; };
@@ -1502,7 +1502,7 @@ void ArrowIpcDecoder::ValidateField(idx_t field_index, const ArrowArray& array,
         }
         return previous;
       };
-      const auto previous = [&]() -> int64_t {
+      const auto previous = [&] -> int64_t {
         switch (run_field.width) {
           case 2:
             return last_run_end(int16_t());
@@ -2057,9 +2057,6 @@ std::string ArrowIpcEncapsulate(std::string_view flatbuffer) {
   });
   return result;
 }
-
-ArrowIpcEncoder::ArrowIpcEncoder(const ArrowSchema& schema)
-  : tree(schema, {}) {}
 
 std::string ArrowIpcEncoder::EncodeSchema(const ArrowSchema& schema,
                                           bool compressed_body) {

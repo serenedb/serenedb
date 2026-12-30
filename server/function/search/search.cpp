@@ -164,7 +164,7 @@ void RegisterScorerFunctions(duckdb::BuiltinFunctions& loader) {
       duckdb::ScalarFunction({LT::BIGINT}, LT::FLOAT, ScorerStubFn));
     if (!params.empty()) {
       std::vector<duckdb::LogicalType> args{LT::BIGINT};
-      args.insert(args.end(), params.begin(), params.end());
+      args.append_range(params);
       set.AddFunction(
         duckdb::ScalarFunction(std::move(args), LT::FLOAT, ScorerStubFn));
     }
@@ -307,7 +307,7 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
       target && (*target == &SearchStubFn || *target == &ScorerStubFn)) {
     return true;
   }
-  const auto tsquery = MakeTSQueryType();
+  const auto& tsquery = MakeTSQueryType();
   return call.GetReturnType() == tsquery ||
          absl::c_any_of(call.GetChildren(), [&](const auto& child) {
            return child->GetReturnType() == tsquery;

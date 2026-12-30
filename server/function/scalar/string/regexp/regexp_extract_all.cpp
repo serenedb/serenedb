@@ -166,7 +166,7 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       [&](const re2::StringPiece& match_group) {
         auto& child_writer = list.WriteElement();
         if (match_group.empty()) {
-          if (match_group.data() == nullptr) {
+          if (!match_group.data()) {
             // Unmatched optional group -> NULL
             child_writer.WriteNull();
           } else {
@@ -212,7 +212,7 @@ static list_entry_t ExtractStructAllSingleTuple(
       auto cdata = FlatVector::GetDataMutable<string_t>(child_vec);
       auto& span = group_spans[g + 1];
       if (span.empty()) {
-        if (span.data() == nullptr) {
+        if (!span.data()) {
           // Unmatched optional group -> always NULL
           FlatVector::ValidityMutable(child_vec).SetInvalid(current_list_size);
         }
@@ -242,7 +242,7 @@ static list_entry_t ExtractStructAllSingleTuple(
 
 void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info =
     downCast<RegexpExtractAllStructBindData>(*func_expr.BindInfo());

@@ -137,14 +137,6 @@ TaskExecutor::~TaskExecutor() {
   }
 }
 
-void TaskExecutor::PushError(irs::pg::SqlErrorData error) {
-  error_manager.PushError(std::move(error));
-}
-
-irs::pg::SqlErrorData TaskExecutor::GetError() {
-  return error_manager.GetError();
-}
-
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the
   // wrapper needs no rollback
@@ -277,12 +269,11 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
       if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
         const auto epoch = token->epoch;
         const auto progressed =
-          [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+          [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
             return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };
-        TaskScheduler::BlockingScope blocking;
-        token->producer_lock.Await(absl::Condition(&progressed));
+        TaskScheduler::Await(token->producer_lock, progressed);
         continue;
       }
     }
@@ -294,11 +285,6 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   }
   return true;
 }
-
-void TaskExecutor::Join() { DrainTasks(); }
-
-TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
-  : executor(executor) {}
 
 TaskExecutor::JoinGuard::~JoinGuard() {
   try {

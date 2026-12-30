@@ -21,8 +21,7 @@
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ArrowIpcMessagePrefix {
   uint32_t continuation_token;
@@ -72,7 +71,7 @@ class IPCStreamReader {
   const ArrowSchema* GetBaseSchema();
 
   ArrowIpcMessageType ReadNextMessage(
-    std::vector<ArrowIpcMessageType> expected_types,
+    std::span<const ArrowIpcMessageType> expected_types,
     bool end_of_stream_ok = true);
   virtual ArrowIpcMessageType ReadNextMessage() {
     THROW_SQL_ERROR(
@@ -94,7 +93,7 @@ class IPCStreamReader {
   //! stream
   bool DecodeHeaderBuffer(const_data_ptr_t header, idx_t size);
   //! Decodes the schema message the reader holds and prepares it for batches
-  void DecodeSchema();
+  void DecodeSchema() { SetSchema(ArrowIpcDecodeSchema(message.schema)); }
   //! Prepares the reader for batches of a schema, which a schema message or a
   //! file's footer carries
   void SetSchema(ArrowIpcSchema schema);
@@ -109,10 +108,10 @@ class IPCStreamReader {
                     ERR_MSG("IPCStreamReader::DecodeBody not implemented"));
   }
 
-  bool HasProjection() const;
+  bool HasProjection() const { return !projected_columns.empty(); }
   //! Whether the decoder byte swaps buffers, which rewrites them outside the
   //! body
-  bool NeedsEndianSwap() const;
+  bool NeedsEndianSwap() const { return big_endian; }
 
   static const char* MessageTypeString(ArrowIpcMessageType message_type);
 
@@ -141,5 +140,4 @@ class IPCStreamReader {
   static constexpr uint32_t kContinuationToken = 0xFFFFFFFF;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

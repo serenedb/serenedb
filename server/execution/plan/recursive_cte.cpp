@@ -65,9 +65,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
       left, right, op.estimated_cardinality);
     auto& cast_cte = downCast<PhysicalRecursiveCTE>(cte);
     cast_cte.ref_recurring = op.ref_recurring;
-    cast_cte.recurring_table = recurring_table;
+    cast_cte.recurring_table = std::move(recurring_table);
     cast_cte.distinct_types = op.types;
-    cast_cte.working_table = working_table;
+    cast_cte.working_table = std::move(working_table);
     cast_cte.non_repeatable_operators = non_repeatable_operators;
     return cte;
   }
@@ -158,7 +158,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
       const auto normalize_previous =
         ExpressionBinder::PushCollation(context, previous, payload_types[i],
                                         CollationType::EQUALITY_COLLATIONS);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       const auto normalize_current = ExpressionBinder::PushCollation(
         context, current, payload_types[i], CollationType::EQUALITY_COLLATIONS);
       D_ASSERT(normalize_previous == normalize_current);
@@ -273,7 +273,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
         exchange->second, consumer_idx);
       cast_chunk_scan.cte_source = source;
     }
-    materialized_cte->second.push_back(cast_chunk_scan);
+    materialized_cte->second.emplace_back(cast_chunk_scan);
     return chunk_scan;
   }
 
@@ -295,7 +295,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
     state_scan.aggregate_types = planning_entry->second.aggregate_types;
     state_scan.key_requires_normalization =
       planning_entry->second.key_requires_normalization;
-    planning_entry->second.state_scans.push_back(state_scan);
+    planning_entry->second.state_scans.emplace_back(state_scan);
     return state_scan;
   }
 
@@ -310,7 +310,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
     }
   }
 
-  auto& types = cte->second.get()->Types();
+  auto& types = cte->second->Types();
   auto op_type = op.is_recurring
                    ? PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN
                    : PhysicalOperatorType::RECURSIVE_CTE_SCAN;

@@ -87,7 +87,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
   duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
   auto& fs = irs::Runtime::Get().Files();
   const auto uncompressed_file =
-    absl::StrCat("storage_", DEFAULT_BLOCK_ALLOC_SIZE, "-");
+    absl::StrCat("storage_", duckdb::DEFAULT_BLOCK_ALLOC_SIZE, "-");
 
   uint64_t compressed_blocks = 0;
   for (uint64_t round = 0; round < 32; ++round) {

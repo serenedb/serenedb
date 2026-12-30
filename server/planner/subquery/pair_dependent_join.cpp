@@ -121,8 +121,7 @@ static std::unique_ptr<LogicalOperator> RestoreJoinOutput(
       plan->types[position], input_replacements.Resolve(binding)));
   }
   auto projection = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(expressions));
-  projection->children.push_back(std::move(plan));
+    binder.GenerateTableIndex(), std::move(expressions), std::move(plan));
   auto projection_bindings = projection->GetColumnBindings();
   for (idx_t i = 0; i < expected_bindings.size(); i++) {
     replacements.Add(expected_bindings[i], projection_bindings[i]);

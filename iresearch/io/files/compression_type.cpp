@@ -30,12 +30,6 @@ const FileCompressionType FileCompressionType::GZIP =
 const FileCompressionType FileCompressionType::ZSTD =
   FileCompressionType("zstd");
 
-// note: the constructors and predicates below use string literals instead of
-// the constants above, as they can run during static initialization of globals
-// in other translation units (e.g. FileFlags), before the constants are
-// initialized
-FileCompressionType::FileCompressionType() : compression("uncompressed") {}
-
 FileCompressionType::FileCompressionType(std::string compression_p)
   : compression(std::move(compression_p)) {
   compression = absl::AsciiStrToLower(compression);
@@ -46,20 +40,6 @@ FileCompressionType::FileCompressionType(std::string compression_p)
     compression = "uncompressed";
   }
 }
-
-bool FileCompressionType::IsCompressed() const {
-  return !IsUncompressed() && !IsAutoDetect();
-}
-
-bool FileCompressionType::IsUncompressed() const {
-  return compression == "uncompressed";
-}
-
-bool FileCompressionType::IsAutoDetect() const {
-  return compression == "auto_detect";
-}
-
-const std::string& FileCompressionType::ToString() const { return compression; }
 
 std::string CompressionExtensionFromType(const FileCompressionType& type) {
   if (type == FileCompressionType::GZIP) {
@@ -86,6 +66,20 @@ void AppendCompressionExtension(std::string& extension,
       !IsFileCompressed(extension, type)) {
     extension += CompressionExtensionFromType(type);
   }
+}
+
+std::string FormatOfPath(std::string_view path) {
+  auto name = absl::AsciiStrToLower(path);
+  for (const auto& compression :
+       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
+    if (const auto extension = CompressionExtensionFromType(compression);
+        absl::EndsWith(name, extension)) {
+      name.resize(name.size() - extension.size());
+      break;
+    }
+  }
+  const auto dot = name.rfind('.');
+  return dot == std::string::npos ? std::string{} : name.substr(dot + 1);
 }
 
 }  // namespace duckdb

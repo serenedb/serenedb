@@ -21,49 +21,6 @@
 
 namespace duckdb {
 
-PhysicalOrder::PhysicalOrder(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::span<const LogicalType> input_types, std::vector<LogicalType> types,
-  std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections,
-  std::optional<SortTop> top, idx_t estimated_cardinality)
-  : PhysicalOperator(
-      physical_plan,
-      top ? PhysicalOperatorType::TOP_N : PhysicalOperatorType::ORDER_BY,
-      std::move(types), estimated_cardinality),
-    orders(std::move(orders)),
-    projections(std::move(projections)),
-    sort(context, this->orders, input_types, this->projections,
-         std::move(top)) {}
-
-//===--------------------------------------------------------------------===//
-// Sink
-//===--------------------------------------------------------------------===//
-std::unique_ptr<LocalSinkState> PhysicalOrder::GetLocalSinkState(
-  ExecutionContext& context) const {
-  return sort.GetLocalSinkState(context);
-}
-
-std::unique_ptr<GlobalSinkState> PhysicalOrder::GetGlobalSinkState(
-  ClientContext& context) const {
-  return sort.GetGlobalSinkState(context, estimated_cardinality);
-}
-
-SinkResultType PhysicalOrder::Sink(ExecutionContext& context, DataChunk& chunk,
-                                   OperatorSinkInput& input) const {
-  return sort.Sink(context, chunk, input);
-}
-
-SinkCombineResultType PhysicalOrder::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return sort.Combine(context, input);
-}
-
-SinkFinalizeType PhysicalOrder::Finalize(
-  Pipeline&, Event&, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return sort.Finalize(context, input);
-}
-
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
@@ -77,20 +34,9 @@ std::unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(
-  ClientContext& context) const {
-  return sort.GetGlobalSourceState(context, *sink_state);
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(
   ClientContext& context, const OperatorPartitionInfo& partition_info) const {
   return sort.GetBatchedSourceState(*sink_state,
                                     partition_info.preferred_batch_size);
-}
-
-SourceResultType PhysicalOrder::GetDataInternal(
-  ExecutionContext& context, DataChunk& chunk,
-  OperatorSourceInput& input) const {
-  return sort.GetData(context, chunk, input);
 }
 
 OperatorPartitionData PhysicalOrder::GetPartitionData(
@@ -103,17 +49,6 @@ OperatorPartitionData PhysicalOrder::GetPartitionData(
         "PhysicalOrder::GetPartitionData: partition columns not supported"));
   }
   return sort.GetPartitionData(context, chunk, gstate, lstate, partition_info);
-}
-
-ProgressData PhysicalOrder::GetProgress(ClientContext& context,
-                                        GlobalSourceState& gstate) const {
-  return sort.GetProgress(context, gstate);
-}
-
-ProgressData PhysicalOrder::GetSinkProgress(
-  ClientContext&, GlobalSinkState& gstate,
-  const ProgressData source_progress) const {
-  return sort.GetSinkProgress(gstate, source_progress);
 }
 
 InsertionOrderPreservingMap<std::string> PhysicalOrder::ParamsToString() const {

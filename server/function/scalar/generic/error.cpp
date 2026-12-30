@@ -34,8 +34,7 @@ struct ErrorBindData final : FunctionData {
   int errcode;
 };
 
-static void ErrorFunction(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
+void ErrorFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   for (auto entry : args.data[0].Values<string_t>()) {
     if (!entry.IsValid()) {
       FlatVector::SetNull(result, entry.GetIndex(), true);

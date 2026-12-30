@@ -18,8 +18,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! The counts the block starts with, which say how long each of the sections
 //! after it is
@@ -113,7 +112,8 @@ static void ReadZone(const uint8_t* base, TZZoneData& zone) {
 
 static std::unique_ptr<TZBlock> Decompress() {
   auto block = std::make_unique<TZBlock>();
-  block->bytes = std::unique_ptr<uint8_t[]>(new uint8_t[TZ_UNCOMPRESSED_SIZE]);
+  block->bytes =
+    std::make_unique_for_overwrite<uint8_t[]>(TZ_UNCOMPRESSED_SIZE);
   std::string error;
   if (!BlockDecompressor().TryDecompress(BlockCodec::ZSTD, TZ_COMPRESSED,
                                          TZ_COMPRESSED_SIZE, block->bytes.get(),
@@ -208,5 +208,4 @@ const TZData& GetTZData() {
   return block->data;
 }
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

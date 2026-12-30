@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -194,37 +195,19 @@ AggregateFunction GetStringMapType(const LogicalType& type) {
 }
 
 AggregateFunction GetHistogramFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetMapType<HistogramFunctor, bool>(type);
-    case PhysicalType::UINT8:
-      return GetMapType<HistogramFunctor, uint8_t>(type);
-    case PhysicalType::UINT16:
-      return GetMapType<HistogramFunctor, uint16_t>(type);
-    case PhysicalType::UINT32:
-      return GetMapType<HistogramFunctor, uint32_t>(type);
-    case PhysicalType::UINT64:
-      return GetMapType<HistogramFunctor, uint64_t>(type);
-    case PhysicalType::INT8:
-      return GetMapType<HistogramFunctor, int8_t>(type);
-    case PhysicalType::INT16:
-      return GetMapType<HistogramFunctor, int16_t>(type);
-    case PhysicalType::INT32:
-      return GetMapType<HistogramFunctor, int32_t>(type);
-    case PhysicalType::INT64:
-      return GetMapType<HistogramFunctor, int64_t>(type);
-    case PhysicalType::FLOAT:
-      return GetMapType<HistogramFunctor, float>(type);
-    case PhysicalType::DOUBLE:
-      return GetMapType<HistogramFunctor, double>(type);
-    case PhysicalType::VARCHAR:
-      return GetStringMapType<HistogramStringFunctor>(type);
-    default:
-      return GetStringMapType<HistogramGenericFunctor>(type);
-  }
+  return irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return GetStringMapType<HistogramStringFunctor>(type);
+      } else {
+        return GetMapType<HistogramFunctor, T>(type);
+      }
+    },
+    [&] { return GetStringMapType<HistogramGenericFunctor>(type); });
 }
 
-static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
+FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
   FrequencyAggregateFinalizeInput& input) {
   auto& context = input.rewrite_input.context;
   auto frequency = BoundCastExpression::AddCastToType(
@@ -259,7 +242,7 @@ static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
   return result;
 }
 
-static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
+std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
   AggregateRewriteInput& input) {
   return FrequencyAggregateRewrite::Create(input, true, false,
                                            FinalizeHistogramRewrite);

@@ -11,6 +11,7 @@
 
 #include "server/planner/column_binding.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -22,6 +23,14 @@ namespace duckdb {
 std::string ColumnBinding::ToString() const {
   return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(),
                       "]");
+}
+
+optional_idx ColumnBinding::IndexOf(std::span<const ColumnBinding> bindings,
+                                    const ColumnBinding& binding) {
+  const auto it = absl::c_find(bindings, binding);
+  return it == bindings.end()
+           ? optional_idx{}
+           : optional_idx{static_cast<idx_t>(it - bindings.begin())};
 }
 
 ProjectionIndex ColumnBinding::PushExpression(

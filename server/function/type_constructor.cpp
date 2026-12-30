@@ -30,6 +30,7 @@
 #include <string_view>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
@@ -329,8 +330,7 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
   }
   const auto cheapest = ChooseOverloads(*this, types);
   if (cheapest.empty()) {
-    std::vector<uint32_t> all(functions.size());
-    std::iota(all.begin(), all.end(), 0);
+    const auto all = irs::Indexes<uint32_t>(functions.size());
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),

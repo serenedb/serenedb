@@ -31,7 +31,11 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/match_program.hpp"
-#include "server/parser/peg/matcher/list.hpp"
+#include "server/parser/peg/matcher/choice.hpp"
+#include "server/parser/peg/matcher/keyword.hpp"
+#include "server/parser/peg/matcher/list_matcher.hpp"
+#include "server/parser/peg/matcher/optional.hpp"
+#include "server/parser/peg/matcher/repeat.hpp"
 
 namespace duckdb {
 namespace {
@@ -612,7 +616,8 @@ class MatchProgramBuilder {
           break;
         default:
           entry.first_node = static_cast<uint32_t>(program.atomics.size());
-          program.atomics.push_back(static_cast<const AtomicMatcher&>(matcher));
+          program.atomics.emplace_back(
+            static_cast<const AtomicMatcher&>(matcher));
           break;
       }
       if (matcher.IsPackratMemoized()) {

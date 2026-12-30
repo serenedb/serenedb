@@ -170,7 +170,8 @@ struct BitStringAggOperation {
       target.min = source.min;
       target.max = source.max;
     } else {
-      Bit::BitwiseOr(source.value, target.value, target.value);
+      Bit::Bitwise<std::bit_or<>, "OR">(source.value, target.value,
+                                        target.value);
     }
   }
 

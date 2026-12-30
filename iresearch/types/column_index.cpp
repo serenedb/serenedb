@@ -65,9 +65,7 @@ const LogicalType& ColumnIndex::GetType() const {
   D_ASSERT(type.id() != LogicalTypeId::INVALID);
   return type;
 }
-void ColumnIndex::AddChildIndex(ColumnIndex new_index) {
-  this->child_indexes.push_back(std::move(new_index));
-}
+
 bool ColumnIndex::IsRowIdColumn() const {
   if (!has_index) {
     return false;

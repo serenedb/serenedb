@@ -857,7 +857,7 @@ static std::shared_ptr<CSVBufferManager> OpenAvroFile(
     CSVFileHandle::OpenFile(context, file, options, caching));
 }
 
-AvroSource::AvroSource(ClientContext& context, OpenFileInfo file_p)
+AvroSource::AvroSource(ClientContext& context, const OpenFileInfo& file_p)
   : ScanFile(context, file_p, OpenAvroFile(context, file_p)) {
   auto& allocator = BufferAllocator::Get(context);
   idx_t want = HEADER_READ_BYTES;
@@ -983,10 +983,6 @@ idx_t AvroReaderGlobal::FinishBlocks(idx_t range, idx_t first_block,
     expected = chain_end[i];
   }
   return expected == ranges->Size() ? DConstants::INVALID_INDEX : expected;
-}
-
-idx_t AvroReaderGlobal::MaxThreads() const {
-  return ranges->MaxThreads(context);
 }
 
 AvroReader::AvroReader(AvroReaderGlobal& global_p)
@@ -1224,10 +1220,6 @@ void AvroReader::Pin(const std::shared_ptr<RowBytes>& bytes) {
   if (pins.empty() || pins.back() != bytes) {
     pins.push_back(bytes);
   }
-}
-
-void AvroReader::OpenBlock(idx_t data_start, idx_t size) {
-  InstallBlock(At(data_start), size, window.bytes);
 }
 
 void AvroReader::InstallBlock(const char* data, idx_t size,

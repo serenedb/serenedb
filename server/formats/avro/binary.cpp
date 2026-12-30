@@ -188,9 +188,6 @@ void AvroWriteHeader(std::span<const AvroMetadataEntry> metadata,
   out.append(sync, AVRO_SYNC_SIZE);
 }
 
-AvroDecompressor::AvroDecompressor(Allocator& allocator_p)
-  : allocator(allocator_p) {}
-
 idx_t AvroDecompressor::Decompress(BlockCodec codec, const char* data,
                                    idx_t size, AllocatedData& out) {
   auto compressed = size;

@@ -30,6 +30,7 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
@@ -318,8 +319,8 @@ static std::unique_ptr<Expression> RetainRuntimeFilterNulls(
     return filter_expr;
   }
   // Retain NULL join keys and inputs whose original cast can fail.
-  auto null_check = ExpressionFilter::CreateNullCheckExpression(
-    std::move(null_check_input), ExpressionType::OPERATOR_IS_NULL);
+  auto null_check = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_IS_NULL, std::move(null_check_input));
   return std::make_unique<BoundConjunctionExpression>(
     ExpressionType::CONJUNCTION_OR, std::move(null_check),
     std::move(filter_expr));
@@ -876,7 +877,7 @@ void JoinFilterPushdownInfo::FilterFinalizer::FinalizeCandidate(
       ht->conditions[key_idx].GetLHS().GetReturnType()) &&
     can_compute_span;
 
-  const auto prf_bits = [&]() -> optional_idx {
+  const auto prf_bits = [&] -> optional_idx {
     if (!can_emit_prf) {
       return {};
     }

@@ -11,8 +11,9 @@
 
 #include "server/parser/expression/subquery.hpp"
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include <ranges>
+
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/function.hpp"
@@ -77,9 +78,7 @@ static void ExtractSubqueryChildren(
     // semantics.
     return;
   }
-  for (auto& row_child : function.GetChildrenMutable()) {
-    result.push_back(std::move(row_child));
-  }
+  result.append_range(std::views::as_rvalue(function.GetChildrenMutable()));
 }
 
 static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
@@ -110,8 +109,7 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
 }
 
 static void AddOuterColumns(Binder& binder, const Binder& subquery) {
-  for (idx_t i = 0; i < subquery.correlated_columns.size(); i++) {
-    CorrelatedColumnInfo corr = subquery.correlated_columns[i];
+  for (auto corr : subquery.correlated_columns) {
     if (corr.depth > 1) {
       // depth > 1, the column references the query ABOVE the current one
       // add to the set of correlated columns for THIS query

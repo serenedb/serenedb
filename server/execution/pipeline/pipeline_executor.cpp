@@ -22,28 +22,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/execution/pipeline/progress_verifier.hpp"
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-#include <chrono>
-#include <thread>
-#endif
-
 namespace duckdb {
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-bool PipelineExecutor::TryDebugBlock(int& debug_counter,
-                                     const InterruptState& interrupt_state_p) {
-  if (debug_counter >= debug_blocked_target_count) {
-    return false;
-  }
-  debug_counter++;
-  thread rewake_thread([interrupt_state_p] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    interrupt_state_p.Callback();
-  });
-  rewake_thread.detach();
-  return true;
-}
-#endif
 
 PipelineExecutor::PipelineExecutor(ClientContext& context_p,
                                    Pipeline& pipeline_p,
@@ -393,11 +372,6 @@ SinkNextBatchType PipelineExecutor::NextBatch(
               next_data.batch_index, " (down from previous batch index of ",
               partition_info.batch_index.GetIndex(), ")"));
   }
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_next_batch_count, interrupt_state)) {
-    return SinkNextBatchType::BLOCKED;
-  }
-#endif
   auto current_batch = partition_info.batch_index.GetIndex();
   partition_info.batch_index = next_data.batch_index;
   partition_info.partition_data = std::move(next_data.partition_data);
@@ -645,8 +619,6 @@ PipelineExecuteResult PipelineExecutor::UpdateMinBatchIndexExternal(
   return PipelineExecuteResult::NOT_FINISHED;
 }
 
-bool PipelineExecutor::IsFinishedProcessing() const { return IsFinished(); }
-
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
   finished_processing_idx = operator_idx;
   exhausted_pipeline = true;
@@ -664,10 +636,6 @@ void PipelineExecutor::NotifySourceFinished() {
   source_finish_notification_state = SourceFinishNotificationState::SENT;
   pipeline.source->LocalSourceFinished(context, *global_source_state,
                                        *local_source_state);
-}
-
-bool PipelineExecutor::IsFinished() const {
-  return finished_processing_idx >= 0;
 }
 
 OperatorResultType PipelineExecutor::ExecutePushInternal(
@@ -709,7 +677,7 @@ OperatorResultType PipelineExecutor::ExecutePushInternal(
       OperatorSinkInput sink_input{*pipeline.sink->sink_state,
                                    *local_sink_state, interrupt_state};
 
-      auto sink_result = Sink(sink_chunk, sink_input);
+      auto sink_result = pipeline.sink->Sink(context, sink_chunk, sink_input);
 
       EndOperator(*pipeline.sink, nullptr);
 
@@ -817,12 +785,6 @@ PipelineExecuteResult PipelineExecutor::PushFinalize() {
   OperatorSinkCombineInput combine_input{*pipeline.sink->sink_state,
                                          *local_sink_state, interrupt_state};
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_combine_count,
-                    combine_input.interrupt_state)) {
-    return PipelineExecuteResult::INTERRUPTED;
-  }
-#endif
   auto result = pipeline.sink->Combine(context, combine_input);
 
   if (result == SinkCombineResultType::BLOCKED) {
@@ -954,43 +916,7 @@ OperatorResultType PipelineExecutor::Execute(DataChunk& input,
                                       : OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-void PipelineExecutor::SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
-  SetInterruptState(InterruptState(std::move(current_task)));
-}
-
-void PipelineExecutor::SetInterruptState(InterruptState interrupt_state_p) {
-  interrupt_state = std::move(interrupt_state_p);
-}
-
-SourceResultType PipelineExecutor::GetData(DataChunk& chunk,
-                                           OperatorSourceInput& input) {
-  //! Testing feature to enable async source on every operator
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_source_count, input.interrupt_state)) {
-    return SourceResultType::BLOCKED;
-  }
-#endif
-
-  return pipeline.source->GetData(context, chunk, input);
-}
-
-SinkResultType PipelineExecutor::Sink(DataChunk& chunk,
-                                      OperatorSinkInput& input) {
-  //! Testing feature to enable async sink on every operator
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_sink_count, input.interrupt_state)) {
-    return SinkResultType::BLOCKED;
-  }
-#endif
-  return pipeline.sink->Sink(context, chunk, input);
-}
-
 SinkNextBatchType PipelineExecutor::UpdateMinBatchIndex() {
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  if (TryDebugBlock(debug_blocked_min_batch_count, interrupt_state)) {
-    return SinkNextBatchType::BLOCKED;
-  }
-#endif
   OperatorSinkNextBatchInput input{*pipeline.sink->sink_state,
                                    *local_sink_state, interrupt_state};
   return pipeline.sink->UpdateMinBatchIndex(context, input);
@@ -1008,7 +934,7 @@ PipelineExecutor::SourceFetchResult PipelineExecutor::FetchFromSource(
   OperatorSourceInput source_input = {*global_source_state, *local_source_state,
                                       interrupt_state};
   SourceFetchResult fetch_result;
-  fetch_result.result = GetData(result, source_input);
+  fetch_result.result = pipeline.source->GetData(context, result, source_input);
   fetch_result.batch_index_state = source_input.batch_index_state;
 
   D_ASSERT(fetch_result.result != SourceResultType::BLOCKED ||

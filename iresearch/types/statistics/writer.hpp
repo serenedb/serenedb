@@ -75,7 +75,7 @@ struct StatsWriter : public BaseStatsWriter {
 
   void AddRows(const T* values, const ValidityMask& validity, idx_t from,
                idx_t to) {
-    const auto valid = CountValid(validity, from, to);
+    const auto valid = validity.CountValid(from, to);
     AddValues(valid);
     AddNulls(to - from - valid);
     if constexpr (SUMMABLE<T>) {
@@ -116,7 +116,7 @@ template<>
 struct StatsWriter<void> : public BaseStatsWriter {
   explicit StatsWriter() { Clear(); }
 
-  inline void Clear() { ClearBase(); }
+  void Clear() { ClearBase(); }
 
   void Merge(BaseStatistics& target) const { MergeBase(target); }
 };

@@ -387,7 +387,7 @@ void SimulatedObjectStore::RemoveDirectory(
 
 bool SimulatedObjectStore::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   Request(_list);

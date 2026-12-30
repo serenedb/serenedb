@@ -50,10 +50,6 @@ TokenClass Tokenizer::GetTokenClass(TokenType type, std::string_view text) {
   }
 }
 
-TokenizerBehavior::TokenizerBehavior(std::string_view sql,
-                                     std::vector<MatcherToken>& tokens)
-  : sql(sql), tokens(tokens) {}
-
 Tokenizer::Tokenizer(const PEGKeywordHelper& keyword_helper_p)
   : keyword_helper(keyword_helper_p),
     literal_table(keyword_helper_p.GetLiteralTable()) {}
@@ -850,10 +846,6 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
 void TokenizerBehavior::OnStatementEnd(idx_t pos) {
   // Default: Do nothing
 }
-
-void TokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {}
-
-void TokenizerBehavior::OnMarkedName(idx_t start) {}
 
 void TokenizerBehavior::OnLastToken(TokenizeState state,
                                     std::string_view last_word,

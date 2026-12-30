@@ -183,11 +183,6 @@ void VectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
       "ToUnifiedFormat not supported for this buffer type - flatten first"));
 }
 
-bool VectorBuffer::TrySerialize(Serializer& serializer, const LogicalType& type,
-                                bool compressed_serialization) const {
-  return false;
-}
-
 std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
   Deserializer& deserializer, VectorType vector_type, const LogicalType& type,
   idx_t count) {
@@ -291,12 +286,6 @@ std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("Constant slice not implemented for this vector buffer"));
-}
-
-std::shared_ptr<VectorBuffer> VectorBuffer::SliceWithCache(
-  SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-  idx_t count) {
-  return Slice(type, sel, count);
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(
@@ -431,9 +420,11 @@ void VectorBuffer::Copy(const Vector& source_p,
            source_type == VectorType::FLAT_VECTOR);
   auto& validity = GetValidityMask();
   if (source_type == VectorType::CONSTANT_VECTOR) {
-    const bool valid = !ConstantVector::IsNull(source);
-    for (idx_t i = 0; i < copy_count; i++) {
-      validity.Set(target_offset + i, valid);
+    if (ConstantVector::IsNull(source)) {
+      validity.SetInvalidRange(target_offset, target_offset + copy_count);
+    } else {
+      validity.SliceInPlace(ValidityMask(copy_count), target_offset, 0,
+                            copy_count);
     }
   } else {
     auto& smask = FlatVector::Validity(source);

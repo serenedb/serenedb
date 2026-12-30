@@ -15,17 +15,16 @@
 
 #include <algorithm>
 #include <bit>
-#include <iterator>
 #include <limits>
+#include <ranges>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/simd.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/clustered.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/expression/executor.hpp"
 
@@ -47,7 +46,6 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     addresses(LogicalType::POINTER),
     new_state_addresses(LogicalType::POINTER),
     required_bits(std::move(required_bits_p)),
-    total_required_bits(0),
     group_minima(std::move(group_minima_p)),
     new_groups(STANDARD_VECTOR_SIZE),
     aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
@@ -123,11 +121,6 @@ PerfectAggregateHashTable::
 }
 
 namespace {
-
-using GroupAxis =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::UINT8, PhysicalType::UINT16,
-              PhysicalType::UINT32, PhysicalType::UINT64>;
 
 constexpr auto kRightBelow = std::numeric_limits<uintptr_t>::max();
 
@@ -262,7 +255,7 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
     }
     format.sel = &picked_sel;
   }
-  return irs::Resolve<GroupAxis>(
+  return irs::Resolve<IntegerTypes>(
     column.GetType().InternalType(), [&]<typename T> {
       return AddColumn<kFirst, T>(format, min, bits, count, groups);
     });
@@ -524,7 +517,8 @@ void PerfectAggregateHashTable::TakeAllocator(
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
-  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
+  stored_allocators.append_range(
+    std::views::as_rvalue(other.stored_allocators));
   other.stored_allocators.clear();
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
@@ -580,7 +574,7 @@ void ReconstructGroupVector(const uint32_t group_values[], const Value& min,
                             idx_t required_bits, idx_t shift, idx_t count,
                             Vector& result) {
   const auto mask = (idx_t{1} << required_bits) - 1;
-  irs::Resolve<GroupAxis>(result.GetType().InternalType(), [&]<typename T> {
+  irs::Resolve<IntegerTypes>(result.GetType().InternalType(), [&]<typename T> {
     const auto below = static_cast<uint64_t>(min.GetValueUnsafe<T>()) - 1;
     auto keys = FlatVector::Writer<T>(result, count);
     for (idx_t i = 0; i < count; i++) {

@@ -33,7 +33,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/handler.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "tests/server/network/http/server_harness.hpp"
 
 using namespace sdb;
@@ -98,13 +98,13 @@ class ChunkedHandler final : public network::HttpHandler {
 void RegisterFixtures(network::HttpRouter& router) {
   static constexpr std::string_view kRoot =
     R"({"name":"serenedb","tagline":"You Know, for Search"})";
-  router.Add(network::HttpMethod::Get, "/",
+  router.Add(irs::http::Method::Get, "/",
              std::make_unique<FixedHandler>(std::string{kRoot}));
-  router.Add(network::HttpMethod::Head, "/",
+  router.Add(irs::http::Method::Head, "/",
              std::make_unique<FixedHandler>(std::string{kRoot}));
-  router.Add(network::HttpMethod::Get, "/_cluster/health",
+  router.Add(irs::http::Method::Get, "/_cluster/health",
              std::make_unique<FixedHandler>(R"({"status":"green"})"));
-  router.Add(network::HttpMethod::Get, "/ping",
+  router.Add(irs::http::Method::Get, "/ping",
              std::make_unique<FixedHandler>(R"({"status":"ok"})"));
 }
 
@@ -204,8 +204,7 @@ TEST(NetworkHttp, HeadHasNoBody) {
 
 TEST(NetworkHttp, BodyEcho) {
   network::HttpRouter router;
-  router.Add(network::HttpMethod::Post, "/echo",
-             std::make_unique<EchoHandler>());
+  router.Add(irs::http::Method::Post, "/echo", std::make_unique<EchoHandler>());
   HttpServerHarness harness{router};
   const auto server = harness.server;
 
@@ -225,8 +224,7 @@ TEST(NetworkHttp, BodyEcho) {
 TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
   network::HttpRouter router;
   RegisterFixtures(router);
-  router.Add(network::HttpMethod::Post, "/echo",
-             std::make_unique<EchoHandler>());
+  router.Add(irs::http::Method::Post, "/echo", std::make_unique<EchoHandler>());
   HttpServerHarness harness{router};
 
   const std::string responses = Roundtrip(
@@ -255,9 +253,9 @@ TEST(NetworkHttp, PipelinedBehindBodiesAndExpectations) {
 TEST(NetworkHttp, ResponsesWithoutExtraHeaders) {
   network::HttpRouter router;
   RegisterFixtures(router);
-  router.Add(network::HttpMethod::Get, "/streamed",
+  router.Add(irs::http::Method::Get, "/streamed",
              std::make_unique<StreamedHandler>());
-  router.Add(network::HttpMethod::Get, "/chunked",
+  router.Add(irs::http::Method::Get, "/chunked",
              std::make_unique<ChunkedHandler>());
   HttpServerHarness harness{router};
 
@@ -319,8 +317,8 @@ TEST(NetworkHttp, StatusOfASqlError) {
     {ERRCODE_QUERY_CANCELED, HttpStatus::ServiceUnavailable},
     {ERRCODE_IO_ERROR, HttpStatus::ServiceUnavailable},
     {ERRCODE_CONNECTION_FAILURE, HttpStatus::ServiceUnavailable},
-    {ERRCODE_INTERNAL_ERROR, HttpStatus::InternalError},
-    {ERRCODE_DATA_CORRUPTED, HttpStatus::InternalError},
+    {ERRCODE_INTERNAL_ERROR, HttpStatus::InternalServerError},
+    {ERRCODE_DATA_CORRUPTED, HttpStatus::InternalServerError},
   };
   for (const auto& [errcode, status] : kAnswers) {
     EXPECT_EQ(status, network::http::StatusOf(errcode)) << errcode;
@@ -328,7 +326,7 @@ TEST(NetworkHttp, StatusOfASqlError) {
 }
 
 TEST(NetworkHttp, SqlErrorOfAStatus) {
-  constexpr std::pair<int32_t, int> kAnswers[]{
+  constexpr std::pair<uint16_t, int> kAnswers[]{
     {400, ERRCODE_FDW_ERROR},
     {401, ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION},
     {403, ERRCODE_INSUFFICIENT_PRIVILEGE},
@@ -344,6 +342,6 @@ TEST(NetworkHttp, SqlErrorOfAStatus) {
     {504, ERRCODE_CONNECTION_FAILURE},
   };
   for (const auto& [status, errcode] : kAnswers) {
-    EXPECT_EQ(errcode, duckdb::ErrcodeForHttpStatus(status)) << status;
+    EXPECT_EQ(errcode, network::http::ErrcodeOf(status)) << status;
   }
 }

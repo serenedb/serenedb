@@ -563,26 +563,10 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState& lstate,
 //===--------------------------------------------------------------------===//
 
 std::string MarkdownCopyFunction::DetectAlignment(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-      return "right";
-    case LogicalTypeId::BOOLEAN:
-      return "center";
-    default:
-      return "left";
+  if (type.IsNumeric()) {
+    return "right";
   }
+  return type.id() == LogicalTypeId::BOOLEAN ? "center" : "left";
 }
 
 std::string MarkdownCopyFunction::RenderTableHeader(

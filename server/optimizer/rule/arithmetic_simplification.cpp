@@ -28,7 +28,6 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
   auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
   D_ASSERT(root.GetChildren().size() == 2);
-  (void)root;
   // any arithmetic operator involving NULL is always NULL
   if (constant.GetValue().IsNull()) {
     return std::make_unique<BoundConstantExpression>(

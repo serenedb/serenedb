@@ -119,9 +119,9 @@ static inline double KahanFinalize(double summed, double err) {
 
 template<typename T>
 static inline void CombineSumStateValue(T& target, const T& source) {
-  if constexpr (std::is_same<T, hugeint_t>::value) {
+  if constexpr (std::is_same_v<T, hugeint_t>) {
     target = Hugeint::Add(target, source);
-  } else if constexpr (std::is_same<T, interval_t>::value) {
+  } else if constexpr (std::is_same_v<T, interval_t>) {
     target = AddOperator::Operation<interval_t, interval_t, interval_t>(target,
                                                                         source);
   } else {
@@ -224,29 +224,30 @@ struct AddToHugeint {
     if constexpr (std::is_same<T, hugeint_t>()) {
       RepeatedStateValue::AddRepeated(state, input, count);
       return;
-    }
-    // add a constant X number of times
-    // fast path: check if value * count fits into a uint64_t
-    if (input >= 0 &&
-        (count == 0 ||
-         uint64_t(input) <= (std::numeric_limits<uint64_t>::max() / count))) {
-      // if it does just multiply it and add the value
-      uint64_t value = uint64_t(input) * count;
-      AddValue(state.value, value, 1);
     } else {
-      // if it doesn't fit we have two choices
-      // either we loop over count and add the values individually
-      // or we convert to a hugeint and multiply the hugeint
-      // the problem is that hugeint multiplication is expensive
-      // hence we switch here: with a low count we do the loop
-      // with a high count we do the hugeint multiplication
-      if (count < 8) {
-        for (idx_t i = 0; i < count; i++) {
-          AddValue(state.value, uint64_t(input), input >= 0);
-        }
+      // add a constant X number of times
+      // fast path: check if value * count fits into a uint64_t
+      if (input >= 0 &&
+          (count == 0 ||
+           uint64_t(input) <= (std::numeric_limits<uint64_t>::max() / count))) {
+        // if it does just multiply it and add the value
+        uint64_t value = uint64_t(input) * count;
+        AddValue(state.value, value, 1);
       } else {
-        hugeint_t addition = hugeint_t(input) * Hugeint::Convert(count);
-        state.value += addition;
+        // if it doesn't fit we have two choices
+        // either we loop over count and add the values individually
+        // or we convert to a hugeint and multiply the hugeint
+        // the problem is that hugeint multiplication is expensive
+        // hence we switch here: with a low count we do the loop
+        // with a high count we do the hugeint multiplication
+        if (count < 8) {
+          for (idx_t i = 0; i < count; i++) {
+            AddValue(state.value, uint64_t(input), input >= 0);
+          }
+        } else {
+          hugeint_t addition = hugeint_t(input) * Hugeint::Convert(count);
+          state.value += addition;
+        }
       }
     }
   }

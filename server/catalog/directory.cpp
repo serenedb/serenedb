@@ -282,10 +282,6 @@ std::string ServerDirectory::DefaultTemp(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kTempDir);
 }
 
-bool ServerDirectory::Remote() const {
-  return !InMemory() && duckdb::Path::IsRemote(directory);
-}
-
 std::string ServerDirectory::SnapshotPath() const {
   return duckdb::FileSystem::JoinPath(directory, kSnapshotFile);
 }
@@ -406,7 +402,7 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove) {
     return;
   }
   irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
+    .Run([remove = std::move(remove)] mutable { EndStorageWork(remove()); })
     .Detach();
 }
 

@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-TableFunctionRef::TableFunctionRef()
-  : TableRef(TableReferenceType::TABLE_FUNCTION) {}
-
 std::string TableFunctionRef::ToString() const {
   auto result = function->ToString();
   if (with_ordinality == OrdinalityType::WITH_ORDINALITY) {

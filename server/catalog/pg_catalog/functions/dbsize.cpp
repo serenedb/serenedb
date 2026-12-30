@@ -27,6 +27,7 @@
 
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -35,9 +36,11 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/directory.hpp"
@@ -240,13 +243,6 @@ size_t SkipDigits(std::string_view text, size_t pos) {
   return pos;
 }
 
-size_t SkipSpaces(std::string_view text, size_t pos) {
-  while (pos < text.size() && absl::ascii_isspace(text[pos])) {
-    ++pos;
-  }
-  return pos;
-}
-
 bool IsSign(std::string_view text, size_t pos) {
   return pos < text.size() && (text[pos] == '+' || text[pos] == '-');
 }
@@ -280,20 +276,19 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
     if (place == -1) {
       round = digit;
     } else if (place >= 0 && digit != 0) {
-      if (place >= duckdb::NumericHelper::CACHED_POWERS_OF_TEN) {
+      if (place >= std::ssize(duckdb::kPowersOfTen<uint64_t>)) {
         overflow = true;
       } else {
-        magnitude += digit * static_cast<uint64_t>(
-                               duckdb::NumericHelper::POWERS_OF_TEN[place]);
+        magnitude += digit * duckdb::kPowersOfTen<uint64_t>[place];
       }
     }
     ++place;
   };
   uint64_t carry = 0;
   for (const auto digits : {number.fraction, number.integer}) {
-    for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
+    for (const char digit : std::views::reverse(digits)) {
       const auto product =
-        static_cast<uint64_t>(*it - '0') * multiplier + carry;
+        static_cast<uint64_t>(digit - '0') * multiplier + carry;
       emit(product % 10);
       carry = product / 10;
     }
@@ -308,7 +303,7 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
 }
 
 int64_t SizeBytes(std::string_view text) {
-  auto pos = SkipSpaces(text, 0);
+  auto pos = irs::SkipSpaces(text, 0);
   const auto start = pos;
   const bool negative = IsSign(text, pos) && text[pos] == '-';
   if (IsSign(text, pos)) {
@@ -327,7 +322,7 @@ int64_t SizeBytes(std::string_view text) {
     ThrowInvalidSize(text);
   }
   if (pos < text.size() && absl::ascii_tolower(text[pos]) == 'e') {
-    auto cursor = SkipSpaces(text, pos + 1);
+    auto cursor = irs::SkipSpaces(text, pos + 1);
     const bool spaced = cursor != pos + 1;
     const bool negative_exponent = IsSign(text, cursor) && text[cursor] == '-';
     if (IsSign(text, cursor)) {
@@ -423,13 +418,8 @@ std::string PrettyBytes(int64_t size) { return PrettySize(size); }
 template<typename T>
 void PrettyDecimalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                            duckdb::Vector& result) {
-  uint8_t width;
-  uint8_t scale;
-  args.data[0].GetType().GetDecimalProperties(width, scale);
-  absl::int128 factor = 1;
-  for (uint8_t i = 0; i < scale; ++i) {
-    factor *= 10;
-  }
+  const auto scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
+  const auto factor = duckdb::kPowersOfTen<absl::int128>[scale];
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     args.data[0], result, args.size(), [&](T value) {
       absl::int128 raw;
@@ -441,8 +431,8 @@ void PrettyDecimalFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       const auto integral = raw / factor;
       if (Magnitude(integral) < kSizeUnits[0].limit) {
         return duckdb::StringVector::AddString(
-          result, absl::StrCat(duckdb::Decimal::ToString(value, width, scale),
-                               " ", kSizeUnits[0].name));
+          result, absl::StrCat(duckdb::Decimal::ToString(value, scale), " ",
+                               kSizeUnits[0].name));
       }
       return duckdb::StringVector::AddString(result, PrettySize(integral));
     });
@@ -456,40 +446,18 @@ std::unique_ptr<duckdb::FunctionData> BindPrettyDecimal(
   input.GetArguments()[0]->GetReturnType().GetDecimalProperties(width, scale);
   const auto type = duckdb::LogicalType::DECIMAL(width, scale);
   function.GetArguments()[0] = type;
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::INT16:
-      function.SetFunctionCallback(PrettyDecimalFunction<int16_t>);
-      break;
-    case duckdb::PhysicalType::INT32:
-      function.SetFunctionCallback(PrettyDecimalFunction<int32_t>);
-      break;
-    case duckdb::PhysicalType::INT64:
-      function.SetFunctionCallback(PrettyDecimalFunction<int64_t>);
-      break;
-    default:
-      function.SetFunctionCallback(PrettyDecimalFunction<duckdb::hugeint_t>);
-      break;
-  }
+  irs::Resolve<duckdb::DecimalTypes>(type.InternalType(), [&]<typename T> {
+    function.SetFunctionCallback(PrettyDecimalFunction<T>);
+  });
   return nullptr;
 }
 
-template<auto Size>
-SystemScalar SizeByName(std::string_view name) {
+template<auto Size, typename Key>
+SystemScalar SizeBy(std::string_view name, duckdb::LogicalType key) {
   return {
     .name = name,
-    .function = Scalar<&SizeOf<Size, std::string_view>>(
-      {duckdb::LogicalType::VARCHAR}, duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-    .fallible = true,
-  };
-}
-
-template<auto Size>
-SystemScalar SizeByOid(std::string_view name, duckdb::LogicalType oid) {
-  return {
-    .name = name,
-    .function = Scalar<&SizeOf<Size, int64_t>>({std::move(oid)},
-                                               duckdb::LogicalType::BIGINT),
+    .function =
+      Scalar<&SizeOf<Size, Key>>({std::move(key)}, duckdb::LogicalType::BIGINT),
     .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
@@ -520,12 +488,12 @@ void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader) {
        CONSISTENT_WITHIN_QUERY},
       {"pg_indexes_size", Scalar<&RelationSize<false, true>>({regclass}, int8),
        CONSISTENT_WITHIN_QUERY},
-      SizeByName<&DatabaseSize>("pg_database_size"),
-      SizeByOid<&DatabaseSize>("pg_database_size", int8),
-      SizeByName<&SchemaSize>("pg_schema_size"),
-      SizeByOid<&SchemaSize>("pg_schema_size", int8),
-      SizeByName<&TablespaceSize>("pg_tablespace_size"),
-      SizeByOid<&TablespaceSize>("pg_tablespace_size", oid),
+      SizeBy<&DatabaseSize, std::string_view>("pg_database_size", text),
+      SizeBy<&DatabaseSize, int64_t>("pg_database_size", int8),
+      SizeBy<&SchemaSize, std::string_view>("pg_schema_size", text),
+      SizeBy<&SchemaSize, int64_t>("pg_schema_size", int8),
+      SizeBy<&TablespaceSize, std::string_view>("pg_tablespace_size", text),
+      SizeBy<&TablespaceSize, int64_t>("pg_tablespace_size", oid),
       {"pg_tablespace_location", Scalar<&TablespaceLocation>({oid}, text)},
       {.name = "pg_size_bytes",
        .function = Scalar<&SizeBytes>({text}, int8),

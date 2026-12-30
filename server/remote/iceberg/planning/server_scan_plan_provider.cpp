@@ -15,15 +15,6 @@
 
 namespace duckdb {
 
-ServerSideScanPlanProvider::ServerSideScanPlanProvider(
-  IcebergServerSideScanPlan plan_p)
-  : plan(std::move(plan_p)) {}
-
-void ServerSideScanPlanProvider::LoadManifestList() {}
-
-void ServerSideScanPlanProvider::ReadDeleteManifests(
-  std::span<const idx_t> manifest_indexes, idx_t filter_count) {}
-
 void ServerSideScanPlanProvider::StartDataManifestScan(
   const std::vector<bool>& matching_manifests, idx_t filter_count) {
   if (data_manifest_scan_started) {
@@ -60,29 +51,12 @@ ServerSideScanPlanProvider::GetDeleteFiles(
   return result;
 }
 
-bool ServerSideScanPlanProvider::TryGetNextBatch(
-  IcebergDataViewCursor& cursor) {
-  return cursor.has_current_batch || read_state.TryReadBatch(cursor);
-}
-
-void ServerSideScanPlanProvider::FinishScanTasks() {}
-
 bool ServerSideScanPlanProvider::DeleteFileAppliesToDataFile(
   const std::string& data_file_path,
   const IcebergFileIdentity& delete_file) const {
   auto refs = plan.delete_files_by_data_file.find(data_file_path);
   return refs != plan.delete_files_by_data_file.end() &&
          refs->second.count(delete_file);
-}
-
-const std::vector<IcebergManifestListEntry>&
-ServerSideScanPlanProvider::DataManifests() {
-  return plan.data_manifests;
-}
-
-const std::vector<IcebergManifestListEntry>&
-ServerSideScanPlanProvider::DeleteManifests() {
-  return plan.delete_manifests;
 }
 
 }  // namespace duckdb

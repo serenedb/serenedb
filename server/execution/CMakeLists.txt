@@ -289,7 +289,6 @@ sdb_unity_sources(
     execution_scan
     scan/column_data_scan.cpp
     scan/dummy_scan.cpp
-    scan/empty_result.cpp
     scan/expression_scan.cpp
     scan/positional_scan.cpp
     scan/row_group_reorderer.cpp

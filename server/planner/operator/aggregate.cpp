@@ -24,15 +24,6 @@
 
 namespace duckdb {
 
-LogicalAggregate::LogicalAggregate(
-  TableIndex group_index, TableIndex aggregate_index,
-  std::vector<std::unique_ptr<Expression>> select_list)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY,
-                    std::move(select_list)),
-    distinct_validity(TupleDataValidityType::CAN_HAVE_NULL_VALUES),
-    group_index(group_index),
-    aggregate_index(aggregate_index) {}
-
 const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
   if (binding.table_index == group_index) {
     return *groups[binding.column_index];
@@ -48,11 +39,6 @@ const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("LogicalAggregate::GetExpression - incorrect table index"));
-}
-
-const Expression& LogicalAggregate::GetGroupExpression(
-  ProjectionIndex group_col_idx) const {
-  return GetExpression(ColumnBinding(group_index, group_col_idx));
 }
 
 bool LogicalAggregate::IgnoresDuplicates() const {

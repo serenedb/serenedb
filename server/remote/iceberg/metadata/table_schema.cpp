@@ -62,7 +62,7 @@ void IcebergTableSchema::PopulateSourceIdMap(
     if (parent) {
       auto primary = parent->GetPrimaryIndex();
       auto child_indexes = parent->GetChildIndexes();
-      child_indexes.push_back(ColumnIndex(i));
+      child_indexes.emplace_back(i);
       new_index = ColumnIndex(primary, child_indexes);
     } else {
       new_index = ColumnIndex(i);
@@ -145,8 +145,8 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
   D_ASSERT(!path.empty());
 
   optional_ptr<const IcebergColumnDefinition> result;
-  for (idx_t i = 0; i < columns.size(); i++) {
-    auto& column = *columns[i];
+  for (const auto& entry : columns) {
+    auto& column = *entry;
     if (column.name != path[0]) {
       continue;
     }
@@ -222,11 +222,6 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::RemoveColumn(
     res->columns.push_back(column->Copy());
   }
   return res;
-}
-
-const LogicalType& IcebergTableSchema::GetColumnTypeFromFieldId(
-  idx_t field_id) const {
-  return GetColumnByFieldId(field_id).type;
 }
 
 bool IcebergTableSchema::Equals(const IcebergTableSchema& other) const {

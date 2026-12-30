@@ -52,14 +52,6 @@ bool HasOffset(WindowBoundary boundary) {
 
 }  // namespace
 
-WindowExpression::WindowExpression()
-  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW} {
-}
-
-WindowExpression::WindowExpression(QualifiedName function_name)
-  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW},
-    qualified_name{std::move(function_name)} {}
-
 std::unique_ptr<WindowExpression> WindowExpression::Builtin(
   Identifier name, sdb::catalog::Kind kind) {
   auto result = std::make_unique<WindowExpression>(std::move(name));

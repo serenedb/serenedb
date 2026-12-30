@@ -17,7 +17,6 @@
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/list.hpp"
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/deep_copy.hpp"
 #include "server/planner/operator/filter.hpp"
@@ -26,8 +25,6 @@
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 
 namespace duckdb {
-
-CTEInlining::CTEInlining(Optimizer& optimizer_p) : optimizer(optimizer_p) {}
 
 std::unique_ptr<LogicalOperator> CTEInlining::Optimize(
   std::unique_ptr<LogicalOperator> op) {
@@ -58,16 +55,15 @@ bool CTEInlining::RegisterScans(std::unique_ptr<LogicalOperator>& op) {
   return has_cte;
 }
 
-void CTEInlining::UnregisterScans(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto entry = scan_index.find(&op);
-    D_ASSERT(entry != scan_index.end());
-    scans[entry->second].op = nullptr;
-    scan_index.erase(entry);
-  }
-  for (auto& child : op.children) {
-    UnregisterScans(*child);
-  }
+void CTEInlining::UnregisterScans(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+      auto entry = scan_index.find(&op);
+      D_ASSERT(entry != scan_index.end());
+      scans[entry->second].op = nullptr;
+      scan_index.erase(entry);
+    }
+  });
 }
 
 void CTEInlining::MoveScan(std::unique_ptr<LogicalOperator>& slot) {
@@ -81,83 +77,29 @@ void CTEInlining::MoveScan(std::unique_ptr<LogicalOperator>& slot) {
 
 [[maybe_unused]] static idx_t CountBaseTableReferences(
   const LogicalOperator& op) {
-  idx_t number_of_references = 0;
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    number_of_references++;
-  }
-  for (auto& child : op.children) {
-    number_of_references += CountBaseTableReferences(*child);
-  }
-
-  return number_of_references;
+  idx_t count = 0;
+  LogicalOperatorVisitor::EnumerateOperators(
+    op, [&](const LogicalOperator& child) {
+      count += child.type == LogicalOperatorType::LOGICAL_GET;
+    });
+  return count;
 }
 
-[[maybe_unused]] static idx_t CountCTEReferences(const LogicalOperator& op,
-                                                 TableIndex cte_index) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte = downCast<LogicalCTERef>(op);
-    if (cte.cte_index == cte_index) {
-      return 1;
+static bool EndsIn(const LogicalOperator& op,
+                   std::initializer_list<LogicalOperatorType> types) {
+  const auto* current = &op;
+  while (!absl::c_linear_search(types, current->type)) {
+    if (current->children.size() != 1) {
+      return false;
     }
+    current = current->children[0].get();
   }
-  idx_t number_of_references = 0;
-  for (auto& child : op.children) {
-    number_of_references += CountCTEReferences(*child, cte_index);
-  }
-
-  return number_of_references;
-}
-
-static bool ContainsLimit(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_LIMIT ||
-      op.type == LogicalOperatorType::LOGICAL_TOP_N) {
-    return true;
-  }
-  if (op.children.size() != 1) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (ContainsLimit(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return true;
 }
 
 bool CTEInlining::EndsInAggregate(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-    case LogicalOperatorType::LOGICAL_WINDOW:
-      return true;
-    default:
-      break;
-  }
-  if (op.children.size() != 1) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (EndsInAggregate(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-static bool EndsInDummyScan(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN ||
-      op.type == LogicalOperatorType::LOGICAL_EMPTY_RESULT ||
-      op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    return true;
-  }
-  if (op.children.size() != 1) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (EndsInDummyScan(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return EndsIn(op, {LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY,
+                     LogicalOperatorType::LOGICAL_WINDOW});
 }
 
 CTEInlining::SubtreeInfo CTEInlining::TryInlining(
@@ -195,7 +137,8 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
       ref_count++;
     }
   }
-  D_ASSERT_V(ref_count == CountCTEReferences(*op, cte.table_index));
+  D_ASSERT_V(ref_count ==
+             LogicalOperatorVisitor::CountCTEReaders(*op, cte.table_index));
   D_ASSERT_V(definition.has_side_effects == cte.children[0]->HasSideEffects());
   D_ASSERT_V(definition.base_table_references ==
              CountBaseTableReferences(*cte.children[0]));
@@ -250,7 +193,12 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
     return kept;
   }
 
-  const bool is_cheap_to_inline = EndsInDummyScan(*op->children[0]);
+  const bool is_cheap_to_inline =
+    EndsIn(*op->children[0], {
+                               LogicalOperatorType::LOGICAL_DUMMY_SCAN,
+                               LogicalOperatorType::LOGICAL_EMPTY_RESULT,
+                               LogicalOperatorType::LOGICAL_CTE_REF,
+                             });
 
   // Check how many base table references the CTE has
   auto base_table_references = definition.base_table_references;
@@ -265,7 +213,9 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   // even if only a part of the CTE result is needed.
   // Therefore, we check if the CTE Scans are below the LIMIT or TOP_N operator
   // and if so, we try to inline the CTE definition.
-  if (is_cheap_to_inline || ContainsLimit(*op->children[1])) {
+  if (is_cheap_to_inline ||
+      EndsIn(*op->children[1], {LogicalOperatorType::LOGICAL_LIMIT,
+                                LogicalOperatorType::LOGICAL_TOP_N})) {
     // this CTE is referenced multiple times and has a limit, we want to inline
     // it
     return inline_copies(PlanCopyRows::MUST_MATCH);

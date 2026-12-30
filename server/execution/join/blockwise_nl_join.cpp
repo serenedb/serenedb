@@ -11,6 +11,8 @@
 
 #include "server/execution/join/blockwise_nl_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -137,9 +139,7 @@ class BlockwiseNLJoinState : public CachingOperatorState {
     if (op.join_type != JoinType::SEMI && op.join_type != JoinType::ANTI) {
       return;
     }
-    for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; i++) {
-      found_match[i] = false;
-    }
+    absl::c_fill(found_match, false);
   }
 
   bool SupportsReuse() const override { return true; }
@@ -159,13 +159,8 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
   auto result =
     std::make_unique<BlockwiseNLJoinState>(context, gstate.right_chunks, *this);
   if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-    std::vector<LogicalType> intermediate_types;
-    for (auto& type : children[0].get().GetTypes()) {
-      intermediate_types.emplace_back(type);
-    }
-    for (auto& type : children[1].get().GetTypes()) {
-      intermediate_types.emplace_back(type);
-    }
+    auto intermediate_types = children[0].get().GetTypes();
+    intermediate_types.append_range(children[1].get().GetTypes());
     result->intermediate_chunk.Initialize(Allocator::DefaultAllocator(),
                                           intermediate_types);
   }

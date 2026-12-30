@@ -247,7 +247,9 @@ class RemoteFileSystem : public duckdb::FileSystem {
   virtual std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) = 0;
-  virtual bool ProbeWithRange(const Failure& failure) const;
+  virtual bool ProbeWithRange(const Failure& failure) const {
+    return failure.status != 404 && failure.status != 301;
+  }
   virtual http::Stats* StatsOf(QueryState& query,
                                duckdb::optional_ptr<duckdb::FileOpener> opener);
 

@@ -261,49 +261,19 @@ static LogicalType GetJSONType(const CastFunctionSet& casts,
     case LogicalTypeId::VARIANT:
       return LogicalType::JSON();
     case LogicalTypeId::LIST:
-      return LogicalType::LIST(
-        GetJSONType(casts, ListType::GetChildType(type), use));
     case LogicalTypeId::ARRAY:
-      return LogicalType::ARRAY(
-        GetJSONType(casts, ArrayType::GetChildType(type), use),
-        ArrayType::GetSize(type));
-    // Struct and MAP are treated as JSON values
-    case LogicalTypeId::STRUCT: {
-      child_list_t<LogicalType> child_types;
-      child_types.reserve(StructType::GetChildTypes(type).size());
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        child_types.emplace_back(child_type.first,
-                                 GetJSONType(casts, child_type.second, use));
-      }
-      return LogicalType::STRUCT(child_types);
-    }
+    case LogicalTypeId::STRUCT:
     // A TUPLE is an unnamed struct: it is serialized as a JSON array (matching
     // how Python serializes tuples)
-    case LogicalTypeId::TUPLE: {
-      std::vector<LogicalType> child_types;
-      irs::containers::ReserveMore(child_types,
-                                   StructType::GetChildTypes(type).size());
-      for (const auto& child_type : StructType::GetChildTypes(type)) {
-        child_types.push_back(GetJSONType(casts, child_type.second, use));
-      }
-      return LogicalType::TUPLE(std::move(child_types));
-    }
+    case LogicalTypeId::TUPLE:
+    case LogicalTypeId::UNION:
+      return TypeVisitor::ReplaceChildren(type, [&](const LogicalType& child) {
+        return GetJSONType(casts, child, use);
+      });
     case LogicalTypeId::MAP: {
       return LogicalType::MAP(
         MapType::KeyType(type),
         GetJSONType(casts, MapType::ValueType(type), use));
-    }
-    case LogicalTypeId::UNION: {
-      child_list_t<LogicalType> member_types;
-      member_types.reserve(UnionType::GetMemberCount(type));
-      for (idx_t member_idx = 0; member_idx < UnionType::GetMemberCount(type);
-           member_idx++) {
-        auto& member_name = UnionType::GetMemberName(type, member_idx);
-        auto& member_type = UnionType::GetMemberType(type, member_idx);
-        member_types.emplace_back(member_name,
-                                  GetJSONType(casts, member_type, use));
-      }
-      return LogicalType::UNION(member_types);
     }
     // All other types (e.g. date) are cast to VARCHAR
     default:
@@ -331,7 +301,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(
                   "argument ",
                   SQLQuotedIdentifier::ToString(arguments[i]->GetName())));
       }
-      bound_arguments.push_back(LogicalType::VARCHAR);
+      bound_arguments.emplace_back(LogicalType::VARCHAR);
     } else {
       // Value, cast to types that we can put in JSON
       bound_arguments.push_back(GetJSONType(casts, type, JSONFor::SQL));
@@ -859,7 +829,7 @@ static JSONTexts EncodeTimestampsTZ(JSONEncodeContext& ctx, Vector& value_v,
 
 static bool EncodesAsValueText(const JSONEncodeContext& ctx,
                                const LogicalType& type) {
-  if (IsCopyTimestampType(type.id())) {
+  if (type.IsTimestamp()) {
     return !ctx.options.timestamp_format;
   }
   switch (type.id()) {
@@ -1926,7 +1896,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
       // We skip this one here as it's handled in json_functions.cpp
       continue;
     }
-    const auto source_type = [&]() -> LogicalType {
+    const auto source_type = [&] -> LogicalType {
       switch (type.id()) {
         case LogicalTypeId::STRUCT:
           return LogicalType::STRUCT({{"any", LogicalType::ANY}});

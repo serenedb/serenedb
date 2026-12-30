@@ -256,6 +256,20 @@ TEST(PreparedHandleTest, BindingDuringStreamingPreservesAllRows) {
   }
 }
 
+TEST(PreparedHandleTest, BindingDuringStreamingKeepsTheTimeLimit) {
+  Connection con;
+  con.Query("SET max_streaming_buffer_size = '1KB'")->ThrowIfError();
+  con.Query("SET max_execution_time = 3600000")->ThrowIfError();
+  QueryResultStream stream{con.Submit("SELECT i FROM range_st(50000) t(i)")};
+  ASSERT_TRUE(stream.Fetch());
+  const auto limit = con.context->query_deadline.load();
+  ASSERT_TRUE(limit.IsValid());
+  BindOne(con, "SELECT 1");
+  EXPECT_EQ(con.context->query_deadline.load(), limit);
+  EXPECT_THROW(BindOne(con, "SELECT * FROM absent_table"), std::exception);
+  EXPECT_EQ(con.context->query_deadline.load(), limit);
+}
+
 TEST(PreparedHandleTest, RegistrationFollowsTheHandleLifetime) {
   Connection con;
   const auto listed = [&] {

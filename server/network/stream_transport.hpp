@@ -474,8 +474,10 @@ class StreamTransport : public TransportBase {
   void ClearDeadline() { _alarm.deadline.store(0, std::memory_order_relaxed); }
 
   ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
-    if (context.query_deadline.IsValid()) [[unlikely]] {
-      SetQueryDeadline(static_cast<int64_t>(context.query_deadline.GetIndex()));
+    const auto deadline =
+      context.query_deadline.load(std::memory_order_relaxed);
+    if (deadline.IsValid()) [[unlikely]] {
+      SetQueryDeadline(static_cast<int64_t>(deadline.GetIndex()));
     }
     return Park();
   }

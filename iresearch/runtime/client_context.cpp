@@ -35,7 +35,7 @@ namespace {
 
 ABSL_CONST_INIT absl::Mutex gAwaitMutex{absl::kConstInit};
 
-bool DeadlinePassed(const optional_idx& deadline) {
+bool DeadlinePassed(optional_idx deadline) {
   return deadline.IsValid() &&
          static_cast<idx_t>(TimePoint::Now()) >= deadline.GetIndex();
 }
@@ -109,7 +109,7 @@ void ClientContext::ClearInterrupt() {
 }
 
 void ClientContext::SetDeadline(optional_idx deadline) {
-  query_deadline = deadline;
+  query_deadline.store(deadline, std::memory_order_relaxed);
   _scheduler_account->interrupts.SetDeadline(deadline);
 }
 
@@ -122,21 +122,23 @@ void ClientContext::InterruptCheck() const {
   if (IsInterrupted()) {
     throw InterruptException();
   }
-  if (DeadlinePassed(query_deadline)) {
+  if (DeadlinePassed(query_deadline.load(std::memory_order_relaxed))) {
     throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
   }
 }
 
 bool ClientContext::InterruptPending() const {
-  return IsInterrupted() || DeadlinePassed(query_deadline);
+  return IsInterrupted() ||
+         DeadlinePassed(query_deadline.load(std::memory_order_relaxed));
 }
 
 absl::Duration ClientContext::TimeLeft() const {
-  if (!query_deadline.IsValid()) {
+  const auto deadline = query_deadline.load(std::memory_order_relaxed);
+  if (!deadline.IsValid()) {
     return absl::InfiniteDuration();
   }
   const auto left =
-    static_cast<int64_t>(query_deadline.GetIndex()) - TimePoint::Now();
+    static_cast<int64_t>(deadline.GetIndex()) - TimePoint::Now();
   return absl::Nanoseconds(TimePoint::ToNanos(left));
 }
 

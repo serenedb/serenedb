@@ -104,7 +104,7 @@ class ClientContext {
   const std::shared_ptr<SessionMemory> memory;
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
-  optional_idx query_deadline;
+  std::atomic<optional_idx> query_deadline;
   std::shared_ptr<Logger> logger;
   ClientConfig config;
   QueryCounters counters;

@@ -13,12 +13,12 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/sort/ordered_bytes.hpp"
 
 namespace duckdb {
 
@@ -55,14 +55,6 @@ enum class VariantComparisonType : uint8_t {
 };
 
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type);
-template<typename T>
-void VariantAppendFixedKey(T value, std::string& key) {
-  data_t bytes[sizeof(T)];
-  Radix::EncodeData<T>(bytes, value);
-  key.append(const_char_ptr_cast(bytes), sizeof(T));
-}
-void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
-                            std::string& key);
 bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
                          VariantLogicalType right_type,
                          const VariantNode& right);
@@ -100,6 +92,10 @@ class VariantKeyEncoder {
 
  private:
   struct OpenValue {
+    template<typename CHILDREN, typename... ARGS>
+    explicit OpenValue(std::in_place_type_t<CHILDREN> type, const ARGS&... args)
+      : children(type, args...) {}
+
     std::variant<VariantArrayIterator, VariantObjectIterator> children;
     idx_t next = 0;
   };

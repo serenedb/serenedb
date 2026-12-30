@@ -90,6 +90,22 @@ struct SignificantDigits {
   auto operator<=>(const SignificantDigits& other) const = default;
 };
 
+template<typename WRITE>
+void Append(char first, idx_t bytes, std::string& key, WRITE&& write) {
+  const auto start = key.size();
+  key.resize_and_overwrite(start + 1 + bytes, [&](char* data, size_t size) {
+    data[start] = first;
+    write(data_ptr_cast(data + start + 1));
+    return size;
+  });
+}
+
+template<typename T>
+void AppendFixed(VariantComparisonType rank, T value, std::string& key) {
+  Append(static_cast<char>(rank), sizeof(T), key,
+         [&](data_ptr_t out) { Radix::EncodeData<T>(out, value); });
+}
+
 void AppendDigits(bool negative, const SignificantDigits& number,
                   std::string& key) {
   const auto digits = number.digits;
@@ -131,7 +147,8 @@ IRS_NO_INLINE void AppendLongNumber(double nearest,
   if (negative) {
     order = 0 <=> order;
   }
-  VariantAppendFixedKey(Radix::EncodeDouble(nearest) - (order < 0), key);
+  AppendFixed(VariantComparisonType::NUMBER,
+              Radix::EncodeDouble(nearest) - (order < 0), key);
   if (order != 0) {
     AppendDigits(negative, number, key);
   }
@@ -274,17 +291,25 @@ double NearestDouble(VariantLogicalType type_id, const VariantNode& node) {
   return result;
 }
 
+void AppendNumber(VariantLogicalType type_id, const VariantNode& node,
+                  std::string& key) {
+  VisitNumber(type_id, node,
+              [&](double nearest, const SignificantDigits& number) {
+                if (number.digits.empty()) {
+                  AppendFixed(VariantComparisonType::NUMBER, nearest, key);
+                } else {
+                  AppendLongNumber(nearest, number, key);
+                }
+              });
+}
+
 constexpr char LIST_DELIMITER = 0;
 constexpr char OBJECT_ENTRY = 1;
 
 template<typename OPERATOR>
-void AppendText(string_t text, std::string& key) {
-  const auto start = key.size();
-  key.resize_and_overwrite(
-    start + OPERATOR::GetEncodeLength(text), [&](char* data, size_t size) {
-      OPERATOR::template Encode<false>(data_ptr_cast(data + start), text);
-      return size;
-    });
+void AppendText(char first, const string_t& text, std::string& key) {
+  Append(first, OPERATOR::GetEncodeLength(text), key,
+         [&](data_ptr_t out) { OPERATOR::template Encode<false>(out, text); });
 }
 
 }  // namespace
@@ -354,18 +379,6 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
   }
 }
 
-void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
-                            std::string& key) {
-  VisitNumber(type_id, node,
-              [&](double nearest, const SignificantDigits& number) {
-                if (number.digits.empty()) {
-                  VariantAppendFixedKey(nearest, key);
-                } else {
-                  AppendLongNumber(nearest, number, key);
-                }
-              });
-}
-
 bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
                          VariantLogicalType right_type,
                          const VariantNode& right) {
@@ -380,8 +393,8 @@ bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
   }
   std::string left_key;
   std::string right_key;
-  VariantAppendNumberKey(left_type, left, left_key);
-  VariantAppendNumberKey(right_type, right, right_key);
+  AppendNumber(left_type, left, left_key);
+  AppendNumber(right_type, right, right_key);
   return left_key == right_key;
 }
 
@@ -433,21 +446,23 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
   const auto type_id = node.GetTypeId();
   const auto comparison_type = GetVariantComparisonType(type_id);
   // write the type rank - this guarantees values are ordered by type first
-  key.push_back(static_cast<char>(comparison_type));
+  const auto rank = static_cast<char>(comparison_type);
 
   switch (comparison_type) {
     case VariantComparisonType::NULL_VALUE:
       // no payload - the rank fully describes the value
+      key.push_back(rank);
       break;
     case VariantComparisonType::BOOLEAN:
-      key.push_back(type_id == VariantLogicalType::BOOL_TRUE ? 1 : 0);
+      AppendFixed(comparison_type, type_id == VariantLogicalType::BOOL_TRUE,
+                  key);
       break;
     // all numbers fold into the NUMBER rank and compare by numeric value
     case VariantComparisonType::NUMBER:
-      VariantAppendNumberKey(type_id, node, key);
+      AppendNumber(type_id, node, key);
       break;
     case VariantComparisonType::UUID:
-      VariantAppendFixedKey(node.GetData<hugeint_t>(), key);
+      AppendFixed(comparison_type, node.GetData<hugeint_t>(), key);
       break;
     // DATE and all (non-tz) TIMESTAMP precisions fold into the TIMESTAMP rank
     // and compare as the number of nanoseconds since the epoch (DATE compares
@@ -456,30 +471,32 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
     // the full range of each type. The type rank already separates the tz /
     // non-tz groups.
     case VariantComparisonType::TIMESTAMP:
-      VariantAppendFixedKey(VariantGetTimestampValue(type_id, node), key);
+      AppendFixed(comparison_type, VariantGetTimestampValue(type_id, node),
+                  key);
       break;
     case VariantComparisonType::TIMESTAMP_TZ:
-      VariantAppendFixedKey(VariantGetTimestampTZValue(type_id, node), key);
+      AppendFixed(comparison_type, VariantGetTimestampTZValue(type_id, node),
+                  key);
       break;
     // TIME precisions fold into the TIME rank and compare as nanoseconds since
     // midnight (fits in int64)
     case VariantComparisonType::TIME:
-      VariantAppendFixedKey(VariantGetTimeValue(type_id, node), key);
+      AppendFixed(comparison_type, VariantGetTimeValue(type_id, node), key);
       break;
     case VariantComparisonType::TIME_TZ:
       // TIME WITH TIME ZONE requires a dedicated byte-comparable transform
-      VariantAppendFixedKey(node.GetData<dtime_tz_t>().sort_key(), key);
+      AppendFixed(comparison_type, node.GetData<dtime_tz_t>().sort_key(), key);
       break;
     case VariantComparisonType::INTERVAL:
       // normalize the interval so that equal intervals encode identically
-      VariantAppendFixedKey(node.GetData<interval_t>().Normalize(), key);
+      AppendFixed(comparison_type, node.GetData<interval_t>().Normalize(), key);
       break;
     case VariantComparisonType::VARCHAR:
-      AppendText<SortKeyVarcharOperator>(node.GetString(), key);
+      AppendText<SortKeyVarcharOperator>(rank, node.GetString(), key);
       break;
     case VariantComparisonType::BLOB:
     case VariantComparisonType::GEOMETRY:
-      AppendText<SortKeyBlobOperator>(node.GetString(), key);
+      AppendText<SortKeyBlobOperator>(rank, node.GetString(), key);
       break;
     case VariantComparisonType::BITSTRING: {
       // BIT is ordered by its logical bit sequence, not by its raw bytes -
@@ -488,20 +505,24 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
       // (a prefix) sorts before a longer one
       auto bitstring = node.GetString();
       auto bit_length = Bit::BitLength(bitstring);
-      for (idx_t bit_idx = 0; bit_idx < bit_length; bit_idx++) {
-        key.push_back(static_cast<char>(Bit::SortKeyByte(bitstring, bit_idx)));
-      }
-      key.push_back(SortKeyWord::STRING_DELIMITER);
+      Append(rank, bit_length + 1, key, [&](data_ptr_t out) {
+        for (idx_t bit_idx = 0; bit_idx < bit_length; bit_idx++) {
+          out[bit_idx] = Bit::SortKeyByte(bitstring, bit_idx);
+        }
+        out[bit_length] = SortKeyWord::STRING_DELIMITER;
+      });
       break;
     }
     case VariantComparisonType::ARRAY:
-      open.push_back({.children = node.GetArrayChildren()});
+      key.push_back(rank);
+      open.emplace_back(std::in_place_type<VariantArrayIterator>, node);
       return true;
     case VariantComparisonType::OBJECT:
       // process the children in string-sorted key order so that objects that
       // only differ in key order compare equal
-      open.push_back({.children = node.GetObjectChildren(
-                        VariantIterationOrder::LEXICOGRAPHIC)});
+      key.push_back(rank);
+      open.emplace_back(std::in_place_type<VariantObjectIterator>, node,
+                        VariantIterationOrder::LEXICOGRAPHIC);
       return true;
   }
   return false;
@@ -521,8 +542,7 @@ bool VariantKeyEncoder::AppendChildren() {
     std::get<VariantObjectIterator>(children).OrderedEntries();
   while (next != entries.size()) {
     const auto& entry = entries[next++];
-    key.push_back(OBJECT_ENTRY);
-    AppendText<SortKeyVarcharOperator>(entry.key, key);
+    AppendText<SortKeyVarcharOperator>(OBJECT_ENTRY, entry.key, key);
     if (AppendNode(entry.value)) {
       return false;
     }

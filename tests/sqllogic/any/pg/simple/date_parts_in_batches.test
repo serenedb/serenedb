@@ -168,6 +168,17 @@ rows	months	total	hours	hour_total
 
 
 query
+SELECT share, count(extract(month FROM x)) AS months, sum(extract(month FROM x))::BIGINT AS month_total, sum(extract(year FROM x)) FILTER (WHERE isfinite(x))::BIGINT AS year_total, sum(extract(hour FROM t))::BIGINT AS hour_total, sum(extract(doy FROM t))::BIGINT AS day_total FROM (SELECT share, CASE WHEN id % 10 >= share THEN d WHEN id % 3 = 0 THEN '12345-01-31' WHEN id % 3 = 1 THEN '0044-03-15 BC' ELSE 'infinity' END AS x, CASE WHEN id % 10 >= share THEN ts WHEN id % 3 = 0 THEN '12345-01-31 10:00:00' ELSE '-infinity' END AS t FROM days CROSS JOIN (VALUES (1), (3), (5), (8), (10)) AS s(share)) AS q GROUP BY share ORDER BY share;
+----
+share	months	month_total	year_total	hour_total	day_total
+1	5309	32821	12712058	59248	917836
+3	5019	27298	15356292	50527	727983
+5	4729	21823	18000523	41812	537836
+8	4292	13534	21962321	28709	252004
+10	4000	8000	24602000	20000	62000
+
+
+query
 SELECT extract(year FROM d) AS year, count(*) AS rows FROM days WHERE extract(month FROM d) = 2 AND extract(day FROM d) = 29 GROUP BY 1 ORDER BY 1 LIMIT 12;
 ----
 year	rows

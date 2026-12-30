@@ -181,6 +181,17 @@ rows	infinite	total
 
 
 query
+SELECT share, count(*) FILTER (WHERE x = 'infinity') AS infinite, count(*) FILTER (WHERE isfinite(x) AND x > '10000-01-01') AS far, sum(floor(extract(epoch FROM x))::BIGINT) FILTER (WHERE isfinite(x)) AS total FROM (SELECT share, CASE WHEN id % 10 >= share THEN ts WHEN id % 3 = 0 THEN '12345-01-31 10:00:00' ELSE 'infinity' END + INTERVAL '1 month 2 days' AS x FROM days CROSS JOIN (VALUES (1), (3), (5), (8), (10)) AS s(share)) AS q GROUP BY share ORDER BY share;
+----
+share	infinite	far	total
+1	400	200	84255681378813
+3	1200	600	211054520851126
+5	2000	1000	337855930057073
+8	3200	1600	528037470052030
+10	4000	2000	654817204800000
+
+
+query
 SELECT count(*) AS rows FROM days WHERE ts >= TIMESTAMP '2020-02-29' - INTERVAL '3 months' AND ts + INTERVAL '1 month' < TIMESTAMP '2020-02-29' + INTERVAL '1 year';
 ----
 rows

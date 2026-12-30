@@ -27,9 +27,9 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -533,9 +533,7 @@ class FromVariantCast {
   static bool TryCast(CAST&& cast) {
     try {
       return cast();
-    } catch (const BinderException&) {
-      return false;
-    } catch (const TypeMismatchException&) {
+    } catch (const irs::SyntaxErrorOrAccessRuleViolation&) {
       return false;
     }
   }
@@ -559,7 +557,8 @@ class FromVariantCast {
       has_failed = true;
       auto error = absl::StrCat(reason(), " to '", target.ToString(), "'");
       if (!parameters.error_message) {
-        throw ConversionException(error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(error));
       }
       *parameters.error_message = std::move(error);
     }

@@ -26,7 +26,6 @@
 #include <absl/time/time.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/refresh.hpp"
 #include "server/remote/source.hpp"

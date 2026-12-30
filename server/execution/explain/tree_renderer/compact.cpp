@@ -14,6 +14,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
@@ -54,7 +55,7 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   const auto bytes_written = deterministic ? 0 : counters.bytes_written.load();
   ss << "QUERY ("
      << absl::StrCat(
-          StringUtil::Format("time=%.4fs", total_time),
+          absl::StrFormat("time=%.4fs", total_time),
           bytes_read > 0 ? ", read=" : "",
           bytes_read > 0
             ? StringUtil::BytesToHumanReadableString(bytes_read, 1000)

@@ -39,6 +39,7 @@ target_sources(
         index_scan/profile.cpp
         index_scan/pushdown.cpp
         index_scan/score_explanation.cpp
+        index_scan/small_batches.cpp
         index_scan/source/external_lookup.cpp
         index_scan/source/factory.cpp
         index_scan/source/native.cpp

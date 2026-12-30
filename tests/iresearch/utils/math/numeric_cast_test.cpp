@@ -25,15 +25,15 @@
 #include <cstdint>
 #include <limits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-using duckdb::InternalException;
 using duckdb::NumericCast;
 using duckdb::RoundToNearestEven;
+using irs::InternalError;
 
 TEST(NumericCastTest, NarrowingAndSignednessBoundaries) {
   constexpr auto kMaxUnsigned = std::numeric_limits<uint8_t>::max();
@@ -42,34 +42,33 @@ TEST(NumericCastTest, NarrowingAndSignednessBoundaries) {
   EXPECT_EQ(NumericCast<uint16_t>(kMaxUnsigned), kMaxUnsigned);
   EXPECT_EQ(NumericCast<uint16_t>(uint8_t{0}), 0);
   EXPECT_EQ(NumericCast<uint8_t>(uint16_t{kMaxUnsigned}), kMaxUnsigned);
-  EXPECT_THROW(NumericCast<uint8_t>(uint16_t{kMaxUnsigned + 1}),
-               InternalException);
+  EXPECT_THROW(NumericCast<uint8_t>(uint16_t{kMaxUnsigned + 1}), InternalError);
 
   EXPECT_EQ(NumericCast<int16_t>(kMaxSigned), kMaxSigned);
   EXPECT_EQ(NumericCast<int16_t>(kMinSigned), kMinSigned);
   EXPECT_EQ(NumericCast<int8_t>(int16_t{kMaxSigned}), kMaxSigned);
-  EXPECT_THROW(NumericCast<int8_t>(int16_t{kMaxSigned + 1}), InternalException);
-  EXPECT_THROW(NumericCast<int8_t>(int16_t{kMinSigned - 1}), InternalException);
+  EXPECT_THROW(NumericCast<int8_t>(int16_t{kMaxSigned + 1}), InternalError);
+  EXPECT_THROW(NumericCast<int8_t>(int16_t{kMinSigned - 1}), InternalError);
 
   EXPECT_EQ(NumericCast<int8_t>(uint8_t{kMaxSigned}), kMaxSigned);
   EXPECT_EQ(NumericCast<int8_t>(uint8_t{0}), 0);
-  EXPECT_THROW(NumericCast<int8_t>(kMaxUnsigned), InternalException);
+  EXPECT_THROW(NumericCast<int8_t>(kMaxUnsigned), InternalError);
   EXPECT_EQ(NumericCast<uint8_t>(kMaxSigned), kMaxSigned);
-  EXPECT_THROW(NumericCast<uint8_t>(kMinSigned), InternalException);
+  EXPECT_THROW(NumericCast<uint8_t>(kMinSigned), InternalError);
 
-  EXPECT_THROW(NumericCast<uint64_t>(int8_t{-1}), InternalException);
-  EXPECT_THROW(NumericCast<uint64_t>(int16_t{-1}), InternalException);
-  EXPECT_THROW(NumericCast<uint64_t>(int32_t{-1}), InternalException);
-  EXPECT_THROW(NumericCast<uint64_t>(int64_t{-1}), InternalException);
+  EXPECT_THROW(NumericCast<uint64_t>(int8_t{-1}), InternalError);
+  EXPECT_THROW(NumericCast<uint64_t>(int16_t{-1}), InternalError);
+  EXPECT_THROW(NumericCast<uint64_t>(int32_t{-1}), InternalError);
+  EXPECT_THROW(NumericCast<uint64_t>(int64_t{-1}), InternalError);
 
   constexpr auto kMax = std::numeric_limits<uint64_t>::max();
-  EXPECT_THROW(NumericCast<int64_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<int32_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<uint32_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<int16_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<uint16_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<int8_t>(kMax), InternalException);
-  EXPECT_THROW(NumericCast<uint8_t>(kMax), InternalException);
+  EXPECT_THROW(NumericCast<int64_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<int32_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<uint32_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<int16_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<uint16_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<int8_t>(kMax), InternalError);
+  EXPECT_THROW(NumericCast<uint8_t>(kMax), InternalError);
 }
 
 TEST(NumericCastTest, NearestEvenIgnoresHardwareRoundingMode) {

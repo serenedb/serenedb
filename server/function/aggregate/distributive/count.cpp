@@ -12,7 +12,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -33,10 +34,12 @@ struct BaseCountFunction {
     STATE repeated_count;
     if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count),
                                         repeated_count)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
     if (!TryAddOperator::Operation(target, repeated_count, target)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
   }
 

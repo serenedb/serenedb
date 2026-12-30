@@ -282,29 +282,38 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (_must.empty() || !_should.empty()) {
     return Filter::CompileTermIterator(reader);
   }
+  std::span<const TermClause> terms{_must.terms};
+  const Filter* walked = terms.empty() ? _must.filters.front().get() : nullptr;
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size());
-  TermIterator::ptr lead;
-  std::span<const Filter::ptr> rest{_must.filters};
-  if (!_must.terms.empty()) {
-    const std::span terms{_must.terms};
-    lead = std::make_unique<TermsIterator>(reader, terms.first(1));
-    for (const auto& term : terms.subspan(1)) {
-      preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
+  for (const auto& child : _must.filters) {
+    if (child.get() == walked) {
+      continue;
     }
+    auto pred = child->CompileTermPredicate();
+    if (!pred) {
+      pred = walked ? walked->CompileTermPredicate() : nullptr;
+      if (walked && !pred) {
+        return Filter::CompileTermIterator(reader);
+      }
+      walked = child.get();
+    }
+    if (pred) {
+      preds.push_back(std::move(pred));
+    }
+  }
+  TermIterator::ptr lead;
+  if (walked) {
+    lead = walked->CompileTermIterator(reader);
   } else {
-    lead = _must.filters.front()->CompileTermIterator(reader);
-    rest = rest.subspan(1);
+    lead = std::make_unique<TermsIterator>(reader, terms.first(1));
+    terms = terms.subspan(1);
   }
   if (!lead) {
     return Filter::CompileTermIterator(reader);
   }
-  for (const auto& child : rest) {
-    auto pred = child->CompileTermPredicate();
-    if (!pred) {
-      return Filter::CompileTermIterator(reader);
-    }
-    preds.push_back(std::move(pred));
+  for (const auto& term : terms) {
+    preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
   }
   for (const auto& term : _must_not.terms) {
     preds.push_back(std::make_unique<NegatedPredicate>(

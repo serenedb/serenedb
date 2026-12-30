@@ -457,7 +457,7 @@ Filter::ptr LowerExactLevenshtein(const FieldTarget& target,
 }
 
 TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
-  if (!options().source) {
+  if (!options().source || options().max_terms != 0) {
     return nullptr;
   }
   return options().source->Predicate();

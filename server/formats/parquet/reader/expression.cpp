@@ -147,6 +147,11 @@ void ExpressionColumnReader::Select(ColumnReaderInput& input, Vector& result,
                          approved_tuple_count);
   }
   intermediate_chunk.SetChildCardinality(input.num_values);
+  if (input.num_values != approved_tuple_count) {
+    for (auto& column : intermediate_chunk.data) {
+      HideUndecodedRows(column);
+    }
+  }
   //! This executes the expression *and* applies the selection vector in the
   //! process
   executor.ExecuteExpression(intermediate_chunk, result, sel,

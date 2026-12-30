@@ -2677,6 +2677,9 @@ AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
   DecodeRemainingColumns(state, result, state.filter_count, define_ptr,
                          repeat_ptr);
   if (scan_count != state.filter_count) {
+    for (auto& column : result.data) {
+      ColumnReader::HideUndecodedRows(column);
+    }
     result.Slice(state.sel, state.filter_count);
   }
   return SourceResultType::HAVE_MORE_OUTPUT;

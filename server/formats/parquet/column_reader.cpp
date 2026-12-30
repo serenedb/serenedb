@@ -1008,6 +1008,13 @@ void ColumnReader::DirectFilter(ColumnReaderInput& input, Vector& result,
               approved_tuple_count);
 }
 
+void ColumnReader::HideUndecodedRows(Vector& vector) {
+  if (vector.GetVectorType() == VectorType::FLAT_VECTOR &&
+      !vector.GetType().IsNested()) {
+    FlatVector::SetSize(vector, 0ULL);
+  }
+}
+
 void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
                                TableFilterState& filter_state, idx_t scan_count,
                                SelectionVector& sel,

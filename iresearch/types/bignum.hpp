@@ -17,7 +17,6 @@
 #include <limits>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -85,9 +84,6 @@ class Bignum {
                                          bool is_zero, bool should_round_up);
   //! Converts a Digit to a char
   static char DigitToChar(int digit);
-  //! Function to convert a string_t into a vector of bytes
-  static void GetByteArray(std::vector<uint8_t>& byte_array, bool& is_negative,
-                           const string_t& blob);
   //! Function to convert BIGNUM blob to a VARCHAR
   static std::string BignumToVarchar(const bignum_t& blob);
   //! Function to convert Varchar to BIGNUM blob

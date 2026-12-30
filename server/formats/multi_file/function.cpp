@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <cmath>
 #include <mutex>
 #include <ranges>
 
@@ -321,12 +322,28 @@ class MultiFileFunction : public TableFunction {
 
   static bool TakeFile(MultiFileGlobalState& gstate, OpenFileInfo& file) {
     if (gstate.files_wanted.load(std::memory_order_relaxed) ==
-          gstate.files_taken ||
+          gstate.files_taken.load(std::memory_order_relaxed) ||
         !gstate.file_list.Scan(gstate.file_list_scan, file)) {
       return false;
     }
-    gstate.files_taken++;
+    gstate.files_taken.fetch_add(1, std::memory_order_relaxed);
     return true;
+  }
+
+  static void ListFilesAhead(const MultiFileGlobalState& gstate) {
+    constexpr idx_t kAhead = 16;
+    const auto taken = gstate.files_taken.load(std::memory_order_relaxed);
+    const auto readers = gstate.one_row_files ? 0 : gstate.max_threads - 1;
+    const auto ahead =
+      kAhead *
+      (gstate.shows_progress.load(std::memory_order_relaxed) ? taken : readers);
+    if (ahead == 0) {
+      return;
+    }
+    const auto files = std::min(
+      taken + ahead, gstate.files_wanted.load(std::memory_order_relaxed));
+    for (idx_t i = 0; i < kAhead && gstate.file_list.ExpandAhead(files); i++) {
+    }
   }
 
   // Queries the metadataprovider for another file to scan, updating the
@@ -1352,14 +1369,14 @@ class MultiFileFunction : public TableFunction {
     OpenFileInfo file;
     absl::MutexLock guard(gstate.lock);
     gstate.files_done += finished;
-    job.run_begin = gstate.files_taken;
+    job.run_begin = gstate.files_taken.load(std::memory_order_relaxed);
     while (job.run.size() < gstate.run_files && TakeFile(gstate, file)) {
       if (gstate.held_memory) {
         const auto bytes = ListedBytes(file);
         if (!job.hold.TryGrow(*gstate.held_memory,
                               bytes.IsValid() ? bytes.GetIndex() : 0)) {
           gstate.file_list_scan.current_file_idx--;
-          gstate.files_taken--;
+          gstate.files_taken.fetch_sub(1, std::memory_order_relaxed);
           break;
         }
       }
@@ -1604,6 +1621,9 @@ class MultiFileFunction : public TableFunction {
     const auto result =
       ClaimNextJobInternal(context, bind_data, gstate, job, takes_runs);
     job.retired.clear();
+    if (result == MultiFileClaimResult::CLAIMED) {
+      ListFilesAhead(gstate);
+    }
     return result;
   }
 
@@ -1740,7 +1760,8 @@ class MultiFileFunction : public TableFunction {
       bind_data.interface->InitializeGlobalState(context, bind_data, *result);
     result->max_threads = TaskScheduler::QueryThreads(context);
     result->claims_in_order = MultiFileGlobalState::ClaimsInOrder(context);
-    result->files_taken = result->readers.size();
+    result->files_taken.store(result->readers.size(),
+                              std::memory_order_relaxed);
 
     // Ensure all readers are initialized and FileListScan is sync with readers
     // list
@@ -1782,7 +1803,8 @@ class MultiFileFunction : public TableFunction {
 
     if (input.row_limit.IsValid() && whole_file_column.IsValid()) {
       result->files_wanted.store(
-        std::max<idx_t>(input.row_limit.GetIndex(), result->files_taken),
+        std::max<idx_t>(input.row_limit.GetIndex(),
+                        result->files_taken.load(std::memory_order_relaxed)),
         std::memory_order_relaxed);
     }
 
@@ -2468,16 +2490,16 @@ class MultiFileFunction : public TableFunction {
              static_cast<double>(gstate.planned_files.size());
     }
 
+    gstate.shows_progress.store(true, std::memory_order_relaxed);
     auto count_info = gstate.file_list.GetFileCount();
-    auto total_count = count_info.count;
+    const auto total_count = count_info.EstimateTotal();
     if (total_count == 0) {
       return count_info.type == FileExpansionType::ALL_FILES_EXPANDED ? 100.0
                                                                       : 0.0;
     }
     if (gstate.one_row_files) {
       absl::MutexLock guard(gstate.lock);
-      return 100.0 * static_cast<double>(gstate.files_done) /
-             static_cast<double>(total_count);
+      return 100.0 * static_cast<double>(gstate.files_done) / total_count;
     }
     absl::MutexLock parallel_lock(gstate.lock);
     double total_progress =
@@ -2520,7 +2542,7 @@ class MultiFileFunction : public TableFunction {
         gstate.completed_file_index++;
       }
     }
-    return total_progress / static_cast<double>(total_count);
+    return total_progress / total_count;
   }
 
   static std::unique_ptr<NodeStatistics> MultiFileCardinality(
@@ -2551,13 +2573,11 @@ class MultiFileFunction : public TableFunction {
         return std::make_unique<NodeStatistics>(cardinality);
       }
     }
-    // get the file count - for >500 files we allow an estimate
-    auto count_info = data.file_list->GetFileCount(500);
-    idx_t estimated_file_count = count_info.count;
-    if (count_info.type != FileExpansionType::ALL_FILES_EXPANDED) {
-      // not all files have been expanded - it's probably twice as many files
-      estimated_file_count *= 2;
-    }
+    // get the file count - for >500 files we allow an estimate: at most twice
+    // as many, as the folders that are not listed yet can be empty
+    const auto listed = data.file_list->GetFileCount(500);
+    const auto estimated_file_count = static_cast<idx_t>(std::llround(
+      std::min(listed.EstimateTotal(), 2 * static_cast<double>(listed.count))));
     return data.interface->GetCardinality(context, data, estimated_file_count);
   }
 

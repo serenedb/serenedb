@@ -374,9 +374,10 @@ void CSVSniffer::DetectDateAndTimeStampFormats(CSVStateMachine& candidate,
   SetDateFormat(candidate, type_format_candidates.back(), sql_type.id());
 }
 
-void CSVSniffer::SniffTypes(
-  DataChunk& data_chunk, CSVStateMachine& state_machine,
-  TypeCandidates& info_sql_types_candidates, idx_t start_idx_detection) {
+void CSVSniffer::SniffTypes(DataChunk& data_chunk,
+                            CSVStateMachine& state_machine,
+                            TypeCandidates& info_sql_types_candidates,
+                            idx_t start_idx_detection) {
   D_ASSERT(data_chunk.ColumnCount() <= info_sql_types_candidates.size());
   const idx_t chunk_size = data_chunk.size();
   HasType has_type;

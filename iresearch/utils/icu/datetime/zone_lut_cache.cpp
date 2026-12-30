@@ -285,7 +285,8 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   const auto& key = tz.GetId();
   const auto build = [&] {
     auto lut = std::make_shared<const ZoneLUT>(tz);
-    return std::pair{key, CacheEntry{lut->IsValid() ? std::move(lut) : nullptr}};
+    return std::pair{key,
+                     CacheEntry{lut->IsValid() ? std::move(lut) : nullptr}};
   };
 
   absl::MutexLock guard(lock);
@@ -293,8 +294,8 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   entry->second.last_use = ++clock;
   auto lut = entry->second.lut;
   if (cache.size() > CACHE_LIMIT) {
-    cache.erase(absl::c_min_element(
-      cache, [](const auto& lhs, const auto& rhs) {
+    cache.erase(
+      absl::c_min_element(cache, [](const auto& lhs, const auto& rhs) {
         return lhs.second.last_use < rhs.second.last_use;
       }));
   }

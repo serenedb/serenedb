@@ -363,7 +363,11 @@ TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
 TEST(DistinctEstimateTest, PairsTellTheNumberOfValuesInAnyOrder) {
   constexpr size_t kRows = 1'000'000;
   constexpr size_t kDraws = 1024;
-  enum class Order { Together, InTurn, AtRandom };
+  enum class Order {
+    Together,
+    InTurn,
+    AtRandom,
+  };
   for (const size_t values : {100, 1000, 10'000}) {
     for (const auto order : {Order::Together, Order::InTurn, Order::AtRandom}) {
       std::vector<uint64_t> keys(kDraws);

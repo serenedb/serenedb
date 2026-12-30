@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -313,8 +314,8 @@ TEST(Hash, HashesOfLongValuesTakeTheirPlaceInARow) {
 TEST(Hash, StoredDictionariesHashLikeTheirValues) {
   Rows rows{true};
   const auto& texts = rows.Columns()[1];
-  auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
-    texts.GetType(), kRows);
+  auto dictionary =
+    duckdb::DictionaryVector::CreateReusableDictionary(texts.GetType(), kRows);
   duckdb::SelectionVector shuffled{kRows};
   for (duckdb::idx_t i = 0; i < kRows; ++i) {
     dictionary->data.SetValue(i, texts.GetValue(i));
@@ -514,10 +515,10 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
   using duckdb::Value;
   constexpr size_t kInArray = 3;
   const auto text_of = [](size_t list, size_t i) {
-    return i % 5 == 4 ? Value{LogicalType::VARCHAR}
-                      : Value{absl::StrCat(
-                          i % 2 == 0 ? "" : "longer than twelve bytes ", list,
-                          " ", i)};
+    return i % 5 == 4
+             ? Value{LogicalType::VARCHAR}
+             : Value{absl::StrCat(i % 2 == 0 ? "" : "longer than twelve bytes ",
+                                  list, " ", i)};
   };
   const auto texts_of = [&](size_t list, size_t size) {
     std::vector<Value> texts;
@@ -542,8 +543,8 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
     return Value::ARRAY(LogicalType::VARCHAR, texts_of(list, kInArray));
   };
   const auto list_of_lists = [&](size_t list) {
-    return Value::LIST(texts, {list_of_texts(list), Value{texts},
-                               list_of_texts(list + 1)});
+    return Value::LIST(
+      texts, {list_of_texts(list), Value{texts}, list_of_texts(list + 1)});
   };
   const auto expect_equal_among = [&](size_t count, const LogicalType& type,
                                       const auto& value_of) {
@@ -561,7 +562,10 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
       flat[0].SetValue(i, lists.GetValue(shuffled.get_index(i)));
     }
     std::vector<duckdb::Vector> dictionary;
-    dictionary.emplace_back(lists, shuffled, kRows);
+    dictionary.emplace_back(type, nullptr, 0);
+    dictionary[0].Dictionary(
+      std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector::Ref(lists)),
+      shuffled, kRows);
     ASSERT_EQ(dictionary[0].GetVectorType(),
               duckdb::VectorType::DICTIONARY_VECTOR);
     const auto expected = HashAll(flat, kRows);
@@ -575,9 +579,8 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
     duckdb::VectorOperations::Hash(dictionary[0], hashes, every_third,
                                    kRows / 3);
     for (duckdb::idx_t i = 0; i < kRows / 3; ++i) {
-      ASSERT_EQ(
-        duckdb::FlatVector::GetData<duckdb::hash_t>(hashes)[3 * i + 1],
-        expected[3 * i + 1])
+      ASSERT_EQ(duckdb::FlatVector::GetData<duckdb::hash_t>(hashes)[3 * i + 1],
+                expected[3 * i + 1])
         << i;
     }
 
@@ -612,18 +615,18 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
       const auto empty_or_full = [&](size_t list) {
         std::vector<Value> values;
         for (size_t i = 0; i < (list % 4 == 1 ? 0 : size); ++i) {
-          values.push_back(list % 5 == 3 && i == 0
-                             ? Value{element}
-                             : Value{absl::StrCat(list * 1000003 + i)}
-                                 .DefaultCastAs(element));
+          values.push_back(
+            list % 5 == 3 && i == 0
+              ? Value{element}
+              : Value{absl::StrCat(list * 1000003 + i)}.DefaultCastAs(element));
         }
         return Value::LIST(element, std::move(values));
       };
       expect_equal(LogicalType::LIST(element), empty_or_full);
     }
     const auto one_value = [&](size_t list) {
-      return Value::ARRAY(
-        element, {Value{absl::StrCat(list)}.DefaultCastAs(element)});
+      return Value::ARRAY(element,
+                          {Value{absl::StrCat(list)}.DefaultCastAs(element)});
     };
     expect_equal(LogicalType::ARRAY(element, 1), one_value);
   }
@@ -634,10 +637,10 @@ TEST(Hash, RepeatedTextsHashLikeOnesThatAreNot) {
   duckdb::Vector texts{duckdb::LogicalType::VARCHAR, kTexts};
   duckdb::FlatVector::SetSize(texts, kTexts);
   for (size_t i = 0; i < kTexts; ++i) {
-    texts.SetValue(
-      i, i % 7 == 3 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-                    : duckdb::Value{absl::StrCat(
-                        i % 2 == 0 ? "" : "longer than twelve bytes ", i)});
+    texts.SetValue(i, i % 7 == 3
+                        ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                        : duckdb::Value{absl::StrCat(
+                            i % 2 == 0 ? "" : "longer than twelve bytes ", i)});
   }
   duckdb::SelectionVector in_runs{kRows};
   duckdb::Vector flat{duckdb::LogicalType::VARCHAR, kRows};
@@ -713,10 +716,9 @@ TEST(Hash, ValuesHashLikeValueMapsCompare) {
   }
   const auto one = duckdb::Value::INTEGER(1);
   const auto two = duckdb::Value::INTEGER(2);
-  for (const auto& value :
-       {one, duckdb::Value::BIGINT(1), duckdb::Value{"1"},
-        duckdb::Value::STRUCT({{"a", one}, {"b", two}}),
-        duckdb::Value::STRUCT({{"b", two}, {"a", one}})}) {
+  for (const auto& value : {one, duckdb::Value::BIGINT(1), duckdb::Value{"1"},
+                            duckdb::Value::STRUCT({{"a", one}, {"b", two}}),
+                            duckdb::Value::STRUCT({{"b", two}, {"a", one}})}) {
     const auto variant = value.DefaultCastAs(duckdb::LogicalType::VARIANT());
     values.push_back(variant);
     values.push_back(duckdb::Value::STRUCT({{"x", variant}}));

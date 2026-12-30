@@ -855,8 +855,7 @@ static void ParseMarkdownFilename(ClientContext& context,
       "a boolean");
   }
   named_parameters.erase(it);
-  named_parameters["include_filepath"] =
-    Value::BOOLEAN(file_options.filename);
+  named_parameters["include_filepath"] = Value::BOOLEAN(file_options.filename);
 }
 
 template<MarkdownReadKind KIND>

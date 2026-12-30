@@ -143,8 +143,7 @@ void KeyProbe::AddLive(const LiveSegments& live,
 }
 
 bool KeyProbe::ForEachInSegments(
-  std::string_view key,
-  absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  std::string_view key, absl::FunctionRef<bool(const KeyHolder&)> visit) const {
   bool more = true;
   for (const auto& source : _segments) {
     source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {

@@ -279,9 +279,8 @@ hash_t Expression::Hash(F&& child_hash) const {
     });
     hasher.Add(in_any_order);
   } else {
-    ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
-      hasher.Add(child_hash(child));
-    });
+    ExpressionIterator::EnumerateChildren(
+      *this, [&](const Expression& child) { hasher.Add(child_hash(child)); });
   }
   return hasher.Hash();
 }

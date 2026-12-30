@@ -2015,14 +2015,14 @@ bool ShellState::ImportData(std::span<const std::string> args) {
         {".parquet", "read_parquet"}, {".json", "read_json"},
         {".jsonl", "read_json"},      {".ndjson", "read_json"},
         {".avro", "read_avro"},       {".xlsx", "read_xlsx"},
-      };
+    };
     std::string_view name = file_name;
     if (!absl::ConsumeSuffix(&name, ".gz")) {
       absl::ConsumeSuffix(&name, ".zst");
     }
-    const auto reader = absl::c_find_if(
-      kReaders,
-      [&](const auto& known) { return absl::EndsWith(name, known.first); });
+    const auto reader = absl::c_find_if(kReaders, [&](const auto& known) {
+      return absl::EndsWith(name, known.first);
+    });
     function = reader == std::end(kReaders) ? "read_csv" : reader->second;
   }
   if (function == "read_csv") {

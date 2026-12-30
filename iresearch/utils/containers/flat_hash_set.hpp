@@ -47,20 +47,20 @@ constexpr bool SetSizeofChecker() noexcept {
 
 }  // namespace detail
 
-template<typename T,
-         typename Hash =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
-         typename Eq = EqualFor<
-           Hash,
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>,
-         typename Allocator =
-           typename absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc
+template<
+  typename T,
+  typename Hash =
+    typename absl::container_internal::FlatHashSetPolicy<T>::DefaultHash,
+  typename Eq = EqualFor<
+    Hash, typename absl::container_internal::FlatHashSetPolicy<T>::DefaultEq>,
+  typename Allocator =
+    typename absl::container_internal::FlatHashSetPolicy<T>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \
   !defined(ABSL_HAVE_MEMORY_SANITIZER)
-         ,
-         typename = std::enable_if_t<detail::SetSizeofChecker<128, T>()>
+  ,
+  typename = std::enable_if_t<detail::SetSizeofChecker<128, T>()>
 #endif
-         >
+  >
 using FlatHashSet = absl::flat_hash_set<T, Hash, Eq, Allocator>;
 
 }  // namespace irs::containers

@@ -46,8 +46,7 @@ void FunctionalDependencies::AddKey(const Expression& expression) {
 }
 
 void FunctionalDependencies::Remove(const Expression& expression) {
-  auto entry =
-    dependencies.find(irs::containers::HashKey{expression.Hash()});
+  auto entry = dependencies.find(irs::containers::HashKey{expression.Hash()});
   D_ASSERT(entry != dependencies.end());
   auto& candidates = entry->second;
   for (idx_t i = 0; i < candidates.size(); i++) {

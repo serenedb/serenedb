@@ -247,8 +247,8 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
     return false;
   }
 
-  const auto primary = absl::c_min_element(
-    geometry_columns, [](const auto& lhs, const auto& rhs) {
+  const auto primary =
+    absl::c_min_element(geometry_columns, [](const auto& lhs, const auto& rhs) {
       return lhs.second.insertion_index < rhs.second.insertion_index;
     });
 
@@ -320,8 +320,8 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
 
     // If the CRS is present, add it
     if (!column.projjson.empty()) {
-      const auto crs_root = crs_parser.Parse(
-        column.projjson.c_str(), column.projjson.size(), crs_error);
+      const auto crs_root = crs_parser.Parse(column.projjson.c_str(),
+                                             column.projjson.size(), crs_error);
       if (crs_root) {
         writer.Key("crs");
         writer.Value(*crs_root);

@@ -169,13 +169,12 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
     std::span<const LogicalType> rhs_input_types,
     std::span<const ProjectionIndex> right_projection_map,
     std::span<const idx_t> build_cols);
-  void MapResidualBuildColumns(
-    std::span<const LogicalType> lhs_input_types,
-    std::span<const LogicalType> rhs_input_types,
-    std::span<const idx_t> build_cols,
-    const irs::containers::FlatHashMap<idx_t, idx_t>&
-      build_columns_in_conditions,
-    ColumnPlaces& build_input_to_layout);
+  void MapResidualBuildColumns(std::span<const LogicalType> lhs_input_types,
+                               std::span<const LogicalType> rhs_input_types,
+                               std::span<const idx_t> build_cols,
+                               const irs::containers::FlatHashMap<idx_t, idx_t>&
+                                 build_columns_in_conditions,
+                               ColumnPlaces& build_input_to_layout);
 };
 
 }  // namespace duckdb

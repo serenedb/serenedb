@@ -60,10 +60,10 @@ using qualified_column_map_t =
 
 //! What tables of columns that are equal, in any order, have in common
 inline size_t HashColumns(const qualified_column_set_t& columns) {
-  return absl::c_accumulate(
-    columns, size_t{0}, [](size_t sum, const QualifiedColumnName& name) {
-      return sum + QualifiedColumnsAlike{}(name);
-    });
+  return absl::c_accumulate(columns, size_t{0},
+                            [](size_t sum, const QualifiedColumnName& name) {
+                              return sum + QualifiedColumnsAlike{}(name);
+                            });
 }
 
 template<typename T>

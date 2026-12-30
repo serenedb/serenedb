@@ -31,8 +31,8 @@ namespace irs {
 //! The first slot from `start` on, around the end of a table with a power of
 //! two of slots, that holds the key or is free
 template<typename HoldsOrFree>
-IRS_FORCE_INLINE constexpr size_t ProbeSlots(
-  size_t slots, size_t start, const HoldsOrFree& holds_or_free) {
+IRS_FORCE_INLINE constexpr size_t ProbeSlots(size_t slots, size_t start,
+                                             const HoldsOrFree& holds_or_free) {
   SDB_ASSERT(std::has_single_bit(slots));
   auto slot = start & (slots - 1);
   while (!holds_or_free(slot)) {

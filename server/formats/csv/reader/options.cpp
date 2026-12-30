@@ -349,14 +349,14 @@ std::string CSVReaderOptions::ToString(
 static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
   //! The accepted auto_types, the least specific first
   constexpr std::array ACCEPTED_TYPES{
-    LogicalTypeId::VARCHAR,  LogicalTypeId::DOUBLE,
-    LogicalTypeId::FLOAT,    LogicalTypeId::DECIMAL,
-    LogicalTypeId::BIGNUM,   LogicalTypeId::HUGEINT,
-    LogicalTypeId::BIGINT,   LogicalTypeId::INTEGER,
-    LogicalTypeId::SMALLINT, LogicalTypeId::TINYINT,
+    LogicalTypeId::VARCHAR,      LogicalTypeId::DOUBLE,
+    LogicalTypeId::FLOAT,        LogicalTypeId::DECIMAL,
+    LogicalTypeId::BIGNUM,       LogicalTypeId::HUGEINT,
+    LogicalTypeId::BIGINT,       LogicalTypeId::INTEGER,
+    LogicalTypeId::SMALLINT,     LogicalTypeId::TINYINT,
     LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIMESTAMP,
-    LogicalTypeId::DATE,     LogicalTypeId::TIME,
-    LogicalTypeId::BOOLEAN,  LogicalTypeId::SQLNULL,
+    LogicalTypeId::DATE,         LogicalTypeId::TIME,
+    LogicalTypeId::BOOLEAN,      LogicalTypeId::SQLNULL,
   };
   const auto it = absl::c_find(ACCEPTED_TYPES, candidate_type.id());
   if (it == ACCEPTED_TYPES.end()) {

@@ -211,8 +211,7 @@ static void SimplifyConflictRules(JoinOrderOperator& op,
     }
   }
   op.conflict_rules = std::move(remaining_rules);
-  op.left_total_set =
-    set_manager.Intersection(op.total_set, op.left_relations);
+  op.left_total_set = set_manager.Intersection(op.total_set, op.left_relations);
   op.right_total_set =
     set_manager.Intersection(op.total_set, op.right_relations);
 }

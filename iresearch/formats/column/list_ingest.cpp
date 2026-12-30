@@ -161,7 +161,7 @@ uint64_t ListIngest::Bytes() const noexcept {
       sizeof(uint64_t) +
     _source_codes.capacity() * sizeof(SourceCode) +
     _reps.capacity() * sizeof(ListRep) + _fresh.capacity() * sizeof(Fresh) +
-    _picked.capacity() * sizeof(duckdb::sel_t) +
+    (_picked.capacity() + _lookups.capacity()) * sizeof(duckdb::sel_t) +
     _heads.capacity() * (sizeof(decltype(_heads)::value_type) + 1);
   if (_tail) {
     bytes += _tail->GetAllocationSize();
@@ -198,22 +198,57 @@ void ListIngest::FlushTail() {
   _tail.reset();
 }
 
-size_t ListIngest::CopyKnown(const duckdb::SelectionVector& sel,
-                             duckdb::idx_t off, std::span<uint64_t> codes) {
-  size_t known = 0;
-  for (; known < codes.size(); ++known) {
-    const auto idx = sel.get_index(off + known);
-    if (!IsKnown(idx)) {
-      break;
+void ListIngest::AddTrackedRows(const duckdb::Vector& vec,
+                                const duckdb::UnifiedVectorFormat& parent,
+                                const duckdb::list_entry_t* entries,
+                                duckdb::idx_t off, std::span<uint64_t> codes) {
+  _lookups.clear();
+  for (size_t i = 0; i < codes.size(); ++i) {
+    const auto row = off + i;
+    const auto idx = parent.sel->get_index(row);
+    if (IsKnown(idx)) {
+      continue;
     }
-    codes[known] = KnownCode(idx);
+    if (idx >= _source_codes.size()) {
+      _source_codes.resize(idx + 1);
+    }
+    _source_codes[idx] = {.source = _source_number, .code = kNullList};
+    if (parent.validity.RowIsValid(idx)) {
+      _lookups.push_back(static_cast<duckdb::sel_t>(row));
+    }
   }
-  if (known != 0) {
-    _last_code = codes[known - 1];
-    _sequence = false;
-    _window_rows += known;
+  std::array<duckdb::sel_t, kHashedTogether> hashed;
+  for (size_t at = 0; at < _lookups.size(); at += kHashedTogether) {
+    const auto rows = std::span{_lookups}.subspan(
+      at, std::min(kHashedTogether, _lookups.size() - at));
+    size_t count = 0;
+    for (const auto row : rows) {
+      const auto& entry = entries[parent.sel->get_index(row)];
+      hashed[count] = row;
+      count += entry.length <= STANDARD_VECTOR_SIZE;
+    }
+    auto hash = HashRows(vec, std::span{hashed}.first(count)).begin();
+    for (const auto row : rows) {
+      const auto idx = parent.sel->get_index(row);
+      const auto& entry = entries[idx];
+      const auto code = entry.length > STANDARD_VECTOR_SIZE
+                          ? NewCode(entry, kNoRep)
+                          : CodeOf(entry, *hash++);
+      _source_codes[idx].code = static_cast<uint32_t>(code - _code_base);
+    }
   }
-  return known;
+  auto last = _last_code;
+  uint64_t lists = 0;
+  for (size_t i = 0; i < codes.size(); ++i) {
+    const auto code = _source_codes[parent.sel->get_index(off + i)].code;
+    const bool is_list = code != kNullList;
+    last = is_list ? _code_base + code : last;
+    codes[i] = last;
+    lists += is_list;
+  }
+  _last_code = last;
+  _window_rows += lists;
+  _sequence = _sequence && _lookups.size() == lists;
 }
 
 size_t ListIngest::ReadRows(const duckdb::UnifiedVectorFormat& parent,
@@ -305,12 +340,13 @@ void ListIngest::AddRows(const duckdb::Vector& vec,
   const auto base = _codes.size();
   _codes.resize(base + count);
   const auto codes = std::span{_codes}.subspan(base);
+  if (is_tracked && (!_sequence || parent.validity.CannotHaveNull())) {
+    AddTrackedRows(vec, parent, entries, off, codes);
+    return;
+  }
   std::array<RowKind, kHashedTogether> kinds;
   std::array<duckdb::sel_t, kHashedTogether> lookups;
   for (duckdb::idx_t at = 0; at < count;) {
-    if (is_tracked) {
-      at += CopyKnown(*parent.sel, off + at, codes.subspan(at));
-    }
     const auto block =
       std::span{kinds}.first(std::min(kinds.size(), count - at));
     const auto looked_up =

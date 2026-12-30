@@ -109,13 +109,13 @@ class MultiTermCollector final : public FieldPrepareCollector {
     absl::InlinedVector<byte_type*, 1> slots;
   };
 
-  //! Visits every term once, with its counts in all threads and its slot in each
+  //! Visits every term once, with its counts in all threads and its slot in
+  //! each
   template<typename Visitor>
   void VisitMerged(Visitor&& visitor) const {
-    const auto* only =
-      OnlyFilled(_threads.size(), [&](size_t thread) -> const auto& {
-        return _threads[thread].terms;
-      });
+    const auto* only = OnlyFilled(
+      _threads.size(),
+      [&](size_t thread) -> const auto& { return _threads[thread].terms; });
     if (only) {
       for (const auto& [term, slot] : *only) {
         visitor(term, slot.counter, Slots{&slot.stats, 1});
@@ -179,10 +179,9 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
         blended.total_term_freq += counter.total_term_freq;
       }
     };
-    const auto* only =
-      OnlyFilled(_threads.size(), [&](size_t thread) -> const auto& {
-        return _threads[thread];
-      });
+    const auto* only = OnlyFilled(
+      _threads.size(),
+      [&](size_t thread) -> const auto& { return _threads[thread]; });
     if (only) {
       blend(*only);
       return blended;

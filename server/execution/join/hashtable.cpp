@@ -949,9 +949,8 @@ void JoinHashTable::HashForFilters(DataChunk& keys, const SelectionVector& sel,
     auto& key_hashes = hashes.data[i + 1];
     HashKeys({&key, 1}, sel, count, key_hashes);
     insert(i, key_hashes);
-    row_keys.push_back(
-      Vector::Ref(VectorOperations::AddsItsHashToRow(key.GetType()) ? key_hashes
-                                                                    : key));
+    row_keys.push_back(Vector::Ref(
+      VectorOperations::AddsItsHashToRow(key.GetType()) ? key_hashes : key));
   }
   HashKeys(row_keys, sel, count, row_hashes);
 }

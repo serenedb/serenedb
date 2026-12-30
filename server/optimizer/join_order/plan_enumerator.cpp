@@ -387,8 +387,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
   // (the to-be-joined relations)
   // A relation that got joined leaves its place empty, what it became is
   // appended
-  std::vector<optional_ptr<JoinRelationSet>>
-    join_relations;  // T in the paper
+  std::vector<optional_ptr<JoinRelationSet>> join_relations;  // T in the paper
   for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
        i++) {
     join_relations.emplace_back(

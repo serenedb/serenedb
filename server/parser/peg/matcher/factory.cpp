@@ -139,9 +139,8 @@ Matcher& MatcherFactory::CreateMatcher(
   }
   // Named matchers are registered before any bodies are constructed so
   // recursive references can resolve immediately.
-  auto& matcher = is_function_call
-                    ? List()
-                    : downCast<ListMatcher>(*matcher_entry->second);
+  auto& matcher =
+    is_function_call ? List() : downCast<ListMatcher>(*matcher_entry->second);
 
   // fill the matcher from the given set of rules
   // look up the rule

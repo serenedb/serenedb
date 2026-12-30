@@ -102,18 +102,18 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
   std::vector<CommonTerm> candidates;
   SubexpressionMap<Expression, optional_idx> candidate_positions;
   idx_t left_out = 0;
-  ForEachTerm(
-    *branches[first_branch], [&](const Expression& term, idx_t place) {
-      if (!merge_volatile && term.IsVolatile()) {
-        left_out++;
-        return;
-      }
-      auto& position = candidate_positions[term];
-      if (!position.IsValid()) {
-        position = candidates.size();
-        candidates.emplace_back(term, std::vector{place});
-      }
-    });
+  ForEachTerm(*branches[first_branch],
+              [&](const Expression& term, idx_t place) {
+                if (!merge_volatile && term.IsVolatile()) {
+                  left_out++;
+                  return;
+                }
+                auto& position = candidate_positions[term];
+                if (!position.IsValid()) {
+                  position = candidates.size();
+                  candidates.emplace_back(term, std::vector{place});
+                }
+              });
   idx_t smallest = candidates.size() + left_out;
   idx_t largest = smallest;
   idx_t branches_seen = 1;
@@ -165,7 +165,8 @@ std::unique_ptr<Expression> DistributivityRule::Apply(
     ExpressionType::CONJUNCTION_AND);
   for (idx_t i = 0; i < initial_or.GetChildrenMutable().size(); i++) {
     const auto seen = i == first_branch ? 0 : i + (i < first_branch);
-    auto terms = TakeTerms(initial_or.GetChildrenMutable()[i], candidates, seen);
+    auto terms =
+      TakeTerms(initial_or.GetChildrenMutable()[i], candidates, seen);
     if (i == 0) {
       new_root->GetChildrenMutable() = std::move(terms);
     }

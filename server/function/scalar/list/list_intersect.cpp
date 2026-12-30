@@ -13,10 +13,10 @@
 #include <numeric>
 #include <utility>
 
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
-#include "iresearch/utils/containers/empty_for.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/list/list_elements.hpp"

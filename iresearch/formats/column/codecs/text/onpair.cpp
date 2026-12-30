@@ -495,8 +495,7 @@ void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
         }
         const auto pair_len = prev.len + cur.len;
         if (pair_len <= kMaxToken) {
-          const auto pair =
-            _pairs.try_emplace(PairKey(prev.id, cur.id)).first;
+          const auto pair = _pairs.try_emplace(PairKey(prev.id, cur.id)).first;
           SDB_ASSERT(pair->second < std::numeric_limits<uint8_t>::max());
           if (++pair->second >= ctrl.Threshold()) {
             const auto id = Insert({data + pos - prev.len, pair_len});

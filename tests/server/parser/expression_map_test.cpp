@@ -238,8 +238,7 @@ TEST_F(ExpressionMap, AKeyMovesOnToItsCopy) {
   duckdb::expression_map_t<int> map;
   auto expr = Conjunction(kAnd, Reference(1), Reference(2));
   const auto copy = Conjunction(kAnd, Reference(1), Reference(2));
-  map.try_emplace(duckdb::ExpressionKey{*expr}, 7)
-    .first->first.PointTo(*copy);
+  map.try_emplace(duckdb::ExpressionKey{*expr}, 7).first->first.PointTo(*copy);
   expr.reset();
   EXPECT_EQ(map.find(duckdb::ExpressionKey{*copy})->second, 7);
   EXPECT_FALSE(map.try_emplace(duckdb::ExpressionKey{*copy}, 8).second);

@@ -297,9 +297,8 @@ uint64_t HashInlined(const string_t* texts, idx_t count, hash_t* out) {
   for (idx_t i = 0; i < count; ++i) {
     longer |= uint64_t{!texts[i].IsInlined()} << i;
   }
-  ForEachOf(~longer & FirstRows(count), count, [&](idx_t i) IRS_FORCE_INLINE {
-    HashInlined(texts[i], out[i]);
-  });
+  ForEachOf(~longer & FirstRows(count), count,
+            [&](idx_t i) IRS_FORCE_INLINE { HashInlined(texts[i], out[i]); });
   return longer;
 }
 
@@ -330,8 +329,11 @@ struct Column {
 
 struct Elements {
   const hash_t* WordsOf(idx_t begin, idx_t count);
+  const hash_t* WordsAt(const sel_t* rows, idx_t count);
+  hash_t* RoomFor(idx_t count);
   void LoadAll(idx_t size);
 
+  static constexpr idx_t kShortList = 8;
   static constexpr idx_t kTogether = 2048;
   //! So many numbers between two lists are cheaper to load than to leave out
   static constexpr idx_t kLargestGap = 32;
@@ -339,6 +341,7 @@ struct Elements {
   Column column{};
   bool are_words = false;
   bool are_numbers = false;
+  idx_t sizes = 1;
   std::array<list_entry_t, kChunk> entries;
   std::unique_ptr<hash_t[]> words;
   idx_t capacity = 0;
@@ -382,11 +385,10 @@ IRS_FORCE_INLINE bool IsValid(const validity_t* validity, idx_t row) {
 IRS_NO_INLINE uint64_t GatherValidity(const Column& column, const sel_t* rows,
                                       idx_t begin, idx_t count) {
   uint64_t valid = 0;
-  ForEachRow(column, rows, begin, count,
-             [&, validity = column.validity](idx_t i, idx_t row)
-               IRS_FORCE_INLINE {
-                 valid |= uint64_t{IsValid(validity, row)} << i;
-               });
+  ForEachRow(
+    column, rows, begin, count,
+    [&, validity = column.validity](idx_t i, idx_t row)
+      IRS_FORCE_INLINE { valid |= uint64_t{IsValid(validity, row)} << i; });
   return valid;
 }
 
@@ -409,15 +411,14 @@ IRS_FORCE_INLINE uint64_t ValidRows(const Column& column, const sel_t* rows,
 
 IRS_FORCE_INLINE void PatchNullsLoop(uint64_t valid, idx_t count, hash_t* out) {
   for (idx_t i = 0; i < count; ++i) {
-    out[i] =
-      ValueOrNull(valid >> i & 1, out[i], VectorOperations::kNullHash);
+    out[i] = ValueOrNull(valid >> i & 1, out[i], VectorOperations::kNullHash);
   }
 }
 
 void PatchNulls(uint64_t valid, idx_t count, hash_t* out) {
   if (valid != FirstRows(count)) {
-    irs::WithAvx512(
-      [&]() IRS_FORCE_INLINE { PatchNullsLoop(valid, count, out); });
+    irs::WithAvx512([&]()
+                      IRS_FORCE_INLINE { PatchNullsLoop(valid, count, out); });
   }
 }
 
@@ -451,13 +452,12 @@ void GatherWords(const Column& column, const sel_t* rows, idx_t begin,
   const auto* values = ValuesOf<T>(column);
   const auto* validity = column.validity;
   irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
-    ForEachRow(column, rows, begin, count,
-               [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
-                 const auto word = stable::WordOf(values[row]);
-                 out[i] = kNulls
-                            ? ValueOrNull(IsValid(validity, row), word, null)
-                            : word;
-               });
+    ForEachRow(
+      column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        const auto word = stable::WordOf(values[row]);
+        out[i] =
+          kNulls ? ValueOrNull(IsValid(validity, row), word, null) : word;
+      });
   });
 }
 
@@ -491,8 +491,8 @@ IRS_FORCE_INLINE void HashNumbersLoop(const T* values, idx_t count,
 
 template<typename T>
 void HashNumbers(const T* values, idx_t count, hash_t* out) {
-  irs::WithAvx512(
-    [&]() IRS_FORCE_INLINE { HashNumbersLoop(values, count, out); });
+  irs::WithAvx512([&]()
+                    IRS_FORCE_INLINE { HashNumbersLoop(values, count, out); });
 }
 
 template<typename T>
@@ -575,9 +575,8 @@ const hash_t* TextHashes(Column& column, const sel_t* rows, idx_t begin,
     auto* hashes = out + at;
     const auto valid = ValidRows(column, rows, begin + at, size);
     const auto longer = HashInlined(texts, size, hashes) & valid;
-    ForEachOf(longer, size, [&](idx_t i) IRS_FORCE_INLINE {
-      HashLong(texts[i], hashes[i]);
-    });
+    ForEachOf(longer, size,
+              [&](idx_t i) IRS_FORCE_INLINE { HashLong(texts[i], hashes[i]); });
     PatchNulls(valid, size, hashes);
     column.are_long =
       static_cast<idx_t>(std::popcount(valid ^ longer)) < size / 32;
@@ -641,11 +640,19 @@ const hash_t* Elements::WordsOf(idx_t begin, idx_t count) {
   if (count == 0) {
     return nullptr;
   }
+  return column.words(column, nullptr, begin, count, RoomFor(count));
+}
+
+const hash_t* Elements::WordsAt(const sel_t* rows, idx_t count) {
+  return column.words(column, rows, 0, count, RoomFor(count));
+}
+
+hash_t* Elements::RoomFor(idx_t count) {
   if (count > capacity) {
     capacity = std::max(std::bit_ceil(count), kTogether);
     words = std::make_unique_for_overwrite<hash_t[]>(capacity);
   }
-  return column.words(column, nullptr, begin, count, words.get());
+  return words.get();
 }
 
 void Elements::LoadAll(idx_t size) {
@@ -683,25 +690,58 @@ void HashListsOfSize(const hash_t* words, idx_t size, idx_t count,
 }
 
 template<idx_t kSize>
-void HashListsOfSizeOrEmpty(const hash_t* words, idx_t first,
-                            const list_entry_t* entries, idx_t count,
+bool HashListsOfSizeOrEmpty(const Column& lists, const sel_t* rows, idx_t begin,
+                            idx_t count, const hash_t* words, idx_t first,
                             hash_t* out) {
+  const auto* entries = ValuesOf<list_entry_t>(lists);
+  const auto* validity = lists.validity;
   std::array<hash_t, kSize * kChunk> elements;
-  for (idx_t i = 0; i < count; ++i) {
-    const auto [offset, length] = entries[i];
-    const auto* from = length == 0 ? kZeros.words : words + (offset - first);
-    for (idx_t k = 0; k < kSize; ++k) {
-      elements[i * kSize + k] = from[k];
-    }
+  std::array<uint8_t, kChunk> is_filled;
+  bool are_filled = true;
+  idx_t sizes = 0;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(
+      lists, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        const auto [offset, size] = entries[row];
+        const auto length =
+          ValueOrNull(!kNulls || IsValid(validity, row), size, 0);
+        const bool filled = length == kSize;
+        const auto* from = filled ? words + (offset - first) : kZeros.words;
+        for (idx_t k = 0; k < kSize; ++k) {
+          elements[i * kSize + k] = from[k];
+        }
+        is_filled[i] = filled;
+        are_filled &= filled;
+        sizes |= length;
+      });
+  });
+  if ((sizes | kSize) != kSize) {
+    return false;
   }
   HashListsOfSize(elements.data(), kSize, count, out);
-  const auto empty = HashElements(nullptr, 0);
-  for (idx_t i = 0; i < count; ++i) {
-    out[i] = ValueOrNull(entries[i].length != 0, out[i], empty);
+  if (!are_filled) {
+    const auto empty = HashElements(nullptr, 0);
+    for (idx_t i = 0; i < count; ++i) {
+      out[i] = ValueOrNull(is_filled[i], out[i], empty);
+    }
   }
+  return true;
 }
 
-constexpr auto kNullOffset = std::numeric_limits<uint64_t>::max();
+bool HashSmallLists(const Column& lists, const sel_t* rows, idx_t begin,
+                    idx_t count, idx_t size, const hash_t* words, idx_t first,
+                    hash_t* out) {
+  switch (size) {
+    case 1:
+      return HashListsOfSizeOrEmpty<1>(lists, rows, begin, count, words, first,
+                                       out);
+    case 2:
+      return HashListsOfSizeOrEmpty<2>(lists, rows, begin, count, words, first,
+                                       out);
+    default:
+      return false;
+  }
+}
 
 template<bool kArray>
 const list_entry_t* EntriesOf(const Column& column, const sel_t* rows,
@@ -717,19 +757,43 @@ const list_entry_t* EntriesOf(const Column& column, const sel_t* rows,
         const auto entry =
           kArray ? list_entry_t{row * column.array_size, column.array_size}
                  : ValuesOf<list_entry_t>(column)[row];
-        const bool valid = !kNulls || IsValid(validity, row);
-        entries[i] = {ValueOrNull(valid, entry.offset, kNullOffset),
-                      ValueOrNull(valid, entry.length, 0)};
+        const auto keep =
+          uint64_t{0} - uint64_t{!kNulls || IsValid(validity, row)};
+        entries[i] = {entry.offset & keep, entry.length & keep};
       });
   });
   return entries.data();
 }
 
-void PatchNullLists(const list_entry_t* entries, idx_t count, hash_t* out) {
-  for (idx_t i = 0; i < count; ++i) {
-    out[i] = ValueOrNull(entries[i].offset != kNullOffset, out[i],
-                         VectorOperations::kNullHash);
+void HashListsOf(const hash_t* words, idx_t first, const list_entry_t* entries,
+                 idx_t count, idx_t sizes, hash_t* out) {
+  Column lists{};
+  lists.data = reinterpret_cast<const_data_ptr_t>(entries);
+  if (HashSmallLists(lists, nullptr, 0, count, sizes, words, first, out)) {
+    return;
   }
+  for (idx_t i = 0; i < count; ++i) {
+    const auto [offset, length] = entries[i];
+    out[i] =
+      HashElements(length == 0 ? words : words + (offset - first), length);
+  }
+}
+
+void HashScatteredLists(Elements& elements, const list_entry_t* entries,
+                        idx_t count, idx_t sizes, hash_t* out) {
+  std::array<list_entry_t, kChunk> packed;
+  std::array<sel_t, kChunk * Elements::kShortList> rows;
+  idx_t used = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    const auto [offset, length] = entries[i];
+    packed[i] = {used, length};
+    for (idx_t k = 0; k < length; ++k) {
+      rows[used + k] = static_cast<sel_t>(offset + k);
+    }
+    used += length;
+  }
+  HashListsOf(elements.WordsAt(rows.data(), used), 0, packed.data(), count,
+              sizes, out);
 }
 
 void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
@@ -747,21 +811,10 @@ void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
     std::fill_n(out, count, empty);
     return;
   }
+  elements.sizes = sizes;
   const auto hash = [&](idx_t from, idx_t to, idx_t first, idx_t last) {
-    const auto* words = elements.WordsOf(first, last - first);
-    if (sizes == 1) {
-      return HashListsOfSizeOrEmpty<1>(words, first, entries + from, to - from,
-                                       out + from);
-    }
-    if (sizes == 2) {
-      return HashListsOfSizeOrEmpty<2>(words, first, entries + from, to - from,
-                                       out + from);
-    }
-    for (auto i = from; i < to; ++i) {
-      const auto [offset, length] = entries[i];
-      out[i] = HashElements(length == 0 ? words : words + (offset - first),
-                            length);
-    }
+    HashListsOf(elements.WordsOf(first, last - first), first, entries + from,
+                to - from, sizes, out + from);
   };
   if (gaps == 0) {
     const auto begin = entries[0].offset;
@@ -788,6 +841,9 @@ void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
   const auto range = last - first;
   if (range <= Elements::kTogether && (elements.are_numbers || range <= used)) {
     return hash(0, count, first, last);
+  }
+  if (used < count * Elements::kShortList) {
+    return HashScatteredLists(elements, entries, count, sizes, out);
   }
   const auto largest_gap = elements.are_numbers ? Elements::kLargestGap : 0;
   for (idx_t begin = 0, end; begin < count; begin = end) {
@@ -828,15 +884,19 @@ const hash_t* ElementHashes(Column& column, const sel_t* rows, idx_t begin,
     }
     return WithNulls(column, rows, begin, count, out);
   }
+  const bool are_scattered =
+    !kArray && elements.are_words && (column.validity || !column.IsFlat(rows));
   for (idx_t at = 0; at < count; at += kChunk) {
     const auto size = std::min(kChunk, count - at);
-    const auto* entries = EntriesOf<kArray>(column, rows, begin + at, size);
-    HashLists(elements, entries, size, out + at);
-    if (column.validity) {
-      PatchNullLists(entries, size, out + at);
+    if (are_scattered &&
+        HashSmallLists(column, rows, begin + at, size, elements.sizes,
+                       ValuesOf<hash_t>(elements.column), 0, out + at)) {
+      continue;
     }
+    HashLists(elements, EntriesOf<kArray>(column, rows, begin + at, size), size,
+              out + at);
   }
-  return out;
+  return WithNulls(column, rows, begin, count, out);
 }
 
 void LoadRepeatedElements(const Column& column, Rows rows, idx_t size) {
@@ -851,9 +911,8 @@ void LoadRepeatedElements(const Column& column, Rows rows, idx_t size) {
   irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
     ForEachRow(column, rows.selected, 0, rows.count,
                [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-                 used += kNulls && !IsValid(validity, row)
-                           ? 0
-                           : entries[row].length;
+                 used +=
+                   kNulls && !IsValid(validity, row) ? 0 : entries[row].length;
                });
   });
   if (used > kLeastRepeats * size) {
@@ -952,13 +1011,11 @@ void SetLoads(Column& column, const Vector& vector, Rows rows,
       return SetHashes(column, &StructHashes);
     }
     case PhysicalType::LIST:
-      column.elements =
-        &PrepareElements(ListVector::GetChild(vector), nested);
+      column.elements = &PrepareElements(ListVector::GetChild(vector), nested);
       return SetHashes(column, &ElementHashes<false>);
     case PhysicalType::ARRAY:
       column.array_size = ArrayType::GetSize(vector.GetType());
-      column.elements =
-        &PrepareElements(ArrayVector::GetChild(vector), nested);
+      column.elements = &PrepareElements(ArrayVector::GetChild(vector), nested);
       return SetHashes(column, &ElementHashes<true>);
     default:
       throw InvalidTypeException(vector.GetType(), "Invalid type for hash");
@@ -990,9 +1047,9 @@ bool HashRepeatedValues(Column& column, Rows rows, NestedColumns& nested) {
     return false;
   }
   std::vector<uint8_t> is_used(range);
-  ForEachRow(
-    column, rows.selected, 0, rows.count,
-    [&](idx_t, idx_t row) IRS_FORCE_INLINE { is_used[row - first] = 1; });
+  ForEachRow(column, rows.selected, 0, rows.count,
+             [&](idx_t, idx_t row)
+               IRS_FORCE_INLINE { is_used[row - first] = 1; });
   const idx_t used = absl::c_count(is_used, 1);
   if (used * kLeastRepeats > rows.count) {
     return false;

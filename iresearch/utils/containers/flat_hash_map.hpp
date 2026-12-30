@@ -52,8 +52,8 @@ template<
   typename K, typename V,
   typename Hash =
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultHash,
-  typename Eq = EqualFor<
-    Hash, typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultEq>,
+  typename Eq = EqualFor<Hash, typename absl::container_internal::
+                                 FlatHashMapPolicy<K, V>::DefaultEq>,
   typename Allocator =
     typename absl::container_internal::FlatHashMapPolicy<K, V>::DefaultAlloc
 #if !defined(ABSL_HAVE_ADDRESS_SANITIZER) && \

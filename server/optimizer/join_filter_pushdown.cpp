@@ -605,14 +605,14 @@ bool FilterTargetFinder::CanSkipSubtree(const LogicalOperator& op) {
   const auto [entry, is_new] = skippable_subtrees.try_emplace(op);
   auto& can_skip = entry->second;
   if (is_new) {
-    can_skip = op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
-               op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
-               !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
-               absl::c_all_of(
-                 op.children,
-                 [&](const std::unique_ptr<LogicalOperator>& child) {
-                   return CanSkipSubtree(*child);
-                 });
+    can_skip =
+      op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
+      op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
+      !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
+      absl::c_all_of(op.children,
+                     [&](const std::unique_ptr<LogicalOperator>& child) {
+                       return CanSkipSubtree(*child);
+                     });
   }
   return can_skip;
 }

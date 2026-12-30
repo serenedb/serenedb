@@ -148,6 +148,7 @@ class ListIngest {
 
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
+  static constexpr uint32_t kNullList = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kProbeEvery = 8 * STANDARD_VECTOR_SIZE;
   static constexpr size_t kProbeLists = 512;
   static constexpr size_t kHashedTogether = 512;
@@ -185,8 +186,10 @@ class ListIngest {
     return _code_base + _source_codes[idx].code;
   }
 
-  size_t CopyKnown(const duckdb::SelectionVector& sel, duckdb::idx_t off,
-                   std::span<uint64_t> codes);
+  void AddTrackedRows(const duckdb::Vector& vec,
+                      const duckdb::UnifiedVectorFormat& parent,
+                      const duckdb::list_entry_t* entries, duckdb::idx_t off,
+                      std::span<uint64_t> codes);
 
   size_t ReadRows(const duckdb::UnifiedVectorFormat& parent,
                   const duckdb::list_entry_t* entries, bool is_tracked,
@@ -256,6 +259,7 @@ class ListIngest {
   std::vector<Fresh> _fresh;
   std::vector<duckdb::sel_t> _picked;
   std::optional<duckdb::Vector> _hashes;
+  std::vector<duckdb::sel_t> _lookups;
   std::string _source;
   uint32_t _source_number = 0;
   std::vector<SourceCode> _source_codes;

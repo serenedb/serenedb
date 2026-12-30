@@ -121,10 +121,9 @@ bool RecursiveCTEGroupAddressSet::Insert(data_ptr_t address) {
   if (entries.empty() || occupied_slots.size() + 1 > entries.size() / 2) {
     Resize(entries.empty() ? 8 : entries.size() * 2);
   }
-  const auto slot =
-    irs::ProbeSlots(entries.size(), absl::HashOf(address), [&](size_t at) {
-      return !entries[at] || entries[at] == address;
-    });
+  const auto slot = irs::ProbeSlots(
+    entries.size(), absl::HashOf(address),
+    [&](size_t at) { return !entries[at] || entries[at] == address; });
   if (entries[slot]) {
     return false;
   }

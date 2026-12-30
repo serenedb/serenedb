@@ -9,8 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/utils/containers/empty_for.hpp"
+#include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "server/function/scalar/list/functions.hpp"

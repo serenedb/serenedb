@@ -662,9 +662,8 @@ static JoinType GetJoinType(JoinOrderOperatorType type) {
 static bool ContainsAll(
   const JoinRelationSet& set,
   const irs::containers::FlatHashSet<RelationIndex>& relations) {
-  return absl::c_all_of(relations, [&](RelationIndex relation) {
-    return set.Contains(relation);
-  });
+  return absl::c_all_of(
+    relations, [&](RelationIndex relation) { return set.Contains(relation); });
 }
 
 static void OrientInnerConditions(RelationManager& relation_manager,
@@ -682,7 +681,8 @@ static void OrientInnerConditions(RelationManager& relation_manager,
     if (left_bindings.empty() || right_bindings.empty()) {
       continue;
     }
-    if (ContainsAll(right, left_bindings) && ContainsAll(left, right_bindings)) {
+    if (ContainsAll(right, left_bindings) &&
+        ContainsAll(left, right_bindings)) {
       condition.Swap();
     }
   }
@@ -1168,8 +1168,8 @@ bool QueryGraphManager::IsJoinOrderCandidate(
         return count + operators_of_relation[relation.index].size();
       });
   };
-  const auto& side = count_operators(left) < count_operators(right) ? left
-                                                                    : right;
+  const auto& side =
+    count_operators(left) < count_operators(right) ? left : right;
   return absl::c_all_of(side.AsSpan(), [&](RelationIndex relation) {
     return absl::c_all_of(operators_of_relation[relation.index], may_join);
   });

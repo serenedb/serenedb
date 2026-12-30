@@ -195,8 +195,8 @@ void VariantNormalizer::VisitFields(const UnifiedVariantVectorData& variant,
                                     idx_t row, VariantFields fields,
                                     idx_t depth,
                                     VariantNormalizerState& state) {
-  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(),
-                                                        fields.size());
+  state.blob_size +=
+    EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), fields.size());
   if (fields.empty()) {
     return;
   }

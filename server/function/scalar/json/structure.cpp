@@ -611,10 +611,13 @@ idx_t JSONStructureDescription::GetOrCreateChildIndex(const char* key_ptr,
   if (hint < children.size() && *children[hint].key == key) {
     return hint;
   }
-  return irs::containers::FindOrMake(key_map, key, [&] {
-           const auto& child = children.emplace_back(key_ptr, key_size);
-           return std::pair{std::string_view{*child.key}, children.size() - 1};
-         })
+  return irs::containers::FindOrMake(
+           key_map, key,
+           [&] {
+             const auto& child = children.emplace_back(key_ptr, key_size);
+             return std::pair{std::string_view{*child.key},
+                              children.size() - 1};
+           })
     ->second;
 }
 

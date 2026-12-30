@@ -915,7 +915,7 @@ TEST_F(ColumnValuesTest, RowsKeepTheirListsInRunsAndBetweenOthers) {
     named.Dictionary(dictionary, sel, rows);
     duckdb::Vector unnamed{dictionary->data, sel, rows};
     for (const auto* vector : {&flat, &named, &unnamed}) {
-      for (const duckdb::idx_t piece : {1, 63, 64, 65, 2048}) {
+      for (const duckdb::idx_t piece : {1, 64, 511, 512, 513, 2048}) {
         SCOPED_TRACE(absl::StrCat("runs of ", run, ", pieces of ", piece,
                                   vector == &flat    ? ", flat"
                                   : vector == &named ? ", named dictionary"
@@ -953,6 +953,22 @@ TEST_F(ColumnValuesTest, RowsKeepTheirListsInRunsAndBetweenOthers) {
       }
     }
   }
+}
+
+TEST_F(ColumnValuesTest, AConstantListIsStoredOnce) {
+  const duckdb::LogicalType number = duckdb::LogicalType::BIGINT;
+  const auto type = duckdb::LogicalType::LIST(number);
+  const auto list = duckdb::Value::LIST(
+    number, {duckdb::Value::BIGINT(1), duckdb::Value::BIGINT(2)});
+  constexpr duckdb::idx_t kRows = 3000;
+  irs::ListIngest ingest{type, /*borrow=*/false};
+  for (const auto& value : {list, duckdb::Value{type}, list}) {
+    ingest.Add(duckdb::Vector{value, duckdb::count_t{kRows}}, 0, kRows);
+  }
+  const auto parts = ingest.Take();
+  EXPECT_EQ(parts.codes.size(), 3 * kRows);
+  EXPECT_EQ(absl::c_count(parts.codes, 0), 3 * kRows);
+  EXPECT_EQ(parts.elem_count, 2u);
 }
 
 TEST_F(ColumnValuesTest, RepeatedListRowGroupsKeepTheirCodes) {

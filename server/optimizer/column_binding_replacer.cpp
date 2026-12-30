@@ -435,7 +435,8 @@ class OutputBindingResolver {
         tail.replace_type = true;
         tail.new_type = step.new_type;
       }
-      resolution = resolutions.insert_or_assign(path[i - 1], tail).first->second;
+      resolution =
+        resolutions.insert_or_assign(path[i - 1], tail).first->second;
     }
     return *resolution;
   }

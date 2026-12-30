@@ -46,6 +46,19 @@ PhysicalComparisonJoin::PhysicalComparisonJoin(
   }
 }
 
+std::unique_ptr<JoinFilterGlobalState>
+PhysicalComparisonJoin::GlobalFilterState(ClientContext& context) const {
+  if (!filter_pushdown || filter_pushdown->probe_info.empty()) {
+    return nullptr;
+  }
+  return filter_pushdown->GetGlobalState(context, *this);
+}
+
+std::unique_ptr<JoinFilterLocalState> PhysicalComparisonJoin::LocalFilterState(
+  optional_ptr<JoinFilterGlobalState> global) const {
+  return global ? filter_pushdown->GetLocalState(*global) : nullptr;
+}
+
 InsertionOrderPreservingMap<std::string>
 PhysicalComparisonJoin::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;

@@ -645,10 +645,7 @@ class HashJoinLocalSinkState : public LocalSinkState {
 
     gstate.active_local_states++;
 
-    if (gstate.global_filter_state) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 
  public:
@@ -693,12 +690,7 @@ class HashJoinLocalSinkState : public LocalSinkState {
     hash_table->SetBloomFilters(gstate.hash_table->GetBloomFilters());
     keep_hash_table = gstate.keep_local_hash_tables;
     gstate.active_local_states++;
-    if (gstate.global_filter_state) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    } else {
-      local_filter_state.reset();
-    }
+    local_filter_state = op.LocalFilterState(gstate.global_filter_state.get());
   }
 };
 
@@ -910,9 +902,7 @@ SinkCombineResultType PhysicalHashJoin::Combine(
     }
   }
 
-  auto& client_profiler = QueryProfiler::Get(context.client);
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
+  QueryProfiler::FlushOperator(context, *this);
   if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);

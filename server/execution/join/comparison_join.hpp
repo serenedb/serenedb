@@ -35,6 +35,12 @@ class PhysicalComparisonJoin : public PhysicalJoin {
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   void ClearStates() override;
 
+  //! Null when no scan takes the generated filters
+  std::unique_ptr<JoinFilterGlobalState> GlobalFilterState(
+    ClientContext& context) const;
+  std::unique_ptr<JoinFilterLocalState> LocalFilterState(
+    optional_ptr<JoinFilterGlobalState> global) const;
+
   //! Re-order join conditions so that equality predicates are first, followed
   //! by other predicates
   static void ReorderConditions(std::vector<JoinCondition>& conditions);

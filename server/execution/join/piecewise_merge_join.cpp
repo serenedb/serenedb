@@ -131,8 +131,6 @@ class MergeJoinGlobalState : public GlobalSinkState {
   void Sink(ExecutionContext& context, DataChunk& input,
             MergeJoinLocalState& lstate);
 
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   const PhysicalPiecewiseMergeJoin& op;
   //! The sorted table
   std::unique_ptr<GlobalSortedTable> table;
@@ -142,13 +140,7 @@ class MergeJoinGlobalState : public GlobalSinkState {
  private:
   void ResetState(ClientContext& client) {
     table->ResetForReuse(client);
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(client, op);
-    } else {
-      skip_filter_pushdown = false;
-      global_filter_state.reset();
-    }
+    global_filter_state = op.GlobalFilterState(client);
     GlobalSinkState::Reset(client);
   }
 
@@ -176,13 +168,8 @@ class MergeJoinLocalState : public LocalSinkState {
 
  private:
   void ResetState(MergeJoinGlobalState& gstate) {
-    auto& op = gstate.table->op;
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    } else {
-      local_filter_state.reset();
-    }
+    local_filter_state =
+      gstate.op.LocalFilterState(gstate.global_filter_state.get());
   }
 
  public:
@@ -220,7 +207,7 @@ SinkResultType PhysicalPiecewiseMergeJoin::Sink(
 
   gstate.Sink(context, chunk, lstate);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.table.join_keys.keys,
                           *lstate.local_filter_state);
   }
@@ -233,11 +220,9 @@ SinkCombineResultType PhysicalPiecewiseMergeJoin::Combine(
   auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
   auto& lstate = downCast<MergeJoinLocalState>(input.local_state);
   gstate.table->Combine(context, lstate.table);
-  auto& client_profiler = QueryProfiler::Get(context.client);
 
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  QueryProfiler::FlushOperator(context, *this);
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -252,7 +237,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  if (gstate.global_filter_state) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
 

@@ -13,6 +13,8 @@
 
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/reader.hpp"
@@ -40,8 +42,9 @@ ExpressionColumnReader::ExpressionColumnReader(
     executor(context_p, expr.get()),
     context(context_p) {
   if (child_readers.empty()) {
-    throw InternalException(
-      "Can't instantiate an ExpressionColumnReader with 0 children");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Can't instantiate an ExpressionColumnReader with 0 children"));
   }
   for (auto& child : child_readers) {
     if (child) {
@@ -63,8 +66,9 @@ ExpressionColumnReader::ExpressionColumnReader(
     owned_schema(std::move(owned_schema_p)),
     context(context_p) {
   if (child_readers.empty()) {
-    throw InternalException(
-      "Can't instantiate an ExpressionColumnReader with 0 children");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Can't instantiate an ExpressionColumnReader with 0 children"));
   }
   for (auto& child : child_readers) {
     if (child) {
@@ -120,11 +124,12 @@ static void ReverseSelectionVector(const SelectionVector& input,
     idx_t value = input[i];
     last_index = i;
     if (value >= result_count) {
-      throw InternalException(
-        "Not enough room in the resulting selection vector (%d) to reverse the "
-        "selection "
-        "vector, encountered value: %d, at index: %d",
-        input_count, value, i);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Not enough room in the resulting selection vector (",
+                input_count,
+                ") to reverse the selection vector, encountered value: ", value,
+                ", at index: ", i));
     }
     for (; result_index <= value; result_index++) {
       output[result_index] = last_index;
@@ -176,10 +181,10 @@ idx_t ExpressionColumnReader::Read(ColumnReaderInput& input, Vector& result) {
 
     auto res = child_reader->Read(input, intermediate_vector);
     if (amount.IsValid() && res != amount.GetIndex()) {
-      throw InternalException(
-        "ExpressionColumnReader children Read calls produced differing amounts "
-        "(%d and %d)",
-        res, amount.GetIndex());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ExpressionColumnReader children Read calls "
+                              "produced differing amounts (",
+                              res, " and ", amount.GetIndex(), ")"));
     }
     amount = res;
   }

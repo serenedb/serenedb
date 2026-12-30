@@ -18,6 +18,9 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -229,7 +232,8 @@ static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
       auto& children = deserializer.Get<const InvocationArguments&>();
       EXPECT_TRUE(children.size() == 1);
       EXPECT_TRUE(children.at(0)->GetReturnType() == LogicalType::INTEGER);
-      throw InvalidInputException("Synthetic deserialization failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Synthetic deserialization failure"));
     });
   loader.AddFunction(std::move(function));
 }
@@ -665,7 +669,8 @@ TEST(SqlExportExpressionFunctionsTest,
   enclosing_children.push_back(Constant(Value::BIGINT(42)));
   deserializer.Set<const LogicalType&>(enclosing_type);
   deserializer.Set<const InvocationArguments&>(enclosing_children);
-  ASSERT_THROW(deserializer.Deserialize<Expression>(), InvalidInputException);
+  ASSERT_THROW(deserializer.Deserialize<Expression>(),
+               irs::InvalidParameterValue);
   ASSERT_TRUE(&deserializer.Get<const LogicalType&>() == &enclosing_type);
   ASSERT_TRUE(&deserializer.Get<const InvocationArguments&>() ==
               &enclosing_children);

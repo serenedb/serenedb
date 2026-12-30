@@ -18,7 +18,8 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -100,7 +101,9 @@ class IntegerSeries {
 
   void Read(DataChunk& input) {
     if (input.ColumnCount() > 3) {
-      throw InternalException("Unsupported parameter count for range function");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported parameter count for range function"));
     }
     _columns.clear();
     _casted.clear();
@@ -129,7 +132,8 @@ class IntegerSeries {
     }
     _series = SeriesOf({values, _columns.size()}, inclusive);
     if (_series.step == 0) {
-      throw BinderException("interval cannot be 0!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("interval cannot be 0!"));
     }
     return _series.count;
   }
@@ -215,10 +219,12 @@ class TimestampSeries {
     _step = step.GetValue();
     _end.emplace(end.GetValue(), _step, inclusive);
     if (!_value.IsFinite() || !_end->end.IsFinite()) {
-      throw BinderException("RANGE with infinite bounds is not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("RANGE with infinite bounds is not supported"));
     }
     if (_step == NO_STEP) {
-      throw BinderException("interval cannot be 0!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("interval cannot be 0!"));
     }
     _series = TryEvenSeries<STEP>(_value, _end->end, _step, inclusive);
     if (_series) {

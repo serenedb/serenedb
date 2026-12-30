@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
@@ -62,7 +65,9 @@ static std::vector<std::string> CollectPaths(const Value& constant_arg,
   const auto& children = ListValue::GetChildren(constant_arg);
   for (const auto& child : children) {
     if (child.IsNull()) {
-      throw BinderException("'%s' does not accept NULL paths", function_name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("'", function_name, "' does not accept NULL paths"));
     }
     paths.push_back(child.GetValue<std::string>());
   }
@@ -76,11 +81,10 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
   const auto& function_name = input.GetBoundFunction().GetName();
 
   if (arguments.size() != 1 && arguments.size() != 2) {
-    throw BinderException(
-      "%s expects either one VARIANT column argument, or two VARIANT column "
-      "and "
-      "VARCHAR path arguments",
-      function_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+                            " expects either one VARIANT column argument, or "
+                            "two VARIANT column and VARCHAR path arguments"));
   }
 
   if (arguments.size() == 1) {
@@ -91,23 +95,26 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
   const auto& path_expr = *arguments[1];
   const auto& return_type = path_expr.GetReturnType();
   if (return_type.IsUnknown()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (return_type.id() != LogicalTypeId::VARCHAR &&
       return_type.id() != LogicalTypeId::LIST) {
-    throw BinderException(
-      "%s expects the second argument to be of type VARCHAR or VARCHAR[], not "
-      "%s",
-      function_name, return_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(
+        SQLQuotedIdentifier::ToString(function_name),
+        " expects the second argument to be of type VARCHAR or VARCHAR[], not ",
+        return_type.ToString()));
   }
   if (return_type.id() == LogicalTypeId::LIST) {
     const auto child_type_id = ListType::GetChildType(return_type).id();
     if (child_type_id != LogicalTypeId::VARCHAR &&
         child_type_id != LogicalTypeId::SQLNULL) {
-      throw BinderException(
-        "%s expects the second argument to be of type VARCHAR or VARCHAR[], "
-        "not %s",
-        function_name, return_type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+                              " expects the second argument to be of type "
+                              "VARCHAR or VARCHAR[], not ",
+                              return_type.ToString()));
     }
   }
 
@@ -123,8 +130,10 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
       CollectPaths(constant_arg, function_name.GetIdentifierName()));
   }
 
-  throw BinderException(
-    "%s received an unexpected type for the second argument", function_name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+            " received an unexpected type for the second argument"));
 }
 
 }  // namespace duckdb

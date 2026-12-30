@@ -380,6 +380,10 @@ void IcebergManifestFile::SetPartitionsFromEntries(
       // type so we can compare typed values
       auto typed_value =
         extended_partition_info.value.DefaultCastAs(serialized_type);
+      if (IcebergValue::IsNaN(typed_value)) {
+        partitions[i].contains_nan = true;
+        continue;
+      }
 
       if (!initialized[i]) {
         min_values[i] = typed_value;

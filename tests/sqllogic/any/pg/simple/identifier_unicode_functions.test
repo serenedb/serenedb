@@ -13,6 +13,28 @@ c	{c}
 d.e.f	{d,e,f}
 
 query
+SELECT id, parse_ident(t, strict_mode) AS p
+FROM (VALUES
+  (1, 'LONG_Schema_Name_123456789.Long_Table_Name_123456789', true),
+  (2, ' A . "Quoted_Name_With_Case_123" . b . C . D ', true),
+  (3, 'MiXeD.éTé trailing', false),
+  (4, 'x', true),
+  (5, NULL, true),
+  (6, 'z', NULL),
+  (7, '"Quoted_Long_Identifier_1"."Long_Name_With_""Quote"', true)
+) v(id, t, strict_mode)
+ORDER BY id;
+----
+id	p
+1	{long_schema_name_123456789,long_table_name_123456789}
+2	{a,Quoted_Name_With_Case_123,b,c,d}
+3	{mixed,été}
+4	{x}
+5	NULL
+6	NULL
+7	{Quoted_Long_Identifier_1,"Long_Name_With_\\"Quote"}
+
+query
 SELECT unistr('\E000') = chr(57344) AS a, unistr('\+00E000') = chr(57344) AS b;
 ----
 a	b

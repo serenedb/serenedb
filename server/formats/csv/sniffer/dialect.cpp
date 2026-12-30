@@ -235,6 +235,11 @@ void CSVSniffer::GenerateStateMachineSearchSpace(
   for (const auto& comment : dialect_candidates.comment_candidates) {
     for (const auto quote_escape_candidate :
          dialect_candidates.quote_escape_candidates) {
+      if (options.postgres_quoting && quote_escape_candidate.quote != '\0' &&
+          quote_escape_candidate.escape == '\0' &&
+          !options.Given(CopyOptionId::ESCAPE)) {
+        continue;
+      }
       for (const auto& delimiter : dialect_candidates.delim_candidates) {
         D_ASSERT(buffer_manager);
         CSVStateMachineOptions state_machine_options(
@@ -768,8 +773,7 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
                dialect.delimiter.GetValue(), dialect.quote.GetValue(),
                dialect.escape.GetValue(), dialect.comment.GetValue(),
                NewLineIdentifier::CARRY_ON, false));
-  RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(state_machine)),
-                            true);
+  RowLineBreakSearch search(RowDialect::For(state_machine), true);
   const bool sniffing = buffer_manager.sniffing;
   buffer_manager.sniffing = true;
   auto buffer = buffer_manager.GetBuffer(0);

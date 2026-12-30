@@ -48,6 +48,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/csv/fields.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/formats/values/parsers.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -133,7 +134,7 @@ struct LeanFields {
                   ? ROW_FIELD_FLAG
                   : 0),
       nulls(*source.nulls),
-      copy_options(source.copy_options),
+      defaults(source.defaults),
       selected(source.selected) {}
 
   [[gnu::always_inline]] LeanField Locate(idx_t row, const char*& value,
@@ -153,8 +154,7 @@ struct LeanFields {
       if (source.copy_text) {
         value = data + begin;
         size = end - begin;
-        if (size == source.copy_null->size() &&
-            memcmp(value, source.copy_null->data(), size) == 0) {
+        if (nulls.Is(value, size)) {
           return LeanField::NULL_VALUE;
         }
         return IsDefault(value, size) ? LeanField::RETRY : LeanField::ESCAPED;
@@ -186,8 +186,7 @@ struct LeanFields {
   }
 
   [[gnu::always_inline]] bool IsDefault(const char* value, idx_t size) const {
-    return copy_options &&
-           copy_options->IsDefault(std::string_view(value, size));
+    return defaults && defaults->IsDefault(std::string_view(value, size));
   }
 
   const LeanSource& source;
@@ -202,7 +201,7 @@ struct LeanFields {
   const bool quotes;
   const uint32_t flag_test;
   const CsvNullMatcher& nulls;
-  const CopyFormatOptions* const copy_options;
+  const CopyFieldRules* const defaults;
   const std::vector<bool>* const selected;
 };
 
@@ -458,22 +457,37 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
   : context(context_p), options(options_p), source(std::move(source_p)) {
   auto& state_machine = *source.state_machine;
   grammar = CsvGrammar::For(state_machine);
-  copy = options.copy_rules.get();
-  if (!copy && options.escape_sequences) {
-    auto rules = std::make_shared<CopyFromRules>();
-    rules->options.format = CopyFormat::TEXT;
-    rules->options.delimiter =
-      options.dialect_options.state_machine_options.delimiter.GetValue()[0];
-    rules->options.null_str =
-      options.null_str.empty() ? std::string() : options.null_str[0];
-    rules->names.append_range(source.names);
-    rules->protocol = false;
-    text_rules = std::move(rules);
-    copy = text_rules.get();
-  }
-  protocol = copy && copy->protocol;
-  copy_end_marker = protocol && copy->Text() && !copy->end_marker_stripped;
-  copy_tail_fails = copy_end_marker && TaskScheduler::QueryThreads(context) > 1;
+  copy = source.sniffing ? nullptr : options.copy.get();
+  rules = {
+    .text = options.escape_sequences,
+    .has_default = options.has_default,
+    .quote = grammar.quote,
+    .escape = grammar.escape,
+    .default_str = options.default_str,
+  };
+  postgres_fields = options.PostgresRows();
+  copy_end_marker = rules.text && !(copy && copy->end_marker_stripped);
+  copy_tail_fails = copy_end_marker && !source.sniffing &&
+                    TaskScheduler::QueryThreads(context) > 1;
+
+  date_format =
+    options.dialect_options.date_format.at(LogicalTypeId::DATE).GetValue();
+  timestamp_format =
+    options.dialect_options.date_format.at(LogicalTypeId::TIMESTAMP).GetValue();
+  decimal_separator = options.decimal_separator[0];
+  const auto has_format = [&](const LogicalType& type) {
+    if (type.id() == LogicalTypeId::DATE) {
+      return !date_format.Empty();
+    }
+    if (type.IsTimestamp()) {
+      return !timestamp_format.Empty();
+    }
+    return type.IsNumeric() &&
+           (options.thousands_separator != '\0' || decimal_separator != '.');
+  };
+  const auto listed = [](const std::vector<bool>& flags, idx_t column) {
+    return column < flags.size() && flags[column];
+  };
 
   for (idx_t i = 0; i < source.projection.size(); i++) {
     CsvScanColumn column;
@@ -481,9 +495,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     column.output_column = source.projection[i].second;
     column.type =
       source.types[i].IsDomain() ? source.types[i] : source.types[i].Base();
-    const bool rendered = options.rendering == ValueRendering::POSTGRES &&
-                          !source.sniffing &&
-                          column.type.id() != LogicalTypeId::VARCHAR;
+    const bool rendered =
+      options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
+      column.type.id() != LogicalTypeId::VARCHAR && !has_format(column.type);
     auto parse_type =
       column.type.IsNamed() || rendered ? LogicalType::VARCHAR : column.type;
     if (CsvDecodesDirectly(parse_type)) {
@@ -495,14 +509,13 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
                              column.type.id() == LogicalTypeId::VARCHAR ||
                              column.type.IsNested();
     }
-    column.force_not_null =
-      column.file_column < options.force_not_null.size() &&
-      options.force_not_null[column.file_column];
-    column.quoted_null = options.allow_quoted_nulls ||
-                         (column.file_column < options.force_null.size() &&
-                          options.force_null[column.file_column]);
-    column.match_null = !copy || copy->force_not_null.empty() ||
-                        !copy->force_not_null[column.file_column];
+    const bool not_null = listed(options.force_not_null, column.file_column);
+    column.force_not_null = not_null && !options.copy;
+    column.nulls =
+      CsvNullMatcher(options.null_str,
+                     options.allow_quoted_nulls ||
+                       listed(options.force_null, column.file_column),
+                     !(not_null && options.copy));
     columns.push_back(std::move(column));
   }
   filtered.assign(columns.size(), false);
@@ -519,7 +532,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
         ExpressionFilter::GetExpressionFilter(entry.Filter(), "read_csv");
       if (filter.column != DConstants::INVALID_INDEX &&
           expression_filter.column_indexes.empty() &&
-          !columns[filter.column].force_not_null) {
+          !columns[filter.column].force_not_null &&
+          columns[filter.column].nulls.Unquoted()) {
         auto& column = columns[filter.column];
         const bool string_column =
           column.type.id() == LogicalTypeId::VARCHAR &&
@@ -535,34 +549,19 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     }
   }
   late_materialization = !filters.empty() && !options.store_rejects.GetValue();
-  date_format =
-    options.dialect_options.date_format.at(LogicalTypeId::DATE).GetValue();
-  timestamp_format =
-    options.dialect_options.date_format.at(LogicalTypeId::TIMESTAMP).GetValue();
-  decimal_separator = options.decimal_separator[0];
   for (auto& null_string : options.null_str) {
     empty_is_null = empty_is_null || null_string.empty();
   }
   extra_nulls = CsvNullMatcher(options.null_str, options.allow_quoted_nulls);
-  for (auto& column : columns) {
-    if (!copy) {
-      column.nulls = CsvNullMatcher(options.null_str, column.quoted_null);
-    } else if (column.match_null) {
-      column.nulls = CsvNullMatcher(options.null_str, false);
-    } else {
-      column.nulls = CsvNullMatcher(std::vector<std::string>(), false);
-    }
-  }
-  ignore_errors = options.IgnoreErrors();
-  print_line =
-    options.store_rejects.GetValue() || !options.ignore_errors.GetValue();
+  ignore_errors = options.SkipsSilently();
+  print_line = options.store_rejects.GetValue() || !options.SkipsRows();
   if (source.sniffing) {
     skip_rows = state_machine.dialect_options.skip_rows.GetValue();
     skip_bom = skip_rows + state_machine.dialect_options.header.GetValue() == 0;
   } else {
     skip_rows =
       options.GetSkipRows() + options.dialect_options.header.GetValue();
-    skip_bom = skip_rows == 0 && !protocol;
+    skip_bom = !(copy && postgres_fields);
   }
 
   auto& manager = *source.buffer_manager;
@@ -586,12 +585,17 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     }
   }
   RowSource& head = *rows;
-  if (copy) {
-    const auto dialect =
-      RowDialect::Postgres(copy->options, CopyInputLineEnds(head));
+  if (postgres_fields) {
+    const auto& new_line =
+      options.dialect_options.state_machine_options.new_line;
+    const auto dialect = RowDialect::Postgres(
+      grammar, rules.text,
+      new_line.IsSetByUser() ? new_line.GetValue() : CopyInputLineEnds(head));
     lean = std::make_unique<RowLexer>(dialect, num_columns,
-                                      std::numeric_limits<idx_t>::max(), true,
-                                      false, true);
+                                      options.maximum_line_size.IsSetByUser()
+                                        ? options.maximum_line_size.GetValue()
+                                        : std::numeric_limits<idx_t>::max(),
+                                      true, options.null_padding, true);
   } else {
     auto dialect = RowDialect::DuckDB(grammar);
     dialect.empty_lines = num_columns == 1 && empty_is_null;
@@ -603,8 +607,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
                source.file_row_number == DConstants::INVALID_INDEX;
   lean_batches = !count_only && !late_materialization;
   FindStart(size, head);
-  if (copy && copy->options.header_match) {
-    MatchCopyHeader(head);
+  if (options.header_match && !source.sniffing) {
+    MatchHeader(head, *SkipRows(head, size, skip_rows - 1));
   }
   if (!source.sniffing) {
     input->ReadInOrder();
@@ -636,48 +640,61 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
   }
 }
 
-void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
-  if (skip_rows == 0) {
+std::optional<CsvPosition> CsvScanGlobal::SkipRows(const RowSource& rows,
+                                                   idx_t size,
+                                                   idx_t count) const {
+  if (count == 0) {
     char head[3];
-    start = skip_bom ? StringUtil::ByteOrderMarkSize(
-                         {head, rows.ReadFully(head, sizeof(head), 0)})
-                     : 0;
-    start_lines = 0;
-    return;
+    return CsvPosition{
+      .offset = skip_bom ? StringUtil::ByteOrderMarkSize(
+                             {head, rows.ReadFully(head, sizeof(head), 0)})
+                         : 0,
+    };
   }
-  RowSkip skip(copy ? lean->Dialect() : RowDialect::DuckDB(grammar), skip_rows);
+  RowSkip skip(postgres_fields ? lean->Dialect() : RowDialect::DuckDB(grammar),
+               count);
   const idx_t offset =
     ReadHead(rows, false, [&](std::string_view chunk, idx_t at, bool last) {
       return skip.Feed(chunk.data(), at, at + chunk.size(), last);
     });
   if (skip.Start() == DConstants::INVALID_INDEX && source.sniffing) {
-    start = 0;
-    start_lines = 0;
-    return;
+    return std::nullopt;
   }
-  start = std::min(
-    skip.Start() == DConstants::INVALID_INDEX ? offset : skip.Start(), size);
-  start_lines = skip.Lines();
+  return CsvPosition{
+    .offset = std::min(
+      skip.Start() == DConstants::INVALID_INDEX ? offset : skip.Start(), size),
+    .lines = skip.Lines(),
+  };
+}
+
+void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
+  const auto data = SkipRows(rows, size, skip_rows).value_or(CsvPosition{});
+  start = data.offset;
+  start_lines = data.lines;
 }
 
 NewLineIdentifier CsvScanGlobal::CopyInputLineEnds(
   const RowSource& rows) const {
-  RowLineBreakSearch search(RowDialect::Postgres(copy->options), false);
+  RowLineBreakSearch search(RowDialect::Postgres(grammar, rules.text), false);
   ReadHead(rows, true, [&](std::string_view head, idx_t, bool last) {
     return search.Feed(head.data(), head.size(), last);
   });
   return search.Kind();
 }
 
-void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
-  auto& names = copy->names;
-  const auto match = [&](const std::string& context, idx_t count,
-                         auto&& field_at) {
+void CsvScanGlobal::MatchHeader(RowSource& rows, CsvPosition header) const {
+  const auto& names = copy ? copy->names : source.names;
+  const CsvNullMatcher nulls{options.null_str, false};
+  const auto fail = [&](std::string_view line, const auto&... why) {
+    ThrowCopyError("22P04", absl::StrCat(why...),
+                   CopyContext(copy ? absl::StrCat("COPY ", copy->table)
+                                    : absl::StrCat("\"", source.path, "\""),
+                               header.lines + 1, {}, true, CopyPrintout(line)));
+  };
+  const auto match = [&](std::string_view line, idx_t count, auto&& field_at) {
     if (count != names.size()) {
-      ThrowCopyError("22P04",
-                     absl::StrCat("wrong number of fields in header line: got ",
-                                  count, ", expected ", names.size()),
-                     context);
+      fail(line, "wrong number of fields in header line: got ", count,
+           ", expected ", names.size());
     }
     std::string buffer;
     for (idx_t column = 0; column < count; column++) {
@@ -685,33 +702,24 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
       buffer.resize_and_overwrite(raw.size(),
                                   [](char*, size_t size) { return size; });
       std::string_view value = raw;
-      const auto kind = ReadCopyField(*copy, column, raw, buffer.data(), value);
+      const auto kind = ReadCopyField(rules, nulls, raw, buffer.data(), value);
       if (kind == CopyFieldKind::NULL_VALUE) {
-        ThrowCopyError(
-          "22P04",
-          absl::StrCat("column name mismatch in header line field ", column + 1,
-                       ": got null value (\"", copy->options.null_str,
-                       "\"), expected \"", names[column], "\""),
-          context);
-      }
-      if (kind == CopyFieldKind::DEFAULT_VALUE) {
-        value = raw;
+        fail(line, "column name mismatch in header line field ", column + 1,
+             ": got null value (\"", raw, "\"), expected \"", names[column],
+             "\"");
       }
       if (value != names[column]) {
-        ThrowCopyError(
-          "22P04",
-          absl::StrCat("column name mismatch in header line field ", column + 1,
-                       ": got \"", value, "\", expected \"", names[column],
-                       "\""),
-          context);
+        fail(line, "column name mismatch in header line field ", column + 1,
+             ": got \"", value, "\", expected \"", names[column], "\"");
       }
     }
   };
-  if (start > 0) {
+  if (start > header.offset) {
     RowLexer lexer(lean->Dialect(), num_columns,
                    std::numeric_limits<idx_t>::max(), true, false, true);
-    RowRanges head_ranges(BufferAllocator::Get(context), lexer, rows, 0, start,
-                          DConstants::INVALID_INDEX, true);
+    RowRanges head_ranges(BufferAllocator::Get(context), lexer, rows,
+                          header.offset, start, DConstants::INVALID_INDEX,
+                          header.offset == 0);
     RowRangeReader reader(head_ranges);
     reader.Start(0, true, false, false);
     const auto result = reader.Advance(1);
@@ -723,28 +731,24 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
       const idx_t row_begin = fields.rows[0] + shift;
       const std::string_view line(window.data + row_begin,
                                   reader.RowEnd(0) - window.offset - row_begin);
-      const auto context = CopyContext(absl::StrCat("COPY ", copy->table), 1,
-                                       {}, true, CopyPrintout(line));
       if (reader.cursor.unfinished) {
-        ThrowCopyError("22P04", "unterminated CSV quoted field", context);
+        fail(line, "unterminated CSV quoted field");
       }
       const auto* anomaly = fields.HasAnomalies() ? fields.Anomaly(0) : nullptr;
       const idx_t delimiter_size = lexer.Dialect().delimiter_size;
-      match(
-        context, anomaly ? anomaly->fields : num_columns, [&](idx_t column) {
-          const idx_t begin = column == 0
-                                ? row_begin
-                                : (fields.ends[column - 1] & ROW_FIELD_MASK) +
-                                    shift + delimiter_size;
-          return std::string_view(
-            window.data + begin,
-            (fields.ends[column] & ROW_FIELD_MASK) + shift - begin);
-        });
+      match(line, anomaly ? anomaly->fields : num_columns, [&](idx_t column) {
+        const idx_t begin = column == 0
+                              ? row_begin
+                              : (fields.ends[column - 1] & ROW_FIELD_MASK) +
+                                  shift + delimiter_size;
+        return std::string_view(
+          window.data + begin,
+          (fields.ends[column] & ROW_FIELD_MASK) + shift - begin);
+      });
       return;
     }
   }
-  match(CopyContext(absl::StrCat("COPY ", copy->table), 1, "", true, ""), 1,
-        [](idx_t) { return ""; });
+  match("", 1, [](idx_t) { return ""; });
 }
 
 idx_t CsvScanGlobal::MaxThreads() const {
@@ -785,7 +789,7 @@ void CsvScan::Prepare() {
   prepared = true;
   scratch_chunk.Initialize(Allocator::Get(global.context),
                            {LogicalType::VARCHAR});
-  fused_casts = global.protocol && global.lean_batches;
+  fused_casts = global.copy && global.lean_batches;
   decoders.resize(global.columns.size());
   parse_slots.resize(global.columns.size());
   type_map_t<idx_t> type_decoder;
@@ -1170,35 +1174,19 @@ bool CsvScan::DecodeValue(const CsvScanColumn& column, const CsvField& field,
   const char* value = bytes->data + field.offset;
   idx_t size = field.size;
   const auto parse_id = column.parse_type.id();
+  const idx_t position = base + field.start;
+  if (!(field.flags & CSV_FIELD_QUOTED) &&
+      global.rules.IsDefault({value, size})) {
+    return TakeCopyDefault(column, vector, row, position, error);
+  }
   if (column.nulls.Match(value, size, field.flags & CSV_FIELD_QUOTED)) {
-    if (column.force_not_null) {
-      if (parse_id != LogicalTypeId::VARCHAR) {
-        error = {
-          .type = CSVErrorType::CAST_ERROR,
-          .column = column.file_column,
-          .position = base + field.start,
-        };
-        return false;
-      }
-      FlatVector::GetDataMutable<string_t>(vector)[row] = string_t();
-    } else {
-      FlatVector::SetNull(vector, row, true);
-    }
-    return true;
+    return TakeNull(column, vector, row, position, error);
   }
   const bool known_valid = base + field.offset + field.size <= valid_to;
   string_t unescaped;
   if (field.flags & CSV_FIELD_ESCAPED) {
     if (parse_id != LogicalTypeId::VARCHAR) {
-      error = {
-        .type = CSVErrorType::CAST_ERROR,
-        .column = column.file_column,
-        .position = base + field.start,
-        .message =
-          global.ignore_errors
-            ? std::string()
-            : CastMessage(value, size, magic_enum::enum_name(parse_id)),
-      };
+      error = CastFailure(column, position, {value, size});
       return false;
     }
     unescaped = CsvRemoveEscape(value, size, grammar.escape, grammar.quote,
@@ -1207,7 +1195,69 @@ bool CsvScan::DecodeValue(const CsvScanColumn& column, const CsvField& field,
     size = unescaped.GetSize();
   }
   return ParseField(column, value, size, field.flags & CSV_FIELD_ESCAPED,
-                    known_valid, base + field.start, vector, row, error);
+                    known_valid, position, vector, row, error);
+}
+
+bool CsvScan::TakeNull(const CsvScanColumn& column, Vector& vector, idx_t row,
+                       idx_t position, CsvRowError& error) const {
+  if (!column.force_not_null) {
+    FlatVector::SetNull(vector, row, true);
+    return true;
+  }
+  if (column.parse_type.id() == LogicalTypeId::VARCHAR) {
+    FlatVector::GetDataMutable<string_t>(vector)[row] = string_t();
+    return true;
+  }
+  error = {
+    .type = CSVErrorType::CAST_ERROR,
+    .column = column.file_column,
+    .position = position,
+  };
+  return false;
+}
+
+CsvRowError CsvScan::CastFailure(const CsvScanColumn& column, idx_t position,
+                                 std::string_view value) const {
+  CsvRowError error{
+    .type = CSVErrorType::CAST_ERROR,
+    .column = column.file_column,
+    .position = position,
+  };
+  if (global.copy) {
+    error.message = absl::StrCat("invalid input syntax for type ",
+                                 irs::pg::TypeName(global.context, column.type),
+                                 ": \"", value, "\"");
+    error.sqlstate = column.type.IsTemporal() ? "22007" : "22P02";
+    error.value = CopyPrintout(value);
+    error.has_value = true;
+  } else if (!global.ignore_errors) {
+    error.message = CastMessage(value.data(), value.size(),
+                                magic_enum::enum_name(column.parse_type.id()));
+  }
+  return error;
+}
+
+bool CsvScan::TakeCopyDefault(const CsvScanColumn& column, Vector& vector,
+                              idx_t target, idx_t position,
+                              CsvRowError& error) {
+  const auto column_idx = static_cast<idx_t>(&column - global.columns.data());
+  FlatVector::SetNull(vector, target, true);
+  if (copy_defaults[column_idx]) {
+    copy_defaulted[column_idx].push_back(target);
+    return true;
+  }
+  error = {
+    .type = CSVErrorType::INVALID_STATE,
+    .column = column.file_column,
+    .position = position,
+    .message = "unexpected default marker in COPY data",
+  };
+  error.sqlstate = "22P04";
+  error.detail =
+    absl::StrCat("Column \"", global.copy->names[column.file_column],
+                 "\" has no default value.");
+  error.line_value = true;
+  return false;
 }
 
 idx_t CsvScan::FieldBegin(idx_t file_column, idx_t row) const {
@@ -1232,6 +1282,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
   const idx_t position =
     static_cast<idx_t>(raw.data() - bytes->data) + bytes->offset;
   if (position + raw.size() > valid_to &&
+      options.utf8_validation == Utf8Validation::STRICT_UTF8 &&
       !simdutf::validate_utf8_text(raw.data(), raw.size())) {
     error = {
       .type = CSVErrorType::INVALID_ENCODING,
@@ -1246,7 +1297,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
   CopyFieldKind kind;
   try {
     kind = ReadCopyFieldInto(
-      *global.copy, column.file_column, raw,
+      global.rules, column.nulls, raw,
       [&](idx_t size) -> char* {
         if (strings) {
           unescaped = StringVector::EmptyString(vector, size);
@@ -1272,32 +1323,15 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
     return false;
   }
   if (kind == CopyFieldKind::NULL_VALUE) {
-    FlatVector::SetNull(vector, target, true);
-    return true;
+    return TakeNull(column, vector, target, position, error);
   }
   if (kind == CopyFieldKind::DEFAULT_VALUE) {
-    const auto column_idx = static_cast<idx_t>(&column - global.columns.data());
-    FlatVector::SetNull(vector, target, true);
-    if (!copy_defaults[column_idx]) {
-      error = {
-        .type = CSVErrorType::INVALID_STATE,
-        .column = column.file_column,
-        .position = position,
-        .message = "unexpected default marker in COPY data",
-      };
-      error.sqlstate = "22P04";
-      error.detail =
-        absl::StrCat("Column \"", global.copy->names[column.file_column],
-                     "\" has no default value.");
-      error.line_value = true;
-      return false;
-    }
-    copy_defaulted[column_idx].push_back(target);
-    return true;
+    return TakeCopyDefault(column, vector, target, position, error);
   }
   return ParseField(column, value.data(), value.size(),
-                    value.data() != raw.data(), true, position, vector, target,
-                    error);
+                    value.data() != raw.data(),
+                    options.utf8_validation == Utf8Validation::STRICT_UTF8,
+                    position, vector, target, error);
 }
 
 bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
@@ -1354,14 +1388,7 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
     }
   }
   if (!success) {
-    error = {
-      .type = CSVErrorType::CAST_ERROR,
-      .column = column.file_column,
-      .position = position,
-      .message = global.ignore_errors
-                   ? std::string()
-                   : CastMessage(value, size, magic_enum::enum_name(parse_id)),
-    };
+    error = CastFailure(column, position, {value, size});
     return false;
   }
   return true;
@@ -1422,6 +1449,13 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
       result.sqlstate = "22P04";
       line_value = true;
       break;
+    case CSVErrorType::MAXIMUM_LINE_SIZE:
+      result.error_message =
+        absl::StrCat("line is longer than MAX_LINE_SIZE (",
+                     options.maximum_line_size.GetValue(), " bytes)");
+      result.sqlstate = "54000";
+      line_value = true;
+      break;
     case CSVErrorType::INVALID_ENCODING: {
       const idx_t at = error.position - bytes->offset;
       result.error_message =
@@ -1439,7 +1473,11 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
       break;
     default:
       if (result.sqlstate.empty()) {
-        result.error_message = "unterminated CSV quoted field";
+        result.error_message = global.postgres_fields
+                                 ? "unterminated CSV quoted field"
+                               : grammar.new_line == NewLineIdentifier::SINGLE_N
+                                 ? "unquoted carriage return found in data"
+                                 : "unquoted newline found in data";
         result.sqlstate = "22P04";
         line_value = true;
         break;
@@ -1463,7 +1501,7 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
 
 void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
                         std::vector<CsvRowError>& errors) {
-  if (global.protocol) {
+  if (global.copy) {
     const auto order = [](const CsvRowError& error) -> std::pair<int, idx_t> {
       switch (error.type) {
         case CSVErrorType::INVALID_ENCODING:
@@ -1484,8 +1522,24 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
         chosen = &error;
       }
     }
-    auto csv_error = CopyRowError(row, *chosen);
-    Report(row_idx, csv_error, false);
+    if (!options.store_rejects.GetValue()) {
+      auto csv_error = CopyRowError(row, *chosen);
+      Report(row_idx, csv_error, false);
+      return;
+    }
+    bool first_nl = false;
+    const auto line = LineText(row, first_nl);
+    for (auto& error : errors) {
+      auto csv_error = CopyRowError(row, error);
+      csv_error.column_idx = error.column;
+      csv_error.csv_row = line;
+      csv_error.row_byte_position = row.begin + first_nl;
+      csv_error.byte_position = error.position == row.begin
+                                  ? error.position + first_nl
+                                  : error.position;
+      csv_error.first_of_row = &error == chosen;
+      Report(row_idx, csv_error, false);
+    }
     return;
   }
   if (source.sniffing) {
@@ -1562,6 +1616,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
       default:
         throw InvalidInputException("CSV Error not allowed when inserting row");
     }
+    csv_error.first_of_row = &error == errors.data();
     const bool force =
       (error.from_lexer && error.type == CSVErrorType::INVALID_STATE) ||
       (source.sniffing && error.type == CSVErrorType::INVALID_ENCODING);
@@ -1629,7 +1684,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
       continue;
     }
     const idx_t row = SourceRow(i);
-    if (global.protocol) {
+    if (global.copy) {
       const auto value = FlatVector::GetData<string_t>(parse)[i];
       CsvRowError row_error{
         .type = CSVErrorType::CAST_ERROR,
@@ -1790,26 +1845,22 @@ LeanSource CsvScan::LeanSourceFor(const CsvScanColumn& column, idx_t first,
   source.doubled = cursor.doubled;
   source.padded = cursor.padded;
   source.spaced = global.lean->Dialect().quoted_spaces;
-  source.pad_empty = column.force_not_null;
+  source.pad_empty = column.force_not_null || !column.nulls.Unquoted();
   source.nulls = &column.nulls;
   source.selected = selected_only ? &selected : nullptr;
   source.rows = survivors ? survivors->data() : nullptr;
-  if (global.copy) {
-    auto& copy_options = global.copy->options;
+  source.defaults = global.rules.has_default ? &global.rules : nullptr;
+  if (global.postgres_fields) {
     source.quotes = false;
     source.doubled = false;
     source.unquoted_escape = '\0';
     source.spaced = false;
-    source.pad_empty = false;
     source.retry_flagged = true;
-    source.copy_quoted = copy_options.format == CopyFormat::CSV &&
-                         copy_options.escape == copy_options.quote &&
-                         (global.copy->force_null.empty() ||
-                          !global.copy->force_null[column.file_column]);
+    source.copy_quoted = !global.rules.text &&
+                         global.rules.escape == global.rules.quote &&
+                         !column.nulls.Quoted();
     source.reject_nul = true;
-    source.copy_text = copy_options.format == CopyFormat::TEXT;
-    source.copy_null = &copy_options.null_str;
-    source.copy_options = copy_options.has_default ? &copy_options : nullptr;
+    source.copy_text = global.rules.text;
   }
   return source;
 }
@@ -1939,7 +1990,7 @@ void CsvScan::LeanRetry(const CsvScanColumn& column, Vector& vector,
     validity.SetValid(target);
     CsvRowError error;
     const bool decoded =
-      global.copy
+      global.postgres_fields
         ? DecodeCopyValue(column, row, vector, target, valid_to, error)
         : DecodeValue(column, LeanField(column, row), vector, target, valid_to,
                       error);
@@ -2062,8 +2113,11 @@ void CsvScan::ReportCopyTail(idx_t row) {
     .message = "end-of-copy marker is followed by data",
   };
   error.sqlstate = "22P04";
-  auto csv_error = CopyRowError(LeanRow(row), error);
-  Report(row, csv_error, false);
+  auto csv_row = LeanRow(row);
+  csv_row.lines = LeanLinesAt(csv_row.start);
+  row_errors.clear();
+  row_errors.push_back(std::move(error));
+  ReportRow(row, csv_row, row_errors);
 }
 
 void CsvScan::ApplyCopyDefaults(DataChunk& output, idx_t only) {
@@ -2160,7 +2214,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
       absl::c_any_of(row_errors, [](const CsvRowError& error) {
         return error.from_lexer && error.type == CSVErrorType::INVALID_STATE;
       });
-    if (!global.ignore_errors || global.protocol || fails_read) {
+    if (!global.ignore_errors || fails_read) {
       auto csv_row = LeanRow(row);
       csv_row.lines = LeanLinesAt(csv_row.start);
       ReportRow(row, csv_row, row_errors);
@@ -2195,8 +2249,7 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
     error.from_lexer = true;
     return error;
   }
-  const bool text =
-    global.copy && global.copy->options.format == CopyFormat::TEXT;
+  const bool text = global.rules.text;
   const bool carriage = event.line_end == '\r';
   CsvRowError error{
     .type = CSVErrorType::INVALID_STATE,
@@ -2308,7 +2361,7 @@ void CsvScan::LeanRowNumbers(idx_t count, DataChunk& output) {
 idx_t CsvScan::ValidTo(idx_t from, idx_t to) const {
   const auto data = bytes->data + (from - bytes->offset);
   idx_t size = to - from;
-  if (global.copy) {
+  if (global.postgres_fields) {
     if (const auto nul = static_cast<const char*>(memchr(data, '\0', size))) {
       size = static_cast<idx_t>(nul - data);
     }
@@ -2398,7 +2451,7 @@ void CsvScan::DecodeLeanBatch(idx_t first, idx_t count, DataChunk& output) {
 
 void CsvScan::ReportAndCast(idx_t first, idx_t count, idx_t cast_count,
                             bool late, DataChunk& output) {
-  if (global.protocol) {
+  if (global.copy) {
     if (!fused_casts) {
       FlushCasts(first, cast_count, output, late, false);
     }
@@ -2441,7 +2494,8 @@ void CsvScan::SniffColumns(std::vector<CsvSniffColumn> columns,
     if (column.decode != CsvSniffDecode::CHECK) {
       continue;
     }
-    if (global.columns[i].force_not_null) {
+    if (global.columns[i].force_not_null ||
+        !global.columns[i].nulls.Unquoted()) {
       column.decode = CsvSniffDecode::STRINGS;
       continue;
     }

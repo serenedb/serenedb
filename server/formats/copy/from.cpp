@@ -20,6 +20,8 @@
 
 #include "server/formats/copy/from.hpp"
 
+#include <absl/strings/str_join.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/multi_file/table_function.hpp"
@@ -47,29 +49,6 @@ std::vector<std::unique_ptr<Expression>> BindDefaults(
   return defaults;
 }
 
-void DuckDBDefaults(CopyInfo& info) {
-  auto& options = info.options;
-  options.try_emplace("allow_quoted_nulls",
-                      std::vector<Value>{Value::BOOLEAN(false)});
-  if (info.is_format_auto_detected || options.contains("auto_detect")) {
-    return;
-  }
-  bool delimiter_given = false;
-  for (auto& option : options) {
-    delimiter_given |=
-      option.first.StartsWith("delim") || option.first.StartsWith("sep");
-  }
-  if (!delimiter_given) {
-    options.emplace("delimiter", std::vector<Value>{Value(",")});
-  }
-  auto quote =
-    options.try_emplace("quote", std::vector<Value>{Value("\"")}).first->second;
-  options.try_emplace("escape", std::move(quote));
-  options.try_emplace("comment", std::vector<Value>{Value("")});
-  options.try_emplace("skip", std::vector<Value>{Value::BIGINT(0)});
-  options.try_emplace("header", std::vector<Value>{Value::BOOLEAN(false)});
-}
-
 }  // namespace
 
 std::unique_ptr<FunctionData> PostgresCopyFromBind(
@@ -77,16 +56,9 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   std::vector<Identifier>& expected_names,
   std::vector<LogicalType>& expected_types, CopyFormat format,
   bool end_marker_stripped) {
-  auto options = ParseCopyFormatOptions(format, true, input.info.options);
-  if (!options.foreign.empty() ||
-      (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
-    auto info = input.info.Copy();
-    DuckDBDefaults(*info);
-    CopyFromFunctionBindInput duckdb_input{*info, input.tf, input.relation,
-                                           input.binder};
-    return TableFunctionMultiFileWrapper::MultiFileBindCopy(
-      context, duckdb_input, expected_names, expected_types);
-  }
+  auto options = ParseCopyFormatOptions(
+    format, true, input.info.options,
+    format == CopyFormat::CSV && input.info.is_format_auto_detected);
   CheckCopyFormatOptions(options, true);
   auto rules = std::make_shared<CopyFromRules>();
   rules->table = sdb::connector::NameOf(input.relation);
@@ -94,15 +66,23 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   for (auto& name : expected_names) {
     rules->names.push_back(name.GetIdentifierName());
   }
-  rules->force_not_null =
-    CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL",
-                   CopyDialectKind::PG_COPY);
-  rules->force_null = CopyColumnMask(options.force_null, expected_names,
-                                     "FORCE_NULL", CopyDialectKind::PG_COPY);
+  CopyColumnMask(options.force_not_null, expected_names, "FORCE_NOT_NULL",
+                 CopyDialectKind::PG_COPY);
+  CopyColumnMask(options.force_null, expected_names, "FORCE_NULL",
+                 CopyDialectKind::PG_COPY);
   if (options.has_default) {
     rules->defaults = BindDefaults(context, input, expected_names);
   }
   rules->options = std::move(options);
+  for (const auto& [name, values] : input.info.options) {
+    rules->arguments.emplace(
+      name,
+      values.empty()
+        ? "true"
+        : absl::StrJoin(values, ", ", [](std::string* out, const Value& value) {
+            out->append(value.ToSQLString());
+          }));
+  }
   rules->end_marker_stripped = end_marker_stripped;
   return TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
     context, input, expected_names, expected_types, std::move(rules));

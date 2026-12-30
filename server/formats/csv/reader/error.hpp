@@ -136,6 +136,7 @@ class CSVError {
   //! Error Type
   CSVErrorType type{};
   bool copy_has_value = false;
+  bool first_of_row = true;
   //! Column Index where error happened
   idx_t column_idx{};
   //! Original CSV row where error happened
@@ -163,8 +164,11 @@ struct RejectedRow {
 class CSVErrorHandler {
  public:
   explicit CSVErrorHandler(bool ignore_errors_p = false,
-                           idx_t reject_tolerance_p = 0)
-    : ignore_errors(ignore_errors_p), reject_tolerance(reject_tolerance_p) {}
+                           idx_t reject_tolerance_p = 0,
+                           bool ignore_malformed_p = true)
+    : ignore_errors(ignore_errors_p),
+      ignore_malformed(ignore_malformed_p),
+      reject_tolerance(reject_tolerance_p) {}
   //! Throws the error
   void Error(const CSVError& csv_error, bool force_error = false);
   void Absorb(CSVErrorHandler& other);
@@ -185,6 +189,10 @@ class CSVErrorHandler {
   idx_t GetSize();
 
   std::vector<RejectedRow> Rejected(idx_t limit);
+  std::vector<std::string> Skipped();
+  std::string_view SkipReason() const {
+    return skipped_malformed ? "errors" : "data type incompatibility";
+  }
 
  private:
   //! Private methods should always be locked by parent method.
@@ -192,6 +200,7 @@ class CSVErrorHandler {
   bool PrintLineNumber(const CSVError& error) const;
   //! Method that actually throws the error
   void ThrowError(const CSVError& csv_error);
+  [[noreturn]] void Throw(const CSVError& csv_error);
   //! If we processed all boundaries before the one that error-ed
   bool CanGetLine(idx_t boundary_index) { return lines.Known(boundary_index); }
   idx_t EarliestError() const;
@@ -206,14 +215,14 @@ class CSVErrorHandler {
   absl::Mutex main_mutex;
   RangeLines lines;
   bool ignore_errors = false;
+  bool ignore_malformed = true;
   bool print_line = true;
   idx_t reject_tolerance = 0;
+  idx_t skipped_rows = 0;
+  bool skipped_malformed = false;
   //! Set of errors
   std::vector<CSVError> errors;
   std::vector<CSVError> failures;
-
- public:
-  std::vector<std::string> CopySkippedRows();
 };
 
 }  // namespace duckdb

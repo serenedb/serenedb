@@ -58,7 +58,14 @@ struct CSVReaderOptions {
   ValueRendering rendering = ValueRendering::NATIVE;
   //! Option to convert quoted values to NULL values
   bool allow_quoted_nulls = true;
-  char comment = '\0';
+  bool postgres_quoting = false;
+  bool header_match = false;
+  bool has_default = false;
+  bool skip_bad_values = false;
+  CopyLogVerbosity log_verbosity = CopyLogVerbosity::SILENT;
+  std::string default_str;
+  idx_t reject_limit = 0;
+  uint64_t given = 0;
 
   //! Thousands separator option (to be able to accept "100,000.220" as a double
   //! or decimal.
@@ -71,7 +78,7 @@ struct CSVReaderOptions {
   idx_t rejects_limit = 0;
   //! Rejects line size limit (0 = no limit)
   idx_t rejects_line_size_limit = 10000;
-  std::shared_ptr<const CopyFromRules> copy_rules;
+  std::shared_ptr<const CopyFromRules> copy;
   //! Number of samples to buffer
   idx_t buffer_sample_size = static_cast<idx_t>(STANDARD_VECTOR_SIZE * 50);
   //! Specifies the strings that represents a null value
@@ -79,7 +86,6 @@ struct CSVReaderOptions {
   //! Whether file is compressed or not, and if so which compression type
   //! AUTO_DETECT (default; infer from file extension)
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
 
   //===--------------------------------------------------------------------===//
   // CSVAutoOptions
@@ -159,54 +165,29 @@ struct CSVReaderOptions {
   //! Returns a list of user-defined parameters in string format
   std::string GetUserDefinedParameters() const;
 
-  //===--------------------------------------------------------------------===//
-  // WriteCSVOptions
-  //===--------------------------------------------------------------------===//
-  //! True, if column with that index must be quoted
-  std::vector<bool> force_quote;
-  //! Prefix/suffix/custom newline the entire file once (enables writing of
-  //! files as JSON arrays)
-  std::string prefix;
-  std::string suffix;
-  std::string write_newline;
-
-  //! The date format to use for writing (if any is specified)
-  std::map<LogicalTypeId, Value> write_date_format = {
-    {LogicalTypeId::DATE, Value()}, {LogicalTypeId::TIMESTAMP, Value()}};
-  //! Whether  a type format is specified
-  std::map<LogicalTypeId, bool> has_format = {
-    {LogicalTypeId::DATE, false}, {LogicalTypeId::TIMESTAMP, false}};
-
   void SetHeader(bool input) { this->dialect_options.header.Set(input); }
 
   idx_t GetSkipRows() const {
     return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
   }
 
-  void SetDelimiter(const std::string& delimiter);
+  bool Given(CopyOptionId id) const {
+    return (given >> std::to_underlying(id) & 1) != 0;
+  }
 
-  //! If we can safely ignore errors (i.e., they are being ignored and not being
-  //! stored in a rejects table)
-  bool IgnoreErrors() const;
+  bool PostgresRows() const { return escape_sequences || postgres_quoting; }
+
+  bool SkipsRows() const { return ignore_errors.GetValue() || skip_bad_values; }
+
+  bool SkipsSilently() const;
 
   //! How many skipped rows we tolerate before failing the scan (0 = no limit)
   idx_t RejectTolerance() const;
 
-  void SetRFC4180(bool input) {
-    this->dialect_options.state_machine_options.strict_mode.Set(input);
-  }
-
-  void ApplyOption(const CsvOptionValue& option, const Identifier& key,
-                   std::span<const Identifier> expected_names, bool write);
-
-  //! loption - lowercase string
-  //! set - argument(s) to the option
-  //! expected_names - names expected if the option is "columns"
-  void SetReadOption(const Identifier& loption, const Value& value,
-                     std::span<const Identifier> expected_names);
-  void SetWriteOption(const Identifier& loption, const Value& value);
-  void SetDateFormat(LogicalTypeId type, const std::string& format,
-                     bool read_format);
+  void ApplyOption(const CsvOptionValue& option,
+                   std::span<const Identifier> expected_names);
+  void SetDateFormat(LogicalTypeId type, const std::string& format);
+  void CheckMarks() const;
   void FromNamedParameters(const named_argument_map_t& in,
                            ClientContext& context,
                            MultiFileOptions& file_options);

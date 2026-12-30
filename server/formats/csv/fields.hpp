@@ -22,10 +22,13 @@
 
 #include <simdutf.h>
 
+#include <cstring>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/utils/icu/utf8_validation.hpp"
-#include "server/formats/copy/from.hpp"
+#include "server/formats/copy/options.hpp"
 
 namespace duckdb {
 
@@ -43,55 +46,94 @@ std::string_view UnquotePostgresCsv(std::string_view field, char quote,
 
 std::string CopyInvalidUtf8(std::string_view bytes);
 
-template<typename ALLOCATE>
-CopyFieldKind ReadCopyFieldInto(const CopyFromRules& rules, idx_t column,
-                                std::string_view raw, ALLOCATE&& out,
-                                std::string_view& value) {
-  auto& options = rules.options;
-  if (rules.Text()) {
-    if (raw == options.null_str) {
-      return CopyFieldKind::NULL_VALUE;
-    }
-    if (options.IsDefault(raw)) {
-      return CopyFieldKind::DEFAULT_VALUE;
-    }
-    value = raw;
-    if (raw.contains('\\')) {
-      bool escaped_high_or_nul;
-      value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
-      if (escaped_high_or_nul &&
-          !simdutf::validate_utf8_text(value.data(), value.size())) {
-        ThrowCopyError("22021", CopyInvalidUtf8(value));
+struct CsvNullMatcher {
+  CsvNullMatcher() = default;
+  CsvNullMatcher(std::vector<std::string> strings_p, bool quoted_p,
+                 bool unquoted_p = true)
+    : strings(std::move(strings_p)),
+      skips{!unquoted_p, !quoted_p},
+      empty_only(strings.size() == 1 && strings[0].empty()),
+      empty_always(empty_only && quoted_p && unquoted_p) {}
+
+  bool Quoted() const { return !skips[true]; }
+  bool Unquoted() const { return !skips[false]; }
+
+  bool Is(const char* value, idx_t size) const {
+    for (const auto& null_string : strings) {
+      if (size == null_string.size() &&
+          memcmp(null_string.data(), value, size) == 0) {
+        return true;
       }
     }
-    return CopyFieldKind::VALUE;
+    return false;
   }
-  if (!raw.contains(options.quote)) {
-    const bool force_not_null =
-      !rules.force_not_null.empty() && rules.force_not_null[column];
-    if (!force_not_null && raw == options.null_str) {
-      return CopyFieldKind::NULL_VALUE;
+
+  bool Match(const char* value, idx_t size, bool quoted_field) const {
+    if (empty_always) {
+      return size == 0;
     }
-    if (options.IsDefault(raw)) {
-      return CopyFieldKind::DEFAULT_VALUE;
+    if (skips[quoted_field]) {
+      return false;
     }
-    value = raw;
-    return CopyFieldKind::VALUE;
+    if (empty_only) {
+      return size == 0;
+    }
+    return Is(value, size);
   }
-  value =
-    UnquotePostgresCsv(raw, options.quote, options.escape, out(raw.size()));
-  if (!rules.force_null.empty() && rules.force_null[column] &&
-      value == options.null_str) {
+
+  std::vector<std::string> strings;
+  bool skips[2] = {false, false};
+  bool empty_only = false;
+  bool empty_always = false;
+};
+
+struct CopyFieldRules {
+  bool IsDefault(std::string_view raw) const {
+    return has_default && raw == default_str;
+  }
+
+  bool text = false;
+  bool has_default = false;
+  char quote = '"';
+  char escape = '"';
+  std::string default_str;
+};
+
+template<typename ALLOCATE>
+CopyFieldKind ReadCopyFieldInto(const CopyFieldRules& rules,
+                                const CsvNullMatcher& nulls,
+                                std::string_view raw, ALLOCATE&& out,
+                                std::string_view& value) {
+  if (!rules.text && rules.quote != '\0' && raw.contains(rules.quote)) {
+    value = UnquotePostgresCsv(raw, rules.quote, rules.escape, out(raw.size()));
+    return nulls.Match(value.data(), value.size(), true)
+             ? CopyFieldKind::NULL_VALUE
+             : CopyFieldKind::VALUE;
+  }
+  if (nulls.Match(raw.data(), raw.size(), false)) {
     return CopyFieldKind::NULL_VALUE;
+  }
+  if (rules.IsDefault(raw)) {
+    return CopyFieldKind::DEFAULT_VALUE;
+  }
+  value = raw;
+  if (rules.text && raw.contains('\\')) {
+    bool escaped_high_or_nul;
+    value = UnescapePostgresText(raw, out(raw.size()), escaped_high_or_nul);
+    if (escaped_high_or_nul &&
+        !simdutf::validate_utf8_text(value.data(), value.size())) {
+      ThrowCopyError("22021", CopyInvalidUtf8(value));
+    }
   }
   return CopyFieldKind::VALUE;
 }
 
-inline CopyFieldKind ReadCopyField(const CopyFromRules& rules, idx_t column,
+inline CopyFieldKind ReadCopyField(const CopyFieldRules& rules,
+                                   const CsvNullMatcher& nulls,
                                    std::string_view raw, char* out,
                                    std::string_view& value) {
   return ReadCopyFieldInto(
-    rules, column, raw, [out](idx_t) { return out; }, value);
+    rules, nulls, raw, [out](idx_t) { return out; }, value);
 }
 
 struct CopyEndScan {

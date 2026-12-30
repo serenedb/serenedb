@@ -175,10 +175,6 @@ catalog::PragmaFunctionDefinition& BuiltinFunctions::AddFunction(
 void BuiltinFunctions::AddFunction(CopyFunction function) {
   const auto name = BuiltinName(function.name);
   function.name = name;
-  if (auto* format = Find<catalog::CopyFormatDefinition>(name)) {
-    format->function = std::move(function);
-    return;
-  }
   Add(Kind::CopyFormat, name,
       std::make_shared<catalog::CopyFormatDefinition>(
         catalog::CopyFormatDefinition{.function = std::move(function)}));
@@ -204,6 +200,20 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
     if (!parameter.default_value.empty()) {
       added.default_value = LiteralOf(parameter.default_value);
     }
+  }
+  const auto takes_the_same = [&](const Entry& each) {
+    return each.schema == _schema && each.kind == Kind::Function &&
+           absl::c_equal(
+             static_cast<const catalog::BuiltinMacroDefinition&>(
+               *each.definition)
+               .parameters,
+             definition->parameters,
+             [](const auto& l, const auto& r) { return l.type == r.type; });
+  };
+  if (absl::c_any_of(_state->entries[macro.name], takes_the_same)) {
+    throw InternalException(
+      "A macro %s with the same parameters is already registered",
+      std::string{macro.name});
   }
   auto& added = *definition;
   Add(Kind::Function, macro.name, std::move(definition));
@@ -284,6 +294,10 @@ void BuiltinFunctions::AddCollation(std::string_view name,
 void BuiltinFunctions::Add(Kind kind, std::string_view name,
                            std::shared_ptr<catalog::Definition> definition,
                            catalog::Oid oid) {
+  if (kind != Kind::Function && FindEntry(kind, name)) {
+    throw InternalException("%s \"%s\" is already registered",
+                            magic_enum::enum_name(kind), name);
+  }
   _state->entries[name].push_back(
     {.schema = _schema, .kind = kind, .definition = definition});
   _state->builtins.Add(_schema, kind, std::string{name}, std::move(definition),

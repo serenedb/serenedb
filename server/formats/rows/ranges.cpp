@@ -124,7 +124,7 @@ bool Contains(std::string_view bytes, char byte) {
 
 bool QuoteParity(const RowDialect& dialect) {
   return dialect.quoting == RowQuoting::ANYWHERE &&
-         dialect.escape == dialect.quote;
+         dialect.escape == dialect.quote && dialect.comment == '\0';
 }
 
 idx_t FirstNewline(const RowDialect& dialect, const char* bytes, idx_t base,

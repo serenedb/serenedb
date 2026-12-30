@@ -61,9 +61,9 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
 
 int32_t IcebergManifestMetadata::WriterSchemaId() const {
   if (!schema_id) {
-    throw InvalidConfigurationException(
-      "Cannot rewrite a V1 manifest whose writer schema is absent from the "
-      "table's schema history");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Cannot rewrite a V1 manifest whose writer schema "
+                            "is absent from the table's schema history"));
   }
   return *schema_id;
 }

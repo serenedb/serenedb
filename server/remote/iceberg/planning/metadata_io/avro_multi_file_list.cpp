@@ -103,9 +103,10 @@ void IcebergManifestFileScanInfo::PublishEntries(
     //! capacity means the advertised count was wrong; appending would
     //! invalidate those references.
     if (entries.size() > manifest_entries.capacity() - start_index) {
-      throw InvalidConfigurationException(
-        "Manifest '%s' contains more entries than its manifest-list counts",
-        manifest_file.file.manifest_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Manifest '", manifest_file.file.manifest_path,
+                "' contains more entries than its manifest-list counts"));
     }
   }
   manifest_entries.append_range(std::views::as_rvalue(entries));

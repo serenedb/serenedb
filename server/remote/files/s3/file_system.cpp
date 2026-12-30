@@ -321,8 +321,7 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
                     ERR_MSG("Cannot S3 Glob without FileOpener"));
   }
   auto config = Resolve(opener, path);
-  if (config.compatibility ||
-      Display(path, config).find_first_of("*[\\") == std::string::npos) {
+  if (config.compatibility || !IsGlob(Display(path, config))) {
     return std::make_unique<duckdb::SimpleMultiFileList>(
       TrackedVector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }

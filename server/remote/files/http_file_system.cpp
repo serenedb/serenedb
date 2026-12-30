@@ -266,11 +266,10 @@ void HfFileSystem::ParseListing(std::string_view body,
 irs::TrackedVector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   auto url = ParseHf(path, opener);
-  const auto wildcard = url.path.find_first_of("*[\\");
-  if (wildcard == std::string::npos) {
+  if (!IsGlob(url.path)) {
     return {duckdb::OpenFileInfo{path}};
   }
-  const auto slash = url.path.rfind('/', wildcard);
+  const auto slash = LiteralPrefix(url.path).rfind('/');
   const auto pattern = url.path;
   const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);

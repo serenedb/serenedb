@@ -194,6 +194,7 @@ void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
       PaysToCount(_sampler->Summarize(_rows, _limit),
                   duckdb::TaskScheduler::QueryThreads(context)),
       std::memory_order_relaxed);
+    _sampler.reset();
   }
 }
 

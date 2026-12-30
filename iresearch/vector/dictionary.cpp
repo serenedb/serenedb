@@ -11,8 +11,6 @@
 
 #include "iresearch/vector/dictionary.hpp"
 
-#include <atomic>
-
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -189,11 +187,6 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(
 
   // flatten the child using the selection vector
   return entry->data.BufferMutable().FlattenSlice(type, sel, count);
-}
-
-void DictionaryEntry::SetSorted() {
-  static std::atomic<uint64_t> next_number{1};
-  first_number = next_number.fetch_add(data.size(), std::memory_order_relaxed);
 }
 
 std::shared_ptr<DictionaryEntry> DictionaryVector::CreateReusableDictionary(

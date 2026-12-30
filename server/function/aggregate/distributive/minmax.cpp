@@ -193,7 +193,10 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  uint32_t alloc_size;
+  uint32_t best_score;
+  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
+  //! in a uint32_t
+  idx_t alloc_size;
 
   void Assign(string_t input, AggregateInputData& input_data) {
     if (input.IsInlined() || input_data.borrow_strings) {
@@ -205,8 +208,7 @@ struct BaseMinMaxStringState {
       if (alloc_size >= len) {
         ptr = value.GetDataWriteable();
       } else {
-        alloc_size =
-          std::min(std::bit_ceil(uint64_t{len}), string_t::MAX_STRING_SIZE);
+        alloc_size = std::bit_ceil(len);
         ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
       }
       memcpy(ptr, input.GetData(), len);
@@ -216,8 +218,6 @@ struct BaseMinMaxStringState {
 };
 
 struct MinMaxStringState : BaseMinMaxStringState {
-  uint64_t best_number;
-
   //! The value is exported with the aggregate's return type - it can be e.g. a
   //! VARCHAR, BLOB or BIT value
   using STATE_TYPE = OptionalStateType<StateString<StateReturnType>>;
@@ -267,78 +267,67 @@ struct StringMinMaxBase : public MinMaxBase {
 };
 
 template<bool LOWEST>
-class RankedTexts {
+class SortedTexts {
  public:
-  struct Candidate {
-    MinMaxStringState* state;
-    uint32_t rank;
-  };
-  using Candidates = std::array<Candidate, STANDARD_VECTOR_SIZE>;
+  using Groups = std::array<MinMaxStringState*, STANDARD_VECTOR_SIZE>;
 
-  RankedTexts(const Vector& texts, Candidates& candidates)
+  SortedTexts(const Vector& texts, Groups& groups)
     : _dictionary{DictionaryVector::Child(texts)},
+      _texts{FlatVector::GetData<string_t>(_dictionary)},
       _entries{DictionaryVector::SelVector(texts).data()},
-      _last{static_cast<uint32_t>(_dictionary.size() - 1)},
-      _first_number{LOWEST ? DictionaryVector::FirstNumber(texts) + 1
-                           : -(DictionaryVector::FirstNumber(texts) + _last)},
-      _candidates{candidates.data()} {}
+      _groups{groups.data()} {}
 
-  uint32_t Rank(idx_t row) const { return RankOf(_entries[row]); }
+  uint32_t Score(idx_t row) const {
+    return LOWEST ? 0 - _entries[row] : _entries[row];
+  }
 
-  uint32_t BestRank(const sel_t* rows, idx_t count) const {
-    auto best = RankOf(NULL_ENTRY);
+  uint32_t BestScore(const sel_t* rows, idx_t count) const {
+    uint32_t best = 0;
     for (idx_t i = 0; i < count; ++i) {
-      best = Min::Operation(best, Rank(rows ? rows[i] : i));
+      best = Max::Operation(best, Score(rows ? rows[i] : i));
     }
     return best;
   }
 
-  void Offer(MinMaxStringState& state, uint32_t rank) {
-    if (state.best_number - _first_number > rank &&
-        rank != RankOf(NULL_ENTRY)) {
-      state.best_number = _first_number + rank;
-      _candidates[_count++] = {&state, rank};
+  void Offer(MinMaxStringState& state, uint32_t score) {
+    if (score > state.best_score) {
+      _groups[_count] = &state;
+      _count += state.best_score == 0;
+      state.best_score = score;
+      absl::PrefetchToLocalCache(&TextWith(score));
     }
   }
 
   template<typename OP>
   void LookUp(AggregateInputData& input_data) const {
-    const auto texts = FlatVector::GetData<string_t>(_dictionary);
-    const std::span best{_candidates, _count};
-    for (const auto& [state, rank] : best) {
-      absl::PrefetchToLocalCache(texts[EntryAt(rank)].GetData());
+    const std::span groups{_groups, _count};
+    for (const auto* state : groups) {
+      absl::PrefetchToLocalCache(TextWith(state->best_score).GetData());
       absl::PrefetchToLocalCache(state->value.GetData());
     }
     AggregateUnaryInput input{input_data, FlatVector::Validity(_dictionary)};
-    for (const auto& [state, rank] : best) {
-      if (state->best_number == _first_number + rank) {
-        OP::template Operation<string_t, MinMaxStringState, OP>(
-          *state, texts[EntryAt(rank)], input);
-      }
+    for (auto* state : groups) {
+      OP::template Operation<string_t, MinMaxStringState, OP>(
+        *state, TextWith(state->best_score), input);
+      state->best_score = 0;
     }
   }
 
  private:
-  static constexpr sel_t NULL_ENTRY = 0;
-
-  uint32_t RankOf(sel_t entry) const {
-    return LOWEST ? entry - 1 : _last - entry;
-  }
-  sel_t EntryAt(uint32_t rank) const {
-    return LOWEST ? rank + 1 : _last - rank;
+  const string_t& TextWith(uint32_t score) const {
+    return _texts[LOWEST ? 0 - score : score];
   }
 
   const Vector& _dictionary;
+  const string_t* _texts;
   const sel_t* _entries;
-  uint32_t _last;
-  uint64_t _first_number;
-  Candidate* _candidates;
+  MinMaxStringState** _groups;
   idx_t _count = 0;
 };
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
-  using Texts = RankedTexts<std::is_same_v<COMPARE, LessThan>>;
+  using Texts = SortedTexts<std::is_same_v<COMPARE, LessThan>>;
 
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input,
@@ -365,7 +354,7 @@ struct StringMinMaxOperation : public StringMinMaxBase {
 
   static void Update(Vector inputs[], AggregateInputData& input_data,
                      idx_t input_count, Vector& states, idx_t count) {
-    if (DictionaryVector::FirstNumber(inputs[0]) == 0) {
+    if (!DictionaryVector::IsSorted(inputs[0])) {
       AggregateFunction::UnaryScatterUpdate<MinMaxStringState, string_t,
                                             StringMinMaxOperation>(
         inputs, input_data, input_count, states, count);
@@ -373,10 +362,10 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
     states.Flatten();
     const auto groups = FlatVector::GetData<MinMaxStringState*>(states);
-    typename Texts::Candidates candidates;
-    Texts texts{inputs[0], candidates};
+    typename Texts::Groups found;
+    Texts texts{inputs[0], found};
     for (idx_t row = 0; row < count; ++row) {
-      texts.Offer(*groups[row], texts.Rank(row));
+      texts.Offer(*groups[row], texts.Score(row));
     }
     texts.template LookUp<StringMinMaxOperation>(input_data);
   }
@@ -384,17 +373,17 @@ struct StringMinMaxOperation : public StringMinMaxBase {
   static void ClusterUpdate(Vector inputs[], AggregateInputData& input_data,
                             idx_t input_count, const ClusteredAggr& clustered,
                             idx_t count) {
-    if (DictionaryVector::FirstNumber(inputs[0]) == 0) {
+    if (!DictionaryVector::IsSorted(inputs[0])) {
       AggregateFunction::UnaryClusterUpdate<MinMaxStringState, string_t,
                                             StringMinMaxOperation>(
         inputs, input_data, input_count, clustered, count);
       return;
     }
-    typename Texts::Candidates candidates;
-    Texts texts{inputs[0], candidates};
+    typename Texts::Groups found;
+    Texts texts{inputs[0], found};
     for (const auto& run : clustered.runs()) {
       texts.Offer(*reinterpret_cast<MinMaxStringState*>(run.state),
-                  texts.BestRank(run.sel, run.count));
+                  texts.BestScore(run.sel, run.count));
     }
     texts.template LookUp<StringMinMaxOperation>(input_data);
   }

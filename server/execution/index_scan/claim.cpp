@@ -950,33 +950,6 @@ bool RowGroupDead(RowGroupCheck& check, uint64_t begin, uint64_t end) {
   return true;
 }
 
-bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
-  const auto& unit = l.unit;
-  if (unit.whole) {
-    return true;
-  }
-  if (!MayHaveWinners(g, unit.seg, unit.rg_begin)) {
-    l.rg_units -= unit.live;
-    return false;
-  }
-  if (l.checked_seg != unit.seg) {
-    l.checked_seg = unit.seg;
-    l.rg_checks.Clear();
-    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
-                        *g.client_context, l.filter_states, l.rg_checks);
-  }
-  if (l.rg_checks.Empty()) {
-    return true;
-  }
-  SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
-  if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
-                   unit.rows.end)) {
-    return true;
-  }
-  l.rg_units -= unit.live;
-  return false;
-}
-
 }  // namespace
 
 void BuildRowGroupChecks(const ScanGlobalState& g,
@@ -1059,6 +1032,33 @@ bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg) {
   }
   const auto& first_windows = g.first_windows[seg];
   return g.counts->HasWinnersIn(first_windows[rg], first_windows[rg + 1]);
+}
+
+bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
+  const auto& unit = l.unit;
+  if (unit.whole) {
+    return true;
+  }
+  if (!MayHaveWinners(g, unit.seg, unit.rg_begin)) {
+    l.rg_units -= unit.live;
+    return false;
+  }
+  if (l.checked_seg != unit.seg) {
+    l.checked_seg = unit.seg;
+    l.rg_checks.Clear();
+    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
+                        *g.client_context, l.filter_states, l.rg_checks);
+  }
+  if (l.rg_checks.Empty()) {
+    return true;
+  }
+  SDB_ASSERT(unit.rg_end == unit.rg_begin + 1);
+  if (RowGroupLive(*g.client_context, l.rg_checks, unit.rows.begin,
+                   unit.rows.end)) {
+    return true;
+  }
+  l.rg_units -= unit.live;
+  return false;
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

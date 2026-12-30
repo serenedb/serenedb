@@ -88,6 +88,7 @@ class HashRunWriter {
              const duckdb::SelectionVector* sel);
   void Close() { _pin.Destroy(); }
 
+  size_t Rows() const { return _rows_in_loads; }
   std::deque<HashRunBlock>& Blocks() { return _blocks; }
   void AddLoadsTo(std::span<uint64_t> sums, size_t first_bin) const;
 

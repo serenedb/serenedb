@@ -18,14 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <atomic>
+#include <memory>
+#include <numeric>
+#include <span>
+#include <vector>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
-#include "server/execution/aggregate/top_groups.hpp"
+#include "server/execution/aggregate/key_sample.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/storage/full_scanner.hpp"
 
@@ -99,19 +108,8 @@ WindowPlace PlaceOfCursor(const ScanGlobalState& g, ColScanLocalState& l) {
   };
 }
 
-void CountRows(ScanGlobalState& g, ColScanLocalState& l, WindowPlace place,
-               duckdb::DataChunk& rows) {
-  if (!l.run_writer) {
-    l.run_writer = &g.counts->NewWriter();
-  }
-  l.run_writer->Write(rows, place.window, place.offset, l.scanner->Selection());
-}
-
-duckdb::idx_t SelectWinners(ScanGlobalState& g, ColScanLocalState& l,
-                            WindowPlace place, duckdb::idx_t take) {
-  if (!l.winner_reader) {
-    l.winner_reader = &g.counts->NewReader();
-  }
+duckdb::idx_t SelectWinners(ColScanLocalState& l, WindowPlace place,
+                            duckdb::idx_t take) {
   l.live_sel.Initialize(l.live_sel_data);
   return l.winner_reader->Select(place.window, place.offset, take, l.live_sel);
 }
@@ -122,12 +120,12 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  const bool reads_winners = g.counts && g.counts->HasWinners();
+  const bool reads_groups = l.run_writer || l.winner_reader;
   while (l.doc_cursor < l.doc_end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     WindowPlace place{};
     auto end = l.doc_end;
-    if (g.counts) {
+    if (reads_groups) {
       place = PlaceOfCursor(g, l);
       end = std::min(end, l.group_end);
     }
@@ -148,8 +146,8 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     const irs::doc_id_t first = l.doc_cursor;
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
-    if (reads_winners) {
-      live_count = SelectWinners(g, l, place, take);
+    if (l.winner_reader) {
+      live_count = SelectWinners(l, place, take);
       if (live_count == 0) {
         l.doc_cursor += take;
         continue;
@@ -180,10 +178,11 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       DeclareProjected(g, l, l.doc_cursor);
     }
     scanner.Project(l.doc_cursor, take, produced, output);
-    if (g.counts) {
+    if (reads_groups) {
       output.SetChildCardinality(produced);
-      if (!reads_winners) {
-        CountRows(g, l, place, output);
+      if (l.run_writer) {
+        l.run_writer->Write(output, place.window, place.offset,
+                            scanner.Selection());
         l.doc_cursor += take;
         for (const auto& key : g.cs_projections) {
           output.ResetColumn(key.output_slot);
@@ -208,12 +207,124 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
 
 }  // namespace
 
-void RunColScan(duckdb::ClientContext& context,
-                duckdb::TableFunctionInput& data, ScanGlobalState& g,
-                ColScanLocalState& l, duckdb::DataChunk& output) {
+irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
+                          std::span<const duckdb::LogicalType> types,
+                          const irs::GroupKeys& keys, size_t top) {
+  static constexpr size_t kPlaces = 16;
+  static constexpr size_t kLeastPlaces = 4;
+  static constexpr size_t kWindowsPerSampled = 64;
+  static constexpr size_t kStepWithinGroup = 37;
+  std::vector<SegmentRowGroups> segments;
+  std::vector<size_t> ends;
+  size_t row_groups = 0;
+  size_t windows = 0;
+  for (const auto& segment : g.reader) {
+    segments.emplace_back(segment, g.rg_size);
+    row_groups += segments.back().Count();
+    ends.push_back(row_groups);
+    windows += irs::math::DivCeil64(segment.Docs(), STANDARD_VECTOR_SIZE);
+  }
+  const size_t places = std::min(windows / kWindowsPerSampled, kPlaces);
+  if (places < kLeastPlaces) {
+    return {};
+  }
+  const size_t per_place = windows / kWindowsPerSampled / places;
+  size_t step = std::max<size_t>(row_groups * 5 / 8, 1);
+  while (std::gcd(step, row_groups) != 1) {
+    ++step;
+  }
+  std::vector<bool> is_key(types.size());
+  for (const auto& key : g.cs_projections) {
+    is_key[key.output_slot] = true;
+  }
+  std::vector<irs::HashRunWindow> runs(places * per_place);
+  std::vector<std::unique_ptr<irs::HashRunWriter>> writers(
+    std::min<size_t>(places, duckdb::TaskScheduler::QueryThreads(context)));
+  std::atomic<size_t> asked{0};
+  std::atomic<size_t> live{0};
+  std::atomic<size_t> dead{0};
+  std::atomic<size_t> windows_read{0};
+  irs::ParallelFor(context, writers.size(), [&](size_t task) {
+    writers[task] =
+      std::make_unique<irs::HashRunWriter>(context, keys, std::span{runs});
+    auto& writer = *writers[task];
+    duckdb::DataChunk rows;
+    rows.Initialize(context, types, is_key);
+    ColScanLocalState l;
+    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
+      STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
+    l.run_writer = &writer;
+    while (live.load(std::memory_order_relaxed) < places) {
+      const size_t probe = asked.fetch_add(1, std::memory_order_relaxed);
+      if (probe >= row_groups) {
+        break;
+      }
+      const size_t number = probe * step % row_groups;
+      const auto seg =
+        static_cast<uint32_t>(absl::c_upper_bound(ends, number) - ends.begin());
+      const auto& groups = segments[seg];
+      const auto rg =
+        static_cast<uint32_t>(number - (seg == 0 ? 0 : ends[seg - 1]));
+      l.unit = {
+        .seg = seg,
+        .rg_begin = rg,
+        .rg_end = rg + 1,
+        .whole = false,
+        .rows = {.begin = groups.Begin(rg), .end = groups.End(rg)},
+      };
+      l.Classify(g, seg);
+      if (l.seg_cls.segment_dead || !UnitLive(g, l)) {
+        dead.fetch_add(1, std::memory_order_relaxed);
+        continue;
+      }
+      const size_t place = live.fetch_add(1, std::memory_order_relaxed);
+      if (place >= places) {
+        break;
+      }
+      const size_t of_group = irs::math::DivCeil64(
+        l.unit.rows.end - l.unit.rows.begin, STANDARD_VECTOR_SIZE);
+      const uint64_t begin = l.unit.rows.begin + place * kStepWithinGroup %
+                                                   of_group *
+                                                   STANDARD_VECTOR_SIZE;
+      const auto& segment = g.reader[seg];
+      l.doc_cursor = begin;
+      l.group_begin = begin;
+      l.group_end =
+        std::min(l.unit.rows.end, begin + per_place * STANDARD_VECTOR_SIZE);
+      l.group_window = place * per_place;
+      l.has_mask = static_cast<bool>(segment.Deleted());
+      l.mask = irs::MakeGenericDocsMask(segment);
+      OpenScanner(g, l);
+      const size_t before = writer.Rows();
+      while (l.doc_cursor < l.group_end &&
+             writer.Rows() - before < STANDARD_VECTOR_SIZE) {
+        l.doc_end =
+          std::min<uint64_t>(l.doc_cursor + STANDARD_VECTOR_SIZE, l.group_end);
+        EmitFromUnit(g, l, rows);
+        windows_read.fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+    writer.Close();
+  });
+  auto sample = irs::KeySample::Of(context, runs, per_place, top);
+  const auto live_groups = static_cast<double>(live);
+  sample.rows_of_table = sample.rows / static_cast<double>(windows_read) *
+                         static_cast<double>(windows) * live_groups /
+                         (live_groups + static_cast<double>(dead));
+  return sample;
+}
+
+void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
+                ScanGlobalState& g, ColScanLocalState& l,
+                duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
+    if (g.counts && g.counts->HasWinners()) {
+      l.winner_reader = &g.counts->NewReader();
+    } else if (g.counts) {
+      l.run_writer = &g.counts->NewWriter();
+    }
   }
   for (;;) {
     if (l.has_unit) {
@@ -222,16 +333,10 @@ void RunColScan(duckdb::ClientContext& context,
         output.SetChildCardinality(added);
         return;
       }
-      if (g.trial) {
-        g.trial->PassWindows(irs::math::DivCeil64(l.doc_end - l.unit.rows.begin,
-                                                  STANDARD_VECTOR_SIZE));
-      }
       FinishUnit(g, l);
     }
     context.InterruptCheck();
-    if ((g.trial && data.enough_rows &&
-         data.enough_rows->load(std::memory_order_relaxed)) ||
-        !NextLiveUnit(g, l)) {
+    if (!NextLiveUnit(g, l)) {
       break;
     }
     const auto& sub = g.reader[l.unit.seg];

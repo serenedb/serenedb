@@ -264,39 +264,8 @@ VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
 
 namespace {
 
-size_t EstimateLiveWindows(ScanGlobalState& g, duckdb::ClientContext& context,
-                           size_t row_groups) {
-  static constexpr size_t kLooks = 256;
-  const auto step = irs::math::DivCeil64(row_groups, kLooks);
-  irs::ColFilterStateCache states;
-  irs::ColFilterClassification classified;
-  RowGroupChecks checks;
-  size_t live = 0;
-  size_t next = 0;
-  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
-    const auto& segment = g.reader[seg];
-    const SegmentRowGroups groups{segment, g.rg_size};
-    const auto& first_windows = g.first_windows[seg];
-    if (next < groups.Count()) {
-      ClassifySegmentColFilters(segment, g, g.col_filters, states, classified);
-      checks.Clear();
-      BuildRowGroupChecks(g, segment, classified.active, context, states,
-                          checks);
-    }
-    for (; next < groups.Count(); next += step) {
-      const auto rg = static_cast<uint32_t>(next);
-      if (!classified.segment_dead &&
-          RowGroupLive(context, checks, groups.Begin(rg), groups.End(rg))) {
-        live += first_windows[rg + 1] - first_windows[rg];
-      }
-    }
-    next -= groups.Count();
-  }
-  return live * step;
-}
-
 void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
-                 irs::TopGroups& top) {
+                 const duckdb::PhysicalOperator& scan, irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
     return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
@@ -306,14 +275,26 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
         top.Keys().columns.size()) {
     return;
   }
+  if (!top.Counts() && !top.MayCount()) {
+    return;
+  }
+  auto all = g.cs_projections;
+  if (!top.Counts() || !top.Counts()->HasWinners()) {
+    std::erase_if(g.cs_projections,
+                  [&](const auto& projection) { return !is_key(projection); });
+  }
+  if (!top.Counts() &&
+      !top.CountsFirst(
+        context, SampleKeys(g, context, scan.types, top.Keys(), top.Limit()))) {
+    g.cs_projections = std::move(all);
+    return;
+  }
   size_t windows = 0;
-  size_t row_groups = 0;
   g.first_windows.reserve(g.reader.size());
   for (const auto& segment : g.reader) {
     const SegmentRowGroups groups{segment, g.rg_size};
     auto& first_windows = g.first_windows.emplace_back();
     first_windows.reserve(groups.Count() + 1);
-    row_groups += groups.Count();
     for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
       first_windows.push_back(windows);
       windows += irs::math::DivCeil64(groups.End(rg) - groups.Begin(rg),
@@ -321,21 +302,15 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     }
     first_windows.push_back(windows);
   }
-  g.counts = top.Counts();
-  if (!g.counts) {
-    g.trial = &top;
-    top.SetScan(context, windows, EstimateLiveWindows(g, context, row_groups),
-                g.view.version);
-    return;
+  if (!top.Counts()) {
+    top.StartCounting(context, windows, g.view.version);
   }
   SDB_ENSURE(top.Reads(g.view.version),
              "both reads of a scan that counts groups see the same rows");
+  g.counts = top.Counts();
   if (g.counts->HasWinners()) {
     g.col_filters.clear();
     g.pushed_filters = nullptr;
-  } else {
-    std::erase_if(g.cs_projections,
-                  [&](const auto& projection) { return !is_key(projection); });
   }
 }
 
@@ -403,13 +378,6 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
-  if (input.op && input.op->type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
-    if (const auto& top =
-          irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
-            .top_groups) {
-      CountGroups(*state, context, *top);
-    }
-  }
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;
@@ -528,6 +496,13 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
   }
 
+  if (input.op && input.op->type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
+    if (const auto& top =
+          irs::utils::downCast<duckdb::PhysicalTableScan>(*input.op)
+            .top_groups) {
+      CountGroups(*state, context, *input.op, *top);
+    }
+  }
   BuildClaimPlan(*state, context);
 
   if (state->scorer_obj && (!ss.score.vector || !ss.score.text)) {

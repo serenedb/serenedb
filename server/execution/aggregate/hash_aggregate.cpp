@@ -373,7 +373,6 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   DataChunk aggregate_input_chunk;
   std::vector<HashAggregateGroupingLocalState> grouping_states;
   AggregateFilterDataSet filter_set;
-  irs::TopGroups::Trial trial;
 
   bool SupportsReuse() const override { return true; }
 
@@ -611,9 +610,6 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   auto& local_state = downCast<HashAggregateLocalSinkState>(input.local_state);
   auto& global_state =
     downCast<HashAggregateGlobalSinkState>(input.global_state);
-  if (top_groups && top_groups->EndsTrial()) {
-    return SinkResultType::FINISHED;
-  }
 
   if (distinct_collection_info) {
     SinkDistinct(context, chunk, input);
@@ -672,10 +668,6 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
     }
   }
 
-  if (top_groups && top_groups->IsTrial() &&
-      top_groups->CountsFirstAfter(context.client, local_state.trial, chunk)) {
-    context.pipeline->StopClaiming();
-  }
   return result;
 }
 

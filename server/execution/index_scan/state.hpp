@@ -85,8 +85,9 @@
 namespace irs {
 
 class GroupCounts;
+struct GroupKeys;
 class HashRunWriter;
-class TopGroups;
+struct KeySample;
 class WinnerReader;
 
 }  // namespace irs
@@ -493,7 +494,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
-  irs::TopGroups* trial = nullptr;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
@@ -874,6 +874,7 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
+bool UnitLive(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g,
@@ -888,6 +889,9 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
 bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg);
+irs::KeySample SampleKeys(ScanGlobalState& g, duckdb::ClientContext& context,
+                          std::span<const duckdb::LogicalType> types,
+                          const irs::GroupKeys& keys, size_t top);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

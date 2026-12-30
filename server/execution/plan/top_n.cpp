@@ -96,7 +96,7 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
   data.group_limit = std::move(group_limit);
   if (runs_once) {
     aggregate->top_groups = irs::TopGroups::TryCreate(
-      data, aggregate->children[0],
+      data, aggregate->children[0], aggregate->estimated_cardinality,
       aggregate->groupings[0].Table().GetLayout().GetRowWidth());
   }
   const auto orders_all_groups =

@@ -754,8 +754,9 @@ def _keep_in_page_cache(path: Path, begin: int) -> None:
 
 
 def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
-    rows = 80 * 122880
-    few = rows // 5
+    row_group = 122880
+    rows = 80 * row_group
+    few = 4 * row_group
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
@@ -786,6 +787,6 @@ def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> 
     finally:
         server.stop()
     assert size > rows * 7, size
-    assert (after_few - before) * 3 < size // 5, (after_few - before, size)
+    assert (after_few - before) * 80 < size, (after_few - before, size)
     assert result == expected
     assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)

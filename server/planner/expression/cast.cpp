@@ -60,8 +60,7 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
 static std::unique_ptr<Expression> TypeParametersInside(
   ClientContext& context, std::unique_ptr<Expression> expr,
   const LogicalType& type) {
-  if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
-      !type.IsComplete()) {
+  if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return expr;
   }
   auto& constructor = downCast<BoundFunctionExpression>(*expr);
@@ -70,9 +69,12 @@ static std::unique_ptr<Expression> TypeParametersInside(
   const bool is_row = name == "row" && StructType::IsStruct(type) &&
                       StructType::GetChildTypes(type).size() == parts.size();
   const bool is_list = name == "list_value" && type.id() == LogicalTypeId::LIST;
-  if ((!is_row && !is_list) || absl::c_none_of(parts, [](const auto& part) {
-        return BoundParameterExpression::IsUntyped(*part);
-      })) {
+  if ((!is_row && !is_list) ||
+      absl::c_none_of(parts,
+                      [](const auto& part) {
+                        return BoundParameterExpression::IsUntyped(*part);
+                      }) ||
+      !type.IsComplete()) {
     return expr;
   }
   for (idx_t i = 0; i < parts.size(); ++i) {

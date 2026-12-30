@@ -22,7 +22,6 @@ class VectorArrayBuffer : public VectorBuffer {
   explicit VectorArrayBuffer(
     const LogicalType& array,
     capacity_t initial = capacity_t(STANDARD_VECTOR_SIZE));
-  ~VectorArrayBuffer() override;
 
  public:
   ValidityMask& GetValidityMask() override { return validity; }
@@ -30,9 +29,11 @@ class VectorArrayBuffer : public VectorBuffer {
   idx_t Capacity() const override { return capacity; }
   void ResetCapacity(idx_t capacity) override;
   const ValidityMask& GetValidityMask() const override { return validity; }
-  Vector& GetChild();
-  idx_t GetChildSize() const;
-  void SetVectorType(VectorType vector_type) override;
+  Vector& GetChild() { return *child; }
+  idx_t GetChildSize() const { return capacity * array_size; }
+  void SetVectorType(VectorType new_vector_type) override {
+    vector_type = new_vector_type;
+  }
 
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
@@ -70,9 +71,13 @@ class VectorArrayBuffer : public VectorBuffer {
 
 struct ArrayVector {
   //! Gets a reference to the underlying child-vector of an array
-  static const Vector& GetChild(const Vector& vector);
+  static const Vector& GetChild(const Vector& vector) {
+    return GetEntryInternal<const Vector>(vector);
+  }
   //! Gets a mutable reference to the underlying child-vector of an array
-  static Vector& GetChildMutable(Vector& vector);
+  static Vector& GetChildMutable(Vector& vector) {
+    return GetEntryInternal<Vector>(vector);
+  }
   //! Gets the total size of the underlying child-vector of an array
   static idx_t GetTotalSize(const Vector& vector);
 

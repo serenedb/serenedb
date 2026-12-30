@@ -73,7 +73,9 @@ class BoundAggregateExpression : public Expression {
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
  protected:
-  bool IsNodeVolatile() const override;
+  bool IsNodeVolatile() const override {
+    return function.GetStability() == FunctionStability::VOLATILE;
+  }
   hash_t NodeHash() const override;
 
  private:

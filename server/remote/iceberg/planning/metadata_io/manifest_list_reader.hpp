@@ -18,8 +18,7 @@ namespace duckdb::manifest_list {
 //! Produces IcebergManifests read, from the 'manifest_list'
 class ManifestListReader : public BaseManifestReader {
  public:
-  ManifestListReader(const AvroScan& scan);
-  ~ManifestListReader() override;
+  ManifestListReader(const AvroScan& scan) : BaseManifestReader(scan) {}
 
  public:
   void Read();

@@ -218,13 +218,17 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   //! Slice the buffer with a selection vector, returning a new buffer
   virtual std::shared_ptr<VectorBuffer> SliceWithCache(
     SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-    idx_t count);
+    idx_t count) {
+    return Slice(type, sel, count);
+  }
   //! Create a UnifiedVectorFormat from the buffer's data
   virtual void ToUnifiedFormat(UnifiedVectorFormat& format) const;
   //! Serialize the buffer as-is (including the vector_type), returns false if
   //! the vector must be serialized flat
   virtual bool TrySerialize(Serializer& serializer, const LogicalType& type,
-                            bool compressed_serialization) const;
+                            bool compressed_serialization) const {
+    return false;
+  }
   //! Deserialize a buffer written by TrySerialize
   static std::shared_ptr<VectorBuffer> Deserialize(Deserializer& deserializer,
                                                    VectorType vector_type,

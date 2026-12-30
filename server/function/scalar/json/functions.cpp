@@ -125,10 +125,6 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(
   }
 }
 
-std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
-  return std::make_unique<JSONReadManyFunctionData>(paths, lens);
-}
-
 bool JSONReadManyFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<JSONReadManyFunctionData>(other_p);
   return paths == other.paths && lens == other.lens;
@@ -212,12 +208,6 @@ const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
     zone_ready = true;
   }
   return zone.get();
-}
-
-std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::Init(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  return std::make_unique<JSONFunctionLocalState>(state.GetContext());
 }
 
 std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(

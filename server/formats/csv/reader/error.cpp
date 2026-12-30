@@ -63,13 +63,6 @@ constexpr std::string_view kHowToSkip =
 
 }  // namespace
 
-LinesPerBoundary::LinesPerBoundary() {}
-LinesPerBoundary::LinesPerBoundary(idx_t boundary_idx_p, idx_t lines_in_batch_p)
-  : boundary_idx(boundary_idx_p), lines_in_batch(lines_in_batch_p) {}
-
-CSVErrorHandler::CSVErrorHandler(bool ignore_errors_p, idx_t reject_tolerance_p)
-  : ignore_errors(ignore_errors_p), reject_tolerance(reject_tolerance_p) {}
-
 void CSVErrorHandler::ThrowCopyError(const CSVError& csv_error) {
   const auto context =
     CopyContext(absl::StrCat("COPY ", csv_error.copy_table),
@@ -318,12 +311,6 @@ void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {
   absl::MutexLock parallel_lock(main_mutex);
   ignore_errors = ignore_errors_p;
 }
-
-CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
-                   LinesPerBoundary error_info_p)
-  : error_message(std::move(error_message_p)),
-    type(type_p),
-    error_info(error_info_p) {}
 
 CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
                    idx_t column_idx_p, std::string csv_row_p,
@@ -595,14 +582,6 @@ bool CSVErrorHandler::PrintLineNumber(const CSVError& error) const {
     default:
       return false;
   }
-}
-
-bool CSVErrorHandler::CanGetLine(idx_t boundary_index) {
-  return lines.Known(boundary_index);
-}
-
-idx_t CSVErrorHandler::GetLineInternal(const LinesPerBoundary& error_info) {
-  return lines.Line(error_info.boundary_idx, error_info.lines_in_batch);
 }
 
 }  // namespace duckdb

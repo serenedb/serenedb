@@ -87,8 +87,6 @@ ReadContext::ReadContext(const duckdb::InputFile* file) : ReadContext{} {
   ResetFile(file);
 }
 
-ReadContext::~ReadContext() = default;
-
 void ReadContext::Reset(const SegmentReader& reader) {
   ResetFile(reader.File());
 }
@@ -147,11 +145,6 @@ duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
   return out;
 }
 
-duckdb::const_data_ptr_t ReadContext::TryReadStable(duckdb::idx_t position,
-                                                    duckdb::idx_t size) {
-  return _mapping ? _mapping->GetData(position, size) : nullptr;
-}
-
 void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
                        duckdb::idx_t size) {
   _in.Seek(position);
@@ -164,10 +157,6 @@ std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   SDB_ASSERT(range->second == size);
   return RegisterBlock(static_cast<duckdb::block_id_t>(offset),
                        /*block_alloc_size=*/0);
-}
-
-bool ReadContext::Maps(uint64_t offset, uint64_t size) const noexcept {
-  return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
 }
 
 bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {

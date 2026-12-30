@@ -105,10 +105,6 @@ LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo& other)
   other.CopyBaseInfo(*this);
 }
 
-std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
-  return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
-}
-
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo& target) const {
   target.oid = oid;
   target.array_oid = array_oid;
@@ -159,8 +155,6 @@ bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
 //===--------------------------------------------------------------------===//
 // Decimal Type Info
 //===--------------------------------------------------------------------===//
-DecimalTypeInfo::DecimalTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::DECIMAL_TYPE_INFO) {}
 
 DecimalTypeInfo::DecimalTypeInfo(uint8_t width_p, uint8_t scale_p)
   : LogicalTypeInfo(LogicalTypeInfoType::DECIMAL_TYPE_INFO),
@@ -174,65 +168,31 @@ bool DecimalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   return width == other.width && scale == other.scale;
 }
 
-std::unique_ptr<LogicalTypeInfo> DecimalTypeInfo::Copy() const {
-  return std::make_unique<DecimalTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // String Type Info
 //===--------------------------------------------------------------------===//
-StringTypeInfo::StringTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO) {}
-
-StringTypeInfo::StringTypeInfo(std::string collation_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::STRING_TYPE_INFO),
-    collation(std::move(collation_p)) {}
 
 bool StringTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   // collation info has no impact on equality
   return true;
 }
 
-std::unique_ptr<LogicalTypeInfo> StringTypeInfo::Copy() const {
-  return std::make_unique<StringTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // List Type Info
 //===--------------------------------------------------------------------===//
-ListTypeInfo::ListTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO) {}
-
-ListTypeInfo::ListTypeInfo(LogicalType child_type_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO),
-    child_type(std::move(child_type_p)) {}
 
 bool ListTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ListTypeInfo>(*other_p);
   return child_type == other.child_type;
 }
 
-std::unique_ptr<LogicalTypeInfo> ListTypeInfo::Copy() const {
-  return std::make_unique<ListTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Struct Type Info
 //===--------------------------------------------------------------------===//
-StructTypeInfo::StructTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO) {}
-
-StructTypeInfo::StructTypeInfo(child_list_t<LogicalType> child_types_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO),
-    child_types(std::move(child_types_p)) {}
 
 bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<StructTypeInfo>(*other_p);
   return child_types == other.child_types;
-}
-
-std::unique_ptr<LogicalTypeInfo> StructTypeInfo::Copy() const {
-  return std::make_unique<StructTypeInfo>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -257,14 +217,6 @@ EnumTypeInfo::EnumTypeInfo(const Vector& values_insert_order_p,
     values_insert_order(Vector::Ref(values_insert_order_p)),
     dict_size(dict_size_p) {}
 
-const EnumDictType& EnumTypeInfo::GetEnumDictType() const { return dict_type; }
-
-const Vector& EnumTypeInfo::GetValuesInsertOrder() const {
-  return values_insert_order;
-}
-
-const idx_t& EnumTypeInfo::GetDictSize() const { return dict_size; }
-
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(
   const Vector& ordered_data, idx_t size) {
   auto enum_internal_type = EnumTypeInfo::DictType(size);
@@ -272,10 +224,6 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(
     enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
       return std::make_unique<EnumTypeInfoTemplated<T>>(ordered_data, size);
     });
-}
-
-LogicalType EnumTypeInfo::CreateType(const Vector& ordered_data, idx_t size) {
-  return LogicalType(LogicalTypeId::ENUM, CreateTypeInfo(ordered_data, size));
 }
 
 template<typename T>
@@ -368,45 +316,23 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
 // ArrayTypeInfo
 //===--------------------------------------------------------------------===//
 
-ArrayTypeInfo::ArrayTypeInfo(LogicalType child_type_p, uint32_t size_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::ARRAY_TYPE_INFO),
-    child_type(std::move(child_type_p)),
-    size(size_p) {}
-
 bool ArrayTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ArrayTypeInfo>(*other_p);
   return child_type == other.child_type && size == other.size;
 }
 
-std::unique_ptr<LogicalTypeInfo> ArrayTypeInfo::Copy() const {
-  return std::make_unique<ArrayTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Any Type Info
 //===--------------------------------------------------------------------===//
-AnyTypeInfo::AnyTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::ANY_TYPE_INFO) {}
-
-AnyTypeInfo::AnyTypeInfo(LogicalType target_type_p, idx_t cast_score_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::ANY_TYPE_INFO),
-    target_type(std::move(target_type_p)),
-    cast_score(cast_score_p) {}
 
 bool AnyTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<AnyTypeInfo>(*other_p);
   return target_type == other.target_type && cast_score == other.cast_score;
 }
 
-std::unique_ptr<LogicalTypeInfo> AnyTypeInfo::Copy() const {
-  return std::make_unique<AnyTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Integer Literal Type Info
 //===--------------------------------------------------------------------===//
-IntegerLiteralTypeInfo::IntegerLiteralTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO) {}
 
 IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
   : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO),
@@ -422,43 +348,23 @@ bool IntegerLiteralTypeInfo::EqualsInternal(
   return constant_value == other.constant_value;
 }
 
-std::unique_ptr<LogicalTypeInfo> IntegerLiteralTypeInfo::Copy() const {
-  return std::make_unique<IntegerLiteralTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Template Type Info
 //===--------------------------------------------------------------------===//
-TemplateTypeInfo::TemplateTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO) {}
-
-TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
-  : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO),
-    template_name(std::move(name_p)) {}
 
 bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<TemplateTypeInfo>(*other_p);
   return template_name == other.template_name;
 }
 
-std::unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {
-  return std::make_unique<TemplateTypeInfo>(*this);
-}
-
 //===--------------------------------------------------------------------===//
 // Geo Type Info
 //===--------------------------------------------------------------------===//
-GeoTypeInfo::GeoTypeInfo()
-  : LogicalTypeInfo(LogicalTypeInfoType::GEO_TYPE_INFO) {}
 
 bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   // No additional info to compare
   const auto& other = downCast<GeoTypeInfo>(*other_p);
   return other.crs.Equals(crs);
-}
-
-std::unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {
-  return std::make_unique<GeoTypeInfo>(*this);
 }
 
 }  // namespace duckdb

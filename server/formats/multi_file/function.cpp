@@ -49,14 +49,6 @@
 
 namespace duckdb {
 
-MultiFileGlobalState::MultiFileGlobalState(MultiFileList& file_list_p)
-  : file_list(file_list_p) {}
-
-MultiFileGlobalState::MultiFileGlobalState(
-  std::unique_ptr<MultiFileList> owned_file_list_p)
-  : file_list(*owned_file_list_p),
-    owned_file_list(std::move(owned_file_list_p)) {}
-
 MultiFileGlobalState::~MultiFileGlobalState() {
   if (read_ahead) {
     // the file opens scheduled on the async pool reference this state - wait

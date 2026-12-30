@@ -228,10 +228,6 @@ ListColumnReader::ListColumnReader(
   }
 }
 
-ColumnReader& ListColumnReader::GetChildReader() {
-  return *child_column_reader;
-}
-
 void ListColumnReader::ApplyPendingSkips(data_ptr_t define_out,
                                          data_ptr_t repeat_out) {
   if (pending_skips == 0) {

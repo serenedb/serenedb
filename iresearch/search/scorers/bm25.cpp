@@ -264,10 +264,6 @@ bool BM25::Compatible(const ScorerOptions& persisted) const noexcept {
   return other && other->b == _b && other->approximate == _approximate;
 }
 
-std::string BM25::ToString() const {
-  return absl::StrCat("bm25(k1=", _k, ", b=", _b, ")");
-}
-
 bool BM25::equals(const Scorer& other) const noexcept {
   if (!Scorer::equals(other)) {
     return false;

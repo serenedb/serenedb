@@ -107,11 +107,6 @@ static std::optional<RelationStats> ExtractCrossProductStats(
   return ProjectChildStats(op, child_stats, cardinality);
 }
 
-RelationStats RelationStatisticsHelper::ExtractExplainStats(
-  LogicalOperator& op) {
-  return SourceStats(Identifier(op.GetName()), 3, op, "explain");
-}
-
 std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
   LogicalOperator& op, ClientContext& context,
   const std::vector<std::reference_wrapper<const RelationStats>>& child_stats) {

@@ -101,7 +101,9 @@ class SegmentReader final {
     return std::forward<Self>(self)._store;
   }
 
-  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
+  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width) {
+    return _pieces.emplace_back(*this, meta, width);
+  }
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
   size_t PieceBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {

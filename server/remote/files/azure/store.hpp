@@ -45,7 +45,9 @@ class AzureStore final : public Store {
   std::shared_ptr<const Config> Settings() const;
   const Url& Location() const noexcept { return _url; }
 
-  std::string Display(std::string_view key) const final;
+  std::string Display(std::string_view key) const final {
+    return absl::StrCat(_root, key);
+  }
   void Prepare(const Call& call, std::string& url, http::HeaderMap& headers,
                Attempts& attempts) final;
   Recovery Recover(const Call& call, const Failure& failure,
@@ -76,7 +78,9 @@ class AzureStore final : public Store {
                   bool exclusive) final;
 
  protected:
-  bool AlreadyExists(const Failure& failure) const final;
+  bool AlreadyExists(const Failure& failure) const final {
+    return failure.status == 409 || failure.status == 412;
+  }
 
  private:
   void Sign(const Config& config, const Call& call, std::string_view path,

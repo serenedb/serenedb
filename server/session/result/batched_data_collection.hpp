@@ -38,8 +38,9 @@ struct BatchedChunkScanState {
 class BatchedDataCollection {
  public:
   explicit BatchedDataCollection(
-    std::vector<LogicalType> types,
-    optional_ptr<BufferManager> buffer_manager = nullptr);
+    std::vector<LogicalType> types_p,
+    optional_ptr<BufferManager> buffer_manager_p = nullptr)
+    : types(std::move(types_p)), buffer_manager(buffer_manager_p) {}
 
   //! Appends a datachunk with the given batch index to the batched collection
   void Append(DataChunk& input, idx_t batch_index);

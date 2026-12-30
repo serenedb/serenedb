@@ -52,16 +52,6 @@ std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(
   return FindFileSystem(path.path).MemoryMapFile(path, flags, options, opener);
 }
 
-std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(
-  const std::string& path, optional_ptr<const WrittenFile> written) {
-  return FindFileSystem(path).OpenBlockFile(path, written);
-}
-
-std::unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(
-  const std::string& path, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(path).OpenFileWriter(path, opener);
-}
-
 void VirtualFileSystem::Compact(std::span<const std::string> paths) {
   D_ASSERT(!paths.empty());
   FindFileSystem(paths[0]).Compact(paths);
@@ -165,78 +155,6 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
   return file_handle;
 }
 
-void VirtualFileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
-                             idx_t location) {
-  handle.file_system.Read(handle, buffer, nr_bytes, location);
-}
-
-void VirtualFileSystem::ReadScattered(FileHandle& handle,
-                                      std::span<const FileReadTarget> targets,
-                                      idx_t location) {
-  handle.file_system.ReadScattered(handle, targets, location);
-}
-
-void VirtualFileSystem::ReadStreamed(FileHandle& handle,
-                                     std::span<const FileReadTarget> targets,
-                                     idx_t location,
-                                     FileReadProgress& progress) {
-  handle.file_system.ReadStreamed(handle, targets, location, progress);
-}
-
-void VirtualFileSystem::Write(FileHandle& handle, void* buffer,
-                              int64_t nr_bytes, idx_t location) {
-  handle.file_system.Write(handle, buffer, nr_bytes, location);
-}
-
-int64_t VirtualFileSystem::Read(FileHandle& handle, void* buffer,
-                                int64_t nr_bytes) {
-  return handle.file_system.Read(handle, buffer, nr_bytes);
-}
-
-int64_t VirtualFileSystem::Write(FileHandle& handle, void* buffer,
-                                 int64_t nr_bytes) {
-  return handle.file_system.Write(handle, buffer, nr_bytes);
-}
-
-int64_t VirtualFileSystem::GetFileSize(FileHandle& handle) {
-  return handle.file_system.GetFileSize(handle);
-}
-timestamp_t VirtualFileSystem::GetLastModifiedTime(FileHandle& handle) {
-  return handle.file_system.GetLastModifiedTime(handle);
-}
-std::string VirtualFileSystem::GetVersionTag(FileHandle& handle) {
-  return handle.file_system.GetVersionTag(handle);
-}
-FileType VirtualFileSystem::GetFileType(FileHandle& handle) {
-  return handle.file_system.GetFileType(handle);
-}
-FileMetadata VirtualFileSystem::Stats(FileHandle& handle) {
-  return handle.file_system.Stats(handle);
-}
-
-std::optional<FileMetadata> VirtualFileSystem::GetStatsIfExists(
-  const OpenFileInfo& file, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(file.path).GetStatsIfExists(file, opener);
-}
-
-void VirtualFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
-  handle.file_system.Truncate(handle, new_size);
-}
-
-void VirtualFileSystem::FileSync(FileHandle& handle) {
-  handle.file_system.FileSync(handle);
-}
-
-void VirtualFileSystem::HintWriteback(FileHandle& handle, idx_t location,
-                                      idx_t nr_bytes) {
-  handle.file_system.HintWriteback(handle, location, nr_bytes);
-}
-
-void VirtualFileSystem::SyncDirectory(const std::string& directory,
-                                      optional_ptr<FileOpener> opener) {
-  FindFileSystem(directory).SyncDirectory(directory, opener);
-}
-
 // need to look up correct fs for this
 FileExistence VirtualFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
@@ -285,18 +203,6 @@ bool VirtualFileSystem::ListFilesExtended(
                                              options);
 }
 
-void VirtualFileSystem::MoveFile(const std::string& source,
-                                 const std::string& target,
-                                 optional_ptr<FileOpener> opener) {
-  FindFileSystem(source).MoveFile(source, target, opener);
-}
-
-void VirtualFileSystem::CopyFile(const std::string& source,
-                                 const std::string& target,
-                                 optional_ptr<FileOpener> opener) {
-  FindFileSystem(source).CopyFile(source, target, opener);
-}
-
 FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
                                                optional_ptr<FileOpener> opener,
                                                optional_ptr<ErrorData> error) {
@@ -305,21 +211,6 @@ FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
   } catch (std::exception& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
-}
-
-bool VirtualFileSystem::IsPipe(const std::string& filename,
-                               optional_ptr<FileOpener> opener) {
-  return FindFileSystem(filename).IsPipe(filename, opener);
-}
-
-void VirtualFileSystem::RemoveFile(const std::string& filename,
-                                   optional_ptr<FileOpener> opener) {
-  FindFileSystem(filename).RemoveFile(filename, opener);
-}
-
-bool VirtualFileSystem::TryRemoveFile(const std::string& filename,
-                                      optional_ptr<FileOpener> opener) {
-  return FindFileSystem(filename).TryRemoveFile(filename, opener);
 }
 
 void VirtualFileSystem::RemoveFiles(std::span<const std::string> filenames,
@@ -332,15 +223,6 @@ void VirtualFileSystem::RemoveFiles(std::span<const std::string> filenames,
   for (auto& entry : files_by_fs) {
     entry.first.get().RemoveFiles(entry.second, opener);
   }
-}
-
-std::string VirtualFileSystem::PathSeparator(const std::string& path) {
-  return FindFileSystem(path).PathSeparator(path);
-}
-
-std::string VirtualFileSystem::CanonicalizePath(
-  const std::string& path_p, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(path_p).CanonicalizePath(path_p, opener);
 }
 
 std::unique_ptr<MultiFileList> VirtualFileSystem::GlobFilesExtended(
@@ -370,11 +252,6 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
   sub_system.file_system = fs.get();
   sub_system.owner = std::move(fs);
   sub_system_count = count + 1;
-}
-
-optional_ptr<CompressedFileSystem> VirtualFileSystem::GetCompressedFileSystem(
-  const FileCompressionType& compression, const std::string& path) {
-  return FindCompressionFileSystem(compression, path);
 }
 
 void VirtualFileSystem::RegisterCompressionFilesystem(
@@ -442,8 +319,6 @@ std::vector<std::string> VirtualFileSystem::ListSubSystems() {
   }
   return names;
 }
-
-std::string VirtualFileSystem::GetName() const { return "VirtualFileSystem"; }
 
 FileSystem& VirtualFileSystem::FindFileSystem(const std::string& path) {
   auto* const default_fs = default_file_system.file_system.load();

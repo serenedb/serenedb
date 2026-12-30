@@ -37,8 +37,6 @@ WindowNaiveAggregator::WindowNaiveAggregator(
   }
 }
 
-WindowNaiveAggregator::~WindowNaiveAggregator() = default;
-
 class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
  public:
   WindowNaiveGlobalState(ClientContext& client,

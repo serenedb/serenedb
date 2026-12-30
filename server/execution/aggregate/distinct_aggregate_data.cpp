@@ -92,12 +92,6 @@ DistinctAggregateState::DistinctAggregateState(
   }
 }
 
-//! Persistent + shared (read-only) data for the distinct aggregates
-DistinctAggregateData::DistinctAggregateData(
-  const DistinctAggregateCollectionInfo& info,
-  TupleDataValidityType distinct_validity)
-  : DistinctAggregateData(info, {}, nullptr, distinct_validity) {}
-
 DistinctAggregateData::DistinctAggregateData(
   const DistinctAggregateCollectionInfo& info, const GroupingSet& groups,
   const std::vector<std::unique_ptr<Expression>>* group_expressions,
@@ -202,10 +196,6 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
   D_ASSERT(table_inputs.size() <= indices.size());
 
   return table_inputs.size();
-}
-
-const std::vector<idx_t>& DistinctAggregateCollectionInfo::Indices() const {
-  return this->indices;
 }
 
 static std::vector<idx_t> GetDistinctIndices(

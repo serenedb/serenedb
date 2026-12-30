@@ -40,7 +40,9 @@ class ExpressionExecutor {
   ExpressionExecutor(ClientContext& context, const Expression& expression);
   ExpressionExecutor(ClientContext& context,
                      std::span<const std::unique_ptr<Expression>> expressions);
-  explicit ExpressionExecutor(ExpressionState& parent);
+  explicit ExpressionExecutor(ExpressionState& parent_p)
+    : parent(parent_p.root.executor),
+      debug_vector_verification(parent->debug_vector_verification) {}
   ExpressionExecutor(ExpressionState& parent, const Expression& expression);
   ExpressionExecutor(ExpressionExecutor&&) = delete;
 
@@ -53,9 +55,11 @@ class ExpressionExecutor {
   DataChunk* chunk = nullptr;
 
  public:
-  bool HasContext();
+  bool HasContext() { return GetContextPtr(); }
   ClientContext& GetContext();
-  optional_ptr<ClientContext> GetContextPtr();
+  optional_ptr<ClientContext> GetContextPtr() {
+    return context || !parent ? context : parent->GetContextPtr();
+  }
   Allocator& GetAllocator();
 
   //! Add an expression to the set of to-be-executed expressions of the executor
@@ -81,7 +85,9 @@ class ExpressionExecutor {
   //! Execute the ExpressionExecutor and generate a selection vector from all
   //! true values in the result; this should only be used with a single boolean
   //! expression
-  idx_t SelectExpression(DataChunk& input, SelectionVector& sel);
+  idx_t SelectExpression(DataChunk& input, SelectionVector& sel) {
+    return SelectExpression(input, sel, nullptr, input.size());
+  }
 
   idx_t SelectExpression(DataChunk& input, SelectionVector& result_sel,
                          optional_ptr<SelectionVector> current_sel,
@@ -121,7 +127,9 @@ class ExpressionExecutor {
   void SetChunk(DataChunk* chunk) { this->chunk = chunk; }
   void SetChunk(DataChunk& chunk) { SetChunk(&chunk); }
 
-  std::vector<std::unique_ptr<ExpressionExecutorState>>& GetStates();
+  std::vector<std::unique_ptr<ExpressionExecutorState>>& GetStates() {
+    return states;
+  }
 
   void ExecuteArgument(ExpressionState& state, idx_t child,
                        const SelectionVector* sel, idx_t count, Vector& result);

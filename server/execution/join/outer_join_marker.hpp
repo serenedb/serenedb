@@ -26,7 +26,9 @@ struct OuterJoinGlobalScanState {
   ColumnDataParallelScanState global_scan;
   std::atomic<idx_t> rows_scanned{0};
 
-  ProgressData GetProgress() const;
+  ProgressData GetProgress() const {
+    return ProgressData::Of(rows_scanned.load(), data->Count());
+  }
 };
 
 struct OuterJoinLocalScanState {
@@ -39,7 +41,7 @@ struct OuterJoinLocalScanState {
 
 class OuterJoinMarker {
  public:
-  explicit OuterJoinMarker(bool enabled);
+  explicit OuterJoinMarker(bool enabled_p) : enabled(enabled_p) {}
 
   bool Enabled() const { return enabled; }
   //! Initializes the outer join counter
@@ -58,7 +60,7 @@ class OuterJoinMarker {
 
   //! Returns the maximum number of threads that can be associated with an
   //! right-outer join scan
-  idx_t MaxThreads() const;
+  idx_t MaxThreads() const { return count / (STANDARD_VECTOR_SIZE * 10ULL); }
 
   //! Initialize a scan
   void InitializeScan(ColumnDataCollection& data,

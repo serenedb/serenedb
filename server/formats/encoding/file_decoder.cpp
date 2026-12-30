@@ -25,19 +25,9 @@ void CSVEncoderBuffer::Initialize(idx_t encoded_size) {
   encoded_buffer = std::make_unique_for_overwrite<char[]>(encoded_size);
 }
 
-char* CSVEncoderBuffer::Ptr() const { return encoded_buffer.get(); }
-
-idx_t CSVEncoderBuffer::GetCapacity() const { return encoded_buffer_size; }
-
-idx_t CSVEncoderBuffer::GetSize() const { return actual_encoded_buffer_size; }
-
 void CSVEncoderBuffer::SetSize(const idx_t buffer_size) {
   D_ASSERT(buffer_size <= encoded_buffer_size);
   actual_encoded_buffer_size = buffer_size;
-}
-
-bool CSVEncoderBuffer::HasDataToRead() const {
-  return cur_pos < actual_encoded_buffer_size;
 }
 
 void CSVEncoderBuffer::Reset() {

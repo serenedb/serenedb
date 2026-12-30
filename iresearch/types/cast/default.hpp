@@ -32,13 +32,13 @@ struct CastScope {};
 //! Extra data that can be attached to a bind function of a cast, and is
 //! available during binding
 struct BindCastInfo {
-  virtual ~BindCastInfo();
+  virtual ~BindCastInfo() = default;
 };
 
 //! Extra data that can be returned by the bind of a cast, and is available
 //! during execution of a cast
 struct BoundCastData {
-  virtual ~BoundCastData();
+  virtual ~BoundCastData() = default;
 
   virtual std::unique_ptr<BoundCastData> Copy() const = 0;
 };
@@ -113,7 +113,12 @@ struct CastStatisticsInput {
                       const LogicalType& source_type_p,
                       const LogicalType& target_type_p,
                       const BaseStatistics& child_stats_p,
-                      optional_ptr<ClientContext> context_p = nullptr);
+                      optional_ptr<ClientContext> context_p = nullptr)
+    : source_type(source_type_p),
+      target_type(target_type_p),
+      child_stats(child_stats_p),
+      context(context_p),
+      bound_cast(bound_cast_p) {}
 
   //! Replace the execution function while preserving the callback for later
   //! propagation passes
@@ -190,7 +195,8 @@ struct BoundCastInfo {
 
 struct BindCastInput {
   BindCastInput(CastFunctionSet& function_set, optional_ptr<BindCastInfo> info,
-                optional_ptr<ClientContext> context);
+                optional_ptr<ClientContext> context)
+    : function_set(function_set), info(info), context(context) {}
 
   CastFunctionSet& function_set;
   optional_ptr<BindCastInfo> info;

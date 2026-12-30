@@ -33,7 +33,9 @@ class LambdaCaptures final : public LazyColumns {
                idx_t first_row);
   bool Load(DataChunk& chunk, idx_t column, const SelectionVector* sel,
             idx_t count, Vector& result) override;
-  bool AllConstant(const Vector& list) const;
+  bool AllConstant(const Vector& list) const {
+    return all_constant && list.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  }
 
  private:
   struct Capture {

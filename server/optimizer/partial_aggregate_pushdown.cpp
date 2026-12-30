@@ -37,9 +37,6 @@
 
 namespace duckdb {
 
-PartialAggregatePushdown::PartialAggregatePushdown(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
 //===--------------------------------------------------------------------===//
 // Shared Pushdown Helpers
 //===--------------------------------------------------------------------===//

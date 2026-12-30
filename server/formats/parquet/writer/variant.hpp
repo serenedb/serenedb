@@ -43,7 +43,9 @@ class VariantColumnWriter : public StructColumnWriter {
     std::vector<duckdb_parquet::SchemaElement>& schemas) override;
   std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() override;
   void AnalyzeSchema(ParquetAnalyzeSchemaState& state, Vector& input,
-                     idx_t count) override;
+                     idx_t count) override {
+    downCast<VariantAnalyzeSchemaState>(state).stats.Update(input, count);
+  }
   void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState& state) override;
   bool TryExportPreparedShreddingType(ShreddingType& result) const override;
 

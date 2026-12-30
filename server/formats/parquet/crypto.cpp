@@ -66,27 +66,11 @@ std::string ParquetKeys::GetKey(const std::string& key_name) const {
   return it->second;
 }
 
-ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(
-  Allocator& allocator)
-  : additional_authenticated_data(allocator, INITIAL_CAPACITY) {}
-
-const_data_ptr_t ParquetAdditionalAuthenticatedData::data() const {
-  return additional_authenticated_data.GetData();
-}
-
-idx_t ParquetAdditionalAuthenticatedData::size() const {
-  return additional_authenticated_data.GetPosition();
-}
-
 idx_t ParquetAdditionalAuthenticatedData::GetPrefixSize() const {
   if (!additional_authenticated_data_prefix_size.IsValid()) {
     return 0;
   }
   return additional_authenticated_data_prefix_size.GetIndex();
-}
-
-void ParquetAdditionalAuthenticatedData::Rewind() {
-  additional_authenticated_data.SetPosition(GetPrefixSize());
 }
 
 void ParquetAdditionalAuthenticatedData::WriteParquetAAD(
@@ -152,9 +136,6 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(
   WriteData<int16_t>(crypto_meta_data.page_ordinal);
 }
 
-ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p)
-  : footer_key(std::move(footer_key_p)) {}
-
 ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
                                                  const Value& arg) {
   if (arg.type().id() != LogicalTypeId::STRUCT) {
@@ -185,15 +166,6 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
       throw BinderException("Unknown key in encryption_config %s", struct_key);
     }
   }
-}
-
-std::shared_ptr<ParquetEncryptionConfig> ParquetEncryptionConfig::Create(
-  ClientContext& context, const Value& arg) {
-  return std::make_shared<ParquetEncryptionConfig>(context, arg);
-}
-
-const std::string& ParquetEncryptionConfig::GetFooterKey() const {
-  return footer_key;
 }
 
 namespace {
@@ -516,13 +488,5 @@ void CryptoMetaData::Initialize(std::string_view unique_file_identifier_p,
   column_ordinal = column_ordinal_p;
   page_ordinal = page_ordinal_p;
 }
-
-void CryptoMetaData::SetModule(int8_t module_p) { module = module_p; }
-
-void CryptoMetaData::ClearAdditionalAuthenticatedData() {
-  additional_authenticated_data = nullptr;
-}
-
-bool CryptoMetaData::IsEmpty() const { return unique_file_identifier.empty(); }
 
 }  // namespace duckdb

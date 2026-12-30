@@ -117,7 +117,9 @@ class KeyLayout {
   const std::vector<duckdb::LogicalType>& Types() const { return _types; }
   Keys SortKeys() const { return _plan.SortKeys(); }
 
-  std::unique_ptr<KeyChunk> MakeChunk(size_t capacity) const;
+  std::unique_ptr<KeyChunk> MakeChunk(size_t capacity) const {
+    return std::make_unique<KeyChunk>(_types, _modifiers, _ranges, capacity);
+  }
   void Append(KeyChunk& chunk, const duckdb::DataChunk& keys) const;
 
  private:

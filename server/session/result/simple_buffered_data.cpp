@@ -20,17 +20,6 @@
 
 namespace duckdb {
 
-SimpleBufferedData::SimpleBufferedData(sdb::ConnectionContext& context,
-                                       ResultLifetime lifetime,
-                                       ResultFormatContext format_context,
-                                       std::shared_ptr<ResultFormat> format)
-  : BufferedData(BufferedData::Type::SIMPLE, context, lifetime,
-                 std::move(format_context), std::move(format)),
-    buffered_count(0),
-    buffer_size(total_buffer_size) {}
-
-SimpleBufferedData::~SimpleBufferedData() = default;
-
 bool SimpleBufferedData::BufferSaturated() {
   absl::MutexLock lock(glock);
   return buffered_count >= BufferSize() || !blocked_sinks.empty();

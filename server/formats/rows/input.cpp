@@ -56,10 +56,6 @@ bool ExtendPrefix(std::atomic<idx_t>& prefix, idx_t& begin, idx_t end) {
 
 }  // namespace
 
-MemoryRowSource::MemoryRowSource(std::shared_ptr<RowBuffer> buffer_p,
-                                 const char* data_p, idx_t size_p)
-  : buffer(std::move(buffer_p)), data(data_p), size(size_p) {}
-
 idx_t MemoryRowSource::Read(char* out, idx_t count, idx_t offset) const {
   const idx_t available = offset < size ? std::min(count, size - offset) : 0;
   if (available > 0) {
@@ -142,16 +138,6 @@ MappedRowSource::MappedRowSource(std::shared_ptr<MemoryMappedFile> mapping_p,
     buffer(std::make_shared<MappedRowBuffer>(mapping)),
     data(const_char_ptr_cast(mapping->GetData(0, mapping->Size()))),
     size(mapping->Size()) {}
-
-void MappedRowSource::Want(idx_t begin, idx_t end) { Fetch(begin, end); }
-
-void MappedRowSource::Done(idx_t begin, idx_t end) {
-  mapping->Release(begin, end - begin);
-}
-
-void MappedRowSource::ReadInPlace(idx_t begin, idx_t end) {
-  Report(begin, end);
-}
 
 idx_t MappedRowSource::Read(char* out, idx_t count, idx_t offset) const {
   const idx_t available = offset < size ? std::min(count, size - offset) : 0;
@@ -278,10 +264,6 @@ idx_t PiecedRowSource::PieceIndex(idx_t offset) const {
     });
   D_ASSERT(piece != pieces.begin());
   return NumericCast<idx_t>(piece - pieces.begin()) - 1;
-}
-
-idx_t PiecedRowSource::PieceStart(idx_t offset) const {
-  return pieces[PieceIndex(offset)].output_offset;
 }
 
 std::unique_ptr<RowSourceCursor> PiecedRowSource::Cursor() {
@@ -451,10 +433,6 @@ idx_t FileRowSource::Read(char* data, idx_t count, idx_t offset) const {
                   : manager.ReadBuffered(data, count, offset);
 }
 
-void FileRowSource::IgnoreChecksums() {
-  manager.file_handle->IgnoreChecksums();
-}
-
 void FileRowSource::Release(idx_t position) {
   if (stream) {
     absl::MutexLock guard(ahead_lock);
@@ -525,12 +503,6 @@ ScanFile::ScanFile(ClientContext& context, OpenFileInfo file_p,
   input =
     std::make_unique<RowInput>(context, *manager, file.path, true, &consumed);
 }
-
-idx_t ScanFile::FileSize() const {
-  return input->host_stream ? 0 : manager->file_handle->FileSize();
-}
-
-void ScanFile::ReadInOrder() { input->ReadInOrder(); }
 
 double ScanFile::Progress() const {
   const idx_t size = FileSize();

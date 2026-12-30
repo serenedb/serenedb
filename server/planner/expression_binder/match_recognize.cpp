@@ -584,10 +584,6 @@ std::string MatchRecognizeNavigationVariable(
 //===--------------------------------------------------------------------===//
 // DEFINE
 //===--------------------------------------------------------------------===//
-std::unique_ptr<Expression> MatchRecognizeConditionInputs::Project(
-  std::unique_ptr<Expression> value, std::string_view base) {
-  return ProjectAs(std::move(value), generated.Reserve(base));
-}
 
 std::unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(
   std::unique_ptr<Expression> value, const std::string& name) {
@@ -621,20 +617,6 @@ std::unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(
     Identifier(name), type,
     ColumnBinding(projection.projection_index, ProjectionIndex(index)));
 }
-
-MatchRecognizeDefineBinder::MatchRecognizeDefineBinder(
-  Binder& binder, ClientContext& context, BoundSelectNode& node,
-  MatchRecognizeConditionInputs& inputs_p,
-  const WindowExpression& window_template_p,
-  const irs::containers::FlatHashSet<std::string>& symbols_p,
-  const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
-  const std::unique_ptr<Expression>& match_number_p)
-  : SelectBinder(binder, context, node),
-    inputs(inputs_p),
-    window_template(window_template_p),
-    symbols(symbols_p),
-    universal(universal_p),
-    match_number(match_number_p) {}
 
 BindResult MatchRecognizeDefineBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -997,20 +979,6 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
 //===--------------------------------------------------------------------===//
 // MEASURES
 //===--------------------------------------------------------------------===//
-MatchRecognizeMeasureBinder::MatchRecognizeMeasureBinder(
-  Binder& binder, ClientContext& context, BoundSelectNode& node,
-  std::string state_p, const MatchRecognizeConfig& config_p,
-  const irs::containers::FlatHashMap<std::string, std::vector<std::string>>&
-    symbols_p,
-  const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
-  bool all_rows)
-  : SelectBinder(binder, context, node),
-    state(std::move(state_p)),
-    config(config_p),
-    symbols(symbols_p),
-    universal(universal_p),
-    one_row(!all_rows),
-    running(all_rows) {}
 
 BindResult MatchRecognizeMeasureBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -1123,11 +1091,6 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(
     return BindGenerated(expr_ptr, depth, root_expression);
   }
   return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
-}
-
-BindResult MatchRecognizeMeasureBinder::BindAggregate(
-  FunctionExpression& expr, const sdb::catalog::Object& function, idx_t depth) {
-  return BindOverMatch(expr, depth);
 }
 
 BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression& expr,

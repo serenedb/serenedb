@@ -151,8 +151,8 @@ struct IcebergDataFile {
     const IcebergTableSchema& target_schema) const;
 
  public:
-  void SetFirstRowId(std::optional<int64_t> first_row_id);
-  bool HasFirstRowId() const;
+  void SetFirstRowId(std::optional<int64_t> value) { first_row_id = value; }
+  bool HasFirstRowId() const { return !!first_row_id; }
   int64_t GetFirstRowId() const;
   bool IsDeletionVector() const;
   int64_t GetContentSizeInBytes() const;
@@ -210,13 +210,17 @@ struct IcebergManifestEntry {
   IcebergDataFile data_file;
 
  public:
-  void SetSnapshotId(std::optional<int64_t> snapshot_id);
+  void SetSnapshotId(std::optional<int64_t> value) { snapshot_id = value; }
   //! The explicit snapshot id, or the one inherited from the manifest that
   //! holds this entry
   std::optional<int64_t> GetSnapshotId(
     const IcebergManifestFile& manifest_file) const;
-  void SetSequenceNumber(std::optional<sequence_number_t> value);
-  void SetFileSequenceNumber(std::optional<sequence_number_t> value);
+  void SetSequenceNumber(std::optional<sequence_number_t> value) {
+    sequence_number = value;
+  }
+  void SetFileSequenceNumber(std::optional<sequence_number_t> value) {
+    file_sequence_number = value;
+  }
   sequence_number_t GetSequenceNumber(
     const IcebergManifestFile& manifest_file) const;
   std::optional<sequence_number_t> GetFileSequenceNumber(

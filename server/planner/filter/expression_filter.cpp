@@ -55,16 +55,6 @@
 
 namespace duckdb {
 
-ExpressionFilter::ExpressionFilter(std::unique_ptr<Expression> expr_p)
-  : ExpressionFilter(std::move(expr_p), {}) {}
-
-ExpressionFilter::ExpressionFilter(
-  std::unique_ptr<Expression> expr_p,
-  std::vector<ProjectionIndex> column_indexes_p)
-  : TableFilter(TableFilterType::EXPRESSION_FILTER),
-    expr(std::move(expr_p)),
-    column_indexes(std::move(column_indexes_p)) {}
-
 const ExpressionFilter& ExpressionFilter::GetExpressionFilter(
   const TableFilter& filter, const char* context) {
   D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
@@ -322,16 +312,6 @@ bool ExpressionFilter::EvaluateWithConstant(ExpressionExecutor& executor,
 
   idx_t count = executor.SelectExpression(input, sel);
   return count > 0;
-}
-
-FilterPropagateResult ExpressionFilter::CheckStatistics(
-  const BaseStatistics& stats) const {
-  return CheckExpressionStatistics(*expr, stats);
-}
-
-FilterPropagateResult ExpressionFilter::CheckStatistics(
-  ClientContext& context, const BaseStatistics& stats) const {
-  return CheckExpressionStatistics(&context, *expr, stats);
 }
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(
@@ -1085,17 +1065,6 @@ static FilterPropagateResult CheckConjunctionStatistics(
 }
 
 FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
-  const Expression& expr, const BaseStatistics& stats) {
-  return CheckExpressionStatistics(nullptr, expr, std::span(&stats, 1));
-}
-
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
-  optional_ptr<ClientContext> context_p, const Expression& expr,
-  const BaseStatistics& stats) {
-  return CheckExpressionStatistics(context_p, expr, std::span(&stats, 1));
-}
-
-FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
   optional_ptr<ClientContext> context_p, const Expression& expr,
   std::span<const BaseStatistics> input_stats) {
   switch (expr.GetExpressionClass()) {
@@ -1296,10 +1265,6 @@ std::string ExpressionFilter::ExpressionToFriendlyString(
   return expr_copy->ToString();
 }
 
-std::string ExpressionFilter::ToString(const std::string& column_name) const {
-  return ExpressionToFriendlyString(*expr, column_name);
-}
-
 void ExpressionFilter::ReplaceExpressionRecursive(
   std::unique_ptr<Expression>& expr, const Expression& column,
   ExpressionType replace_type) {
@@ -1319,14 +1284,6 @@ std::unique_ptr<Expression> ExpressionFilter::ToExpression(
   auto expr_copy = expr->Copy();
   ReplaceExpressionRecursive(expr_copy, column);
   return expr_copy;
-}
-
-bool ExpressionFilter::Equals(const ExpressionFilter& other) const {
-  return column_indexes == other.column_indexes && other.expr->Equals(*expr);
-}
-
-std::unique_ptr<ExpressionFilter> ExpressionFilter::Copy() const {
-  return std::make_unique<ExpressionFilter>(expr->Copy(), column_indexes);
 }
 
 }  // namespace duckdb

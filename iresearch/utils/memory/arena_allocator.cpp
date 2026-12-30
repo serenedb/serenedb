@@ -20,9 +20,6 @@
 
 namespace duckdb {
 
-ArenaAllocator::ArenaAllocator(Allocator& allocator, idx_t initial_capacity)
-  : allocator(allocator), initial_capacity(initial_capacity) {}
-
 ArenaAllocator::ArenaAllocator(ArenaAllocator&& other) noexcept
   : ArenaAllocator(other.allocator, other.initial_capacity) {
   other.Move(*this);
@@ -113,11 +110,6 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size,
   auto result = Allocate(size);
   memcpy(result, pointer, std::min(old_size, size));
   return result;
-}
-
-data_ptr_t ArenaAllocator::ReallocateAligned(data_ptr_t pointer, idx_t old_size,
-                                             idx_t size) {
-  return Reallocate(pointer, old_size, AlignAllocation(size));
 }
 
 void ArenaAllocator::FreeOlderChunks() {

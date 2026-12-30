@@ -359,18 +359,6 @@ void GlobalObjectCache::SetMaxMemory(std::optional<idx_t> bytes) {
   }
 }
 
-void GlobalObjectCache::SetMaxMemory(idx_t bytes) {
-  UpdateMaxMemory(bytes, LimitMode::Explicit);
-}
-
-void GlobalObjectCache::SetAutomaticMaxMemory(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
-}
-
-void GlobalObjectCache::FollowMemoryLimit(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
-}
-
 void GlobalObjectCache::UpdateMaxMemory(idx_t bytes, LimitMode mode) {
   {
     const absl::MutexLock lock(mutex);

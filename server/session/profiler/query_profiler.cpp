@@ -80,8 +80,6 @@ QueryProfileResult& QueryProfileResult::AppendObject() {
   return AddChild(*this, QueryProfileResultKind::OBJECT, {});
 }
 
-QueryProfiler::QueryProfiler(ClientContext& context_p) : context(context_p) {}
-
 bool QueryProfiler::IsEnabled() const {
   return is_explain_analyze ||
          (query_running ? profiles_query : context.config.enable_profiler);
@@ -234,8 +232,6 @@ bool QueryProfiler::OperatorRequiresProfiling(
   }
 }
 
-void QueryProfiler::StartExplainAnalyze() { is_explain_analyze = true; }
-
 void QueryProfiler::EndQuery() {
   std::unique_lock<absl::Mutex> guard(lock);
   query_running = false;
@@ -291,10 +287,6 @@ bool QueryProfiler::MetricIsTracked(std::string_view key) const {
     return false;
   }
   return metrics->MetricIsTracked(key);
-}
-
-MetricsTimer QueryProfiler::StartTimerInternal(std::string key) {
-  return MetricsTimer(query_metrics, std::move(key), IsEnabled());
 }
 
 std::string QueryProfiler::ToString(const ProfilerPrintFormat& format) const {
@@ -863,8 +855,6 @@ std::unique_ptr<QueryProfileResult> QueryProfiler::ToResultTree() const {
   }
   return result;
 }
-
-bool QueryProfiler::HasRoot() const { return root != nullptr; }
 
 std::string QueryProfiler::ToJSON() const {
   absl::MutexLock guard(lock);

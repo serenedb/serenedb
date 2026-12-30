@@ -28,11 +28,6 @@
 
 namespace duckdb {
 
-BindCastInput::BindCastInput(CastFunctionSet& function_set,
-                             optional_ptr<BindCastInfo> info,
-                             optional_ptr<ClientContext> context)
-  : function_set(function_set), info(info), context(context) {}
-
 BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
                                              const LogicalType& target) {
   GetCastFunctionInput input(context);
@@ -44,10 +39,6 @@ BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
 BindCastFunction::BindCastFunction(bind_cast_function_t function_p,
                                    std::unique_ptr<BindCastInfo> info_p)
   : function(function_p), info(std::move(info_p)) {}
-
-CastFunctionSet::CastFunctionSet()
-  : default_bind_function(DefaultCasts::GetDefaultCastFunction),
-    map_info(nullptr) {}
 
 CastFunctionSet& CastFunctionSet::Get() {
   static absl::NoDestructor<CastFunctionSet> set;
@@ -423,10 +414,6 @@ void CastFunctionSet::RegisterCastFunction(const LogicalType& source,
                                            int64_t implicit_cast_cost) {
   RegisterCastFunction(source, target,
                        MapCastNode(bind_function, implicit_cast_cost));
-}
-
-void CastFunctionSet::RegisterBindCastFunction(BindCastFunction function) {
-  registered_bind_functions.push_back(std::move(function));
 }
 
 void CastFunctionSet::RegisterCastFunction(const LogicalType& source,

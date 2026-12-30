@@ -22,12 +22,6 @@
 
 namespace duckdb {
 
-ExecuteFunctionState::ExecuteFunctionState(const Expression& expr,
-                                           ExpressionExecutorState& root)
-  : ExpressionState(expr, root) {}
-
-ExecuteFunctionState::~ExecuteFunctionState() = default;
-
 void ExecuteFunctionState::ResolveDictionaryInput() {
   dictionary_input_resolved = true;
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||

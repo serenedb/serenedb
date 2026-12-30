@@ -60,7 +60,7 @@ class ReservoirRNG : public RandomEngine {
 class BaseReservoirSampling {
  public:
   explicit BaseReservoirSampling(int64_t seed);
-  BaseReservoirSampling();
+  BaseReservoirSampling() : BaseReservoirSampling(1) {}
 
   void SetNextEntry();
 
@@ -125,7 +125,9 @@ class BlockingSample {
   //! Helper functions needed to merge two reservoirs while respecting weights
   //! of sampled rows
   std::pair<double, idx_t> PopFromWeightQueue();
-  idx_t GetPriorityQueueSize();
+  idx_t GetPriorityQueueSize() {
+    return base_reservoir_sample->reservoir_weights.size();
+  }
 
  public:
   template<typename T>
@@ -181,14 +183,16 @@ class ReservoirSample : public BlockingSample {
   void UpdateSampleAppend(DataChunk& this_, DataChunk& other,
                           SelectionVector& other_sel, idx_t append_count) const;
 
-  idx_t GetTuplesSeen() const;
+  idx_t GetTuplesSeen() const {
+    return base_reservoir_sample->num_entries_seen_total;
+  }
   idx_t NumSamplesCollected() const;
   idx_t GetActiveSampleCount() const;
 
   //! Fetches a chunk from the sample. Note that this method is destructive and
   //! should only be used after the sample is completely built.
   std::unique_ptr<DataChunk> GetChunk() override;
-  void Finalize() override;
+  void Finalize() override {}
   void Verify();
 
   // map is [index in input chunk] -> [index in sample chunk]. Both are

@@ -19,13 +19,6 @@
 
 namespace duckdb {
 
-Event::Event(Executor& executor_p)
-  : executor(executor_p),
-    finished_tasks(0),
-    total_tasks(0),
-    finished_dependencies(0),
-    finished(false) {}
-
 void Event::CompleteDependency() {
   idx_t current_finished = ++finished_dependencies;
   D_ASSERT(current_finished <= total_dependencies);
@@ -79,8 +72,6 @@ void Event::FinishTask() {
     Finish();
   }
 }
-
-ClientContext& Event::GetClientContext() { return executor.context; }
 
 void Event::InsertEvent(std::shared_ptr<Event> replacement_event) {
   replacement_event->parents = std::move(parents);

@@ -26,18 +26,6 @@
 
 namespace duckdb {
 
-PlanEnumerator::PlanEnumerator(QueryGraphManager& query_graph_manager,
-                               CostModel& cost_model,
-                               const QueryGraphEdges& query_graph)
-  : query_graph(query_graph),
-    query_graph_manager(query_graph_manager),
-    cost_model(cost_model) {}
-
-const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>&
-PlanEnumerator::GetPlans() const {
-  return plans;
-}
-
 const std::vector<std::reference_wrapper<NeighborInfo>>&
 PlanEnumerator::GetConnections(JoinRelationSet& left, JoinRelationSet& right) {
   auto [entry, inserted] = connection_cache[left].try_emplace(right);

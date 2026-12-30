@@ -642,10 +642,6 @@ duckdb::TableFunction ScanFunction(const SourceKind& kind,
 
 }  // namespace
 
-std::unique_ptr<duckdb::FunctionData> RemoteScanData::Copy() const {
-  return std::make_unique<RemoteScanData>(*this);
-}
-
 bool RemoteScanData::Equals(const duckdb::FunctionData& other_data) const {
   const auto& other = DataOf(other_data);
   return !query && !other.query && object == other.object &&

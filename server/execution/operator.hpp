@@ -95,7 +95,9 @@ class PhysicalOperator {
   idx_t InputCardinality() const {
     return children.empty() ? 0 : children[0].get().estimated_cardinality;
   }
-  virtual std::string GetName() const;
+  virtual std::string GetName() const {
+    return std::string(PhysicalOperatorToString(type));
+  }
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const {
     return InsertionOrderPreservingMap<std::string>();
   }
@@ -181,11 +183,17 @@ class PhysicalOperator {
  public:
   // Source interface
   virtual std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const;
+    ExecutionContext& context, GlobalSourceState& gstate) const {
+    return std::make_unique<LocalSourceState>();
+  }
   virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context) const;
+    ClientContext& context) const {
+    return std::make_unique<GlobalSourceState>();
+  }
   virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context, const OperatorPartitionInfo& partition_info) const;
+    ClientContext& context, const OperatorPartitionInfo& partition_info) const {
+    return GetGlobalSourceState(context);
+  }
 
  protected:
   virtual SourceResultType GetDataInternal(ExecutionContext& context,
@@ -253,32 +261,44 @@ class PhysicalOperator {
   //! is accessible. This method can be called in parallel while other Sink() or
   //! Combine() calls are active on the same GlobalSinkState.
   virtual SinkCombineResultType Combine(ExecutionContext& context,
-                                        OperatorSinkCombineInput& input) const;
+                                        OperatorSinkCombineInput& input) const {
+    return SinkCombineResultType::FINISHED;
+  }
   //! (optional) function that will be called before Finalize
   //! For now, its only use is to to communicate memory usage in multi-join
   //! pipelines through TemporaryMemoryManager
   virtual void PrepareFinalize(ClientContext& context,
-                               GlobalSinkState& sink_state) const;
+                               GlobalSinkState& sink_state) const {}
   //! The finalize is called when ALL threads are finished execution. It is
   //! called only once per pipeline, and is entirely single threaded. If
   //! Finalize returns SinkResultType::Finished, the sink is marked as finished
   virtual SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                                     ClientContext& context,
-                                    OperatorSinkFinalizeInput& input) const;
+                                    OperatorSinkFinalizeInput& input) const {
+    return SinkFinalizeType::READY;
+  }
   //! For sinks with RequiresBatchIndex set to true, when a new batch starts
   //! being processed this method is called This allows flushing of the current
   //! batch (e.g. to disk)
   virtual SinkNextBatchType NextBatch(ExecutionContext& context,
-                                      OperatorSinkNextBatchInput& input) const;
+                                      OperatorSinkNextBatchInput& input) const {
+    return SinkNextBatchType::READY;
+  }
   //! Called after NextBatch when the pipeline minimum advances without
   //! subsequent input for this local sink state
   virtual SinkNextBatchType UpdateMinBatchIndex(
-    ExecutionContext& context, OperatorSinkNextBatchInput& input) const;
+    ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
+    return SinkNextBatchType::READY;
+  }
 
   virtual std::unique_ptr<LocalSinkState> GetLocalSinkState(
-    ExecutionContext& context) const;
+    ExecutionContext& context) const {
+    return std::make_unique<LocalSinkState>();
+  }
   virtual std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& context) const;
+    ClientContext& context) const {
+    return std::make_unique<GlobalSinkState>();
+  }
 
   //! The maximum amount of memory the operator should use per thread.
   static idx_t GetMaxThreadMemory(ClientContext& context);

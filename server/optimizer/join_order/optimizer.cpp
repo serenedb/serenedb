@@ -46,13 +46,6 @@ static std::optional<RelationStats> CombineReorderableStats(
 JoinOrderOptimizer::JoinOrderOptimizer(ClientContext& context)
   : JoinOrderOptimizer(context, std::make_shared<CTEScopes>()) {}
 
-JoinOrderOptimizer::JoinOrderOptimizer(ClientContext& context,
-                                       std::shared_ptr<CTEScopes> cte_scopes_p)
-  : context(context),
-    cte_scopes(std::move(cte_scopes_p)),
-    query_graph_manager(context),
-    recursive_cte_indexes(cte_scopes->recursive_cte_indexes) {}
-
 JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
   JoinOrderOptimizer child_optimizer(context, cte_scopes);
   return child_optimizer;
@@ -132,10 +125,6 @@ bool JoinOrderOptimizer::AddMaterializedCTEStats(TableIndex index,
                                                  RelationStats&& stats) {
   return cte_scopes->materialized_cte_stats.emplace(index, std::move(stats))
     .second;
-}
-
-void JoinOrderOptimizer::RemoveMaterializedCTEStats(TableIndex index) {
-  cte_scopes->materialized_cte_stats.erase(index);
 }
 
 RelationStats JoinOrderOptimizer::GetMaterializedCTEStats(TableIndex index) {

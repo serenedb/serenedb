@@ -30,12 +30,6 @@ void QueryProgress::Restart() {
   total_rows_to_process = 0;
 }
 
-double QueryProgress::GetPercentage() { return percentage; }
-uint64_t QueryProgress::GetRowsProcessed() { return rows_processed; }
-uint64_t QueryProgress::GetTotalRowsToProcess() {
-  return total_rows_to_process;
-}
-
 QueryProgress::QueryProgress() { Initialize(); }
 
 std::unique_ptr<ProgressBarDisplay> ProgressBar::DefaultProgressBarDisplay() {
@@ -51,15 +45,11 @@ ProgressBar::ProgressBar(
   }
 }
 
-QueryProgress ProgressBar::GetDetailedQueryProgress() { return query_progress; }
-
 void ProgressBar::Start() {
   profiler.Start();
   query_progress.Initialize();
   supported = true;
 }
-
-bool ProgressBar::PrintEnabled() const { return display != nullptr; }
 
 bool ProgressBar::ShouldPrint(bool final) const {
   if (!PrintEnabled()) {

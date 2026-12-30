@@ -13,10 +13,6 @@
 
 namespace duckdb::ext_arrow {
 
-IPCBufferStreamReader::IPCBufferStreamReader(
-  std::vector<ArrowIPCBuffer> buffers, Allocator& allocator)
-  : IPCStreamReader(allocator), buffers(std::move(buffers)) {}
-
 ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {
   if ((!initialized && cur_idx == buffers.size()) || finished) {
     finished = true;

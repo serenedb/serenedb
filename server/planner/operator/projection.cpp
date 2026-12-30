@@ -23,12 +23,6 @@
 namespace duckdb {
 
 LogicalProjection::LogicalProjection(
-  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_PROJECTION,
-                    std::move(select_list)),
-    table_index(table_index) {}
-
-LogicalProjection::LogicalProjection(
   TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list,
   std::unique_ptr<LogicalOperator> child)
   : LogicalProjection(table_index, std::move(select_list)) {
@@ -82,10 +76,6 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
     expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
-std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
-  return GenerateColumnBindings(table_index, expressions.size());
-}
-
 void LogicalProjection::ResolveTypes() {
   for (auto& expr : expressions) {
     types.push_back(expr->GetReturnType());
@@ -112,11 +102,6 @@ const Expression& LogicalProjection::GetExpression(
       "LogicalProjection::GetExpression - table index mismatch");
   }
   return *expressions[binding.column_index];
-}
-
-const Expression& LogicalProjection::GetExpression(
-  ProjectionIndex proj_index) const {
-  return GetExpression(ColumnBinding(table_index, proj_index));
 }
 
 optional_ptr<LogicalProjection> LogicalProjection::Writable(

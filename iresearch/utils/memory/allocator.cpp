@@ -45,11 +45,6 @@ AllocatedData::AllocatedData(Allocator& allocator, data_ptr_t pointer,
 }
 AllocatedData::~AllocatedData() { Reset(); }
 
-AllocatedData::AllocatedData(AllocatedData&& other) noexcept
-  : budget(std::exchange(other.budget, nullptr)),
-    pointer(std::exchange(other.pointer, nullptr)),
-    size(std::exchange(other.size, {})) {}
-
 AllocatedData& AllocatedData::operator=(AllocatedData&& other) noexcept {
   std::swap(budget, other.budget);
   std::swap(pointer, other.pointer);

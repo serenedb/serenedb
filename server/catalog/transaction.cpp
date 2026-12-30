@@ -190,10 +190,6 @@ VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
   return _newest;
 }
 
-bool Transaction::HasMade(Oid oid) const noexcept {
-  return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
-}
-
 VersionPtr Transaction::SecretsNow() const {
   auto published = Transactions::Get().Published();
   const auto changes_secret = [&](const Operation& operation) {
@@ -389,10 +385,6 @@ void Transaction::ClaimPlace(const Object& place) {
                             "\" is being dropped by another session"));
   }
   _marked = true;
-}
-
-void Transaction::ComputedFrom(const Object& object) {
-  _computed_from.push_back(object.header.oid);
 }
 
 void Transaction::ReleaseVersions(const search::Store& store) {

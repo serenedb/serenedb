@@ -130,8 +130,6 @@ void FileOpenFlags::Verify() {
 #endif
 }
 
-FileSystem::~FileSystem() = default;
-
 FileSystem& FileSystem::GetFileSystem(ClientContext& context) {
   return context.file_system;
 }
@@ -393,8 +391,6 @@ std::string FileSystem::GetHomeDirectory(optional_ptr<FileOpener> opener) {
 #endif
 }
 
-std::string FileSystem::GetHomeDirectory() { return GetHomeDirectory(nullptr); }
-
 // Helper function to handle file:/ URLs
 static idx_t GetFileUrlOffset(const std::string& path) {
   if (!absl::StartsWith(path, "file:/")) {
@@ -447,10 +443,6 @@ std::string FileSystem::ExpandPath(const std::string& path,
     return path.substr(file_offset);
   }
   return path;
-}
-
-std::string FileSystem::ExpandPath(const std::string& path) {
-  return FileSystem::ExpandPath(path, nullptr);
 }
 
 // LCOV_EXCL_START
@@ -1051,19 +1043,6 @@ bool FileSystem::OnDiskFile(FileHandle& handle) {
 }
 // LCOV_EXCL_STOP
 
-bool FileSystem::TryGetNetworkThroughput(FileHandle& handle,
-                                         NetworkThroughputEstimate& result) {
-  return false;
-}
-
-FileHandle::FileHandle(FileSystem& file_system, std::string path_p,
-                       FileOpenFlags flags_p)
-  : file_system(file_system),
-    path(std::move(path_p)),
-    flags(std::move(flags_p)) {}
-
-FileHandle::~FileHandle() = default;
-
 namespace {
 
 template<auto Count, typename Io>
@@ -1151,10 +1130,6 @@ FileWriteMode FileHandle::GetWriteMode() {
 }
 
 bool FileHandle::WritesMayBlock() { return file_system.WritesMayBlock(*this); }
-
-FileCompressionType FileHandle::GetFileCompressionType() {
-  return FileCompressionType::UNCOMPRESSED;
-}
 
 bool FileHandle::IsPipe() { return file_system.IsPipe(path); }
 

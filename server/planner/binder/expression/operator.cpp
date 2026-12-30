@@ -121,11 +121,6 @@ LogicalType ExpressionBinder::ResolveOperatorType(
   }
 }
 
-BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression& op,
-                                                  idx_t depth) {
-  return BindResult("GROUPING function is not supported here");
-}
-
 BindResult ExpressionBinder::BindOperatorAsFunction(
   OperatorExpression& op, std::string_view builtin,
   std::vector<std::unique_ptr<Expression>> children) {

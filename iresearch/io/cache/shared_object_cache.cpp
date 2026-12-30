@@ -72,8 +72,6 @@ struct SharedObjectCache::Deleter {
 SharedObjectCache::SharedObjectCache()
   : registry(std::make_shared<Registry>()) {}
 
-SharedObjectCache::~SharedObjectCache() = default;
-
 //! Wait until the key is either live (return it) or unclaimed (mark it
 //! building, return nullptr). A waiter's slot pointer stays valid across Await:
 //! the map is node-based, and a slot with building == true or waiters > 0 is

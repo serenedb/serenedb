@@ -179,7 +179,9 @@ class BucketRewrite {
 
   virtual int64_t GranularityMicros() const { return 0; }
   virtual std::unique_ptr<Expression> UnbucketCore(
-    std::unique_ptr<Expression> bucket) const;
+    std::unique_ptr<Expression> bucket) const {
+    return Unbucket(std::move(bucket));
+  }
   virtual BucketGrid Grid() const { return {}; }
   virtual bool Contains(const BucketGrid& finer) const { return false; }
   virtual std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext& context,
@@ -426,7 +428,18 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
                  FunctionStability stability = FunctionStability::CONSISTENT,
                  FunctionNullHandling null_handling =
                    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                 bind_lambda_function_t bind_lambda = nullptr);
+                 bind_lambda_function_t bind_lambda = nullptr)
+    : ScalarFunction{Identifier{},
+                     std::move(arguments),
+                     std::move(return_type),
+                     std::move(function),
+                     bind,
+                     statistics,
+                     init_local_state,
+                     std::move(varargs),
+                     stability,
+                     null_handling,
+                     bind_lambda} {}
   ScalarFunction(Identifier name,
                  std::initializer_list<FunctionParameter> parameters,
                  LogicalType return_type, scalar_function_t function,
@@ -447,7 +460,18 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
                  FunctionStability stability = FunctionStability::CONSISTENT,
                  FunctionNullHandling null_handling =
                    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                 bind_lambda_function_t bind_lambda = nullptr);
+                 bind_lambda_function_t bind_lambda = nullptr)
+    : ScalarFunction{Identifier{},
+                     parameters,
+                     std::move(return_type),
+                     std::move(function),
+                     bind,
+                     statistics,
+                     init_local_state,
+                     std::move(varargs),
+                     stability,
+                     null_handling,
+                     bind_lambda} {}
 
   std::unique_ptr<BoundFunctionExpression> Bind(
     ClientContext& context, std::vector<std::unique_ptr<Expression>> arguments,

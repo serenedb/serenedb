@@ -127,8 +127,6 @@ class IvfWriter final {
  public:
   explicit IvfWriter(AnnInfo info);
 
-  ~IvfWriter();
-
   void Compute(const ColumnReader& col, ReadContext& ctx);
 
   void Flush(IndexWriter& index);

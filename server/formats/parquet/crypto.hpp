@@ -55,9 +55,11 @@ struct CryptoMetaData {
   void Initialize(std::string_view unique_file_identifier_p,
                   int16_t row_group_ordinal = -1, int16_t column_ordinal = -1,
                   int8_t module = -1, int16_t page_ordinal = -1);
-  void ClearAdditionalAuthenticatedData();
-  void SetModule(int8_t module_p);
-  bool IsEmpty() const;
+  void ClearAdditionalAuthenticatedData() {
+    additional_authenticated_data = nullptr;
+  }
+  void SetModule(int8_t module_p) { module = module_p; }
+  bool IsEmpty() const { return unique_file_identifier.empty(); }
 
  public:
   std::string unique_file_identifier;
@@ -73,13 +75,16 @@ struct CryptoMetaData {
 
 class ParquetAdditionalAuthenticatedData {
  public:
-  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator);
+  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator)
+    : additional_authenticated_data(allocator, INITIAL_CAPACITY) {}
 
  public:
-  const_data_ptr_t data() const;
-  idx_t size() const;
+  const_data_ptr_t data() const {
+    return additional_authenticated_data.GetData();
+  }
+  idx_t size() const { return additional_authenticated_data.GetPosition(); }
   idx_t GetPrefixSize() const;
-  void Rewind();
+  void Rewind() { additional_authenticated_data.SetPosition(GetPrefixSize()); }
   void WriteParquetAAD(const CryptoMetaData& crypto_meta_data);
 
  private:
@@ -101,12 +106,15 @@ class ParquetAdditionalAuthenticatedData {
 class ParquetEncryptionConfig {
  public:
   ParquetEncryptionConfig(ClientContext& context, const Value& arg);
-  ParquetEncryptionConfig(std::string footer_key);
+  ParquetEncryptionConfig(std::string footer_key_p)
+    : footer_key(std::move(footer_key_p)) {}
 
  public:
   static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext& context,
-                                                         const Value& arg);
-  const std::string& GetFooterKey() const;
+                                                         const Value& arg) {
+    return std::make_shared<ParquetEncryptionConfig>(context, arg);
+  }
+  const std::string& GetFooterKey() const { return footer_key; }
 
  private:
   //! The encryption key used for the footer

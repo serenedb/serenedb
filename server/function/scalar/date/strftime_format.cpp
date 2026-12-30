@@ -1573,8 +1573,6 @@ bool StrpTimeFormat::TryParse(const std::string& format_string,
   return format.Parse(text, result);
 }
 
-bool StrTimeFormat::Empty() const { return format_specifier.empty(); }
-
 std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input,
                                                 optional_idx position) {
   if (!position.IsValid()) {

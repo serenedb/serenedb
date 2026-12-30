@@ -94,11 +94,6 @@ std::string Fingerprint(const S3Store& store) {
 }  // namespace
 
 S3FileSystem::Target S3FileSystem::Open(
-  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  return Open(path, opener, Resolve(opener, path));
-}
-
-S3FileSystem::Target S3FileSystem::Open(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
   Config config) {
   auto object = ParseObject(path, config);
@@ -311,14 +306,6 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
   } catch (std::exception& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
-}
-
-bool S3FileSystem::ListFilesExtended(
-  const std::string& directory,
-  absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
-  duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const duckdb::ListFilesOptions& options) {
-  return List(directory, options.recursive, false, opener, callback);
 }
 
 std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(

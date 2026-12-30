@@ -23,7 +23,8 @@ class SubqueryExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::SUBQUERY;
 
  public:
-  SubqueryExpression();
+  SubqueryExpression()
+    : ParsedExpression(ExpressionType::SUBQUERY, ExpressionClass::SUBQUERY) {}
 
   static std::unique_ptr<SubqueryExpression> Scalar(
     std::unique_ptr<QueryNode> node);

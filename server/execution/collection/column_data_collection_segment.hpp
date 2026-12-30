@@ -156,7 +156,7 @@ class ColumnDataCollectionSegment {
     return vector_data[index.index];
   }
 
-  idx_t ChunkCount() const;
+  idx_t ChunkCount() const { return chunk_data.size(); }
   //! Get the total *used* size (not cached)
   idx_t SizeInBytes() const;
   //! Get the currently allocated size in bytes (cached)
@@ -170,9 +170,13 @@ class ColumnDataCollectionSegment {
 
   void Verify();
 
-  static idx_t GetDataSize(idx_t type_size);
+  static idx_t GetDataSize(idx_t type_size) {
+    return AlignValue(type_size * STANDARD_VECTOR_SIZE);
+  }
   static validity_t* GetValidityPointerForWriting(data_ptr_t base_ptr,
-                                                  idx_t type_size);
+                                                  idx_t type_size) {
+    return reinterpret_cast<validity_t*>(base_ptr + GetDataSize(type_size));
+  }
   static validity_t* GetValidityPointer(data_ptr_t base_ptr, idx_t type_size,
                                         idx_t count);
 

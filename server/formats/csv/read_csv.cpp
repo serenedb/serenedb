@@ -45,8 +45,6 @@ std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo& file,
                                  CachingMode::CACHE_REMOTE_ONLY);
 }
 
-ReadCSVData::ReadCSVData() {}
-
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(
   TableFunction& table_function) {
   // the reader keeps the default of every option in CSVReaderOptions - an

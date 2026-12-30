@@ -43,22 +43,6 @@
 
 namespace duckdb {
 
-MultiFileColumnMapper::MultiFileColumnMapper(
-  ClientContext& context, MultiFileReader& multi_file_reader,
-  MultiFileReaderData& reader_data,
-  std::span<const MultiFileColumnDefinition> global_columns,
-  std::span<const ColumnIndex> global_column_ids,
-  optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
-  const virtual_column_map_t& virtual_columns)
-  : context(context),
-    multi_file_reader(multi_file_reader),
-    multi_file_list(multi_file_list),
-    reader_data(reader_data),
-    global_columns(global_columns),
-    global_column_ids(global_column_ids),
-    global_filters(filters),
-    virtual_columns(virtual_columns) {}
-
 struct MultiFileIndexMapping {
  public:
   explicit MultiFileIndexMapping(MultiFileLocalIndex index) : index(index) {}
@@ -930,11 +914,6 @@ bool EvaluateTableFilterAgainstConstant(ClientContext& context,
   auto expression = GetFilterExpression(filter);
   return ExpressionFilter(std::move(expression))
     .EvaluateWithConstant(context, constant);
-}
-
-bool MultiFileColumnMapper::EvaluateFilterAgainstConstant(
-  const TableFilter& filter, const Value& constant) {
-  return EvaluateTableFilterAgainstConstant(context, filter, constant);
 }
 
 Value MultiFileColumnMapper::GetConstantValue(

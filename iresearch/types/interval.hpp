@@ -260,7 +260,9 @@ class Interval {
   //! modify the date by the overflow. For example if we go from 23:00 to 02:00,
   //! we add a day to the date
   static dtime_t Add(dtime_t left, interval_t right, date_t& date);
-  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date);
+  static dtime_tz_t Add(dtime_tz_t left, interval_t right, date_t& date) {
+    return dtime_tz_t(Interval::Add(left.time(), right, date), left.offset());
+  }
 
   //! Comparison operators
   static bool Equals(const interval_t& left, const interval_t& right) {

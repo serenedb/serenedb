@@ -24,33 +24,11 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataBlock::TupleDataBlock(std::shared_ptr<BlockHandle> handle_p,
-                               idx_t capacity_p)
-  : handle(std::move(handle_p)), capacity(capacity_p) {}
-
 TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept : size(0) {
   std::swap(handle, other.handle);
   std::swap(capacity, other.capacity);
   std::swap(size, other.size);
 }
-
-TupleDataAllocator::TupleDataAllocator(
-  BufferManager& buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr_p,
-  MemoryTag tag_p, std::shared_ptr<ArenaAllocator> stl_allocator_p,
-  QueryContext context_p)
-  : stl_allocator(std::move(stl_allocator_p)),
-    buffer_manager(buffer_manager),
-    context(context_p),
-    layout_ptr(std::move(layout_ptr_p)),
-    layout(*layout_ptr),
-    tag(tag_p),
-    row_blocks(*stl_allocator),
-    heap_blocks(*stl_allocator) {}
-
-TupleDataAllocator::TupleDataAllocator(TupleDataAllocator& allocator)
-  : TupleDataAllocator(allocator.buffer_manager, allocator.layout_ptr,
-                       allocator.tag, allocator.stl_allocator,
-                       allocator.context) {}
 
 void TupleDataAllocator::SetDestroyBufferUponUnpin() {
   DestroyRowBlocks(0, row_blocks.size());
@@ -99,19 +77,9 @@ void TupleDataAllocator::DestroyHeapBlocks(const idx_t heap_block_begin,
 
 TupleDataAllocator::~TupleDataAllocator() { SetDestroyBufferUponUnpin(); }
 
-BufferManager& TupleDataAllocator::GetBufferManager() { return buffer_manager; }
-
 Allocator& TupleDataAllocator::GetAllocator() {
   return buffer_manager.GetBufferAllocator();
 }
-
-ArenaAllocator& TupleDataAllocator::GetStlAllocator() { return *stl_allocator; }
-
-const TupleDataLayout& TupleDataAllocator::GetLayout() const { return layout; }
-
-idx_t TupleDataAllocator::RowBlockCount() const { return row_blocks.size(); }
-
-idx_t TupleDataAllocator::HeapBlockCount() const { return heap_blocks.size(); }
 
 idx_t TupleDataAllocator::GetBlockAllocationSize() const {
   idx_t result = 0;
@@ -128,10 +96,6 @@ void TupleDataAllocator::SetPartitionIndex(const idx_t index) {
   D_ASSERT(!partition_index.IsValid());
   D_ASSERT(row_blocks.empty() && heap_blocks.empty());
   partition_index = index;
-}
-
-idx_t TupleDataAllocator::GetPartitionIndex() const {
-  return partition_index.GetIndex();
 }
 
 idx_t TupleDataAllocator::CommitCursor(TupleDataSegment& segment,

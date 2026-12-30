@@ -17,11 +17,6 @@
 
 namespace duckdb {
 
-LogicalLimit::LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_LIMIT),
-    limit_val(std::move(limit_val)),
-    offset_val(std::move(offset_val)) {}
-
 optional_idx LogicalLimit::TotalRows() const {
   if (limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
       (offset_val.Type() != LimitNodeType::CONSTANT_VALUE &&
@@ -34,10 +29,6 @@ optional_idx LogicalLimit::TotalRows() const {
     return optional_idx();
   }
   return total;
-}
-
-std::vector<ColumnBinding> LogicalLimit::GetColumnBindings() {
-  return GetDerivedColumnBindings();
 }
 
 idx_t LogicalLimit::EstimateCardinality(ClientContext& context) {
@@ -56,7 +47,5 @@ idx_t LogicalLimit::EstimateCardinality(ClientContext& context) {
   }
   return child_cardinality;
 }
-
-void LogicalLimit::ResolveTypes() { types = children[0]->types; }
 
 }  // namespace duckdb

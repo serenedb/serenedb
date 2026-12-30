@@ -37,7 +37,7 @@ class Bit {
   static idx_t CountDifferent(bitstring_t left, bitstring_t right);
   static idx_t CountCommon(bitstring_t left, bitstring_t right);
   //! Returns the number of bytes in the bit string
-  static idx_t OctetLength(bitstring_t bits);
+  static idx_t OctetLength(bitstring_t bits) { return bits.GetSize() - 1; }
   //! Extracts the nth bit from bit string; the first (leftmost) bit is indexed
   //! 0
   static idx_t GetBit(bitstring_t bit_string, idx_t n);
@@ -125,7 +125,7 @@ class Bit {
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
   static void SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value);
-  static idx_t GetBitIndex(idx_t n);
+  static idx_t GetBitIndex(idx_t n) { return n / 8 + 1; }
   static uint8_t GetFirstByte(const bitstring_t& str);
 };
 

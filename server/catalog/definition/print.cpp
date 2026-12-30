@@ -1088,10 +1088,6 @@ duckdb::QualifiedName Printer::NameOf(
   return name;
 }
 
-duckdb::QualifiedName Printer::SubjectOf(const Object& object) const {
-  return _pretty ? NameOf(object) : Whole().NameOf(object);
-}
-
 bool Printer::CallsOnlyBuiltin(const Identifier& name,
                                const ArgumentNames& arguments) const {
   if (!_caller) {
@@ -1131,10 +1127,6 @@ void Printer::Shorten(std::vector<duckdb::OrderByNode>& orders) const {
       order.type = duckdb::OrderType::ORDER_DEFAULT;
     }
   }
-}
-
-std::string Printer::Name(const Object& object) const {
-  return NameOf(object).ToString();
 }
 
 std::string Printer::ArgumentTypes(const Object& function) const {

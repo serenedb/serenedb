@@ -442,7 +442,7 @@ class ScanBarrier {
 
   void Release(duckdb::TableFunctionInput& input);
 
-  void Abandon() noexcept;
+  void Abandon() noexcept { Finish(State::Failed); }
 
   bool Park(duckdb::TableFunctionInput& input);
 

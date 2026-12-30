@@ -47,10 +47,6 @@
 #include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
-
-LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder& binder)
-  : binder(binder) {}
-
 namespace {
 
 enum class RowsOfCopy : uint8_t {
@@ -577,10 +573,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
       break;
   }
 }
-
-TableBindingReplacer::TableBindingReplacer(
-  irs::containers::FlatHashMap<TableIndex, TableIndex>& table_idx_replacements)
-  : table_idx_replacements(table_idx_replacements) {}
 
 void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
   switch (op.type) {

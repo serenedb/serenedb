@@ -43,10 +43,6 @@
 
 namespace irs::ann {
 
-IvfQueryScan::IvfQueryScan(std::unique_ptr<QuantizerReader> reader,
-                           score_t boost, float width)
-  : _reader{std::move(reader)}, _boost{boost}, _width{width} {}
-
 void IvfQueryScan::Score(const irs::detail::ScoreArgs& args,
                          const SegmentView& segment,
                          const FieldProperties& field,

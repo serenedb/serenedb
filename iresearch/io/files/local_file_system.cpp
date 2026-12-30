@@ -2527,8 +2527,6 @@ void LocalFileSystem::AbortFileWrite(FileHandle& handle) {
   }
 }
 
-bool LocalFileSystem::CanSeek() { return true; }
-
 FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
   auto type = GetFileType(handle);
   if (type == FileType::FILE_TYPE_FIFO || type == FileType::FILE_TYPE_CHARDEV) {
@@ -2536,8 +2534,6 @@ FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
   }
   return FileWriteMode::POSITIONAL;
 }
-
-bool LocalFileSystem::OnDiskFile(FileHandle& handle) { return true; }
 
 std::string LocalFileSystem::CanonicalizePath(const std::string& input,
                                               optional_ptr<FileOpener> opener) {
@@ -2637,10 +2633,6 @@ void LocalFileSystem::FillFileOptions(const FileMetadata& file_metadata,
   info.file_size = NumericCast<idx_t>(file_metadata.file_size);
   info.last_modified = file_metadata.last_modification_time;
   info.etag = VersionTagFromMetadata(file_metadata);
-}
-
-std::string LocalFileSystem::GetVersionTag(FileHandle& handle) {
-  return handle.Stats().version_tag;
 }
 
 void LocalFileSystem::Seek(FileHandle& handle, idx_t location) {

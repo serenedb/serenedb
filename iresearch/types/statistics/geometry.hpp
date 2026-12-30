@@ -291,11 +291,21 @@ struct GeometryStats {
   static void Update(BaseStatistics& stats, const string_t& value);
   static void Merge(BaseStatistics& stats, const BaseStatistics& other);
 
-  static GeometryExtent& GetExtent(BaseStatistics& stats);
-  static const GeometryExtent& GetExtent(const BaseStatistics& stats);
-  static GeometryTypeSet& GetTypes(BaseStatistics& stats);
-  static const GeometryTypeSet& GetTypes(const BaseStatistics& stats);
-  static const GeometryStatsFlags& GetFlags(const BaseStatistics& stats);
+  static GeometryExtent& GetExtent(BaseStatistics& stats) {
+    return GetDataUnsafe(stats).extent;
+  }
+  static const GeometryExtent& GetExtent(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).extent;
+  }
+  static GeometryTypeSet& GetTypes(BaseStatistics& stats) {
+    return GetDataUnsafe(stats).types;
+  }
+  static const GeometryTypeSet& GetTypes(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).types;
+  }
+  static const GeometryStatsFlags& GetFlags(const BaseStatistics& stats) {
+    return GetDataUnsafe(stats).flags;
+  }
 
   static GeometryStatsData& GetDataUnsafe(BaseStatistics& stats);
   static const GeometryStatsData& GetDataUnsafe(const BaseStatistics& stats);

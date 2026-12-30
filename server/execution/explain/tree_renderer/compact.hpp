@@ -37,7 +37,9 @@ class CompactTreeRenderer : public TreeRenderer {
 
   void Render(const ProfilingNode& op, BaseTreeRenderer& ss) override;
 
-  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override;
+  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override {
+    RenderRecursive(root, ss, 0, 0, 0);
+  }
   bool UsesRawKeyNames() override { return true; }
 
   //! "deterministic": every timing prints as zero and the bytes read/written

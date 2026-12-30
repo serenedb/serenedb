@@ -78,7 +78,6 @@ inline Value QuantileAbs(const Value& v) {
 //===--------------------------------------------------------------------===//
 // Quantile Bind Data
 //===--------------------------------------------------------------------===//
-QuantileBindData::QuantileBindData(ClientContext& context) : context(context) {}
 
 QuantileBindData::QuantileBindData(ClientContext& context,
                                    const Value& quantile_p)
@@ -111,12 +110,6 @@ QuantileBindData::QuantileBindData(ClientContext& context,
   for (const auto& q : normalised) {
     quantiles.emplace_back(q);
   }
-}
-
-QuantileBindData::QuantileBindData(const QuantileBindData& other) = default;
-
-std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
-  return std::make_unique<QuantileBindData>(*this);
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {

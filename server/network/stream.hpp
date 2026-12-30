@@ -322,7 +322,9 @@ class Stream final {
   asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
                                     size_t& bytes, bool& expired);
   asio_ns::error_code AwaitRead(std::span<char> into, size_t& read);
-  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read);
+  asio_ns::error_code AwaitFill(std::span<char> into, size_t& read) {
+    return AwaitRead(into.first(std::min<size_t>(into.size(), 1)), read);
+  }
   asio_ns::error_code AwaitWritable();
   Status Send(std::span<const asio_ns::const_buffer>& rest, size_t& skip);
   bool ReadFull(std::span<char> into);

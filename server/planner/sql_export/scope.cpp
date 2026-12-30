@@ -109,10 +109,6 @@ LogicalPlanVerificationIssue LogicalPlanSQLExportHelpers::UnsupportedSource(
   return issue;
 }
 
-Identifier LogicalPlanSQLExportHelpers::FieldIdentifier(idx_t ordinal) {
-  return Identifier(absl::StrCat("c", ordinal));
-}
-
 std::vector<Identifier> LogicalPlanSQLExportHelpers::FieldIdentifiers(
   idx_t count) {
   return {std::from_range, std::views::iota(idx_t{0}, count) |

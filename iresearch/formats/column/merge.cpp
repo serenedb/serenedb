@@ -1061,10 +1061,6 @@ std::unique_ptr<MergeItem> ColumnMerger::MergePart(
                                     budget);
 }
 
-void ColumnMerger::Open(field_id column, ColWriter& output) const {
-  output.OpenColumn(column, First(column).Type(), WriterOptions(column));
-}
-
 std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(
   field_id column, ColWriter& output, const StagingBudget& budget) {
   auto& cw = output.OpenedColumn(column);

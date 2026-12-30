@@ -103,9 +103,13 @@ class PipelineExecutor {
 
   //! Registers the task in the interrupt_state to allow Source/Sink operators
   //! to block the task
-  void SetTaskForInterrupts(std::weak_ptr<Task> current_task);
+  void SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
+    SetInterruptState(InterruptState(std::move(current_task)));
+  }
   //! Replaces the interrupt state used by source/sink/finalize calls
-  void SetInterruptState(InterruptState interrupt_state_p);
+  void SetInterruptState(InterruptState interrupt_state_p) {
+    interrupt_state = std::move(interrupt_state_p);
+  }
 
   //! Resets the executor for re-execution while reusing allocated intermediate
   //! buffers. Reuses local source/sink/operator states where operators provide
@@ -115,7 +119,7 @@ class PipelineExecutor {
   //! first run.
   void PrepareForExecution();
   //! Whether this executor stopped consuming input early
-  bool IsFinishedProcessing() const;
+  bool IsFinishedProcessing() const { return IsFinished(); }
 
  private:
   enum class PipelineInputChunkMode : uint8_t {
@@ -227,7 +231,7 @@ class PipelineExecutor {
 
   void FinishProcessing(int32_t operator_idx);
   void NotifySourceFinished();
-  bool IsFinished() const;
+  bool IsFinished() const { return finished_processing_idx >= 0; }
 
   //! Wrappers for sink/source calls to respective operators
   SourceResultType GetData(DataChunk& chunk, OperatorSourceInput& input);

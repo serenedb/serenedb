@@ -21,21 +21,21 @@ class ParquetWriter;
 
 class ColumnWriterStatistics {
  public:
-  virtual ~ColumnWriterStatistics();
+  virtual ~ColumnWriterStatistics() = default;
 
-  virtual bool HasStats();
+  virtual bool HasStats() { return false; }
   virtual std::string GetMin();
   virtual std::string GetMax();
   virtual std::string GetMinValue();
   virtual std::string GetMaxValue();
-  virtual bool CanHaveNaN();
-  virtual bool HasNaN();
-  virtual idx_t GetNaNCount();
-  virtual bool MinIsExact();
-  virtual bool MaxIsExact();
+  virtual bool CanHaveNaN() { return false; }
+  virtual bool HasNaN() { return false; }
+  virtual idx_t GetNaNCount() { return 0; }
+  virtual bool MinIsExact() { return true; }
+  virtual bool MaxIsExact() { return true; }
 
-  virtual bool HasGeoStats();
-  virtual optional_ptr<GeometryStatsData> GetGeoStats();
+  virtual bool HasGeoStats() { return false; }
+  virtual optional_ptr<GeometryStatsData> GetGeoStats() { return nullptr; }
   virtual void WriteGeoStats(ParquetWriter& writer,
                              duckdb_parquet::GeospatialStatistics& stats);
 };

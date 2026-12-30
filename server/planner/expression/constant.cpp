@@ -26,8 +26,6 @@ void BoundConstantExpression::SetValue(Value value_p) {
   value = std::move(value_p);
 }
 
-Value BoundConstantExpression::TakeValue() { return std::move(value); }
-
 const Value* BoundConstantExpression::TryGet(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
            ? &downCast<BoundConstantExpression>(expr).GetValue()
@@ -68,20 +66,12 @@ void BoundConstantExpression::SetReturnType(LogicalType type) {
   return_type = std::move(type);
 }
 
-std::string BoundConstantExpression::ToString() const {
-  return value.ToSQLString();
-}
-
 bool BoundConstantExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
   auto& other = downCast<BoundConstantExpression>(other_p);
   return value.type() == other.value.type() && value.HasSameData(other.value);
-}
-
-hash_t BoundConstantExpression::NodeHash() const {
-  return CombineHash(value.Hash(), Expression::NodeHash());
 }
 
 std::unique_ptr<Expression> BoundConstantExpression::Copy() const {

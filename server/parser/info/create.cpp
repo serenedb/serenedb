@@ -379,10 +379,6 @@ std::string SequenceOptions::ToString() const {
   return sql;
 }
 
-std::string CreateSequenceInfo::ToString() const {
-  return absl::StrCat(Head("SEQUENCE"), options.ToString(), ";");
-}
-
 LogicalType EnumOf(std::span<const std::string_view> labels) {
   Vector values{LogicalType::VARCHAR, labels.size()};
   auto writer = FlatVector::Writer<string_t>(values, labels.size());

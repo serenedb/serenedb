@@ -19,8 +19,6 @@
 
 namespace duckdb {
 
-VariantExtractBindData::VariantExtractBindData(const std::string& str)
-  : FunctionData(), component(str) {}
 VariantExtractBindData::VariantExtractBindData(uint32_t index)
   : FunctionData() {
   if (index == 0) {
@@ -28,10 +26,6 @@ VariantExtractBindData::VariantExtractBindData(uint32_t index)
       "Extracting index 0 from VARIANT(ARRAY) is invalid, indexes are 1-based");
   }
   component = VariantPathComponent(index - 1);
-}
-
-std::unique_ptr<FunctionData> VariantExtractBindData::Copy() const {
-  return std::make_unique<VariantExtractBindData>(*this);
 }
 
 bool VariantExtractBindData::Equals(const FunctionData& other) const {

@@ -48,7 +48,9 @@ class SegmentPatches {
   std::span<const FieldPatch> Fields() const noexcept { return _fields; }
   uint32_t Docs() const noexcept { return _docs; }
 
-  std::shared_ptr<const SegmentPatches> Unbound() const;
+  std::shared_ptr<const SegmentPatches> Unbound() const {
+    return std::make_shared<const SegmentPatches>(_fields);
+  }
 
   std::span<const ColumnReader* const> Columns(const Segment& segment) const {
     return Get(segment).columns;

@@ -55,14 +55,6 @@ void ForEachDirective(const http::Headers& headers, std::string_view header,
 
 }  // namespace
 
-Recovery Store::Recover(const Call&, const Failure&, Attempts&) {
-  return Recovery::Fail;
-}
-
-std::string_view Store::Verb(Op) const { return "on"; }
-
-void Store::Annotate(duckdb::OpenFileInfo&) const {}
-
 void Store::Select(Call& call, const ReadOptions& read) const {
   if (read.condition == Condition::ETag) {
     call.headers.Set("If-Match", read.condition_value);
@@ -71,57 +63,15 @@ void Store::Select(Call& call, const ReadOptions& read) const {
 
 Version Store::VersionOf(const http::Headers&) const { return {}; }
 
-bool Store::Directory(std::string_view, const http::Headers&) const {
-  return false;
-}
-
 void Store::Unsupported(std::string_view what) const {
   throw duckdb::NotImplementedException("%s is not supported for '%s'",
                                         std::string{what}, Display({}));
 }
 
-void Store::List(std::string_view, bool, std::string_view, uint32_t,
-                 ListPage&) {
-  Unsupported("Listing");
-}
-
-void Store::Delete(std::string_view) { Unsupported("Deleting files"); }
-
 void Store::DeleteMany(std::span<const std::string> keys) {
   for (const auto& key : keys) {
     Delete(key);
   }
-}
-
-void Store::Copy(std::string_view, std::string_view) {
-  Unsupported("Copying files");
-}
-
-bool Store::MakeDirectory(std::string_view) {
-  Unsupported("Creating directories");
-}
-
-UploadPolicy Store::Policy() const { Unsupported("Writing files"); }
-
-std::string Store::UploadBegin(std::string_view, bool, bool) {
-  Unsupported("Writing files");
-}
-
-UploadPart Store::Upload(std::string_view, std::string_view, uint32_t, uint64_t,
-                         Body, uint32_t, bool) {
-  Unsupported("Writing files");
-}
-
-std::string Store::UploadComplete(std::string_view, std::string_view,
-                                  std::span<const UploadPart>, uint32_t,
-                                  uint64_t, bool, bool, bool) {
-  Unsupported("Writing files");
-}
-
-void Store::UploadAbort(std::string_view, std::string_view) {}
-
-std::string Store::Put(std::string_view, Body, uint32_t, bool, bool) {
-  Unsupported("Writing files");
 }
 
 std::string Store::Explain(const Call&, const Failure& failure) const {
@@ -136,10 +86,6 @@ std::string Store::Explain(const Call&, const Failure& failure) const {
 bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
   http::StringSink sink{body};
   return Execute(call, sink, failure);
-}
-
-bool Store::AlreadyExists(const Failure& failure) const {
-  return failure.status == 412;
 }
 
 void Store::ThrowCreate(const Call& call, const Failure& failure,

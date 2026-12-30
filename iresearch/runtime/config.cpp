@@ -355,10 +355,6 @@ void RuntimeConfig::SetDisabledCompressionMethods(
   _disabled_compression = std::move(methods);
 }
 
-std::string RuntimeConfig::SanitizeAllowedPath(const std::string& path) const {
-  return file_system->CanonicalizePath(path);
-}
-
 std::string RuntimeConfig::AllowedDirectory(const std::string& path) const {
   auto directory = SanitizeAllowedPath(path);
   if (directory.empty()) {

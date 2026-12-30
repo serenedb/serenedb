@@ -19,10 +19,6 @@
 
 namespace duckdb {
 
-BoundConjunctionExpression::BoundConjunctionExpression(ExpressionType type)
-  : Expression(type, ExpressionClass::BOUND_CONJUNCTION, LogicalType::BOOLEAN) {
-}
-
 BoundConjunctionExpression::BoundConjunctionExpression(
   ExpressionType type, std::unique_ptr<Expression> left,
   std::unique_ptr<Expression> right)
@@ -79,8 +75,6 @@ bool BoundConjunctionExpression::Equals(const BaseExpression& other_p) const {
   auto& other = downCast<BoundConjunctionExpression>(other_p);
   return ExpressionUtil::SetEquals(children, other.children);
 }
-
-bool BoundConjunctionExpression::PropagatesNullValues() const { return false; }
 
 std::unique_ptr<Expression> BoundConjunctionExpression::Copy() const {
   auto copy = std::make_unique<BoundConjunctionExpression>(type);

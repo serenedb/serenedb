@@ -42,11 +42,6 @@ optional_ptr<const FieldID> ChildFieldIDs::Find(const Identifier& name) const {
   return irs::FindIn(*ids, name);
 }
 
-FieldID::FieldID() : set(false) {}
-
-FieldID::FieldID(int32_t field_id_p, bool nullable_p)
-  : set(true), nullable(nullable_p), field_id(field_id_p) {}
-
 FieldID FieldID::Copy() const {
   FieldID result;
   result.set = set;

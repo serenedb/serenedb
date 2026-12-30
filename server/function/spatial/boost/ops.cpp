@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
 namespace {
@@ -94,16 +95,14 @@ int ComparePoints(const BoostPoint& left, const BoostPoint& right) {
 }
 
 void Prune(BoostMultiPoint& multi) {
-  absl::c_sort(multi, [](const BoostPoint& left, const BoostPoint& right) {
-    return ComparePoints(left, right) < 0;
-  });
-  multi.erase(
-    std::ranges::unique(multi,
-                        [](const BoostPoint& left, const BoostPoint& right) {
-                          return left.x() == right.x() && left.y() == right.y();
-                        })
-      .begin(),
-    multi.end());
+  irs::containers::SortUnique(
+    multi,
+    [](const BoostPoint& left, const BoostPoint& right) {
+      return ComparePoints(left, right) < 0;
+    },
+    [](const BoostPoint& left, const BoostPoint& right) {
+      return left.x() == right.x() && left.y() == right.y();
+    });
 }
 
 template<typename MULTI>

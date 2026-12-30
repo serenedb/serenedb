@@ -2041,9 +2041,6 @@ std::string ArrowIpcEncapsulate(std::string_view flatbuffer) {
   return result;
 }
 
-ArrowIpcEncoder::ArrowIpcEncoder(const ArrowSchema& schema)
-  : tree(schema, {}) {}
-
 std::string ArrowIpcEncoder::EncodeSchema(const ArrowSchema& schema,
                                           bool compressed_body) {
   FlatBufferBuilder builder;

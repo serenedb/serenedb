@@ -28,11 +28,6 @@ namespace irs::analysis {
 SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts) noexcept
   : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
 
-bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
-                                    ScanSink& sink, BlockTraits known) {
-  return ScanWithProgress(value, sink, known);
-}
-
 template<TokenLayout Layout, Case C, SplitByNonAlphaTokenizer::Options::Chars W,
          bool KnownAscii, typename Progress>
 bool SplitByNonAlphaTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink,

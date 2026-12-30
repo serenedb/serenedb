@@ -43,10 +43,10 @@ class ArrowType {
   LogicalType GetDuckType(bool use_dictionary = false) const;
 
   void SetDictionary(std::unique_ptr<ArrowType> dictionary);
-  bool HasDictionary() const;
+  bool HasDictionary() const { return dictionary_type != nullptr; }
   const ArrowType& GetDictionary() const;
 
-  bool RunEndEncoded() const;
+  bool RunEndEncoded() const { return run_end_encoded; }
   void SetRunEndEncoded();
 
   template<typename T>
@@ -95,9 +95,9 @@ struct ArrowTableSchema {
  public:
   void AddColumn(idx_t index, std::shared_ptr<ArrowType> type,
                  const std::string& name);
-  const arrow_column_map_t& GetColumns() const;
-  std::vector<LogicalType>& GetTypes();
-  std::vector<std::string>& GetNames();
+  const arrow_column_map_t& GetColumns() const { return arrow_convert_data; }
+  std::vector<LogicalType>& GetTypes() { return types; }
+  std::vector<std::string>& GetNames() { return column_names; }
 
  private:
   arrow_column_map_t arrow_convert_data;

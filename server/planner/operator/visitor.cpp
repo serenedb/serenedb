@@ -48,11 +48,6 @@
 
 namespace duckdb {
 
-void LogicalOperatorVisitor::VisitOperator(
-  std::unique_ptr<LogicalOperator>& op) {
-  VisitOperator(*op);
-}
-
 void LogicalOperatorVisitor::VisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);
   VisitOperatorExpressions(op);

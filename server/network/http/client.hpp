@@ -213,7 +213,9 @@ class Exchange final : public duckdb::InterruptListener {
   bool Attempt();
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
-  bool Retry(bool throttled, std::string_view retry_after);
+  bool Retry(bool throttled, std::string_view retry_after) {
+    return _budget.Wait(throttled, retry_after) && !Stopped();
+  }
   bool Repeatable() const noexcept {
     return _method != Method::Post && !_request.once;
   }

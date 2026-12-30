@@ -33,7 +33,9 @@ class JSONTreeRenderer : public TreeRenderer {
   //! metrics)
   void RenderProfiler(const QueryProfiler& profiler,
                       BaseTreeRenderer& ss) override;
-  std::string RenderProfilerDisabled() override;
+  std::string RenderProfilerDisabled() override {
+    return R"({ "result": "disabled" })";
+  }
 };
 
 }  // namespace duckdb

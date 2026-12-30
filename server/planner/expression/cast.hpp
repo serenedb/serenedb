@@ -43,9 +43,13 @@ struct BoundCastExpression {
     BoundCastInfo bound_cast, bool try_cast = false);
 
   //! The expression that is being cast
-  static const Expression& Child(const BoundFunctionExpression& cast_expr);
+  static const Expression& Child(const BoundFunctionExpression& cast_expr) {
+    return *cast_expr.GetChildren()[0];
+  }
   static std::unique_ptr<Expression>& ChildMutable(
-    BoundFunctionExpression& cast_expr);
+    BoundFunctionExpression& cast_expr) {
+    return cast_expr.GetChildrenMutable()[0];
+  }
   //! The expression below the casts at the top that `look_through` accepts,
   //! which gets a cast and its child
   template<typename E, typename F>
@@ -73,9 +77,13 @@ struct BoundCastExpression {
   //! The type the expression is cast to (equal to the return type of the
   //! expression)
   static const LogicalType& TargetType(
-    const BoundFunctionExpression& cast_expr);
+    const BoundFunctionExpression& cast_expr) {
+    return cast_expr.GetReturnType();
+  }
   //! The type of the cast source (equal to the return type of the child)
-  static LogicalType SourceType(const BoundFunctionExpression& cast_expr);
+  static LogicalType SourceType(const BoundFunctionExpression& cast_expr) {
+    return Child(cast_expr).GetReturnType();
+  }
   //! Whether or not this is a try_cast (cast failures become NULL instead of
   //! throwing an error)
   static bool IsTryCast(const BoundFunctionExpression& cast_expr);

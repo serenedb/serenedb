@@ -42,8 +42,6 @@ TimestampTzZone::TimestampTzZone(std::shared_ptr<const ZoneLUT> lut_p,
     calendar(std::move(calendar_p)),
     id(next_zone_id.fetch_add(1, std::memory_order_relaxed)) {}
 
-TimestampTzZone::~TimestampTzZone() = default;
-
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForTimeZone(
   const TimeZone& time_zone) {
   auto lut = ZoneLUT::Get(time_zone);

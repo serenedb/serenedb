@@ -25,7 +25,8 @@ class IpcArrayStream {
   //! Streams from a reader that the caller keeps alive for longer than the
   //! stream; next, if given, makes the batches instead of the reader
   explicit IpcArrayStream(IPCStreamReader& borrowed_reader,
-                          std::function<void(ArrowArray*)> next = nullptr);
+                          std::function<void(ArrowArray*)> next = nullptr)
+    : reader(&borrowed_reader), next(std::move(next)) {}
 
   void ToArrayStream(ArrowArrayStream* stream);
 

@@ -63,9 +63,6 @@ using duckdb_parquet::Type;
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-ColumnWriterStatistics::~ColumnWriterStatistics() = default;
-
-bool ColumnWriterStatistics::HasStats() { return false; }
 
 std::string ColumnWriterStatistics::GetMin() { return {}; }
 
@@ -74,22 +71,6 @@ std::string ColumnWriterStatistics::GetMax() { return {}; }
 std::string ColumnWriterStatistics::GetMinValue() { return {}; }
 
 std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
-
-bool ColumnWriterStatistics::CanHaveNaN() { return false; }
-
-bool ColumnWriterStatistics::HasNaN() { return false; }
-
-idx_t ColumnWriterStatistics::GetNaNCount() { return 0; }
-
-bool ColumnWriterStatistics::MinIsExact() { return true; }
-
-bool ColumnWriterStatistics::MaxIsExact() { return true; }
-
-bool ColumnWriterStatistics::HasGeoStats() { return false; }
-
-optional_ptr<GeometryStatsData> ColumnWriterStatistics::GetGeoStats() {
-  return nullptr;
-}
 
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
@@ -137,7 +118,6 @@ ColumnWriter::ColumnWriter(ParquetWriter& writer,
   can_have_nulls = column_schema.repetition_type ==
                    duckdb_parquet::FieldRepetitionType::OPTIONAL;
 }
-ColumnWriter::~ColumnWriter() = default;
 
 void ColumnWriter::MarkRepetitionRequired() {
   if (column_schema.repetition_type ==
@@ -178,8 +158,6 @@ bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   result = std::move(writer_shredding_type);
   return true;
 }
-
-ColumnWriterState::~ColumnWriterState() = default;
 
 void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                                 size_t& compressed_size,

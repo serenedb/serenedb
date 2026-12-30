@@ -33,7 +33,10 @@ class PlanEnumerator {
  public:
   explicit PlanEnumerator(QueryGraphManager& query_graph_manager,
                           CostModel& cost_model,
-                          const QueryGraphEdges& query_graph);
+                          const QueryGraphEdges& query_graph)
+    : query_graph(query_graph),
+      query_graph_manager(query_graph_manager),
+      cost_model(cost_model) {}
 
  public:
   //! Perform the join order solving
@@ -41,7 +44,9 @@ class PlanEnumerator {
   void InitLeafPlans();
 
   const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>&
-  GetPlans() const;
+  GetPlans() const {
+    return plans;
+  }
 
  private:
   std::unique_ptr<DPJoinNode> CreateJoinTree(

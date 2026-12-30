@@ -52,7 +52,8 @@ class BaseSelectBinder : public ExpressionBinder {
 
  public:
   BaseSelectBinder(Binder& binder, ClientContext& context,
-                   BoundSelectNode& node);
+                   BoundSelectNode& node)
+    : ExpressionBinder(binder, context), node(node) {}
 
   bool BoundAggregates() { return bound_aggregate; }
   void ResetBindings() {
@@ -80,7 +81,9 @@ class BaseSelectBinder : public ExpressionBinder {
   //! Binds a WINDOW expression and returns the result.
   virtual BindResult BindWindowExpression(WindowExpression& expr, idx_t depth);
   virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
-                                   idx_t depth, bool root_expression);
+                                   idx_t depth, bool root_expression) {
+    return ExpressionBinder::BindExpression(expr_ptr, depth);
+  }
 
   ProjectionIndex TryBindGroup(ParsedExpression& expr);
   bool MatchesGroup(ParsedExpression& expr) override;

@@ -72,6 +72,7 @@
 #include "iresearch/index/features.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/locale_serde.hpp"
@@ -351,9 +352,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
         [&](std::string_view item) {
           opts.keep_marks.push_back(ParseKeepMark(item));
         });
-      absl::c_sort(opts.keep_marks);
-      opts.keep_marks.erase(std::ranges::unique(opts.keep_marks).begin(),
-                            opts.keep_marks.end());
+      irs::containers::SortUnique(opts.keep_marks);
     }
     return opts;
   }
@@ -895,8 +894,7 @@ Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
   irs::analysis::dict::ForEachStopword(
     duckdb::StringValue::Get(path),
     [&](std::string_view word) { of_file.emplace_back(word); });
-  absl::c_sort(of_file);
-  of_file.erase(std::ranges::unique(of_file).begin(), of_file.end());
+  irs::containers::SortUnique(of_file);
   const bool encoded = !hex.IsNull() && hex.GetValue<bool>();
   const bool encode =
     encoded || !absl::c_all_of(of_file, [](const std::string& word) {

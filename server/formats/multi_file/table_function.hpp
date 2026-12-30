@@ -392,13 +392,21 @@ class TableFunctionUnionData : public BaseUnionData {
 class TableFunctionFileReader : public BaseFileReader {
  public:
   TableFunctionFileReader(
-    std::shared_ptr<const TableFunctionMultiFileInfo> info, OpenFileInfo file);
-  ~TableFunctionFileReader() override;
+    std::shared_ptr<const TableFunctionMultiFileInfo> info_p,
+    OpenFileInfo file_p)
+    : BaseFileReader(std::move(file_p)),
+      info(std::move(info_p)),
+      function(info->function),
+      settings(info->settings),
+      file_is_assigned(false),
+      exhausted(false) {}
 
  public:
-  std::string GetReaderType() const override;
+  std::string GetReaderType() const override { return settings.reader_type; }
   bool UseCastMap() const override;
-  bool UseExpressionMap() const override;
+  bool UseExpressionMap() const override {
+    return settings.supports_expression_map;
+  }
   std::shared_ptr<BaseUnionData> GetUnionData(idx_t file_idx) override;
   std::unique_ptr<BaseStatistics> GetStatistics(
     ClientContext& context, const Identifier& name) override;
@@ -431,7 +439,9 @@ class TableFunctionFileReader : public BaseFileReader {
               LocalTableFunctionState& lstate, std::span<const int64_t> rows,
               std::span<idx_t> survivors, DataChunk& chunk) override;
   double GetProgressInFile(ClientContext& context) override;
-  InsertionOrderPreservingMap<Value> GetMetadata() const override;
+  InsertionOrderPreservingMap<Value> GetMetadata() const override {
+    return metadata;
+  }
   bool ListPartitions(ClientContext& context,
                       std::vector<PartitionStatistics>& result) override;
   void SetPartitionsToScan(std::vector<idx_t> partitions,
@@ -542,7 +552,10 @@ class TableFunctionFileReader : public BaseFileReader {
 class TableFunctionMultiFileWrapper {
  public:
   explicit TableFunctionMultiFileWrapper(
-    std::shared_ptr<const TableFunctionMultiFileInfo> info);
+    std::shared_ptr<const TableFunctionMultiFileInfo> info_p)
+    : info(std::move(info_p)),
+      function(info->function),
+      settings(info->settings) {}
 
  public:
   //! Wrap a single-file table function into a multi-file table function.

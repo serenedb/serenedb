@@ -315,7 +315,7 @@ struct ArrowIpcCollectedBatch {
 class ArrowIpcEncoder {
  public:
   //! Throws for a type the writer does not encode
-  explicit ArrowIpcEncoder(const ArrowSchema& schema);
+  explicit ArrowIpcEncoder(const ArrowSchema& schema) : tree(schema, {}) {}
 
   const ArrowIpcFieldTree& Tree() const { return tree; }
   //! Lists the nodes and buffers of a batch (a struct array), leaving out the

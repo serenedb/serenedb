@@ -136,14 +136,6 @@ void PEGTransformer::ClearParameters() {
   has_anonymous_parameters = false;
 }
 
-idx_t PEGTransformer::ParamCount() const {
-  return prepared_statement_parameter_index;
-}
-
-void PEGTransformer::SetParamCount(idx_t new_count) {
-  prepared_statement_parameter_index = new_count;
-}
-
 void PEGTransformer::PivotEntryCheck(std::string_view type) const {
   if (!pivot_on_data.empty()) {
     THROW_SQL_ERROR(

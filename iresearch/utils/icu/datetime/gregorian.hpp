@@ -72,7 +72,9 @@ class GregorianCalendar : public FieldCalendar {
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
                                   bool use_month) const override;
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
-  int32_t HandleGetYearLength(int32_t eyear) const override;
+  int32_t HandleGetYearLength(int32_t eyear) const override {
+    return IsLeapYear(eyear) ? 366 : 365;
+  }
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
   const CalendarLimits& GetLimits() const override { return LIMITS; }

@@ -187,15 +187,6 @@ void Upload::Claim::Finish() {
   }
 }
 
-Upload::Upload(std::shared_ptr<Store> store, std::string key,
-               duckdb::BufferManager& buffers, UploadConfig config)
-  : _store{std::move(store)},
-    _key{std::move(key)},
-    _buffers{buffers},
-    _config{config} {}
-
-Upload::~Upload() = default;
-
 std::string Upload::EncodeChecksum(absl::crc32c_t crc) {
   const auto value = static_cast<uint32_t>(crc);
   char bytes[sizeof(value)];

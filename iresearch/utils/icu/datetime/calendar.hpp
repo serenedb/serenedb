@@ -215,7 +215,9 @@ class FieldCalendar : public Calendar {
   bool HasFailed() const override { return failed; }
   void Set(CalendarField field, int32_t value) override;
   void Clear(CalendarField field) override;
-  void Add(CalendarField field, int32_t amount) override;
+  void Add(CalendarField field, int32_t amount) override {
+    AddChecked(field, amount);
+  }
   int32_t FieldDifference(int64_t target, CalendarField field) override;
 
   int32_t GetMaximum(CalendarField field) const override {
@@ -265,7 +267,7 @@ class FieldCalendar : public Calendar {
   //! The order in which the fields that describe a date are tried, which a
   //! calendar system whose months are not identified by a number alone
   //! overrides
-  virtual ResolutionTable GetDatePrecedence() const;
+  virtual ResolutionTable GetDatePrecedence() const { return DATE_PRECEDENCE; }
 
   //! The value of a field without triggering a recomputation
   int32_t InternalGet(CalendarField field) const { return fields[field]; }

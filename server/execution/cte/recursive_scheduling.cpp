@@ -108,28 +108,6 @@ void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p,
     std::max(peak_frontier_allocation_bytes, frontier_allocation_bytes);
 }
 
-void RecursiveCTEEpochMetrics::RecordDirectProbeLookup(idx_t elapsed_ns) {
-  direct_probe_lookup_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordDirectProbeKeyGather(idx_t elapsed_ns) {
-  direct_probe_key_gather_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordDirectProbePayloadFinalize(
-  idx_t elapsed_ns) {
-  direct_probe_payload_finalize_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordKeyedHashCommit(idx_t elapsed_ns) {
-  keyed_hash_commit_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordKeyPreaggregationClassification(
-  idx_t elapsed_ns) {
-  key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordKeyPreaggregation(idx_t candidate_rows,
                                                        idx_t groups,
                                                        idx_t elapsed_ns) {
@@ -139,16 +117,6 @@ void RecursiveCTEEpochMetrics::RecordKeyPreaggregation(idx_t candidate_rows,
   key_preaggregation_work_ns.fetch_add(elapsed_ns);
 }
 
-void RecursiveCTEEpochMetrics::RecordKeyPreaggregationCombine(
-  idx_t elapsed_ns) {
-  key_preaggregation_combine_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregationClassification(
-  idx_t elapsed_ns) {
-  local_key_preaggregation_classification_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregation(
   idx_t candidate_rows, idx_t groups, idx_t elapsed_ns) {
   D_ASSERT(groups <= candidate_rows);
@@ -156,15 +124,6 @@ void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregation(
   local_key_preaggregation_groups.fetch_add(groups);
   local_key_preaggregation_states.fetch_add(1);
   local_key_preaggregation_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordLocalKeyPreaggregationResidual(
-  idx_t candidate_rows) {
-  local_key_preaggregation_residual_rows.fetch_add(candidate_rows);
-}
-
-void RecursiveCTEEpochMetrics::RecordPartialIndexMaintenance(idx_t elapsed_ns) {
-  partial_index_maintenance_work_ns.fetch_add(elapsed_ns);
 }
 
 void RecursiveCTEEpochMetrics::RecordKeyDelta(idx_t candidate_rows,
@@ -181,14 +140,6 @@ void RecursiveCTEEpochMetrics::RecordKeyDelta(idx_t candidate_rows,
   key_delta_unchanged_keys.fetch_add(touched_keys - new_keys - changed_keys);
 }
 
-void RecursiveCTEEpochMetrics::RecordRecurringScan(idx_t elapsed_ns) {
-  recurring_scan_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordFinalStateDrain(idx_t elapsed_ns) {
-  final_state_drain_work_ns.fetch_add(elapsed_ns);
-}
-
 void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows,
                                                       idx_t inserted_rows,
                                                       idx_t elapsed_ns) {
@@ -196,10 +147,6 @@ void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows,
   distinct_candidate_rows.fetch_add(candidate_rows);
   distinct_inserted_rows.fetch_add(inserted_rows);
   distinct_grouping_work_ns.fetch_add(elapsed_ns);
-}
-
-void RecursiveCTEEpochMetrics::RecordPipelineWorkers(idx_t workers) {
-  max_pipeline_workers.fetch_max(workers);
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineExecution(
@@ -234,12 +181,6 @@ RecursiveCTEMetrics::RecursiveCTEMetrics(ClientContext& context,
   }
 }
 
-void RecursiveCTEMetrics::RecordTasks(idx_t count) {
-  scheduled_tasks.fetch_add(count);
-}
-
-idx_t RecursiveCTEMetrics::TaskCount() const { return scheduled_tasks.load(); }
-
 void RecursiveCTEMetrics::RecordEpoch(idx_t workers, idx_t elapsed_us_p,
                                       idx_t frontier_rows_p,
                                       idx_t frontier_chunks_p,
@@ -258,42 +199,6 @@ void RecursiveCTEMetrics::RecordSink(idx_t wait_ns, idx_t work_ns, idx_t rows) {
   sink_rows.fetch_add(rows);
   sink_calls.fetch_add(1);
 }
-
-void RecursiveCTEMetrics::RecordHashRows(idx_t rows) {
-  hash_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordRecurringScanRows(idx_t rows) {
-  recurring_scan_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordDirectProbeRows(idx_t rows) {
-  direct_probe_rows.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordDirectProbeMatches(idx_t rows) {
-  direct_probe_matches.fetch_add(rows);
-}
-
-void RecursiveCTEMetrics::RecordPartialProbeChainVisits(idx_t count) {
-  partial_probe_chain_visits.fetch_add(count);
-}
-
-void RecursiveCTEMetrics::RecordPartialIndexBuild(idx_t elapsed_us_p) {
-  partial_index_build_us += elapsed_us_p;
-}
-
-void RecursiveCTEMetrics::RecordFinalStateRows(idx_t rows) {
-  final_state_rows += rows;
-}
-
-void RecursiveCTEMetrics::RecordRetainedBuild() { retained_build_executions++; }
-
-void RecursiveCTEMetrics::RecordRetainedCTEMaterialization() {
-  retained_cte_materializations++;
-}
-
-void RecursiveCTEMetrics::RecordRetainedCTEReuse() { retained_cte_reuses++; }
 
 void RecursiveCTEMetrics::LogDistinctPromotion(idx_t partitions,
                                                idx_t migrated_rows,
@@ -484,14 +389,6 @@ void RecursiveCTESchedulerState::InitializeInlinePlan(
   }
 }
 
-idx_t RecursiveCTESchedulerState::ReadyStageCount() const {
-  return ready_schedule_stages.size();
-}
-
-idx_t RecursiveCTESchedulerState::ReadyStage(idx_t index) const {
-  return ready_schedule_stages[index];
-}
-
 void RecursiveCTESchedulerState::CompleteInlineStage(
   const RecursiveCTEPipelineSchedulePlan& plan, idx_t stage_idx) {
   for (auto dependent_stage : plan.stages[stage_idx].dependents) {
@@ -558,10 +455,6 @@ RecursiveCTESchedulerState::GetExecutors(Pipeline& pipeline) {
     throw InternalException("Missing recursive pipeline executor cache entry");
   }
   return entry->second;
-}
-
-bool RecursiveCTESchedulerState::HasExecutorEntries() const {
-  return !cached_executors.empty();
 }
 
 void RecursiveCTESchedulerState::ClearExecutors() {

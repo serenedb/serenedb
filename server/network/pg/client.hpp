@@ -140,10 +140,10 @@ class Connection final : public duckdb::InterruptListener {
   bool Connect(const ConnInfo& conninfo, const StartupOptions& options);
   bool Reset();
   void Close() noexcept;
-  bool IsOpen() const noexcept;
+  bool IsOpen() const noexcept { return _stream.IsOpen() && !_broken; }
   void Interrupt() noexcept;
-  void Interrupted() noexcept final;
-  void Wake() noexcept;
+  void Interrupted() noexcept final { Interrupt(); }
+  void Wake() noexcept { _stream.Wake(); }
   void WatchInterrupts(const duckdb::ClientContext* context) noexcept {
     _watched = context;
   }

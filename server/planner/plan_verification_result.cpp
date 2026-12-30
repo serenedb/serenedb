@@ -102,10 +102,6 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
   return true;
 }
 
-bool LogicalPlanVerificationTypeMismatch::IsValid() const {
-  return expected_type.IsComplete() && actual_type.IsComplete();
-}
-
 LogicalPlanVerificationConstructIdentity
 LogicalPlanVerificationConstructIdentity::LogicalOperator(
   LogicalOperatorType type) {

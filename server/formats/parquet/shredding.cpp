@@ -36,10 +36,6 @@ ChildShreddingTypes ChildShreddingTypes::Copy() const {
   return result;
 }
 
-ShreddingType::ShreddingType() {}
-
-ShreddingType::ShreddingType(const LogicalType& type) : set(true), type(type) {}
-
 ShreddingType ShreddingType::Copy() const {
   auto result = set ? ShreddingType(type) : ShreddingType();
   result.children = children.Copy();
@@ -69,10 +65,6 @@ static ShreddingType ConvertShreddingTypeRecursive(const LogicalType& type) {
   throw BinderException(
     "VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not %s",
     type.ToString());
-}
-
-void ShreddingType::AddChild(const Identifier& name, ShreddingType&& child) {
-  children.types->emplace(name, std::move(child));
 }
 
 optional_ptr<const ShreddingType> ShreddingType::GetChild(

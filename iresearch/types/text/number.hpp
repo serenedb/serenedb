@@ -813,7 +813,9 @@ struct NumberText {
   static char* WriteUnsigned(uhugeint_t value, char* out);
   static char* WriteSigned(hugeint_t value, char* out);
 
-  static char* WriteDecimal(hugeint_t value, uint8_t scale, char* out);
+  static char* WriteDecimal(hugeint_t value, uint8_t scale, char* out) {
+    return WriteDecimalWith<Default>(value, scale, out);
+  }
 
   struct Wide {
     uint64_t upper;

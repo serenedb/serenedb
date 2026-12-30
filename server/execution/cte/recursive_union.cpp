@@ -107,10 +107,6 @@ std::unique_ptr<LocalSinkState> RecursiveCTEUnionState::GetLocalSinkState(
   return std::make_unique<RecursiveCTEUnionLocalState>(context.client, op);
 }
 
-void RecursiveCTEUnionState::InitializeSharedOutputAppend() {
-  CurrentOutputTable().InitializeAppend(CurrentOutputAppendState());
-}
-
 void RecursiveCTEUnionState::AppendOutput(DataChunk& chunk) {
   UpdateOutput(chunk.size(), [&] {
     CurrentOutputTable().Append(CurrentOutputAppendState(), chunk);
@@ -317,14 +313,6 @@ ColumnDataAppendState& RecursiveCTEUnionState::CurrentOutputAppendState() {
     return intermediate_append_state;
   }
   return working_append_state;
-}
-
-void RecursiveCTEUnionState::AdvanceIterationBuffers() {
-  output_is_working = !output_is_working;
-}
-
-void RecursiveCTEUnionState::ResetCurrentOutputTableForReuse() {
-  CurrentOutputTable().ResetForReuse();
 }
 
 void RecursiveCTEUnionState::RebindRecursiveScans() {

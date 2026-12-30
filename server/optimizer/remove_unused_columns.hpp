@@ -167,7 +167,14 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
 class RemoveUnusedColumns : public BaseColumnPruner {
  public:
   explicit RemoveUnusedColumns(Optimizer& optimizer);
-  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root);
+  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root)
+    : everything_referenced(is_root),
+      allow_missing_cte_references(parent.allow_missing_cte_references),
+      mode(parent.mode),
+      optimizer(parent.optimizer),
+      binder(parent.binder),
+      context(parent.context),
+      root(parent.root) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
@@ -248,7 +255,9 @@ class RemoveUnusedColumns : public BaseColumnPruner {
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
-  TryGetCTEMap();
+  TryGetCTEMap() {
+    return root.root_cte_map.get();
+  }
 };
 
 class CTERefPruner : public LogicalOperatorVisitor {
@@ -257,7 +266,8 @@ class CTERefPruner : public LogicalOperatorVisitor {
                const irs::containers::FlatHashSet<ProjectionIndex>& columns);
   explicit CTERefPruner(
     const irs::containers::FlatHashMap<
-      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns);
+      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns)
+    : referenced_columns(columns) {}
 
   void VisitOperator(LogicalOperator& op) override;
 

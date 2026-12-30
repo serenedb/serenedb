@@ -39,10 +39,6 @@ void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p,
     std::make_unique<ArrowAuxiliaryData>(owned_data));
 }
 
-bool ArrowArrayScanState::HasDictionary() const {
-  return dictionary != nullptr;
-}
-
 bool ArrowArrayScanState::CacheOutdated(ArrowArray* dictionary) const {
   if (!dictionary) {
     // Not cached

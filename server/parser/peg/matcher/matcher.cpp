@@ -33,8 +33,6 @@ SuggestionType Matcher::AddSuggestion(MatchState& state) const {
   return AddSuggestionInternal(state);
 }
 
-std::string Matcher::GetName() const { return rule ? rule->name : ToString(); }
-
 Matcher& MatcherAllocator::Allocate(std::unique_ptr<Matcher> matcher) {
   auto& result = *matcher;
   result.index = NumericCast<uint32_t>(matchers.size());

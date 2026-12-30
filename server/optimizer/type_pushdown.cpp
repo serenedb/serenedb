@@ -361,12 +361,6 @@ std::unique_ptr<Expression> CastReplace::VisitReplace(
   return std::move(bound_col_base);
 }
 
-CastCollect::CastCollect(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-CastReplace::CastReplace(Analyses& analyses, const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   const auto it = analysis.col_to_expr.find(idx);
   return it != analysis.col_to_expr.end() && it->second;
@@ -441,10 +435,6 @@ std::string PushedColumnName(const Expression& expr, const Identifier& column) {
   downCast<BoundFunctionExpression>(*pushed).GetChildrenMutable()[0]->SetAlias(
     column);
   return pushed->ToString();
-}
-
-idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
-  return get.GetColumnIds()[idx].GetPrimaryIndex();
 }
 
 }  // namespace duckdb

@@ -131,16 +131,6 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitBranches(
 }
 
 std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
-  BoundCaseExpression&, std::unique_ptr<Expression>* ptr) {
-  return VisitBranches(ptr);
-}
-
-std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
-  BoundConjunctionExpression&, std::unique_ptr<Expression>* ptr) {
-  return VisitBranches(ptr);
-}
-
-std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) {
   if (const auto binding = Resolve(expr.Binding(), analyses, projections)) {
     // Column is used without function applied to it, register a conflict.
@@ -266,13 +256,5 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
   }
   return std::move(bound_col_base);
 }
-
-ScalarFnCollect::ScalarFnCollect(Analyses& analyses,
-                                 const Projections& projections)
-  : analyses(analyses), projections(projections) {}
-
-ScalarFnReplace::ScalarFnReplace(Analyses& analyses,
-                                 const Projections& projections)
-  : analyses(analyses), projections(projections) {}
 
 }  // namespace duckdb

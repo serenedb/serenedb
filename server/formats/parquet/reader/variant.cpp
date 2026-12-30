@@ -101,13 +101,6 @@ VariantColumnReader::VariantColumnReader(
   }
 }
 
-VariantColumnReader::VariantColumnReader(
-  ClientContext& context, const ParquetReader& reader,
-  const ParquetColumnSchema& schema,
-  std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
-  : VariantColumnReader(context, reader, schema, std::move(child_readers_p),
-                        {}) {}
-
 void VariantColumnReader::InitializeRead(idx_t row_group_idx_p,
                                          idx_t row_group_num_rows,
                                          const ArenaSpan<ColumnChunk>& columns,

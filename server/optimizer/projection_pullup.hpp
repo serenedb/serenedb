@@ -26,7 +26,7 @@ class ProjectionPullup : public LogicalOperatorVisitor {
                             std::unique_ptr<LogicalOperator>& root)
     : optimizer(optimizer_p), root(root), path(own_path) {}
 
-  void Optimize(std::unique_ptr<LogicalOperator>& op);
+  void Optimize(std::unique_ptr<LogicalOperator>& op) { VisitOperator(op); }
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
  private:

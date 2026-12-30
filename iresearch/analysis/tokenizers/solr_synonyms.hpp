@@ -90,7 +90,9 @@ class SolrSynonymsTokenizer final
     .offsets = true,
     .stable = true,
   };
-  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx) {
+    return MakeSynonyms<SolrSynonymsTokenizer>(opts, ctx);
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "expand_solr_synonyms";

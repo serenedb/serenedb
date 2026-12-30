@@ -96,10 +96,6 @@ void DictionaryOwnershipCache::Reset() {
   }
 }
 
-JoinHashTable::SharedState::SharedState()
-  : keys_to_compare_sel(STANDARD_VECTOR_SIZE),
-    keys_no_match_sel(STANDARD_VECTOR_SIZE) {}
-
 JoinHashTable::ProbeState::ProbeState()
   : hashes(LogicalType::HASH),
     ht_offsets_and_salts_v(LogicalType::UBIGINT),
@@ -115,9 +111,6 @@ void JoinHashTable::ProbeState::Reset() {
   probe_filter_stats.reset();
   dict_state.reset();
 }
-
-JoinHashTable::ProbeDictionaryState::ProbeDictionaryState()
-  : unique_entries(STANDARD_VECTOR_SIZE) {}
 
 JoinHashTable::InsertState::InsertState(const JoinHashTable& ht)
   : salt_v(LogicalType::UBIGINT),
@@ -262,10 +255,6 @@ void JoinHashTable::InitializeUncorrelatedMarkJoin() {
   mark_join_info.uncorrelated_has_null = false;
   mark_join_info.uncorrelated_condition_rows =
     std::make_unique<ColumnDataCollection>(context, condition_types);
-}
-
-bool JoinHashTable::HasUncorrelatedMarkJoin() const {
-  return bool(mark_join_info.uncorrelated_condition_rows);
 }
 
 void JoinHashTable::InitializeCorrelatedMarkJoin() {
@@ -1746,11 +1735,6 @@ void JoinHashTable::InitializeBloomFilters(std::span<const idx_t> key_idxs,
   }
 }
 
-std::shared_ptr<BloomFilter> JoinHashTable::GetBloomFilter(
-  idx_t key_idx) const {
-  return key_idx < bloom_filters.size() ? bloom_filters[key_idx] : nullptr;
-}
-
 void JoinHashTable::SealBloomFilters() {
   for (auto& filter : bloom_filters) {
     if (filter && !filter->IsSealed()) {
@@ -2665,15 +2649,6 @@ void JoinHashTable::FindDecidingRows(
       });
     });
   });
-}
-
-void ScanStructure::AdvancePointers(const SelectionVector& sel,
-                                    idx_t sel_count) {
-  count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
-}
-
-void ScanStructure::AdvancePointers() {
-  AdvancePointers(this->sel_vector, this->count);
 }
 
 void ScanStructure::GatherResult(Vector& result,
@@ -3598,10 +3573,6 @@ idx_t JoinHashTable::GetRemainingSize() const {
          GetRetainedDictionarySize();
 }
 
-void JoinHashTable::Unpartition() {
-  data_collection = sink_collection->GetUnpartitioned();
-}
-
 void JoinHashTable::SetRepartitionRadixBits(const idx_t max_ht_size,
                                             const idx_t max_partition_size,
                                             const idx_t max_partition_count) {
@@ -3647,18 +3618,6 @@ void JoinHashTable::InitializePartitionMasks() {
 
   current_partition_count.store(0, std::memory_order_relaxed);
   finished_partition_count.store(0, std::memory_order_relaxed);
-}
-
-idx_t JoinHashTable::CurrentPartitionCount() const {
-  return current_partition_count.load(std::memory_order_relaxed);
-}
-
-const ValidityMask& JoinHashTable::GetCurrentPartitions() const {
-  return current_partitions;
-}
-
-idx_t JoinHashTable::FinishedPartitionCount() const {
-  return finished_partition_count.load(std::memory_order_relaxed);
 }
 
 void JoinHashTable::Repartition(JoinHashTable& global_ht) {

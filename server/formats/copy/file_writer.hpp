@@ -71,7 +71,6 @@ class CopyFileWriter {
                  const FileCompressionType& compression, std::string separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
-  ~CopyFileWriter();
 
   bool Pieced() const { return pieced != nullptr; }
   void WriteFrame(const_data_ptr_t data, idx_t size);

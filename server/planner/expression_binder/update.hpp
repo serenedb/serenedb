@@ -19,13 +19,16 @@ namespace duckdb {
 //! statement
 class UpdateBinder : public ExpressionBinder {
  public:
-  UpdateBinder(Binder& binder, ClientContext& context);
+  UpdateBinder(Binder& binder, ClientContext& context)
+    : ExpressionBinder(binder, context) {}
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return "aggregate functions are not allowed in UPDATE";
+  }
 };
 
 }  // namespace duckdb

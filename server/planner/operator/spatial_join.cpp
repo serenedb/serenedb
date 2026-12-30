@@ -20,9 +20,6 @@
 
 namespace duckdb {
 
-LogicalSpatialJoin::LogicalSpatialJoin(JoinType join_type_p)
-  : join_type(join_type_p) {}
-
 std::vector<ColumnBinding> LogicalSpatialJoin::GetColumnBindings() {
   auto left_bindings =
     MapBindings(children[0]->GetColumnBindings(), left_projection_map);

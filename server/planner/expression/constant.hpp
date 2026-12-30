@@ -28,7 +28,7 @@ class BoundConstantExpression : public Expression {
  public:
   const Value& GetValue() const { return value; }
   void SetValue(Value value_p);
-  Value TakeValue();
+  Value TakeValue() { return std::move(value); }
   //! The value of a constant, nullptr for every other expression
   static const Value* TryGet(const Expression& expr);
   //! The same, and nullptr for NULL
@@ -40,7 +40,7 @@ class BoundConstantExpression : public Expression {
   static std::optional<int64_t> TryGetInt64(const Expression& expr);
   static std::optional<bool> TryGetBoolean(const Expression& expr);
   void SetReturnType(LogicalType type) override;
-  std::string ToString() const override;
+  std::string ToString() const override { return value.ToSQLString(); }
 
   bool Equals(const BaseExpression& other) const override;
   using Expression::Hash;
@@ -50,7 +50,9 @@ class BoundConstantExpression : public Expression {
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
  protected:
-  hash_t NodeHash() const override;
+  hash_t NodeHash() const override {
+    return CombineHash(value.Hash(), Expression::NodeHash());
+  }
 
  private:
   Value value;

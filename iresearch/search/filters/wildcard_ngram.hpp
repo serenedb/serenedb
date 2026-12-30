@@ -171,7 +171,9 @@ class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
-                                          uint32_t threads) const final;
+                                          uint32_t) const final {
+    return std::make_unique<AllCollector>(scorer, stats);
+  }
 };
 
 }  // namespace irs

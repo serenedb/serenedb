@@ -37,13 +37,6 @@
 
 namespace duckdb {
 
-GenerateJoinRelation::GenerateJoinRelation(
-  optional_ptr<JoinRelationSet> set, std::unique_ptr<LogicalOperator> op_p)
-  : set(set), op(std::move(op_p)) {}
-
-QueryGraphManager::QueryGraphManager(ClientContext& context)
-  : context(context), relation_manager(context) {}
-
 void QueryGraphManager::BuildPredicateModel() {
   predicate_model.Clear();
 
@@ -248,10 +241,6 @@ bool QueryGraphManager::Build(JoinOrderOptimizer& optimizer,
   // Create query_graph hyper edges from the normalized predicate model.
   CreateHyperGraphEdges();
   return true;
-}
-
-const JoinPredicateModel& QueryGraphManager::GetPredicateModel() const {
-  return predicate_model;
 }
 
 JoinRelationSet& QueryGraphManager::GetTotalRelation() {
@@ -963,10 +952,6 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
   auto result =
     GenerateJoinRelation(result_relation, std::move(result_operator));
   return result;
-}
-
-const QueryGraphEdges& QueryGraphManager::GetQueryGraphEdges() const {
-  return query_graph;
 }
 
 void QueryGraphManager::CreateQueryGraphCrossProduct(JoinRelationSet& left,

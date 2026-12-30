@@ -30,7 +30,6 @@ class IcebergScanPlanner {
  public:
   IcebergScanPlanner(ClientContext& context,
                      std::shared_ptr<const IcebergScanInfo> scan_info);
-  ~IcebergScanPlanner();
 
   std::unique_ptr<IcebergScanPlanner> CreateView(
     IcebergTableFilters filters) const;
@@ -39,14 +38,24 @@ class IcebergScanPlanner {
   void SortFilesByPath();
   void NoteReadColumns(const std::vector<ColumnIndex>& columns) const;
 
-  const IcebergTableFilters& Filters() const;
+  const IcebergTableFilters& Filters() const { return table_filters; }
 
-  const IcebergTableMetadata& GetMetadata() const;
-  const IcebergTableSchema& GetSchema() const;
-  ClientContext& GetContext() const;
-  const std::string& GetPath() const;
-  const IcebergOptions& GetOptions() const;
-  const IcebergSnapshotScanInfo& GetSnapshot() const;
+  const IcebergTableMetadata& GetMetadata() const {
+    return shared_state->scan_info->metadata;
+  }
+  const IcebergTableSchema& GetSchema() const {
+    return shared_state->scan_info->schema;
+  }
+  ClientContext& GetContext() const { return context; }
+  const std::string& GetPath() const {
+    return shared_state->scan_info->location;
+  }
+  const IcebergOptions& GetOptions() const {
+    return shared_state->scan_info->options;
+  }
+  const IcebergSnapshotScanInfo& GetSnapshot() const {
+    return shared_state->scan_info->snapshot_info;
+  }
 
   std::optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
   //! File enumeration only: does not resolve partition constants or load delete
@@ -64,7 +73,10 @@ class IcebergScanPlanner {
 
  private:
   explicit IcebergScanPlanner(
-    std::shared_ptr<IcebergScanPlanState> shared_state);
+    std::shared_ptr<IcebergScanPlanState> shared_state_p)
+    : shared_state(std::move(shared_state_p)),
+      context(shared_state->context),
+      fs(shared_state->fs) {}
 
   IcebergScanPlanProvider& GetScanPlanProvider() const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);

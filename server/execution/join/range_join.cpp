@@ -150,15 +150,6 @@ void PhysicalRangeJoin::GlobalSortedTable::ResetForReuse(
   found_match.reset();
 }
 
-void PhysicalRangeJoin::GlobalSortedTable::Finalize(ClientContext& client) {
-  Finalize(client, sort->GetKeyRanges(*global_sink));
-}
-
-void PhysicalRangeJoin::GlobalSortedTable::Finalize(
-  ClientContext& client, std::span<const irs::KeyRange> ranges) {
-  sorted = sort->GetSortedRows(client, *global_sink, ranges);
-}
-
 void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
   found_match = std::make_unique_for_overwrite<bool[]>(Count());
   memset(found_match.get(), 0, sizeof(bool) * Count());

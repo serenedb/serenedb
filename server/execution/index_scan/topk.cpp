@@ -343,7 +343,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
     }
   }
   l.answer_order.resize(row_hits.size());
-  std::iota(l.answer_order.begin(), l.answer_order.end(), 0);
+  absl::c_iota(l.answer_order, 0);
   const auto better = [&](uint32_t a, uint32_t b) {
     return BetterScore{}(row_hits[a], row_hits[b]);
   };

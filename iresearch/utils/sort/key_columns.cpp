@@ -182,10 +182,6 @@ void KeyFootprint::AddRows(const KeyFootprint& other) {
   has_text |= other.has_text;
 }
 
-uint64_t KeyFootprint::ArrayBytes(uint64_t rows) const {
-  return rows * row_bytes + text_bytes;
-}
-
 uint64_t KeyFootprint::SortBytes(uint64_t rows) const {
   return has_text ? ordering::SortBuffer<ordering::WordRow>::BytesFor(rows)
                   : ordering::SortBuffer<uint64_t>::BytesFor(rows);

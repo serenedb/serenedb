@@ -195,24 +195,4 @@ GeometryStatsData& GeometryStats::GetDataUnsafe(BaseStatistics& stats) {
   return stats.stats_union.geometry_data;
 }
 
-GeometryExtent& GeometryStats::GetExtent(BaseStatistics& stats) {
-  return GetDataUnsafe(stats).extent;
-}
-
-GeometryTypeSet& GeometryStats::GetTypes(BaseStatistics& stats) {
-  return GetDataUnsafe(stats).types;
-}
-
-const GeometryExtent& GeometryStats::GetExtent(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).extent;
-}
-
-const GeometryTypeSet& GeometryStats::GetTypes(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).types;
-}
-
-const GeometryStatsFlags& GeometryStats::GetFlags(const BaseStatistics& stats) {
-  return GetDataUnsafe(stats).flags;
-}
-
 }  // namespace duckdb

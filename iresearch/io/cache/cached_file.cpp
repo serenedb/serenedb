@@ -107,8 +107,6 @@ CachedFile::CachedFile(FileSystem& source, const OpenFileInfo& path,
   _handle = files.OpenFile(path, flags, opener);
 }
 
-CachedFile::~CachedFile() = default;
-
 std::unique_ptr<FileHandle> CachedFile::Open(FileSystem& source,
                                              const OpenFileInfo& path,
                                              FileOpenFlags flags,

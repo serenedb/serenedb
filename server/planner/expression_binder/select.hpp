@@ -23,7 +23,8 @@ void ThrowIfUnnestInLambda(const BoundUnnestMap& unnests,
 //! clause of a SQL statement
 class SelectBinder : public BaseSelectBinder {
  public:
-  SelectBinder(Binder& binder, ClientContext& context, BoundSelectNode& node);
+  SelectBinder(Binder& binder, ClientContext& context, BoundSelectNode& node)
+    : BaseSelectBinder(binder, context, node) {}
 
   bool TryResolveAliasReference(
     ColumnRefExpression& colref, idx_t depth, bool root_expression,

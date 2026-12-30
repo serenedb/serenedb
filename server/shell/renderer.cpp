@@ -36,7 +36,6 @@ namespace duckdb_shell {
 //===--------------------------------------------------------------------===//
 // Print Stream
 //===--------------------------------------------------------------------===//
-PrintStream::PrintStream(ShellState& state) : state(state) {}
 
 void PrintStream::RenderAlignedValue(const char* str, idx_t str_len,
                                      idx_t width, TextAlignment alignment) {
@@ -63,16 +62,6 @@ void PrintStream::RenderAlignedValue(const char* str, idx_t str_len,
     Print(std::string(rspace, ' '));
   }
 }
-
-void PrintStream::RenderAlignedValue(const std::string& str, idx_t width,
-                                     TextAlignment alignment) {
-  RenderAlignedValue(str.c_str(), str.size(), width, alignment);
-}
-void PrintStream::RenderAlignedValue(duckdb::string_t str, idx_t width,
-                                     TextAlignment alignment) {
-  RenderAlignedValue(str.GetData(), str.GetSize(), width, alignment);
-}
-void PrintStream::PrintDashes(idx_t N) { Print(std::string(N, '-')); }
 
 void PrintStream::PrintSQL(const std::string& sql) {
   if (!SupportsHighlight()) {
@@ -106,37 +95,9 @@ struct StringPrintStream : public PrintStream {
   std::string result;
 };
 
-void PrintStream::OutputQuotedIdentifier(const std::string& str) {
-  Print(SQLIdentifier::ToString(str));
-}
-
-void PrintStream::OutputQuotedString(std::string_view str) {
-  Print(SQLString::ToString(str));
-}
-
 //===--------------------------------------------------------------------===//
 // ShellRenderer
 //===--------------------------------------------------------------------===//
-ShellRenderer::ShellRenderer(ShellState& state)
-  : state(state),
-    show_header(state.showHeader),
-    col_sep(state.colSeparator),
-    row_sep(state.rowSeparator) {}
-
-void ShellRenderer::RenderHeader(PrintStream& out, ResultMetadata& result) {}
-
-void ShellRenderer::RenderRow(PrintStream& out, ResultMetadata& result,
-                              RowData& row) {}
-
-void ShellRenderer::RenderFooter(PrintStream& out, ResultMetadata& result) {}
-
-const char* ShellRenderer::NullValue() { return state.nullValue.c_str(); }
-
-std::string ShellRenderer::ConvertValue(const char* value, idx_t str_len) {
-  return std::string(value, str_len);
-}
-
-void ShellRenderer::Analyze(RenderingQueryResult& result) {}
 
 // RenderingResultIterator is an iterator that EITHER
 // (1) iterates over a query result
@@ -223,14 +184,6 @@ struct RenderingResultIterator {
   RowData& operator*() { return row_data; }
 };
 
-RenderingQueryResult::RenderingQueryResult(duckdb::QueryResult& result,
-                                           ShellRenderer& renderer)
-  : result(result), renderer(renderer), metadata(result) {}
-
-RenderingQueryResult::RenderingQueryResult(duckdb::QueryResultStream<>& stream,
-                                           ShellRenderer& renderer)
-  : stream(stream), renderer(renderer), metadata(stream) {}
-
 RenderingResultIterator RenderingQueryResult::begin() {
   return RenderingResultIterator(*this);
 }
@@ -296,10 +249,6 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream& out,
   }
   RenderFooter(out, result.metadata);
   return SuccessState::SUCCESS;
-}
-
-bool RenderingQueryResult::HasError() const {
-  return stream && stream->HasError();
 }
 
 bool RenderingQueryResult::FailedBeforeFirstRow() {
@@ -379,7 +328,6 @@ ResultMetadata::ResultMetadata(duckdb::QueryResultStream<>& stream)
 //===--------------------------------------------------------------------===//
 // Column Renderers
 //===--------------------------------------------------------------------===//
-ColumnRenderer::ColumnRenderer(ShellState& state) : ShellRenderer(state) {}
 
 std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(
   duckdb::DataChunk& chunk) {
@@ -1043,9 +991,6 @@ class ModeLatexRenderer : public ColumnRenderer {
 //===--------------------------------------------------------------------===//
 // Row Renderers
 //===--------------------------------------------------------------------===//
-RowRenderer::RowRenderer(ShellState& state) : ShellRenderer(state) {}
-
-void RowRenderer::RenderHeader(PrintStream& out, ResultMetadata& result) {}
 
 struct WidthMeasuringStream : public PrintStream {
  public:

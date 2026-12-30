@@ -30,14 +30,6 @@
 
 namespace duckdb {
 
-PhysicalStreamingWindow::PhysicalStreamingWindow(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> select_list,
-  idx_t estimated_cardinality, PhysicalOperatorType type)
-  : PhysicalOperator(physical_plan, type, std::move(types),
-                     estimated_cardinality),
-    select_list(std::move(select_list)) {}
-
 class StreamingWindowGlobalState : public GlobalOperatorState {
  public:
   explicit StreamingWindowGlobalState(ClientContext& client);

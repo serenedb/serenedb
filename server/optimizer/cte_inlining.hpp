@@ -26,7 +26,7 @@ class Optimizer;
 
 class CTEInlining {
  public:
-  explicit CTEInlining(Optimizer& optimizer);
+  explicit CTEInlining(Optimizer& optimizer_p) : optimizer(optimizer_p) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
   static bool EndsInAggregate(const LogicalOperator& op);

@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-MatchRecognizeRef::MatchRecognizeRef()
-  : TableRef(TableReferenceType::MATCH_RECOGNIZE) {}
-
 //===--------------------------------------------------------------------===//
 // Config
 //===--------------------------------------------------------------------===//

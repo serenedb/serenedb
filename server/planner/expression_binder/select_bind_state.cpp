@@ -80,11 +80,6 @@ bool SelectBindState::HasAlias(const Binder& binder,
   return match || match.is_ambiguous;
 }
 
-NameMatch SelectBindState::FindAlias(Binder& binder,
-                                     const ColumnRefExpression& written) const {
-  return TakeItem(binder, written, AliasOf(binder, written));
-}
-
 NameMatch SelectBindState::FindOutputExactly(
   Binder& binder, const ColumnRefExpression& written) const {
   const auto& name = written.GetColumnName();
@@ -133,14 +128,6 @@ void SelectBindState::SetExpressionIsVolatile(idx_t index) {
   volatile_expressions.insert(index);
 }
 
-void SelectBindState::SetExpressionHasSubquery(idx_t index) {
-  subquery_expressions.insert(index);
-}
-
-bool SelectBindState::AliasHasSubquery(idx_t index) const {
-  return subquery_expressions.find(index) != subquery_expressions.end();
-}
-
 void SelectBindState::AddExpandedColumn(idx_t expand_count) {
   if (expanded_column_indices.empty()) {
     expanded_column_indices.emplace_back(0);
@@ -148,8 +135,6 @@ void SelectBindState::AddExpandedColumn(idx_t expand_count) {
   expanded_column_indices.emplace_back(expanded_column_indices.back() +
                                        expand_count);
 }
-
-void SelectBindState::AddRegularColumn() { AddExpandedColumn(1); }
 
 ProjectionIndex SelectBindState::GetFinalIndex(idx_t index) const {
   if (index >= expanded_column_indices.size()) {

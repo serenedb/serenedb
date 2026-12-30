@@ -68,7 +68,9 @@ struct CreateSortKeyHelpers {
   static void AppendSortKey(const LogicalType& type, const_data_ptr_t value,
                             OrderModifiers modifiers, std::string& key);
   static void CreateSortKey(const Vector& input, OrderModifiers modifiers,
-                            Vector& result);
+                            Vector& result) {
+    CreateSortKey(input, input.size(), modifiers, result);
+  }
   static void CreateSortKey(const Vector& input, idx_t count,
                             OrderModifiers modifiers, Vector& result);
   static bool CreateCheckedSortKey(const Vector& input, idx_t count,

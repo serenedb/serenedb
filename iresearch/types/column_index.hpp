@@ -160,7 +160,9 @@ struct ColumnIndex {
     optional_ptr<const LogicalType> cast_type = nullptr);
   const LogicalType& GetScanType() const;
   const LogicalType& GetType() const;
-  void AddChildIndex(ColumnIndex new_index);
+  void AddChildIndex(ColumnIndex new_index) {
+    this->child_indexes.push_back(std::move(new_index));
+  }
   bool IsRowIdColumn() const;
   bool IsRowNumberColumn() const;
   bool IsEmptyColumn() const;

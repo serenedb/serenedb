@@ -55,7 +55,8 @@ struct CMChildInfo {
 
 struct CMBindingInfo {
  public:
-  explicit CMBindingInfo(ColumnBinding binding, const LogicalType& type);
+  explicit CMBindingInfo(ColumnBinding binding_p, const LogicalType& type_p)
+    : binding(binding_p), type(type_p) {}
 
  public:
   ColumnBinding binding;
@@ -84,9 +85,12 @@ struct CompressedMaterializationInfo {
 
 struct CompressExpression {
  public:
-  CompressExpression(std::unique_ptr<Expression> expression,
-                     std::unique_ptr<BaseStatistics> stats,
-                     CompressedMaterializationType materialization_type);
+  CompressExpression(std::unique_ptr<Expression> expression_p,
+                     std::unique_ptr<BaseStatistics> stats_p,
+                     CompressedMaterializationType materialization_type_p)
+    : expression(std::move(expression_p)),
+      stats(std::move(stats_p)),
+      materialization_type(materialization_type_p) {}
 
  public:
   std::unique_ptr<Expression> expression;

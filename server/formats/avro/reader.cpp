@@ -982,10 +982,6 @@ idx_t AvroReaderGlobal::FinishBlocks(idx_t range, idx_t first_block,
   return expected == ranges->Size() ? DConstants::INVALID_INDEX : expected;
 }
 
-idx_t AvroReaderGlobal::MaxThreads() const {
-  return ranges->MaxThreads(context);
-}
-
 AvroReader::AvroReader(AvroReaderGlobal& global_p)
   : global(global_p),
     header(global_p.source->header),
@@ -1221,10 +1217,6 @@ void AvroReader::Pin(const std::shared_ptr<RowBytes>& bytes) {
   if (pins.empty() || pins.back() != bytes) {
     pins.push_back(bytes);
   }
-}
-
-void AvroReader::OpenBlock(idx_t data_start, idx_t size) {
-  InstallBlock(At(data_start), size, window.bytes);
 }
 
 void AvroReader::InstallBlock(const char* data, idx_t size,

@@ -23,9 +23,6 @@
 #include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
-
-StrpTimeFormat::StrpTimeFormat() {}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {

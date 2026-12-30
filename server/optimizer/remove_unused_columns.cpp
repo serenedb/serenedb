@@ -101,16 +101,6 @@ RemoveUnusedColumns::RemoveUnusedColumns(Optimizer& optimizer)
     context(optimizer.context),
     root(*this) {}
 
-RemoveUnusedColumns::RemoveUnusedColumns(RemoveUnusedColumns& parent,
-                                         bool is_root)
-  : everything_referenced(is_root),
-    allow_missing_cte_references(parent.allow_missing_cte_references),
-    mode(parent.mode),
-    optimizer(parent.optimizer),
-    binder(parent.binder),
-    context(parent.context),
-    root(parent.root) {}
-
 irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>&
 RemoveUnusedColumns::GetCTEMap() {
   if (!root.root_cte_map) {
@@ -118,11 +108,6 @@ RemoveUnusedColumns::GetCTEMap() {
       irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>();
   }
   return *root.root_cte_map;
-}
-
-optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
-RemoveUnusedColumns::TryGetCTEMap() {
-  return root.root_cte_map.get();
 }
 
 void RemoveUnusedColumns::GatherRecursiveDependencies(
@@ -1892,11 +1877,6 @@ CTERefPruner::CTERefPruner(
   : referenced_columns(own_referenced_columns) {
   own_referenced_columns.emplace(cte_index, columns);
 }
-
-CTERefPruner::CTERefPruner(
-  const irs::containers::FlatHashMap<
-    TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns)
-  : referenced_columns(columns) {}
 
 void CTERefPruner::VisitOperator(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {

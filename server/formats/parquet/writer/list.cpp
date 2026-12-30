@@ -51,7 +51,6 @@ std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   return std::move(result);
 }
 
-bool ListColumnWriter::HasAnalyze() { return GetChildWriter().HasAnalyze(); }
 void ListColumnWriter::Analyze(ColumnWriterState& state_p,
                                ColumnWriterState* parent, Vector& vector,
                                idx_t count) {

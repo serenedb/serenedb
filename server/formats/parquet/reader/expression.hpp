@@ -74,7 +74,9 @@ class ExpressionColumnReader : public ColumnReader {
               const SelectionVector& sel, idx_t approved_tuple_count) override;
 
   void Skip(idx_t num_values) override;
-  idx_t GroupRowsAvailable() override;
+  idx_t GroupRowsAvailable() override {
+    return child_readers[0]->GroupRowsAvailable();
+  }
 
   void GatherColumnChunks(
     irs::containers::FlatHashSet<idx_t>& column_chunks) const override {

@@ -46,9 +46,12 @@ using tuple_data_gather_function_t = void (*)(
 
 struct TupleDataGatherFunction {
  public:
-  explicit TupleDataGatherFunction(tuple_data_gather_function_t function);
-  TupleDataGatherFunction(tuple_data_gather_function_t function,
-                          std::vector<TupleDataGatherFunction> child_functions);
+  explicit TupleDataGatherFunction(tuple_data_gather_function_t function_p)
+    : function(function_p) {}
+  TupleDataGatherFunction(
+    tuple_data_gather_function_t function_p,
+    std::vector<TupleDataGatherFunction> child_functions_p)
+    : function(function_p), child_functions(std::move(child_functions_p)) {}
 
   void Gather(const TupleDataLayout& layout, Vector& row_locations,
               const idx_t col_idx, const SelectionVector& scan_sel,
@@ -84,17 +87,19 @@ class TupleDataCollection {
 
  public:
   //! Get the layout (shared pointer) of the rows
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
+  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
   //! The layout of the stored rows
-  const TupleDataLayout& GetLayout() const;
+  const TupleDataLayout& GetLayout() const { return layout; }
   //! How many tuples fit per block
   idx_t TuplesPerBlock() const;
   //! The number of rows stored in the tuple data collection
-  const idx_t& Count() const;
+  const idx_t& Count() const { return count; }
   //! The number of chunks stored in the tuple data collection
   idx_t ChunkCount() const;
   //! The size (in bytes) of the blocks held by this tuple data collection
-  idx_t SizeInBytes() const;
+  idx_t SizeInBytes() const {
+    return data_size + stl_allocator->AllocationSize();
+  }
   //! Bytes of the blocks of every allocator the segments use, including unused
   //! capacity
   idx_t GetBlockAllocationSize() const;
@@ -174,7 +179,9 @@ class TupleDataCollection {
                      idx_t heap_size);
   void ReleasePreviousBlocks(TupleDataPinState& pin_state);
   void FinishAppend(TupleDataPinState& pin_state, TupleDataCursor& cursor);
-  void FinishAppend(TupleDataAppendState& append_state);
+  void FinishAppend(TupleDataAppendState& append_state) {
+    FinishAppend(append_state.pin_state, append_state.cursor);
+  }
 
   template<bool HEAP, bool DESTRUCTOR, typename ADVANCE>
   static void TakeContiguousRows(const TupleDataLayout& layout,
@@ -256,15 +263,19 @@ class TupleDataCollection {
                       TupleDataPinProperties properties =
                         TupleDataPinProperties::UNPIN_AFTER_DONE) const;
   //! Initialize a parallel scan over the tuple data collection over all columns
-  void InitializeScan(TupleDataParallelScanState& state,
+  void InitializeScan(TupleDataParallelScanState& gstate,
                       TupleDataPinProperties properties =
-                        TupleDataPinProperties::UNPIN_AFTER_DONE) const;
+                        TupleDataPinProperties::UNPIN_AFTER_DONE) const {
+    InitializeScan(gstate.scan_state, properties);
+  }
   //! Initialize a parallel scan over the tuple data collection over a subset of
   //! the columns
-  void InitializeScan(TupleDataParallelScanState& gstate,
+  void InitializeScan(TupleDataParallelScanState& state,
                       std::vector<column_t> column_ids,
                       TupleDataPinProperties properties =
-                        TupleDataPinProperties::UNPIN_AFTER_DONE) const;
+                        TupleDataPinProperties::UNPIN_AFTER_DONE) const {
+    InitializeScan(state.scan_state, std::move(column_ids), properties);
+  }
   //! Scans a DataChunk from the TupleDataCollection
   bool Scan(TupleDataScanState& state, DataChunk& result);
   idx_t NextChunk(TupleDataScanState& state);

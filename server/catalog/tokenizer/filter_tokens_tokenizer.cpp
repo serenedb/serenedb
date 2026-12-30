@@ -79,10 +79,6 @@ void FilterTokensTokenizer::Unbind() noexcept {
   }
 }
 
-size_t FilterTokensTokenizer::MemoryUsage() const noexcept {
-  return _predicate ? _predicate->MemoryUsage() : 0;
-}
-
 template<bool KnownAscii>
 bool FilterTokensTokenizer::FitsLength(
   const duckdb::string_t& term) const noexcept {

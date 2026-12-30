@@ -217,10 +217,9 @@ bool Secret(std::string_view name) noexcept {
     "x-ms-encryption-key",
     "x-goog-encryption-key",
   };
-  return std::any_of(std::begin(kSecrets), std::end(kSecrets),
-                     [&](std::string_view secret) {
-                       return absl::EqualsIgnoreCase(name, secret);
-                     });
+  return absl::c_any_of(kSecrets, [&](std::string_view secret) {
+    return absl::EqualsIgnoreCase(name, secret);
+  });
 }
 
 std::string RedactUrl(std::string_view url) {
@@ -249,10 +248,9 @@ std::string RedactUrl(std::string_view url) {
     const auto equals = parameter.find('=');
     const auto name = parameter.substr(0, equals);
     if (equals != std::string_view::npos &&
-        std::any_of(std::begin(kSecrets), std::end(kSecrets),
-                    [&](std::string_view secret) {
-                      return absl::EqualsIgnoreCase(name, secret);
-                    })) {
+        absl::c_any_of(kSecrets, [&](std::string_view secret) {
+          return absl::EqualsIgnoreCase(name, secret);
+        })) {
       absl::StrAppend(&result, name, "=REDACTED");
     } else {
       result += parameter;
@@ -1000,10 +998,6 @@ bool Exchange::Stopped() {
   return _interrupted;
 }
 
-bool Exchange::Retry(bool throttled, std::string_view retry_after) {
-  return _budget.Wait(throttled, retry_after) && !Stopped();
-}
-
 void Exchange::Adopt(std::unique_ptr<Connection> connection) noexcept {
   absl::MutexLock lock{&_mutex};
   _connection = std::move(connection);
@@ -1271,10 +1265,9 @@ void Exchange::Log() {
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;
     each([&](std::string_view name, std::string_view value) {
-      auto it =
-        std::find_if(fields.begin(), fields.end(), [&](const auto& field) {
-          return absl::EqualsIgnoreCase(field.first, name);
-        });
+      auto it = absl::c_find_if(fields, [&](const auto& field) {
+        return absl::EqualsIgnoreCase(field.first, name);
+      });
       if (it == fields.end()) {
         fields.emplace_back(name, value);
       } else {

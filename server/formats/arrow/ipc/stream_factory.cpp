@@ -22,9 +22,6 @@
 
 namespace duckdb::ext_arrow {
 
-ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator& allocator_p)
-  : allocator(allocator_p) {}
-
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   ArrowStreamParameters& parameters) {
   if (!reader) {

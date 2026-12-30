@@ -33,14 +33,6 @@ IcebergScanPlanner::IcebergScanPlanner(
     context(shared_state->context),
     fs(shared_state->fs) {}
 
-IcebergScanPlanner::IcebergScanPlanner(
-  std::shared_ptr<IcebergScanPlanState> shared_state_p)
-  : shared_state(std::move(shared_state_p)),
-    context(shared_state->context),
-    fs(shared_state->fs) {}
-
-IcebergScanPlanner::~IcebergScanPlanner() = default;
-
 std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(
   IcebergTableFilters filters) const {
   std::unique_ptr<RowGroupOrderOptions> filtered_scan_order;
@@ -62,28 +54,6 @@ std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(
   return result;
 }
 
-const std::string& IcebergScanPlanner::GetPath() const {
-  return shared_state->scan_info->location;
-}
-
-const IcebergOptions& IcebergScanPlanner::GetOptions() const {
-  return shared_state->scan_info->options;
-}
-
-const IcebergTableMetadata& IcebergScanPlanner::GetMetadata() const {
-  return shared_state->scan_info->metadata;
-}
-
-const IcebergTableSchema& IcebergScanPlanner::GetSchema() const {
-  return shared_state->scan_info->schema;
-}
-
-ClientContext& IcebergScanPlanner::GetContext() const { return context; }
-
-const IcebergSnapshotScanInfo& IcebergScanPlanner::GetSnapshot() const {
-  return shared_state->scan_info->snapshot_info;
-}
-
 void IcebergScanPlanner::SetScanOrder(
   std::unique_ptr<RowGroupOrderOptions> order_options) {
   absl::MutexLock guard(shared_state->lock);
@@ -99,10 +69,6 @@ void IcebergScanPlanner::NoteReadColumns(
   const std::vector<ColumnIndex>& columns) const {
   absl::MutexLock guard(shared_state->lock);
   shared_state->NoteReadColumns(columns);
-}
-
-const IcebergTableFilters& IcebergScanPlanner::Filters() const {
-  return table_filters;
 }
 
 IcebergScanPlanProvider& IcebergScanPlanner::GetScanPlanProvider() const {

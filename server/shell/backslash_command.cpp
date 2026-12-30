@@ -567,10 +567,6 @@ int ShellState::DoBackslashCommand(std::string_view text,
   return 0;
 }
 
-const char* ShellState::PsqlNullValue() const {
-  return null_value_set ? nullValue.c_str() : "";
-}
-
 bool ShellState::SetPrintOption(const std::string& name, const char* value,
                                 bool silent, const char* context) {
   auto option = absl::AsciiStrToLower(name);

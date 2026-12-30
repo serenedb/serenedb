@@ -79,8 +79,12 @@ class HttpResponseWriter {
   }
 
   // --- one-shot responses -------------------------------------------------
-  void Json(HttpStatus status, std::string_view body);
-  void Text(HttpStatus status, std::string_view body);
+  void Json(HttpStatus status, std::string_view body) {
+    Fixed(status, kJsonContentType, body);
+  }
+  void Text(HttpStatus status, std::string_view body) {
+    Fixed(status, "text/plain", body);
+  }
   void Error(HttpStatus status, std::string_view error_label);
   void Fixed(HttpStatus status, std::string_view content_type,
              std::string_view body, std::string_view extra_headers = "");

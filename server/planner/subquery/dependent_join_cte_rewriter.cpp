@@ -1246,12 +1246,9 @@ static bool CanSubstituteKeys(
     }
   }
   auto published = target.GetColumnBindings();
-  keys.erase(
-    std::remove_if(keys.begin(), keys.end(),
-                   [&](const ColumnBinding& key) {
-                     return !ColumnBinding::IndexOf(published, key).IsValid();
-                   }),
-    keys.end());
+  std::erase_if(keys, [&](const ColumnBinding& key) {
+    return !ColumnBinding::IndexOf(published, key).IsValid();
+  });
   // Only the candidate's layout is final; ancestor projection maps can still
   // await binding repair.
   for (auto entry = path.rbegin(); entry != path.rend(); ++entry) {

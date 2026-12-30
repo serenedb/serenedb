@@ -162,10 +162,6 @@ bool Path::IsRemote(std::string_view path) {
 #endif
 }
 
-std::string_view Path::WithoutQuery(std::string_view path) {
-  return IsRemote(path) ? path.substr(0, path.find('?')) : path;
-}
-
 std::string Path::ToString() const {
   const std::string_view separator_text(&separator, 1);
   auto result = absl::StrCat(
@@ -178,18 +174,12 @@ std::string Path::ToString() const {
   return result;
 }
 
-std::string Path::GetBase() const {
-  return absl::StrCat(scheme, authority, anchor);
-}
-
 std::string Path::GetPath() const {
   if (segments.empty()) {
     return (scheme.empty() && anchor.empty()) ? "." : "";
   }
   return absl::StrJoin(segments, std::string_view(&separator, 1));
 }
-
-bool Path::HasDrive() const { return GetDriveChar() != 0; }
 
 char Path::GetDriveChar() const {
   const auto size = anchor.size();
@@ -251,10 +241,6 @@ Path Path::Join(const Path& rhs) const {
   }
   lhs.has_trailing_separator = rhs.has_trailing_separator;
   return lhs;
-}
-
-Path Path::Join(const std::string& rhs) const {
-  return Join(Path::FromString(rhs));
 }
 
 // NOTE: instead of chopping off segments, apply '..'; this guards against traps

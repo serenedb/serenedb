@@ -38,21 +38,6 @@ void CastParameters::InterruptCheck() const {
   }
 }
 
-BindCastInfo::~BindCastInfo() = default;
-
-BoundCastData::~BoundCastData() = default;
-
-CastStatisticsInput::CastStatisticsInput(BoundCastInfo& bound_cast_p,
-                                         const LogicalType& source_type_p,
-                                         const LogicalType& target_type_p,
-                                         const BaseStatistics& child_stats_p,
-                                         optional_ptr<ClientContext> context_p)
-  : source_type(source_type_p),
-    target_type(target_type_p),
-    child_stats(child_stats_p),
-    context(context_p),
-    bound_cast(bound_cast_p) {}
-
 void CastStatisticsInput::SetFunction(cast_function_t new_function) {
   bound_cast.function = new_function;
 }

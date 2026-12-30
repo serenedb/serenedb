@@ -115,34 +115,12 @@ class Context {
 };
 
 template<typename T>
-concept IsMap =
-  std::same_as<std::pair<const typename T::key_type, typename T::mapped_type>,
-               typename T::value_type>;
-
-template<typename T>
-concept IsSet = std::same_as<typename T::key_type, typename T::value_type>;
-
-template<typename T>
 inline constexpr bool kIsStringType =
   kIsSpecialization<T, std::basic_string> ||
   kIsSpecialization<T, std::basic_string_view>;
 
 template<typename T>
-struct IsArray : std::false_type {};
-template<typename T, size_t N>
-struct IsArray<std::array<T, N>> : std::true_type {};
-
-// There is no tests for this and looks like it doesn't work
-// So disable for now
-// template<typename T>
-// struct IsArray<std::span<T>> : std::false_type {};
-// template<typename T, size_t N>
-// struct IsArray<std::span<T, N>> : std::true_type {};
-// template<typename T, size_t N>
-// struct IsArray<T[N]> : std::true_type {};
-
-template<typename T>
-concept IsRange = requires(std::enable_if_t<!kIsStringType<T>, T> t) {
+concept IsRange = !kIsStringType<T> && requires(T t) {
   t.begin();
   t.end();
 };
@@ -242,7 +220,9 @@ template<typename T>
 inline constexpr bool kIsString = detail::kIsStringType<std::decay_t<T>>;
 
 template<typename T>
-inline constexpr bool kIsArray = detail::IsArray<std::decay_t<T>>::value;
+inline constexpr bool kIsArray = false;
+template<typename T, size_t N>
+inline constexpr bool kIsArray<std::array<T, N>> = true;
 
 template<typename T>
 inline constexpr bool kIsTuple =
@@ -299,9 +279,9 @@ inline constexpr bool kIsReference =
 template<typename T>
 inline constexpr bool kIsSupportedBuiltIn =
   std::is_enum_v<T> || detail::IsContainer<T> || detail::IsRange<T> ||
-  detail::IsMap<T> || detail::IsSet<T> || kIsArray<T> || kIsTuple<T> ||
-  kIsNullable<T> || kIsPrimitive<T> || std::is_aggregate_v<T> ||
-  kIsFieldObject<T> || kIsReference<T>;
+  kIsMap<T> || kIsSet<T> || kIsArray<T> || kIsTuple<T> || kIsNullable<T> ||
+  kIsPrimitive<T> || std::is_aggregate_v<T> || kIsFieldObject<T> ||
+  kIsReference<T>;
 
 template<typename T, typename F, typename A, typename Sink>
 inline constexpr bool kIsWritable = kIsSupportedBuiltIn<T> || kIsVariant<T> ||
@@ -374,7 +354,7 @@ bool IsSame(const T& value, const T& base) {
     return [&]<size_t... I>(std::index_sequence<I...>) {
       return (IsSame(std::get<I>(value), std::get<I>(base)) && ...);
     }(std::make_index_sequence<std::tuple_size_v<T>>{});
-  } else if constexpr ((IsMap<T> || IsSet<T>) &&
+  } else if constexpr ((kIsMap<T> || kIsSet<T>) &&
                        !requires { typename T::key_compare; }) {
     return std::ranges::empty(value) && std::ranges::empty(base);
   } else if constexpr (IsRange<T>) {
@@ -567,7 +547,7 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
             self(v, src);
             ++element_idx;
           }
-        } else if constexpr (detail::IsSet<T>) {
+        } else if constexpr (kIsSet<T>) {
           value.clear();
           if constexpr (detail::HasReserve<T>) {
             value.reserve(count);
@@ -578,7 +558,7 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
             [[maybe_unused]] bool emplaced = value.emplace(std::move(v)).second;
             SDB_ASSERT(emplaced);
           }
-        } else if constexpr (detail::IsMap<T>) {
+        } else if constexpr (kIsMap<T>) {
           value.clear();
           if constexpr (detail::HasReserve<T>) {
             value.reserve(count);
@@ -696,7 +676,7 @@ template<typename T>
 concept IsList = kIsSpecialization<T, std::vector>;
 
 template<typename T>
-concept IsOrderedMap = IsMap<T> && requires { typename T::key_compare; };
+concept IsOrderedMap = kIsMap<T> && requires { typename T::key_compare; };
 
 template<typename T>
 struct ListChange {
@@ -963,7 +943,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
         THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
       }
       src.OnScopeEnd();
-    } else if constexpr (detail::IsMap<T>) {
+    } else if constexpr (kIsMap<T>) {
       using Key = T::key_type;
       value.clear();
       src.ForEachObjectField([&](std::string_view name) {
@@ -1047,7 +1027,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
             }
           });
       });
-    } else if constexpr (detail::IsSet<T>) {
+    } else if constexpr (kIsSet<T>) {
       value.clear();
       src.ForEachListElement([&] {
         typename T::value_type v;
@@ -1100,7 +1080,7 @@ void WriteObject(Sink& b, const U& in, const A& arg = {}) {
       b.OnSeparator();
       std::visit([&](const auto& v) { self(v); }, value);
       b.OnListEnd();
-    } else if constexpr (detail::IsMap<T>) {
+    } else if constexpr (kIsMap<T>) {
       b.OnObjectBegin();
       bool first = true;
       for (auto& [k, v] : value) {

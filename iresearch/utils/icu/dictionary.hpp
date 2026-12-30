@@ -54,7 +54,7 @@ class EngineText {
 
   int32_t NativeIndex() const { return native[index]; }
   int32_t NativeLimit() const { return native[limit]; }
-  void SetNativeIndex(int32_t position);
+  void SetNativeIndex(int32_t position) { index = Find(position); }
   int32_t Next32() {
     if (index >= count) {
       return -1;
@@ -71,7 +71,7 @@ class EngineText {
     return static_cast<int32_t>(chars[--index]);
   }
   void MoveIndex32(int32_t delta);
-  size_t ByteOffset(int32_t position) const;
+  size_t ByteOffset(int32_t position) const { return bytes[Find(position)]; }
 
  private:
   size_t Find(int32_t position) const;

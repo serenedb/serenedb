@@ -42,7 +42,8 @@ struct AutomatonOptions {
 
   AutomatonOptions() = default;
   AutomatonOptions(bytes_view pattern, PatternKind kind);
-  AutomatonOptions(bytes_view pattern, TermAcceptorSource::ptr source);
+  AutomatonOptions(bytes_view pattern, TermAcceptorSource::ptr source)
+    : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
   bool operator==(const AutomatonOptions& rhs) const noexcept {
     return pattern == rhs.pattern && kind == rhs.kind && merge == rhs.merge;

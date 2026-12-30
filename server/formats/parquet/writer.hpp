@@ -128,7 +128,7 @@ struct ParquetWriteLocalState : public LocalFunctionData {
 
 struct ParquetWriteGlobalState final : public CopyFileGlobalState {
  public:
-  ParquetWriteGlobalState();
+  ParquetWriteGlobalState() = default;
   CopyFileWriter& File() final;
   void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) final;
 

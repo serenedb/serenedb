@@ -501,11 +501,6 @@ static bool CanUseParquetMetadataStatistics(
 }
 
 LogicalType ParquetReader::DeriveLogicalType(
-  const SchemaElement& s_ele, ParquetColumnSchema& schema) const {
-  return DeriveLogicalType(s_ele, parquet_options, schema);
-}
-
-LogicalType ParquetReader::DeriveLogicalType(
   const SchemaElement& s_ele, const ParquetOptions& parquet_options,
   ParquetColumnSchema& schema) {
   // inner node
@@ -1560,8 +1555,6 @@ ParquetReader::ParquetReader(
   InitializeSchema(context_p);
 }
 
-ParquetReader::~ParquetReader() = default;
-
 const FileMetaData* ParquetReader::GetFileMetadata() const {
   D_ASSERT(metadata);
   D_ASSERT(metadata->metadata);
@@ -1575,12 +1568,6 @@ AllocatedData ParquetReader::ReadEncrypted(
   return ParquetCrypto::ReadPlain(
     transport, parquet_options.encryption_config->GetFooterKey(),
     aad_crypto_metadata);
-}
-
-uint32_t ParquetReader::ReadData(ThriftFileTransport& transport,
-                                 const data_ptr_t buffer,
-                                 const uint32_t buffer_size) const {
-  return transport.read(buffer, buffer_size);
 }
 
 uint32_t ParquetReader::ReadDataEncrypted(
@@ -1873,10 +1860,6 @@ static bool TryGetBloomFilterLeaf(ColumnReader& column_reader,
          TryGetInBloomFilterLeaf(column_reader, expr, leaf_reader, leaf_filter);
 }
 
-ColumnReader& ParquetReaderScanState::GetColumnReader(idx_t i) {
-  return *column_readers[i];
-}
-
 optional_ptr<ParquetScanFilter> ParquetReaderScanState::GetScanFilter(
   idx_t column) {
   if (column >= column_scan_filters.size() ||
@@ -2013,22 +1996,12 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext& context,
                                group.columns, *state.transport);
 }
 
-idx_t ParquetReader::NumRows() const {
-  return NumericCast<idx_t>(GetFileMetadata()->num_rows);
-}
-
-idx_t ParquetReader::NumRowGroups() const {
-  return GetFileMetadata()->row_groups.size();
-}
-
 ParquetScanFilter::ParquetScanFilter(ClientContext& context,
                                      ProjectionIndex filter_idx,
                                      TableFilter& filter)
   : filter_idx(filter_idx), filter(filter) {
   filter_state = ExpressionFilterState::Initialize(context, filter);
 }
-
-ParquetScanFilter::~ParquetScanFilter() = default;
 
 std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(
   ClientContext& context) const {

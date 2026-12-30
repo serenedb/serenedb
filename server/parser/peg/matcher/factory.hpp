@@ -33,10 +33,10 @@ using compiled_rules_map_t =
 class MatcherFactory {
  private:
   struct MatcherConstructionState {
-    void Register(string_t rule_name);
+    void Register(string_t rule_name) { unconstructed.insert(rule_name); }
     void Schedule(string_t rule_name);
-    bool Begin(string_t rule_name);
-    bool HasScheduled() const;
+    bool Begin(string_t rule_name) { return unconstructed.erase(rule_name); }
+    bool HasScheduled() const { return !pending.empty(); }
     string_t TakeNext();
 
    private:
@@ -48,8 +48,13 @@ class MatcherFactory {
  public:
   MatcherFactory(MatcherAllocator& allocator, const ParsedGrammar& grammar_p,
                  const compiled_rules_map_t& rules,
-                 const PEGKeywordHelper& keyword_helper,
-                 terminal_rule_overrides_t terminal_rule_overrides_p);
+                 const PEGKeywordHelper& keyword_helper_p,
+                 terminal_rule_overrides_t terminal_rule_overrides_p)
+    : allocator(allocator),
+      grammar(grammar_p),
+      rules(rules),
+      keyword_helper(keyword_helper_p),
+      terminal_rule_overrides(std::move(terminal_rule_overrides_p)) {}
   virtual ~MatcherFactory() = default;
 
  public:
@@ -65,10 +70,16 @@ class MatcherFactory {
   OptionalMatcher& Optional(Matcher& matcher) const;
   RepeatMatcher& Repeat(Matcher& matcher) const;
 
-  void AddKeywordOverride(const char* name, KeywordInfo keyword_info);
+  void AddKeywordOverride(const char* name, KeywordInfo info) {
+    keyword_overrides.emplace(name, info);
+  }
   void AddRuleOverride(const char* name, std::unique_ptr<Matcher>&& matcher_p);
-  void AddPackratMemoizedRule(const char* name);
-  void SuppressSuggestions(const char* name);
+  void AddPackratMemoizedRule(const char* name) {
+    packrat_memoized_rules.insert(name);
+  }
+  void SuppressSuggestions(const char* name) {
+    no_suggestion_rules.insert(name);
+  }
   Matcher& CreateMatcher(string_t rule_name);
   Matcher& CreateMatcher(
     string_t rule_name,

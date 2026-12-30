@@ -63,7 +63,9 @@ class LocalFileSystem : public FileSystem {
   //! with zero on all attributes on error
   timestamp_t GetLastModifiedTime(FileHandle& handle) override;
   //! Returns a tag that uniquely identifies the version of the file
-  std::string GetVersionTag(FileHandle& handle) override;
+  std::string GetVersionTag(FileHandle& handle) override {
+    return handle.Stats().version_tag;
+  }
   //! Returns the file last modified time of a file handle, returns timespec
   //! with zero on all attributes on error
   FileType GetFileType(FileHandle& handle) override;
@@ -139,11 +141,11 @@ class LocalFileSystem : public FileSystem {
   idx_t SeekPosition(FileHandle& handle) override;
 
   //! Whether or not we can seek into the file
-  bool CanSeek() override;
+  bool CanSeek() override { return true; }
   //! Whether or not the FS handles plain files on disk. This is relevant for
   //! certain optimizations, as random reads in a file on-disk are much cheaper
   //! than e.g. random reads in a file over the network
-  bool OnDiskFile(FileHandle& handle) override;
+  bool OnDiskFile(FileHandle& handle) override { return true; }
 
   bool IsLocalFileSystem() const override { return true; }
 

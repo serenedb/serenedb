@@ -66,12 +66,6 @@ ClientContext& ExpressionState::GetContext() {
   return root.executor->GetContext();
 }
 
-ExpressionState::ExpressionState(const Expression& expr,
-                                 ExpressionExecutorState& root)
-  : expr(expr), root(root) {}
-
-ExpressionExecutorState::ExpressionExecutorState() {}
-
 void ExpressionState::Verify(ExpressionExecutorState& root_executor) {
   D_ASSERT(&root_executor == &root);
   for (auto& entry : child_states) {

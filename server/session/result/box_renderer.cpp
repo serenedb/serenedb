@@ -33,10 +33,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Result Renderer
 //===--------------------------------------------------------------------===//
-BaseResultRenderer::BaseResultRenderer()
-  : invalid_type(LogicalTypeId::INVALID) {}
-
-BaseResultRenderer::~BaseResultRenderer() = default;
 
 BaseResultRenderer& BaseResultRenderer::operator<<(char c) {
   RenderLayout(std::string_view(&c, 1));
@@ -75,11 +71,6 @@ void BaseResultRenderer::Render(ResultRenderType render_mode,
     default:
       throw InternalException("Unsupported type for result renderer");
   }
-}
-
-void BaseResultRenderer::SetResultTypes(
-  std::vector<LogicalType> new_column_types) {
-  column_types = std::move(new_column_types);
 }
 
 void BaseResultRenderer::SetValueColumn(optional_idx index) {
@@ -2461,8 +2452,6 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer& ss,
 //===--------------------------------------------------------------------===//
 // Box Renderer
 //===--------------------------------------------------------------------===//
-BoxRenderer::BoxRenderer(BoxRendererConfig config_p)
-  : config(std::move(config_p)) {}
 
 std::unique_ptr<BoxRendererState> BoxRenderer::Prepare(
   BoxRendererContext& context, const std::vector<std::string>& names,

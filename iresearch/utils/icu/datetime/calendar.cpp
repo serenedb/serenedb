@@ -662,10 +662,6 @@ int32_t FieldCalendar::GetLocalDOW() const {
   return dow_local;
 }
 
-FieldCalendar::ResolutionTable FieldCalendar::GetDatePrecedence() const {
-  return DATE_PRECEDENCE;
-}
-
 int32_t FieldCalendar::HandleGetExtendedYearFromWeekFields(int32_t year_woy,
                                                            int32_t woy) {
   const auto best_field = ResolveFields(GetDatePrecedence());
@@ -848,9 +844,6 @@ void FieldCalendar::ComputeWeekFields() {
 //===--------------------------------------------------------------------===//
 // Arithmetic
 //===--------------------------------------------------------------------===//
-void FieldCalendar::Add(CalendarField field, int32_t amount) {
-  AddChecked(field, amount);
-}
 
 void FieldCalendar::AddChecked(CalendarField field, int32_t amount) {
   if (failed) {

@@ -38,11 +38,6 @@
 
 namespace duckdb {
 
-std::unique_ptr<MultiFileReader> IcebergAvroMultiFileReader::CreateInstance(
-  const BoundTableFunction& table) {
-  return std::make_unique<IcebergAvroMultiFileReader>(table.function_info);
-}
-
 static std::optional<int32_t> TryGetMetadataInt(
   const InsertionOrderPreservingMap<Value>& metadata, const std::string& key) {
   auto entry = metadata.find(key);

@@ -1399,8 +1399,6 @@ void ParquetWriter::SetWrittenStatistics(
   //! FinalizeSchema() is called
 }
 
-ParquetWriteGlobalState::ParquetWriteGlobalState() = default;
-
 CopyFileWriter& ParquetWriteGlobalState::File() { return writer->File(); }
 
 void ParquetWriteGlobalState::SetWrittenStatistics(

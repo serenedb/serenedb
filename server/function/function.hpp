@@ -89,7 +89,7 @@ struct FunctionData : Castable {
 };
 
 struct TableFunctionData : FunctionData {
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override { return nullptr; }
   bool Equals(const FunctionData&) const override { return false; }
 
   std::vector<idx_t> column_ids;
@@ -315,7 +315,9 @@ class SimpleFunction : public Function {
                  LogicalType return_type,
                  LogicalType varargs = LogicalTypeId::INVALID);
 
-  std::string ToString() const;
+  std::string ToString() const {
+    return absl::StrCat(SQLIdentifier::ToString(name), signature.ToString());
+  }
 
   template<typename Self>
   auto& GetSignature(this Self& self) noexcept {

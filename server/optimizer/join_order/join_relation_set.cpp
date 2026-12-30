@@ -24,8 +24,6 @@ JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
 
 // LCOV_EXCL_STOP
 
-bool JoinRelationSet::Empty() const { return count == 0; }
-
 //! Returns true if sub is a subset of super
 bool JoinRelationSet::IsSubset(const JoinRelationSet& super,
                                const JoinRelationSet& sub) {

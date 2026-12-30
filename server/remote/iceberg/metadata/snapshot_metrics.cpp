@@ -363,10 +363,6 @@ void IcebergSnapshotMetrics::RemoveManifestEntry(
   }
 }
 
-bool IcebergSnapshotMetrics::HasTotalFilesSize() const {
-  return metrics.count(IcebergSnapshotMetricType::TOTAL_FILES_SIZE) != 0;
-}
-
 void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
   if (total_files_size < 0) {
     throw InvalidConfigurationException(

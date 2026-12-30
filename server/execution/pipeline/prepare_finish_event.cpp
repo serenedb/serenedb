@@ -13,10 +13,6 @@
 
 namespace duckdb {
 
-PipelinePrepareFinishEvent::PipelinePrepareFinishEvent(
-  std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
-
 class PipelinePreFinishTask : public ExecutorTask {
  public:
   explicit PipelinePreFinishTask(Pipeline& pipeline_p,
@@ -39,7 +35,5 @@ class PipelinePreFinishTask : public ExecutorTask {
 void PipelinePrepareFinishEvent::Schedule() {
   ScheduleOne<PipelinePreFinishTask>();
 }
-
-void PipelinePrepareFinishEvent::FinishEvent() {}
 
 }  // namespace duckdb

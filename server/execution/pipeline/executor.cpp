@@ -253,10 +253,6 @@ void Executor::VerifyScheduledEventsInternal(
   recursion_stack[vertex] = false;
 }
 
-void Executor::AddRecursiveCTE(PhysicalOperator& rec_cte) {
-  recursive_ctes.emplace_back(rec_cte);
-}
-
 bool Executor::NextExecutor() {
   if (root_pipeline_idx >= root_pipelines.size()) {
     return false;
@@ -614,10 +610,6 @@ void Executor::NotifyFinished() {
   }
 }
 
-bool Executor::ExecutionIsFinished() {
-  return completed_pipelines >= total_pipelines || HasError();
-}
-
 QueryResultState Executor::ExecuteTask(
   std::function<void()> on_reschedule_arg) {
   DriverScope driver_scope(*this);
@@ -806,10 +798,6 @@ void Executor::PushError(ErrorData exception) {
   NotifyFinished();
 }
 
-bool Executor::HasError() { return error_manager.HasError(); }
-
-ErrorData Executor::GetError() { return error_manager.GetError(); }
-
 void Executor::ThrowException() { error_manager.ThrowException(); }
 
 void Executor::Flush(ThreadContext& thread_context) {
@@ -842,10 +830,6 @@ idx_t Executor::GetPipelinesProgress(
   }
   return count_invalid;
 }  // LCOV_EXCL_STOP
-
-bool Executor::HasResultCollector() {
-  return physical_plan->type == PhysicalOperatorType::RESULT_COLLECTOR;
-}
 
 bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {

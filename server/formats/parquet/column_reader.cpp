@@ -75,11 +75,7 @@ ColumnReader::ColumnReader(const ParquetReader& reader,
     aad_crypto_metadata(reader.allocator),
     header_arena(reader.allocator) {}
 
-ColumnReader::~ColumnReader() = default;
-
 Allocator& ColumnReader::GetAllocator() { return reader.allocator; }
-
-const ParquetReader& ColumnReader::Reader() { return reader; }
 
 void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
                                     bool allow_merge) {
@@ -156,8 +152,6 @@ idx_t ColumnReader::FileOffset() const {
   return min_offset;
 }
 
-idx_t ColumnReader::GroupRowsAvailable() { return group_rows_available; }
-
 bool ColumnReader::AllValuesAreNull() const {
   // for repeated columns the null_count/num_values statistics do not reliably
   // indicate that every value is NULL (num_values counts leaf slots, not rows),
@@ -183,12 +177,6 @@ void ColumnReader::Plain(ByteBuffer& plain_data, uint8_t* defines,
                          idx_t num_values,  // NOLINT
                          idx_t result_offset, Vector& result) {
   throw NotImplementedException("Plain not implemented");
-}
-
-void ColumnReader::Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
-                         uint8_t* defines, idx_t num_values,
-                         idx_t result_offset, Vector& result) {
-  Plain(*plain_data, defines, num_values, result_offset, result);
 }
 
 void ColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
@@ -440,8 +428,6 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
   }
   ResetPage();
 }
-
-void ColumnReader::ResetPage() {}
 
 void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   D_ASSERT(page_hdr.type == PageType::DATA_PAGE_V2);
@@ -1030,8 +1016,6 @@ void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
   filter_state.executor->FilterSelection(sel, v, scan_count,
                                          approved_tuple_count);
 }
-
-void ColumnReader::Skip(idx_t num_values) { pending_skips += num_values; }
 
 void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,
                                      data_ptr_t repeat_out) {

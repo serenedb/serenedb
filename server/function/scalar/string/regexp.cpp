@@ -69,16 +69,6 @@ static bool RegexOptionsEquals(const re2::RE2::Options& opt_a,
   return opt_a.case_sensitive() == opt_b.case_sensitive();
 }
 
-RegexpBaseBindData::RegexpBaseBindData() : constant_pattern(false) {}
-RegexpBaseBindData::RegexpBaseBindData(re2::RE2::Options options,
-                                       std::string constant_string_p,
-                                       bool constant_pattern)
-  : options(options),
-    constant_string(std::move(constant_string_p)),
-    constant_pattern(constant_pattern) {}
-
-RegexpBaseBindData::~RegexpBaseBindData() = default;
-
 bool RegexpBaseBindData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<RegexpBaseBindData>(other_p);
   return constant_pattern == other.constant_pattern &&
@@ -115,17 +105,6 @@ RegexpMatchesBindData::RegexpMatchesBindData(re2::RE2::Options options,
     range_success = false;
   }
 }
-
-RegexpMatchesBindData::RegexpMatchesBindData(re2::RE2::Options options,
-                                             std::string constant_string_p,
-                                             bool constant_pattern,
-                                             std::string range_min_p,
-                                             std::string range_max_p,
-                                             bool range_success)
-  : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern),
-    range_success(range_success),
-    range_min(std::move(range_min_p)),
-    range_max(std::move(range_max_p)) {}
 
 std::unique_ptr<FunctionData> RegexpMatchesBindData::Copy() const {
   return std::make_unique<RegexpMatchesBindData>(options, constant_string,
@@ -199,14 +178,6 @@ static void RegexpMatchesFunction(DataChunk& args, ExpressionState& state,
 //===--------------------------------------------------------------------===//
 // Regexp Replace
 //===--------------------------------------------------------------------===//
-RegexpReplaceBindData::RegexpReplaceBindData() : global_replace(false) {}
-
-RegexpReplaceBindData::RegexpReplaceBindData(re2::RE2::Options options,
-                                             std::string constant_string_p,
-                                             bool constant_pattern,
-                                             bool global_replace)
-  : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern),
-    global_replace(global_replace) {}
 
 std::unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
   return std::make_unique<RegexpReplaceBindData>(
@@ -447,15 +418,6 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
 //===--------------------------------------------------------------------===//
 // Regexp Extract
 //===--------------------------------------------------------------------===//
-
-RegexpExtractBindData::RegexpExtractBindData(re2::RE2::Options options,
-                                             std::string constant_string_p,
-                                             bool constant_pattern,
-                                             int8_t group_index,
-                                             bool no_match_returns_input)
-  : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern),
-    group_index(group_index),
-    no_match_returns_input(no_match_returns_input) {}
 
 std::unique_ptr<FunctionData> RegexpExtractBindData::Copy() const {
   return std::make_unique<RegexpExtractBindData>(options, constant_string,

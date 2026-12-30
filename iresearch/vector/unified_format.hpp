@@ -27,7 +27,7 @@
 namespace duckdb {
 
 struct UnifiedVectorFormat {
-  UnifiedVectorFormat();
+  UnifiedVectorFormat() {}
   // disable copy constructors
   UnifiedVectorFormat(const UnifiedVectorFormat& other) = delete;
   UnifiedVectorFormat& operator=(const UnifiedVectorFormat&) = delete;
@@ -78,22 +78,34 @@ struct RecursiveUnifiedVectorFormat {
 struct UnifiedVariantVector {
   //! The 'keys' list (dictionary)
   static const UnifiedVectorFormat& GetKeys(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[0].unified;
+  }
   //! The 'keys' list entry
   static const UnifiedVectorFormat& GetKeysEntry(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[0].children[0].unified;
+  }
   //! The 'children' list
   static const UnifiedVectorFormat& GetChildren(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[1].unified;
+  }
   //! The 'keys_index' inside the 'children' list
   static const UnifiedVectorFormat& GetChildrenKeysIndex(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[1].children[0].children[0].unified;
+  }
   //! The 'values_index' inside the 'children' list
   static const UnifiedVectorFormat& GetChildrenValuesIndex(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[1].children[0].children[1].unified;
+  }
   //! The 'values' list
   static const UnifiedVectorFormat& GetValues(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[2].unified;
+  }
   //! The 'type_id' inside the 'values' list
   static const UnifiedVectorFormat& GetValuesTypeId(
     const RecursiveUnifiedVectorFormat& vec);
@@ -102,7 +114,9 @@ struct UnifiedVariantVector {
     const RecursiveUnifiedVectorFormat& vec);
   //! The binary blob 'data' encoding the Variant for the row
   static const UnifiedVectorFormat& GetData(
-    const RecursiveUnifiedVectorFormat& vec);
+    const RecursiveUnifiedVectorFormat& vec) {
+    return vec.children[3].unified;
+  }
 };
 
 struct ConsecutiveChildListInfo {

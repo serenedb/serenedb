@@ -132,23 +132,10 @@ struct NestedValueInfo : public ExtraValueInfo {
 //===--------------------------------------------------------------------===//
 // Value
 //===--------------------------------------------------------------------===//
-Value::Value(LogicalType type) : type_(std::move(type)), is_null(true) {}
-
-Value::Value(int32_t val) : Value(LogicalType::INTEGER, val) {}
-
-Value::Value(bool val) : Value(LogicalType::BOOLEAN, val) {}
-
-Value::Value(int64_t val) : Value(LogicalType::BIGINT, val) {}
-
-Value::Value(float val) : Value(LogicalType::FLOAT, val) {}
-
-Value::Value(double val) : Value(LogicalType::DOUBLE, val) {}
 
 Value::Value(const Identifier& val) : Value(val.GetIdentifierName()) {}
 
 Value::Value(const char* val) : Value(absl::NullSafeStringView(val)) {}
-
-Value::Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {}
 
 Value::Value(string_t val) : Value(val.AsView()) {}
 
@@ -166,16 +153,6 @@ Value::Value(std::string val)
 
 Value::Value(std::string_view val)
   : Value(LogicalType::VARCHAR, ValidText(val)) {}
-
-Value::~Value() = default;
-
-Value::Value(const Value& other) = default;
-
-Value::Value(Value&& other) noexcept = default;
-
-Value& Value::operator=(const Value& other) = default;
-
-Value& Value::operator=(Value&& other) noexcept = default;
 
 template<bool MAX, typename T>
 static T Bound() {
@@ -283,96 +260,6 @@ Value Value::NegativeInfinity(const LogicalType& type) {
   return InfinityValue<true>(type);
 }
 
-Value Value::BOOLEAN(bool value) { return Value(LogicalType::BOOLEAN, value); }
-
-Value Value::TINYINT(int8_t value) {
-  return Value(LogicalType::TINYINT, value);
-}
-
-Value Value::SMALLINT(int16_t value) {
-  return Value(LogicalType::SMALLINT, value);
-}
-
-Value Value::INTEGER(int32_t value) {
-  return Value(LogicalType::INTEGER, value);
-}
-
-Value Value::BIGINT(int64_t value) { return Value(LogicalType::BIGINT, value); }
-
-Value Value::HUGEINT(hugeint_t value) {
-  return Value(LogicalType::HUGEINT, value);
-}
-
-Value Value::UHUGEINT(uhugeint_t value) {
-  return Value(LogicalType::UHUGEINT, value);
-}
-
-Value Value::UUID(hugeint_t value) { return Value(LogicalType::UUID, value); }
-
-Value Value::UTINYINT(uint8_t value) {
-  return Value(LogicalType::UTINYINT, value);
-}
-
-Value Value::USMALLINT(uint16_t value) {
-  return Value(LogicalType::USMALLINT, value);
-}
-
-Value Value::UINTEGER(uint32_t value) {
-  return Value(LogicalType::UINTEGER, value);
-}
-
-Value Value::UBIGINT(uint64_t value) {
-  return Value(LogicalType::UBIGINT, value);
-}
-
-Value Value::FLOAT(float value) { return Value(LogicalType::FLOAT, value); }
-
-Value Value::DOUBLE(double value) { return Value(LogicalType::DOUBLE, value); }
-
-Value Value::POINTER(uintptr_t value) {
-  return Value(LogicalType::POINTER, value);
-}
-
-Value Value::DATE(date_t value) { return Value(LogicalType::DATE, value); }
-
-Value Value::TIME(dtime_t value) { return Value(LogicalType::TIME, value); }
-
-Value Value::TIME_NS(dtime_ns_t value) {
-  return Value(LogicalType::TIME_NS, value);
-}
-
-Value Value::TIMETZ(dtime_tz_t value) {
-  return Value(LogicalType::TIME_TZ, value);
-}
-
-Value Value::TIMESTAMP(timestamp_t value) {
-  return Value(LogicalType::TIMESTAMP, value);
-}
-
-Value Value::TIMESTAMPSEC(timestamp_sec_t value) {
-  return Value(LogicalType::TIMESTAMP_S, value);
-}
-
-Value Value::TIMESTAMPMS(timestamp_ms_t value) {
-  return Value(LogicalType::TIMESTAMP_MS, value);
-}
-
-Value Value::TIMESTAMPNS(timestamp_ns_t value) {
-  return Value(LogicalType::TIMESTAMP_NS, value);
-}
-
-Value Value::TIMESTAMPTZ(timestamp_tz_t value) {
-  return Value(LogicalType::TIMESTAMP_TZ, value);
-}
-
-Value Value::TIMESTAMPTZNS(timestamp_tz_ns_t value) {
-  return Value(LogicalType::TIMESTAMP_TZ_NS, value);
-}
-
-Value Value::INTERVAL(interval_t value) {
-  return Value(LogicalType::INTERVAL, value);
-}
-
 Value Value::INTERVAL(int32_t months, int32_t days, int64_t micros) {
   return INTERVAL({.months = months, .days = days, .micros = micros});
 }
@@ -383,14 +270,6 @@ Value Value::UUID(const std::string& value) {
 
 bool Value::StringIsValid(const char* str, idx_t length) {
   return irs::utf8_utils::IsValid(str, length);
-}
-
-Value Value::DECIMAL(int16_t value, uint8_t width, uint8_t scale) {
-  return Value::DECIMAL(int64_t(value), width, scale);
-}
-
-Value Value::DECIMAL(int32_t value, uint8_t width, uint8_t scale) {
-  return Value::DECIMAL(int64_t(value), width, scale);
 }
 
 Value Value::DECIMAL(int64_t value, uint8_t width, uint8_t scale) {
@@ -409,10 +288,6 @@ Value Value::DECIMAL(hugeint_t value, uint8_t width, uint8_t scale) {
   D_ASSERT(width >= Decimal::MAX_WIDTH_INT64 &&
            width <= Decimal::MAX_WIDTH_INT128);
   return Value(LogicalType::DECIMAL(width, scale), value);
-}
-
-Value Value::TIMESTAMP(date_t date, dtime_t time) {
-  return Value::TIMESTAMP(Timestamp::FromDatetime(date, time));
 }
 
 Value Value::STRUCT(const LogicalType& type, std::vector<Value> struct_values) {
@@ -1052,21 +927,9 @@ const std::vector<Value>& Value::Children(PhysicalType type) const {
   return value_info_->Get<NestedValueInfo>().GetValues();
 }
 
-const std::vector<Value>& StructValue::GetChildren(const Value& value) {
-  return value.Children(PhysicalType::STRUCT);
-}
-
 const std::vector<Value>& MapValue::GetChildren(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::MAP);
   return value.Children(PhysicalType::LIST);
-}
-
-const std::vector<Value>& ListValue::GetChildren(const Value& value) {
-  return value.Children(PhysicalType::LIST);
-}
-
-const std::vector<Value>& ArrayValue::GetChildren(const Value& value) {
-  return value.Children(PhysicalType::ARRAY);
 }
 
 const std::vector<Value>& ListOrArrayChildren(const Value& value) {
@@ -1140,14 +1003,6 @@ bool Value::operator<=(const Value& rhs) const {
 
 bool Value::operator>=(const Value& rhs) const {
   return ValueOperations::GreaterThanEquals(*this, rhs);
-}
-
-bool Value::operator==(const int64_t& rhs) const {
-  return *this == Value::Numeric(type_, rhs);
-}
-
-bool Value::operator>(const int64_t& rhs) const {
-  return *this > Value::Numeric(type_, rhs);
 }
 
 std::optional<Value> Value::TryCastAs(CastFunctionSet& set,

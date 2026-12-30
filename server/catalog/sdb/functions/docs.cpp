@@ -38,6 +38,7 @@
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -176,8 +177,7 @@ std::vector<Row> ProduceDocs(const Args&, const Claim& claim, Content content) {
     return Rows(ListPrefix(claim.prefix.value_or(""), false, content));
   }
   auto paths = claim.paths;
-  absl::c_sort(paths);
-  paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+  irs::containers::SortUnique(paths);
   std::vector<Row> rows;
   for (const auto& path : paths) {
     if (auto entry = EntryAt(path, content)) {

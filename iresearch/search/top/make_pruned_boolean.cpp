@@ -148,10 +148,9 @@ std::optional<NestedPlan> PlanNested(
         })) {
     return std::nullopt;
   }
-  const auto lead = std::find_if(clauses.begin(), clauses.end(),
-                                 [](const NestedClause& clause) {
-                                   return !clause.constant && !clause.phrase;
-                                 });
+  const auto lead = absl::c_find_if(clauses, [](const NestedClause& clause) {
+    return !clause.constant && !clause.phrase;
+  });
   if (lead == clauses.end() ||
       std::any_of(clauses.begin(), lead, [](const NestedClause& clause) {
         return clause.phrase != nullptr;

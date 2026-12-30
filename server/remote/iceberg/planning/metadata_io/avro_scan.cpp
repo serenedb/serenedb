@@ -57,14 +57,4 @@ std::unique_ptr<AvroScan> AvroScan::ScanManifestList(
   return std::make_unique<AvroScan>(path, context, std::move(avro_scan_info));
 }
 
-void AvroScan::InitializeChunk(DataChunk& chunk) const {
-  chunk.Initialize(context, files.types, STANDARD_VECTOR_SIZE);
-}
-
-const std::vector<column_t>& AvroScan::GetColumnIds() const {
-  return column_ids;
-}
-
-idx_t AvroScan::IcebergVersion() const { return scan_info->IcebergVersion(); }
-
 }  // namespace duckdb

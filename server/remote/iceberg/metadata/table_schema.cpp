@@ -220,11 +220,6 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::RemoveColumn(
   return res;
 }
 
-const LogicalType& IcebergTableSchema::GetColumnTypeFromFieldId(
-  idx_t field_id) const {
-  return GetColumnByFieldId(field_id).type;
-}
-
 bool IcebergTableSchema::Equals(const IcebergTableSchema& other) const {
   if (columns.size() != other.columns.size()) {
     return false;

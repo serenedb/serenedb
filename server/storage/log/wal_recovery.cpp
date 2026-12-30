@@ -34,6 +34,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -183,8 +184,7 @@ std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
                          [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
-  absl::c_sort(ids);
-  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  irs::containers::SortUnique(ids);
   return ids;
 }
 

@@ -30,7 +30,9 @@ struct ICUMakeDate : public ICUDateFunc {
 
   static void AddCasts(BuiltinFunctions& loader);
 
-  static date_t ToDate(ClientContext& context, timestamp_tz_t instant);
+  static date_t ToDate(ClientContext& context, timestamp_tz_t instant) {
+    return Operation(BindData::Gregorian(context)->calendar.get(), instant);
+  }
 };
 
 struct ICUToTimeTZ : public ICUDateFunc {

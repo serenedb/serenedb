@@ -25,16 +25,6 @@
 
 namespace duckdb {
 
-TemporaryMemoryState::TemporaryMemoryState(
-  TemporaryMemoryManager& temporary_memory_manager_p,
-  TemporaryMemoryLevel& session_p, idx_t minimum_reservation_p)
-  : temporary_memory_manager(temporary_memory_manager_p),
-    session(session_p),
-    remaining_size(0),
-    minimum_reservation(minimum_reservation_p),
-    reservation(0),
-    materialization_penalty(1) {}
-
 TemporaryMemoryState::~TemporaryMemoryState() {
   temporary_memory_manager.Unregister(*this);
 }
@@ -69,36 +59,16 @@ void TemporaryMemoryState::SetZero() {
   temporary_memory_manager.SetReservation(*this, 0);
 }
 
-idx_t TemporaryMemoryState::GetRemainingSize() const { return remaining_size; }
-
-void TemporaryMemoryState::SetMinimumReservation(
-  idx_t new_minimum_reservation) {
-  minimum_reservation = new_minimum_reservation;
-}
-
-idx_t TemporaryMemoryState::GetMinimumReservation() const {
-  return minimum_reservation;
-}
-
 void TemporaryMemoryState::UpdateReservation(ClientContext& context) {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   temporary_memory_manager.UpdateState(context, *this);
 }
-
-idx_t TemporaryMemoryState::GetReservation() const { return reservation; }
 
 void TemporaryMemoryState::SetMaterializationPenalty(
   idx_t new_materialization_penalty) {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   materialization_penalty = new_materialization_penalty;
 }
-
-idx_t TemporaryMemoryState::GetMaterializationPenalty() const {
-  return materialization_penalty;
-}
-
-TemporaryMemoryManager::TemporaryMemoryManager(const SharedBudget& root)
-  : process(root) {}
 
 idx_t TemporaryMemoryManager::DefaultMinimumReservation(
   idx_t memory_limit) const {

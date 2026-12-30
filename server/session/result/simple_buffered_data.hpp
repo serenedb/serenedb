@@ -36,8 +36,11 @@ class SimpleBufferedData : public BufferedData {
  public:
   SimpleBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                      ResultFormatContext format_context,
-                     std::shared_ptr<ResultFormat> format);
-  ~SimpleBufferedData() override;
+                     std::shared_ptr<ResultFormat> format)
+    : BufferedData(BufferedData::Type::SIMPLE, context, lifetime,
+                   std::move(format_context), std::move(format)),
+      buffered_count(0),
+      buffer_size(total_buffer_size) {}
 
  public:
   //! Buffer the finished unit, or block the sink when the unit does not fit.

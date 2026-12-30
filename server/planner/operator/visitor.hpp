@@ -65,7 +65,9 @@ class LogicalOperatorVisitor {
  public:
   virtual ~LogicalOperatorVisitor() = default;
 
-  virtual void VisitOperator(std::unique_ptr<LogicalOperator>& op);
+  virtual void VisitOperator(std::unique_ptr<LogicalOperator>& op) {
+    VisitOperator(*op);
+  }
   virtual void VisitOperator(LogicalOperator& op);
   virtual void VisitExpression(std::unique_ptr<Expression>* expression);
 

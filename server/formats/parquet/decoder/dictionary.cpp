@@ -168,10 +168,6 @@ void DictionaryDecoder::Skip(uint8_t* defines, idx_t skip_count) {
   dict_decoder->Skip(NumericCast<uint32_t>(valid_count));
 }
 
-bool DictionaryDecoder::CanFilter(const TableFilterState& filter_state) {
-  return dictionary_size > 0 && filter_state.can_cache;
-}
-
 void DictionaryDecoder::CreateFilterCache(TableFilterState& state) {
   filter_cache =
     state.CreateCache(dictionary->data, dictionary_size + can_have_nulls);

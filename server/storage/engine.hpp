@@ -98,7 +98,7 @@ class SearchEngine final {
 
   void StartTasks(const std::shared_ptr<Store>& store);
 
-  bool IsStopping() const noexcept;
+  bool IsStopping() const noexcept { return _runtime.IsStopping(); }
 
   irs::Workers BackgroundWorkers(size_t width) const noexcept {
     return {

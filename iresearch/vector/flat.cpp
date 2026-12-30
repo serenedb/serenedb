@@ -69,10 +69,6 @@ StandardVectorBuffer::StandardVectorBuffer(AllocatedData&& data_p,
   validity.Resize(capacity);
 }
 
-void StandardVectorBuffer::SetVectorType(VectorType new_vector_type) {
-  vector_type = new_vector_type;
-}
-
 void StandardVectorBuffer::ResetCapacity(idx_t capacity_p) {
   if (allocated_data.IsSet() && type_size != 0) {
     capacity_p =

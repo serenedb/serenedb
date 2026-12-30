@@ -38,7 +38,7 @@ class Optimizer {
   std::unique_ptr<LogicalOperator> LowerMandatoryAggregateRewrites(
     std::unique_ptr<LogicalOperator> plan);
   //! Return a reference to the client context of this optimizer
-  ClientContext& GetContext();
+  ClientContext& GetContext() { return context; }
   //! Whether the specific optimizer is disabled
   bool OptimizerDisabled(OptimizerType type);
   static bool OptimizerDisabledInternal(ClientContext& context,

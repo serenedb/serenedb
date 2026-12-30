@@ -32,7 +32,7 @@ namespace duckdb {
 //! lock
 class RetainedResultCollection {
  public:
-  virtual ~RetainedResultCollection();
+  virtual ~RetainedResultCollection() = default;
 
  public:
   virtual void Append(DataChunk& chunk, idx_t batch_index) = 0;
@@ -57,8 +57,8 @@ class ChunkRetainedCollection : public RetainedResultCollection {
   //! Adopts an already finalized collection, for a detached result built
   //! directly over one
   explicit ChunkRetainedCollection(
-    std::unique_ptr<ColumnDataCollection> collection);
-  ~ChunkRetainedCollection() override;
+    std::unique_ptr<ColumnDataCollection> collection_p)
+    : batch_ordered(false), collection(std::move(collection_p)) {}
 
  public:
   void Append(DataChunk& chunk, idx_t batch_index) override;

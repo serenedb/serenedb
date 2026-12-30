@@ -472,10 +472,6 @@ void LambdaCaptures::Reset(idx_t rows_p) {
   }
 }
 
-bool LambdaCaptures::AllConstant(const Vector& list) const {
-  return all_constant && list.GetVectorType() == VectorType::CONSTANT_VECTOR;
-}
-
 void LambdaCaptures::SetRows(const SelectionVector& rows_p, idx_t count,
                              bool consecutive, idx_t first) {
   rows = &rows_p;

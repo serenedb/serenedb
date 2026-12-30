@@ -29,10 +29,6 @@
 
 namespace duckdb {
 
-FilterStatisticsOptimizer::FilterStatisticsOptimizer(Optimizer& optimizer,
-                                                     bool compares_lookup)
-  : optimizer(optimizer), compares_lookup(compares_lookup) {}
-
 bool FilterStatisticsOptimizer::ComparesLookup(const LogicalOperator& op) {
   return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
     return op.type == LogicalOperatorType::LOGICAL_FILTER &&

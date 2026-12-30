@@ -58,9 +58,6 @@ struct FilterTarget {
   std::vector<JoinFilterPushdownColumn> columns;
 };
 
-JoinFilterPushdownOptimizer::JoinFilterPushdownOptimizer(Optimizer& optimizer)
-  : optimizer(optimizer) {}
-
 static bool IsJoinFilterPushdownIntegralType(const LogicalType& type) {
   return type.IsIntegral() && GetTypeIdSize(type.InternalType()) <=
                                 GetTypeIdSize(PhysicalType::INT64);

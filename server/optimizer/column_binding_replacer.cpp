@@ -25,14 +25,6 @@
 
 namespace duckdb {
 
-ReplacementBinding::ReplacementBinding(ColumnBinding old_binding,
-                                       ColumnBinding new_binding,
-                                       LogicalType new_type)
-  : old_binding(old_binding),
-    new_binding(new_binding),
-    replace_type(true),
-    new_type(std::move(new_type)) {}
-
 optional_ptr<const ReplacementBinding> BindingReplacementGraph::Find(
   ColumnBinding old_binding) const {
   auto entry = replacement_positions.find(old_binding);
@@ -58,15 +50,6 @@ ReplacementBinding BindingReplacementGraph::ResolveReplacement(
     }
   }
   throw InternalException("Cyclic column binding replacements");
-}
-
-ColumnBinding BindingReplacementGraph::Resolve(ColumnBinding binding) const {
-  return ResolveReplacement(binding).new_binding;
-}
-
-void BindingReplacementGraph::Add(ColumnBinding old_binding,
-                                  ColumnBinding new_binding) {
-  Add(ReplacementBinding(old_binding, new_binding));
 }
 
 bool BindingReplacementGraph::TryAdd(const ReplacementBinding& replacement) {
@@ -129,8 +112,6 @@ void BindingReplacementGraph::AddTo(ColumnBindingReplacer& replacer) const {
     }
   }
 }
-
-ColumnBindingReplacer::ColumnBindingReplacer() {}
 
 void ColumnBindingReplacer::AddReplacements(
   const std::vector<ColumnBinding>& old_bindings,

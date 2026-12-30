@@ -313,10 +313,6 @@ data_ptr_t* RowGatherer::Rows() {
   return FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
 }
 
-size_t RowGatherer::RowsAhead() const {
-  return _row_lines == 0 ? 0 : _format.RowsTogether() / 2;
-}
-
 void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
                          std::span<const data_ptr_t> next) {
   const auto& all = *FlatVector::IncrementalSelectionVector();

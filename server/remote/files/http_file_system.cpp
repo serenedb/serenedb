@@ -111,8 +111,6 @@ HttpStore::HttpStore(std::string url, std::string display,
   _options = std::move(options);
 }
 
-std::string HttpStore::Display(std::string_view) const { return _display; }
-
 void HttpStore::Prepare(const Call& call, std::string& url,
                         http::HeaderMap& headers, Attempts&) {
   url = _url;

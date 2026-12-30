@@ -94,7 +94,7 @@ struct PartitionColumnDataAllocators {
 class PartitionedColumnData {
  public:
   std::unique_ptr<PartitionedColumnData> CreateShared();
-  virtual ~PartitionedColumnData();
+  virtual ~PartitionedColumnData() = default;
 
  public:
   //! Initializes a local state for parallel partitioning that can be merged
@@ -108,7 +108,9 @@ class PartitionedColumnData {
   //! Combine another PartitionedColumnData into this PartitionedColumnData
   void Combine(PartitionedColumnData& other);
   //! Get the partitions in this PartitionedColumnData
-  std::vector<std::unique_ptr<ColumnDataCollection>>& GetPartitions();
+  std::vector<std::unique_ptr<ColumnDataCollection>>& GetPartitions() {
+    return partitions;
+  }
 
  protected:
   //===--------------------------------------------------------------------===//
@@ -142,7 +144,11 @@ class PartitionedColumnData {
   //! PartitionedColumnData can only be instantiated by derived classes
   PartitionedColumnData(PartitionedColumnDataType type, ClientContext& context,
                         std::vector<LogicalType> types);
-  PartitionedColumnData(const PartitionedColumnData& other);
+  PartitionedColumnData(const PartitionedColumnData& other)
+    : type(other.type),
+      context(other.context),
+      types(other.types),
+      allocators(other.allocators) {}
 
   //! If the buffer is half full, we append to the partition
   idx_t HalfBufferSize() const {

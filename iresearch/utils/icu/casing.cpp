@@ -413,11 +413,6 @@ void GreekToUpper(const CaseData& data, const uint32_t* input, size_t size,
 
 }  // namespace
 
-void CaseMap::ToLower(CaseLocale locale, const uint32_t* input, size_t size,
-                      std::vector<uint32_t>& output) {
-  ToLower(locale, input, size, 0, size, output);
-}
-
 void CaseMap::ToLower(CaseLocale locale, const uint32_t* text, size_t size,
                       size_t begin, size_t end, std::vector<uint32_t>& output) {
   auto& data = GetData();

@@ -45,10 +45,6 @@ bool WindowSegmentTree::CanAggregate(const BoundWindowExpression& wexpr) {
          !wexpr.GetChildren().empty();
 }
 
-WindowSegmentTree::WindowSegmentTree(const BoundWindowExpression& wexpr,
-                                     WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr, shared) {}
-
 class WindowSegmentTreeGlobalState : public WindowAggregatorGlobalState {
  public:
   WindowSegmentTreeGlobalState(ClientContext& context,

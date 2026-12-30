@@ -169,10 +169,6 @@ TaskScheduler::TaskScheduler()
   : pool(std::make_unique<TaskSchedulerPool>()),
     background_account(CreateAccount(SchedulerClass::BACKGROUND)) {}
 
-void TaskScheduler::InterruptBackground() {
-  background_account->interrupts.Interrupt();
-}
-
 void TaskScheduler::Join() { pool->Join(*this); }
 
 TaskScheduler::~TaskScheduler() {
@@ -919,24 +915,12 @@ void TaskScheduler::FlushThread() {
   }
 }
 
-void TaskScheduler::ExecuteForever(std::atomic<bool>* marker) {
-  WorkerLoop(marker, false);
-}
-
-void TaskScheduler::ExecuteSpare(std::atomic<bool>* marker) {
-  WorkerLoop(marker, true);
-}
-
 idx_t TaskScheduler::NumberOfThreads() { return pool->NumberOfThreads(); }
 
 idx_t TaskScheduler::QueryThreads(ClientContext& context) {
   const auto pool = irs::Runtime::Get().Scheduler().NumberOfThreads();
   const auto& cap = context.config.threads;
   return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
-}
-
-idx_t TaskScheduler::NumberOfAsyncThreads() {
-  return async_threads.load(std::memory_order_relaxed);
 }
 
 idx_t TaskScheduler::QueryAsyncThreads(ClientContext& context) {
@@ -962,10 +946,6 @@ void TaskScheduler::SetThreads(idx_t total, idx_t external) {
       ERR_MSG("Number of threads can't be larger than ", MAX_WORKERS, "!"));
   }
   pool->SetThreads(total - external, external);
-}
-
-void TaskScheduler::SetAsyncThreads(idx_t n) {
-  async_threads.store(n, std::memory_order_relaxed);
 }
 
 idx_t TaskScheduler::GetEstimatedCPUId() {

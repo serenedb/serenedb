@@ -380,12 +380,6 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                    ctx.boost * GetBoost(), options(), *PlanGeo(options()));
 }
 
-PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
-                                                   StatsArena& stats,
-                                                   uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -403,12 +397,6 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
   }
   SDB_ASSERT(false);
   return QueryBuilder::Empty();
-}
-
-PrepareCollector::ptr GeoDistanceFilter::MakeCollectorImpl(const Scorer* scorer,
-                                                           StatsArena& stats,
-                                                           uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
 }
 
 namespace detail {

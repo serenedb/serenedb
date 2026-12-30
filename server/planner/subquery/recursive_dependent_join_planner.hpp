@@ -60,7 +60,9 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
   void RegisterCTEs(LogicalOperator& op);
   std::unique_ptr<Expression> VisitReplace(
     BoundSubqueryExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
+    std::unique_ptr<Expression>* expr_ptr) override {
+    return binder.PlanSubquery(expr, root);
+  }
 
   std::unique_ptr<LogicalOperator> root;
   Binder& binder;

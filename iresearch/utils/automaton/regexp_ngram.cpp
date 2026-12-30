@@ -35,6 +35,7 @@
 
 #include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "re2/regexp.h"
@@ -141,7 +142,7 @@ void Clean(RuneSet& set, bool suffix) {
   } else {
     absl::c_sort(set);
   }
-  set.erase(std::ranges::unique(set).begin(), set.end());
+  containers::Unique(set);
 }
 
 RuneSet Cross(std::span<const std::u32string> x,

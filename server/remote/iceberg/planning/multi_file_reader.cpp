@@ -146,11 +146,6 @@ IcebergMultiFileReader::IcebergMultiFileReader(
     Value::INTEGER(MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID);
 }
 
-std::unique_ptr<MultiFileReader> IcebergMultiFileReader::CreateInstance(
-  const BoundTableFunction& table) {
-  return std::make_unique<IcebergMultiFileReader>(table.function_info);
-}
-
 std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>&,
   const FileGlobInput&) {
@@ -225,15 +220,6 @@ IcebergMultiFileReaderGlobalState::~IcebergMultiFileReaderGlobalState() {
         dynamic_cast<const IcebergMultiFileList*>(file_list.get())) {
     iceberg_list->GetScanPlanner().StopPrefetch();
   }
-}
-
-std::unique_ptr<MultiFileReaderGlobalState>
-IcebergMultiFileReader::InitializeGlobalState(
-  ClientContext& context, const MultiFileOptions& file_options,
-  const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
-  std::span<const MultiFileColumnDefinition> global_columns,
-  const std::vector<ColumnIndex>& global_column_ids) {
-  return std::make_unique<IcebergMultiFileReaderGlobalState>(file_list);
 }
 
 // TODO: Audit equality-delete projection against Iceberg's normal projection

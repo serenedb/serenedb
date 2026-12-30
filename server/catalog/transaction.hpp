@@ -111,7 +111,9 @@ class Transaction final {
   bool HasClaim(const search::Store& store) const;
   void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
-  void ComputedFrom(const Object& object);
+  void ComputedFrom(const Object& object) {
+    _computed_from.push_back(object.header.oid);
+  }
   void ReleaseVersions(const search::Store& store);
   void AtEnd(absl::AnyInvocable<void(bool committed)> then) {
     _at_end.push_back(std::move(then));
@@ -122,7 +124,9 @@ class Transaction final {
   ProgressValue ProgressOf(const Object& object) const;
   void Took(const Object& sequence, Lsn place);
 
-  bool HasMade(Oid oid) const noexcept;
+  bool HasMade(Oid oid) const noexcept {
+    return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
+  }
   VersionPtr SecretsNow() const;
   const Object* Newest(Oid oid) const noexcept {
     return NewestVersionOf(oid).Find(oid).get();

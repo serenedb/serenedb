@@ -87,7 +87,7 @@ class QueryProfiler {
                                   std::reference_wrapper<ProfilingNode>>;
 
  public:
-  explicit QueryProfiler(ClientContext& context);
+  explicit QueryProfiler(ClientContext& context_p) : context(context_p) {}
 
  public:
   bool IsEnabled() const;
@@ -126,9 +126,11 @@ class QueryProfiler {
   }
   //! Start a timer for a string-keyed metric (use the template overload when
   //! possible).
-  MetricsTimer StartTimerInternal(std::string key);
+  MetricsTimer StartTimerInternal(std::string key) {
+    return MetricsTimer(query_metrics, std::move(key), IsEnabled());
+  }
 
-  void StartExplainAnalyze();
+  void StartExplainAnalyze() { is_explain_analyze = true; }
 
   //! Adds the timings gathered by an OperatorProfiler to this query profiler
   void Flush(OperatorProfiler& profiler);
@@ -172,7 +174,7 @@ class QueryProfiler {
 
   //! Returns true if the last query produced a profiling tree (i.e. profiling
   //! was enabled and the query succeeded)
-  bool HasRoot() const;
+  bool HasRoot() const { return root != nullptr; }
 
  private:
   std::unique_ptr<ProfilingNode> CreateTree(const PhysicalOperator& root,

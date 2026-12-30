@@ -166,7 +166,9 @@ class QueryBuilder {
 
   static QueryBuilder::ptr Empty();
 
-  static bool IsEmpty(const QueryBuilder& query) noexcept;
+  static bool IsEmpty(const QueryBuilder& query) noexcept {
+    return query.Kind() == QueryKind::Empty;
+  }
 
   virtual void Visit(PreparedStateVisitor&, score_t boost) const = 0;
 
@@ -258,9 +260,10 @@ class Filter {
   static Filter::ptr empty();
 
  protected:
-  virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
-                                                  StatsArena& stats,
-                                                  uint32_t threads) const;
+  virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer*, StatsArena&,
+                                                  uint32_t) const {
+    return nullptr;
+  }
 
   virtual bool equals(const Filter& rhs) const noexcept {
     return type() == rhs.type();
@@ -373,8 +376,10 @@ class Empty final : public FilterWithType<Empty> {
   }
 
  public:
-  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                   const PrepareContext& ctx) const final;
+  QueryBuilder::ptr PrepareSegment(const SegmentView&,
+                                   const PrepareContext&) const final {
+    return QueryBuilder::Empty();
+  }
 };
 
 struct FilterVisitor;

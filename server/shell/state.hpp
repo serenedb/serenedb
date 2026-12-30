@@ -448,9 +448,11 @@ struct ShellState {
   ShellState();
   ~ShellState();
 
-  static ShellState& Get();
+  static ShellState& Get() { return *GetReference(); }
   static ShellState*& GetReference();
-  static bool IsShell(const duckdb::ClientContext& context);
+  static bool IsShell(const duckdb::ClientContext& context) {
+    return interrupt_context.load(std::memory_order_acquire) == &context;
+  }
 
   void Initialize();
   void PushOutputMode();
@@ -472,17 +474,27 @@ struct ShellState {
 
   [[noreturn]] static void Exit(int exit_code);
   static idx_t RenderLength(const char* str, idx_t str_len);
-  static idx_t RenderLength(duckdb::string_t str);
-  static idx_t RenderLength(const std::string& str);
+  static idx_t RenderLength(duckdb::string_t str) {
+    return RenderLength(str.GetData(), str.GetSize());
+  }
+  static idx_t RenderLength(const std::string& str) {
+    return RenderLength(str.c_str(), str.size());
+  }
   void SetBinaryMode();
   void SetTextMode();
   void SetTableName(const char* zName);
   void Print(PrintOutput output, const char* str, idx_t len);
   void Print(PrintOutput output, const char* str);
-  void Print(PrintOutput output, const std::string& str);
-  void Print(duckdb::string_t str);
-  void Print(const char* str);
-  void Print(const std::string& str);
+  void Print(PrintOutput output, const std::string& str) {
+    Print(output, str.c_str(), str.size());
+  }
+  void Print(duckdb::string_t str) {
+    Print(PrintOutput::STDOUT, str.GetData(), str.GetSize());
+  }
+  void Print(const char* str) { Print(PrintOutput::STDOUT, str); }
+  void Print(const std::string& str) {
+    Print(PrintOutput::STDOUT, str.c_str(), str.size());
+  }
   bool ColumnTypeIsInteger(const char* type);
   std::unique_ptr<ShellRenderer> GetRenderer();
   std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
@@ -530,9 +542,11 @@ struct ShellState {
   //! The terminal height in rows, or 0 when it cannot be determined
   idx_t GetScreenHeight();
   idx_t GetMaxRenderWidth() const;
-  std::string EnvironmentVariable(const char* name) const;
-  std::string InitFileName() const;
-  std::string HistoryFileName() const;
+  std::string EnvironmentVariable(const char* name) const {
+    return absl::StrCat("SDB_", name);
+  }
+  std::string InitFileName() const { return ".sdbrc"; }
+  std::string HistoryFileName() const { return ".sdb_history"; }
   std::string FormatHelpText(const std::string& text) const;
   std::string GetSystemPager();
   std::unique_ptr<PagerState> SetupPager();
@@ -549,7 +563,9 @@ struct ShellState {
                       const char* context);
   void PrintPrintOptions();
   void PrintBackslashHelp();
-  const char* PsqlNullValue() const;
+  const char* PsqlNullValue() const {
+    return null_value_set ? nullValue.c_str() : "";
+  }
   SuccessState RunQueryBuffer(const std::string& query,
                               const std::string& target, bool expanded);
   SuccessState CopyClientSide(const std::string& arguments);
@@ -582,7 +598,7 @@ struct ShellState {
   static bool SQLIsComplete(const char* zSql);
   static bool SQLEndsInsideLiteral(const char* zSql);
   static bool EndsWithBackslashCommand(const char* zSql);
-  static bool IsSpace(char c);
+  static bool IsSpace(char c) { return absl::ascii_isspace(c); }
   static int64_t StringToInt(const std::string& arg);
   bool StringToBool(const std::string& zArg);
   void PrintUsage();

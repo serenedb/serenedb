@@ -82,8 +82,6 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
   }
 }
 
-VectorStructBuffer::~VectorStructBuffer() = default;
-
 void VectorStructBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
   for (auto& child : children) {
@@ -194,11 +192,6 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   result->GetValidityMask().Slice(validity, offset, count);
   result->SetVectorSize(count);
   return result;
-}
-
-std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
-  const LogicalType& type, const SelectionVector& sel, idx_t count) {
-  return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
 }
 
 std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
@@ -357,10 +350,6 @@ std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::STRUCT_BUFFER);
   return downCast<VectorStructBuffer>(vector.BufferMutable()).GetChildren();
-}
-
-const std::vector<Vector>& StructVector::GetEntries(const Vector& vector) {
-  return GetEntries((Vector&)vector);
 }
 
 const std::vector<Vector>& VectorIteratorGetStructEntries(

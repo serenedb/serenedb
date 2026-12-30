@@ -62,7 +62,9 @@ class ChineseCalendar : public FieldCalendar {
 
   int64_t HandleComputeMonthStart(int32_t eyear, int32_t month,
                                   bool use_month) const override;
-  int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
+  int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override {
+    return GetMonthLength(eyear, month, InternalGet(CAL_IS_LEAP_MONTH) == 1);
+  }
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
   const CalendarLimits& GetLimits() const override { return LIMITS; }

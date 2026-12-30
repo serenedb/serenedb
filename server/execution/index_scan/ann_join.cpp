@@ -38,6 +38,7 @@
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -398,12 +399,10 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
     l.unique.append_range(pool);
   }
   SortByAddress(l.unique);
-  l.unique.erase(
-    std::unique(l.unique.begin(), l.unique.end(),
-                [](const irs::ScoreDoc& a, const irs::ScoreDoc& b) {
-                  return AddressOf(a) == AddressOf(b);
-                }),
-    l.unique.end());
+  irs::containers::Unique(l.unique,
+                          [](const irs::ScoreDoc& a, const irs::ScoreDoc& b) {
+                            return AddressOf(a) == AddressOf(b);
+                          });
   if (!l.answer_chunk || l.answer_chunk->GetCapacity() < l.unique.size()) {
     l.answer_chunk = std::make_unique<duckdb::DataChunk>();
     l.answer_chunk->Initialize(ctx, g.scan.projected_types,

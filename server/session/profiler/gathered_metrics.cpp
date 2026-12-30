@@ -58,8 +58,6 @@ void GatheredMetrics::InitTrackedMetrics(
   }
 }
 
-void GatheredMetrics::ResetMetrics() { metrics.clear(); }
-
 bool GatheredMetrics::MetricIsTracked(std::string_view key) const {
   if (track_all) {
     return true;

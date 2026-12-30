@@ -421,10 +421,6 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::ClientContext& context,
                      std::move(column));
 }
 
-void PlanIndex::Add(duckdb::LogicalOperator& op) { Register(op, true); }
-
-void PlanIndex::AddTree(duckdb::LogicalOperator& op) { Visit(op, true); }
-
 void PlanIndex::Visit(duckdb::LogicalOperator& op, bool padded) {
   Register(op, padded);
   for (size_t i = 0; i != op.children.size(); ++i) {

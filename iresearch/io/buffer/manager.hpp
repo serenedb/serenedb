@@ -45,7 +45,9 @@ class BufferManager {
  public:
   static BufferManager& GetBufferManager(ClientContext& context);
   static const BufferManager& GetBufferManager(const ClientContext& context);
-  static idx_t GetAllocSize(const idx_t alloc_size);
+  static idx_t GetAllocSize(const idx_t alloc_size) {
+    return AlignValue<idx_t, Storage::SECTOR_SIZE>(alloc_size);
+  }
 
  public:
   //! Allocate (temporary) memory of size block_size, and pin it.
@@ -102,7 +104,9 @@ class BufferManager {
 
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting.
-  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size);
+  virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size) {
+    return RegisterSmallMemory(QueryContext(), MemoryTag::BASE_TABLE, size);
+  }
   //! Returns a newly registered block of memory that is smaller than the block
   //! size setting and has a memory tag.
   virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(

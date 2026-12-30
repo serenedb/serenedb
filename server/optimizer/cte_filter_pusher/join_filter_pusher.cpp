@@ -28,9 +28,6 @@
 
 namespace duckdb {
 
-CTEJoinFilterPusher::CTEJoinFilterPusher(Optimizer& optimizer)
-  : optimizer(optimizer) {}
-
 bool CTEJoinFilterPusher::HasValidDependency(const MaterializedCTEInfo& info) {
   auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
   return cte.filter_dependency &&

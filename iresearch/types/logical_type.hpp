@@ -351,7 +351,9 @@ struct LogicalTypeInfo {
   static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer& source);
   //! Creates an unshared copy of the info - nested types are shared with the
   //! original
-  virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
+  virtual std::unique_ptr<LogicalTypeInfo> Copy() const {
+    return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
+  }
   virtual std::string ToString() const { return {}; }
   void CopyBaseInfo(LogicalTypeInfo& target) const;
 
@@ -360,7 +362,7 @@ struct LogicalTypeInfo {
 };
 
 struct LogicalType {
-  LogicalType();
+  LogicalType() : LogicalType(LogicalTypeId::INVALID) {}
   LogicalType(LogicalTypeId
                 id);  // NOLINT: Allow implicit conversion from `LogicalTypeId`
   LogicalType(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
@@ -478,8 +480,12 @@ struct LogicalType {
                              sdb::catalog::Oid oid, std::string name,
                              bool numbers_objects = false);
 
-  bool HasExtensionInfo() const;
-  optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;
+  bool HasExtensionInfo() const {
+    return type_info_.get().extension_info != nullptr;
+  }
+  optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const {
+    return type_info_.get().extension_info.get();
+  }
   //! Returns a copy of this type with "info" as its extension info - never
   //! modifies types that share our type info
   LogicalType WithExtensionInfo(std::unique_ptr<ExtensionTypeInfo> info) const;
@@ -523,7 +529,9 @@ struct LogicalType {
   bool IsSigned() const;
   bool IsUnsigned() const;
 
-  bool IsValid() const;
+  bool IsValid() const {
+    return id() != LogicalTypeId::INVALID && id() != LogicalTypeId::UNKNOWN;
+  }
   bool IsComplete() const;
   bool IsTemplated() const;
 
@@ -617,7 +625,7 @@ struct LogicalType {
   static LogicalType UNION(child_list_t<LogicalType> members);      // NOLINT
   static LogicalType ARRAY(LogicalType child, optional_idx index);  // NOLINT
   static LogicalType ENUM(const Vector& ordered_data, idx_t size);  // NOLINT
-  static LogicalType GEOMETRY();                                    // NOLINT
+  static LogicalType GEOMETRY() { return LogicalType(LogicalTypeId::GEOMETRY); }
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
   // ANY but with special rules (default is LogicalType::ANY, 5)
@@ -627,7 +635,7 @@ struct LogicalType {
   static LogicalType VARIANT();                          // NOLINT
   //! Integer literal of the specified value
   static LogicalType INTEGER_LITERAL(const Value& constant);  // NOLINT
-  static LogicalType TYPE();                                  // NOLINT
+  static LogicalType TYPE() { return LogicalType(LogicalTypeId::TYPE); }
   //! A list of all NUMERIC types (integral and floating point types)
   static const std::vector<LogicalType> Numeric();
   //! A list of all INTEGRAL types
@@ -643,7 +651,9 @@ struct LogicalType {
   static constexpr auto JSON_TYPE_NAME = "JSON";
   static LogicalType JSON();  // NOLINT
   bool IsJSONType() const { return BaseOid() == sdb::catalog::kJsonType; }
-  bool IsAggregateState() const;
+  bool IsAggregateState() const {
+    return Oid() == sdb::catalog::kAggregateStateType;
+  }
 };
 
 struct DecimalType {
@@ -677,7 +687,9 @@ struct StructType {
   static const Identifier& GetChildName(const LogicalType& type, idx_t index);
   static idx_t GetChildIndexUnsafe(const LogicalType& type,
                                    const std::string& name);
-  static idx_t GetChildCount(const LogicalType& type);
+  static idx_t GetChildCount(const LogicalType& type) {
+    return StructType::GetChildTypes(type).size();
+  }
   //! Whether the type is an unnamed struct, i.e. a TUPLE
   static bool IsUnnamed(const LogicalType& type) {
     return type.id() == LogicalTypeId::TUPLE;
@@ -688,8 +700,12 @@ struct StructType {
     std::span<const std::pair<Identifier, LogicalType>> children);
   //! Whether the type is backed by StructTypeInfo and laid out as a struct
   //! (STRUCT or TUPLE)
-  static bool IsStruct(const LogicalType& type);
-  static bool IsStruct(LogicalTypeId id);
+  static bool IsStruct(const LogicalType& type) {
+    return StructType::IsStruct(type.id());
+  }
+  static bool IsStruct(LogicalTypeId id) {
+    return id == LogicalTypeId::STRUCT || id == LogicalTypeId::TUPLE;
+  }
 };
 
 //! Helpers for the unnamed-struct TUPLE type. A TUPLE has no member names; when
@@ -699,7 +715,9 @@ struct StructType {
 struct TupleType {
   //! The synthesized positional name for the i-th (0-based) member: "element1",
   //! "element2", ...
-  static std::string GetChildName(idx_t index);
+  static std::string GetChildName(idx_t index) {
+    return absl::StrCat("element", index + 1);
+  }
   //! Returns the child types of a struct-like type, with synthesized names for
   //! any unnamed (empty-named) members. Members that already have a name keep
   //! it.

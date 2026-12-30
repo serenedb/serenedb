@@ -66,7 +66,9 @@ class RelationStatisticsHelper {
     LogicalExpressionGet& expression_get, ClientContext& context);
   static RelationStats ExtractColumnDataGetStats(
     LogicalColumnDataGet& column_data_get, ClientContext& context);
-  static RelationStats ExtractExplainStats(LogicalOperator& op);
+  static RelationStats ExtractExplainStats(LogicalOperator& op) {
+    return SourceStats(Identifier(op.GetName()), 3, op, "explain");
+  }
   static std::optional<RelationStats> ExtractOperatorStats(
     LogicalOperator& op, ClientContext& context,
     const std::vector<std::reference_wrapper<const RelationStats>>&

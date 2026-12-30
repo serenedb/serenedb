@@ -23,6 +23,7 @@
 #include <ranges>
 
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -158,9 +159,7 @@ void Tighten(std::optional<SystemBound<T>>& bound, SystemBound<T> candidate,
 
 template<typename T>
 void Intersect(std::optional<std::vector<T>>& keys, std::vector<T> set) {
-  absl::c_sort(set);
-  const auto duplicates = std::ranges::unique(set);
-  set.erase(duplicates.begin(), duplicates.end());
+  irs::containers::SortUnique(set);
   if (keys) {
     std::erase_if(set, [&](const T& value) {
       return !absl::c_binary_search(*keys, value);

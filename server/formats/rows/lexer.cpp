@@ -456,10 +456,6 @@ void RowLexer::RestartShapes(RowCursor& cursor, idx_t stop, bool quotes,
   cursor.lines = lines;
 }
 
-bool RowLexer::ScansQuotes() const {
-  return lean && dialect.quoting == RowQuoting::FIELD_START;
-}
-
 bool RowLexer::ScanQuotes(RowQuoteScan& scan, const char* data, idx_t base,
                           idx_t end, bool& end_quoted) const {
   D_ASSERT(ScansQuotes());

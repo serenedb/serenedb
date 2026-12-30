@@ -36,7 +36,10 @@ struct NeighborInfo {
  public:
   NeighborInfo(optional_ptr<JoinRelationSet> neighbor,
                optional_ptr<JoinOrderOperator> join_operator,
-               bool generated_cross_product);
+               bool generated_cross_product)
+    : neighbor(neighbor),
+      join_operator(join_operator),
+      generated_cross_product(generated_cross_product) {}
 
  public:
   optional_ptr<JoinRelationSet> neighbor;

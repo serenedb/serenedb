@@ -787,10 +787,6 @@ void RecursiveCTEKeyedState::FinalizeAggregateRows(
   }
 }
 
-void RecursiveCTEKeyedState::InitializeIntermediateAppend() {
-  intermediate_table.InitializeAppend(intermediate_append_state);
-}
-
 static idx_t DistinctUpperBound(const HyperLogLog& cardinality) {
   return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
                                  static_cast<double>(cardinality.Count()));
@@ -1320,10 +1316,6 @@ const ColumnDataCollection& RecursiveCTEKeyedState::CurrentInputTable() const {
   return *op.working_table;
 }
 
-idx_t RecursiveCTEKeyedState::RecurringStateRows() const {
-  return GetHashTable().Count();
-}
-
 idx_t RecursiveCTEKeyedState::RecurringStateChunks() const {
   return (GetHashTable().Count() + STANDARD_VECTOR_SIZE - 1) /
          STANDARD_VECTOR_SIZE;
@@ -1467,13 +1459,6 @@ class RecursiveCTEStateScanLocalState : public LocalSourceState {
   ArenaAllocator arena;
   RowOperationsState row_state;
 };
-
-PhysicalRecursiveCTEStateScan::PhysicalRecursiveCTEStateScan(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  idx_t estimated_cardinality, TableIndex cte_index)
-  : PhysicalColumnDataScan(physical_plan, std::move(types),
-                           PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN,
-                           estimated_cardinality, cte_index) {}
 
 std::unique_ptr<GlobalSourceState>
 PhysicalRecursiveCTEStateScan::GetGlobalSourceState(

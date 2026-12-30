@@ -51,6 +51,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -566,7 +567,6 @@ class SystemScan {
 
   SystemScan(duckdb::ClientContext& context,
              const duckdb::TableFunctionInitInput& input);
-  ~SystemScan();
 
   SystemScan(const SystemScan&) = delete;
   SystemScan& operator=(const SystemScan&) = delete;
@@ -610,9 +610,7 @@ class SystemScan {
       if (filter && (filter->numbers.keys || filter->texts.keys)) {
         std::vector<const Row*> picked;
         key.find(rows, *filter, picked);
-        absl::c_sort(picked);
-        const auto duplicates = std::ranges::unique(picked);
-        picked.erase(duplicates.begin(), duplicates.end());
+        irs::containers::SortUnique(picked);
         return {std::move(rows), std::move(picked)};
       }
     }

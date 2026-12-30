@@ -57,9 +57,6 @@ CMChildInfo::CMChildInfo(LogicalOperator& op,
   }
 }
 
-CMBindingInfo::CMBindingInfo(ColumnBinding binding_p, const LogicalType& type_p)
-  : binding(binding_p), type(type_p) {}
-
 CompressedMaterializationInfo::CompressedMaterializationInfo(
   LogicalOperator& op, std::vector<idx_t>&& child_idxs_p,
   const column_binding_set_t& referenced_bindings)
@@ -69,14 +66,6 @@ CompressedMaterializationInfo::CompressedMaterializationInfo(
     child_info.emplace_back(*op.children[child_idx], referenced_bindings);
   }
 }
-
-CompressExpression::CompressExpression(
-  std::unique_ptr<Expression> expression_p,
-  std::unique_ptr<BaseStatistics> stats_p,
-  CompressedMaterializationType materialization_type_p)
-  : expression(std::move(expression_p)),
-    stats(std::move(stats_p)),
-    materialization_type(materialization_type_p) {}
 
 //===--------------------------------------------------------------------===//
 // CMHelper hpp

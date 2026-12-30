@@ -39,7 +39,12 @@ class PhysicalCTEConsumerSource : public PhysicalOperator {
                             std::vector<LogicalType> types,
                             idx_t estimated_cardinality, TableIndex cte_index,
                             std::shared_ptr<PipelineBroadcastExchange> exchange,
-                            idx_t consumer_idx);
+                            idx_t consumer_idx)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::CTE_SCAN,
+                       std::move(types), estimated_cardinality),
+      cte_index(cte_index),
+      exchange(std::move(exchange)),
+      consumer_idx(consumer_idx) {}
 
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
@@ -85,7 +90,6 @@ class PhysicalCTE : public PhysicalOperator {
               TableIndex table_index, std::vector<LogicalType> types,
               PhysicalOperator& top, PhysicalOperator& bottom,
               idx_t estimated_cardinality);
-  ~PhysicalCTE() override;
 
   std::vector<std::reference_wrapper<const PhysicalOperator>> cte_scans;
 
@@ -158,10 +162,14 @@ class PhysicalCTE : public PhysicalOperator {
   void RegisterMaterializedConsumer(idx_t consumer_idx);
   void DemoteBufferedConsumer(idx_t consumer_idx);
   CTEExecutionMode GetExecutionMode() const;
-  bool UseStreamingExchange() const;
+  bool UseStreamingExchange() const {
+    return GetExecutionMode() != CTEExecutionMode::MATERIALIZED;
+  }
 
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources()
-    const override;
+    const override {
+    return children[1].get().GetSources();
+  }
 
  private:
   void RegisterBatchPreference(Pipeline& pipeline);

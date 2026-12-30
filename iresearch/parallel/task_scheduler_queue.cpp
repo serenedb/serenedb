@@ -46,8 +46,6 @@ SchedulerAccount::SchedulerAccount(TaskSchedulerQueue& queue_p,
 
 SchedulerAccount::~SchedulerAccount() { queue.Forget(*this); }
 
-TaskSchedulerQueue::TaskSchedulerQueue() {}
-
 TaskSchedulerQueue::~TaskSchedulerQueue() {
   std::vector<std::shared_ptr<SchedulerAccount>> listed_accounts;
   {
@@ -378,10 +376,6 @@ bool TaskSchedulerQueue::TakeArrival() {
   return false;
 }
 
-void TaskSchedulerQueue::Arrived() {
-  arrivals_leaving.fetch_sub(1, std::memory_order_relaxed);
-}
-
 bool TaskSchedulerQueue::Enqueue(ProducerToken& token,
                                  std::shared_ptr<Task>* tasks, idx_t count,
                                  bool keep_claim) {
@@ -443,10 +437,6 @@ bool TaskSchedulerQueue::DequeueFromProducer(ProducerToken& token,
     queued.fetch_sub(1, std::memory_order_relaxed);
   }
   return true;
-}
-
-void TaskSchedulerQueue::Charge(SchedulerAccount& account, int64_t used_nanos) {
-  account.vruntime.fetch_add(used_nanos, std::memory_order_relaxed);
 }
 
 void TaskSchedulerQueue::PublishTop() {

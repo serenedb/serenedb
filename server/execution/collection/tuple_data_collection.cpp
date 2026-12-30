@@ -97,17 +97,9 @@ void TupleDataCollection::GetAllColumnIDs(std::vector<column_t>& column_ids) {
   GetAllColumnIDsInternal(column_ids, layout.ColumnCount());
 }
 
-std::shared_ptr<TupleDataLayout> TupleDataCollection::GetLayoutPtr() const {
-  return layout_ptr;
-}
-
-const TupleDataLayout& TupleDataCollection::GetLayout() const { return layout; }
-
 idx_t TupleDataCollection::TuplesPerBlock() const {
   return allocator->GetBufferManager().GetBlockSize() / layout.GetRowWidth();
 }
-
-const idx_t& TupleDataCollection::Count() const { return count; }
 
 idx_t TupleDataCollection::ChunkCount() const {
   idx_t total_chunk_count = 0;
@@ -115,10 +107,6 @@ idx_t TupleDataCollection::ChunkCount() const {
     total_chunk_count += segment->ChunkCount();
   }
   return total_chunk_count;
-}
-
-idx_t TupleDataCollection::SizeInBytes() const {
-  return data_size + stl_allocator->AllocationSize();
 }
 
 idx_t TupleDataCollection::GetBlockAllocationSize() const {
@@ -484,10 +472,6 @@ void TupleDataCollection::FinishAppend(TupleDataPinState& pin_state,
   cursor = TupleDataCursor();
 }
 
-void TupleDataCollection::FinishAppend(TupleDataAppendState& append_state) {
-  FinishAppend(append_state.pin_state, append_state.cursor);
-}
-
 // LCOV_EXCL_START
 void VerifyHeapSizes(const data_ptr_t source_locations[],
                      const idx_t heap_sizes[],
@@ -702,17 +686,6 @@ void TupleDataCollection::InitializeScan(
   InitializeCachedCasts(chunk_state, layout.GetTypes(), column_ids);
 
   state.chunk_state.column_ids = std::move(column_ids);
-}
-
-void TupleDataCollection::InitializeScan(
-  TupleDataParallelScanState& gstate, TupleDataPinProperties properties) const {
-  InitializeScan(gstate.scan_state, properties);
-}
-
-void TupleDataCollection::InitializeScan(
-  TupleDataParallelScanState& state, std::vector<column_t> column_ids,
-  TupleDataPinProperties properties) const {
-  InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
 
 bool TupleDataCollection::Scan(TupleDataScanState& state, DataChunk& result) {

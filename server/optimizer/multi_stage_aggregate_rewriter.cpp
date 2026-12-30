@@ -32,17 +32,6 @@
 #include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
-
-MultiStageAggregateRewriter::MultiStageAggregateRewriter(
-  Optimizer& optimizer_p, AggregateRewritePolicy policy_p,
-  bool rewrite_distinct_p,
-  optional_ptr<const column_binding_map_t<std::unique_ptr<BaseStatistics>>>
-    statistics_p)
-  : optimizer(optimizer_p),
-    policy(policy_p),
-    rewrite_distinct(rewrite_distinct_p),
-    statistics(statistics_p) {}
-
 namespace {
 
 struct DistinctAggregateSet {
@@ -948,8 +937,6 @@ void MultiStageAggregateRewriter::VisitOperator(
   LogicalOperatorVisitor::VisitOperator(op);
   TryRewrite(op);
 }
-
-bool MultiStageAggregateRewriter::WasChanged() const { return changed; }
 
 std::unique_ptr<Expression> MultiStageAggregateRewriter::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {

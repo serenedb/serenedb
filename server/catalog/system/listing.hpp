@@ -47,8 +47,10 @@
 namespace duckdb {
 
 struct CatalogListingBindData final : TableFunctionData {
-  static std::unique_ptr<FunctionData> Bind(ClientContext& context,
-                                            TableFunctionBindInput& input);
+  static std::unique_ptr<FunctionData> Bind(ClientContext&,
+                                            TableFunctionBindInput&) {
+    return std::make_unique<CatalogListingBindData>();
+  }
   static void PushFilters(ClientContext& context, LogicalGet& get,
                           FunctionData* bind_data,
                           std::vector<std::unique_ptr<Expression>>& filters);

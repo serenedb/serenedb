@@ -257,9 +257,6 @@ ParquetVariantIterator::ParquetVariantIterator(Vector& metadata_vec,
   root_view.Build(group);
 }
 
-ParquetVariantIterator::ParquetVariantIterator(Vector& metadata_vec)
-  : metadata(metadata_vec) {}
-
 void ParquetVariantIterator::BeginRow(idx_t row) {
   current_row = row;
   metadata_is_current = false;
@@ -519,10 +516,6 @@ ParquetObjectIterator::ParquetObjectIterator(
   if (!absl::c_is_sorted(ordered_entries, by_key)) {
     absl::c_sort(ordered_entries, by_key);
   }
-}
-
-ParquetVariantNode ParquetArrayIterator::operator[](idx_t i) const {
-  return ParquetVariantNode::MakeBinary(state.get(), children.Child(i), end);
 }
 
 void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,

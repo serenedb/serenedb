@@ -1362,10 +1362,6 @@ static irs::simd::U32x8 BloomBits(uint64_t hash) {
   return (U32x8{} + 1) << ((SALT * static_cast<uint32_t>(hash)) >> 27);
 }
 
-data_ptr_t ParquetBloomFilter::BlockOf(uint64_t hash) const {
-  return data->ptr + (((hash >> 32) * block_count) >> 32) * BLOCK_SIZE;
-}
-
 void ParquetBloomFilter::FilterInsert(uint64_t hash) {
   auto* block = BlockOf(hash);
   irs::simd::Store(block,
@@ -1376,7 +1372,5 @@ bool ParquetBloomFilter::FilterCheck(uint64_t hash) const {
   const auto block = irs::simd::Load<irs::simd::U32x8>(BlockOf(hash));
   return !irs::simd::AnyLane(BloomBits(hash) & ~block);
 }
-
-ResizeableBuffer* ParquetBloomFilter::Get() { return data.get(); }
 
 }  // namespace duckdb

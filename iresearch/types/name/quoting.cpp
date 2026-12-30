@@ -92,14 +92,6 @@ std::string SQLLabel::ToString(std::string_view label) {
   return IsPlainWord(label) ? std::string{label} : Quoted(label, '"');
 }
 
-std::string SQLQuotedIdentifier::ToString(std::string_view identifier) {
-  return Quoted(identifier, '"');
-}
-
-std::string SQLString::ToString(std::string_view literal) {
-  return Quoted(literal, '\'');
-}
-
 std::string IdentifierPathToSQL(std::span<const Identifier> path) {
   return absl::StrJoin(path, ".", SQLIdentifierFormatter{});
 }

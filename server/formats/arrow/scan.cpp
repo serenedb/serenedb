@@ -114,11 +114,6 @@ std::unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(
   return function.factory->ProduceStream(parameters);
 }
 
-idx_t ArrowTableFunction::ArrowScanMaxThreads(ClientContext& context,
-                                              const FunctionData* bind_data_p) {
-  return TaskScheduler::QueryThreads(context);
-}
-
 bool ArrowTableFunction::ArrowScanParallelStateNext(
   ClientContext& context, const FunctionData* bind_data_p,
   ArrowScanLocalState& state, ArrowScanGlobalState& parallel_state) {
@@ -237,12 +232,6 @@ ArrowTableFunction::ArrowScanInitLocalInternal(
   return std::move(result);
 }
 
-std::unique_ptr<LocalTableFunctionState> ArrowTableFunction::ArrowScanInitLocal(
-  ExecutionContext& context, TableFunctionInitInput& input,
-  GlobalTableFunctionState* global_state_p) {
-  return ArrowScanInitLocalInternal(context.client, input, global_state_p);
-}
-
 void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
                                            TableFunctionInput& data_p,
                                            DataChunk& output) {
@@ -289,11 +278,6 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext& context,
     output.ReferenceColumns(state.all_columns, global_state.projection_ids);
   }
   output.Verify();
-}
-
-std::unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(
-  ClientContext& context, const FunctionData* data) {
-  return std::make_unique<NodeStatistics>();
 }
 
 OperatorPartitionData ArrowTableFunction::ArrowGetPartitionData(

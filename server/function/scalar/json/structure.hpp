@@ -84,7 +84,8 @@ struct JSONStructureNode {
 
 struct JSONStructureDescription {
  public:
-  explicit JSONStructureDescription(LogicalTypeId type_p);
+  explicit JSONStructureDescription(const LogicalTypeId type_p)
+    : type(type_p) {}
   //! Disable copy constructors
   JSONStructureDescription(const JSONStructureDescription& other) = delete;
   JSONStructureDescription& operator=(const JSONStructureDescription&) = delete;
@@ -92,7 +93,10 @@ struct JSONStructureDescription {
   JSONStructureDescription(JSONStructureDescription&& other) noexcept;
 
   JSONStructureNode& GetOrCreateChild();
-  JSONStructureNode& GetOrCreateChild(const char* key_ptr, size_t key_size);
+  JSONStructureNode& GetOrCreateChild(const char* key_ptr,
+                                      const size_t key_size) {
+    return children[GetOrCreateChildIndex(key_ptr, key_size, children.size())];
+  }
   idx_t GetOrCreateChildIndex(const char* key_ptr, size_t key_size, idx_t hint);
   optional_idx FindChild(const char* key_ptr, size_t key_size,
                          idx_t hint) const;

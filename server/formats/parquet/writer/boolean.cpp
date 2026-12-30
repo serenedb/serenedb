@@ -55,12 +55,6 @@ class BooleanWriterPageState : public ColumnWriterPageState {
   uint8_t byte_pos = 0;
 };
 
-BooleanColumnWriter::BooleanColumnWriter(ParquetWriter& writer,
-                                         ParquetColumnSchema&& column_schema,
-                                         std::vector<Identifier> schema_path_p)
-  : PrimitiveColumnWriter(writer, std::move(column_schema),
-                          std::move(schema_path_p)) {}
-
 std::unique_ptr<ColumnWriterStatistics>
 BooleanColumnWriter::InitializeStatsState() {
   return std::make_unique<BooleanStatisticsState>();
@@ -120,12 +114,6 @@ void BooleanColumnWriter::FlushPageState(WriteStream& temp_writer,
     state.byte = 0;
     state.byte_pos = 0;
   }
-}
-
-idx_t BooleanColumnWriter::GetRowSize(
-  const Vector& vector, const idx_t index,
-  const PrimitiveColumnWriterState& state) const {
-  return sizeof(bool);
 }
 
 }  // namespace duckdb

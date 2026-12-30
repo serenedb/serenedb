@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -1081,8 +1082,6 @@ RegexpAcceptor::RegexpAcceptor(std::span<const Part> parts, int64_t max_mem,
   CompileParts(parts, max_mem);
 }
 
-RegexpAcceptor::~RegexpAcceptor() = default;
-
 void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
                              bool wildcard, int64_t max_mem) {
   re2::Regexp* re = wildcard ? WildcardTree(pattern, false)
@@ -1097,8 +1096,7 @@ void RegexpAcceptor::Compile(bytes_view pattern, RegexpSyntax syntax,
     }
     NormalizeExempt(_exempt);
     if (!wildcard && FiniteLanguage(re, 0, _literals)) {
-      absl::c_sort(_literals);
-      _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+      containers::SortUnique(_literals);
       _finite = true;
     } else {
       _literals.clear();
@@ -1203,8 +1201,7 @@ void RegexpAcceptor::CompileParts(std::span<const Part> parts,
     }
   }
   if (finite && _literals.size() <= kMaxLiterals) {
-    absl::c_sort(_literals);
-    _literals.erase(std::ranges::unique(_literals).begin(), _literals.end());
+    containers::SortUnique(_literals);
     _finite = true;
   } else {
     _literals.clear();

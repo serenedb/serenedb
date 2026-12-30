@@ -378,16 +378,6 @@ void IcebergManifestFile::SetPartitionsFromEntries(
   }
 }
 
-const std::vector<IcebergManifestListEntry>&
-IcebergManifestList::GetManifestFilesConst() const {
-  return manifest_entries;
-}
-
-std::vector<IcebergManifestListEntry>
-IcebergManifestList::GetManifestListEntries() {
-  return std::move(manifest_entries);
-}
-
 namespace manifest_list {
 
 void WriteToFile(const IcebergTableMetadata& table_metadata,

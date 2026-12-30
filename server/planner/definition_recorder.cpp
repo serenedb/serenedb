@@ -209,11 +209,6 @@ void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
 }
 
 void DefinitionRecorder::Found(uint32_t node,
-                               const sdb::catalog::Object& object) {
-  Found(node, object, ReferenceTo(object));
-}
-
-void DefinitionRecorder::Found(uint32_t node,
                                const sdb::catalog::Object& object,
                                Reference reference) {
   if (node == 0) {
@@ -347,16 +342,6 @@ void DefinitionRecorder::Name(uint32_t node, uint32_t parts_after,
   }
 }
 
-void DefinitionRecorder::JoinColumns(uint32_t node,
-                                     std::vector<Identifier> columns) {
-  _answers[node].join_columns = std::move(columns);
-}
-
-void DefinitionRecorder::InsertColumns(uint32_t node,
-                                       std::vector<Identifier> columns) {
-  _answers[node].insert_columns = std::move(columns);
-}
-
 void DefinitionRecorder::MergeColumns(
   uint32_t node, std::vector<Identifier> columns,
   std::vector<std::unique_ptr<ParsedExpression>> values) {
@@ -398,30 +383,6 @@ uint32_t DefinitionRecorder::DotCall(uint32_t node) {
     _answers[node].dot_call = column;
   }
   return _answers[node].dot_call;
-}
-
-void DefinitionRecorder::Arguments(
-  uint32_t node, std::vector<std::unique_ptr<ParsedExpression>> arguments) {
-  _answers[node].arguments = std::move(arguments);
-}
-
-void DefinitionRecorder::Replace(uint32_t node,
-                                 std::unique_ptr<ParsedExpression> columns) {
-  _answers[node].columns = std::move(columns);
-}
-
-void DefinitionRecorder::Replace(uint32_t node,
-                                 std::unique_ptr<TableRef> relation) {
-  _answers[node].relation = std::move(relation);
-}
-
-void DefinitionRecorder::EnumValues(uint32_t node, size_t pivot,
-                                    std::vector<PivotColumnEntry> entries) {
-  _answers[node].enum_values.emplace_back(pivot, std::move(entries));
-}
-
-void DefinitionRecorder::Order(uint32_t node, SortOrder order) {
-  _answers[node].order = order;
 }
 
 void DefinitionRecorder::SameAs(const ParsedExpression& item,

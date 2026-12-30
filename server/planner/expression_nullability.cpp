@@ -124,13 +124,6 @@ bool ConditionsAreNotTrue(
   });
 }
 
-NotNullExpressionAnalyzer::NotNullExpressionAnalyzer(
-  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p,
-  bool through_expressions)
-  : context(context_p),
-    plan_root(plan_root_p),
-    through_expressions(through_expressions) {}
-
 static bool GetColumnRefBinding(const Expression& expr,
                                 ColumnBinding& binding) {
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

@@ -26,8 +26,6 @@
 
 namespace duckdb {
 
-CTEInlining::CTEInlining(Optimizer& optimizer_p) : optimizer(optimizer_p) {}
-
 std::unique_ptr<LogicalOperator> CTEInlining::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   if (!RegisterScans(op)) {

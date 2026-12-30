@@ -30,16 +30,6 @@
 
 namespace duckdb {
 
-PhysicalLimit::PhysicalLimit(PhysicalPlan& physical_plan,
-                             std::vector<LogicalType> types,
-                             BoundLimitNode limit_val_p,
-                             BoundLimitNode offset_val_p,
-                             idx_t estimated_cardinality)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMIT,
-                     std::move(types), estimated_cardinality),
-    limit_val(std::move(limit_val_p)),
-    offset_val(std::move(offset_val_p)) {}
-
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//

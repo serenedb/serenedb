@@ -190,11 +190,6 @@ size_t NormalizingTokenizer::ConvertCase(std::string_view bytes, byte_type* out,
   return casing::CaseConvertUtf8<C == Case::Lower>(bytes, out);
 }
 
-Tokenizer::ptr NormalizingTokenizer::Make(const Options& opts,
-                                          const MakeContext& ctx) {
-  return std::make_unique<NormalizingTokenizer>(opts, ctx.cache);
-}
-
 template<TokenLayout Layout, typename Sink>
 bool NormalizingTokenizer::UnicodeEmit(const duckdb::string_t& raw,
                                        Sink& sink) {

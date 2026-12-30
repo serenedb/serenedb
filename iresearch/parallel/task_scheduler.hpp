@@ -117,7 +117,9 @@ class TaskScheduler {
   }
   static idx_t QueryThreads(ClientContext& context);
   //! Returns the number of async threads
-  idx_t NumberOfAsyncThreads();
+  idx_t NumberOfAsyncThreads() {
+    return async_threads.load(std::memory_order_relaxed);
+  }
   static idx_t QueryAsyncThreads(ClientContext& context);
   static TaskSchedulerType QueryAsyncPool(ClientContext& context) {
     return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR
@@ -163,8 +165,8 @@ class TaskScheduler {
   }
   //! Run tasks forever until "marker" is set to false, "marker" must remain
   //! valid until the thread is joined
-  void ExecuteForever(std::atomic<bool>* marker);
-  void ExecuteSpare(std::atomic<bool>* marker);
+  void ExecuteForever(std::atomic<bool>* marker) { WorkerLoop(marker, false); }
+  void ExecuteSpare(std::atomic<bool>* marker) { WorkerLoop(marker, true); }
   void FlushThread();
   static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
   static bool ShouldYield();
@@ -176,9 +178,11 @@ class TaskScheduler {
   static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
   void SetThreads(idx_t total, idx_t external);
-  void SetAsyncThreads(idx_t n);
+  void SetAsyncThreads(idx_t n) {
+    async_threads.store(n, std::memory_order_relaxed);
+  }
   void RelaunchThreads();
-  void InterruptBackground();
+  void InterruptBackground() { background_account->interrupts.Interrupt(); }
   void Join();
 
   //! Yield to other threads

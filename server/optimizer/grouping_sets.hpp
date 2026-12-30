@@ -25,8 +25,10 @@ class Optimizer;
 //! one branch per grouping set over a shared materialized input.
 class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit GroupingSetsOptimizer(Optimizer& optimizer,
-                                 bool mandatory_aggregate_lowering = false);
+  explicit GroupingSetsOptimizer(Optimizer& optimizer_p,
+                                 bool mandatory_aggregate_lowering_p = false)
+    : optimizer(optimizer_p),
+      mandatory_aggregate_lowering(mandatory_aggregate_lowering_p) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 

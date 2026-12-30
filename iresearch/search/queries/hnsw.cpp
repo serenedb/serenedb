@@ -40,6 +40,8 @@
 #include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -187,8 +189,7 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
                                   std::span<const score_t> spreads,
                                   std::vector<score_t>& spread_out) {
   SDB_ASSERT(spreads.size() == found.size());
-  std::vector<uint32_t> order(found.size());
-  std::iota(order.begin(), order.end(), 0);
+  auto order = Indexes<uint32_t>(found.size());
   absl::c_sort(order, [&](uint32_t l, uint32_t r) {
     return found[l].node < found[r].node;
   });
@@ -258,8 +259,7 @@ class WalkFilter {
     if (ask.empty()) {
       return;
     }
-    absl::c_sort(ask);
-    ask.erase(std::unique(ask.begin(), ask.end()), ask.end());
+    containers::SortUnique(ask);
     for (const auto doc : ask) {
       _s.known.Set(doc);
     }

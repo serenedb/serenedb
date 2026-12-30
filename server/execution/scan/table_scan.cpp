@@ -371,10 +371,6 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(
   return function.get_partition_data(context.client, input);
 }
 
-std::string PhysicalTableScan::GetName() const {
-  return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
-}
-
 void AddProjectionNames(const ColumnIndex& index, const std::string& name,
                         const LogicalType& type, std::string& result) {
   if (!index.HasChildren()) {
@@ -555,10 +551,6 @@ bool PhysicalTableScan::Equals(const PhysicalOperator& other_p) const {
     return false;
   }
   return true;
-}
-
-bool PhysicalTableScan::ParallelSource() const {
-  return function.function || function.get_partition_data;
 }
 
 void PhysicalTableScan::GetMetrics(ClientContext& context,

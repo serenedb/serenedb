@@ -408,7 +408,7 @@ struct ValidityMask : public TemplatedValidityMask<validity_t> {
 
  public:
   void Resize(idx_t new_size);
-  idx_t Capacity() const;
+  idx_t Capacity() const { return capacity; }
   void SliceInPlace(const ValidityMask& other, idx_t target_offset,
                     idx_t source_offset, idx_t count);
   void Slice(const ValidityMask& other, idx_t source_offset, idx_t count);
@@ -419,7 +419,7 @@ struct ValidityMask : public TemplatedValidityMask<validity_t> {
   void Combine(const ValidityMask& other, idx_t count);
   void Combine(const Vector& other, idx_t count);
 
-  static bool IsAligned(idx_t count);
+  static bool IsAligned(idx_t count) { return count % BITS_PER_VALUE == 0; }
 };
 
 //===--------------------------------------------------------------------===//

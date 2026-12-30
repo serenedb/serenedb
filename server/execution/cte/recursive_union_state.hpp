@@ -85,7 +85,9 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   void SetUseLocalUnionAllOutput(bool value) {
     use_local_union_all_output = value;
   }
-  void InitializeSharedOutputAppend();
+  void InitializeSharedOutputAppend() {
+    CurrentOutputTable().InitializeAppend(CurrentOutputAppendState());
+  }
   void AppendOutput(DataChunk& chunk);
   void CombineOutput(ColumnDataCollection& output);
   //! UNION dedup: one serial table until the recursion is wide enough for
@@ -105,8 +107,10 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   ColumnDataCollection& CurrentOutputTable();
   ColumnDataCollection& CurrentInputTable();
   ColumnDataAppendState& CurrentOutputAppendState();
-  void AdvanceIterationBuffers();
-  void ResetCurrentOutputTableForReuse();
+  void AdvanceIterationBuffers() { output_is_working = !output_is_working; }
+  void ResetCurrentOutputTableForReuse() {
+    CurrentOutputTable().ResetForReuse();
+  }
   void RebindRecursiveScans();
   void InitializeOutputScan(RecursiveCTEUnionGlobalSourceState& source);
   void PrepareNextIteration();

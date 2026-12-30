@@ -795,7 +795,10 @@ class BoundAggregateFunction : public BaseAggregateFunction,
  public:
   explicit BoundAggregateFunction(const AggregateFunction& function);
   explicit BoundAggregateFunction(
-    std::shared_ptr<const AggregateFunction> function);
+    std::shared_ptr<const AggregateFunction> function)
+    : BaseAggregateFunction{*function},
+      BoundSimpleFunction{*function},
+      _definition{std::move(function)} {}
 
   bool operator==(const BoundAggregateFunction& other) const;
 

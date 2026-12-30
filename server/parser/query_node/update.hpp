@@ -28,7 +28,7 @@ class UpdateQueryNode : public QueryNode {
   static constexpr const QueryNodeType TYPE = QueryNodeType::UPDATE_QUERY_NODE;
 
  public:
-  UpdateQueryNode();
+  UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {}
 
   //! The table to update
   std::unique_ptr<TableRef> table;

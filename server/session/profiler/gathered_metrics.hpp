@@ -43,7 +43,7 @@ class GatheredMetrics {
   GatheredMetrics& operator=(const GatheredMetrics&) = default;
 
  public:
-  void ResetMetrics();
+  void ResetMetrics() { metrics.clear(); }
   //! Returns true if this metric is enabled (and should therefore be collected
   //! and output).
   bool MetricIsTracked(std::string_view key) const;

@@ -125,9 +125,6 @@ void CSVFileScan::InitializeFileNamesTypes() {
   file_types = std::move(sorted_types);
 }
 
-const std::vector<std::string>& CSVFileScan::GetNames() { return names; }
-const std::vector<LogicalType>& CSVFileScan::GetTypes() { return types; }
-
 void CSVFileScan::AddVirtualColumn(column_t virtual_column_id) {
   if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
     throw InternalException(
@@ -137,8 +134,6 @@ void CSVFileScan::AddVirtualColumn(column_t virtual_column_id) {
   }
   file_row_number_idx = column_ids.size() - 1;
 }
-
-void CSVFileScan::Finish() { buffer_manager.reset(); }
 
 double CSVFileScan::GetProgressInFile(ClientContext& context) {
   auto manager = buffer_manager;

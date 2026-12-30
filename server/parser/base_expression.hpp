@@ -116,7 +116,7 @@ class BaseExpression {
   }
   bool operator==(const BaseExpression& rhs) const { return Equals(rhs); }
 
-  virtual void Verify() const;
+  virtual void Verify() const {}
 
  public:
   template<typename T>

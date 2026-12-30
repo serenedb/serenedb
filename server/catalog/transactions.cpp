@@ -151,8 +151,6 @@ Transactions::Transactions() {
   _catalog.emplace(std::make_shared<const CatalogVersion>());
 }
 
-Transactions::~Transactions() = default;
-
 Tick Transactions::LastPlaced() const {
   absl::MutexLock sequence{&_sequence_mutex};
   return _reserved_commit;
@@ -340,10 +338,6 @@ SessionSlot& Transactions::Link(std::unique_ptr<SessionSlot> owned) noexcept {
   }
   _live_slots.fetch_add(1, std::memory_order_relaxed);
   return *slot;
-}
-
-SessionSlot& Transactions::Join() {
-  return Link(std::make_unique<SessionSlot>());
 }
 
 SessionSlot& Transactions::JoinSession(const Login& login) {

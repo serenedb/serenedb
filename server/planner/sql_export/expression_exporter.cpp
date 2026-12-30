@@ -181,10 +181,6 @@ std::unique_ptr<ParsedExpression> BoundExpressionSQLExportState::SQLCast(
     try_cast);
 }
 
-BoundExpressionSQLExportState::BoundExpressionSQLExportState(
-  const BoundExpressionSQLExportContext& context_p)
-  : context(context_p) {}
-
 BoundExpressionSQLExportResult BoundExpressionSQLExportState::Export(
   const Expression& expression, const LogicalPlanVerificationPath& path) {
   auto result = ExportInternal(expression, path);
@@ -731,12 +727,6 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportOperator(
   return BoundExpressionSQLExportResult::Success(
     std::make_unique<OperatorExpression>(expression.GetExpressionType(),
                                          std::move(children)));
-}
-
-BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportChild(
-  const Expression& expression, const LogicalPlanVerificationPath& path,
-  idx_t child_index) {
-  return Export(expression, SQLExportHelpers::ChildPath(path, child_index));
 }
 
 void BoundExpressionSQLExportState::ExportChildren(

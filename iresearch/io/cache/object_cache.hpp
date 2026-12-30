@@ -164,10 +164,16 @@ class GlobalObjectCache final {
   idx_t GetMaxMemory() const { return max_memory.load(); }
   idx_t GetCurrentMemory() const { return current_memory.load(); }
   std::optional<idx_t> ExplicitMaxMemory() const;
-  void SetMaxMemory(idx_t max_memory);
+  void SetMaxMemory(idx_t bytes) {
+    UpdateMaxMemory(bytes, LimitMode::Explicit);
+  }
   void SetMaxMemory(std::optional<idx_t> max_memory);
-  void SetAutomaticMaxMemory(idx_t maximum_memory);
-  void FollowMemoryLimit(idx_t maximum_memory);
+  void SetAutomaticMaxMemory(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
+  }
+  void FollowMemoryLimit(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
+  }
 
  private:
   enum class LimitMode : uint8_t {

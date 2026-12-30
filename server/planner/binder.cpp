@@ -239,8 +239,6 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
   }
 }
 
-BoundStatement Binder::Bind(QueryNode& node) { return BindNode(node); }
-
 BoundStatement Binder::Bind(TableRef& ref) {
   StackDepth::Check();
   auto result = [&] {
@@ -409,11 +407,6 @@ std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(
   return saved;
 }
 
-void Binder::RestoreScopes(
-  const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes) {
-  active_binders.append_range(scopes);
-}
-
 SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   const auto type = duckdb::ResolveOrder(context, order.type);
   const SortOrder result{
@@ -424,10 +417,6 @@ SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
     recorder->Order(order.expression->node, result);
   }
   return result;
-}
-
-void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
-  global_binder_state->using_column_sets.push_back(std::move(set));
 }
 
 void Binder::TakeTables(Binder& planned) {

@@ -85,18 +85,6 @@ static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
 //===--------------------------------------------------------------------===//
 // TemporaryFileIdentifier/TemporaryFileIndex
 //===--------------------------------------------------------------------===//
-TemporaryFileIdentifier::TemporaryFileIdentifier()
-  : size(TemporaryBufferSize::INVALID) {}
-
-TemporaryFileIdentifier::TemporaryFileIdentifier(TemporaryBufferSize size_p,
-                                                 idx_t file_index_p)
-  : size(size_p), file_index(file_index_p) {}
-
-bool TemporaryFileIdentifier::IsValid() const {
-  return size != TemporaryBufferSize::INVALID && file_index.IsValid();
-}
-
-TemporaryFileIndex::TemporaryFileIndex() {}
 
 TemporaryFileIndex::TemporaryFileIndex(TemporaryFileIdentifier identifier_p,
                                        idx_t block_index_p,
@@ -119,10 +107,6 @@ bool TemporaryFileIndex::IsValid() const {
 //===--------------------------------------------------------------------===//
 // BlockIndexManager
 //===--------------------------------------------------------------------===//
-BlockIndexManager::BlockIndexManager() : max_index(0), manager(nullptr) {}
-
-BlockIndexManager::BlockIndexManager(TemporaryFileManager& manager)
-  : max_index(0), manager(&manager) {}
 
 //! Physical stride of one block on disk.
 static idx_t PhysicalBlockSize(const TemporaryBufferSize size) {
@@ -167,10 +151,6 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
   }
   return false;
 }
-
-idx_t BlockIndexManager::GetMaxIndex() const { return max_index; }
-
-bool BlockIndexManager::HasFreeBlocks() const { return !free_indexes.empty(); }
 
 idx_t BlockIndexManager::GetNewBlockIndexInternal(
   const TemporaryBufferSize size) {
@@ -218,11 +198,6 @@ TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager& manager,
     max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
     path(manager.CreateTemporaryFileName(identifier)),
     index_manager(manager) {}
-
-TemporaryFileHandle::~TemporaryFileHandle() = default;
-
-TemporaryFileHandle::TemporaryFileLock::TemporaryFileLock(absl::Mutex& mutex)
-  : lock(mutex) {}
 
 TemporaryFileIndex TemporaryFileHandle::TryGetBlockIndex(
   idx_t block_header_size, FileBufferType buffer_type, idx_t alloc_size) {
@@ -329,17 +304,9 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock&,
   }
 }
 
-idx_t TemporaryFileHandle::GetPositionInFile(const idx_t index) const {
-  return index * static_cast<idx_t>(identifier.size);
-}
-
 //===--------------------------------------------------------------------===//
 // TemporaryFileMap
 //===--------------------------------------------------------------------===//
-TemporaryFileMap::TemporaryFileMap(TemporaryFileManager& manager_p)
-  : manager(manager_p) {}
-
-void TemporaryFileMap::Clear() { files.clear(); }
 
 TemporaryFileMap::temporary_file_map_t& TemporaryFileMap::GetMapForSize(
   const TemporaryBufferSize size) {
@@ -374,20 +341,8 @@ void TemporaryFileMap::EraseFile(const TemporaryFileIdentifier& identifier) {
 //===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
-TemporaryFileManager::TemporaryFileManager(const std::string& temp_directory_p,
-                                           std::atomic<idx_t>& size_on_disk_p,
-                                           std::string file_prefix_p)
-  : file_prefix(std::move(file_prefix_p)),
-    temp_directory(temp_directory_p),
-    files(*this),
-    size_on_disk(size_on_disk_p),
-    max_swap_space(0) {}
 
 TemporaryFileManager::~TemporaryFileManager() { files.Clear(); }
-
-TemporaryFileManager::TemporaryFileManagerLock::TemporaryFileManagerLock(
-  absl::Mutex& mutex)
-  : lock(mutex) {}
 
 bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer& buffer) {
   const auto size = buffer.AllocSize();
@@ -491,14 +446,6 @@ bool TemporaryFileManager::HasTemporaryBuffer(block_id_t block_id) {
   return used_blocks.find(block_id) != used_blocks.end();
 }
 
-idx_t TemporaryFileManager::GetTotalUsedSpaceInBytes() const {
-  return size_on_disk.load(std::memory_order_relaxed);
-}
-
-optional_idx TemporaryFileManager::GetMaxSwapSpace() const {
-  return max_swap_space.load(std::memory_order_relaxed);
-}
-
 static idx_t GetDefaultMax(const std::string& path) {
   D_ASSERT(!path.empty());
   auto disk_space = FileSystem::GetAvailableDiskSpace(path);
@@ -575,14 +522,6 @@ bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
   } while (!size_on_disk.compare_exchange_weak(used, used + bytes,
                                                std::memory_order_relaxed));
   return true;
-}
-
-void TemporaryFileManager::DecreaseSizeOnDisk(idx_t bytes) {
-  size_on_disk -= bytes;
-}
-
-void TemporaryFileManager::SetCopies(optional_ptr<BlockCopyStore> copies_p) {
-  copies = copies_p;
 }
 
 std::unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(
@@ -724,10 +663,6 @@ void TemporaryRunFile::Read(QueryContext context, const Range& range,
                                         range.stored_size, to, range.size)) {
     ThrowDamagedFile(handle->GetPath());
   }
-}
-
-void TemporaryRunFile::HintRead(const Range& range) const {
-  handle->HintRead(range.offset, range.stored_size);
 }
 
 TemporaryFileInformation TemporaryRunFile::GetTemporaryFile() const {
@@ -977,12 +912,6 @@ void TemporaryDirectoryHandle::CleanupTemporaryDirectory() {
     fs.RemoveDirectoryExtended(temp_directory, {RemoveDirectoryMode::SINGLE});
   }
 }
-
-TemporaryFileManager& TemporaryDirectoryHandle::GetTempFile() const {
-  return *temp_file;
-}
-
-BlockCopyStore& TemporaryDirectoryHandle::GetCopies() const { return *copies; }
 
 void TemporaryDirectoryHandle::RemoveLeftovers(const std::string& directory,
                                                bool keep_copies) {

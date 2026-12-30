@@ -30,7 +30,7 @@ struct TupleDataSegment;
 
 struct TupleDataChunkPart {
  public:
-  explicit TupleDataChunkPart(absl::Mutex& lock);
+  explicit TupleDataChunkPart(absl::Mutex& lock_p) : lock(lock_p) {}
 
   //! Disable copy constructors
   TupleDataChunkPart(const TupleDataChunkPart& other) = delete;
@@ -111,7 +111,7 @@ class ContinuousIdSet {
 
 struct TupleDataChunk {
  public:
-  explicit TupleDataChunk(absl::Mutex& lock_p);
+  explicit TupleDataChunk(absl::Mutex& lock_p) : lock(lock_p) {}
 
   //! Disable copy constructors
   TupleDataChunk(const TupleDataChunk& other) = delete;
@@ -152,9 +152,9 @@ struct TupleDataSegment {
 
  public:
   //! The number of chunks in this segment
-  idx_t ChunkCount() const;
+  idx_t ChunkCount() const { return chunks.size(); }
   //! The size (in bytes) of this segment
-  idx_t SizeInBytes() const;
+  idx_t SizeInBytes() const { return data_size; }
   //! Unpins all held pins
   void Unpin();
   //! Reset this segment for reuse, clearing chunk metadata while keeping the

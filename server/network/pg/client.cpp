@@ -258,10 +258,6 @@ Connection::Connection() : _stream{AsyncRuntime::Get().IoPool().Next()} {}
 
 Connection::~Connection() { Close(); }
 
-bool Connection::IsOpen() const noexcept {
-  return _stream.IsOpen() && !_broken;
-}
-
 void Connection::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
   _stream.Interrupt();
@@ -270,10 +266,6 @@ void Connection::Interrupt() noexcept {
     ::shutdown(_socket, SHUT_RDWR);
   }
 }
-
-void Connection::Interrupted() noexcept { Interrupt(); }
-
-void Connection::Wake() noexcept { _stream.Wake(); }
 
 void Connection::ResetError() noexcept {
   _error = {};

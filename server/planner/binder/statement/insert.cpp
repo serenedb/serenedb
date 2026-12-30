@@ -32,6 +32,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -89,8 +90,7 @@ constexpr std::string_view kExcluded = "excluded";
 constexpr std::string_view kUpserted = "0_upserted";
 
 std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
-  absl::c_sort(columns);
-  columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+  irs::containers::SortUnique(columns);
   return columns;
 }
 
@@ -1047,10 +1047,6 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
 
 BoundStatement Binder::Bind(InsertStatement& statement) {
   return Bind(*statement.node);
-}
-
-BoundStatement Binder::BindNode(InsertQueryNode& node) {
-  return BindInsert(node, BindInsertTarget(node));
 }
 
 BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {

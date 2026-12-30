@@ -187,10 +187,6 @@ void CSVSchema::ReplaceNullWithVarchar() {
   }
 }
 
-bool CSVSchema::Empty() const { return columns.empty(); }
-
-idx_t CSVSchema::GetRowsRead() const { return rows_read; }
-
 bool CSVSchema::SchemasMatch(std::string& error_message,
                              SnifferResult& sniffer_result,
                              const std::string& cur_file_path,

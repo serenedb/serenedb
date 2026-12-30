@@ -204,18 +204,6 @@ std::shared_ptr<const RowRuns> OneRun(uint64_t place) {
   return std::make_shared<const RowRuns>(1, RowRun{.place = place});
 }
 
-StoreVersion::StoreVersion(const StoreVersion& other)
-  : entries{other.entries},
-    moved{other.moved},
-    layout{other.layout},
-    manifest{other.manifest},
-    tick{other.tick},
-    written{other.written},
-    arranged{other.arranged},
-    memory_end{other.memory_end},
-    first_place{other.first_place},
-    insertion_order{other.insertion_order} {}
-
 void StoreVersion::SealView() {
   _views.clear();
   _views.reserve(entries.size());

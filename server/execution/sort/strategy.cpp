@@ -87,21 +87,9 @@ std::vector<OrderModifiers> SortStrategy::KeyModifiers(
   return modifiers;
 }
 
-void SortStrategy::Synchronize(ClientContext& client,
-                               const GlobalSinkState& source,
-                               GlobalSinkState& target) const {}
-
 void SortStrategy::SortColumnData(ExecutionContext& context, hash_t hash_bin,
                                   OperatorSinkFinalizeInput& finalize) const {
   // Nothing to sort
-}
-
-void SortStrategy::MaterializeColumnData(ExecutionContext&, idx_t,
-                                         OperatorSourceInput&) const {}
-
-SortStrategy::SortedGroup SortStrategy::GetSortedGroup(idx_t,
-                                                       GlobalSinkState&) const {
-  SDB_UNREACHABLE();
 }
 
 void SortStrategy::AddSortColumns(std::vector<BoundOrderByNode>& orders) {
@@ -135,11 +123,6 @@ std::unique_ptr<Sort> SortStrategy::CreateSort(
 std::vector<idx_t> SortStrategy::GetPartitionBegins(
   idx_t hash_bin, OperatorSourceInput& source) const {
   return {};
-}
-
-std::unique_ptr<LocalSourceState> SortStrategy::GetLocalSourceState(
-  ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<LocalSourceState>();
 }
 
 std::unique_ptr<SortStrategy> SortStrategy::Factory(
@@ -197,10 +180,6 @@ std::unique_ptr<SortStrategy> SortStrategy::ForWindow(
 //===--------------------------------------------------------------------===//
 // NextBatch
 //===--------------------------------------------------------------------===//
-SinkNextBatchType SortStrategy::NextBatch(
-  ExecutionContext& context, OperatorSinkNextBatchInput& batch) const {
-  return SinkNextBatchType::READY;
-}
 
 void SortStrategy::RegisterHyperLogLog(LocalSinkState&,
                                        ParallelHyperLogLogLocalState&) const {

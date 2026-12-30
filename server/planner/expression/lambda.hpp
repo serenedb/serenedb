@@ -22,7 +22,11 @@ class BoundLambdaExpression : public Expression {
  public:
   BoundLambdaExpression(ExpressionType type_p, LogicalType return_type_p,
                         std::shared_ptr<Expression> lambda_expr_p,
-                        idx_t parameter_count_p);
+                        idx_t parameter_count_p)
+    : Expression(type_p, ExpressionClass::BOUND_LAMBDA,
+                 std::move(return_type_p)),
+      lambda_expr(std::move(lambda_expr_p)),
+      parameter_count(parameter_count_p) {}
 
  public:
   optional_ptr<const Expression> LambdaExpr() const {

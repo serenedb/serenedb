@@ -730,18 +730,9 @@ void Pipeline::RemoveDataflowDependency(
   RemovePipeline(pipeline->parents, *this, "parent");
 }
 
-std::vector<std::weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
-  return dependencies;
-}
-
 PipelineDependency::PipelineDependency(Pipeline& pipeline_p,
                                        PipelineDependencyType type_p)
   : pipeline(pipeline_p.shared_from_this()), type(type_p) {}
-
-void Pipeline::AddIntraDependency(Pipeline& dependency,
-                                  PipelineDependencyType type) {
-  intra_dependencies.emplace_back(dependency, type);
-}
 
 bool Pipeline::RemoveOptionalIntraDependency(const Pipeline& dependency) {
   for (auto it = intra_dependencies.begin(); it != intra_dependencies.end();
@@ -811,11 +802,6 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 Pipeline::GetOperators() const {
   D_ASSERT(source);
   return InOrder<const PhysicalOperator>(*source, operators, sink.get());
-}
-
-const std::vector<std::reference_wrapper<PhysicalOperator>>&
-Pipeline::GetIntermediateOperators() const {
-  return operators;
 }
 
 void Pipeline::ClearSource() {

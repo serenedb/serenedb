@@ -164,11 +164,6 @@ idx_t BoundWindowExpression::GetSharedOrders(
   return result;
 }
 
-idx_t BoundWindowExpression::GetSharedOrders(
-  const BoundWindowExpression& other) const {
-  return GetSharedOrders(orders, other.orders);
-}
-
 bool BoundWindowExpression::KeysAreCompatible(
   const BoundWindowExpression& other) const {
   if (!PartitionsAreEquivalent(other)) {

@@ -607,8 +607,6 @@ InsertionOrderPreservingMap<std::string> PhysicalSpatialJoin::ParamsToString()
   return result;
 }
 
-std::string PhysicalSpatialJoin::GetName() const { return "SPATIAL_JOIN"; }
-
 //----------------------------------------------------------------------------------------------------------------------
 // Sink Interface
 //----------------------------------------------------------------------------------------------------------------------

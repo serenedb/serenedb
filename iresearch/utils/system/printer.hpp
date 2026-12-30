@@ -59,7 +59,9 @@ class Printer {
   static line_printer_f line_printer;
 
  private:
-  static void DefaultLinePrint(OutputStream stream, const std::string& str);
+  static void DefaultLinePrint(OutputStream stream, const std::string& str) {
+    Printer::RawPrint(stream, absl::StrCat(str, "\n"));
+  }
 };
 
 }  // namespace duckdb

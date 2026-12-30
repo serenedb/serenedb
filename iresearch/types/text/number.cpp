@@ -69,10 +69,6 @@ char* NumberText::WriteSigned(hugeint_t value, char* out) {
   return WriteSignedWith<WideWriter>(value, out);
 }
 
-char* NumberText::WriteDecimal(hugeint_t value, uint8_t scale, char* out) {
-  return WriteDecimalWith<Default>(value, scale, out);
-}
-
 #if defined(__x86_64__)
 template<typename FORM, typename T>
 DUCKDB_IFMA_TARGET static char* WriteFloatIfma(T value, char* out) {

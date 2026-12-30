@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-UnifiedVectorFormat::UnifiedVectorFormat() {}
-
 UnifiedVectorFormat::UnifiedVectorFormat(UnifiedVectorFormat&& other) noexcept
   : sel(nullptr), data(nullptr), physical_type(PhysicalType::INVALID) {
   bool refers_to_self = other.sel == &other.owned_sel;

@@ -85,8 +85,6 @@ bool IndexWriter::BuildVectors(const SegmentReader& columns,
   return true;
 }
 
-duckdb::WriteStream& IndexWriter::BlocksOut() { return _out.Get(); }
-
 #ifndef IRESEARCH_NO_VECTOR
 void IndexWriter::AddIvf(field_id id, const IvfMeta& meta) {
   _meta.ivf.push_back({.id = id, .meta = meta});
@@ -96,10 +94,6 @@ void IndexWriter::AddHnsw(field_id id, HnswMeta&& meta) {
   _meta.hnsw.push_back(HnswEntry{.id = id, .meta = std::move(meta)});
 }
 #endif
-
-void IndexWriter::SetTerms(term_dict::TermsMeta&& terms) {
-  _meta.terms = std::move(terms);
-}
 
 bool IndexWriter::Empty() const noexcept {
   return _meta.hnsw.empty() && _meta.ivf.empty() && _meta.terms.fields.empty();

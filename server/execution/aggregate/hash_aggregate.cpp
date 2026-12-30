@@ -56,10 +56,6 @@ HashAggregateGroupingData::HashAggregateGroupingData(
   }
 }
 
-bool HashAggregateGroupingData::HasDistinct() const {
-  return distinct_data != nullptr;
-}
-
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(
   const HashAggregateGroupingData& data, ClientContext& context,
   const AggregateInput& input) {
@@ -139,26 +135,6 @@ bool PhysicalHashAggregate::CanSkipRegularSink() const {
   }
   return true;
 }
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), {}, estimated_cardinality) {}
-
-PhysicalHashAggregate::PhysicalHashAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> expressions,
-  std::vector<std::unique_ptr<Expression>> groups_p,
-  idx_t estimated_cardinality)
-  : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                          std::move(expressions), std::move(groups_p), {}, {},
-                          estimated_cardinality,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-                          TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
 
 PhysicalHashAggregate::PhysicalHashAggregate(
   PhysicalPlan& physical_plan, ClientContext& context,
@@ -1121,12 +1097,6 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(
     });
   }
   return SinkFinalizeType::READY;
-}
-
-SinkFinalizeType PhysicalHashAggregate::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return FinalizeInternal(pipeline, event, context, input.global_state, true);
 }
 
 //===--------------------------------------------------------------------===//

@@ -66,14 +66,6 @@ void GroupingSetTable::SetGroupingValues() {
   }
 }
 
-std::shared_ptr<TupleDataLayout> GroupingSetTable::GetLayoutPtr() const {
-  return layout_ptr;
-}
-
-const TupleDataLayout& GroupingSetTable::GetLayout() const {
-  return *layout_ptr;
-}
-
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
   auto types = group_types;
   types.append_range(op.aggregate_return_types);

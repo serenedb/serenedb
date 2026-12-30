@@ -248,8 +248,6 @@ idx_t ArrowFile::ClaimCount() const {
   return std::max<idx_t>(claims.size(), 1);
 }
 
-bool ArrowFile::HasFooter() const { return !claims.empty(); }
-
 void ArrowFile::InitializeScan(const TableFunctionInitInput& input) {
   column_indexes = input.column_indexes;
   filters = input.filters;

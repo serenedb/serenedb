@@ -21,9 +21,10 @@ class LocalSinkState;
 
 class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
-  RadixPartitionedHashTable(GroupingSet& grouping_set,
-                            const GroupedAggregateData& op,
-                            TupleDataValidityType group_validity);
+  RadixPartitionedHashTable(GroupingSet& grouping_set_p,
+                            const GroupedAggregateData& op_p,
+                            TupleDataValidityType group_validity_p)
+    : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
 
  public:
   void AddParams(InsertionOrderPreservingMap<std::string>& result) const;

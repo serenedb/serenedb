@@ -35,9 +35,6 @@
 
 namespace duckdb {
 
-CTEFilterPusher::CTEFilterPusher(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
 std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   if (!LogicalOperatorVisitor::Contains(

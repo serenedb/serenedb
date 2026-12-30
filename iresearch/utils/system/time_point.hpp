@@ -34,18 +34,26 @@ class TimePoint {
   static int64_t ToNanos(int64_t ticks);
 
   // Get current monotonic clock time in milliseconds.
-  static int64_t GetTickMs();
+  static int64_t GetTickMs() { return ToNanos(Now()) / 1000000; }
   // Get two timepoints difference in different units
-  static double ElapsedSeconds(const TimePoint& start, const TimePoint& end);
-  static int64_t ElapsedMillis(const TimePoint& start, const TimePoint& end);
-  static int64_t ElapsedMicros(const TimePoint& start, const TimePoint& end);
-  static int64_t ElapsedNanos(const TimePoint& start, const TimePoint& end);
+  static double ElapsedSeconds(const TimePoint& start, const TimePoint& end) {
+    return static_cast<double>(ElapsedNanos(start, end)) / 1e9;
+  }
+  static int64_t ElapsedMillis(const TimePoint& start, const TimePoint& end) {
+    return ElapsedNanos(start, end) / 1000000;
+  }
+  static int64_t ElapsedMicros(const TimePoint& start, const TimePoint& end) {
+    return ElapsedNanos(start, end) / 1000;
+  }
+  static int64_t ElapsedNanos(const TimePoint& start, const TimePoint& end) {
+    return ToNanos(std::max<int64_t>(end.ticks - start.ticks, 0));
+  }
 
   // Get the elapsed time since the start timepoint in different units
-  double ElapsedSeconds() const;
-  int64_t ElapsedMillis() const;
-  int64_t ElapsedMicros() const;
-  int64_t ElapsedNanos() const;
+  double ElapsedSeconds() const { return ElapsedSeconds(*this, Tick()); }
+  int64_t ElapsedMillis() const { return ElapsedMillis(*this, Tick()); }
+  int64_t ElapsedMicros() const { return ElapsedMicros(*this, Tick()); }
+  int64_t ElapsedNanos() const { return ElapsedNanos(*this, Tick()); }
 
  private:
   explicit TimePoint(int64_t ticks_p) : ticks(ticks_p) {}

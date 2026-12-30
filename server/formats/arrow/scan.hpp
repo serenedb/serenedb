@@ -108,7 +108,7 @@ struct ArrowArrayScanState {
   ArrowArrayScanState& GetChild(idx_t child_idx);
   void AddDictionary(std::unique_ptr<Vector> dictionary_p,
                      ArrowArray* arrow_dict);
-  bool HasDictionary() const;
+  bool HasDictionary() const { return dictionary != nullptr; }
   bool CacheOutdated(ArrowArray* dictionary) const;
   Vector& GetDictionary();
   ArrowRunEndEncodingState& RunEndEncoding() { return run_end_encoding; }
@@ -255,7 +255,9 @@ struct ArrowTableFunction {
     GlobalTableFunctionState* global_state);
   static std::unique_ptr<LocalTableFunctionState> ArrowScanInitLocal(
     ExecutionContext& context, TableFunctionInitInput& input,
-    GlobalTableFunctionState* global_state);
+    GlobalTableFunctionState* global_state_p) {
+    return ArrowScanInitLocalInternal(context.client, input, global_state_p);
+  }
 
   //! Scan Function
   static void ArrowScanFunction(ClientContext& context,
@@ -266,7 +268,9 @@ struct ArrowTableFunction {
  protected:
   //! Defines Maximum Number of Threads
   static idx_t ArrowScanMaxThreads(ClientContext& context,
-                                   const FunctionData* bind_data);
+                                   const FunctionData* bind_data_p) {
+    return TaskScheduler::QueryThreads(context);
+  }
 
   //! Allows parallel Create Table / Insertion
   static OperatorPartitionData ArrowGetPartitionData(
@@ -277,7 +281,9 @@ struct ArrowTableFunction {
   //! -----Utility Functions:-----
   //! Gets Arrow Table's Cardinality
   static std::unique_ptr<NodeStatistics> ArrowScanCardinality(
-    ClientContext& context, const FunctionData* bind_data);
+    ClientContext& context, const FunctionData* data) {
+    return std::make_unique<NodeStatistics>();
+  }
 };
 
 }  // namespace duckdb

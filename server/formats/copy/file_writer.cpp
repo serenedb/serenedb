@@ -177,8 +177,6 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
   }
 }
 
-CopyFileWriter::~CopyFileWriter() = default;
-
 void CopyFileWriter::WriteFrame(const_data_ptr_t data, idx_t size) {
   std::unique_lock<absl::Mutex> guard(lock);
   EnqueueBytes(data, size);

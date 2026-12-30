@@ -25,7 +25,12 @@ class Task;
 
 class Event : public std::enable_shared_from_this<Event> {
  public:
-  explicit Event(Executor& executor);
+  explicit Event(Executor& executor_p)
+    : executor(executor_p),
+      finished_tasks(0),
+      total_tasks(0),
+      finished_dependencies(0),
+      finished(false) {}
   virtual ~Event() = default;
 
  public:
@@ -56,7 +61,7 @@ class Event : public std::enable_shared_from_this<Event> {
 
   bool IsFinished() const { return finished; }
 
-  ClientContext& GetClientContext();
+  ClientContext& GetClientContext() { return executor.context; }
 
  protected:
   Executor& executor;

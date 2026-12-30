@@ -267,16 +267,10 @@ size_t EngineText::Find(int32_t position) const {
   return static_cast<size_t>(entry - native.begin()) - 1;
 }
 
-void EngineText::SetNativeIndex(int32_t position) { index = Find(position); }
-
 void EngineText::MoveIndex32(int32_t delta) {
   auto target = static_cast<int64_t>(index) + delta;
   index = static_cast<size_t>(std::max<int64_t>(
     0, std::min<int64_t>(target, static_cast<int64_t>(count))));
-}
-
-size_t EngineText::ByteOffset(int32_t position) const {
-  return bytes[Find(position)];
 }
 
 namespace {

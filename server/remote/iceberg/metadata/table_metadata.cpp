@@ -62,8 +62,6 @@ void IcebergTableMetadataSchemas::ForEachSchema(
   }
 }
 
-bool IcebergTableMetadataSchemas::IsEmpty() const { return schemas.empty(); }
-
 //! ----------- Select Snapshot -----------
 
 optional_ptr<const IcebergSnapshot>
@@ -108,11 +106,6 @@ IcebergTableMetadata::GetSnapshotByTimestampMS(timestamp_ms_t timestamp) const {
   return max_snapshot;
 }
 
-const IcebergTableSchema& IcebergTableMetadata::GetSchemaFromId(
-  int32_t schema_id) const {
-  return schemas.GetSchemaFromId(schema_id);
-}
-
 optional_ptr<const IcebergPartitionSpec>
 IcebergTableMetadata::FindPartitionSpecById(int32_t spec_id) const {
   return irs::FindIn(partition_specs, spec_id);
@@ -123,21 +116,12 @@ optional_ptr<const IcebergSortOrder> IcebergTableMetadata::FindSortOrderById(
   return irs::FindIn(sort_specs, sort_id);
 }
 
-const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
-IcebergTableMetadata::GetPartitionSpecs() const {
-  return partition_specs;
-}
-
 optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetLatestSnapshot()
   const {
   if (!current_snapshot_id) {
     return nullptr;
   }
   return GetSnapshotById(*current_snapshot_id);
-}
-
-const IcebergTableSchema& IcebergTableMetadata::GetLatestSchema() const {
-  return GetSchemaFromId(current_schema_id);
 }
 
 const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
@@ -148,10 +132,6 @@ const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
       "Partition spec id %d not found in Iceberg metadata", default_spec_id);
   }
   return *res;
-}
-
-bool IcebergTableMetadata::HasSortOrder() const {
-  return default_sort_order_id.IsValid();
 }
 
 const IcebergSortOrder& IcebergTableMetadata::GetLatestSortOrder() const {
@@ -359,14 +339,6 @@ std::string IcebergTableMetadata::GetMetaDataPath(
   return GuessTableVersion(meta_path, fs, options);
 }
 
-void IcebergTableMetadata::SetCurrentSchemaId(int32_t value) {
-  current_schema_id = value;
-}
-
-int32_t IcebergTableMetadata::GetCurrentSchemaId() const {
-  return current_schema_id;
-}
-
 IcebergTableSchema& IcebergTableMetadataSchemas::AddSchemaOrGetExisting(
   std::shared_ptr<IcebergTableSchema> schema) {
   if (!schema) {
@@ -387,23 +359,6 @@ IcebergTableSchema& IcebergTableMetadataSchemas::AddSchemaOrGetExisting(
       new_schema_id);
   }
   return *res.first->second;
-}
-
-const IcebergTableMetadataSchemas& IcebergTableMetadata::GetSchemas() const {
-  return schemas;
-}
-
-IcebergTableMetadataSchemas& IcebergTableMetadata::GetSchemasMutable() {
-  return schemas;
-}
-
-optional_ptr<const IcebergColumnDefinition>
-IcebergTableMetadata::FindColumnByFieldId(int32_t field_id) const {
-  return schemas.FindColumnByFieldId(field_id);
-}
-
-bool IcebergTableMetadata::HasLastPartitionId() const {
-  return last_partition_field_id.IsValid();
 }
 
 int32_t IcebergTableMetadata::GetLastPartitionFieldId() const {
@@ -428,9 +383,6 @@ rest_api_objects::TableMetadata IcebergTableMetadata::Parse(
   auto doc = JSONDocument::Parse(json_content.c_str(), json_content.size());
   return rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
 }
-
-IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas)
-  : schemas(std::move(schemas)) {}
 
 IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   const rest_api_objects::TableMetadata& table_metadata) {
@@ -626,10 +578,6 @@ IcebergTableMetadata IcebergTableMetadata::Copy() const {
   res.metadata_log = metadata_log;
   res.current_schema_id = current_schema_id;
   return res;
-}
-
-const std::string& IcebergTableMetadata::GetLocation() const {
-  return location;
 }
 
 const std::string IcebergTableMetadata::GetDataPath(FileSystem& fs) const {

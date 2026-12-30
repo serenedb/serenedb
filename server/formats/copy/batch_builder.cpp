@@ -87,10 +87,6 @@ CopyBatch& CopyBatchBuilder::Current() {
   return *_batch;
 }
 
-std::unique_ptr<CopyBatch> CopyBatchBuilder::Take() {
-  return std::move(_batch);
-}
-
 bool CopyBatchBuilder::AddRows(std::string_view rows, bool stable) {
   if (rows.empty()) {
     return false;

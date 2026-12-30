@@ -29,7 +29,11 @@ struct ReplacementBinding {
   ReplacementBinding(ColumnBinding old_binding, ColumnBinding new_binding)
     : old_binding(old_binding), new_binding(new_binding), replace_type(false) {}
   ReplacementBinding(ColumnBinding old_binding, ColumnBinding new_binding,
-                     LogicalType new_type);
+                     LogicalType new_type)
+    : old_binding(old_binding),
+      new_binding(new_binding),
+      replace_type(true),
+      new_type(std::move(new_type)) {}
 
  public:
   ColumnBinding old_binding;
@@ -44,10 +48,14 @@ struct ReplacementBinding {
 //! order.
 class BindingReplacementGraph {
  public:
-  ColumnBinding Resolve(ColumnBinding binding) const;
+  ColumnBinding Resolve(ColumnBinding binding) const {
+    return ResolveReplacement(binding).new_binding;
+  }
   optional_ptr<const ReplacementBinding> Find(ColumnBinding old_binding) const;
   bool TryAdd(const ReplacementBinding& replacement);
-  void Add(ColumnBinding old_binding, ColumnBinding new_binding);
+  void Add(ColumnBinding old_binding, ColumnBinding new_binding) {
+    Add(ReplacementBinding(old_binding, new_binding));
+  }
   void Add(const ReplacementBinding& replacement);
   void Merge(const BindingReplacementGraph& replacements);
   void AddTo(ColumnBindingReplacer& replacer) const;
@@ -72,7 +80,7 @@ class BindingReplacementGraph {
 //! operator plan), utility for optimizers
 class ColumnBindingReplacer : public LogicalOperatorVisitor {
  public:
-  ColumnBindingReplacer();
+  ColumnBindingReplacer() {}
 
  public:
   //! Update each operator of the plan

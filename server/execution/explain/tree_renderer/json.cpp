@@ -109,10 +109,4 @@ void JSONTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   ss << profiler.ToJSON();
 }
 
-std::string JSONTreeRenderer::RenderProfilerDisabled() {
-  return R"({
-    "result": "disabled"
-})";
-}
-
 }  // namespace duckdb

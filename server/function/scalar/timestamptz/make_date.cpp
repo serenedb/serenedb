@@ -52,10 +52,6 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
   return result;
 }
 
-date_t ICUMakeDate::ToDate(ClientContext& context, timestamp_tz_t instant) {
-  return Operation(BindData::Gregorian(context)->calendar.get(), instant);
-}
-
 template<typename SOURCE>
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {

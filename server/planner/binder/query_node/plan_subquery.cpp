@@ -1524,11 +1524,6 @@ void RecursiveDependentJoinPlanner::Plan(Binder& binder,
   planner.PlanOperator(op);
 }
 
-std::unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(
-  BoundSubqueryExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  return binder.PlanSubquery(expr, root);
-}
-
 static bool ModifiesData(const LogicalOperator& op) {
   return LogicalOperatorVisitor::AnyOperator(
     op, [](const LogicalOperator& op) { return op.IsDML(); });

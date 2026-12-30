@@ -45,7 +45,9 @@ struct ICUDateFunc : ICUHelpers {
     std::shared_ptr<const TimestampTzZone> zone;
 
     bool Equals(const FunctionData& other_p) const override;
-    std::unique_ptr<FunctionData> Copy() const override;
+    std::unique_ptr<FunctionData> Copy() const override {
+      return std::make_unique<BindData>(*this);
+    }
 
     void InitCalendar();
     bool IsGregorian() const;
@@ -153,16 +155,24 @@ struct ICUDateFunc : ICUHelpers {
   };
 
   //! Binds a default calendar object for use by the function
-  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
+  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
+    return std::make_unique<BindData>(input.GetClientContext());
+  }
   static std::unique_ptr<FunctionData> BindGregorian(
-    BindScalarFunctionInput& input);
+    BindScalarFunctionInput& input) {
+    return BindData::Gregorian(input.GetClientContext());
+  }
   //! Initializes a CalendarCacheState from the function's BindData
   static std::unique_ptr<FunctionLocalState> InitCalendarCache(
     ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    FunctionData* bind_data) {
+    return std::make_unique<CalendarCacheState>(downCast<BindData>(*bind_data));
+  }
   //! Initializes a CalendarCacheState from a cast's CastData
   static std::unique_ptr<FunctionLocalState> InitCastCalendarCache(
-    CastLocalStateParameters& parameters);
+    CastLocalStateParameters& parameters) {
+    return std::make_unique<CalendarCacheState>(GetInfo(*parameters.cast_data));
+  }
 
   //! Gets the timestamp from the calendar, throwing if it is not in range.
   static bool TryGetTime(Calendar* calendar, uint64_t micros,

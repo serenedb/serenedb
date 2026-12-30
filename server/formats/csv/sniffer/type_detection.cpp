@@ -112,8 +112,6 @@ void CSVSniffer::SetDateFormat(CSVStateMachine& candidate,
   date_format.Set(ParsedDateFormat(format_specifier), false);
 }
 
-idx_t CSVSniffer::LinesSniffed() const { return lines_sniffed; }
-
 bool CSVSniffer::EmptyOrOnlyHeader() const {
   return (single_row_file &&
           best_candidate->state_machine->dialect_options.header.GetValue()) ||

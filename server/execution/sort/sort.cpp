@@ -32,11 +32,6 @@ namespace duckdb {
 
 Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
            std::span<const LogicalType> input_types,
-           std::span<const idx_t> projection_map)
-  : Sort(context, orders, input_types, projection_map, std::nullopt) {}
-
-Sort::Sort(ClientContext& context, std::span<const BoundOrderByNode> orders,
-           std::span<const LogicalType> input_types,
            std::span<const idx_t> projection_map, std::optional<SortTop> top_p)
   : rows(orders, input_types, projection_map, irs::KeyedRows::Texts::Packed),
     format(context, rows),
@@ -231,11 +226,6 @@ idx_t Sort::MostRowsInOrder() const {
   }
   return top->keeps_few_rows ? 2 * DEFAULT_ROW_GROUP_SIZE
                              : std::numeric_limits<idx_t>::max();
-}
-
-std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(
-  ClientContext&, GlobalSinkState& sink) const {
-  return GetBatchedSourceState(sink, optional_idx());
 }
 
 std::unique_ptr<GlobalSourceState> Sort::GetBatchedSourceState(

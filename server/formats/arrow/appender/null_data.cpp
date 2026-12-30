@@ -26,9 +26,4 @@ void ArrowNullData::Append(ArrowAppendData& append_data, const Vector& input,
   append_data.row_count += size;
 }
 
-void ArrowNullData::Finalize(ArrowAppendData& append_data,
-                             const LogicalType& type, ArrowArray* result) {
-  result->n_buffers = 0;
-}
-
 }  // namespace duckdb

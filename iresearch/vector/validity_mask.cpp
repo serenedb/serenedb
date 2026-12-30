@@ -103,8 +103,6 @@ void ValidityMask::Resize(idx_t new_size) {
   }
 }
 
-idx_t ValidityMask::Capacity() const { return capacity; }
-
 void ValidityMask::Slice(const ValidityMask& other, idx_t source_offset,
                          idx_t count) {
   if (other.CannotHaveNull()) {
@@ -150,10 +148,6 @@ void ValidityMask::IntersectWith(const ValidityMask& other, idx_t count) {
   }
   validity_mask[last] &= other.validity_mask[last] |
                          ~EntryWithValidBits(count - last * BITS_PER_VALUE);
-}
-
-bool ValidityMask::IsAligned(idx_t count) {
-  return count % BITS_PER_VALUE == 0;
 }
 
 void ValidityMask::CopySel(const ValidityMask& other,

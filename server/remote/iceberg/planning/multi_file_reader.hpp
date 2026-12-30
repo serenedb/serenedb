@@ -109,7 +109,9 @@ struct IcebergMultiFileReader : public MultiFileReader {
 
  public:
   static std::unique_ptr<MultiFileReader> CreateInstance(
-    const BoundTableFunction& table);
+    const BoundTableFunction& table) {
+    return std::make_unique<IcebergMultiFileReader>(table.function_info);
+  }
   static OpenFileInfo FileInfo(const std::string& path,
                                const std::string& format, int64_t size,
                                std::optional<int64_t> first_row_id,
@@ -142,7 +144,9 @@ struct IcebergMultiFileReader : public MultiFileReader {
     ClientContext& context, const MultiFileOptions& file_options,
     const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
     std::span<const MultiFileColumnDefinition> global_columns,
-    const std::vector<ColumnIndex>& global_column_ids) override;
+    const std::vector<ColumnIndex>& global_column_ids) override {
+    return std::make_unique<IcebergMultiFileReaderGlobalState>(file_list);
+  }
   ReaderInitializeType InitializeReader(
     MultiFileReaderData& reader_data, const MultiFileBindData& bind_data,
     const std::vector<MultiFileColumnDefinition>& global_columns,

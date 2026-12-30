@@ -211,8 +211,6 @@ bool CopyInStream::Park(duckdb::idx_t offset,
          _batches.ParkUntilPush(state);
 }
 
-void CopyInStream::Parked() { _batches.Parked(); }
-
 void CopyInStream::Nudge() {
   bool pulling;
   {

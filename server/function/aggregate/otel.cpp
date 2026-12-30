@@ -37,6 +37,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
@@ -164,12 +165,12 @@ void Write(duckdb::Vector& list, duckdb::idx_t row,
 
 template<typename T, typename Rank>
 void Normalize(std::vector<T>& samples, Rank rank) {
-  absl::c_sort(samples, [&](const T& lhs, const T& rhs) {
-    return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
-  });
-  const auto [first, last] = std::ranges::unique(
-    samples, [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
-  samples.erase(first, last);
+  irs::containers::SortUnique(
+    samples,
+    [&](const T& lhs, const T& rhs) {
+      return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
+    },
+    [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
 }
 
 double Increase(double previous, double current) {

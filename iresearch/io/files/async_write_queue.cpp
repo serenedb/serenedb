@@ -39,21 +39,6 @@ static ErrorData ErrorDataFromExceptionPtr(
   }  // LCOV_EXCL_STOP
 }
 
-AsyncWriteRequest::AsyncWriteRequest(
-  std::unique_ptr<AsyncWritePayload> payload_p, idx_t offset_p,
-  AsyncWriteCompletionCallback completion_p)
-  : payload(std::move(payload_p)),
-    offset(offset_p),
-    completion(std::move(completion_p)) {}
-
-idx_t AsyncWriteRequest::Size() const { return payload ? payload->Size() : 0; }
-
-AsyncWriteQueue::PendingRequest::PendingRequest(AsyncWriteRequest request_p,
-                                                idx_t size_p) noexcept
-  : request(std::move(request_p)), size(size_p) {}
-
-idx_t AsyncWriteQueue::PendingRequest::Size() const { return size; }
-
 class AsyncWriteQueueTask : public BaseExecutorTask {
  public:
   AsyncWriteQueueTask(AsyncWriteQueue& queue_p, TaskExecutor& executor)
@@ -138,8 +123,6 @@ void AsyncWriteQueue::Submit(AsyncWriteRequest request) {
   }
   ScheduleTasksInternal();
 }
-
-idx_t AsyncWriteQueue::TaskByteBudget() const { return task_byte_budget; }
 
 idx_t AsyncWriteQueue::SelectPendingRequestBytes(idx_t skip_bytes) const {
   D_ASSERT(skip_bytes <= pending_bytes);
@@ -252,8 +235,6 @@ void AsyncWriteQueue::FinishTask(idx_t task_size) {
   D_ASSERT(in_flight_bytes >= task_size);
   in_flight_bytes -= task_size;
 }
-
-void AsyncWriteQueue::CancelScheduledTask() { CancelScheduledTasks(1); }
 
 void AsyncWriteQueue::CancelScheduledTasks(idx_t task_count) {
   if (task_count == 0) {
@@ -602,18 +583,6 @@ void ManagedAsyncWriteQueue::UpdateMemoryState(MemoryUpdateMode mode) {
   memory_governor.UpdateReservation(current_pending_bytes);
 }
 
-idx_t ManagedAsyncWriteQueue::BackpressureBudget() {
-  return memory_governor.BackpressureBudget();
-}
-
-idx_t ManagedAsyncWriteQueue::DrainTaskByteBudget() const {
-  return drain_task_byte_budget;
-}
-
-idx_t ManagedAsyncWriteQueue::TotalPendingBytes() const {
-  return pending_bytes + external_pending_bytes + submitted_bytes;
-}
-
 idx_t ManagedAsyncWriteQueue::SubmittedByteWindow() const {
   auto task_budget = DrainTaskByteBudget();
   if (task_budget == 0) {
@@ -874,14 +843,6 @@ void ManagedAsyncWriteQueue::AbortWrites() {
   }
 }
 
-void ManagedAsyncWriteQueue::ReleaseMemoryReservation() {
-  memory_governor.Release();
-}
-
-void ManagedAsyncWriteQueue::RethrowTaskError() {
-  write_queue->RethrowTaskError();
-}
-
 void ManagedAsyncWriteQueue::VerifyOpen() const {
   if (closed) {
     throw InternalException("Cannot use closed ManagedAsyncWriteQueue");
@@ -1130,14 +1091,6 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(
       RethrowTaskError();
     }
   }
-}
-
-idx_t ManagedAsyncWriteStreamQueue::DrainTaskByteBudget() const {
-  return std::max(drain_task_byte_budget, coalesce_threshold);
-}
-
-idx_t ManagedAsyncWriteStreamQueue::TotalPendingBytes() const {
-  return pending_bytes + submitted_bytes;
 }
 
 idx_t ManagedAsyncWriteStreamQueue::SelectPendingWriteEnd(
@@ -1630,10 +1583,6 @@ void ManagedAsyncWriteStreamQueue::ResetNextOffset(idx_t offset) {
   VerifyOpen();
   VerifyDrained();
   next_registration_offset = offset;
-}
-
-void ManagedAsyncWriteStreamQueue::ReleaseMemoryReservation() {
-  write_queue->ReleaseMemoryReservation();
 }
 
 void ManagedAsyncWriteStreamQueue::RethrowTaskError() {

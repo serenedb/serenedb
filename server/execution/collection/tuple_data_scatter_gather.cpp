@@ -1119,15 +1119,6 @@ void TupleDataCollection::Gather(
   result.Verify(target_sel, scan_count);
 }
 
-TupleDataGatherFunction::TupleDataGatherFunction(
-  tuple_data_gather_function_t function_p)
-  : function(function_p) {}
-
-TupleDataGatherFunction::TupleDataGatherFunction(
-  tuple_data_gather_function_t function_p,
-  std::vector<TupleDataGatherFunction> child_functions_p)
-  : function(function_p), child_functions(std::move(child_functions_p)) {}
-
 void TupleDataGatherFunction::Gather(const TupleDataLayout& layout,
                                      Vector& row_locations, const idx_t col_idx,
                                      const SelectionVector& scan_sel,

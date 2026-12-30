@@ -26,8 +26,6 @@ struct MetricsTimer;
 // Top level query metrics
 struct QueryMetrics {
  public:
-  ~QueryMetrics();
-
   idx_t system_peak_buffer_memory = 0;
   idx_t system_peak_streaming_buffer_size = 0;
   idx_t system_peak_temp_dir_size = 0;

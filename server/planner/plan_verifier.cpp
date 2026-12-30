@@ -325,10 +325,6 @@ struct LogicalPlanVerificationState {
   }
 };
 
-LogicalPlanVerifier::LogicalPlanVerifier(
-  LogicalPlanVerificationState& verification_state_p)
-  : ColumnBindingResolver(true), verification_state(verification_state_p) {}
-
 std::unique_ptr<Expression> LogicalPlanVerifier::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   D_ASSERT(expr.Depth() == 0);
@@ -489,11 +485,6 @@ static void VerifyTableIndexes(
       verification_state.AddDuplicateTableIndex(op, index);
     }
   }
-}
-
-LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>
-LogicalPlanVerifier::VerifyAlways(LogicalOperator& op) {
-  return VerifyAlwaysInternal(op, nullptr);
 }
 
 LogicalPlanVerificationResult<LogicalPlanVerificationSuccess>

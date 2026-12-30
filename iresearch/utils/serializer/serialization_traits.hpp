@@ -45,14 +45,6 @@ inline constexpr bool kHasDeserialize =
   kDeserializesTo<T, T> || kDeserializesTo<T, std::unique_ptr<T>> ||
   kDeserializesTo<T, std::shared_ptr<T>>;
 
-template<typename T>
-inline constexpr bool kIsMap = requires {
-  typename T::key_type;
-  typename T::mapped_type;
-};
-template<typename T>
-inline constexpr bool kIsSet = requires { typename T::key_type; } && !kIsMap<T>;
-
 //! What is written as its number
 template<typename T>
 inline constexpr bool kIsIndex =

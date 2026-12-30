@@ -84,14 +84,6 @@ PhysicalIEJoin::PhysicalIEJoin(
   }
 }
 
-PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan& physical_plan,
-                               LogicalComparisonJoin& op,
-                               PhysicalOperator& left, PhysicalOperator& right,
-                               std::vector<JoinCondition> cond,
-                               JoinType join_type, idx_t estimated_cardinality)
-  : PhysicalIEJoin(physical_plan, op, left, right, std::move(cond), join_type,
-                   estimated_cardinality, nullptr) {}
-
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
@@ -256,17 +248,6 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
   gstate.Materialize(pipeline, event);
 
   return res;
-}
-
-//===--------------------------------------------------------------------===//
-// Operator
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalIEJoin::ExecuteInternal(ExecutionContext& context,
-                                                   DataChunk& input,
-                                                   DataChunk& chunk,
-                                                   GlobalOperatorState& gstate,
-                                                   OperatorState& state) const {
-  return OperatorResultType::FINISHED;
 }
 
 //===--------------------------------------------------------------------===//

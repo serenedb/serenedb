@@ -21,12 +21,6 @@
 
 namespace duckdb {
 
-ConjunctionExpression::ConjunctionExpression()
-  : ParsedExpression(ExpressionType::INVALID, ExpressionClass::CONJUNCTION) {}
-
-ConjunctionExpression::ConjunctionExpression(ExpressionType type)
-  : ParsedExpression(type, ExpressionClass::CONJUNCTION) {}
-
 ConjunctionExpression::ConjunctionExpression(
   ExpressionType type, std::vector<std::unique_ptr<ParsedExpression>> children)
   : ParsedExpression(type, ExpressionClass::CONJUNCTION) {
@@ -90,10 +84,6 @@ std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(
   }
   return std::make_unique<ConjunctionExpression>(
     ExpressionType::CONJUNCTION_AND, std::move(predicates));
-}
-
-std::string ConjunctionExpression::ToString() const {
-  return ToString<ConjunctionExpression, ParsedExpression>(*this);
 }
 
 }  // namespace duckdb

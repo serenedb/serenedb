@@ -67,17 +67,11 @@ ExpressionExecutor::ExpressionExecutor(
   }
 }
 
-ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p)
-  : parent(parent_p.root.executor),
-    debug_vector_verification(parent->debug_vector_verification) {}
-
 ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
                                        const Expression& expression)
   : ExpressionExecutor(parent_p) {
   AddExpression(expression);
 }
-
-bool ExpressionExecutor::HasContext() { return GetContextPtr(); }
 
 ClientContext& ExpressionExecutor::GetContext() {
   auto result = GetContextPtr();
@@ -87,10 +81,6 @@ ClientContext& ExpressionExecutor::GetContext() {
       "without a context");
   }
   return *result;
-}
-
-optional_ptr<ClientContext> ExpressionExecutor::GetContextPtr() {
-  return context || !parent ? context : parent->GetContextPtr();
 }
 
 Allocator& ExpressionExecutor::GetAllocator() {
@@ -151,11 +141,6 @@ void ExpressionExecutor::ExecuteExpression(DataChunk& input, Vector& result,
   auto& expression = expressions[0];
   D_ASSERT(result.GetType().id() == expression->GetReturnType().id());
   Execute(*expression, RootState(0), &sel, count, result);
-}
-
-idx_t ExpressionExecutor::SelectExpression(DataChunk& input,
-                                           SelectionVector& sel) {
-  return SelectExpression(input, sel, nullptr, input.size());
 }
 
 idx_t ExpressionExecutor::SelectExpression(
@@ -660,11 +645,6 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
   } else {
     return DefaultSelectSwitch<true>(idata, sel, count, true_sel, false_sel);
   }
-}
-
-std::vector<std::unique_ptr<ExpressionExecutorState>>&
-ExpressionExecutor::GetStates() {
-  return states;
 }
 
 }  // namespace duckdb

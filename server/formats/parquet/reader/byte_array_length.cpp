@@ -50,11 +50,6 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(
   return result;
 }
 
-std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::PageStats(
-  const duckdb_parquet::Statistics& page_stats) const {
-  return LengthStats(page_stats, nullptr);
-}
-
 std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(
   const duckdb_parquet::Statistics& statistics,
   optional_ptr<const ColumnChunk> column) const {

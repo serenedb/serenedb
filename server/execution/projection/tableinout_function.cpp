@@ -43,21 +43,6 @@ class TableInOutGlobalState : public GlobalOperatorState {
   std::unique_ptr<GlobalTableFunctionState> global_state;
 };
 
-PhysicalTableInOutFunction::PhysicalTableInOutFunction(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  BoundTableFunction function_p, std::unique_ptr<FunctionData> bind_data_p,
-  std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
-  std::unique_ptr<TableFilterSet> table_filters_p, idx_t estimated_cardinality,
-  std::vector<column_t> project_input_p)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::INOUT_FUNCTION,
-                     std::move(types), estimated_cardinality),
-    function(std::move(function_p)),
-    bind_data(std::move(bind_data_p)),
-    column_ids(std::move(column_ids_p)),
-    projection_ids(std::move(projection_ids_p)),
-    table_filters(std::move(table_filters_p)),
-    projected_input(std::move(project_input_p)) {}
-
 std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
   ExecutionContext& context) const {
   auto& gstate = downCast<TableInOutGlobalState>(*op_state);

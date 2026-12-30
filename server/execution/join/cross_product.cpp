@@ -217,9 +217,4 @@ void PhysicalCrossProduct::BuildPipelines(Pipeline& current,
   PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
 }
 
-std::vector<std::reference_wrapper<const PhysicalOperator>>
-PhysicalCrossProduct::GetSources() const {
-  return children[0].get().GetSources();
-}
-
 }  // namespace duckdb

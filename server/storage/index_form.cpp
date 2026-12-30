@@ -159,10 +159,6 @@ const irs::AnnInfo* IndexConfig::FindAnn(
   return nullptr;
 }
 
-const FormField* IndexConfig::FindEntry(irs::field_id field) const noexcept {
-  return irs::FindIn(fields, field);
-}
-
 irs::field_id IndexConfig::TermField(irs::field_id column) const noexcept {
   const auto it = _column_fields.find(column);
   return it == _column_fields.end() ? column : it->second;

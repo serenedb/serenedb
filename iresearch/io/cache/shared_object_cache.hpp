@@ -39,7 +39,6 @@ namespace duckdb {
 class SharedObjectCache {
  public:
   SharedObjectCache();
-  ~SharedObjectCache();
 
   //! Return the live entry interned under T's (type, key), building it if
   //! absent. `build` returns unique_ptr<T> and runs without holding any cache

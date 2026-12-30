@@ -61,10 +61,6 @@ idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
   return memory;
 }
 
-bool ParquetFileMetadataCache::IsEncrypted() const {
-  return crypto_metadata != nullptr;
-}
-
 bool ParquetFileMetadataCache::CanUseMetadataStatistics(
   const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
   optional_ptr<const EncryptionKeyHash> provided_key_hash) const {

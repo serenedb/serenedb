@@ -156,10 +156,6 @@ uint64_t ColFileWriter::Append(std::string_view bytes) {
   return Write(false, {&bytes, 1});
 }
 
-uint64_t ColFileWriter::AppendAligned(std::span<const std::string_view> parts) {
-  return Write(true, parts);
-}
-
 uint64_t ColFileWriter::AppendString(std::string_view string) {
   SDB_ENSURE(string.size() <= std::numeric_limits<uint32_t>::max(),
              "string too long for overflow format");

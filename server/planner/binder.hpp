@@ -325,7 +325,7 @@ struct WriteTarget {
   std::optional<uint32_t> Find(std::string_view column) const;
   uint32_t Get(std::string_view column) const;
   const sdb::catalog::TableDefinition* Definition() const;
-  bool ServerFills() const;
+  bool ServerFills() const { return source && !source->fill; }
   bool HasUnknownDefault(uint32_t column) const;
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
@@ -444,7 +444,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   irs::containers::FlatHashMap<TableIndex, LogicalOperator*> recursive_ctes;
 
   BoundStatement Bind(SQLStatement& statement);
-  BoundStatement Bind(QueryNode& node);
+  BoundStatement Bind(QueryNode& node) { return BindNode(node); }
   BoundStatement Bind(TableRef& ref);
 
   sdb::catalog::Lookup& GetLookup() const { return scope->lookup; }
@@ -454,8 +454,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
     return scope->runs_in->run;
   }
   const sdb::catalog::RoleAccess& CheckAs() const;
-  const sdb::catalog::RoleAccess& ActsAs() const;
-  const sdb::catalog::RoleAccess& Role() const;
+  const sdb::catalog::RoleAccess& ActsAs() const {
+    return *scope->lookup.ActsAs().privileges;
+  }
+  const sdb::catalog::RoleAccess& Role() const {
+    return *scope->lookup.ActsAs().current_user;
+  }
 
   BodyScope& NewScope(sdb::catalog::Lookup lookup);
   BodyScope& NewBodyScope(sdb::catalog::Lookup lookup);
@@ -548,7 +552,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     SeenRelation& seen,
     std::span<const sdb::connector::RelationColumn> columns);
   SortOrder ResolveOrder(const OrderByNode& order) const;
-  void CheckPrivileges();
+  void CheckPrivileges() { global_binder_state->relation_check.Require(); }
 
   std::optional<sdb::catalog::Relation> FindRelation(
     const sdb::catalog::Asked& asked) const;
@@ -741,7 +745,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::vector<std::reference_wrapper<ExpressionBinder>> SaveScopesAfter(
     idx_t count);
   void RestoreScopes(
-    const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes);
+    const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes) {
+    active_binders.append_range(scopes);
+  }
   void MergeCorrelatedColumns(CorrelatedColumns& other);
   void AddCorrelatedColumn(const CorrelatedColumnInfo& info);
 
@@ -817,7 +823,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindNode(SelectNode& node);
   BoundStatement BindNode(SetOperationNode& node);
   BoundStatement BindNode(RecursiveCTENode& node);
-  BoundStatement BindNode(InsertQueryNode& node);
+  BoundStatement BindNode(InsertQueryNode& node) {
+    return BindInsert(node, BindInsertTarget(node));
+  }
   BoundStatement BindNode(UpdateQueryNode& node);
   BoundStatement BindNode(DeleteQueryNode& node);
   BoundStatement BindNode(MergeQueryNode& node, bool inserts_checked = false);
@@ -920,7 +928,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     BaseTableRef& ref, sdb::catalog::Relation relation,
     std::vector<sdb::connector::RelationColumn> columns, RelationChecks checks,
     BoundStatement body);
-  BoundStatement Bind(FileRef& ref);
+  BoundStatement Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);
   BoundStatement Bind(MatchRecognizeRef& ref);
@@ -994,7 +1002,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void MoveCorrelatedExpressions(Binder& other);
   Identifier AliasOrUnnamed(const TableRef& ref);
 
-  void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
+  void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
+    global_binder_state->using_column_sets.push_back(std::move(set));
+  }
 
   void ExpandStarExpressions(
     std::vector<std::unique_ptr<ParsedExpression>>& select_list,

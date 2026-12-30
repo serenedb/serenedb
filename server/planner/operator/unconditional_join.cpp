@@ -23,14 +23,6 @@ LogicalUnconditionalJoin::LogicalUnconditionalJoin(
   children.push_back(std::move(right));
 }
 
-std::vector<ColumnBinding> LogicalUnconditionalJoin::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalUnconditionalJoin::GetBindingChild() {
-  return children[0].get();
-}
-
 void LogicalUnconditionalJoin::DeriveColumnBindings(
   std::vector<ColumnBinding>& bindings) {
   auto right_bindings = children[1]->GetColumnBindings();

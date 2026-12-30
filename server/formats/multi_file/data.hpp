@@ -58,7 +58,8 @@ class BorrowedDeleteFilter : public DeleteFilter {
 };
 
 struct HivePartitioningIndex {
-  HivePartitioningIndex(std::string value, idx_t index);
+  HivePartitioningIndex(std::string value_p, idx_t index)
+    : value(std::move(value_p)), index(index) {}
 
   std::string value;
   idx_t index;

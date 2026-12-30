@@ -21,18 +21,6 @@
 
 namespace duckdb {
 
-PhysicalStreamingLimit::PhysicalStreamingLimit(PhysicalPlan& physical_plan,
-                                               std::vector<LogicalType> types,
-                                               BoundLimitNode limit_val_p,
-                                               BoundLimitNode offset_val_p,
-                                               idx_t estimated_cardinality,
-                                               bool parallel)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_LIMIT,
-                     std::move(types), estimated_cardinality),
-    limit_val(std::move(limit_val_p)),
-    offset_val(std::move(offset_val_p)),
-    parallel(parallel) {}
-
 //===--------------------------------------------------------------------===//
 // Operator
 //===--------------------------------------------------------------------===//
@@ -118,12 +106,6 @@ OperatorResultType PhysicalStreamingLimit::Execute(
   }
   return OperatorResultType::NEED_MORE_INPUT;
 }
-
-OrderPreservationType PhysicalStreamingLimit::OperatorOrder() const {
-  return OrderPreservationType::FIXED_ORDER;
-}
-
-bool PhysicalStreamingLimit::ParallelOperator() const { return parallel; }
 
 InsertionOrderPreservingMap<std::string>
 PhysicalStreamingLimit::ParamsToString() const {

@@ -48,16 +48,6 @@ PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(
   }
 }
 
-PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(PhysicalPlan& physical_plan,
-                                               LogicalComparisonJoin& op,
-                                               PhysicalOperator& left,
-                                               PhysicalOperator& right,
-                                               std::vector<JoinCondition> cond,
-                                               JoinType join_type,
-                                               idx_t estimated_cardinality)
-  : PhysicalNestedLoopJoin(physical_plan, op, left, right, std::move(cond),
-                           join_type, estimated_cardinality, nullptr) {}
-
 bool PhysicalJoin::HasNullValues(DataChunk& chunk) {
   for (idx_t col_idx = 0; col_idx < chunk.ColumnCount(); col_idx++) {
     auto entries = chunk.data[col_idx].Validity();

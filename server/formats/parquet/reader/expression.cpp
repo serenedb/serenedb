@@ -191,8 +191,4 @@ void ExpressionColumnReader::Skip(idx_t num_values) {
   }
 }
 
-idx_t ExpressionColumnReader::GroupRowsAvailable() {
-  return child_readers[0]->GroupRowsAvailable();
-}
-
 }  // namespace duckdb

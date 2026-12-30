@@ -33,6 +33,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace duckdb {
 namespace {
@@ -170,9 +171,7 @@ class InZonemapChecker final : public ZonemapChecker {
     for (auto* value : values) {
       constants.push_back(value->GetValueUnsafe<T>());
     }
-    absl::c_sort(constants, ConstantLess);
-    constants.erase(std::ranges::unique(constants, ConstantEquals).begin(),
-                    constants.end());
+    irs::containers::SortUnique(constants, ConstantLess, ConstantEquals);
   }
 
   FilterPropagateResult Check(const BaseStatistics& stats,
@@ -303,10 +302,14 @@ class StringInZonemapChecker final : public ZonemapChecker {
     for (auto* value : values) {
       constants.emplace_back(StringValue::Get(*value));
     }
-    absl::c_sort(constants, LessThan::Operation<string_t>);
-    constants.erase(
-      std::ranges::unique(constants, Equals::Operation<string_t>).begin(),
-      constants.end());
+    irs::containers::SortUnique(
+      constants,
+      [](string_t lhs, string_t rhs) {
+        return LessThan::Operation<string_t>(lhs, rhs);
+      },
+      [](string_t lhs, string_t rhs) {
+        return Equals::Operation<string_t>(lhs, rhs);
+      });
   }
 
   FilterPropagateResult Check(const BaseStatistics& stats,

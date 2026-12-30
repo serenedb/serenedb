@@ -108,8 +108,4 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   return query;
 }
 
-void MultiTermQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
-  visitor.Visit(*this, _state, boost * _boost);
-}
-
 }  // namespace irs

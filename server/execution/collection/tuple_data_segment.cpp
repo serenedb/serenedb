@@ -16,16 +16,12 @@
 
 namespace duckdb {
 
-TupleDataChunkPart::TupleDataChunkPart(absl::Mutex& lock_p) : lock(lock_p) {}
-
 void TupleDataChunkPart::SetHeapEmpty() {
   heap_block_index = INVALID_INDEX;
   heap_block_offset = INVALID_INDEX;
   total_heap_size = 0;
   base_heap_ptr = nullptr;
 }
-
-TupleDataChunk::TupleDataChunk(absl::Mutex& lock_p) : lock(lock_p) {}
 
 static inline void SwapTupleDataChunk(TupleDataChunk& a,
                                       TupleDataChunk& b) noexcept {
@@ -115,10 +111,6 @@ void TupleDataSegment::Reset() {
   chunks.clear();
   chunk_parts.clear();
 }
-
-idx_t TupleDataSegment::ChunkCount() const { return chunks.size(); }
-
-idx_t TupleDataSegment::SizeInBytes() const { return data_size; }
 
 void TupleDataSegment::Unpin() {
   absl::MutexLock guard(pinned_handles_lock);

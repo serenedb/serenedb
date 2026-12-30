@@ -538,10 +538,6 @@ void VectorOperations::Hash(const Vector& input, Vector& result,
   }
 }
 
-void VectorOperations::Hash(const Vector& input, Vector& result) {
-  Hash(input, result, input.size());
-}
-
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&

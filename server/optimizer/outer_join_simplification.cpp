@@ -34,13 +34,6 @@ namespace duckdb {
 // Setup
 //===--------------------------------------------------------------------===//
 
-OuterJoinSimplification::OuterJoinSimplification() {}
-
-OuterJoinSimplification::OuterJoinSimplification(
-  column_binding_set_t required_columns_p)
-  : required_columns(std::move(required_columns_p)),
-    initialized_required_columns(true) {}
-
 //===--------------------------------------------------------------------===//
 // Column Binding Helpers
 //===--------------------------------------------------------------------===//
@@ -53,10 +46,6 @@ void OuterJoinSimplification::AddColumnReferences(
         bindings.insert(colref.Binding());
       }
     });
-}
-
-void OuterJoinSimplification::AddRequiredColumns(const Expression& expr) {
-  AddColumnReferences(expr, required_columns);
 }
 
 void OuterJoinSimplification::AddRequiredColumns(
@@ -161,10 +150,6 @@ void OuterJoinSimplification::InitializeRequiredColumns(LogicalOperator& op) {
     required_columns.insert(binding);
   }
   initialized_required_columns = true;
-}
-
-bool OuterJoinSimplification::FiltersNulls(ExpressionType comparison_type) {
-  return !ComparisonAcceptsNulls(comparison_type);
 }
 
 //===--------------------------------------------------------------------===//

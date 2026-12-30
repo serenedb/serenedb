@@ -28,13 +28,6 @@ Vector& MapVector::GetValues(Vector& vector) {
   return entries[1];
 }
 
-const Vector& MapVector::GetKeys(const Vector& vector) {
-  return GetKeys((Vector&)vector);
-}
-const Vector& MapVector::GetValues(const Vector& vector) {
-  return GetValues((Vector&)vector);
-}
-
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
     keys(keys),

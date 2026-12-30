@@ -38,29 +38,9 @@
 
 namespace duckdb {
 
-LogicalOperator::LogicalOperator(LogicalOperatorType type)
-  : type(type), has_estimated_cardinality(false), estimated_cardinality(0) {}
-
-LogicalOperator::LogicalOperator(
-  LogicalOperatorType type,
-  std::vector<std::unique_ptr<Expression>> expressions)
-  : type(type),
-    has_estimated_cardinality(false),
-    expressions(std::move(expressions)),
-    estimated_cardinality(0) {}
-
-LogicalOperator::~LogicalOperator() = default;
-
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
   return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
 }
-
-optional_ptr<LogicalOperator> LogicalOperator::GetBindingChild() {
-  return nullptr;
-}
-
-void LogicalOperator::DeriveColumnBindings(
-  std::vector<ColumnBinding>& bindings) {}
 
 std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
   std::vector<std::reference_wrapper<LogicalOperator>> chain;
@@ -140,10 +120,6 @@ std::string LogicalOperator::ColumnBindingsToString(
 }
 
 // LCOV_EXCL_STOP
-
-std::string LogicalOperator::GetName() const {
-  return std::string(LogicalOperatorToString(type));
-}
 
 InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString()
   const {
@@ -401,10 +377,6 @@ idx_t LogicalOperator::EstimateCardinality(ClientContext& context) {
 
 std::vector<TableIndex> LogicalOperator::GetTableIndex() const {
   return std::vector<TableIndex>{};
-}
-
-std::unique_ptr<LogicalOperator> LogicalOperator::Copy() const {
-  return nullptr;
 }
 
 std::unique_ptr<LogicalOperator> LogicalOperator::WithChildren(

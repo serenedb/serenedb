@@ -29,6 +29,7 @@
 
 #include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -291,16 +292,7 @@ void AddNeeded(const LayoutParts& parts, std::vector<irs::field_id>& numbers) {
 
 Numbers::Numbers(std::vector<irs::field_id> numbers)
   : _numbers{std::move(numbers)} {
-  absl::c_sort(_numbers);
-  _numbers.erase(std::ranges::unique(_numbers).begin(), _numbers.end());
-}
-
-bool Numbers::Has(irs::field_id number) const noexcept {
-  return absl::c_binary_search(_numbers, number);
-}
-
-bool Numbers::HasAll(const Numbers& other) const noexcept {
-  return absl::c_includes(_numbers, other._numbers);
+  irs::containers::SortUnique(_numbers);
 }
 
 Numbers Numbers::Common(const Numbers& other) const {

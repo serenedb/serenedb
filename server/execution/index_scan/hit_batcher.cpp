@@ -55,8 +55,6 @@ HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
   _sel.Initialize(_sel_data);
 }
 
-HitBatcher::~HitBatcher() = default;
-
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
@@ -381,10 +379,6 @@ duckdb::Vector& HitBatcher::Scratch(Column& c) {
     return s->Reset();
   }
   return c.scratch[c.scratch_idx]->vector;
-}
-
-duckdb::Vector& HitBatcher::PkOut() {
-  return _group == 0 ? _pk_out->Reset() : _pk_out->vector;
 }
 
 void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,

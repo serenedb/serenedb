@@ -56,18 +56,10 @@ void ArrowTableSchema::AddColumn(idx_t index, std::shared_ptr<ArrowType> type,
   arrow_convert_data.emplace(index, std::move(type));
 }
 
-const arrow_column_map_t& ArrowTableSchema::GetColumns() const {
-  return arrow_convert_data;
-}
-std::vector<LogicalType>& ArrowTableSchema::GetTypes() { return types; }
-
-std::vector<std::string>& ArrowTableSchema::GetNames() { return column_names; }
 void ArrowType::SetDictionary(std::unique_ptr<ArrowType> dictionary) {
   D_ASSERT(!this->dictionary_type);
   dictionary_type = std::move(dictionary);
 }
-
-bool ArrowType::HasDictionary() const { return dictionary_type != nullptr; }
 
 const ArrowType& ArrowType::GetDictionary() const {
   D_ASSERT(dictionary_type);
@@ -85,8 +77,6 @@ void ArrowType::SetRunEndEncoded() {
   type = std::move(actual_type);
   run_end_encoded = true;
 }
-
-bool ArrowType::RunEndEncoded() const { return run_end_encoded; }
 
 void ArrowType::ThrowIfInvalid() const {
   if (type.id() == LogicalTypeId::INVALID) {

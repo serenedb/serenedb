@@ -42,9 +42,9 @@ class RecursiveCTEPartialKeyIndex {
   void AddGroups(DataChunk& full_keys, const SelectionVector& key_selection,
                  Vector& group_addresses,
                  const SelectionVector& address_selection, idx_t group_count);
-  idx_t GetHead(hash_t hash) const;
-  const Entry& GetEntry(idx_t entry_idx) const;
-  idx_t Count() const;
+  idx_t GetHead(hash_t hash) const { return heads[hash & (heads.size() - 1)]; }
+  const Entry& GetEntry(idx_t entry_idx) const { return entries[entry_idx]; }
+  idx_t Count() const { return entries.size(); }
   idx_t SizeInBytes() const;
 
   std::vector<idx_t> key_indices;
@@ -116,7 +116,9 @@ class RecursiveCTEState : public GlobalSinkState {
   virtual idx_t RecurringStateChunks() const = 0;
   idx_t CurrentInputCount() const { return CurrentInputTable().Count(); }
 
-  void RecordSinkMetrics(idx_t wait_ns, idx_t work_ns, idx_t rows);
+  void RecordSinkMetrics(idx_t wait_ns, idx_t work_ns, idx_t rows) {
+    metrics.RecordSink(wait_ns, work_ns, rows);
+  }
   template<typename Work>
   void UpdateOutput(idx_t rows, Work&& work) {
     Stopwatch watch(metrics.Enabled());

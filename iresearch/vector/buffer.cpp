@@ -174,11 +174,6 @@ void VectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
     "ToUnifiedFormat not supported for this buffer type - flatten first");
 }
 
-bool VectorBuffer::TrySerialize(Serializer& serializer, const LogicalType& type,
-                                bool compressed_serialization) const {
-  return false;
-}
-
 std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
   Deserializer& deserializer, VectorType vector_type, const LogicalType& type,
   idx_t count) {
@@ -276,12 +271,6 @@ std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
   throw InternalException(
     "Constant slice not implemented for this vector buffer");
-}
-
-std::shared_ptr<VectorBuffer> VectorBuffer::SliceWithCache(
-  SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-  idx_t count) {
-  return Slice(type, sel, count);
 }
 
 std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(

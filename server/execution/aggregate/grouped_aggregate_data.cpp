@@ -22,13 +22,6 @@
 
 namespace duckdb {
 
-idx_t GroupedAggregateData::GroupCount() const { return groups.size(); }
-
-const std::vector<std::vector<ProjectionIndex>>&
-GroupedAggregateData::GetGroupingFunctions() const {
-  return grouping_functions;
-}
-
 bool GroupedAggregateData::KeepsValues() const {
   return absl::c_any_of(bindings,
                         [](const BoundAggregateExpression* aggregate) {

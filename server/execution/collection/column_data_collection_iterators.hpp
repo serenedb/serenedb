@@ -19,8 +19,9 @@ class ColumnDataCollection;
 
 class ColumnDataChunkIterationHelper {
  public:
-  ColumnDataChunkIterationHelper(const ColumnDataCollection& collection,
-                                 std::vector<column_t> column_ids);
+  ColumnDataChunkIterationHelper(const ColumnDataCollection& collection_p,
+                                 std::vector<column_t> column_ids_p)
+    : collection(collection_p), column_ids(std::move(column_ids_p)) {}
 
  private:
   const ColumnDataCollection& collection;
@@ -46,8 +47,10 @@ class ColumnDataChunkIterationHelper {
     void Next();
 
     ColumnDataChunkIterator& operator++();
-    bool operator==(const ColumnDataChunkIterator& other) const;
-    DataChunk& operator*() const;
+    bool operator==(const ColumnDataChunkIterator& other) const {
+      return collection == other.collection && row_index == other.row_index;
+    }
+    DataChunk& operator*() const { return *scan_chunk; }
   };
 
  public:

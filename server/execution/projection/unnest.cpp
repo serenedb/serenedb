@@ -150,11 +150,6 @@ void UnnestOperatorState::PrepareInput(
   first_fetch = false;
 }
 
-std::unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(
-  ExecutionContext& context) const {
-  return PhysicalUnnest::GetState(context, select_list);
-}
-
 std::unique_ptr<OperatorState> PhysicalUnnest::GetState(
   ExecutionContext& context,
   std::span<const std::unique_ptr<Expression>> select_list) {
@@ -302,13 +297,6 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(
     }
   } while (chunk.size() == 0);
   return OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-OperatorResultType PhysicalUnnest::Execute(ExecutionContext& context,
-                                           DataChunk& input, DataChunk& chunk,
-                                           GlobalOperatorState&,
-                                           OperatorState& state) const {
-  return ExecuteInternal(context, input, chunk, state, select_list);
 }
 
 }  // namespace duckdb

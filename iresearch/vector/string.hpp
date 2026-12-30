@@ -23,7 +23,7 @@ namespace duckdb {
 struct StringHeapHolder : AuxiliaryDataHolder {
   explicit StringHeapHolder(Allocator& allocator) : heap(allocator) {}
 
-  idx_t GetAllocationSize() const override;
+  idx_t GetAllocationSize() const override { return heap.AllocationSize(); }
 
   StringHeap heap;
 };
@@ -106,14 +106,22 @@ struct StringVector {
   //! if vector is not of type VARCHAR
   static VectorStringBuffer& GetStringBuffer(Vector& vector);
   //! Returns a reference to the string allocator
-  static ArenaAllocator& GetStringAllocator(Vector& vector);
+  static ArenaAllocator& GetStringAllocator(Vector& vector) {
+    return GetStringBuffer(vector).GetStringAllocator();
+  }
   //! Returns a reference to the string heap
-  static StringHeap& GetStringHeap(Vector& vector);
+  static StringHeap& GetStringHeap(Vector& vector) {
+    return GetStringBuffer(vector).GetHeap();
+  }
   //! Add a reference from this vector to the string heap of the provided vector
-  static void AddHeapReference(Vector& vector, const Vector& other);
+  static void AddHeapReference(Vector& vector, const Vector& other) {
+    vector.AddHeapReference(other);
+  }
   //! Add a reference from this vector to the auxiliary data
   static void AddAuxiliaryData(Vector& vector,
-                               std::unique_ptr<AuxiliaryDataHolder> data);
+                               std::unique_ptr<AuxiliaryDataHolder> data) {
+    vector.AddAuxiliaryData(std::move(data));
+  }
 
   //! Allocate a buffer to store up to "len" bytes for a string
   //! This can be turned into a proper string by using FinalizeBuffer afterwards

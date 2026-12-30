@@ -52,7 +52,10 @@ class WindowExpression : public ParsedExpression {
   static constexpr const ExpressionClass TYPE = ExpressionClass::WINDOW;
 
  public:
-  explicit WindowExpression(QualifiedName function_name);
+  explicit WindowExpression(QualifiedName function_name)
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW},
+      qualified_name{std::move(function_name)} {}
   static std::unique_ptr<WindowExpression> Builtin(Identifier name,
                                                    sdb::catalog::Kind kind);
 
@@ -318,7 +321,9 @@ class WindowExpression : public ParsedExpression {
   std::vector<OrderByNode> arg_orders;
 
  private:
-  WindowExpression();
+  WindowExpression()
+    : ParsedExpression{ExpressionType::WINDOW_FUNCTION,
+                       ExpressionClass::WINDOW} {}
 
   void VerifyOffsets(const Deserializer& deserializer) const;
 };

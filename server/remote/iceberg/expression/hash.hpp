@@ -38,11 +38,18 @@ class IcebergHash {
   static int32_t Murmur3Hash32(const uint8_t* data, idx_t len,
                                uint32_t seed = 0);
 
+  //! Hash int32 value
+  //! Iceberg spec: BucketUtil.hash(int) calls Guava's MURMUR3.hashLong(value),
+  //! which sign-extends the int to a long (8 bytes) before hashing.
+  //! So we must hash the int as a sign-extended int64 (8 bytes), not 4 bytes.
   //! Hash functions for different types (Iceberg spec compliant)
-  static int32_t HashInt32(int32_t value);
+  static int32_t HashInt32(int32_t value) {
+    return HashInt64(static_cast<int64_t>(value));
+  }
   static int32_t HashInt64(int64_t value);
   static int32_t HashString(const string_t& value);
-  static int32_t HashDate(date_t date);
+  //! Hash date (Iceberg spec: days since epoch as int32, hashed as int64)
+  static int32_t HashDate(date_t date) { return HashInt32(date.days); }
   //! Iceberg spec: hash the minimum number of bytes required to hold the
   //! unscaled value as a two's complement big-endian signed integer
   template<typename T>
@@ -51,7 +58,8 @@ class IcebergHash {
     const auto size = Decimal::EncodeShortest(unscaled, bytes);
     return Murmur3Hash32(bytes, size, SEED);
   }
-  static int32_t HashTime(dtime_t t);
+  //! Hash time value (Iceberg spec: int64 microseconds from midnight)
+  static int32_t HashTime(dtime_t t) { return HashInt64(t.value); }
   static int32_t HashTimestampNs(timestamp_ns_t t);
   static int32_t HashTimestampTzNs(timestamp_tz_ns_t t);
   static int32_t HashUUID(hugeint_t uuid);

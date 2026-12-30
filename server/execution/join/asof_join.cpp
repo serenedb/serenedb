@@ -312,15 +312,6 @@ SinkFinalizeType PhysicalAsOfJoin::Finalize(
 }
 
 //===--------------------------------------------------------------------===//
-// ExecuteInternal
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalAsOfJoin::ExecuteInternal(
-  ExecutionContext& context, DataChunk& input, DataChunk& chunk,
-  GlobalOperatorState& gstate, OperatorState& lstate_p) const {
-  return OperatorResultType::FINISHED;
-}
-
-//===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 enum class AsOfJoinSourceStage : uint8_t {

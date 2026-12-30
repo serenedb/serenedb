@@ -2473,12 +2473,6 @@ void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
     context, context.decoded[binding.column], begin, begin + count, sizes);
 }
 
-void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
-                                 duckdb::idx_t begin, duckdb::idx_t count,
-                                 char** cursors) {
-  BoundedRender(column.state, begin, count, cursors);
-}
-
 void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,
                                     duckdb::idx_t count, char** cursors) {
   const auto& binding = *static_cast<const Binding*>(state);

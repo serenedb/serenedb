@@ -25,10 +25,6 @@
 
 namespace duckdb {
 
-CTEJoinFilterCollector::CTEJoinFilterCollector(
-  const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets)
-  : join_targets(targets) {}
-
 std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
   LogicalOperator& op,
   const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets) {

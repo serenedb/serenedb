@@ -1630,7 +1630,7 @@ bool TrySplitMixedTsDictAggregates(
     aggr.types.push_back(e->GetReturnType());
   }
   ts_dict_calls.resize(aggr.expressions.size());
-  std::iota(ts_dict_calls.begin(), ts_dict_calls.end(), size_t{0});
+  absl::c_iota(ts_dict_calls, 0);
 
   auto doc_agg = std::make_unique<duckdb::LogicalAggregate>(
     binder.GenerateTableIndex(), binder.GenerateTableIndex(),
@@ -2419,11 +2419,10 @@ class TsDictFilterClaim {
         auto& children = irs::utils::downCast<irs::BooleanFilter>(*fused)
                            .Bucket(irs::Occur::Must)
                            .filters;
-        std::stable_sort(children.begin(), children.end(),
-                         [](const auto& lhs, const auto& rhs) {
-                           return irs::optimizer::AcceptorRank(*lhs) <
-                                  irs::optimizer::AcceptorRank(*rhs);
-                         });
+        absl::c_stable_sort(children, [](const auto& lhs, const auto& rhs) {
+          return irs::optimizer::AcceptorRank(*lhs) <
+                 irs::optimizer::AcceptorRank(*rhs);
+        });
       }
       _bind_data.ts_dict.requests[f].having_filter = std::move(fused);
     }

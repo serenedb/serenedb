@@ -147,15 +147,6 @@ void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
   page_state.encoder.FinishWrite(temp_writer);
 }
 
-duckdb_parquet::Encoding::type EnumColumnWriter::GetEncoding(
-  PrimitiveColumnWriterState& state) {
-  return Encoding::RLE_DICTIONARY;
-}
-
-bool EnumColumnWriter::HasDictionary(PrimitiveColumnWriterState& state) {
-  return true;
-}
-
 idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {
   return absl::c_count(downCast<EnumColumnWriterState>(state_p).seen, 1);
 }
@@ -183,12 +174,6 @@ void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
   }
   // flush the dictionary page and add it to the to-be-written pages
   WriteDictionary(state, std::move(temp_writer), enum_count);
-}
-
-idx_t EnumColumnWriter::GetRowSize(
-  const Vector& vector, const idx_t index,
-  const PrimitiveColumnWriterState& state) const {
-  return (bit_width + 7) / 8;
 }
 
 }  // namespace duckdb

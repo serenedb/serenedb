@@ -65,7 +65,9 @@ class FilterTokensTokenizer final
   void Bind(duckdb::ClientContext& ctx) final;
   void Unbind() noexcept final;
 
-  size_t MemoryUsage() const noexcept final;
+  size_t MemoryUsage() const noexcept final {
+    return _predicate ? _predicate->MemoryUsage() : 0;
+  }
 
   std::tuple<bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii};

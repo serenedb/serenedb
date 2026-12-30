@@ -487,12 +487,9 @@ MacroFunctionLookup ExpressionBinder::LookupMacroFunction(
     }
   }
   auto& routines = found.routines;
-  routines.erase(
-    std::remove_if(routines.begin(), routines.end(),
-                   [](const Object* routine) {
-                     return ReturnsSet(routine->As<FunctionDefinition>());
-                   }),
-    routines.end());
+  std::erase_if(routines, [](const Object* routine) {
+    return ReturnsSet(routine->As<FunctionDefinition>());
+  });
   if (routines.empty()) {
     return {};
   }
@@ -1356,11 +1353,6 @@ std::unique_ptr<Expression> ExpressionBinder::BindSubqueryArgument(
   absl::Cleanup restore = [&] { binding_subquery_argument = binding_argument; };
   auto parsed = argument.Copy();
   return BindChild(parsed, depth, error);
-}
-
-std::unique_ptr<Expression> ExpressionBinder::BindAggregateInput(
-  const ParsedExpression& input, idx_t depth, ErrorData& error) {
-  return BindSubqueryArgument(input, depth, error);
 }
 
 void ExpressionBinder::BindInCaller(std::unique_ptr<ParsedExpression>& expr,

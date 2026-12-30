@@ -67,7 +67,9 @@ class S3FileSystem final : public RemoteFileSystem {
     const std::string& directory,
     absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
-    const duckdb::ListFilesOptions& options) final;
+    const duckdb::ListFilesOptions& options) final {
+    return List(directory, options.recursive, false, opener, callback);
+  }
   bool SupportsListFilesExtended() const final { return true; }
   std::unique_ptr<duckdb::MultiFileList> GlobFilesExtended(
     const std::string& path, const duckdb::FileGlobInput& input,
@@ -81,7 +83,9 @@ class S3FileSystem final : public RemoteFileSystem {
   };
 
   Target Open(const std::string& path,
-              duckdb::optional_ptr<duckdb::FileOpener> opener);
+              duckdb::optional_ptr<duckdb::FileOpener> opener) {
+    return Open(path, opener, Resolve(opener, path));
+  }
   Target Open(const std::string& path,
               duckdb::optional_ptr<duckdb::FileOpener> opener, Config config);
   bool List(const std::string& directory, bool recursive, bool markers,

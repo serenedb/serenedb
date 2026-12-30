@@ -28,10 +28,6 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::analysis {
-
-PathHierarchyTokenizer::PathHierarchyTokenizer(Options&& options) noexcept
-  : _options{std::move(options)} {}
-
 namespace {
 
 template<bool SingleChar>

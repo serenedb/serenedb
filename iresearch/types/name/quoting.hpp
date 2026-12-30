@@ -52,14 +52,18 @@ class SQLLabel {
 
 class SQLQuotedIdentifier {
  public:
-  static std::string ToString(std::string_view identifier);
+  static std::string ToString(std::string_view identifier) {
+    return Quoted(identifier, '"');
+  }
 };
 
 class SQLString {
  public:
   //! Emits a quoted string literal including required escapes (i.e. ident ->
   //! 'ident')
-  static std::string ToString(std::string_view literal);
+  static std::string ToString(std::string_view literal) {
+    return Quoted(literal, '\'');
+  }
 };
 
 struct SQLIdentifierFormatter {

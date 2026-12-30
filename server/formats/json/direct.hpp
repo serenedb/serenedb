@@ -274,7 +274,6 @@ class JsonDirectDecoder {
   JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes,
                     JSONTransformOptions& options, JSONTreeParser& parser,
                     JSONStringWriter& writer);
-  ~JsonDirectDecoder();
 
   void Bind(idx_t id, Vector& vector, idx_t capacity);
   [[gnu::always_inline]] bool Decode(idx_t id, simdjson::ondemand::value& value,

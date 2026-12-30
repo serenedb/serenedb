@@ -187,8 +187,10 @@ class PEGTransformer {
                              PreparedParamType new_type);
   void SetParam(const Identifier& name, idx_t index, PreparedParamType type);
   bool GetParam(const Identifier& name, idx_t& index, PreparedParamType type);
-  void SetParamCount(idx_t new_count);
-  idx_t ParamCount() const;
+  void SetParamCount(idx_t new_count) {
+    prepared_statement_parameter_index = new_count;
+  }
+  idx_t ParamCount() const { return prepared_statement_parameter_index; }
   void PivotEntryCheck(std::string_view type) const;
   std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
   void RequireNoInto() const;

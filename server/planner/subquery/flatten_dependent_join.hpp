@@ -86,7 +86,7 @@ class FlattenDependentJoins {
   void RewriteCorrelatedBindings(LogicalOperator& op,
                                  const std::vector<ColumnBinding>& state);
   bool IsCorrelated(const Expression& expr) const;
-  void InvalidateAccessCache();
+  void InvalidateAccessCache() { access_cache.clear(); }
   //! Checks whether a subtree must be evaluated in this flattener's active
   //! domain.
   bool RequiresDomain(LogicalOperator& op) const;
@@ -106,7 +106,9 @@ class FlattenDependentJoins {
   bool VerifyUnnestingState(LogicalOperator& plan,
                             const UnnestingState& state) const;
   optional_ptr<const ColumnBinding> GetCorrelatedBase(
-    const ColumnBinding& binding) const;
+    const ColumnBinding& binding) const {
+    return irs::FindIn(correlated_aliases, binding);
+  }
   optional_idx GetCorrelatedIndex(const ColumnBinding& binding) const;
   void MergeCorrelatedAliases(const FlattenDependentJoins& source);
   void AddReplacementAliases(const BindingReplacementGraph& replacements);

@@ -64,6 +64,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -505,11 +506,6 @@ void CollectNullableMarkers(const FilterContext& ctx,
     });
 }
 
-void UniqueMarkers(std::vector<NullMarker>& markers) {
-  absl::c_sort(markers);
-  markers.erase(std::ranges::unique(markers).begin(), markers.end());
-}
-
 irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
@@ -747,7 +743,7 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
     }
     std::vector<NullMarker> markers;
     CollectNullableMarkers(ctx, *branch, markers);
-    UniqueMarkers(markers);
+    irs::containers::SortUnique(markers);
     for (const auto& marker : markers) {
       AddNullMarkers(alternative, marker);
     }
@@ -793,7 +789,7 @@ absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
   if (markers.empty()) {
     return FromExpression(group, ctx, expr);
   }
-  UniqueMarkers(markers);
+  irs::containers::SortUnique(markers);
   const auto either = AddGroup(group, irs::Occur::Should);
   if (auto s = FromExpression(either, ctx, expr); !s.ok()) {
     return s;
@@ -853,7 +849,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       }
       CollectNullableMarkers(ctx, *child, markers);
     }
-    UniqueMarkers(markers);
+    irs::containers::SortUnique(markers);
     const bool has_nullable_group =
       null_aware_groups &&
       absl::c_any_of(conj.GetChildren(), [&](const auto& child) {

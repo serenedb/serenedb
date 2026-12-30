@@ -75,7 +75,6 @@ class RadixPartitionedColumnData : public PartitionedColumnData {
                              std::vector<LogicalType> types, idx_t radix_bits,
                              idx_t hash_col_idx);
   RadixPartitionedColumnData(const RadixPartitionedColumnData& other);
-  ~RadixPartitionedColumnData() override;
 
   idx_t GetRadixBits() const { return radix_bits; }
 

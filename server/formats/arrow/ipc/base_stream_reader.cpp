@@ -26,10 +26,6 @@ const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   return base_schema.get();
 }
 
-void IPCStreamReader::DecodeSchema() {
-  SetSchema(ArrowIpcDecodeSchema(message.schema));
-}
-
 void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
   auto new_decoder = std::make_unique<ArrowIpcDecoder>(schema, allocator);
   new_decoder->SetValidation(validation);
@@ -40,12 +36,6 @@ void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
   big_endian = schema.big_endian;
   base_schema = std::move(schema.schema);
 }
-
-bool IPCStreamReader::HasProjection() const {
-  return !projected_columns.empty();
-}
-
-bool IPCStreamReader::NeedsEndianSwap() const { return big_endian; }
 
 const ArrowSchema* IPCStreamReader::GetOutputSchema() {
   if (HasProjection()) {

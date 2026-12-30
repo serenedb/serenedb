@@ -130,7 +130,9 @@ class BoundWindowExpression : public Expression {
   //! The number of ordering clauses the functions share
   static idx_t GetSharedOrders(const std::vector<BoundOrderByNode>& lhs,
                                const std::vector<BoundOrderByNode>& rhs);
-  idx_t GetSharedOrders(const BoundWindowExpression& other) const;
+  idx_t GetSharedOrders(const BoundWindowExpression& other) const {
+    return GetSharedOrders(orders, other.orders);
+  }
 
   bool PartitionsAreEquivalent(const BoundWindowExpression& other) const;
   bool KeysAreCompatible(const BoundWindowExpression& other) const;

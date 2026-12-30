@@ -25,7 +25,8 @@ struct IPCBuffer {
 class IPCBufferStreamReader final : public IPCStreamReader {
  public:
   IPCBufferStreamReader(std::vector<ArrowIPCBuffer> buffers,
-                        Allocator& allocator);
+                        Allocator& allocator)
+    : IPCStreamReader(allocator), buffers(std::move(buffers)) {}
 
   ArrowIpcMessageType ReadNextMessage() override;
 

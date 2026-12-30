@@ -118,7 +118,9 @@ class StatisticsPropagator {
     LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr);
 
   //! Return statistics from a constant value
-  std::unique_ptr<BaseStatistics> StatisticsFromValue(const Value& input);
+  std::unique_ptr<BaseStatistics> StatisticsFromValue(const Value& input) {
+    return BaseStatistics::FromConstant(input).ToUnique();
+  }
   //! Update filter statistics from a filter with a constant
   void UpdateFilterStatistics(BaseStatistics& input,
                               ExpressionType comparison_type,

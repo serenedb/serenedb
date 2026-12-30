@@ -1486,8 +1486,6 @@ class CommonSubplanFinder {
 //===--------------------------------------------------------------------===//
 // CommonSubplanOptimizer
 //===--------------------------------------------------------------------===//
-CommonSubplanOptimizer::CommonSubplanOptimizer(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
 
 std::unique_ptr<LogicalOperator> CommonSubplanOptimizer::Optimize(
   std::unique_ptr<LogicalOperator> op) {

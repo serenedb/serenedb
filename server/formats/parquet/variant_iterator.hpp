@@ -174,7 +174,9 @@ class ParquetArrayIterator {
 
  public:
   idx_t size() const { return children.Count(); }
-  ParquetVariantNode operator[](idx_t i) const;
+  ParquetVariantNode operator[](idx_t i) const {
+    return ParquetVariantNode::MakeBinary(state.get(), children.Child(i), end);
+  }
 
  private:
   std::reference_wrapper<const ParquetVariantIterator> state;
@@ -192,7 +194,8 @@ class ParquetVariantIterator {
   //! Binary-only: each row is a full Spark variant-encoded value (the metadata
   //! blob immediately followed by the value blob). There is no shredded group -
   //! the value is read right after the metadata.
-  explicit ParquetVariantIterator(Vector& metadata);
+  explicit ParquetVariantIterator(Vector& metadata_vec)
+    : metadata(metadata_vec) {}
 
  public:
   //! Reset the per-row state (lazily-decoded metadata) for a new row

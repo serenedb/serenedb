@@ -122,10 +122,12 @@ class ParquetBloomFilter {
   ParquetBloomFilter(std::unique_ptr<ResizeableBuffer> data_p);
   void FilterInsert(uint64_t hash);
   bool FilterCheck(uint64_t hash) const;
-  ResizeableBuffer* Get();
+  ResizeableBuffer* Get() { return data.get(); }
 
  private:
-  data_ptr_t BlockOf(uint64_t hash) const;
+  data_ptr_t BlockOf(uint64_t hash) const {
+    return data->ptr + (((hash >> 32) * block_count) >> 32) * BLOCK_SIZE;
+  }
 
   std::unique_ptr<ResizeableBuffer> data;
   idx_t block_count;

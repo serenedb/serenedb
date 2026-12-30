@@ -22,11 +22,6 @@
 
 namespace duckdb::manifest_file {
 
-ManifestReader::ManifestReader(const AvroScan& scan)
-  : BaseManifestReader(scan) {}
-
-ManifestReader::~ManifestReader() = default;
-
 void ManifestReader::Read() {
   if (finished) {
     return;

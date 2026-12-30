@@ -1160,11 +1160,6 @@ void OptimizeOperator(
 
 }  // namespace
 
-ProjectionPlacementOptimizer::ProjectionPlacementOptimizer(
-  Optimizer& optimizer_p,
-  column_binding_map_t<std::unique_ptr<BaseStatistics>>& statistics_map_p)
-  : optimizer(optimizer_p), statistics_map(statistics_map_p) {}
-
 void ProjectionPlacementOptimizer::Optimize(
   std::unique_ptr<LogicalOperator>& plan) {
   std::vector<PathStep> ancestors;

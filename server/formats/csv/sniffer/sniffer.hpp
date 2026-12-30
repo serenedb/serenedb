@@ -136,7 +136,7 @@ class CSVSniffer {
   static ValueParseContext StrictParseContext(
     const DialectOptions& dialect_options, char decimal_separator);
 
-  idx_t LinesSniffed() const;
+  idx_t LinesSniffed() const { return lines_sniffed; }
 
   bool EmptyOrOnlyHeader() const;
 

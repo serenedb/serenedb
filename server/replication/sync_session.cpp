@@ -76,11 +76,6 @@ void CheckTargetColumns(const catalog::PublishedTable& table,
   report(generated, "has incompatible generated");
 }
 
-SyncSession::SyncSession(ReplicationTarget target)
-  : _target{std::move(target)} {}
-
-SyncSession::~SyncSession() = default;
-
 void SyncSession::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
   _publisher.Interrupt();
@@ -429,9 +424,6 @@ void SyncSession::UseRole(catalog::Oid table_owner) {
   }
   _connection_ctx->ChooseRole(role);
 }
-
-TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
-  : SyncSession{std::move(target)}, _plan{plan} {}
 
 bool TableSyncWorker::Run() {
   bool ok = Connect() && SetupApplyConnection() && CopyTables();

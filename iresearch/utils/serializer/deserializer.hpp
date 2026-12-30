@@ -454,7 +454,7 @@ class Deserializer {
       T values;
       const auto size = self.OnListBegin();
       for (idx_t i = 0; i < size; i++) {
-        if constexpr (kIsMap<T>) {
+        if constexpr (irs::utils::kIsMap<T>) {
           self.OnObjectBegin();
           auto key = self.template ReadProperty<typename T::key_type>(0, "key");
           auto value =

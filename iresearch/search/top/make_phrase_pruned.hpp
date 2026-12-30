@@ -66,7 +66,7 @@ typename Family::Result PrunedMaker<Family, Kind, Query>::Make(
   return top::BuildPrunedPhrase<typename Family::Result>(
     Kind{}, query, ctx,
     [&]<typename Slots>(auto&&... args) -> typename Family::Result {
-      return top::MakeShape<top::PrunedPhrase, Slots>(
+      return MakeShape<top::PrunedPhrase, Slots>(
         ctx, std::forward<decltype(args)>(args)...);
     });
 }

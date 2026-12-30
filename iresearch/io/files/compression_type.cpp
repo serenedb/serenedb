@@ -29,12 +29,6 @@ const FileCompressionType FileCompressionType::GZIP =
 const FileCompressionType FileCompressionType::ZSTD =
   FileCompressionType("zstd");
 
-// note: the constructors and predicates below use string literals instead of
-// the constants above, as they can run during static initialization of globals
-// in other translation units (e.g. FileFlags), before the constants are
-// initialized
-FileCompressionType::FileCompressionType() : compression("uncompressed") {}
-
 FileCompressionType::FileCompressionType(std::string compression_p)
   : compression(std::move(compression_p)) {
   compression = absl::AsciiStrToLower(compression);
@@ -45,20 +39,6 @@ FileCompressionType::FileCompressionType(std::string compression_p)
     compression = "uncompressed";
   }
 }
-
-bool FileCompressionType::IsCompressed() const {
-  return !IsUncompressed() && !IsAutoDetect();
-}
-
-bool FileCompressionType::IsUncompressed() const {
-  return compression == "uncompressed";
-}
-
-bool FileCompressionType::IsAutoDetect() const {
-  return compression == "auto_detect";
-}
-
-const std::string& FileCompressionType::ToString() const { return compression; }
 
 std::string CompressionExtensionFromType(const FileCompressionType& type) {
   if (type == FileCompressionType::GZIP) {

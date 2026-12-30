@@ -224,10 +224,6 @@ std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(
   }
 }
 
-IpcBytes IPCFileStreamReader::FooterWindow() const {
-  return IpcBytes(footer_window.get(), footer_window.GetSize());
-}
-
 void IPCFileStreamReader::LoadFooter(IpcBytes window) {
   SetSchema(ArrowIpcDecodeFooterSchema(
     window.data, window.size - kArrowIPCFileFooterTailSize));
@@ -382,11 +378,6 @@ void IPCFileStreamReader::ReadFileEnd() {
                            file_size - kArrowIPCFileMagicSize);
   missing_footer = !EndsWithMagic(reinterpret_cast<const_data_ptr_t>(magic) +
                                   kArrowIPCFileMagicSize);
-}
-
-void IPCFileStreamReader::TrackProgress(
-  std::shared_ptr<std::atomic<idx_t>> offset) {
-  progress_offset = std::move(offset);
 }
 
 ArrowIpcBody IPCFileStreamReader::GetBody() {
@@ -629,10 +620,6 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
   }
 }
 
-idx_t IPCFileStreamReader::SequentialOffset() {
-  return read_ahead || host ? read_offset : file_reader.CurrentOffset();
-}
-
 void IPCFileStreamReader::SequentialSeek(idx_t location) {
   if (host) {
     read_offset = location;
@@ -723,8 +710,6 @@ bool IPCFileStreamReader::BlocksResident() const {
                    (skip_bodies ? 0 : static_cast<idx_t>(last.body_length));
   return rows->Mapping()->IsCached(begin, end - begin);
 }
-
-void IPCFileStreamReader::FetchBlocks(bool whole) { FetchBlocks(whole, false); }
 
 bool IPCFileStreamReader::TryFetchBlocksWithoutWaiting() {
   if (rows) {
@@ -896,15 +881,6 @@ void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {
   file_reader.handle->ReadInPlace(context, size, location);
 }
 
-const_data_ptr_t IPCFileStreamReader::Mapped(idx_t location, idx_t size) const {
-  return rows->Mapping()->GetData(location, size);
-}
-
-std::shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin,
-                                                       idx_t end) const {
-  return std::make_shared<MappedRange>(rows->Mapping(), begin, end);
-}
-
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
                                             const FetchedBlock& fetched) {
   std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
@@ -1024,10 +1000,6 @@ void IPCFileStreamReader::SetBlocks(const ArrowIpcBlock* begin,
 
 bool IPCFileStreamReader::ClaimsStream() {
   return !positional && !HasDictionary(*GetBaseSchema());
-}
-
-IpcBytes IPCFileStreamReader::MessageWindow() const {
-  return IpcBytes(message_header.get(), header_size_bytes);
 }
 
 bool IPCFileStreamReader::ReadMessages(idx_t min_body_bytes,

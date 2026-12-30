@@ -141,8 +141,6 @@ bool FlattenDependentJoins::IsCorrelated(const Expression& expr) const {
     });
 }
 
-void FlattenDependentJoins::InvalidateAccessCache() { access_cache.clear(); }
-
 FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
   LogicalOperator& op) const {
   auto entry = access_cache.find(op);
@@ -223,11 +221,6 @@ bool FlattenDependentJoins::JoinOperandRequiresDomain(LogicalOperator& op,
     }
   }
   return false;
-}
-
-optional_ptr<const ColumnBinding> FlattenDependentJoins::GetCorrelatedBase(
-  const ColumnBinding& binding) const {
-  return irs::FindIn(correlated_aliases, binding);
 }
 
 optional_idx FlattenDependentJoins::GetCorrelatedIndex(

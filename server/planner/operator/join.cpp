@@ -20,17 +20,6 @@
 
 namespace duckdb {
 
-LogicalJoin::LogicalJoin(JoinType join_type, LogicalOperatorType logical_type)
-  : LogicalOperator(logical_type), join_type(join_type) {}
-
-std::vector<ColumnBinding> LogicalJoin::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalJoin::GetBindingChild() {
-  return children[OutputsSide(join_type, 0) ? 0 : 1].get();
-}
-
 void LogicalJoin::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
   const auto outputs_left = OutputsSide(join_type, 0);
   const auto& projection_map =

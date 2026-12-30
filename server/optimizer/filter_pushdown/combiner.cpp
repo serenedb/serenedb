@@ -60,8 +60,6 @@ static ValueComparisonResult CompareValueInformation(
 static bool IsGreaterThan(ExpressionType type);
 static bool IsLessThan(ExpressionType type);
 
-FilterCombiner::FilterCombiner(ClientContext& context) : context(context) {}
-
 FilterCombiner::FilterCombiner(Optimizer& optimizer)
   : FilterCombiner(optimizer.context) {}
 

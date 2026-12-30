@@ -46,6 +46,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -805,10 +806,6 @@ std::vector<RowsToCheck> OwnRows(const StoreWrites& w,
 
 }  // namespace
 
-void Writes::WaitFor(Tick commit) noexcept {
-  _conflict.fetch_max(commit, std::memory_order_relaxed);
-}
-
 void Writes::Lose(const StoreWrites& w) {
   WaitFor(catalog::Transactions::Get().LastPlaced());
   const auto& table = _transaction.View().Find(w.store->GetId());
@@ -949,16 +946,12 @@ void Writes::PlaceRows(const std::shared_ptr<Store>& store,
       continue;
     }
     auto& runs = it->second;
-    absl::c_sort(runs, [](const RowRun& lhs, const RowRun& rhs) {
-      return lhs.row < rhs.row;
-    });
-    runs.erase(std::ranges::unique(runs,
-                                   [](const RowRun& run, const RowRun& next) {
-                                     return next.place - run.place ==
-                                            next.row - run.row;
-                                   })
-                 .begin(),
-               runs.end());
+    irs::containers::SortUnique(
+      runs,
+      [](const RowRun& lhs, const RowRun& rhs) { return lhs.row < rhs.row; },
+      [](const RowRun& run, const RowRun& next) {
+        return next.place - run.place == next.row - run.row;
+      });
     held.runs = std::move(runs);
   }
   ++w.revision;
@@ -2222,8 +2215,7 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
       shards.push_back(&_arbiters[a].proposed->Of(scratch.hashes[at]));
     }
   }
-  absl::c_sort(shards);
-  shards.erase(std::ranges::unique(shards).begin(), shards.end());
+  irs::containers::SortUnique(shards);
   for (auto* shard : shards) {
     shard->mutex.lock();
   }
@@ -2653,10 +2645,6 @@ StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
 bool Writes::Truncates(const Store& store) const {
   const auto* w = FindStoreWrites(store.GetId());
   return w && w->changes.truncate;
-}
-
-void Writes::RequireAlone(const Store& store) {
-  FindStoreWrites(store.GetId())->alone = true;
 }
 
 bool Writes::HasChanges() const {

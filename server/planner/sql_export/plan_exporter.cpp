@@ -163,10 +163,6 @@ struct LogicalPlanSQLExportContext::SourceScope {
   optional_ptr<const SourceScope> parent;
 };
 
-LogicalPlanSQLExportContext::LogicalPlanSQLExportContext(
-  ClientContext& context_p)
-  : context(context_p) {}
-
 LogicalPlanSQLExportResult LogicalPlanSQLExportContext::Export(
   LogicalOperator& op, const LogicalPlanVerificationPath& path) {
   StackDepth::Check();

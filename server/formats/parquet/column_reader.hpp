@@ -99,7 +99,7 @@ class ColumnReader {
  public:
   ColumnReader(const ParquetReader& reader,
                const ParquetColumnSchema& schema_p);
-  virtual ~ColumnReader();
+  virtual ~ColumnReader() = default;
 
  public:
   static std::unique_ptr<ColumnReader> CreateReader(
@@ -117,9 +117,9 @@ class ColumnReader {
   static void ApplyFilter(Vector& v, const TableFilter& filter,
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
-  virtual void Skip(idx_t num_values);
+  virtual void Skip(idx_t num_values) { pending_skips += num_values; }
 
-  const ParquetReader& Reader();
+  const ParquetReader& Reader() { return reader; }
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
   virtual bool ReadsByteLengths() const { return false; }
@@ -140,7 +140,7 @@ class ColumnReader {
   virtual idx_t FileOffset() const;
   virtual void GatherColumnChunks(
     irs::containers::FlatHashSet<idx_t>& column_chunks) const;
-  virtual idx_t GroupRowsAvailable();
+  virtual idx_t GroupRowsAvailable() { return group_rows_available; }
 
   // register the range this reader will touch for prefetching
   virtual void RegisterPrefetch(ThriftFileTransport& transport,
@@ -380,7 +380,9 @@ class ColumnReader {
                      idx_t result_offset, Vector& result);
   virtual void Plain(std::shared_ptr<ResizeableBuffer>& plain_data,
                      uint8_t* defines, idx_t num_values, idx_t result_offset,
-                     Vector& result);
+                     Vector& result) {
+    Plain(*plain_data, defines, num_values, result_offset, result);
+  }
   virtual void PlainSelect(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,
                            const SelectionVector& sel, idx_t count,
@@ -400,7 +402,7 @@ class ColumnReader {
   idx_t pending_skips = 0;
   bool page_is_filtered_out = false;
 
-  virtual void ResetPage();
+  virtual void ResetPage() {}
   virtual void PlainPage(const ByteBuffer& values) {}
 
  private:

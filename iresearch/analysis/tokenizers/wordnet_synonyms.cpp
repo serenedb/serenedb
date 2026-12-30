@@ -29,6 +29,7 @@
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -125,8 +126,7 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
   }
 
   mapping.ForEachMapped([](SynonymsGroups& synset) {
-    absl::c_sort(synset);
-    synset.erase(std::unique(synset.begin(), synset.end()), synset.end());
+    containers::SortUnique(synset);
     synset.shrink_to_fit();
   });
 
@@ -147,11 +147,6 @@ WordnetSynonymsTokenizer::MakeState(std::string text) {
   state->mapping = Parse(state->text);
 
   return state;
-}
-
-Tokenizer::ptr WordnetSynonymsTokenizer::Make(const Options& opts,
-                                              const MakeContext& ctx) {
-  return MakeSynonyms<WordnetSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

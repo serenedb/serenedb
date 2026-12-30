@@ -35,7 +35,7 @@ class ArrowAppender {
   void Append(DataChunk& input, idx_t from, idx_t to);
   //! Returns the underlying arrow array
   ArrowArray Finalize();
-  idx_t RowCount() const;
+  idx_t RowCount() const { return row_count; }
   //! The bytes of each column's variable-size data, for an appender of the next
   //! batch to reserve
   std::vector<idx_t> AuxSizes() const;

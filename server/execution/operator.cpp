@@ -43,10 +43,6 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan& physical_plan,
     types(std::move(types)),
     estimated_cardinality(estimated_cardinality) {}
 
-std::string PhysicalOperator::GetName() const {
-  return std::string(PhysicalOperatorToString(type));
-}
-
 std::string PhysicalOperator::ToString(
   optional_ptr<ClientContext> context,
   const ProfilerPrintFormat& format) const {
@@ -179,20 +175,6 @@ OperatorFinalResultType PhysicalOperator::OperatorFinalize(
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-std::unique_ptr<LocalSourceState> PhysicalOperator::GetLocalSourceState(
-  ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<LocalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  return GetGlobalSourceState(context);
-}
 
 // LCOV_EXCL_START
 SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
@@ -241,40 +223,6 @@ SinkResultType PhysicalOperator::Sink(ExecutionContext& context,
 }
 
 // LCOV_EXCL_STOP
-
-SinkCombineResultType PhysicalOperator::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return SinkCombineResultType::FINISHED;
-}
-
-void PhysicalOperator::PrepareFinalize(ClientContext& context,
-                                       GlobalSinkState& sink_state) const {}
-
-SinkFinalizeType PhysicalOperator::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return SinkFinalizeType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::NextBatch(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::UpdateMinBatchIndex(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-std::unique_ptr<LocalSinkState> PhysicalOperator::GetLocalSinkState(
-  ExecutionContext& context) const {
-  return std::make_unique<LocalSinkState>();
-}
-
-std::unique_ptr<GlobalSinkState> PhysicalOperator::GetGlobalSinkState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSinkState>();
-}
 
 idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext& context) {
   // Memory usage per thread should scale with max mem / num threads

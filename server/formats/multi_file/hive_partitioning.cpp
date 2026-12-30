@@ -111,10 +111,6 @@ static void ConvertKnownColRefToConstants(
   }
 }
 
-std::string HivePartitioning::Escape(std::string_view input) {
-  return StringUtil::URLEncode(input);
-}
-
 std::string HivePartitioning::EscapeValue(std::string_view input) {
   auto result = Escape(input);
   // the comparison is case-insensitive because on a case-insensitive file
@@ -132,10 +128,6 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
   return absl::StrCat(
     std::string_view(percent_encoded, sizeof(percent_encoded)),
     std::string_view(result).substr(1));
-}
-
-std::string HivePartitioning::Unescape(std::string_view input) {
-  return StringUtil::URLDecode(input);
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {

@@ -88,8 +88,6 @@ ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
 
-ColWriter::~ColWriter() = default;
-
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {
   SDB_ASSERT(
@@ -197,10 +195,6 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
   return *writer;
 }
 
-void ColWriter::CloseColumnPart(field_id id, uint32_t part) {
-  Close(PartOf(id, part));
-}
-
 ColumnMeta ColWriter::Assemble(Column& column) {
   SDB_ASSERT(absl::c_all_of(column, [](const ColumnEntry& part) {
     return !part.writer &&
@@ -215,8 +209,6 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   return meta;
 }
-
-void ColWriter::Rollback() noexcept { _reader.reset(); }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);

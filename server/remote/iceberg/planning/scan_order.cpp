@@ -51,12 +51,6 @@ std::unique_ptr<RowGroupOrderOptions> IcebergScanOrder::CopyOptions() const {
   return options ? std::make_unique<RowGroupOrderOptions>(*options) : nullptr;
 }
 
-optional_ptr<const RowGroupOrderOptions> IcebergScanOrder::GetOptions() const {
-  return options.get();
-}
-
-bool IcebergScanOrder::IsPending() const { return options && !applied; }
-
 void IcebergScanOrder::Apply(
   ClientContext& context, const IcebergTableSchema& schema,
   bool has_matching_delete_manifests,

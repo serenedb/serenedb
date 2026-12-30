@@ -54,7 +54,9 @@ class StandardBufferManager : public BufferManager {
 
   idx_t GetUsedMemory() const final;
   idx_t GetMaxMemory() const final;
-  idx_t GetUsedSwap() const final;
+  idx_t GetUsedSwap() const final {
+    return temporary_directory.size_on_disk.load(std::memory_order_relaxed);
+  }
   optional_idx GetMaxSwap() const final;
   //! Returns the block allocation size for buffer-managed blocks.
   idx_t GetBlockAllocSize() const final;
@@ -65,16 +67,22 @@ class StandardBufferManager : public BufferManager {
   //! Allocate an in-memory buffer with a single pin.
   //! The allocated memory is released when the buffer handle is destroyed.
   BufferHandle Allocate(MemoryTag tag, idx_t block_size,
-                        bool can_destroy = true) final;
+                        bool can_destroy = true) final {
+    return Allocate(QueryContext(), tag, block_size, can_destroy);
+  }
   BufferHandle Allocate(MemoryTag tag, BlockManager* block_manager,
-                        bool can_destroy = true) final;
+                        bool can_destroy = true) final {
+    return Allocate(QueryContext(), tag, block_manager, can_destroy);
+  }
   BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size,
                         bool can_destroy = true) final;
   BufferHandle Allocate(QueryContext context, MemoryTag tag,
                         BlockManager* block_manager,
                         bool can_destroy = true) final;
 
-  BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) final;
+  BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) final {
+    return Pin(QueryContext(), handle);
+  }
   BufferHandle Pin(const QueryContext& context,
                    std::shared_ptr<BlockHandle>& handle) final;
 
@@ -99,7 +107,7 @@ class StandardBufferManager : public BufferManager {
   //! Returns information about memory usage
   std::vector<MemoryInformation> GetMemoryUsageInfo() const override;
 
-  BlockManager& GetTemporaryBlockManager() final;
+  BlockManager& GetTemporaryBlockManager() final { return *temp_block_manager; }
 
   //! Returns a list of all temporary files
   std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
@@ -148,7 +156,7 @@ class StandardBufferManager : public BufferManager {
   //! Get allocated size for a block
   idx_t GetBlockAllocSize(idx_t block_size) const;
 
-  BufferPool& GetBufferPool() const final;
+  BufferPool& GetBufferPool() const final { return buffer_pool; }
   TemporaryMemoryManager& GetTemporaryMemoryManager() final;
 
   //! Write a temporary buffer to disk

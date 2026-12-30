@@ -32,10 +32,6 @@ std::pair<double, idx_t> BlockingSample::PopFromWeightQueue() {
   return ret;
 }
 
-idx_t BlockingSample::GetPriorityQueueSize() {
-  return base_reservoir_sample->reservoir_weights.size();
-}
-
 ReservoirSample::ReservoirSample(Allocator& allocator, idx_t sample_count,
                                  int64_t seed)
   : BlockingSample(seed), sample_count(sample_count), allocator(allocator) {
@@ -68,10 +64,6 @@ idx_t ReservoirSample::GetActiveSampleCount() const {
     default:
       throw InternalException("Sampling State is INVALID");
   }
-}
-
-idx_t ReservoirSample::GetTuplesSeen() const {
-  return base_reservoir_sample->num_entries_seen_total;
 }
 
 std::unique_ptr<DataChunk> ReservoirSample::GetChunk() {
@@ -295,8 +287,6 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesSlow(
   return {.sel = std::move(ret_sel),
           .size = static_cast<uint32_t>(sample_chunk_index)};
 }
-
-void ReservoirSample::Finalize() {}
 
 void ReservoirSample::UpdateSampleAppend(DataChunk& this_, DataChunk& other,
                                          SelectionVector& other_sel,

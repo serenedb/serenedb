@@ -137,11 +137,6 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext& context,
   return SinkResultType::NEED_MORE_INPUT;
 }
 
-SinkCombineResultType PhysicalReservoirSample::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return SinkCombineResultType::FINISHED;
-}
-
 SinkFinalizeType PhysicalReservoirSample::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {

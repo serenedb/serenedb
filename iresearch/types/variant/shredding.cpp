@@ -134,10 +134,6 @@ void VariantShredding::WriteTypedPrimitiveValues(
   }
 }
 
-void VariantShredding::WriteMissingField(Vector& vector, idx_t index) {
-  FlatVector::GetDataMutable<uint32_t>(vector)[index] = 0;
-}
-
 void VariantShredding::WriteTypedObjectValues(
   UnifiedVariantVectorData& variant, Vector& result, const SelectionVector& sel,
   const SelectionVector& value_index_sel, const SelectionVector& result_sel,

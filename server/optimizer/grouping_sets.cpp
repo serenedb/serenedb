@@ -33,12 +33,6 @@
 #include "server/planner/operator/set_operation.hpp"
 
 namespace duckdb {
-
-GroupingSetsOptimizer::GroupingSetsOptimizer(
-  Optimizer& optimizer_p, bool mandatory_aggregate_lowering_p)
-  : optimizer(optimizer_p),
-    mandatory_aggregate_lowering(mandatory_aggregate_lowering_p) {}
-
 namespace {
 
 //! A single grouping set in the cascade, in the order in which it is computed

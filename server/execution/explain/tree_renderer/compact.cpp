@@ -67,11 +67,6 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-void CompactTreeRenderer::ToStreamInternal(RenderTree& root,
-                                           BaseTreeRenderer& ss) {
-  RenderRecursive(root, ss, 0, 0, 0);
-}
-
 //! Collapse a (possibly multi-line) property value onto one line, quoted when
 //! it holds a separator, a brace or a quote
 static std::string CompactValue(const std::string& value) {

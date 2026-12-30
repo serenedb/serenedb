@@ -31,12 +31,6 @@ bool WindowCustomAggregator::CanAggregate(const BoundWindowExpression& wexpr,
          mode < WindowAggregationMode::COMBINE;
 }
 
-WindowCustomAggregator::WindowCustomAggregator(
-  const BoundWindowExpression& wexpr, WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr, shared) {}
-
-WindowCustomAggregator::~WindowCustomAggregator() = default;
-
 class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
  public:
   WindowCustomAggregatorLocalState(ExecutionContext& context,

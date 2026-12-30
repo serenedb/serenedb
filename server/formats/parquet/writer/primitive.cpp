@@ -88,11 +88,6 @@ static PageWriteInformation CreateDictionaryPageWriteInformation(
   return write_info;
 }
 
-PrimitiveColumnWriter::PrimitiveColumnWriter(
-  ParquetWriter& writer, ParquetColumnSchema&& column_schema,
-  std::vector<Identifier> schema_path)
-  : ColumnWriter(writer, std::move(column_schema), std::move(schema_path)) {}
-
 std::unique_ptr<ColumnWriterState> PrimitiveColumnWriter::InitializeWriteState(
   duckdb_parquet::RowGroup& row_group) {
   auto result = std::make_unique<PrimitiveColumnWriterState>(
@@ -114,15 +109,6 @@ void PrimitiveColumnWriter::RegisterToRowGroup(
   column_chunk.meta_data.type = writer.GetType(SchemaIndex());
   writer.Append(row_group.columns, column_chunk);
 }
-
-std::unique_ptr<ColumnWriterPageState>
-PrimitiveColumnWriter::InitializePageState(PrimitiveColumnWriterState& state,
-                                           idx_t page_idx) {
-  return nullptr;
-}
-
-void PrimitiveColumnWriter::FlushPageState(WriteStream& temp_writer,
-                                           ColumnWriterPageState* state) {}
 
 void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
                                     ColumnWriterState* parent, Vector& vector,
@@ -190,11 +176,6 @@ void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
     }
     vector_index++;
   }
-}
-
-duckdb_parquet::Encoding::type PrimitiveColumnWriter::GetEncoding(
-  PrimitiveColumnWriterState& state) {
-  return Encoding::PLAIN;
 }
 
 void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
@@ -343,11 +324,6 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
     D_ASSERT(write_info.compressed_buf.get() == write_info.compressed_data);
     write_info.temp_writer.reset();
   }
-}
-
-std::unique_ptr<ColumnWriterStatistics>
-PrimitiveColumnWriter::InitializeStatsState() {
-  return std::make_unique<ColumnWriterStatistics>();
 }
 
 idx_t PrimitiveColumnWriter::GetRowSize(

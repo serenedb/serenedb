@@ -304,17 +304,6 @@ bool BloomFilter::ReadView::LookupOne(const uint64_t hash) const {
   return LookupBloomBuffer(buffer, hash, bitmask);
 }
 
-BloomFilterFunctionData::BloomFilterFunctionData(
-  std::shared_ptr<const BloomFilter> filter_p, bool filters_null_values_p,
-  const std::string& key_column_name_p, const LogicalType& key_type_p,
-  float selectivity_threshold_p, idx_t n_vectors_to_check_p)
-  : filter(std::move(filter_p)),
-    filters_null_values(filters_null_values_p),
-    selectivity_threshold(selectivity_threshold_p),
-    key_column_name(key_column_name_p),
-    key_type(key_type_p),
-    n_vectors_to_check(n_vectors_to_check_p) {}
-
 std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
   return std::make_unique<BloomFilterFunctionData>(
     filter, filters_null_values, key_column_name, key_type,
@@ -494,11 +483,6 @@ ScalarFunction BloomFilterScalarFun::GetFunction(
   func.SetSerializeCallback(TableFilterFunctionSerialize);
   func.SetToStringCallback(TableFilterFunctionToString);
   return func;
-}
-
-std::string BloomFilterScalarFun::ToString(std::string_view column_name,
-                                           std::string_view key_column_name) {
-  return absl::StrCat(column_name, " IN BF(", key_column_name, ")");
 }
 
 FilterPropagateResult BloomFilterScalarFun::FilterPrune(

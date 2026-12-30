@@ -37,11 +37,14 @@ struct SelectivityStats {
     PAUSED_DUE_TO_HIGH_SELECTIVITY,
   };
 
-  SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
+  SelectivityStats(const idx_t n_vectors_to_check,
+                   const float selectivity_threshold)
+    : n_vectors_to_check(n_vectors_to_check),
+      selectivity_threshold(selectivity_threshold) {}
 
   void Update(idx_t accepted, idx_t processed);
   void FilterChanged();
-  bool IsActive() const;
+  bool IsActive() const { return status == FilterStatus::ACTIVE; }
   double GetSelectivity() const;
 
   //! Configuration
@@ -197,7 +200,13 @@ struct BloomFilterFunctionData : public FunctionData {
                           const std::string& key_column_name_p,
                           const LogicalType& key_type_p,
                           float selectivity_threshold_p,
-                          idx_t n_vectors_to_check_p);
+                          idx_t n_vectors_to_check_p)
+    : filter(std::move(filter_p)),
+      filters_null_values(filters_null_values_p),
+      selectivity_threshold(selectivity_threshold_p),
+      key_column_name(key_column_name_p),
+      key_type(key_type_p),
+      n_vectors_to_check(n_vectors_to_check_p) {}
 
   //! Published filters are shared and immutable: the hash table may drop its
   //! own reference at any time
@@ -244,7 +253,9 @@ class PrefixRangeFilter {
       published = true;
     }
   }
-  static bool SupportedType(const LogicalType& type);
+  static bool SupportedType(const LogicalType& type) {
+    return IntegerTypes::With<string_t>::Contains(type.InternalType());
+  }
   static std::unique_ptr<PrefixRangeFilter> CreatePrefixRangeFilter(
     const LogicalType& key_type);
   //! Allocation required for a numeric bitmap with one bit per key; zero if its
@@ -264,7 +275,13 @@ struct PrefixRangeFunctionData : public FunctionData {
                           const std::string& key_column_name_p,
                           const LogicalType& key_type_p,
                           float selectivity_threshold_p,
-                          idx_t n_vectors_to_check_p);
+                          idx_t n_vectors_to_check_p)
+    : filter(filter_p),
+      filters_null_values(filters_null_values_p),
+      selectivity_threshold(selectivity_threshold_p),
+      key_column_name(key_column_name_p),
+      key_type(key_type_p),
+      n_vectors_to_check(n_vectors_to_check_p) {}
 
   optional_ptr<PrefixRangeFilter> filter;
   bool filters_null_values;
@@ -280,11 +297,14 @@ struct PrefixRangeFunctionData : public FunctionData {
 //! FunctionData for dynamic filter internal function
 struct DynamicFilterFunctionData : public FunctionData {
   explicit DynamicFilterFunctionData(
-    std::shared_ptr<DynamicFilterData> filter_data_p);
+    std::shared_ptr<DynamicFilterData> filter_data_p)
+    : filter_data(std::move(filter_data_p)) {}
 
   std::shared_ptr<DynamicFilterData> filter_data;
 
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<DynamicFilterFunctionData>(filter_data);
+  }
   bool Equals(const FunctionData& other) const override;
 };
 
@@ -296,7 +316,8 @@ struct OptionalFilterFunctionData : public FunctionData {
   std::unique_ptr<Expression> child_filter_expr;
 
   explicit OptionalFilterFunctionData(
-    std::unique_ptr<Expression> child_filter_expr_p);
+    std::unique_ptr<Expression> child_filter_expr_p)
+    : child_filter_expr(std::move(child_filter_expr_p)) {}
 
   std::unique_ptr<FunctionData> Copy() const override;
   bool Equals(const FunctionData& other) const override;
@@ -312,7 +333,10 @@ struct SelectivityOptionalFilterFunctionData : public FunctionData {
 
   SelectivityOptionalFilterFunctionData(
     std::unique_ptr<Expression> child_filter_expr_p,
-    float selectivity_threshold_p, idx_t n_vectors_to_check_p);
+    float selectivity_threshold_p, idx_t n_vectors_to_check_p)
+    : child_filter_expr(std::move(child_filter_expr_p)),
+      selectivity_threshold(selectivity_threshold_p),
+      n_vectors_to_check(n_vectors_to_check_p) {}
 
   std::unique_ptr<FunctionData> Copy() const override;
   bool Equals(const FunctionData& other) const override;
@@ -326,7 +350,9 @@ struct BloomFilterScalarFun : public TableFilterBloomFilterFun {
   static FilterPropagateResult FilterPrune(
     const FunctionStatisticsPruneInput& input);
   static std::string ToString(std::string_view column_name,
-                              std::string_view key_column_name);
+                              std::string_view key_column_name) {
+    return absl::StrCat(column_name, " IN BF(", key_column_name, ")");
+  }
 };
 
 //! Factory for prefix range internal function
@@ -337,7 +363,9 @@ struct PrefixRangeScalarFun : public TableFilterPrefixRangeFun {
   static FilterPropagateResult FilterPrune(
     const FunctionStatisticsPruneInput& input);
   static std::string ToString(std::string_view column_name,
-                              std::string_view key_column_name);
+                              std::string_view key_column_name) {
+    return absl::StrCat(column_name, " IN PRF(", key_column_name, ")");
+  }
 };
 
 //! Factory for dynamic filter internal function

@@ -42,16 +42,9 @@ ReadAheadFile::ReadAheadFile(FileHandle& handle_p, idx_t size_p,
   }
 }
 
-ReadAhead::ReadAhead(const ReadAheadFile& file_p)
-  : file(file_p), stop(file_p.size) {}
-
 ReadAhead::~ReadAhead() {
   Discard(current);
   Discard(next);
-}
-
-bool ReadAhead::Contains(const Batch& batch, idx_t position) {
-  return position >= batch.begin && position < batch.end;
 }
 
 void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {

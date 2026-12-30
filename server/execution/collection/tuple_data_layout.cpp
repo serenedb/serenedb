@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-TupleDataLayout::TupleDataLayout() {}
-
 TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;
   result.types = this->types;

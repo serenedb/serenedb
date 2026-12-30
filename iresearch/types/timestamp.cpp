@@ -252,10 +252,6 @@ std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
                       "to handle non-UTC timestamps.");
 }
 
-std::string Timestamp::RangeError(std::string_view str) {
-  return absl::StrCat("timestamp field value out of range: \"", str, "\"");
-}
-
 static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
                                       int& hh, int& mm, int& ss) {
   idx_t curpos = pos;
@@ -456,17 +452,9 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
                             unit);
 }
 
-timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
-  return timestamp_t(micros);
-}
-
 int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {
   D_ASSERT(timestamp.IsFinite());
   return timestamp.value / Interval::MICROS_PER_MSEC;
-}
-
-int64_t Timestamp::GetEpochMicroSeconds(timestamp_t timestamp) {
-  return timestamp.value;
 }
 
 bool Timestamp::TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t& result) {

@@ -346,10 +346,6 @@ std::string BuildMd5Response(std::string_view stored_md5,
   return Md5Password(stored_md5.substr(3), AsChars(salt));
 }
 
-ScramClient::ScramClient(std::string_view password, std::string_view client_key,
-                         std::string_view server_key)
-  : _password{password}, _client_key{client_key}, _server_key{server_key} {}
-
 std::optional<std::string> ScramClient::ClientFirst(bool bind_channel,
                                                     bool binding_supported,
                                                     std::string binding) {

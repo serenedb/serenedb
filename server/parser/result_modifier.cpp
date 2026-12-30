@@ -18,10 +18,6 @@
 
 namespace duckdb {
 
-bool ResultModifier::Equals(const ResultModifier& other) const {
-  return type == other.type;
-}
-
 bool LimitModifier::Equals(const ResultModifier& other_p) const {
   if (!ResultModifier::Equals(other_p)) {
     return false;

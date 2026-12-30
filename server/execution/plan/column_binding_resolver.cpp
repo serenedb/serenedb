@@ -22,15 +22,6 @@
 
 namespace duckdb {
 
-ColumnBindingResolver::ColumnBindingResolver(bool verify_only)
-  : verify_only(verify_only) {}
-
-ColumnBindingResolver::ColumnBindingResolver(
-  std::vector<ColumnBinding> bindings_p, std::vector<LogicalType> types_p)
-  : bindings(std::move(bindings_p)),
-    types(std::move(types_p)),
-    verify_only(false) {}
-
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
 //! type verification was skipped for that side (e.g., legacy extension

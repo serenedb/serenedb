@@ -23,18 +23,6 @@ MetaPipeline::MetaPipeline(Executor& executor_p, PipelineBuildState& state_p,
   CreatePipeline();
 }
 
-Executor& MetaPipeline::GetExecutor() const { return executor; }
-
-PipelineBuildState& MetaPipeline::GetState() const { return state; }
-
-optional_ptr<PhysicalOperator> MetaPipeline::GetSink() const { return sink; }
-
-optional_ptr<Pipeline> MetaPipeline::GetParent() const { return parent; }
-
-std::shared_ptr<Pipeline>& MetaPipeline::GetBasePipeline() {
-  return pipelines[0];
-}
-
 void MetaPipeline::GetPipelines(std::vector<std::shared_ptr<Pipeline>>& result,
                                 bool recursive) {
   result.append_range(pipelines);
@@ -71,28 +59,11 @@ MetaPipeline& MetaPipeline::GetLastChild() {
   return *current_children.get().back();
 }
 
-bool MetaPipeline::RemoveOptionalDependency(Pipeline& pipeline,
-                                            Pipeline& dependency) {
-  return pipeline.RemoveOptionalIntraDependency(dependency);
-}
-
 void MetaPipeline::AddOptionalDependency(Pipeline& pipeline,
                                          Pipeline& dependency) {
   AddPipelineDependency(pipeline, dependency,
                         PipelineDependencyType::OPTIONAL_DEPENDENCY);
 }
-
-void MetaPipeline::AddPipelineDependency(Pipeline& dependant,
-                                         Pipeline& dependency,
-                                         PipelineDependencyType type) {
-  dependant.AddIntraDependency(dependency, type);
-}
-
-MetaPipelineType MetaPipeline::Type() const { return type; }
-
-bool MetaPipeline::HasRecursiveCTE() const { return recursive_cte; }
-
-void MetaPipeline::SetRecursiveCTE() { recursive_cte = true; }
 
 void MetaPipeline::AssignNextBatchIndex(Pipeline& pipeline) {
   pipeline.base_batch_index =
@@ -272,10 +243,6 @@ void MetaPipeline::AddFinishEvent(Pipeline& pipeline) {
   for (; it != pipelines.end(); it++) {
     finish_map.emplace(**it, &pipeline);
   }
-}
-
-bool MetaPipeline::HasFinishEvent(Pipeline& pipeline) const {
-  return finish_pipelines.find(pipeline) != finish_pipelines.end();
 }
 
 optional_ptr<Pipeline> MetaPipeline::GetFinishGroup(Pipeline& pipeline) const {

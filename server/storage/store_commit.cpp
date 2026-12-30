@@ -1153,11 +1153,6 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
            : 0;
 }
 
-std::vector<SegmentPatch> Store::Resolve(
-  std::vector<SegmentPatch>&& patches) const {
-  return ResolvePatches(*State(), std::move(patches));
-}
-
 StoreDelta Store::CommitDelta(const StoreCommit& commit,
                               LoggedRows&& rows) const {
   absl::MutexLock lock{&_state_mutex};

@@ -48,11 +48,6 @@
 
 namespace duckdb {
 
-ExpressionBinder::ExpressionBinder(Binder& binder, ClientContext& context)
-  : binder(binder), context(context) {}
-
-ExpressionBinder::~ExpressionBinder() = default;
-
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression& col_ref) {
   if (col_ref.IsMacroArgument()) {
     return true;
@@ -362,10 +357,6 @@ BindResult ExpressionBinder::BindUnsupportedExpression(
     return BindResult(std::move(result));
   }
   return BindResult(BinderException::Unsupported(expr, message));
-}
-
-bool ExpressionBinder::IsUnnestFunction(const Identifier& function_name) {
-  return function_name == "unnest" || function_name == "unlist";
 }
 
 bool ExpressionBinder::IsSelectListSetReturningFunction(

@@ -27,7 +27,9 @@ class VariantColumnReader : public ColumnReader {
   VariantColumnReader(
     ClientContext& context, const ParquetReader& reader,
     const ParquetColumnSchema& schema,
-    std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
+    std::vector<std::unique_ptr<ColumnReader>> child_readers_p)
+    : VariantColumnReader(context, reader, schema, std::move(child_readers_p),
+                          {}) {}
   VariantColumnReader(
     ClientContext& context, const ParquetReader& reader,
     const ParquetColumnSchema& schema,

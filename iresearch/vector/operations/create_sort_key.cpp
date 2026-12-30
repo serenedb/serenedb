@@ -828,12 +828,6 @@ void CreateSortKeyHelpers::AppendSortKey(const LogicalType& type,
   });
 }
 
-void CreateSortKeyHelpers::CreateSortKey(const Vector& input,
-                                         OrderModifiers modifiers,
-                                         Vector& result) {
-  CreateSortKey(input, input.size(), modifiers, result);
-}
-
 void CreateSortKeyHelpers::CreateSortKey(const Vector& input, idx_t count,
                                          OrderModifiers modifiers,
                                          Vector& result) {

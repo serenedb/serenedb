@@ -40,7 +40,11 @@ class ColumnDataCollectionSerializer {
  public:
   ColumnDataCollectionSerializer(ClientProperties options, Allocator& allocator,
                                  ArrowIpcCompressionOptions compression = {},
-                                 bool track_body_size = false);
+                                 bool track_body_size = false)
+    : options(std::move(options)),
+      allocator(allocator),
+      compression(compression),
+      track_body_size(track_body_size) {}
 
   void Init(const ArrowSchema* schema,
             const std::vector<LogicalType>& logical_types);

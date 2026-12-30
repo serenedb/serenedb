@@ -32,7 +32,9 @@ class StandardVectorBuffer : public VectorBuffer {
   void ResetCapacity(idx_t capacity) override;
   ValidityMask& GetValidityMask() override { return validity; }
   const ValidityMask& GetValidityMask() const override { return validity; }
-  void SetVectorType(VectorType vector_type) override;
+  void SetVectorType(VectorType new_vector_type) override {
+    vector_type = new_vector_type;
+  }
 
  public:
   idx_t GetAllocationSize() const override;

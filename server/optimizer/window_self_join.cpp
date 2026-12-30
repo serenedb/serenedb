@@ -126,9 +126,6 @@ static std::unique_ptr<Expression> TranslateAggregate(
   return std::move(result);
 }
 
-WindowSelfJoinOptimizer::WindowSelfJoinOptimizer(Optimizer& optimizer)
-  : optimizer(optimizer) {}
-
 std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   CorrelatedColumnBindingReplacer replacer;

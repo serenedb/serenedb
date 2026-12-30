@@ -62,10 +62,6 @@ bool IsUnresolved(const Expression& argument) {
 
 }  // namespace
 
-std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
-  return nullptr;
-}
-
 std::string FunctionParameter::ToString() const {
   const std::string_view prefix =
     _kind == FunctionParameterKind::VAR_POSITIONAL ? "*"
@@ -340,10 +336,6 @@ SimpleFunction::SimpleFunction(Identifier name,
   if (varargs.IsValid()) {
     signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
   }
-}
-
-std::string SimpleFunction::ToString() const {
-  return absl::StrCat(SQLIdentifier::ToString(name), signature.ToString());
 }
 
 BoundSimpleFunction::BoundSimpleFunction(const SimpleFunction& function)

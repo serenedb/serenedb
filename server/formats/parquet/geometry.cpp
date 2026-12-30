@@ -368,22 +368,12 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
   return true;
 }
 
-bool GeoParquetFileMetadata::IsGeometryColumn(
-  std::string_view column_name) const {
-  return geometry_columns.find(column_name) != geometry_columns.end();
-}
-
 bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(
   const ClientContext& context) {
   bool geoparquet_enabled = false;
   sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
     "enable_geoparquet_conversion", geoparquet_enabled);
   return geoparquet_enabled;
-}
-
-const irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>&
-GeoParquetFileMetadata::GetColumnMeta() const {
-  return geometry_columns;
 }
 
 optional_ptr<const GeoParquetColumnMetadata>

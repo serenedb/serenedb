@@ -833,11 +833,6 @@ void ListSegmentFunctions::InitializeScan(const LinkedList& linked_list,
   state.children.clear();
 }
 
-idx_t ListSegmentFunctions::Scan(ListSegmentScanState& state,
-                                 Vector& result) const {
-  return scan_data(*this, state, STANDARD_VECTOR_SIZE, result, 0);
-}
-
 void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
                                            Vector& result,
                                            idx_t total_count) const {

@@ -50,7 +50,7 @@ class ArrowFile {
   const std::string& GetFileName() const { return path; }
   idx_t EstimatedRowCount() const;
   idx_t ClaimCount() const;
-  bool HasFooter() const;
+  bool HasFooter() const { return !claims.empty(); }
 
  private:
   struct SharedBatch {

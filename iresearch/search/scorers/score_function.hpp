@@ -150,7 +150,7 @@ struct ScoreOperatorOf : ScoreOperator {
 };
 
 struct DefaultScore final : public ScoreOperator {
-  score_t Score() const noexcept final;
+  score_t Score() const noexcept final { return 0; }
 
   void Score(score_t* res, scores_size_t n) const noexcept final;
   void ScoreSum(score_t* res, scores_size_t n) const noexcept final;

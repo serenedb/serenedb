@@ -26,10 +26,6 @@
 
 namespace duckdb {
 
-GroupBinder::GroupBinder(Binder& binder, ClientContext& context,
-                         BoundSelectNode& node, SelectBindState& bind_state)
-  : ExpressionBinder(binder, context), node(node), bind_state(bind_state) {}
-
 BindResult GroupBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -44,10 +40,6 @@ BindResult GroupBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }
-}
-
-std::string GroupBinder::UnsupportedAggregateMessage() {
-  return "GROUP BY clause cannot contain aggregates!";
 }
 
 void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {

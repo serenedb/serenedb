@@ -16,6 +16,7 @@
 #include <algorithm>
 
 #include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -40,15 +41,6 @@ void ColumnDataCollectionSegment::Reset() {
   vector_data.clear();
   child_indices.clear();
   heap->GetAllocator().Reset();
-}
-
-idx_t ColumnDataCollectionSegment::GetDataSize(idx_t type_size) {
-  return AlignValue(type_size * STANDARD_VECTOR_SIZE);
-}
-
-validity_t* ColumnDataCollectionSegment::GetValidityPointerForWriting(
-  data_ptr_t base_ptr, idx_t type_size) {
-  return reinterpret_cast<validity_t*>(base_ptr + GetDataSize(type_size));
 }
 
 validity_t* ColumnDataCollectionSegment::GetValidityPointer(data_ptr_t base_ptr,
@@ -238,8 +230,7 @@ void ColumnDataCollectionSegment::InitializeChunkState(
   for (const auto column : column_ids) {
     CollectBlocks(types[column], chunk.vector_data[column], needed);
   }
-  absl::c_sort(needed);
-  needed.erase(std::ranges::unique(needed).begin(), needed.end());
+  irs::containers::SortUnique(needed);
   allocator->InitializeChunkState(state, needed);
 }
 
@@ -413,10 +404,6 @@ void ColumnDataCollectionSegment::ReadChunk(
     ReadVector(state, chunk_meta.vector_data[vector_idx], chunk.data[i]);
   }
   chunk.SetChildCardinality(chunk_meta.count);
-}
-
-idx_t ColumnDataCollectionSegment::ChunkCount() const {
-  return chunk_data.size();
 }
 
 idx_t ColumnDataCollectionSegment::SizeInBytes() const {

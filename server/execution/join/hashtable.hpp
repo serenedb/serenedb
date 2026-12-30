@@ -353,8 +353,10 @@ class JoinHashTable {
     std::unique_ptr<ResidualPredicateProbeState> residual_state;
 
    public:
-    void AdvancePointers();
-    void AdvancePointers(const SelectionVector& sel, idx_t sel_count);
+    void AdvancePointers() { AdvancePointers(this->sel_vector, this->count); }
+    void AdvancePointers(const SelectionVector& sel, idx_t sel_count) {
+      count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
+    }
     void GatherResult(Vector& result, const SelectionVector& sel_vector,
                       const idx_t count, const idx_t col_idx);
     idx_t ResolvePredicates(DataChunk& keys, DataChunk& probe_data,
@@ -364,7 +366,9 @@ class JoinHashTable {
 
  public:
   struct SharedState {
-    SharedState();
+    SharedState()
+      : keys_to_compare_sel(STANDARD_VECTOR_SIZE),
+        keys_no_match_sel(STANDARD_VECTOR_SIZE) {}
 
     SelectionVector keys_to_compare_sel;
     SelectionVector keys_no_match_sel;
@@ -373,7 +377,7 @@ class JoinHashTable {
   //! Mirrors GroupedAggregateHashTable::AggregateDictionaryState for the join
   //! probe path
   struct ProbeDictionaryState {
-    ProbeDictionaryState();
+    ProbeDictionaryState() : unique_entries(STANDARD_VECTOR_SIZE) {}
 
     //! The current dictionary vector id (if any)
     std::string dictionary_id;
@@ -476,7 +480,7 @@ class JoinHashTable {
   void Merge(JoinHashTable& other);
   //! Combines the partitions in sink_collection into data_collection, as if it
   //! were not partitioned
-  void Unpartition();
+  void Unpartition() { data_collection = sink_collection->GetUnpartitioned(); }
   //! Allocate the pointer table for the probe
   void AllocatePointerTable(bool use_radix_layout = false);
   idx_t GetBucketShift() const { return bucket_shift; }
@@ -501,7 +505,9 @@ class JoinHashTable {
   //! Enable selective NULL refinement for an uncorrelated multi-column MARK
   //! join
   void InitializeUncorrelatedMarkJoin();
-  bool HasUncorrelatedMarkJoin() const;
+  bool HasUncorrelatedMarkJoin() const {
+    return bool(mark_join_info.uncorrelated_condition_rows);
+  }
   void InitializeCorrelatedMarkJoin();
   bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
@@ -948,7 +954,9 @@ class JoinHashTable {
   void SetBuildBloomFilter(idx_t key_idx);
   void SetBloomFilterBudget(idx_t bytes) { bloom_filter_budget = bytes; }
 
-  std::shared_ptr<BloomFilter> GetBloomFilter(idx_t key_idx) const;
+  std::shared_ptr<BloomFilter> GetBloomFilter(idx_t key_idx) const {
+    return key_idx < bloom_filters.size() ? bloom_filters[key_idx] : nullptr;
+  }
   //! Hands an unpublished filter from a previous recursive iteration to the
   //! finalize-built filter path
   void SetRecycledBloomFilter(std::shared_ptr<BloomFilter> filter) {
@@ -1015,11 +1023,17 @@ class JoinHashTable {
   //! Initialized "current_partitions" and "completed_partitions"
   void InitializePartitionMasks();
   //! How many partitions are currently active
-  idx_t CurrentPartitionCount() const;
+  idx_t CurrentPartitionCount() const {
+    return current_partition_count.load(std::memory_order_relaxed);
+  }
   //! Get the current partitions validity mask
-  const ValidityMask& GetCurrentPartitions() const;
+  const ValidityMask& GetCurrentPartitions() const {
+    return current_partitions;
+  }
   //! How many partitions are fully done
-  idx_t FinishedPartitionCount() const;
+  idx_t FinishedPartitionCount() const {
+    return finished_partition_count.load(std::memory_order_relaxed);
+  }
   //! Partition this HT
   void Repartition(JoinHashTable& global_ht);
 

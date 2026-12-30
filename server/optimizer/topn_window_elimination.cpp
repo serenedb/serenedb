@@ -189,10 +189,6 @@ bool IsRecreatableByLateMaterialization(const Expression& expr) {
 
 }  // namespace
 
-TopNWindowElimination::TopNWindowElimination(ClientContext& context,
-                                             Optimizer& optimizer)
-  : context(context), optimizer(optimizer) {}
-
 std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   ColumnBindingReplacer replacer;

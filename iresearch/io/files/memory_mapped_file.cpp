@@ -16,40 +16,11 @@
 
 namespace duckdb {
 
-MemoryMappedFile::MemoryMappedFile(std::string path_p, FileOpenFlags flags_p,
-                                   data_ptr_t data_p, idx_t size_p)
-  : path(std::move(path_p)),
-    flags(std::move(flags_p)),
-    data(data_p),
-    size(size_p) {}
-
-MemoryMappedFile::~MemoryMappedFile() = default;
-
-void MemoryMappedFile::Advise(MappedFileAccess access) {}
-
-void MemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {}
-
-void MemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
-  Prefetch(location, nr_bytes);
-}
-
-void MemoryMappedFile::Evict(idx_t location, idx_t nr_bytes) {}
-
-void MemoryMappedFile::Release(idx_t location, idx_t nr_bytes) {}
-
-bool MemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
-  return false;
-}
-
 void MemoryMappedFile::PrefetchMissing(idx_t location, idx_t nr_bytes) {
   if (!IsCached(location, nr_bytes)) {
     Prefetch(location, nr_bytes);
   }
 }
-
-MappedRange::MappedRange(std::shared_ptr<MemoryMappedFile> mapping_p,
-                         idx_t begin_p, idx_t end_p)
-  : mapping(std::move(mapping_p)), begin(begin_p), end(end_p) {}
 
 MappedRange::~MappedRange() { mapping->Release(begin, end - begin); }
 
@@ -62,10 +33,6 @@ const_data_ptr_t MemoryMappedFile::GetData(idx_t location,
       path, location, nr_bytes, size);
   }
   return data + location;
-}
-
-data_ptr_t MemoryMappedFile::GetDataMutable(idx_t location, idx_t nr_bytes) {
-  return const_cast<data_ptr_t>(GetData(location, nr_bytes));
 }
 
 std::unique_ptr<MemoryMappedFile> FileSystem::MemoryMapFile(

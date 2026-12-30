@@ -282,9 +282,6 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-  return AggregateObject::AnyDependsOnOrder(aggregates);
-}
 
 std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(
   ClientContext& context) const {

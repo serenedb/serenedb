@@ -19,13 +19,6 @@
 
 namespace duckdb {
 
-CaseExpression::CaseExpression()
-  : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE) {}
-
-std::string CaseExpression::ToString() const {
-  return ToString<CaseExpression, ParsedExpression>(*this, operand.get());
-}
-
 void CaseExpression::Serialize(Serializer& serializer) const {
   ParsedExpression::Serialize(serializer);
   serializer.WritePropertyWithDefault<std::vector<CaseCheck>>(

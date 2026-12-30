@@ -51,17 +51,6 @@ static std::string_view MergeActionName(MergeActionType action_type) {
 //===--------------------------------------------------------------------===//
 // Merge Action Source
 //===--------------------------------------------------------------------===//
-PhysicalMergeActionSource::PhysicalMergeActionSource(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  idx_t estimated_cardinality, MergeActionCondition condition,
-  MergeActionType action_type, bool parallel)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_ACTION_SOURCE,
-                     std::move(types), estimated_cardinality),
-    condition(condition),
-    action_type(action_type),
-    parallel(parallel) {}
-
-PhysicalMergeActionSource::~PhysicalMergeActionSource() = default;
 
 class MergeActionGlobalSourceState : public GlobalSourceState {
  public:

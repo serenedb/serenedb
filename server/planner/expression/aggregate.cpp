@@ -38,10 +38,6 @@ BoundAggregateExpression::BoundAggregateExpression(
   D_ASSERT(!this->function.GetName().empty());
 }
 
-bool BoundAggregateExpression::IsNodeVolatile() const {
-  return function.GetStability() == FunctionStability::VOLATILE;
-}
-
 std::string BoundAggregateExpression::ToString() const {
   // ordered aggregate
   const bool ordered = order_bys && !order_bys->orders.empty();

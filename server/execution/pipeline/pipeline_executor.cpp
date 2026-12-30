@@ -634,8 +634,6 @@ PipelineExecuteResult PipelineExecutor::UpdateMinBatchIndexExternal(
   return PipelineExecuteResult::NOT_FINISHED;
 }
 
-bool PipelineExecutor::IsFinishedProcessing() const { return IsFinished(); }
-
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
   finished_processing_idx = operator_idx;
   exhausted_pipeline = true;
@@ -653,10 +651,6 @@ void PipelineExecutor::NotifySourceFinished() {
   source_finish_notification_state = SourceFinishNotificationState::SENT;
   pipeline.source->LocalSourceFinished(context, *global_source_state,
                                        *local_source_state);
-}
-
-bool PipelineExecutor::IsFinished() const {
-  return finished_processing_idx >= 0;
 }
 
 OperatorResultType PipelineExecutor::ExecutePushInternal(
@@ -939,14 +933,6 @@ OperatorResultType PipelineExecutor::Execute(DataChunk& input,
   }
   return in_process_operators.empty() ? OperatorResultType::NEED_MORE_INPUT
                                       : OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-void PipelineExecutor::SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
-  SetInterruptState(InterruptState(std::move(current_task)));
-}
-
-void PipelineExecutor::SetInterruptState(InterruptState interrupt_state_p) {
-  interrupt_state = std::move(interrupt_state_p);
 }
 
 SourceResultType PipelineExecutor::GetData(DataChunk& chunk,

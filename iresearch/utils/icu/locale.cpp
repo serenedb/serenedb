@@ -521,8 +521,6 @@ std::string Locale::GetKeyword(std::string_view key) const {
   return std::string();
 }
 
-CaseLocale Locale::GetCaseLocale() const { return CaseLocaleOf(GetBaseName()); }
-
 CaseLocale Locale::CaseLocaleOf(std::string_view id) {
   auto at = [&](size_t i) {
     auto c = i < id.size() ? id[i] : '\0';

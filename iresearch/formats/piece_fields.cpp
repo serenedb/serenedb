@@ -336,15 +336,6 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
   }
 }
 
-void PieceTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
-  ReadPostingDocs(*this, Lookup(term), acceptor);
-}
-
-void PieceTermReader::ReadDocs(const PostingMeta& meta,
-                               Acceptor acceptor) const {
-  ReadPostingDocs(*this, meta, acceptor);
-}
-
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
                                  TermVisitor visit) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
@@ -476,7 +467,5 @@ void PieceFieldWriter::EndSlot(PieceTermReader& field,
   _pw.EndField();
   _fields->SealPiece(field, posting.meta.docs_count, 0);
 }
-
-void PieceFieldWriter::end() { _pw.End(); }
 
 }  // namespace irs

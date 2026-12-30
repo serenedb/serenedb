@@ -53,7 +53,9 @@ class PhysicalAsOfJoin : public PhysicalComparisonJoin {
   OperatorResultType ExecuteInternal(ExecutionContext& context,
                                      DataChunk& input, DataChunk& chunk,
                                      GlobalOperatorState& gstate,
-                                     OperatorState& state) const override;
+                                     OperatorState& lstate_p) const override {
+    return OperatorResultType::FINISHED;
+  }
 
  public:
   // Source interface

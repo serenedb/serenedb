@@ -111,9 +111,6 @@ CsvSniffScanner& CsvSniffScanner::ParseChunk() {
   return *this;
 }
 
-CsvSniffSource::CsvSniffSource(CSVBufferManager& manager_p)
-  : manager(manager_p), starts{0} {}
-
 bool CsvSniffSource::Next() const {
   if (last) {
     return false;
@@ -155,14 +152,6 @@ idx_t CsvSniffSource::View(idx_t offset, idx_t want,
   views.push_back(RowView{std::make_shared<CsvBufferView>(std::move(handle)),
                           data, offset, size});
   return size;
-}
-
-idx_t CsvSniffSource::Read(char* data, idx_t count, idx_t offset) const {
-  return ReadViews(data, count, offset);
-}
-
-optional_idx CsvSniffSource::End() const {
-  return last ? optional_idx(starts.back()) : optional_idx();
 }
 
 CsvColumnCounter::CsvColumnCounter(
@@ -222,10 +211,6 @@ idx_t CsvColumnCounter::SkipRows(CSVBufferManager& buffer_manager,
 std::unique_ptr<CsvSniffScanner> CsvColumnCounter::SniffScanner() const {
   return std::make_unique<CsvSniffScanner>(buffer_manager, state_machine,
                                            error_handler, result.result_size);
-}
-
-bool CsvColumnCounter::FinishedFile() const {
-  return finished || window->PartsEnd() == window->PartsBegin();
 }
 
 bool CsvColumnCounter::AtEnd() const {

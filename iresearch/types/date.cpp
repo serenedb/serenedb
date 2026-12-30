@@ -280,16 +280,10 @@ std::string Date::FormatError(std::string_view str) {
                       "\", expected format is (YYYY-MM-DD)");
 }
 
-std::string Date::RangeError(std::string_view str) {
-  return absl::StrCat("date field value out of range: \"", str, "\"");
-}
-
 std::string Date::ToString(date_t date) {
   char buffer[DateToStringCast::MAX_LENGTH];
   return std::string(buffer, DateToStringCast::Write(date, buffer));
 }
-
-int32_t Date::EpochDays(date_t date) { return date.days; }
 
 date_t Date::EpochToDate(int64_t epoch) {
   return date_t(UnsafeNumericCast<int32_t>(epoch / Interval::SECS_PER_DAY));

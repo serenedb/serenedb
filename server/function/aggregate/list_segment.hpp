@@ -114,7 +114,9 @@ struct ListSegmentFunctions {
   //! Scans up to STANDARD_VECTOR_SIZE rows into the (freshly initialized)
   //! result vector, returning the number of rows scanned - 0 when the scan is
   //! exhausted
-  idx_t Scan(ListSegmentScanState& state, Vector& result) const;
+  idx_t Scan(ListSegmentScanState& state, Vector& result) const {
+    return scan_data(*this, state, STANDARD_VECTOR_SIZE, result, 0);
+  }
 
   //! Build a LIST result vector from a set of linked lists - one per row,
   //! written at rows [offset, offset + count). Rows with an empty linked list

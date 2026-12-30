@@ -38,7 +38,10 @@ class LogicalProjection : public LogicalOperator {
 
  public:
   LogicalProjection(TableIndex table_index,
-                    std::vector<std::unique_ptr<Expression>> select_list);
+                    std::vector<std::unique_ptr<Expression>> select_list)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_PROJECTION,
+                      std::move(select_list)),
+      table_index(table_index) {}
   LogicalProjection(TableIndex table_index,
                     std::vector<std::unique_ptr<Expression>> select_list,
                     std::unique_ptr<LogicalOperator> child);
@@ -54,7 +57,9 @@ class LogicalProjection : public LogicalOperator {
 
   bool RebindToInput(Expression& expression) const;
 
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GenerateColumnBindings(table_index, expressions.size());
+  }
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
 
@@ -62,7 +67,9 @@ class LogicalProjection : public LogicalOperator {
   std::string GetName() const override;
 
   const Expression& GetExpression(ColumnBinding binding) const;
-  const Expression& GetExpression(ProjectionIndex proj_index) const;
+  const Expression& GetExpression(ProjectionIndex proj_index) const {
+    return GetExpression(ColumnBinding(table_index, proj_index));
+  }
   bool ReachesCastPushdown() const;
   bool TryLiftAboveSort(std::vector<BoundOrderByNode>& orders) const;
 

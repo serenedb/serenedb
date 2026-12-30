@@ -84,30 +84,12 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
 //===--------------------------------------------------------------------===//
 // Reader
 //===--------------------------------------------------------------------===//
-TableFunctionFileReader::TableFunctionFileReader(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p, OpenFileInfo file_p)
-  : BaseFileReader(std::move(file_p)),
-    info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings),
-    file_is_assigned(false),
-    exhausted(false) {}
-
-TableFunctionFileReader::~TableFunctionFileReader() = default;
-
-std::string TableFunctionFileReader::GetReaderType() const {
-  return settings.reader_type;
-}
 
 bool TableFunctionFileReader::UseCastMap() const {
   // when the function can produce columns as a different type than it bound
   // them, the conversion is pushed into the function instead of being applied
   // to its output
   return settings.supports_cast_map;
-}
-
-bool TableFunctionFileReader::UseExpressionMap() const {
-  return settings.supports_expression_map;
 }
 
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
@@ -565,11 +547,6 @@ double TableFunctionFileReader::GetProgressInFile(ClientContext& context) {
                                       global_state.get());
 }
 
-InsertionOrderPreservingMap<Value> TableFunctionFileReader::GetMetadata()
-  const {
-  return metadata;
-}
-
 bool TableFunctionFileReader::ListPartitions(
   ClientContext& context, std::vector<PartitionStatistics>& result) {
   if (!settings.scans_partitions || !function.get_partition_stats ||
@@ -607,11 +584,6 @@ void TableFunctionFileReader::SetPartitionsToScan(
 //===--------------------------------------------------------------------===//
 // Interface
 //===--------------------------------------------------------------------===//
-TableFunctionMultiFileWrapper::TableFunctionMultiFileWrapper(
-  std::shared_ptr<const TableFunctionMultiFileInfo> info_p)
-  : info(std::move(info_p)),
-    function(info->function),
-    settings(info->settings) {}
 
 std::unique_ptr<TableFunctionMultiFileWrapper>
 TableFunctionMultiFileWrapper::Copy() const {

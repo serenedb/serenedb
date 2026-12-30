@@ -69,14 +69,6 @@ int32_t IcebergHash::Murmur3Hash32(const uint8_t* data, idx_t len,
   return static_cast<int32_t>(h1);
 }
 
-//! Hash int32 value
-//! Iceberg spec: BucketUtil.hash(int) calls Guava's MURMUR3.hashLong(value),
-//! which sign-extends the int to a long (8 bytes) before hashing.
-//! So we must hash the int as a sign-extended int64 (8 bytes), not 4 bytes.
-int32_t IcebergHash::HashInt32(int32_t value) {
-  return HashInt64(static_cast<int64_t>(value));
-}
-
 //! Hash int64 value as 8 bytes (little-endian), matching Java's
 //! ByteBuffer.putLong behavior
 int32_t IcebergHash::HashInt64(int64_t value) {
@@ -90,12 +82,6 @@ int32_t IcebergHash::HashString(const string_t& value) {
   return Murmur3Hash32(reinterpret_cast<const uint8_t*>(value.GetData()),
                        value.GetSize(), SEED);
 }
-
-//! Hash date (Iceberg spec: days since epoch as int32, hashed as int64)
-int32_t IcebergHash::HashDate(date_t date) { return HashInt32(date.days); }
-
-//! Hash time value (Iceberg spec: int64 microseconds from midnight)
-int32_t IcebergHash::HashTime(dtime_t t) { return HashInt64(t.value); }
 
 //! Hash timestamp_ns bucket values as microseconds from epoch.
 int32_t IcebergHash::HashTimestampNs(timestamp_ns_t t) {

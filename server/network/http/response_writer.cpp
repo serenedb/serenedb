@@ -34,14 +34,6 @@
 
 namespace sdb::network::http {
 
-void HttpResponseWriter::Json(HttpStatus status, std::string_view body) {
-  Fixed(status, kJsonContentType, body);
-}
-
-void HttpResponseWriter::Text(HttpStatus status, std::string_view body) {
-  Fixed(status, "text/plain", body);
-}
-
 void HttpResponseWriter::Error(HttpStatus status,
                                std::string_view error_label) {
   const std::array<std::string_view, 3> body{R"({"error":")", error_label,

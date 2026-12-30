@@ -80,7 +80,8 @@ class BoundExpressionSQLExportState {
     substitutions;
 
   explicit BoundExpressionSQLExportState(
-    const BoundExpressionSQLExportContext& context_p);
+    const BoundExpressionSQLExportContext& context_p)
+    : context(context_p) {}
   BoundExpressionSQLExportResult Export(
     const Expression& expression, const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportWindow(
@@ -190,7 +191,9 @@ class BoundExpressionSQLExportState {
     const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportChild(
     const Expression& expression, const LogicalPlanVerificationPath& path,
-    idx_t child_index);
+    idx_t child_index) {
+    return Export(expression, SQLExportHelpers::ChildPath(path, child_index));
+  }
   void ExportChildren(const std::vector<std::unique_ptr<Expression>>& source,
                       const LogicalPlanVerificationPath& path,
                       std::vector<std::unique_ptr<ParsedExpression>>& result,

@@ -55,14 +55,6 @@ void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
 
 }  // namespace
 
-void CSVReaderOptions::SetHeader(bool input) {
-  this->dialect_options.header.Set(input);
-}
-
-idx_t CSVReaderOptions::GetSkipRows() const {
-  return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
-}
-
 void CSVReaderOptions::SetDelimiter(const std::string& input) {
   if (this->dialect_options.state_machine_options.delimiter.IsSetByUser()) {
     throw BinderException(
@@ -70,10 +62,6 @@ void CSVReaderOptions::SetDelimiter(const std::string& input) {
       "supplied");
   }
   this->dialect_options.state_machine_options.delimiter.Set(input);
-}
-
-void CSVReaderOptions::SetRFC4180(bool input) {
-  this->dialect_options.state_machine_options.strict_mode.Set(input);
 }
 
 bool CSVReaderOptions::IgnoreErrors() const {

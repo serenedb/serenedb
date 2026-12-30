@@ -16,12 +16,6 @@
 
 namespace duckdb {
 
-BoundParameterMap::BoundParameterMap(
-  identifier_map_t<BoundParameterData>& parameter_data,
-  optional_ptr<const identifier_map_t<LogicalType>> parameter_type_hints)
-  : parameter_data(parameter_data),
-    parameter_type_hints(parameter_type_hints) {}
-
 LogicalType BoundParameterMap::GetReturnType(const Identifier& identifier) {
   D_ASSERT(!identifier.empty());
   auto it = parameter_data.find(identifier);
@@ -36,15 +30,6 @@ LogicalType BoundParameterMap::GetReturnType(const Identifier& identifier) {
     }
   }
   return LogicalTypeId::UNKNOWN;
-}
-
-const bound_parameter_map_t& BoundParameterMap::GetParameters() {
-  return parameters;
-}
-
-const identifier_map_t<BoundParameterData>&
-BoundParameterMap::GetParameterData() {
-  return parameter_data;
 }
 
 std::shared_ptr<BoundParameterData> BoundParameterMap::CreateOrGetData(

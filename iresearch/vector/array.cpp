@@ -61,12 +61,6 @@ VectorArrayBuffer::VectorArrayBuffer(const LogicalType& array,
                                initial * ArrayType::GetSize(array)),
       ArrayType::GetSize(array), initial) {}
 
-VectorArrayBuffer::~VectorArrayBuffer() = default;
-
-Vector& VectorArrayBuffer::GetChild() { return *child; }
-
-idx_t VectorArrayBuffer::GetChildSize() const { return capacity * array_size; }
-
 void VectorArrayBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
   if (vector_type == VectorType::CONSTANT_VECTOR) {
@@ -74,10 +68,6 @@ void VectorArrayBuffer::SetVectorSize(idx_t new_size) {
     return;
   }
   FlatVector::SetSize(*child, new_size * array_size);
-}
-
-void VectorArrayBuffer::SetVectorType(VectorType new_vector_type) {
-  vector_type = new_vector_type;
 }
 
 void VectorArrayBuffer::ResetCapacity(idx_t capacity) {
@@ -284,14 +274,6 @@ T& ArrayVector::GetEntryInternal(T& vector) {
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::ARRAY_BUFFER);
   return downCast<VectorArrayBuffer>(*vector.GetBufferRef()).GetChild();
-}
-
-const Vector& ArrayVector::GetChild(const Vector& vector) {
-  return GetEntryInternal<const Vector>(vector);
-}
-
-Vector& ArrayVector::GetChildMutable(Vector& vector) {
-  return GetEntryInternal<Vector>(vector);
 }
 
 idx_t ArrayVector::GetTotalSize(const Vector& vector) {

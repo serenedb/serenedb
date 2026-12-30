@@ -141,7 +141,9 @@ struct KeyFootprint {
 
   void AddColumn(const duckdb::LogicalType& type, uint64_t bytes);
   void AddRows(const KeyFootprint& other);
-  uint64_t ArrayBytes(uint64_t rows) const;
+  uint64_t ArrayBytes(uint64_t rows) const {
+    return rows * row_bytes + text_bytes;
+  }
   uint64_t SortBytes(uint64_t rows) const;
 };
 

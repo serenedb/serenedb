@@ -964,10 +964,6 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
                      relation.generated_columns);
 }
 
-bool PgReplicationClient::ApplyChanges(const RelInfo& relation) const {
-  return relation.ready && _final_lsn >= relation.sync_lsn;
-}
-
 bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
   if (const auto* begin = std::get_if<BeginMessage>(&message)) {
     BeginTxn(*begin);

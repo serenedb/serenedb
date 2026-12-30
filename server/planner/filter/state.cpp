@@ -857,8 +857,6 @@ ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,
   can_cache = properties.safe && (can_cache_result || executor->CanCache());
 }
 
-ExpressionFilterState::~ExpressionFilterState() = default;
-
 ExpressionExecutor& ExpressionFilterState::Evaluator() {
   if (!expression_executor) {
     expression_executor =

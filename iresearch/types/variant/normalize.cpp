@@ -47,9 +47,6 @@ VariantNormalizerState::VariantNormalizerState(
   keys_indexes = source.keys_index_data + children_list_entry.offset;
 }
 
-data_ptr_t VariantNormalizerState::GetDestination() {
-  return blob_data + blob_size;
-}
 uint32_t VariantNormalizerState::GetOrCreateIndex(const string_t& key) {
   auto unsorted_idx = dictionary.size();
   //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in

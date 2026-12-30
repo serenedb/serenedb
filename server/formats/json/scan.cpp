@@ -31,10 +31,6 @@ JSONScanData::JSONScanData() {}
 
 JSONScanData::~JSONScanData() = default;
 
-void JSONScanData::InitializeFormats() {
-  InitializeFormats(options.auto_detect);
-}
-
 void JSONScanData::InitializeFormats(bool auto_detect_p) {
   type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
   // Initialize date_format_map if anything was specified

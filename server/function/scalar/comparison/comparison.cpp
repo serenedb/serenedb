@@ -207,16 +207,6 @@ bool BoundComparisonExpression::IsComparison(const Expression& expr) {
   return IsComparison(expr.GetExpressionType());
 }
 
-const Expression& BoundComparisonExpression::Left(
-  const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[0];
-}
-
-const Expression& BoundComparisonExpression::Right(
-  const BoundFunctionExpression& comparison_expr) {
-  return *comparison_expr.GetChildren()[1];
-}
-
 BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
   const BoundFunctionExpression& comparison_expr) {
   return ConstantOnTheRight(Left(comparison_expr), Right(comparison_expr),
@@ -230,16 +220,6 @@ BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
     return {right, left, FlipComparisonExpression(type)};
   }
   return {left, right, type};
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::LeftMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[0];
-}
-
-std::unique_ptr<Expression>& BoundComparisonExpression::RightMutable(
-  BoundFunctionExpression& comparison_expr) {
-  return comparison_expr.GetChildrenMutable()[1];
 }
 
 void BoundComparisonExpression::SetType(

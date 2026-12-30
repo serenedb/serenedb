@@ -277,9 +277,12 @@ struct NetworkThroughputEstimate {
 
 struct FileHandle {
  public:
-  FileHandle(FileSystem& file_system, std::string path, FileOpenFlags flags);
+  FileHandle(FileSystem& file_system, std::string path_p, FileOpenFlags flags_p)
+    : file_system(file_system),
+      path(std::move(path_p)),
+      flags(std::move(flags_p)) {}
   FileHandle(const FileHandle&) = delete;
-  virtual ~FileHandle();
+  virtual ~FileHandle() = default;
 
   // Read at [nr_bytes] bytes into [buffer], and return the bytes actually read.
   // File offset will be changed, which advances for number of bytes read.
@@ -309,7 +312,9 @@ struct FileHandle {
   //! data.
   void AbortWrite();
   virtual idx_t GetProgress();
-  virtual FileCompressionType GetFileCompressionType();
+  virtual FileCompressionType GetFileCompressionType() {
+    return FileCompressionType::UNCOMPRESSED;
+  }
 
   virtual bool CanSeek();
   FileWriteMode GetWriteMode();
@@ -347,7 +352,7 @@ struct FileHandle {
 
 class FileSystem {
  public:
-  virtual ~FileSystem();
+  virtual ~FileSystem() = default;
 
  public:
   static FileSystem& GetFileSystem(ClientContext& context);
@@ -532,14 +537,16 @@ class FileSystem {
   //! Gets the users home directory
   static std::string GetHomeDirectory(optional_ptr<FileOpener> opener);
   //! Gets the users home directory
-  virtual std::string GetHomeDirectory();
+  virtual std::string GetHomeDirectory() { return GetHomeDirectory(nullptr); }
   //! Expands a given path, including e.g. expanding the home directory of the
   //! user
   static std::string ExpandPath(const std::string& path,
                                 optional_ptr<FileOpener> opener);
   //! Expands a given path, including e.g. expanding the home directory of the
   //! user
-  virtual std::string ExpandPath(const std::string& path);
+  virtual std::string ExpandPath(const std::string& path) {
+    return FileSystem::ExpandPath(path, nullptr);
+  }
   //! Returns the system-available memory in bytes. Returns
   //! DConstants::INVALID_INDEX if the system function fails.
   static optional_idx GetAvailableMemory();
@@ -634,7 +641,9 @@ class FileSystem {
   //! Try to obtain a measured network throughput estimate. Default: not
   //! supported (returns false). Used for file systems
   virtual bool TryGetNetworkThroughput(FileHandle& handle,
-                                       NetworkThroughputEstimate& result);
+                                       NetworkThroughputEstimate& result) {
+    return false;
+  }
 
   virtual std::unique_ptr<FileHandle> OpenCompressedFile(
     QueryContext context, std::unique_ptr<FileHandle> handle, bool write);

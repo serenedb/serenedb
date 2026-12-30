@@ -85,20 +85,6 @@ bool ICUDateFunc::BindData::Equals(const FunctionData& other_p) const {
   return calendar->Equals(*other.calendar);
 }
 
-std::unique_ptr<FunctionData> ICUDateFunc::BindData::Copy() const {
-  return std::make_unique<BindData>(*this);
-}
-
-std::unique_ptr<FunctionData> ICUDateFunc::Bind(
-  BindScalarFunctionInput& input) {
-  return std::make_unique<BindData>(input.GetClientContext());
-}
-
-std::unique_ptr<FunctionData> ICUDateFunc::BindGregorian(
-  BindScalarFunctionInput& input) {
-  return BindData::Gregorian(input.GetClientContext());
-}
-
 ICUDateFunc::CalendarCacheState::CacheEntry&
 ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   if (last && last->first.size() == tz_id.GetSize() &&
@@ -140,17 +126,6 @@ const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
     throw NotImplementedException(entry.error);
   }
   return entry.zone.get();
-}
-
-std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCalendarCache(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  return std::make_unique<CalendarCacheState>(downCast<BindData>(*bind_data));
-}
-
-std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(
-  CastLocalStateParameters& parameters) {
-  return std::make_unique<CalendarCacheState>(GetInfo(*parameters.cast_data));
 }
 
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(

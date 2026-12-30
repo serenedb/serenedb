@@ -1426,16 +1426,6 @@ class GroupTopNLocalSourceState : public LocalSourceState {
 
 }  // namespace
 
-GroupTopNTable::GroupTopNTable(GroupingSet& grouping_set_p,
-                               const GroupedAggregateData& op_p,
-                               TupleDataValidityType group_validity_p,
-                               GroupLimit group_limit_p, bool is_sorted_p,
-                               idx_t offset_p)
-  : GroupingSetTable(grouping_set_p, op_p, group_validity_p),
-    group_limit(std::move(group_limit_p)),
-    is_sorted(is_sorted_p),
-    offset(offset_p) {}
-
 static bool RunsOnFewThreads(ClientContext& context) {
   static constexpr idx_t FEW_THREADS = 2;
   return TaskScheduler::QueryThreads(context) <= FEW_THREADS;
@@ -1520,12 +1510,6 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext& context,
                                           idx_t thread_count) const {
   downCast<GroupTopNGlobalSinkState>(gstate).Clear(context, *this,
                                                    thread_count);
-}
-
-void GroupTopNTable::AdjustScheduledWorkers(ClientContext& context,
-                                            GlobalSinkState& gstate,
-                                            idx_t scheduled_workers) const {
-  ResetGlobalSinkState(context, gstate, scheduled_workers);
 }
 
 void GroupTopNTable::ResetLocalSinkState(ExecutionContext&, GlobalSinkState&,

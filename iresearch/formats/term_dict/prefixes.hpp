@@ -271,8 +271,12 @@ class PrefixTrie {
     return Children{at, end, static_cast<uint32_t>(at - labels) + _dense};
   }
 
-  uint32_t BlockOf(bytes_view key) const noexcept;
-  uint32_t BlockHolding(bytes_view key) const noexcept;
+  uint32_t BlockOf(bytes_view key) const noexcept {
+    return Descend<false>(key, nullptr, nullptr);
+  }
+  uint32_t BlockHolding(bytes_view key) const noexcept {
+    return Descend<true>(key, nullptr, nullptr);
+  }
   uint32_t BlockHolding(bytes_view key, Finger& finger) const noexcept;
 
   uint32_t ChildOf(uint32_t node, byte_type label) const noexcept {

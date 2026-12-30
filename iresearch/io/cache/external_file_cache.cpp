@@ -537,10 +537,6 @@ idx_t InputFile::BlockBytes(idx_t block) const {
 // ExternalFileCacheAppender
 //===--------------------------------------------------------------------===//
 
-ExternalFileCacheAppender::ExternalFileCacheAppender(
-  std::shared_ptr<InputFile> file_p)
-  : file(std::move(file_p)) {}
-
 void ExternalFileCacheAppender::Append(const_data_ptr_t data, idx_t count) {
   while (count > 0) {
     const auto window = Window();
@@ -576,10 +572,6 @@ void ExternalFileCacheAppender::Commit(idx_t count) {
   if (offset + count == blocks.BlockSize()) {
     current.Reset();
   }
-}
-
-FilePin ExternalFileCacheAppender::ShareWindow(idx_t count) {
-  return current.Share(file->Blocks().OffsetInBlock(size), count);
 }
 
 void ExternalFileCacheAppender::Finish(const std::string& version_tag,
@@ -1061,11 +1053,6 @@ void ExternalFileCache::TightenDeadline(const InputFile& file,
     CacheValidation::TightenDeadline(
       entry->second.info.validation.cache_valid_until, deadline);
   }
-}
-
-bool ExternalFileCache::IsHeld(const InputFile& file, idx_t offset,
-                               idx_t size) const {
-  return IsCached(file, offset, size) || HoldsCopy(file, offset, size);
 }
 
 FilePin ExternalFileCache::PinCopy(InputFile& file, idx_t offset, idx_t size) {

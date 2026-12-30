@@ -245,16 +245,8 @@ void RowSorter::AskForMemory() {
   _asked_until = wanted + wanted / kStepShare;
 }
 
-std::optional<std::string> RowSorter::Bound() const {
-  return _known ? _known->Boundary().Key().Newest() : std::nullopt;
-}
-
 std::optional<std::string> RowSorter::BoundToCut() const {
   return _known && SortedRows() / 2 >= _known->Limit() ? Bound() : std::nullopt;
-}
-
-bool RowSorter::IsInside(uint64_t row, const std::string& bound) const {
-  return _format.SortKeyOf(row) <= bound;
 }
 
 template<typename RowOf>

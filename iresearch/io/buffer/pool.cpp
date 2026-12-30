@@ -295,10 +295,6 @@ void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
     "Released %llu evicted bytes, but only %llu were evicted", size, evicted);
 }
 
-idx_t BufferPool::GetEvictions(MemoryTag tag) const {
-  return evictions_per_tag[uint8_t(tag)].load(std::memory_order_relaxed);
-}
-
 EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
   const BlockMemory& memory) {
   const auto& group = QueueGroupFor(memory);
@@ -390,18 +386,6 @@ SharedBudget::Failure BufferPool::EvictUntil(
   }
 }
 
-idx_t BufferPool::GetUsedMemory(bool flush) const {
-  return flush ? root.Used() : root.Estimate();
-}
-
-idx_t BufferPool::GetMaxMemory() const { return root.Limit(); }
-
-idx_t BufferPool::GetOperatorMemoryLimit() const { return GetMaxMemory(); }
-
-TemporaryMemoryManager& BufferPool::GetTemporaryMemoryManager() {
-  return *temporary_memory_manager;
-}
-
 std::expected<BufferPoolReservation, SharedBudget::Failure>
 BufferPool::EvictBlocks(QueryContext context, SharedBudget& budget,
                         MemoryTag tag, idx_t extra_memory,
@@ -435,10 +419,6 @@ BufferPool::EvictionProgress::Scope::~Scope() {
   progress.state.fetch_add((reclaimed ? kGeneration : 0) - 1,
                            std::memory_order_release);
   progress.state.notify_all();
-}
-
-uint64_t BufferPool::EvictionProgress::Generation() const {
-  return state.load(std::memory_order_acquire) / kGeneration;
 }
 
 bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
@@ -599,18 +579,6 @@ void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }
 
-void BufferPool::SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {
-  allocator_bulk_deallocation_flush_threshold = threshold;
-}
-
-idx_t BufferPool::GetAllocatorBulkDeallocationFlushThreshold() const {
-  return allocator_bulk_deallocation_flush_threshold;
-}
-
-void BufferPool::SetExternalFileCacheMinMemory(idx_t size) {
-  external_file_cache_min_memory = size;
-}
-
 idx_t BufferPool::GetExternalFileCacheMinMemory() const {
   const auto size =
     external_file_cache_min_memory.load(std::memory_order_relaxed);
@@ -624,10 +592,6 @@ idx_t BufferPool::GetBulkDeallocationFlushThreshold() const {
   // freed memory that the allocator still holds must stay a small fraction of
   // the memory limit
   return GetMaxMemory() / BULK_DEALLOCATION_FLUSH_DIVISOR;
-}
-
-void BufferPool::FlushAllocator(const optional_idx extra_memory) {
-  block_allocator.FlushAll(extra_memory);
 }
 
 void BufferPool::FlushOnBulkDeallocation() {

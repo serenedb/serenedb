@@ -71,7 +71,9 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
 
  public:
   BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-              MemoryTag tag_p, idx_t block_alloc_size);
+              MemoryTag tag_p, idx_t block_alloc_size_p)
+    : BlockMemory(buffer_manager, block_id_p, tag_p, block_alloc_size_p,
+                  FileBufferType::BLOCK, DestroyBufferUpon::EVICTION) {}
   BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
               MemoryTag tag_p, idx_t block_alloc_size,
               FileBufferType buffer_type_p,
@@ -171,7 +173,7 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   bool IsLoading() const {
     return loading.load(std::memory_order_acquire) != 0;
   }
-  void WaitForLoad();
+  void WaitForLoad() { std::ignore = WaitForLoad(nullptr); }
   //! Waits until the block is not loading: false when [interrupts] fire first
   bool WaitForLoad(InterruptListeners* interrupts);
   //! Wakes the waits on the block's load so that each checks its interrupt

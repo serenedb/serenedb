@@ -413,8 +413,6 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
   return reader;
 }
 
-BoundStatement Binder::Bind(FileRef& ref) { return Bind(*ReaderFor(ref)); }
-
 BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
   cte.Reference();
   const auto& name = cte.GetAlias();

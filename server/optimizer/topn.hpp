@@ -29,7 +29,7 @@ class LogicalTopN;
 
 class TopN {
  public:
-  explicit TopN(ClientContext& context);
+  explicit TopN(ClientContext& context_p) : context(context_p) {}
 
   //! Optimize ORDER BY + LIMIT to TopN
   std::unique_ptr<LogicalOperator> Optimize(

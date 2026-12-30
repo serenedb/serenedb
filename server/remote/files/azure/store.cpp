@@ -136,10 +136,6 @@ std::shared_ptr<const Config> AzureStore::Settings() const {
   return _config;
 }
 
-std::string AzureStore::Display(std::string_view key) const {
-  return absl::StrCat(_root, key);
-}
-
 std::string_view AzureStore::Verb(Op op) const {
   return kVerbs[static_cast<size_t>(op)];
 }
@@ -319,10 +315,6 @@ std::string AzureStore::Explain(const Call& call,
     result += _unused_secret;
   }
   return result + Store::Explain(call, failure);
-}
-
-bool AzureStore::AlreadyExists(const Failure& failure) const {
-  return failure.status == 409 || failure.status == 412;
 }
 
 void AzureStore::List(std::string_view prefix, bool delimited,

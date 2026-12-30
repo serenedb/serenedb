@@ -49,7 +49,9 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
-  void Visit(PreparedStateVisitor& visitor, score_t boost) const final;
+  void Visit(PreparedStateVisitor& visitor, score_t boost) const final {
+    visitor.Visit(*this, _state, boost * _boost);
+  }
 
   score_t Boost() const noexcept final { return _boost; }
 

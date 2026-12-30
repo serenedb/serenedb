@@ -485,12 +485,6 @@ void Store::SyncSegments() const {
   }
 }
 
-void Store::PruneVersions(std::span<const Tick> running, Tick published) {
-  Versions().Prune(running, published);
-}
-
-bool Store::FreeVersions() { return Versions().FreeRetired(); }
-
 void Store::Settle() {
   if (!Unsettled()) {
     return;
@@ -1368,10 +1362,6 @@ bool Store::FinishReplay() {
     Break(duckdb::ErrorData{e}.RawMessage());
     return false;
   }
-}
-
-std::shared_ptr<const StoreVersion> Store::PreloadState() const {
-  return !_remote && _on_disk && !IsBroken() ? State() : nullptr;
 }
 
 }  // namespace sdb::search

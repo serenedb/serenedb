@@ -55,10 +55,6 @@ PhysicalLookupJoin::PhysicalLookupJoin(
   children.push_back(source);
 }
 
-const PhysicalTableScan& PhysicalLookupJoin::Source() const {
-  return downCast<PhysicalTableScan>(children[1].get());
-}
-
 class LookupJoinGlobalSinkState : public GlobalSinkState {
  public:
   std::vector<std::unique_ptr<DataChunk>> input;

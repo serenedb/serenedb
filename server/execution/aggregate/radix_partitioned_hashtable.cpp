@@ -48,11 +48,6 @@
 
 namespace duckdb {
 
-RadixPartitionedHashTable::RadixPartitionedHashTable(
-  GroupingSet& grouping_set_p, const GroupedAggregateData& op_p,
-  TupleDataValidityType group_validity_p)
-  : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
-
 void RadixPartitionedHashTable::AddParams(
   InsertionOrderPreservingMap<std::string>& result) const {
   if (op.group_limit.limit.IsValid()) {

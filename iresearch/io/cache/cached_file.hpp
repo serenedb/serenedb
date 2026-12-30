@@ -27,7 +27,6 @@ class CachedFile final : public FileHandle {
  public:
   CachedFile(FileSystem& source, const OpenFileInfo& path,
              const FileOpenFlags& flags, optional_ptr<FileOpener> opener);
-  ~CachedFile() override;
 
   static std::unique_ptr<FileHandle> Open(FileSystem& source,
                                           const OpenFileInfo& path,

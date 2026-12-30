@@ -58,7 +58,9 @@ struct VariantShredding {
                         const SelectionVector& sel,
                         const SelectionVector& value_index_sel,
                         const SelectionVector& result_sel, idx_t count);
-  virtual void WriteMissingField(Vector& vector, idx_t index);
+  virtual void WriteMissingField(Vector& vector, idx_t index) {
+    FlatVector::GetDataMutable<uint32_t>(vector)[index] = 0;
+  }
 
  private:
   void WriteTypedObjectValues(UnifiedVariantVectorData& variant, Vector& result,

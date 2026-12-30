@@ -35,13 +35,6 @@ namespace duckdb::datetime {
 //===--------------------------------------------------------------------===//
 // SimpleTimeZone
 //===--------------------------------------------------------------------===//
-SimpleTimeZone::SimpleTimeZone(std::string id_p, int32_t raw_offset_p)
-  : TimeZone(std::move(id_p)),
-    raw_offset(raw_offset_p),
-    use_daylight(false),
-    dst_savings(0),
-    start(),
-    end() {}
 
 SimpleTimeZone::SimpleTimeZone(std::string id_p, int32_t raw_offset_p,
                                const TZRule& rule)
@@ -345,10 +338,6 @@ bool SimpleTimeZone::GetNextTransition(int64_t millis, bool inclusive,
   return false;
 }
 
-std::unique_ptr<TimeZone> SimpleTimeZone::Copy() const {
-  return std::unique_ptr<TimeZone>(new SimpleTimeZone(*this));
-}
-
 //===--------------------------------------------------------------------===//
 // OlsonTimeZone
 //===--------------------------------------------------------------------===//
@@ -484,10 +473,6 @@ bool OlsonTimeZone::GetNextTransition(int64_t millis, bool inclusive,
   return final_zone->GetNextTransition(std::max(millis, final_start_millis),
                                        inclusive && millis > final_start_millis,
                                        transition);
-}
-
-std::unique_ptr<TimeZone> OlsonTimeZone::Copy() const {
-  return std::make_unique<OlsonTimeZone>(id, data);
 }
 
 //===--------------------------------------------------------------------===//

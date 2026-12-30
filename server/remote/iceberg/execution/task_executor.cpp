@@ -188,8 +188,6 @@ IcebergTaskExecutor::IcebergTaskExecutor(
   global = files.function.init_global(context, init);
 }
 
-IcebergTaskExecutor::~IcebergTaskExecutor() = default;
-
 std::unique_ptr<LocalTableFunctionState> IcebergTaskExecutor::InitializeLocal(
   ExecutionContext& context) {
   auto result = std::make_unique<IcebergTaskLocalState>();

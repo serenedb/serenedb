@@ -75,8 +75,15 @@ class CSVBuffer {
             idx_t buffer_idx, std::shared_ptr<CSVBuffer> recycled);
 
   //! Constructor for random-access buffers with known byte ranges
-  CSVBuffer(ClientContext& context, idx_t requested_size, idx_t actual_size,
-            idx_t global_csv_start, idx_t buffer_idx, bool last_buffer);
+  CSVBuffer(ClientContext& context, idx_t requested_size_p, idx_t actual_size,
+            idx_t global_csv_start_p, idx_t buffer_idx_p, bool last_buffer_p)
+    : last_buffer(last_buffer_p),
+      random_access(true),
+      context(context),
+      actual_buffer_size(actual_size),
+      requested_size(requested_size_p),
+      global_csv_start(global_csv_start_p),
+      buffer_idx(buffer_idx_p) {}
 
   //! Creates a new buffer with the next part of the CSV File
   std::shared_ptr<CSVBuffer> Next(CSVFileHandle& file_handle, idx_t buffer_size,
@@ -95,11 +102,11 @@ class CSVBuffer {
   void LoadRandomAccess(CSVFileHandle& file_handle, bool parallel);
 
   //! Gets the buffer actual size
-  idx_t GetBufferSize() const;
+  idx_t GetBufferSize() const { return actual_buffer_size; }
   idx_t GlobalEnd() const { return global_csv_start + actual_buffer_size; }
 
   //! If this buffer is the last buffer of the CSV File
-  bool IsCSVFileLastBuffer() const;
+  bool IsCSVFileLastBuffer() const { return last_buffer; }
 
   BufferHandle AllocateBuffer(idx_t buffer_size);
   void Adopt(BufferHandle loaded);

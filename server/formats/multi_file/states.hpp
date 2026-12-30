@@ -69,7 +69,7 @@ struct MultiFileReaderGlobalState {
     : extra_columns(std::move(extra_columns_p)),
       file_list(file_list_p),
       supports_local_extra_columns(supports_local_extra_columns_p) {}
-  virtual ~MultiFileReaderGlobalState();
+  virtual ~MultiFileReaderGlobalState() = default;
 
   //! extra columns that will be produced during scanning
   const std::vector<LogicalType> extra_columns;
@@ -183,9 +183,12 @@ struct MultiFileReaderData {
 };
 
 struct MultiFileGlobalState : public GlobalTableFunctionState {
-  explicit MultiFileGlobalState(MultiFileList& file_list_p);
+  explicit MultiFileGlobalState(MultiFileList& file_list_p)
+    : file_list(file_list_p) {}
   explicit MultiFileGlobalState(
-    std::unique_ptr<MultiFileList> owned_file_list_p);
+    std::unique_ptr<MultiFileList> owned_file_list_p)
+    : file_list(*owned_file_list_p),
+      owned_file_list(std::move(owned_file_list_p)) {}
   ~MultiFileGlobalState() override;
 
   static bool ClaimsInOrder(ClientContext& context);

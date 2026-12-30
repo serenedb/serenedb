@@ -178,7 +178,7 @@ class Date {
   static date_t EpochToDate(int64_t epoch);
 
   //! Extract the number of days since epoch (days since 1970-01-01)
-  static int32_t EpochDays(date_t date);
+  static int32_t EpochDays(date_t date) { return date.days; }
 
   static constexpr int32_t ToAstronomicalYear(int32_t year) {
     return year + (year < 0);
@@ -255,7 +255,9 @@ class Date {
                                int32_t& result);
 
   static std::string FormatError(std::string_view str);
-  static std::string RangeError(std::string_view str);
+  static std::string RangeError(std::string_view str) {
+    return absl::StrCat("date field value out of range: \"", str, "\"");
+  }
 };
 
 }  // namespace duckdb

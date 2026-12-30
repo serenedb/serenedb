@@ -13,16 +13,6 @@
 
 namespace duckdb {
 
-DistinctCount::DistinctCount(idx_t distinct_count, DistinctCountSource source)
-  : distinct_count(distinct_count), source(source) {}
-
-RelationColumnStats::RelationColumnStats(ColumnBinding binding,
-                                         DistinctCount distinct_count,
-                                         Identifier name)
-  : binding(binding), distinct_count(distinct_count), name(std::move(name)) {}
-
-RelationStats::RelationStats() {}
-
 optional_idx RelationStats::FindColumn(ColumnBinding binding) const {
   for (idx_t column_idx = 0; column_idx < columns.size(); column_idx++) {
     if (columns[column_idx].binding == binding) {
@@ -76,10 +66,6 @@ bool RelationStats::MatchesBindings(
     }
   }
   return true;
-}
-
-void RelationStats::Verify(const std::vector<ColumnBinding>& bindings) const {
-  D_ASSERT(!stats_initialized || MatchesBindings(bindings));
 }
 
 }  // namespace duckdb

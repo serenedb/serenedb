@@ -62,8 +62,6 @@ void ArrowAppender::Append(DataChunk& input, idx_t from, idx_t to) {
   row_count += to - from;
 }
 
-idx_t ArrowAppender::RowCount() const { return row_count; }
-
 std::vector<idx_t> ArrowAppender::AuxSizes() const {
   std::vector<idx_t> sizes;
   sizes.reserve(root_data.size());

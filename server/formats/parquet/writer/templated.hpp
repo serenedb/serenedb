@@ -18,6 +18,7 @@
 #include "server/formats/parquet/encoding/dlba_encoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
+#include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
 #include "server/formats/parquet/writer/primitive.hpp"
 

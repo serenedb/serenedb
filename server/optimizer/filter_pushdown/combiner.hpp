@@ -55,7 +55,7 @@ enum class FilterPushdownResult {
 //! i.e. [X = 5 AND X > 6] => FALSE, prune branch
 class FilterCombiner {
  public:
-  explicit FilterCombiner(ClientContext& context);
+  explicit FilterCombiner(ClientContext& context) : context(context) {}
   explicit FilterCombiner(Optimizer& optimizer);
 
   ClientContext& context;

@@ -56,7 +56,7 @@ class Locale {
   }
   std::string GetKeyword(std::string_view key) const;
 
-  CaseLocale GetCaseLocale() const;
+  CaseLocale GetCaseLocale() const { return CaseLocaleOf(GetBaseName()); }
   static CaseLocale CaseLocaleOf(std::string_view id);
   bool GetCollation(std::string& collation) const;
 

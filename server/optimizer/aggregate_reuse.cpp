@@ -611,9 +611,6 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   return std::nullopt;
 }
 
-AggregateReuseOptimizer::AggregateReuseOptimizer(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
 void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& plan) {
   LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
     if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {

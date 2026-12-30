@@ -84,11 +84,6 @@ VariantColumnWriter::AnalyzeSchemaInit() {
   return nullptr;
 }
 
-void VariantColumnWriter::AnalyzeSchema(ParquetAnalyzeSchemaState& state,
-                                        Vector& input, idx_t count) {
-  downCast<VariantAnalyzeSchemaState>(state).stats.Update(input, count);
-}
-
 void VariantColumnWriter::AnalyzeSchemaFinalize(
   const ParquetAnalyzeSchemaState& state) {
   const auto shredded_type =

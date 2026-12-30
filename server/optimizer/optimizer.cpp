@@ -111,8 +111,6 @@ std::unique_ptr<Expression> Optimizer::OptimizeExpression(
   return std::move(expressions[0]);
 }
 
-ClientContext& Optimizer::GetContext() { return context; }
-
 bool Optimizer::OptimizerDisabled(OptimizerType type) {
   if (!enable_optimizer) {
     // all optimizers are disabled

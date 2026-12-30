@@ -52,9 +52,6 @@ static bool EmitsRowsAsRead(const LogicalOperator& op) {
   return true;
 }
 
-LogicalSecureView::LogicalSecureView()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW) {}
-
 LogicalSecureView::LogicalSecureView(std::string view_name_p,
                                      std::unique_ptr<LogicalOperator> child)
   : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW),
@@ -92,10 +89,6 @@ void LogicalSecureView::AnalyzeStatistics(LogicalOperator& plan) {
   });
 }
 
-std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
 idx_t LogicalSecureView::EstimateCardinality(ClientContext& context) {
   if (has_estimated_cardinality) {
     return estimated_cardinality;
@@ -121,7 +114,5 @@ InsertionOrderPreservingMap<std::string> LogicalSecureView::ParamsToString()
   }
   return result;
 }
-
-void LogicalSecureView::ResolveTypes() { types = children[0]->types; }
 
 }  // namespace duckdb

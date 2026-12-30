@@ -743,10 +743,6 @@ void PgWireSession::ReportParameter(std::string_view name,
   WriteParameterStatus(this->_send, name, value);
 }
 
-catalog::Session& PgWireSession::Session() const noexcept {
-  return _conn->context->Session();
-}
-
 void PgWireSession::RequireNotAborted(
   const duckdb::SQLStatement* statement) const {
   if (Session().Aborted() && !EndsBlock(statement)) {
@@ -1038,10 +1034,6 @@ yaclib::Task<bool> PgWireSession::Radius(const hba::RadiusOptions& options,
                                          std::string_view user,
                                          std::string_view password) {
   co_return RadiusLogin(this->_stream.Executor(), options, user, password);
-}
-
-yaclib::Task<std::string> PgWireSession::Ident() {
-  return this->QueryClientIdent(_auth_timeout);
 }
 
 yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
@@ -1842,11 +1834,6 @@ void PgWireSession::RevalidatePlan(Statement& stmt) {
   prepared->ThrowIfError();
   stmt.SetPrepared(std::move(prepared));
   stmt.SetTag(sdb::pg::BuildCommandTag(source, *_conn->context));
-}
-
-bool PgWireSession::IsForgotten(std::string_view name,
-                                const Statement& stmt) const {
-  return stmt.Entry() && !_conn->context->prepared_statements.contains(name);
 }
 
 void PgWireSession::DropForgotten(std::string_view name) {

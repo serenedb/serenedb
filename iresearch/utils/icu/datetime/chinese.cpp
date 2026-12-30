@@ -421,11 +421,6 @@ int32_t ChineseCalendar::GetMonthLength(int32_t eyear, int32_t month,
   return NewMoonNear(start + SYNODIC_GAP, true) - start;
 }
 
-int32_t ChineseCalendar::HandleGetMonthLength(int32_t eyear,
-                                              int32_t month) const {
-  return GetMonthLength(eyear, month, InternalGet(CAL_IS_LEAP_MONTH) == 1);
-}
-
 int32_t ChineseCalendar::GetActualMaximum(CalendarField field) {
   if (field != CAL_DATE) {
     return FieldCalendar::GetActualMaximum(field);

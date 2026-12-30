@@ -107,8 +107,6 @@ void BaseStatistics::Construct(BaseStatistics& stats, LogicalType type) {
   }
 }
 
-BaseStatistics::~BaseStatistics() = default;
-
 BaseStatistics::BaseStatistics(BaseStatistics&& other) noexcept {
   std::swap(type, other.type);
   CopyBase(other);
@@ -154,10 +152,6 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   }
 }
 
-StatisticsType BaseStatistics::GetStatsType() const {
-  return GetStatsType(GetType());
-}
-
 void BaseStatistics::InitializeUnknown() {
   SetCanHaveNull(true);
   SetCanHaveNoNull(true);
@@ -167,10 +161,6 @@ void BaseStatistics::InitializeEmpty() {
   SetCanHaveNull(false);
   SetCanHaveNoNull(false);
 }
-
-bool BaseStatistics::CanHaveNull() const { return null_count != 0; }
-
-bool BaseStatistics::CanHaveNoNull() const { return value_count != 0; }
 
 bool BaseStatistics::IsConstant() const {
   if (type.id() == LogicalTypeId::VALIDITY) {
@@ -272,10 +262,6 @@ void BaseStatistics::Merge(const BaseStatistics& other,
   }
 }
 
-bool BaseStatistics::HasAdditiveStatistics() const {
-  return value_count.IsValid() && (Sum() || !CanHaveSum(type));
-}
-
 void BaseStatistics::ResetAdditiveStatistics() {
   SetCanHaveNull(CanHaveNull());
   SetCanHaveNoNull(CanHaveNoNull());
@@ -331,8 +317,6 @@ void BaseStatistics::SubtractAdditiveStatistics(const BaseStatistics& part) {
       break;
   }
 }
-
-idx_t BaseStatistics::GetDistinctCount() { return distinct_count; }
 
 BaseStatistics BaseStatistics::CreateUnknownType(LogicalType type) {
   switch (GetStatsType(type)) {
@@ -516,10 +500,6 @@ void BaseStatistics::CopyValidity(const BaseStatistics& stats) {
   SetCanHaveNoNull(stats.CanHaveNoNull());
 }
 
-void BaseStatistics::SetDistinctCount(idx_t count) {
-  this->distinct_count = count;
-}
-
 void BaseStatistics::Serialize(Serializer& serializer) const {
   serializer.WriteProperty(102, "distinct_count", distinct_count);
   serializer.WriteObject(103, "type_stats", [&](Serializer& serializer) {
@@ -636,8 +616,6 @@ Value BaseStatistics::ToStruct() const {
   }
   return Value::STRUCT(std::move(children));
 }
-
-std::string BaseStatistics::ToString() const { return ToStruct().ToString(); }
 
 void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
                             idx_t count, const bool ignore_has_null) const {

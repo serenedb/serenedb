@@ -20,7 +20,8 @@ namespace duckdb {
 //! specific pipeline
 class BasePipelineEvent : public Event {
  public:
-  explicit BasePipelineEvent(std::shared_ptr<Pipeline> pipeline);
+  explicit BasePipelineEvent(std::shared_ptr<Pipeline> pipeline_p)
+    : Event(pipeline_p->executor), pipeline(std::move(pipeline_p)) {}
   explicit BasePipelineEvent(Pipeline& pipeline);
 
   //! The pipeline that this event belongs to

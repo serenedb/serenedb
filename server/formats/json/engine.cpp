@@ -740,10 +740,6 @@ idx_t JsonScanGlobal::MaxThreads() const {
   return ranges->MaxThreads(context);
 }
 
-idx_t JsonScanGlobal::BufferCapacity() const {
-  return options.maximum_object_size * 2;
-}
-
 void JsonScanGlobal::Publish(idx_t range, JsonRangeOrigin origin,
                              const JsonRangeEntry& entry) {
   chain.Publish(range, static_cast<uint8_t>(origin), entry,
@@ -991,8 +987,6 @@ void JsonScan::Begin() {
   line_start = file_offset + cursor;
   loaded = true;
 }
-
-void JsonScan::Release() { claimed = false; }
 
 bool JsonScan::ReadMore(bool may_idle) {
   if (Last()) {

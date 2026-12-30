@@ -43,10 +43,6 @@ void Printer::RawPrint(OutputStream stream, const std::string& str) {
 #endif
 }
 
-void Printer::DefaultLinePrint(OutputStream stream, const std::string& str) {
-  Printer::RawPrint(stream, absl::StrCat(str, "\n"));
-}
-
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;
 
 // LCOV_EXCL_START

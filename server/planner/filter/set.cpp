@@ -22,47 +22,6 @@
 
 namespace duckdb {
 
-TableFilterSet::ConstTableFilterIteratorEntry::ConstTableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::const_iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::ConstTableFilterIteratorEntry::GetIndex()
-  const {
-  return iterator->first;
-}
-
-const TableFilter& TableFilterSet::ConstTableFilterIteratorEntry::Filter()
-  const {
-  return *iterator->second;
-}
-
-TableFilterSet::TableFilterIteratorEntry::TableFilterIteratorEntry(
-  std::map<ProjectionIndex, std::unique_ptr<TableFilter>>::iterator it)
-  : iterator(it) {}
-
-ProjectionIndex TableFilterSet::TableFilterIteratorEntry::GetIndex() const {
-  return iterator->first;
-}
-
-TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() {
-  return *iterator->second;
-}
-
-const TableFilter& TableFilterSet::TableFilterIteratorEntry::Filter() const {
-  return *iterator->second;
-}
-
-std::unique_ptr<TableFilter>
-TableFilterSet::TableFilterIteratorEntry::TakeFilter() {
-  return std::move(iterator->second);
-}
-
-bool TableFilterSet::HasFilters() const { return !filters.empty(); }
-idx_t TableFilterSet::FilterCount() const { return filters.size(); }
-bool TableFilterSet::HasMultiColumnFilters() const {
-  return !multi_column_filters.empty();
-}
-
 const TableFilter& TableFilterSet::GetFilterByColumnIndex(
   ProjectionIndex col_idx) const {
   auto filter = TryGetFilterByColumnIndex(col_idx);
@@ -100,15 +59,6 @@ TableFilter& TableFilterSet::GetFilterByColumnIndexMutable(
 optional_ptr<TableFilter> TableFilterSet::TryGetFilterByColumnIndexMutable(
   ProjectionIndex col_idx) {
   return irs::FindIn(filters, col_idx);
-}
-
-void TableFilterSet::RemoveFilterByColumnIndex(ProjectionIndex col_idx) {
-  filters.erase(col_idx);
-}
-
-void TableFilterSet::SetFilterByColumnIndex(
-  ProjectionIndex col_idx, std::unique_ptr<TableFilter> filter) {
-  filters[col_idx] = std::move(filter);
 }
 
 void TableFilterSet::ClearFilters() {
@@ -228,11 +178,6 @@ void TableFilterSet::PushMultiColumnFilter(
     }
   }
   multi_column_filters.push_back(std::move(filter));
-}
-
-const std::vector<std::unique_ptr<TableFilter>>&
-TableFilterSet::GetMultiColumnFilters() const {
-  return multi_column_filters;
 }
 
 std::vector<std::shared_ptr<DynamicTableFilterSet>>

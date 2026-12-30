@@ -55,8 +55,12 @@ bool ConditionsAreNotTrue(
 class NotNullExpressionAnalyzer {
  public:
   explicit NotNullExpressionAnalyzer(
-    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr,
-    bool through_expressions = true);
+    ClientContext& context_p,
+    optional_ptr<LogicalOperator> plan_root_p = nullptr,
+    bool through_expressions = true)
+    : context(context_p),
+      plan_root(plan_root_p),
+      through_expressions(through_expressions) {}
 
   bool IsNotNull(LogicalOperator& op, const Expression& expr);
 

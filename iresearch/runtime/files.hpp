@@ -101,7 +101,7 @@ class RuntimeLocalFileSystem : public OpenerFileSystem {
  public:
   RuntimeLocalFileSystem();
 
-  FileSystem& GetFileSystem() const override;
+  FileSystem& GetFileSystem() const override { return local_fs; }
   optional_ptr<FileOpener> GetOpener() const override { return &opener; }
 
  private:

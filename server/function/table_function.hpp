@@ -422,19 +422,32 @@ class TableFunction : public BaseTableFunction, public SimpleFunction {
   TableFunction(Identifier name, FunctionSignature signature,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : BaseTableFunction{function, bind, init_global, init_local},
+      SimpleFunction{std::move(name), std::move(signature)} {}
   TableFunction(FunctionSignature signature, table_function_t function,
                 table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{Identifier{}, std::move(signature), function,
+                    bind,         init_global,          init_local} {}
   TableFunction(Identifier name, std::vector<LogicalType> arguments,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{
+        std::move(name),
+        FunctionSignature{std::move(arguments), LogicalType::INVALID},
+        function,
+        bind,
+        init_global,
+        init_local} {}
   TableFunction(std::vector<LogicalType> arguments, table_function_t function,
                 table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,
-                table_function_init_local_t init_local = nullptr);
+                table_function_init_local_t init_local = nullptr)
+    : TableFunction{Identifier{}, std::move(arguments), function,
+                    bind,         init_global,          init_local} {}
   TableFunction(Identifier name, std::initializer_list<LogicalType> arguments,
                 table_function_t function, table_function_bind_t bind = nullptr,
                 table_function_init_global_t init_global = nullptr,

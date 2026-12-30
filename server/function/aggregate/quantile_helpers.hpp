@@ -14,6 +14,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
@@ -48,12 +49,14 @@ struct QuantileValue {
 };
 
 struct QuantileBindData : public FunctionData {
-  explicit QuantileBindData(ClientContext& context);
+  explicit QuantileBindData(ClientContext& context) : context(context) {}
   QuantileBindData(ClientContext& context, const Value& quantile_p);
   QuantileBindData(ClientContext& context, std::span<const Value> quantiles_p);
-  QuantileBindData(const QuantileBindData& other);
+  QuantileBindData(const QuantileBindData& other) = default;
 
-  std::unique_ptr<FunctionData> Copy() const override;
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<QuantileBindData>(*this);
+  }
   bool Equals(const FunctionData& other_p) const override;
 
   static void Serialize(Serializer& serializer,

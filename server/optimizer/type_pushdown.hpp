@@ -44,7 +44,9 @@ struct GetAnalysis {
   irs::containers::FlatHashSet<ProjectionIndex> worth_pushing;
   std::vector<GetFilter> filters;
 
-  idx_t StorageIndex(ProjectionIndex idx) const;
+  idx_t StorageIndex(ProjectionIndex idx) const {
+    return get.GetColumnIds()[idx].GetPrimaryIndex();
+  }
 };
 
 using Analyses = irs::containers::FlatHashMap<TableIndex, GetAnalysis>;
@@ -84,7 +86,8 @@ struct CastCollect final : LogicalOperatorVisitor {
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
   irs::containers::FlatHashSet<const Expression*> top_level_casts;
 
-  CastCollect(Analyses& analyses, const Projections& projections);
+  CastCollect(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
@@ -101,7 +104,8 @@ struct CastReplace final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
 
-  CastReplace(Analyses& analyses, const Projections& aliases);
+  CastReplace(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(

@@ -23,9 +23,6 @@ LogicalFilter::LogicalFilter(std::unique_ptr<Expression> expression)
   SplitPredicates(expressions);
 }
 
-LogicalFilter::LogicalFilter()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER) {}
-
 LogicalFilter::LogicalFilter(std::unique_ptr<Expression> expression,
                              std::unique_ptr<LogicalOperator> child)
   : LogicalFilter(std::move(expression)) {
@@ -38,18 +35,6 @@ LogicalFilter::LogicalFilter(
   : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER,
                     std::move(predicates)) {
   children.push_back(std::move(child));
-}
-
-void LogicalFilter::ResolveTypes() {
-  types = MapTypes(children[0]->types, projection_map);
-}
-
-std::vector<ColumnBinding> LogicalFilter::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalFilter::GetBindingChild() {
-  return children[0].get();
 }
 
 void LogicalFilter::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {

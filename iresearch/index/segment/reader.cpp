@@ -268,10 +268,6 @@ const AnnEntries* SegmentReader::Entries(field_id column) const {
 }
 #endif
 
-PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
-  return _pieces.emplace_back(*this, meta, width);
-}
-
 void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
                               uint64_t total_freq) {
   SDB_ASSERT(&reader == &_pieces.back() && reader.size() != 0);

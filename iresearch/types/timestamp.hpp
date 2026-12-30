@@ -180,7 +180,9 @@ class Timestamp {
   }
   [[noreturn, gnu::noinline]] static void ThrowEpochRange(const char* unit);
   //! Convert the epoch (in microseconds) to a timestamp
-  static timestamp_t FromEpochMicroSeconds(int64_t micros);
+  static timestamp_t FromEpochMicroSeconds(int64_t micros) {
+    return timestamp_t(micros);
+  }
   //! Convert the epoch (in nanoseconds) to a timestamp
   static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos) {
     if (nanos == std::numeric_limits<int64_t>::max()) {
@@ -197,7 +199,9 @@ class Timestamp {
   //! Convert the epoch (in ms) to a timestamp
   static int64_t GetEpochMs(timestamp_t timestamp);
   //! Convert a timestamp to epoch (in microseconds)
-  static int64_t GetEpochMicroSeconds(timestamp_t timestamp);
+  static int64_t GetEpochMicroSeconds(timestamp_t timestamp) {
+    return timestamp.value;
+  }
   static int64_t GetEpochNanoSeconds(timestamp_ns_t timestamp);
   //! Convert a timestamp to a Julian Day
   static double GetJulianDay(timestamp_t timestamp);
@@ -210,7 +214,9 @@ class Timestamp {
 
   static std::string FormatError(std::string_view str);
   static std::string UnsupportedTimezoneError(std::string_view str);
-  static std::string RangeError(std::string_view str);
+  static std::string RangeError(std::string_view str) {
+    return absl::StrCat("timestamp field value out of range: \"", str, "\"");
+  }
 };
 
 }  // namespace duckdb

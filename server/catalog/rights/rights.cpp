@@ -475,18 +475,6 @@ const CatalogVersion& RightsInVersion::VersionOf(Oid oid) const noexcept {
   return &_version == &stored || !_version.Find(oid) ? stored : _version;
 }
 
-const Object* RightsInVersion::Find(Oid oid) const noexcept {
-  return VersionOf(oid).Find(oid).get();
-}
-
-Oid RightsInVersion::PlaceOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).PlaceOf(object);
-}
-
-const RoleAccess& RightsInVersion::RoleIn(Oid place) const noexcept {
-  return _version.Roles().In(_role, place);
-}
-
 AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
                               bool grant_option) const {
   const auto& header = object.header;

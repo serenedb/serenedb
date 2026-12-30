@@ -37,8 +37,6 @@ SelectionData::SelectionData(idx_t count) {
 #endif
 }
 
-SelectionData::~SelectionData() = default;
-
 namespace {
 
 constexpr idx_t WORD_ROWS = 64;

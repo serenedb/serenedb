@@ -49,7 +49,9 @@ class BatchedBufferedData : public BufferedData {
  public:
   BatchedBufferedData(sdb::ConnectionContext& context, ResultLifetime lifetime,
                       ResultFormatContext format_context,
-                      std::shared_ptr<ResultFormat> format);
+                      std::shared_ptr<ResultFormat> format)
+    : BufferedData(BufferedData::Type::BATCHED, context, lifetime,
+                   std::move(format_context), std::move(format)) {}
 
  public:
   //! Buffer the finished unit under its batch, or block the sink when the unit

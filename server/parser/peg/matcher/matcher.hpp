@@ -339,7 +339,7 @@ class Matcher {
   idx_t Index() const { return index; }
   void SetRule(const CompiledGrammarRule& rule_p) { rule = rule_p; }
   optional_ptr<const CompiledGrammarRule> GetRule() const { return rule; }
-  std::string GetName() const;
+  std::string GetName() const { return rule ? rule->name : ToString(); }
   optional_idx GetPackratSlot() const { return packrat_slot; }
   bool IsPackratMemoized() const { return packrat_slot.IsValid(); }
   //! See ParsedGrammar::SetTransform

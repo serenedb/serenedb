@@ -43,8 +43,8 @@ enum class ResultRenderType {
 
 class BaseResultRenderer {
  public:
-  BaseResultRenderer();
-  virtual ~BaseResultRenderer();
+  BaseResultRenderer() : invalid_type(LogicalTypeId::INVALID) {}
+  virtual ~BaseResultRenderer() = default;
 
   virtual void RenderLayout(std::string_view text) = 0;
   virtual void RenderColumnName(std::string_view text) = 0;
@@ -61,7 +61,9 @@ class BaseResultRenderer {
   BaseResultRenderer& operator<<(std::string_view val);
 
   void Render(ResultRenderType render_mode, std::string_view val);
-  void SetResultTypes(std::vector<LogicalType> new_column_types);
+  void SetResultTypes(std::vector<LogicalType> new_column_types) {
+    column_types = std::move(new_column_types);
+  }
   void SetValueColumn(optional_idx index);
   const LogicalType& GetValueType();
 
@@ -134,7 +136,8 @@ struct BoxRendererState {
 
 class BoxRenderer {
  public:
-  explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig());
+  explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig())
+    : config(std::move(config_p)) {}
 
   std::unique_ptr<BoxRendererState> Prepare(
     BoxRendererContext& context, const std::vector<std::string>& names,

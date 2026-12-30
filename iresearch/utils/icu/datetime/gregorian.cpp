@@ -50,10 +50,6 @@ int32_t GregorianCalendar::HandleGetMonthLength(int32_t eyear,
   return Grego::MonthLength(month, IsLeapYear(eyear));
 }
 
-int32_t GregorianCalendar::HandleGetYearLength(int32_t eyear) const {
-  return IsLeapYear(eyear) ? 366 : 365;
-}
-
 int32_t GregorianCalendar::HandleComputeJulianDay(CalendarField best_field) {
   invert_gregorian = false;
 

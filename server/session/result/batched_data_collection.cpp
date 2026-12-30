@@ -17,11 +17,6 @@
 
 namespace duckdb {
 
-BatchedDataCollection::BatchedDataCollection(
-  std::vector<LogicalType> types_p,
-  optional_ptr<BufferManager> buffer_manager_p)
-  : types(std::move(types_p)), buffer_manager(buffer_manager_p) {}
-
 std::unique_ptr<ColumnDataCollection> BatchedDataCollection::CreateCollection()
   const {
   if (last_collection.collection) {

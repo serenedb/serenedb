@@ -127,10 +127,6 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   return groups;
 }
 
-void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
-  Reduce(chunk).Hash(hashes);
-}
-
 bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto rows = chunk.size();

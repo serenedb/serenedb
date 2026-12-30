@@ -564,10 +564,6 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   return waited.ec;
 }
 
-asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
-  return AwaitRead(into.first(std::min<size_t>(into.size(), 1)), read);
-}
-
 asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {
   const bool direct = ReadsInto();
   LowWater(1);

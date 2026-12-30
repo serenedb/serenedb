@@ -206,8 +206,6 @@ CTEBindState::CTEBindState(Binder& parent_binder,
     cte{cte},
     active_binder_count{parent_binder.GetEnclosingScopes().size()} {}
 
-CTEBindState::~CTEBindState() = default;
-
 void CTEBindState::Bind(CTEBinding& binding) {
   query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
   if (cte.trigger) {

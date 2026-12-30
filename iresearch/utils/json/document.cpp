@@ -901,8 +901,6 @@ JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator& allocator)
 JSONTreeParser::~JSONTreeParser() = default;
 JSONTreeParser::JSONTreeParser(JSONTreeParser&& other) noexcept = default;
 
-void JSONTreeParser::SetFlags(JSONReadFlags flags_p) { flags = flags_p; }
-
 void JSONTreeParser::SetUtf8Replacement(std::string_view replacement) {
   state->utf8_replacement = replacement;
 }
@@ -3744,8 +3742,6 @@ char* JSONStringWriter::WriteString(char* out, std::string_view value,
   return WriteEscapedString(out, value);
 }
 
-JSONBuilder::JSONBuilder(ArenaAllocator& arena_p) : arena(arena_p) {}
-
 JSONBuildValue* JSONBuilder::Make(JSONValueType type) {
   auto value = reinterpret_cast<JSONBuildValue*>(
     arena.AllocateAligned(sizeof(JSONBuildValue)));
@@ -3768,8 +3764,6 @@ const char* JSONBuilder::CopyString(std::string_view value) {
   memcpy(copy, value.data(), value.size());
   return const_char_ptr_cast(copy);
 }
-
-JSONBuildValue* JSONBuilder::Null() { return Make(JSONValueType::JSON_NULL); }
 
 JSONBuildValue* JSONBuilder::Boolean(bool value) {
   auto result = Make(JSONValueType::BOOLEAN);
@@ -3846,10 +3840,6 @@ void JSONBuilder::Append(JSONBuildValue& array, JSONBuildValue* value) {
   AppendJSONChild(array, value);
 }
 
-std::string_view JSONBuilder::Key(std::string_view key) {
-  return std::string_view(CopyString(key), key.size());
-}
-
 JSONBuildValue* JSONBuilder::Copy(const JSONBuildValue& value) {
   switch (value.type) {
     case JSONValueType::JSON_NULL:
@@ -3888,56 +3878,12 @@ JSONBuildValue* JSONBuilder::Copy(const JSONBuildValue& value) {
   }
 }
 
-JSONValue::JSONValue() : node(nullptr) {}
-
-JSONValue::JSONValue(const JSONNode* node_p) : node(node_p) {}
-
-bool JSONValue::IsValid() const { return node != nullptr; }
-
-JSONValueType JSONValue::GetType() const {
-  return node ? node->type : JSONValueType::INVALID;
-}
-
-bool JSONValue::IsNull() const {
-  return node && node->type == JSONValueType::JSON_NULL;
-}
-
-bool JSONValue::IsString() const {
-  return node && node->type == JSONValueType::STRING;
-}
-
-bool JSONValue::IsArray() const {
-  return node && node->type == JSONValueType::ARRAY;
-}
-
-bool JSONValue::IsObject() const {
-  return node && node->type == JSONValueType::OBJECT;
-}
-
-bool JSONValue::IsInteger() const { return node && node->IsInteger(); }
-
 std::string_view JSONValue::GetString() const {
   if (!node || (node->type != JSONValueType::STRING &&
                 node->type != JSONValueType::RAW)) {
     return {};
   }
   return node->GetString();
-}
-
-bool JSONValue::GetBoolean() const {
-  return node && node->type == JSONValueType::BOOLEAN && node->boolean;
-}
-
-uint64_t JSONValue::GetUnsignedInteger() const {
-  return node->unsigned_integer;
-}
-
-int64_t JSONValue::GetSignedInteger() const { return node->signed_integer; }
-
-double JSONValue::GetDouble() const { return node->real; }
-
-JSONValue JSONValue::GetMember(std::string_view key) const {
-  return JSONValue(node ? node->Get(key) : nullptr);
 }
 
 void JSONValue::IterateArray(
@@ -3973,10 +3919,6 @@ std::string JSONValue::ToString(JSONWriteFlags flags) const {
   return writer.ToString();
 }
 
-JSONDocument::JSONDocument() = default;
-JSONDocument::~JSONDocument() = default;
-JSONDocument::JSONDocument(JSONDocument&& other) noexcept = default;
-
 std::unique_ptr<JSONDocument> JSONDocument::TryParse(const char* data,
                                                      idx_t len,
                                                      JSONParseError& error,
@@ -4004,16 +3946,6 @@ std::unique_ptr<JSONDocument> JSONDocument::Parse(const char* data, idx_t len,
   return result;
 }
 
-JSONValue JSONDocument::GetRoot() const { return JSONValue(root); }
-
-std::string JSONDocument::ToString(JSONWriteFlags flags) const {
-  return GetRoot().ToString(flags);
-}
-
-JSONMutableValue::JSONMutableValue(JSONBuilder* builder_p,
-                                   JSONBuildValue* value_p)
-  : builder(builder_p), value(value_p) {}
-
 static JSONBuildValue* Unattached(JSONBuilder& builder, JSONBuildValue* value) {
   return value->next ? builder.Copy(*value) : value;
 }
@@ -4023,16 +3955,8 @@ void JSONMutableValue::Add(std::string_view key, JSONMutableValue child) {
                    Unattached(*builder, child.value));
 }
 
-void JSONMutableValue::AddString(std::string_view key, std::string_view text) {
-  JSONBuilder::Add(*value, builder->Key(key), builder->String(text));
-}
-
 void JSONMutableValue::Append(JSONMutableValue child) {
   JSONBuilder::Append(*value, Unattached(*builder, child.value));
-}
-
-void JSONMutableValue::AppendString(std::string_view text) {
-  JSONBuilder::Append(*value, builder->String(text));
 }
 
 struct JSONWriter::State {

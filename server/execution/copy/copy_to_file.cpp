@@ -4327,10 +4327,6 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
                                   std::move(extra_values)));
 }
 
-bool PhysicalCopyToFile::Rotate() const {
-  return file_size_bytes.IsValid() || batches_per_file.IsValid();
-}
-
 bool PhysicalCopyToFile::DirectSink() const {
   return function.parallel_sink && !partition_output && !per_thread_output &&
          !Rotate();

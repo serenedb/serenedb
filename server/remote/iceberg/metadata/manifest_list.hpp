@@ -264,7 +264,9 @@ struct IcebergManifestList {
     : path(path), snapshot_id(snapshot_id), sequence_number(sequence_number) {}
 
  public:
-  const std::vector<IcebergManifestListEntry>& GetManifestFilesConst() const;
+  const std::vector<IcebergManifestListEntry>& GetManifestFilesConst() const {
+    return manifest_entries;
+  }
   const std::string& GetPath() const { return path; }
   sequence_number_t GetSequenceNumber() const { return sequence_number; }
 
@@ -283,7 +285,9 @@ struct IcebergManifestList {
     manifest_entries.push_back(std::move(manifest_file));
   }
 
-  std::vector<IcebergManifestListEntry> GetManifestListEntries();
+  std::vector<IcebergManifestListEntry> GetManifestListEntries() {
+    return std::move(manifest_entries);
+  }
 
  public:
   static void LoadManifestFiles(const IcebergSnapshotScanInfo& snapshot_info,

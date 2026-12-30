@@ -393,8 +393,7 @@ class ExportHandler final : public HttpHandler {
       }
     } else {
       const auto present = Signal::Present(decoded);
-      const bool transaction =
-        std::count(present.begin(), present.end(), true) > 1;
+      const bool transaction = absl::c_count(present, true) > 1;
       InsertOutcome outcome;
       if (transaction) {
         outcome = co_await RunTransaction(ctx, PreparedSlotId::Begin, "BEGIN");

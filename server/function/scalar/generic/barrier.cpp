@@ -74,10 +74,6 @@ bool ExpressionBarrier::Contains(const Expression& expr) {
   return ExpressionIterator::AnyNode(expr, IsBarrier);
 }
 
-bool ExpressionBarrier::Required(const Expression& expr) {
-  return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
-}
-
 std::unique_ptr<Expression> ExpressionBarrier::Wrap(
   std::unique_ptr<Expression> expr) {
   auto return_type = expr->GetReturnType();

@@ -1095,11 +1095,6 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
 
 }  // namespace
 
-HnswWriter::HnswWriter(AnnInfo info, HnswBases& bases)
-  : _info{info}, _bases{bases} {}
-
-HnswWriter::~HnswWriter() = default;
-
 std::shared_ptr<const QuantizerStats> HnswWriter::SerializeStats() {
   duckdb::MemoryStream blob;
   _qw->Serialize(blob);

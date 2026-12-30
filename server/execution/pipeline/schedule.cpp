@@ -38,10 +38,6 @@ struct PipelineScheduleStageStack {
 using pipeline_schedule_stage_map_t =
   reference_map_t<Pipeline, PipelineScheduleStageStack>;
 
-PipelineScheduleStage::PipelineScheduleStage(
-  PipelineScheduleStageType type_p, std::shared_ptr<Pipeline> pipeline_p)
-  : type(type_p), pipeline(std::move(pipeline_p)) {}
-
 static idx_t AddStage(PipelineSchedule& result, PipelineScheduleStageType type,
                       const std::shared_ptr<Pipeline>& pipeline) {
   result.stages.emplace_back(type, pipeline);
@@ -146,10 +142,6 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle(
     }
   }
   return {};
-}
-
-bool PipelineSchedule::HasCycle(PipelineScheduleGraph graph) const {
-  return !GetCycle(graph).empty();
 }
 
 static PipelineScheduleStageStack AddBasePipeline(

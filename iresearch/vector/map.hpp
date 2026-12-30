@@ -30,8 +30,12 @@ enum class MapInvalidReason : uint8_t {
 };
 
 struct MapVector {
-  static const Vector& GetKeys(const Vector& vector);
-  static const Vector& GetValues(const Vector& vector);
+  static const Vector& GetKeys(const Vector& vector) {
+    return GetKeys((Vector&)vector);
+  }
+  static const Vector& GetValues(const Vector& vector) {
+    return GetValues((Vector&)vector);
+  }
   static Vector& GetKeys(Vector& vector);
   static Vector& GetValues(Vector& vector);
   static MapInvalidReason CheckMapValidity(

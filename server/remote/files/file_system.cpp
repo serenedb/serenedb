@@ -477,10 +477,6 @@ http::Stats* RemoteFileSystem::StatsOf(
   return &query.stats;
 }
 
-bool RemoteFileSystem::ProbeWithRange(const Failure& failure) const {
-  return failure.status != 404 && failure.status != 301;
-}
-
 std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {

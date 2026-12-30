@@ -46,10 +46,6 @@
 
 namespace duckdb {
 
-MultiFileReaderGlobalState::~MultiFileReaderGlobalState() = default;
-
-MultiFileReader::~MultiFileReader() = default;
-
 std::unique_ptr<MultiFileReader> MultiFileReader::Create(
   const BoundTableFunction& table_function) {
   std::unique_ptr<MultiFileReader> res;
@@ -61,10 +57,6 @@ std::unique_ptr<MultiFileReader> MultiFileReader::Create(
     res->function_name = table_function.GetName();
   }
   return res;
-}
-
-std::unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
-  return CreateDefault(function_name.GetIdentifierName());
 }
 
 MultiFileBindData::~MultiFileBindData() = default;
@@ -241,11 +233,6 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
     throw IOException("%s needs at least one file to read", function_name);
   }
   return std::move(res);
-}
-
-std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
-  ClientContext& context, const Value& input, const FileGlobInput& glob_input) {
-  return CreateFileList(context, ParseFileList(input), glob_input);
 }
 
 static void VerifySchemaDefinitionType(const LogicalType& definition_type,
@@ -536,23 +523,6 @@ bool MultiFileReader::ParseOption(const Identifier& key, const Value& val,
     return false;
   }
   return true;
-}
-
-std::unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(
-  ClientContext& context, MultiFileList& files, const MultiFileOptions& options,
-  MultiFilePushdownInfo& info,
-  std::vector<std::unique_ptr<Expression>>& filters) {
-  return PruneFiles(context, files, options, info, filters);
-}
-
-std::unique_ptr<MultiFileList> MultiFileReader::DynamicFilterPushdown(
-  const MultiFileList& files, MultiFileDynamicPushdownInfo& pushdown_info) {
-  return PruneFiles(files, pushdown_info);
-}
-
-std::unique_ptr<NodeStatistics> MultiFileReader::GetCardinality(
-  const MultiFileList& files) {
-  return nullptr;
 }
 
 bool MultiFileReader::Bind(MultiFileOptions& options, MultiFileList& files,
@@ -1150,9 +1120,6 @@ FileGlobInput MultiFileReader::GetGlobInput(
   return interface.settings.glob_input;
 }
 
-HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index)
-  : value(std::move(value_p)), index(index) {}
-
 void UnionByName::CombineUnionTypes(std::span<const std::string> col_names,
                                     std::span<const LogicalType> sql_types,
                                     std::vector<LogicalType>& union_col_types,
@@ -1314,10 +1281,6 @@ bool MultiFileOptions::TrySetMaximumSampleFiles(const Value& val) {
   }
   maximum_sample_files = NumericCast<idx_t>(sample_files);
   return true;
-}
-
-bool MultiFileOptions::AnySet() const {
-  return filename || hive_partitioning || union_by_name || !schema.empty();
 }
 
 Value MultiFileOptions::GetHivePartitionValue(std::string_view value,

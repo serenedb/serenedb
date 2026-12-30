@@ -36,6 +36,14 @@ inline constexpr bool kIsSpecialization = false;
 template<template<typename...> typename Template, typename... Args>
 inline constexpr bool kIsSpecialization<Template<Args...>, Template> = true;
 
+template<typename T>
+inline constexpr bool kIsMap = requires {
+  typename T::key_type;
+  typename T::mapped_type;
+};
+template<typename T>
+inline constexpr bool kIsSet = requires { typename T::key_type; } && !kIsMap<T>;
+
 template<typename Container, typename Iterator>
 void SwapRemove(Container& cont, Iterator it) {
   SDB_ASSERT(!cont.empty());

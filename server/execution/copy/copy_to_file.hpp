@@ -60,7 +60,9 @@ class PhysicalCopyToFile : public PhysicalOperator {
   static void ReturnStatistics(DataChunk& chunk,
                                CopyToFileInfo& written_file_info);
 
-  bool Rotate() const;
+  bool Rotate() const {
+    return file_size_bytes.IsValid() || batches_per_file.IsValid();
+  }
   bool DirectSink() const;
 
   void PrepareAndFlushBatch(

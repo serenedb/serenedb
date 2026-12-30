@@ -41,8 +41,6 @@
 
 namespace duckdb {
 
-TopN::TopN(ClientContext& context_p) : context(context_p) {}
-
 bool TopN::CanOptimize(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_LIMIT) {
     auto& limit = downCast<LogicalLimit>(op);

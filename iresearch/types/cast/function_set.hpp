@@ -48,7 +48,9 @@ struct BindCastFunction {
 
 class CastFunctionSet {
  public:
-  CastFunctionSet();
+  CastFunctionSet()
+    : default_bind_function(DefaultCasts::GetDefaultCastFunction),
+      map_info(nullptr) {}
 
  public:
   static CastFunctionSet& Get();
@@ -73,7 +75,9 @@ class CastFunctionSet {
                             const LogicalType& target,
                             bind_cast_function_t bind,
                             int64_t implicit_cast_cost = -1);
-  void RegisterBindCastFunction(BindCastFunction function);
+  void RegisterBindCastFunction(BindCastFunction function) {
+    registered_bind_functions.push_back(std::move(function));
+  }
   //! Whether a registered cast can change this default conversion, including
   //! nested casts. Data-dependent VARIANT conversions are treated
   //! conservatively.

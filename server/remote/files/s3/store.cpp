@@ -866,8 +866,6 @@ bool S3Store::MakeDirectory(std::string_view key) {
   return CreateMarker(call, "x-amz-meta-duckdb-create-id");
 }
 
-UploadPolicy S3Store::Policy() const { return Settings()->Policy(); }
-
 std::string S3Store::UploadBegin(std::string_view key, bool checksum,
                                  bool exclusive) {
   Call call{.method = http::Method::Post, .op = Op::Begin, .key = key};

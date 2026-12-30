@@ -25,6 +25,7 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/utils/meta/std.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
@@ -324,7 +325,7 @@ class Serializer {
   // Set
   // Serialized the same way as a list/vector
   template<typename T>
-    requires(kIsSet<T>)
+    requires(irs::utils::kIsSet<T>)
   void WriteValue(this auto& self, const T& set) {
     self.OnListBegin(set.size());
     for (const auto& item : set) {
@@ -336,7 +337,7 @@ class Serializer {
   // Map
   // serialized as a list of pairs
   template<typename T>
-    requires(kIsMap<T>)
+    requires(irs::utils::kIsMap<T>)
   void WriteValue(this auto& self, const T& map) {
     self.OnListBegin(map.size());
     for (const auto& item : map) {

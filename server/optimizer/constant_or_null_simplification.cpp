@@ -24,10 +24,6 @@
 
 namespace duckdb {
 
-ConstantOrNullSimplification::ConstantOrNullSimplification(
-  ClientContext& context_p)
-  : context(context_p) {}
-
 static std::optional<bool> GetConstantOrNullBoolean(Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {

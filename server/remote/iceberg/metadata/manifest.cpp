@@ -80,12 +80,6 @@ std::vector<IcebergTypedPartitionField> IcebergDataFile::GetPartitionFields(
   return result;
 }
 
-void IcebergDataFile::SetFirstRowId(std::optional<int64_t> value) {
-  first_row_id = value;
-}
-
-bool IcebergDataFile::HasFirstRowId() const { return !!first_row_id; }
-
 int64_t IcebergDataFile::GetFirstRowId() const {
   D_ASSERT(HasFirstRowId());
   return *first_row_id;
@@ -109,16 +103,6 @@ int64_t IcebergDataFile::GetContentSizeInBytes() const {
     return *content_size_in_bytes;
   }
   return file_size_in_bytes;
-}
-
-void IcebergManifestEntry::SetSequenceNumber(
-  std::optional<sequence_number_t> value) {
-  sequence_number = value;
-}
-
-void IcebergManifestEntry::SetFileSequenceNumber(
-  std::optional<sequence_number_t> value) {
-  file_sequence_number = value;
 }
 
 sequence_number_t IcebergManifestEntry::GetSequenceNumber(
@@ -145,10 +129,6 @@ std::optional<sequence_number_t> IcebergManifestEntry::GetFileSequenceNumber(
     return manifest_file.sequence_number;
   }
   return file_sequence_number;
-}
-
-void IcebergManifestEntry::SetSnapshotId(std::optional<int64_t> value) {
-  snapshot_id = value;
 }
 
 std::optional<int64_t> IcebergManifestEntry::GetSnapshotId(

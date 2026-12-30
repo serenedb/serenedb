@@ -96,16 +96,6 @@ const HighlightElement& ShellHighlight::GetHighlightElement(
   return highlight_elements[index];
 }
 
-ShellHighlight::ShellHighlight(ShellState& state) : state(state) {}
-
-bool ShellHighlight::IsEnabled() {
-  return ShellState::Get().highlighting_enabled;
-}
-
-void ShellHighlight::SetHighlighting(bool enabled) {
-  ShellState::Get().highlighting_enabled = enabled;
-}
-
 void ShellHighlight::PrintText(std::string_view text, PrintOutput output,
                                PrintColor color, PrintIntensity intensity) {
   if ((color == PrintColor::STANDARD &&
@@ -733,7 +723,5 @@ std::string ShellHighlight::TerminalCode(PrintColor color,
   return absl::StrCat(intensity_code, "\033[38;5;",
                       static_cast<uint16_t>(color), "m");
 }
-
-std::string_view ShellHighlight::ResetTerminalCode() { return "\033[00m"; }
 
 }  // namespace duckdb_shell

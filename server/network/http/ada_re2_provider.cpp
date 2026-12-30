@@ -63,9 +63,4 @@ AdaRe2Provider::regex_search(std::string_view input, const regex_type& regex) {
   return matches;
 }
 
-bool AdaRe2Provider::regex_match(std::string_view input,
-                                 const regex_type& regex) {
-  return regex && re2::RE2::FullMatch(input, *regex);
-}
-
 }  // namespace sdb::network

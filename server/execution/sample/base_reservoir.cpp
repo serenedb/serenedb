@@ -26,8 +26,6 @@ BaseReservoirSampling::BaseReservoirSampling(int64_t seed) : random(seed) {
   num_entries_seen_total = 0;
 }
 
-BaseReservoirSampling::BaseReservoirSampling() : BaseReservoirSampling(1) {}
-
 std::unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
   auto ret = std::make_unique<BaseReservoirSampling>(1);
   ret->reservoir_weights = reservoir_weights;

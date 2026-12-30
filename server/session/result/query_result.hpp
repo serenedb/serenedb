@@ -51,27 +51,29 @@ class BaseQueryResult {
                   std::vector<Identifier> names);
   //! Creates an unsuccessful query result with error condition
   explicit BaseQueryResult(ErrorData error);
-  virtual ~BaseQueryResult();
+  virtual ~BaseQueryResult() = default;
 
  public:
   //! Returns the type of the statement that created this result
-  StatementType GetStatementType() const;
+  StatementType GetStatementType() const { return statement_type; }
   //! Returns the properties of the statement that created this result
-  const StatementProperties& GetStatementProperties() const;
+  const StatementProperties& GetStatementProperties() const {
+    return properties;
+  }
   //! Returns the SQL types of the result
-  const std::vector<LogicalType>& GetTypes() const;
+  const std::vector<LogicalType>& GetTypes() const { return types; }
   //! Returns the names of the result
-  const std::vector<Identifier>& GetNames() const;
+  const std::vector<Identifier>& GetNames() const { return names; }
   //! Returns the number of columns in the result
-  idx_t ColumnCount() const;
+  idx_t ColumnCount() const { return types.size(); }
 
   [[noreturn]] void ThrowError(const std::string& prepended_message = "") const;
   void ThrowIfError(const std::string& prepended_message = "") const;
   void SetError(ErrorData error);
   bool HasError() const;
-  const ExceptionType& GetErrorType() const;
+  const ExceptionType& GetErrorType() const { return error.Type(); }
   const std::string& GetError() const;
-  ErrorData& GetErrorObject();
+  ErrorData& GetErrorObject() { return error; }
 
  private:
   //! The type of the statement that created this result
@@ -251,7 +253,9 @@ class QueryResult : public BaseQueryResult {
   bool IsCollected() const { return collection != nullptr; }
   //! Takes the rows only: the handle already holds the format and state its
   //! buffer settled at submission
-  void AdoptCollected(QueryResult& produced);
+  void AdoptCollected(QueryResult& produced) {
+    collection = std::move(produced.collection);
+  }
   void PrepareCollected(const char* expected);
   [[noreturn]] void ThrowFormatMismatch(const char* expected) const;
 

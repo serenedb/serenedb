@@ -31,19 +31,23 @@ class LogicalTopN;
 //! changes the join semantics
 class OuterJoinSimplification : public LogicalOperatorVisitor {
  public:
-  OuterJoinSimplification();
+  OuterJoinSimplification() {}
 
  public:
   void VisitOperator(LogicalOperator& op) override;
 
  private:
-  explicit OuterJoinSimplification(column_binding_set_t required_columns);
+  explicit OuterJoinSimplification(column_binding_set_t required_columns_p)
+    : required_columns(std::move(required_columns_p)),
+      initialized_required_columns(true) {}
 
   //! Extract and propagate column references through expressions and join
   //! conditions
   void AddColumnReferences(const Expression& expr,
                            column_binding_set_t& bindings);
-  void AddRequiredColumns(const Expression& expr);
+  void AddRequiredColumns(const Expression& expr) {
+    AddColumnReferences(expr, required_columns);
+  }
   void AddRequiredColumns(const JoinCondition& condition);
   void AddRequiredColumns(const std::vector<JoinCondition>& conditions);
   static bool GetColumnBinding(const Expression& expr, ColumnBinding& binding,
@@ -55,7 +59,9 @@ class OuterJoinSimplification : public LogicalOperatorVisitor {
   bool HandleIsNullExpression(const Expression& expr);
   bool IsNullFilter(const Expression& expr, ColumnBinding& binding);
   void InitializeRequiredColumns(LogicalOperator& op);
-  bool FiltersNulls(ExpressionType comparison_type);
+  bool FiltersNulls(ExpressionType comparison_type) {
+    return !ComparisonAcceptsNulls(comparison_type);
+  }
 
   //! Rewrite joins based on the NULL constraints collected from operators above
   //! them

@@ -44,10 +44,15 @@ class LogicalOperator {
   friend class LogicalPlanVerifier;
 
  public:
-  explicit LogicalOperator(LogicalOperatorType type);
+  explicit LogicalOperator(LogicalOperatorType type)
+    : type(type), has_estimated_cardinality(false), estimated_cardinality(0) {}
   LogicalOperator(LogicalOperatorType type,
-                  std::vector<std::unique_ptr<Expression>> expressions);
-  virtual ~LogicalOperator();
+                  std::vector<std::unique_ptr<Expression>> expressions)
+    : type(type),
+      has_estimated_cardinality(false),
+      expressions(std::move(expressions)),
+      estimated_cardinality(0) {}
+  virtual ~LogicalOperator() = default;
 
   //! The type of the logical operator
   LogicalOperatorType type;
@@ -99,7 +104,9 @@ class LogicalOperator {
   bool HasVolatileExpressions() const;
   bool ReturnsOneRow(const std::vector<TableIndex>& one_row_ctes = {}) const;
 
-  virtual std::string GetName() const;
+  virtual std::string GetName() const {
+    return std::string(LogicalOperatorToString(type));
+  }
   virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
   //! Structured operator info: defaults to wrapping ParamsToString (see
   //! PhysicalOperator::ParamsToValue)
@@ -123,7 +130,7 @@ class LogicalOperator {
 
   virtual void Serialize(Serializer& serializer) const;
 
-  virtual std::unique_ptr<LogicalOperator> Copy() const;
+  virtual std::unique_ptr<LogicalOperator> Copy() const { return nullptr; }
 
   virtual bool RequireOptimizer() const { return true; }
 
@@ -138,8 +145,8 @@ class LogicalOperator {
  protected:
   //! Resolve types for this specific operator
   virtual void ResolveTypes() = 0;
-  virtual optional_ptr<LogicalOperator> GetBindingChild();
-  virtual void DeriveColumnBindings(std::vector<ColumnBinding>& bindings);
+  virtual optional_ptr<LogicalOperator> GetBindingChild() { return nullptr; }
+  virtual void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {}
   std::vector<ColumnBinding> GetDerivedColumnBindings();
   std::unique_ptr<LogicalOperator> WithChildren(
     std::unique_ptr<LogicalOperator> copy) const;

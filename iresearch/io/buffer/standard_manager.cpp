@@ -122,8 +122,6 @@ StandardBufferManager::StandardBufferManager(std::string tmp)
 
 StandardBufferManager::~StandardBufferManager() = default;
 
-BufferPool& StandardBufferManager::GetBufferPool() const { return buffer_pool; }
-
 TemporaryMemoryManager& StandardBufferManager::GetTemporaryMemoryManager() {
   return buffer_pool.GetTemporaryMemoryManager();
 }
@@ -133,10 +131,6 @@ idx_t StandardBufferManager::GetUsedMemory() const {
 }
 idx_t StandardBufferManager::GetMaxMemory() const {
   return buffer_pool.GetMaxMemory();
-}
-
-idx_t StandardBufferManager::GetUsedSwap() const {
-  return temporary_directory.size_on_disk.load(std::memory_order_relaxed);
 }
 
 optional_idx StandardBufferManager::GetMaxSwap() const {
@@ -288,17 +282,6 @@ BufferHandle StandardBufferManager::PinNew(
   return BufferHandle(block, memory.GetLoadedBuffer());
 }
 
-BufferHandle StandardBufferManager::Allocate(MemoryTag tag,
-                                             BlockManager* block_manager,
-                                             bool can_destroy) {
-  return Allocate(QueryContext(), tag, block_manager, can_destroy);
-}
-
-BufferHandle StandardBufferManager::Allocate(MemoryTag tag, idx_t block_size,
-                                             bool can_destroy) {
-  return Allocate(QueryContext(), tag, block_size, can_destroy);
-}
-
 BufferHandle StandardBufferManager::Allocate(QueryContext context,
                                              MemoryTag tag, idx_t block_size,
                                              bool can_destroy) {
@@ -439,10 +422,6 @@ void StandardBufferManager::Prefetch(
   QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
   auto plan = RegisterPrefetch(handles);
   ExecutePrefetch(context, plan);
-}
-
-BufferHandle StandardBufferManager::Pin(std::shared_ptr<BlockHandle>& handle) {
-  return Pin(QueryContext(), handle);
 }
 
 BufferHandle StandardBufferManager::Pin(const QueryContext& context,
@@ -957,10 +936,6 @@ idx_t StandardBufferManager::RoomOnDisk() {
 bool StandardBufferManager::HasTemporaryDirectory() const {
   absl::MutexLock guard(temporary_directory.lock);
   return !temporary_directory.path.empty();
-}
-
-BlockManager& StandardBufferManager::GetTemporaryBlockManager() {
-  return *temp_block_manager;
 }
 
 std::vector<TemporaryFileInformation>

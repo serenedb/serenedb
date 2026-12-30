@@ -416,8 +416,6 @@ FunctionBucketRewrite::FunctionBucketRewrite(
   }
 }
 
-idx_t FunctionBucketRewrite::InputIndex() const { return input_index; }
-
 std::unique_ptr<Expression> FunctionBucketRewrite::Unbucket(
   std::unique_ptr<Expression> bucket) const {
   std::vector<std::unique_ptr<Expression>> children;
@@ -428,15 +426,6 @@ std::unique_ptr<Expression> FunctionBucketRewrite::Unbucket(
   return std::make_unique<BoundFunctionExpression>(
     function, std::move(children), bind_info ? bind_info->Copy() : nullptr);
 }
-
-CyclicBucketRewrite::CyclicBucketRewrite(ScalarFunction unbucket_function_p,
-                                         int64_t min_bucket_p,
-                                         int64_t max_bucket_p)
-  : unbucket_function(std::move(unbucket_function_p)),
-    min_bucket(min_bucket_p),
-    max_bucket(max_bucket_p) {}
-
-idx_t CyclicBucketRewrite::InputIndex() const { return 0; }
 
 bool CyclicBucketRewrite::TryConstantRange(int64_t& min_bucket_p,
                                            int64_t& max_bucket_p) const {
@@ -475,12 +464,6 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(
   spec.anchor = origin.value;
   return std::make_unique<DateBucketRewrite>(
     context, spec, 1, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP, false);
-}
-
-bool CyclicBucketRewrite::TryBucketRange(const BaseStatistics& input_stats,
-                                         int64_t& min_bucket_p,
-                                         int64_t& max_bucket_p) {
-  return TryConstantRange(min_bucket_p, max_bucket_p);
 }
 
 std::unique_ptr<Expression> CyclicBucketRewrite::Unbucket(
@@ -544,18 +527,10 @@ constexpr TruncationLevel TRUNCATION_LEVELS[] = {
 
 }  // namespace
 
-void LabelText::AddConstant(std::string_view text) {
-  _follows_free_number &= absl::c_all_of(text, absl::ascii_isdigit);
-}
-
-void LabelText::AddName() { _follows_free_number = false; }
-
 void LabelText::AddFreeNumber() {
   _reads_one_way &= !_follows_free_number;
   _follows_free_number = true;
 }
-
-void DateCoordinates::Raise(Level level) { finest = std::max(finest, level); }
 
 bool DateCoordinates::AddFormat(const std::string& format_string,
                                 LabelText& label) {
@@ -1045,27 +1020,6 @@ ScalarFunctionSet InternalTimeOfDayBucketFun::GetFunctions() {
   return set;
 }
 
-TimeOfDayBucketRewrite::TimeOfDayBucketRewrite(
-  ClientContext& context_p, ScalarFunction bucket_function_p,
-  std::unique_ptr<FunctionData> bind_info_p, idx_t input_index_p,
-  int64_t width_p, std::unique_ptr<Expression> shell_p,
-  std::unique_ptr<Expression> template_input_p,
-  optional_ptr<Expression> custom_input_p)
-  : context(context_p),
-    bucket_function(std::move(bucket_function_p)),
-    bind_info(std::move(bind_info_p)),
-    input_index(input_index_p),
-    width(width_p),
-    shell(std::move(shell_p)),
-    template_input(std::move(template_input_p)),
-    custom_input(custom_input_p) {}
-
-idx_t TimeOfDayBucketRewrite::InputIndex() const { return input_index; }
-
-optional_ptr<Expression> TimeOfDayBucketRewrite::CustomInput() const {
-  return custom_input;
-}
-
 bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics& input_stats,
                                             int64_t& min_bucket,
                                             int64_t& max_bucket) {
@@ -1189,20 +1143,6 @@ bool DateBucketSpec::TryBucket(int64_t micros, int64_t& result) const {
   result = DateTrunc::FloorDiv(offset, width);
   return true;
 }
-
-DateBucketRewrite::DateBucketRewrite(ClientContext& context_p,
-                                     DateBucketSpec spec_p, idx_t input_index_p,
-                                     LogicalType input_type_p,
-                                     LogicalType result_type_p,
-                                     bool anno_domini_only_p)
-  : context(context_p),
-    spec(spec_p),
-    input_index(input_index_p),
-    input_type(std::move(input_type_p)),
-    result_type(std::move(result_type_p)),
-    anno_domini_only(anno_domini_only_p) {}
-
-idx_t DateBucketRewrite::InputIndex() const { return input_index; }
 
 BucketGrid DateBucketRewrite::Grid() const {
   BucketGrid grid;

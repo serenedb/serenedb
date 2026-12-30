@@ -107,13 +107,6 @@ bool IcebergPartitionSpec::IsPartitioned() const {
   return false;
 }
 
-bool IcebergPartitionSpec::IsUnpartitioned() const { return !IsPartitioned(); }
-
-const std::vector<IcebergPartitionSpecField>& IcebergPartitionSpec::GetFields()
-  const {
-  return fields;
-}
-
 void IcebergPartitionSpecField::SetPartitionSpecFieldName(
   const std::string& column_name) {
   std::string transform_raw_type = transform.RawType();
@@ -125,11 +118,6 @@ void IcebergPartitionSpecField::SetPartitionSpecFieldName(
     !transform_raw_type.empty() && absl::ascii_isdigit(transform_raw_type[0]);
   name = absl::StrCat(starts_with_digit ? "_" : "", transform_raw_type, "_",
                       column_name, "_", source_id);
-}
-
-const std::string& IcebergPartitionSpecField::GetPartitionSpecFieldName()
-  const {
-  return name;
 }
 
 optional_ptr<const IcebergPartitionSpecField>

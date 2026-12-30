@@ -44,8 +44,10 @@ class LogicalColumnDataGet : public LogicalOperator {
 
  public:
   void SetColumnIds(std::vector<column_t> column_ids);
-  const std::vector<column_t>& GetColumnIds() const;
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  const std::vector<column_t>& GetColumnIds() const { return column_ids; }
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GenerateColumnBindings(table_index, column_ids.size());
+  }
 
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;

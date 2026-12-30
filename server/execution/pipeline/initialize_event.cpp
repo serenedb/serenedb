@@ -15,10 +15,6 @@
 
 namespace duckdb {
 
-PipelineInitializeEvent::PipelineInitializeEvent(
-  std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
-
 class PipelineInitializeTask : public ExecutorTask {
  public:
   explicit PipelineInitializeTask(Pipeline& pipeline_p,
@@ -46,7 +42,5 @@ void PipelineInitializeEvent::Schedule() {
   // needs to spawn a task to get the chain of tasks for the query plan going
   ScheduleOne<PipelineInitializeTask>();
 }
-
-void PipelineInitializeEvent::FinishEvent() {}
 
 }  // namespace duckdb

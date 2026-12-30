@@ -21,22 +21,6 @@
 
 namespace duckdb {
 
-PhysicalPartitionedAggregate::PhysicalPartitionedAggregate(
-  PhysicalPlan& physical_plan, ClientContext& context,
-  std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> aggregates_p,
-  std::vector<std::unique_ptr<Expression>> groups_p,
-  std::vector<column_t> partitions_p, idx_t estimated_cardinality)
-  : PhysicalOperator(physical_plan, PhysicalOperatorType::PARTITIONED_AGGREGATE,
-                     std::move(types), estimated_cardinality),
-    partitions(std::move(partitions_p)),
-    groups(std::move(groups_p)),
-    aggregates(std::move(aggregates_p)) {}
-
-OperatorPartitionInfo PhysicalPartitionedAggregate::RequiredPartitionInfo()
-  const {
-  return OperatorPartitionInfo::PartitionColumns(partitions);
-}
 //===--------------------------------------------------------------------===//
 // Global State
 //===--------------------------------------------------------------------===//

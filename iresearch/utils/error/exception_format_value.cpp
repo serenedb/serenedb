@@ -21,12 +21,6 @@
 
 namespace duckdb {
 
-ExceptionFormatValue::ExceptionFormatValue(double dbl_val)
-  : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_DOUBLE),
-    dbl_val(dbl_val) {}
-ExceptionFormatValue::ExceptionFormatValue(int64_t int_val)
-  : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_INTEGER),
-    int_val(int_val) {}
 ExceptionFormatValue::ExceptionFormatValue(idx_t uint_val)
   : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_INTEGER),
     int_val(Hugeint::Convert(uint_val)) {}
@@ -36,9 +30,6 @@ ExceptionFormatValue::ExceptionFormatValue(hugeint_t huge_val)
 ExceptionFormatValue::ExceptionFormatValue(uhugeint_t uhuge_val)
   : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
     str_val(uhuge_val.ToString()) {}
-ExceptionFormatValue::ExceptionFormatValue(std::string str_val)
-  : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
-    str_val(std::move(str_val)) {}
 
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(

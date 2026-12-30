@@ -23,7 +23,9 @@ struct ArrowNullData {
   static void Append(ArrowAppendData& append_data, const Vector& input,
                      idx_t from, idx_t to);
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,
-                       ArrowArray* result);
+                       ArrowArray* result) {
+    result->n_buffers = 0;
+  }
 };
 
 }  // namespace duckdb

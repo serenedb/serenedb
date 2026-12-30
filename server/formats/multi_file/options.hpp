@@ -71,7 +71,9 @@ struct MultiFileOptions {
   LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;
   Value GetHivePartitionValue(std::string_view base, std::string_view entry,
                               ClientContext& context) const;
-  bool AnySet() const;
+  bool AnySet() const {
+    return filename || hive_partitioning || union_by_name || !schema.empty();
+  }
   //! Set "maximum_sample_files" from an option value - a positive count, or -1
   //! for all files
   void SetMaximumSampleFiles(const Identifier& key, const Value& val);

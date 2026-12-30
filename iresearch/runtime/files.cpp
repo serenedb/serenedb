@@ -331,6 +331,4 @@ static FileSystem& ResolveLocalFileSystem(std::unique_ptr<FileSystem>& owned) {
 RuntimeLocalFileSystem::RuntimeLocalFileSystem()
   : local_fs(ResolveLocalFileSystem(owned_file_system)) {}
 
-FileSystem& RuntimeLocalFileSystem::GetFileSystem() const { return local_fs; }
-
 }  // namespace duckdb

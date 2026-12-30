@@ -331,10 +331,6 @@ void ProjectionPullup::CanPullThrough(
   }
 }
 
-void ProjectionPullup::Optimize(std::unique_ptr<LogicalOperator>& op) {
-  VisitOperator(op);
-}
-
 void ProjectionPullup::VisitOperator(std::unique_ptr<LogicalOperator>& op) {
   if (!path.empty() && &path.back().get() == &op) {
     VisitPathOperator(op);

@@ -155,11 +155,10 @@ class TermSetPredicate final : public TermPredicate {
     : _terms{terms} {}
 
   bool Accepts(bytes_view term) const final {
-    const auto it =
-      std::lower_bound(_terms.begin(), _terms.end(), term,
-                       [](const TermClause& lhs, bytes_view rhs) noexcept {
-                         return bytes_view{lhs.term} < rhs;
-                       });
+    const auto it = absl::c_lower_bound(
+      _terms, term, [](const TermClause& lhs, bytes_view rhs) noexcept {
+        return bytes_view{lhs.term} < rhs;
+      });
     return it != _terms.end() && bytes_view{it->term} == term;
   }
 

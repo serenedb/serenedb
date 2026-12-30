@@ -18,14 +18,15 @@ namespace duckdb {
 class ShreddedVectorBuffer : public VectorBuffer {
  public:
   explicit ShreddedVectorBuffer(Vector& shredded_data, count_t count);
-  ~ShreddedVectorBuffer() override;
 
  public:
   Vector& GetChild() { return *shredded_data; }
 
  public:
   idx_t Capacity() const override { return Size(); }
-  idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
+  idx_t GetDataSize(const LogicalType& type, idx_t count) const override {
+    return shredded_data->GetDataSize(count);
+  }
   idx_t GetAllocationSize() const override;
   std::string ToString(const LogicalType& type, idx_t count) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;

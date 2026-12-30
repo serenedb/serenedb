@@ -84,8 +84,6 @@ std::optional<TextEncoding> CopyOutputEncoding(const std::string& name) {
   throw InternalException("COPY has no encoder for \"%s\"", name);
 }
 
-CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}
-
 void CopyEncoder::Encode(std::string_view input, std::string& out) {
   if (!carry.empty()) {
     const idx_t length =

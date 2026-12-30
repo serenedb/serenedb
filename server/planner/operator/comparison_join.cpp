@@ -20,10 +20,6 @@
 
 namespace duckdb {
 
-LogicalComparisonJoin::LogicalComparisonJoin(JoinType join_type,
-                                             LogicalOperatorType logical_type)
-  : LogicalJoin(join_type, logical_type) {}
-
 InsertionOrderPreservingMap<std::string> LogicalComparisonJoin::ParamsToString()
   const {
   InsertionOrderPreservingMap<std::string> result;

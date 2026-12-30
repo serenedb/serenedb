@@ -27,7 +27,8 @@ class ContinuousIdSet;
 
 struct TupleDataBlock {
  public:
-  TupleDataBlock(std::shared_ptr<BlockHandle> handle, idx_t capacity_p);
+  TupleDataBlock(std::shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
+    : handle(std::move(handle_p)), capacity(capacity_p) {}
 
   //! Disable copy constructors
   TupleDataBlock(const TupleDataBlock& other) = delete;
@@ -60,30 +61,42 @@ struct TupleDataBlock {
 class TupleDataAllocator {
  public:
   TupleDataAllocator(BufferManager& buffer_manager,
-                     std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-                     std::shared_ptr<ArenaAllocator> stl_allocator,
-                     QueryContext context = QueryContext());
-  TupleDataAllocator(TupleDataAllocator& allocator);
+                     std::shared_ptr<TupleDataLayout> layout_ptr_p,
+                     MemoryTag tag_p,
+                     std::shared_ptr<ArenaAllocator> stl_allocator_p,
+                     QueryContext context_p = QueryContext())
+    : stl_allocator(std::move(stl_allocator_p)),
+      buffer_manager(buffer_manager),
+      context(context_p),
+      layout_ptr(std::move(layout_ptr_p)),
+      layout(*layout_ptr),
+      tag(tag_p),
+      row_blocks(*stl_allocator),
+      heap_blocks(*stl_allocator) {}
+  TupleDataAllocator(TupleDataAllocator& allocator)
+    : TupleDataAllocator(allocator.buffer_manager, allocator.layout_ptr,
+                         allocator.tag, allocator.stl_allocator,
+                         allocator.context) {}
 
   ~TupleDataAllocator();
 
   //! Get the buffer manager
-  BufferManager& GetBufferManager();
+  BufferManager& GetBufferManager() { return buffer_manager; }
   //! Get the buffer allocator
   Allocator& GetAllocator();
   //! Get the STL allocator
-  ArenaAllocator& GetStlAllocator();
-  const TupleDataLayout& GetLayout() const;
+  ArenaAllocator& GetStlAllocator() { return *stl_allocator; }
+  const TupleDataLayout& GetLayout() const { return layout; }
   //! Number of row blocks
-  idx_t RowBlockCount() const;
+  idx_t RowBlockCount() const { return row_blocks.size(); }
   //! Number of heap blocks
-  idx_t HeapBlockCount() const;
+  idx_t HeapBlockCount() const { return heap_blocks.size(); }
   //! Bytes of the row and heap blocks, including their unused capacity
   idx_t GetBlockAllocationSize() const;
   //! Sets the partition index of this tuple data allocator
   void SetPartitionIndex(idx_t index);
   //! Gets the partition index of this tuple data allocator
-  idx_t GetPartitionIndex() const;
+  idx_t GetPartitionIndex() const { return partition_index.GetIndex(); }
 
  public:
   idx_t CommitCursor(TupleDataSegment& segment, TupleDataCursor& cursor);

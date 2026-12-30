@@ -45,14 +45,7 @@ namespace duckdb {
 
 static_assert(sizeof(Literal) == 32);
 
-Literal::Literal(LiteralKind kind_p, std::string text_p)
-  : kind(kind_p), text(std::move(text_p)) {}
-
 Literal Literal::Null() { return Literal(LiteralKind::NULL_LITERAL, {}); }
-
-Literal Literal::Boolean(bool value) {
-  return Literal(LiteralKind::BOOLEAN, value ? "true" : "false");
-}
 
 Literal Literal::Integer(int64_t value) {
   return Integer(value < 0, value < 0 ? 0 - static_cast<uint64_t>(value)
@@ -373,10 +366,6 @@ Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
   return Literal(LiteralKind::INTEGER, std::move(decimal));
 }
 
-Literal Literal::String(std::string text) {
-  return Literal(LiteralKind::STRING, std::move(text));
-}
-
 Literal Literal::Hex(std::string text) {
   if (text.size() % 2 != 0) {
     throw ParserException(
@@ -404,12 +393,6 @@ Literal Literal::Bit(std::string text) {
 Literal Literal::Pointer(uintptr_t address) {
   return Literal(LiteralKind::POINTER, Value::POINTER(address).ToString());
 }
-
-bool Literal::IsNumeric() const {
-  return kind == LiteralKind::INTEGER || kind == LiteralKind::NUMERIC;
-}
-
-bool Literal::IsNull() const { return kind == LiteralKind::NULL_LITERAL; }
 
 bool Literal::TryGetInt64(int64_t& result) const {
   if (kind != LiteralKind::INTEGER) {

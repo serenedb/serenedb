@@ -563,9 +563,6 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   docs.AddSorted(rows);
 }
 
-ColumnPatch::Builder::Builder(duckdb::LogicalType type)
-  : _type{std::move(type)} {}
-
 ColumnPatch::Builder::Building& ColumnPatch::Builder::GroupOf(uint64_t id) {
   if (!_groups.empty() && _groups.back().id == id) {
     return _groups.back();

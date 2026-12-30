@@ -140,12 +140,6 @@ TaskExecutor::~TaskExecutor() {
   }
 }
 
-void TaskExecutor::PushError(ErrorData error) {
-  error_manager.PushError(std::move(error));
-}
-
-ErrorData TaskExecutor::GetError() { return error_manager.GetError(); }
-
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the
   // wrapper needs no rollback
@@ -294,11 +288,6 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   }
   return true;
 }
-
-void TaskExecutor::Join() { DrainTasks(); }
-
-TaskExecutor::JoinGuard::JoinGuard(TaskExecutor& executor)
-  : executor(executor) {}
 
 TaskExecutor::JoinGuard::~JoinGuard() {
   try {

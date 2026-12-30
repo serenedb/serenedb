@@ -163,9 +163,6 @@ void ColumnDataCollection::SetPartitionIndex(const idx_t index) {
 //===--------------------------------------------------------------------===//
 // ColumnDataRow
 //===--------------------------------------------------------------------===//
-ColumnDataRow::ColumnDataRow(DataChunk& chunk_p, idx_t row_index,
-                             idx_t base_index)
-  : chunk(chunk_p), row_index(row_index), base_index(base_index) {}
 
 Value ColumnDataRow::GetValue(idx_t column_index) const {
   D_ASSERT(column_index < chunk.ColumnCount());
@@ -210,10 +207,6 @@ ColumnDataRowCollection::ColumnDataRowCollection(
   }
 }
 
-Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
-  return rows[index].GetValue(column);
-}
-
 //===--------------------------------------------------------------------===//
 // ColumnDataChunkIterator
 //===--------------------------------------------------------------------===//
@@ -221,15 +214,6 @@ ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
   auto column_ids = irs::Indexes<column_t>(ColumnCount());
   return Chunks(column_ids);
 }
-
-ColumnDataChunkIterationHelper ColumnDataCollection::Chunks(
-  std::vector<column_t> column_ids) const {
-  return ColumnDataChunkIterationHelper(*this, std::move(column_ids));
-}
-
-ColumnDataChunkIterationHelper::ColumnDataChunkIterationHelper(
-  const ColumnDataCollection& collection_p, std::vector<column_t> column_ids_p)
-  : collection(collection_p), column_ids(std::move(column_ids_p)) {}
 
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
@@ -268,16 +252,6 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterator&
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
   Next();
   return *this;
-}
-
-bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator==(
-  const ColumnDataChunkIterator& other) const {
-  return collection == other.collection && row_index == other.row_index;
-}
-
-DataChunk& ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*()
-  const {
-  return *scan_chunk;
 }
 
 //===--------------------------------------------------------------------===//
@@ -1094,18 +1068,6 @@ void ColumnDataCollection::InitializeScan(
   state.column_ids = std::move(column_ids);
 }
 
-void ColumnDataCollection::InitializeScan(
-  ColumnDataParallelScanState& state,
-  ColumnDataScanProperties properties) const {
-  InitializeScan(state.scan_state, properties);
-}
-
-void ColumnDataCollection::InitializeScan(
-  ColumnDataParallelScanState& state, std::vector<column_t> column_ids,
-  ColumnDataScanProperties properties) const {
-  InitializeScan(state.scan_state, std::move(column_ids), properties);
-}
-
 bool ColumnDataCollection::Scan(ColumnDataParallelScanState& state,
                                 ColumnDataLocalScanState& lstate,
                                 DataChunk& result) const {
@@ -1128,11 +1090,6 @@ bool ColumnDataCollection::Scan(ColumnDataParallelScanState& state,
 
 void ColumnDataCollection::InitializeScanChunk(DataChunk& chunk) const {
   InitializeScanChunk(allocator->GetAllocator(), chunk);
-}
-
-void ColumnDataCollection::InitializeScanChunk(Allocator& allocator,
-                                               DataChunk& chunk) const {
-  chunk.Initialize(allocator, types);
 }
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
@@ -1442,11 +1399,6 @@ bool ColumnDataCollection::ResultEquals(const ColumnDataCollection& left,
 
 ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
   return allocator->GetType();
-}
-
-const std::vector<std::unique_ptr<ColumnDataCollectionSegment>>&
-ColumnDataCollection::GetSegments() const {
-  return segments;
 }
 
 void ColumnDataCollection::Serialize(Serializer& serializer) const {

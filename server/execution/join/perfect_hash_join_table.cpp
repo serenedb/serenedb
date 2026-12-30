@@ -31,8 +31,6 @@
 
 namespace duckdb {
 
-PerfectHashJoinTable::~PerfectHashJoinTable() = default;
-
 void PerfectHashJoinTable::InitializeEntries(idx_t from, idx_t to) {
   memset(entries.get() + from * sizeof(uint64_t), 0,
          (to - from) * sizeof(uint64_t));

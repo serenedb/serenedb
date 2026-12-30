@@ -57,10 +57,6 @@ PhysicalRecursiveCTE::PhysicalRecursiveCTE(
 
 PhysicalRecursiveCTE::~PhysicalRecursiveCTE() = default;
 
-idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
-  return metrics_invocations.fetch_add(1) + 1;
-}
-
 //===--------------------------------------------------------------------===//
 // Sink State
 //===--------------------------------------------------------------------===//
@@ -85,11 +81,6 @@ void RecursiveCTEState::LogMetrics(
   if (epoch_metrics) {
     metrics.LogEpochSummary(*epoch_metrics);
   }
-}
-
-void RecursiveCTEState::RecordSinkMetrics(idx_t wait_ns, idx_t work_ns,
-                                          idx_t rows) {
-  metrics.RecordSink(wait_ns, work_ns, rows);
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalRecursiveCTE::GetGlobalSinkState(

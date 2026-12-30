@@ -128,33 +128,13 @@ bool ValueOperations::GreaterThan(const Value& left, const Value& right) {
   return Compare(left, right) > 0;
 }
 
-bool ValueOperations::GreaterThanEquals(const Value& left, const Value& right) {
-  return !ValueOperations::GreaterThan(right, left);
-}
-
-bool ValueOperations::LessThan(const Value& left, const Value& right) {
-  return ValueOperations::GreaterThan(right, left);
-}
-
-bool ValueOperations::LessThanEquals(const Value& left, const Value& right) {
-  return !ValueOperations::GreaterThan(left, right);
-}
-
 bool ValueOperations::NotDistinctFrom(const Value& left, const Value& right) {
   return CompareNullable(left, right) == 0;
-}
-
-bool ValueOperations::DistinctFrom(const Value& left, const Value& right) {
-  return !ValueOperations::NotDistinctFrom(left, right);
 }
 
 bool ValueOperations::DistinctGreaterThan(const Value& left,
                                           const Value& right) {
   return CompareNullable(left, right) > 0;
-}
-
-bool ValueOperations::DistinctLessThan(const Value& left, const Value& right) {
-  return ValueOperations::DistinctGreaterThan(right, left);
 }
 
 }  // namespace duckdb

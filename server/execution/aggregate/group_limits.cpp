@@ -352,14 +352,6 @@ CountedGroups::CountedGroups(duckdb::Allocator& allocator, size_t most)
     _words{allocator, std::max(RoomyWhereCached(most / 8, size_t{1} << 17),
                                kLeastCountedWords)} {}
 
-void CountedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6));
-}
-
-void CountedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6), 1);
-}
-
 bool CountedGroups::Knows(duckdb::hash_t hash) const {
   const uint64_t word = _words.At(hash >> 6).load(std::memory_order_relaxed);
   return ((word >> (hash & 63)) & 1) != 0;
@@ -401,14 +393,6 @@ double SharedGroups::PartOfLookupsMissed(size_t most, size_t threads) {
   const auto bytes =
     static_cast<double>(SlotsFor(most, threads) * sizeof(uint16_t));
   return 1 - std::min(1.0, cached / bytes);
-}
-
-void SharedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash));
-}
-
-void SharedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash), 1);
 }
 
 bool SharedGroups::Knows(duckdb::hash_t hash) const {

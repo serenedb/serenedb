@@ -25,13 +25,4 @@ const BufferManager& BufferManager::GetBufferManager(
   return *context.buffer_manager;
 }
 
-idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {
-  return AlignValue<idx_t, Storage::SECTOR_SIZE>(alloc_size);
-}
-
-std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(
-  const idx_t size) {
-  return RegisterSmallMemory(QueryContext(), MemoryTag::BASE_TABLE, size);
-}
-
 }  // namespace duckdb

@@ -53,25 +53,25 @@ class Value {
 
  public:
   //! Create an empty NULL value of the specified type
-  explicit Value(LogicalType type = LogicalType::SQLNULL);
+  explicit Value(LogicalType type = LogicalType::SQLNULL)
+    : type_(std::move(type)), is_null(true) {}
   //! Create an INTEGER value
-  Value(int32_t val);  // NOLINT: Allow implicit conversion from `int32_t`
+  Value(int32_t val) : Value(LogicalType::INTEGER, val) {}  // NOLINT
   //! Create a BOOLEAN value
-  explicit Value(bool val);
+  explicit Value(bool val) : Value(LogicalType::BOOLEAN, val) {}
   //! Create a BIGINT value
-  Value(int64_t val);  // NOLINT: Allow implicit conversion from `int64_t`
+  Value(int64_t val) : Value(LogicalType::BIGINT, val) {}  // NOLINT
   //! Create a FLOAT value
-  Value(float val);  // NOLINT: Allow implicit conversion from `float`
+  Value(float val) : Value(LogicalType::FLOAT, val) {}  // NOLINT
   //! Create a DOUBLE value
-  Value(double val);  // NOLINT: Allow implicit conversion from `double`
+  Value(double val) : Value(LogicalType::DOUBLE, val) {}  // NOLINT
   //! Create a VARCHAR value
   Value(
     const char* val);  // NOLINT: Allow implicit conversion from `const char *`
   Value(const Identifier&
           val);  // NOLINT: Allow implicit conversion from `Identifier`
   //! Create a NULL value
-  Value(
-    std::nullptr_t val);  // NOLINT: Allow implicit conversion from `nullptr_t`
+  Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {}  // NOLINT
   //! Create a VARCHAR value
   Value(string_t val);  // NOLINT: Allow implicit conversion from `string_t`
   //! Create a VARCHAR value
@@ -80,16 +80,14 @@ class Value {
   Value(std::string_view
           val);  // NOLINT: Allow implicit conversion from `std::string_view`
   //! Copy constructor
-  Value(const Value& other);
+  Value(const Value& other) = default;
   //! Move constructor
-  Value(Value&& other) noexcept;
-  //! Destructor
-  ~Value();
+  Value(Value&& other) noexcept = default;
 
   // copy assignment
-  Value& operator=(const Value& other);
+  Value& operator=(const Value& other) = default;
   // move assignment
-  Value& operator=(Value&& other) noexcept;
+  Value& operator=(Value&& other) noexcept = default;
 
   inline const LogicalType& type() const {  // NOLINT
     return type_;
@@ -110,68 +108,118 @@ class Value {
   static Value Numeric(const LogicalType& type, uhugeint_t value);
 
   //! Create a boolean Value from a specified value
-  static Value BOOLEAN(bool value);
+  static Value BOOLEAN(bool value) {
+    return Value(LogicalType::BOOLEAN, value);
+  }
   //! Create a tinyint Value from a specified value
-  static Value TINYINT(int8_t value);
+  static Value TINYINT(int8_t value) {
+    return Value(LogicalType::TINYINT, value);
+  }
   //! Create a smallint Value from a specified value
-  static Value SMALLINT(int16_t value);
+  static Value SMALLINT(int16_t value) {
+    return Value(LogicalType::SMALLINT, value);
+  }
   //! Create an integer Value from a specified value
-  static Value INTEGER(int32_t value);
+  static Value INTEGER(int32_t value) {
+    return Value(LogicalType::INTEGER, value);
+  }
   //! Create a bigint Value from a specified value
-  static Value BIGINT(int64_t value);
+  static Value BIGINT(int64_t value) {
+    return Value(LogicalType::BIGINT, value);
+  }
   //! Create an unsigned tinyint Value from a specified value
-  static Value UTINYINT(uint8_t value);
+  static Value UTINYINT(uint8_t value) {
+    return Value(LogicalType::UTINYINT, value);
+  }
   //! Create an unsigned smallint Value from a specified value
-  static Value USMALLINT(uint16_t value);
+  static Value USMALLINT(uint16_t value) {
+    return Value(LogicalType::USMALLINT, value);
+  }
   //! Create an unsigned integer Value from a specified value
-  static Value UINTEGER(uint32_t value);
+  static Value UINTEGER(uint32_t value) {
+    return Value(LogicalType::UINTEGER, value);
+  }
   //! Create an unsigned bigint Value from a specified value
-  static Value UBIGINT(uint64_t value);
+  static Value UBIGINT(uint64_t value) {
+    return Value(LogicalType::UBIGINT, value);
+  }
   //! Create a hugeint Value from a specified value
-  static Value HUGEINT(hugeint_t value);
+  static Value HUGEINT(hugeint_t value) {
+    return Value(LogicalType::HUGEINT, value);
+  }
   //! Create a uhugeint Value from a specified value
-  static Value UHUGEINT(uhugeint_t value);
+  static Value UHUGEINT(uhugeint_t value) {
+    return Value(LogicalType::UHUGEINT, value);
+  }
   //! Create a uuid Value from a specified value
   static Value UUID(const std::string& value);
   //! Create a uuid Value from a specified value
-  static Value UUID(hugeint_t value);
+  static Value UUID(hugeint_t value) { return Value(LogicalType::UUID, value); }
   //! Create a pointer Value from a specified value
-  static Value POINTER(uintptr_t value);
+  static Value POINTER(uintptr_t value) {
+    return Value(LogicalType::POINTER, value);
+  }
   //! Create a date Value from a specified date
-  static Value DATE(date_t date);
+  static Value DATE(date_t value) { return Value(LogicalType::DATE, value); }
   //! Create a time Value from a specified time
-  static Value TIME(dtime_t time);
-  static Value TIME_NS(dtime_ns_t time);
-  static Value TIMETZ(dtime_tz_t time);
+  static Value TIME(dtime_t value) { return Value(LogicalType::TIME, value); }
+  static Value TIME_NS(dtime_ns_t value) {
+    return Value(LogicalType::TIME_NS, value);
+  }
+  static Value TIMETZ(dtime_tz_t value) {
+    return Value(LogicalType::TIME_TZ, value);
+  }
   //! Create a timestamp Value from a specified date/time combination.
-  static Value TIMESTAMP(date_t date, dtime_t time);
+  static Value TIMESTAMP(date_t date, dtime_t time) {
+    return Value::TIMESTAMP(Timestamp::FromDatetime(date, time));
+  }
   //! Create a timestamp Value from a specified value.
-  static Value TIMESTAMP(timestamp_t timestamp);
+  static Value TIMESTAMP(timestamp_t value) {
+    return Value(LogicalType::TIMESTAMP, value);
+  }
   //! Create a timestamp_s Value from a specified value.
-  static Value TIMESTAMPSEC(timestamp_sec_t timestamp);
+  static Value TIMESTAMPSEC(timestamp_sec_t value) {
+    return Value(LogicalType::TIMESTAMP_S, value);
+  }
   //! Create a timestamp_ms Value from a specified value.
-  static Value TIMESTAMPMS(timestamp_ms_t timestamp);
+  static Value TIMESTAMPMS(timestamp_ms_t value) {
+    return Value(LogicalType::TIMESTAMP_MS, value);
+  }
   //! Create a timestamp_ns Value from a specified value.
-  static Value TIMESTAMPNS(timestamp_ns_t timestamp);
+  static Value TIMESTAMPNS(timestamp_ns_t value) {
+    return Value(LogicalType::TIMESTAMP_NS, value);
+  }
   //! Create a timestamp_tz Value from a specified value.
-  static Value TIMESTAMPTZ(timestamp_tz_t timestamp);
+  static Value TIMESTAMPTZ(timestamp_tz_t value) {
+    return Value(LogicalType::TIMESTAMP_TZ, value);
+  }
   //! Create a timestamp_tz_ns Value from a specified value.
-  static Value TIMESTAMPTZNS(timestamp_tz_ns_t timestamp);
+  static Value TIMESTAMPTZNS(timestamp_tz_ns_t value) {
+    return Value(LogicalType::TIMESTAMP_TZ_NS, value);
+  }
   static Value INTERVAL(int32_t months, int32_t days, int64_t micros);
-  static Value INTERVAL(interval_t interval);
+  static Value INTERVAL(interval_t value) {
+    return Value(LogicalType::INTERVAL, value);
+  }
 
   // Create a enum Value from a specified uint value
   static Value ENUM(uint64_t value, const LogicalType& original_type);
 
   // Decimal values
-  static Value DECIMAL(int16_t value, uint8_t width, uint8_t scale);
-  static Value DECIMAL(int32_t value, uint8_t width, uint8_t scale);
+  static Value DECIMAL(int16_t value, uint8_t width, uint8_t scale) {
+    return Value::DECIMAL(int64_t(value), width, scale);
+  }
+  static Value DECIMAL(int32_t value, uint8_t width, uint8_t scale) {
+    return Value::DECIMAL(int64_t(value), width, scale);
+  }
   static Value DECIMAL(int64_t value, uint8_t width, uint8_t scale);
   static Value DECIMAL(hugeint_t value, uint8_t width, uint8_t scale);
   //! Create a float Value from a specified value
-  static Value FLOAT(float value);
+  static Value FLOAT(float value) { return Value(LogicalType::FLOAT, value); }
   //! Create a double Value from a specified value
-  static Value DOUBLE(double value);
+  static Value DOUBLE(double value) {
+    return Value(LogicalType::DOUBLE, value);
+  }
   //! Create a struct value with given list of entries
   static Value STRUCT(child_list_t<Value> values);
   static Value STRUCT(const LogicalType& type,
@@ -310,8 +358,12 @@ class Value {
   bool operator<=(const Value& rhs) const;
   bool operator>=(const Value& rhs) const;
 
-  bool operator==(const int64_t& rhs) const;
-  bool operator>(const int64_t& rhs) const;
+  bool operator==(const int64_t& rhs) const {
+    return *this == Value::Numeric(type_, rhs);
+  }
+  bool operator>(const int64_t& rhs) const {
+    return *this > Value::Numeric(type_, rhs);
+  }
 
   static bool IsNan(std::floating_point auto value) {
     return std::isnan(value);
@@ -431,7 +483,9 @@ struct StringValue {
 };
 
 struct StructValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::STRUCT);
+  }
 };
 
 struct MapValue {
@@ -439,11 +493,15 @@ struct MapValue {
 };
 
 struct ListValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::LIST);
+  }
 };
 
 struct ArrayValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::ARRAY);
+  }
 };
 
 const std::vector<Value>& ListOrArrayChildren(const Value& value);

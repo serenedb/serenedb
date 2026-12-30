@@ -24,7 +24,7 @@ class TupleDataLayout {
   using ValidityBytes = TemplatedValidityMask<uint8_t>;
 
   //! Creates an empty TupleDataLayout
-  TupleDataLayout();
+  TupleDataLayout() {}
   //! Create a copy of this TupleDataLayout
   TupleDataLayout Copy() const;
 

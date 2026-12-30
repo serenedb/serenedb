@@ -45,13 +45,6 @@
 
 namespace duckdb {
 
-SingleJoinRelation::SingleJoinRelation(LogicalOperator& op,
-                                       optional_ptr<LogicalOperator> parent,
-                                       RelationStats stats)
-  : op(op), parent(parent), stats(std::move(stats)) {}
-
-RelationManager::RelationManager(ClientContext& context) : context(context) {}
-
 static bool OperatorNeedsRelation(LogicalOperatorType op_type);
 static bool OperatorIsNonReorderable(LogicalOperatorType op_type);
 
@@ -76,13 +69,6 @@ const std::vector<RelationStats> RelationManager::GetRelationStats() {
   }
   return ret;
 }
-
-std::vector<std::unique_ptr<SingleJoinRelation>>
-RelationManager::GetRelations() {
-  return std::move(relations);
-}
-
-idx_t RelationManager::NumRelations() { return relations.size(); }
 
 bool RelationManager::AddRelation(LogicalOperator& op,
                                   optional_ptr<LogicalOperator> parent,
@@ -151,8 +137,6 @@ std::optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(
 
   return {};
 }
-
-bool RelationManager::HasCompleteStats() const { return stats_complete; }
 
 void RelationManager::RegisterRelationBindings(LogicalOperator& op,
                                                RelationIndex relation_id,

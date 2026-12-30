@@ -33,6 +33,7 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -217,8 +218,7 @@ class StarList final {
           item.binding ? item.binding->GetColumnDisplayNames()[item.position]
                        : item.column);
       }
-      absl::c_sort(names);
-      names.erase(std::unique(names.begin(), names.end()), names.end());
+      irs::containers::SortUnique(names);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
         ERR_MSG(

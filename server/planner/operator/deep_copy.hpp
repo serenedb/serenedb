@@ -37,7 +37,7 @@ enum class PlanCopyRows : uint8_t {
 //! which we use in the TableBindingReplacer to correct all column accesses.
 class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
  public:
-  explicit LogicalOperatorDeepCopy(Binder& binder);
+  explicit LogicalOperatorDeepCopy(Binder& binder) : binder(binder) {}
 
   std::unique_ptr<LogicalOperator> TryDeepCopy(LogicalOperator& op,
                                                PlanCopyRows rows);
@@ -64,7 +64,8 @@ class TableBindingReplacer : LogicalOperatorVisitor {
  public:
   explicit TableBindingReplacer(
     irs::containers::FlatHashMap<TableIndex, TableIndex>&
-      table_idx_replacements);
+      table_idx_replacements)
+    : table_idx_replacements(table_idx_replacements) {}
 
  public:
   //! Update each operator of the plan

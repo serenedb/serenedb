@@ -23,22 +23,10 @@
 
 namespace duckdb {
 
-void MatcherFactory::MatcherConstructionState::Register(string_t rule_name) {
-  unconstructed.insert(rule_name);
-}
-
 void MatcherFactory::MatcherConstructionState::Schedule(string_t rule_name) {
   if (unconstructed.count(rule_name) && scheduled.insert(rule_name).second) {
     pending.push(rule_name);
   }
-}
-
-bool MatcherFactory::MatcherConstructionState::Begin(string_t rule_name) {
-  return unconstructed.erase(rule_name);
-}
-
-bool MatcherFactory::MatcherConstructionState::HasScheduled() const {
-  return !pending.empty();
 }
 
 string_t MatcherFactory::MatcherConstructionState::TakeNext() {
@@ -194,10 +182,6 @@ Matcher& MatcherFactory::CreateMatcher(
   return matcher;
 }
 
-void MatcherFactory::AddKeywordOverride(const char* name, KeywordInfo info) {
-  keyword_overrides.emplace(name, info);
-}
-
 void MatcherFactory::AddRuleOverride(const char* name,
                                      std::unique_ptr<Matcher>&& matcher_p) {
   auto& matcher = allocator.Allocate(std::move(matcher_p));
@@ -216,24 +200,6 @@ void MatcherFactory::AddRuleOverride(const char* name,
   }
   matchers.emplace(name, std::reference_wrapper<Matcher>(matcher));
 }
-
-void MatcherFactory::AddPackratMemoizedRule(const char* name) {
-  packrat_memoized_rules.insert(name);
-}
-
-void MatcherFactory::SuppressSuggestions(const char* name) {
-  no_suggestion_rules.insert(name);
-}
-
-MatcherFactory::MatcherFactory(
-  MatcherAllocator& allocator, const ParsedGrammar& grammar_p,
-  const compiled_rules_map_t& rules, const PEGKeywordHelper& keyword_helper_p,
-  terminal_rule_overrides_t terminal_rule_overrides_p)
-  : allocator(allocator),
-    grammar(grammar_p),
-    rules(rules),
-    keyword_helper(keyword_helper_p),
-    terminal_rule_overrides(std::move(terminal_rule_overrides_p)) {}
 
 Matcher& MatcherFactory::CreateRootMatcher(const std::string& root_rule) {
   // keyword overrides

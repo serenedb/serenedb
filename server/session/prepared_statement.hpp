@@ -48,7 +48,7 @@ class PreparedStatement final {
   PreparedStatement(const std::shared_ptr<sdb::ConnectionContext>& context,
                     std::string name,
                     std::shared_ptr<PreparedStatementData> plan);
-  explicit PreparedStatement(ErrorData error);
+  explicit PreparedStatement(ErrorData error) : _error{std::move(error)} {}
   ~PreparedStatement();
 
   PreparedStatement(const PreparedStatement&) = delete;
@@ -70,15 +70,23 @@ class PreparedStatement final {
 
   std::string_view GetName() const { return _name; }
   std::string_view GetQuery() const { return GetStatement().query; }
-  const SQLStatement& GetStatement() const;
-  StatementType GetStatementType() const;
-  const StatementProperties& GetStatementProperties() const;
+  const SQLStatement& GetStatement() const { return *_plan->unbound_statement; }
+  StatementType GetStatementType() const { return _plan->statement_type; }
+  const StatementProperties& GetStatementProperties() const {
+    return _plan->properties;
+  }
   size_t ColumnCount() const { return GetTypes().size(); }
-  const std::vector<LogicalType>& GetTypes() const;
-  const std::vector<Identifier>& GetNames() const;
-  const std::vector<sdb::pg::ColumnOrigin>& GetOrigins() const;
-  const identifier_map_t<idx_t>& GetNamedParameterMap() const;
-  bool TryGetParameterType(std::string_view name, LogicalType& type) const;
+  const std::vector<LogicalType>& GetTypes() const { return _plan->types; }
+  const std::vector<Identifier>& GetNames() const { return _plan->names; }
+  const std::vector<sdb::pg::ColumnOrigin>& GetOrigins() const {
+    return _plan->origins;
+  }
+  const identifier_map_t<idx_t>& GetNamedParameterMap() const {
+    return GetStatement().named_param_map;
+  }
+  bool TryGetParameterType(std::string_view name, LogicalType& type) const {
+    return _plan->TryGetType(name, type);
+  }
 
   std::unique_ptr<QueryResult> Submit(const std::vector<Value>& values,
                                       const QueryParameters& parameters = {});

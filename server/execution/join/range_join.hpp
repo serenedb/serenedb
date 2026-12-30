@@ -96,8 +96,13 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     //! Combine local states
     void Combine(ExecutionContext& context, LocalSortedTable& ltable);
     void ResetForReuse(ClientContext& client);
-    void Finalize(ClientContext& client);
-    void Finalize(ClientContext& client, std::span<const irs::KeyRange> ranges);
+    void Finalize(ClientContext& client) {
+      Finalize(client, sort->GetKeyRanges(*global_sink));
+    }
+    void Finalize(ClientContext& client,
+                  std::span<const irs::KeyRange> ranges) {
+      sorted = sort->GetSortedRows(client, *global_sink, ranges);
+    }
     //! Schedules the materialisation process.
     void Materialize(Pipeline& pipeline, Event& event);
     //! The hosting operator

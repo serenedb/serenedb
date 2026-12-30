@@ -68,7 +68,7 @@ struct IcebergTableMetadataSchemas {
   const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const;
   void ForEachSchema(
     absl::FunctionRef<void(const IcebergTableSchema&)> callback) const;
-  bool IsEmpty() const;
+  bool IsEmpty() const { return schemas.empty(); }
   IcebergTableSchema& AddSchemaOrGetExisting(
     std::shared_ptr<IcebergTableSchema> schema);
 
@@ -100,12 +100,16 @@ struct IcebergTableMetadata {
                                      const std::string& path, FileSystem& fs,
                                      const IcebergOptions& options);
   optional_ptr<const IcebergSnapshot> GetLatestSnapshot() const;
-  const IcebergTableSchema& GetLatestSchema() const;
+  const IcebergTableSchema& GetLatestSchema() const {
+    return GetSchemaFromId(current_schema_id);
+  }
   const IcebergPartitionSpec& GetLatestPartitionSpec() const;
   const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
-  GetPartitionSpecs() const;
+  GetPartitionSpecs() const {
+    return partition_specs;
+  }
 
-  bool HasSortOrder() const;
+  bool HasSortOrder() const { return default_sort_order_id.IsValid(); }
   const IcebergSortOrder& GetLatestSortOrder() const;
 
   optional_ptr<const IcebergSnapshot> GetSnapshotById(
@@ -127,23 +131,27 @@ struct IcebergTableMetadata {
   //! Internal JSON parsing functions
   optional_ptr<const IcebergSnapshot> FindSnapshotByIdInternal(
     int64_t target_id) const;
-  const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const;
+  const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const {
+    return schemas.GetSchemaFromId(schema_id);
+  }
   //! Searches every schema (current and historical) for a column with the given
   //! field-id. Used to resolve equality-delete columns that have since been
   //! dropped from the table.
   optional_ptr<const IcebergColumnDefinition> FindColumnByFieldId(
-    int32_t field_id) const;
+    int32_t field_id) const {
+    return schemas.FindColumnByFieldId(field_id);
+  }
   optional_ptr<const IcebergPartitionSpec> FindPartitionSpecById(
     int32_t spec_id) const;
   optional_ptr<const IcebergSortOrder> FindSortOrderById(int32_t sort_id) const;
   IcebergSnapshotScanInfo GetSnapshot(
     const IcebergSnapshotLookup& lookup) const;
 
-  const std::string& GetLocation() const;
+  const std::string& GetLocation() const { return location; }
   const std::string GetDataPath(FileSystem& fs) const;
   const std::string GetMetadataPath(FileSystem& fs) const;
 
-  bool HasLastPartitionId() const;
+  bool HasLastPartitionId() const { return last_partition_field_id.IsValid(); }
   int32_t GetLastPartitionFieldId() const;
 
   std::string_view GetTableProperty(std::string_view name) const;
@@ -157,11 +165,11 @@ struct IcebergTableMetadata {
                         const std::string& metadata_json_path) const;
 
  public:
-  void SetCurrentSchemaId(int32_t schema_id);
-  int32_t GetCurrentSchemaId() const;
+  void SetCurrentSchemaId(int32_t value) { current_schema_id = value; }
+  int32_t GetCurrentSchemaId() const { return current_schema_id; }
 
-  const IcebergTableMetadataSchemas& GetSchemas() const;
-  IcebergTableMetadataSchemas& GetSchemasMutable();
+  const IcebergTableMetadataSchemas& GetSchemas() const { return schemas; }
+  IcebergTableMetadataSchemas& GetSchemasMutable() { return schemas; }
 
  private:
   JSONMutableValue SchemasToJSON(JSONWriter& writer) const;
@@ -208,7 +216,8 @@ struct IcebergTableMetadata {
   std::vector<IcebergMetadataLogItem> metadata_log;
 
  public:
-  explicit IcebergTableMetadata(IcebergTableMetadataSchemas schemas);
+  explicit IcebergTableMetadata(IcebergTableMetadataSchemas schemas)
+    : schemas(std::move(schemas)) {}
 
  private:
   int32_t current_schema_id = 0;

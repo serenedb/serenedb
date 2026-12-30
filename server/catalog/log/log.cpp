@@ -551,10 +551,6 @@ Scanned ScanLog(duckdb::FileSystem& fs, const std::string& dir,
 
 }  // namespace
 
-std::string Log::ChunkName(uint64_t number) {
-  return absl::StrFormat("%016x", number);
-}
-
 std::optional<Log::Head> Log::ReadHead(duckdb::FileSystem& fs,
                                        const std::string& snapshot) {
   const auto file =
@@ -683,16 +679,10 @@ Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)
     _dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
 }
 
-std::string Log::ChunkPath(uint64_t number) const {
-  return _fs.JoinPath(_dir, ChunkName(number));
-}
-
 std::unique_ptr<duckdb::FileHandle> Log::OpenChunk(uint64_t number) const {
   return _fs.OpenFile(ChunkPath(number), duckdb::FileFlags::FILE_FLAGS_READ |
                                            duckdb::FileFlags::FILE_FLAGS_WRITE);
 }
-
-void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 
 Log::Replayed Log::Replay(Closes apply) {
   absl::MutexLock files{&_files_mutex};

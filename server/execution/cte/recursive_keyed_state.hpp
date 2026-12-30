@@ -158,7 +158,7 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   SourceResultType GetData(ExecutionContext& context, DataChunk& chunk,
                            OperatorSourceInput& input) override;
   const ColumnDataCollection& CurrentInputTable() const override;
-  idx_t RecurringStateRows() const override;
+  idx_t RecurringStateRows() const override { return GetHashTable().Count(); }
   idx_t RecurringStateChunks() const override;
 
   //! Applies the collected update candidates to the keyed state
@@ -230,7 +230,9 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   std::unique_ptr<GroupedAggregateHashTable> CreateUsingKeyHashTable(
     idx_t region_width = 0) const;
   bool ShouldPreaggregateUsingKeyUpdates(idx_t candidate_count);
-  void InitializeIntermediateAppend();
+  void InitializeIntermediateAppend() {
+    intermediate_table.InitializeAppend(intermediate_append_state);
+  }
   //! Delta tracking of a commit (physical_recursive_cte_delta.cpp)
   void SnapshotUsingKeyDelta(const Vector& group_addresses,
                              const SelectionVector& new_groups,

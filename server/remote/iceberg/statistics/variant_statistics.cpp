@@ -243,10 +243,6 @@ void IcebergVariantBounds::AddStatsEntry(std::span<const std::string> full_path,
   }
 }
 
-bool IcebergVariantBounds::HasBounds() const {
-  return variant_type_str && !fields.empty();
-}
-
 bool IcebergVariantBounds::Finalize(ClientContext& context,
                                     std::optional<std::string>& lower_blob,
                                     std::optional<std::string>& upper_blob) {

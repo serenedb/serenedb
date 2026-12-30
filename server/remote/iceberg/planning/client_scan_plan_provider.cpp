@@ -27,11 +27,6 @@ void ClientSideScanPlanProvider::StartDataManifestScan(
   store.StartDataManifestScan(matching_manifests, filter_count);
 }
 
-void ClientSideScanPlanProvider::ReadDeleteManifests(
-  std::span<const idx_t> manifest_indexes, idx_t filter_count) {
-  store.ReadDeleteManifests(manifest_indexes, filter_count);
-}
-
 std::vector<IcebergDeleteFileReference>
 ClientSideScanPlanProvider::GetDeleteFiles(
   std::span<const idx_t> manifest_indexes) {
@@ -63,12 +58,6 @@ ClientSideScanPlanProvider::TransactionDataManifests() {
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 ClientSideScanPlanProvider::TransactionDeleteManifests() {
   return store.TransactionDeleteManifests();
-}
-
-bool ClientSideScanPlanProvider::DeleteFileAppliesToDataFile(
-  const std::string& data_file_path,
-  const IcebergFileIdentity& delete_file) const {
-  return true;
 }
 
 }  // namespace duckdb

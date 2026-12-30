@@ -44,7 +44,8 @@ struct LogicalPlanSQLExportSource {
 
 class LogicalPlanSQLExportContext {
  public:
-  explicit LogicalPlanSQLExportContext(ClientContext& context_p);
+  explicit LogicalPlanSQLExportContext(ClientContext& context_p)
+    : context(context_p) {}
   LogicalPlanSQLExportResult Export(LogicalOperator& op,
                                     const LogicalPlanVerificationPath& path);
 

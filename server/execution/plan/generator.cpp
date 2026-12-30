@@ -76,20 +76,11 @@ void PhysicalPlan::AddSample(SampleOptions& sample) {
   }
 }
 
-void PhysicalPlan::AddSamplesOf(const PhysicalPlan& other) {
-  samples.append_range(other.samples);
-}
-
 void PhysicalPlan::SeedSamples(RandomEngine& random) {
   for (SampleOptions& sample : samples) {
     sample.SetSeed(random.NextRandomInteger());
   }
 }
-
-PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)
-  : context(context) {}
-
-PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
 
 OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
   PhysicalOperator& op) {
@@ -115,18 +106,10 @@ bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext& context,
   return Settings::Get<PreserveInsertionOrderSetting>(context);
 }
 
-bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator& plan) {
-  return PreserveInsertionOrder(context, plan);
-}
-
 bool PhysicalPlanGenerator::UseBatchIndex(ClientContext& context,
                                           PhysicalOperator& plan) {
   return TaskScheduler::QueryThreads(context) != 1 &&
          plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
-}
-
-bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator& plan) {
-  return UseBatchIndex(context, plan);
 }
 
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(

@@ -82,7 +82,8 @@ class WindowCollection {
 
 class WindowBuilder {
  public:
-  explicit WindowBuilder(WindowCollection& collection);
+  explicit WindowBuilder(WindowCollection& collection)
+    : collection(collection) {}
 
   //! Add a new chunk at the given index
   void Sink(DataChunk& chunk, idx_t input_idx);

@@ -18,13 +18,6 @@
 
 namespace duckdb {
 
-RelationStatsExtractor::RelationStatsExtractor(ClientContext& context)
-  : context(context) {}
-
-RelationStatsExtractor::RelationStatsExtractor(
-  ClientContext& context, relation_stats_cte_callback_t cte_callback)
-  : context(context), cte_callback(std::move(cte_callback)) {}
-
 optional_ptr<const RelationStats> RelationStatsExtractor::Extract(
   LogicalOperator& op) {
   StackDepth::Check();

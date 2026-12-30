@@ -47,14 +47,6 @@ PartitionedTupleData::PartitionedTupleData(
   }
 }
 
-std::shared_ptr<TupleDataLayout> PartitionedTupleData::GetLayoutPtr() const {
-  return layout_ptr;
-}
-
-const TupleDataLayout& PartitionedTupleData::GetLayout() const {
-  return *layout_ptr;
-}
-
 void PartitionedTupleData::InitializeAppendState(
   PartitionedTupleDataAppendState& state,
   const TupleDataPinProperties properties) const {
@@ -237,12 +229,6 @@ idx_t PartitionedTupleData::TakeHashedRows(
   return total_heap_size;
 }
 
-void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState& state,
-                                      TupleDataChunkState& input,
-                                      const idx_t count) {
-  Append(state, input, count, radix_bits);
-}
-
 void PartitionedTupleData::FlushAppendState(
   PartitionedTupleDataAppendState& state) {
   for (idx_t partition_index = 0; partition_index < partitions.size();
@@ -422,12 +408,6 @@ std::unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {
   return data_collection;
 }
 
-idx_t PartitionedTupleData::Count() const { return count; }
-
-idx_t PartitionedTupleData::SizeInBytes() const {
-  return data_size + stl_allocator->AllocationSize();
-}
-
 idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
   idx_t result = stl_allocator->AllocationSize();
   for (const auto& partition : partitions) {
@@ -435,8 +415,6 @@ idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
   }
   return result;
 }
-
-idx_t PartitionedTupleData::PartitionCount() const { return partitions.size(); }
 
 void PartitionedTupleData::GetSizesAndCounts(
   std::span<idx_t> partition_sizes, std::span<idx_t> partition_counts) const {

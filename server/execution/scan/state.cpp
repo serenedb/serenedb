@@ -58,14 +58,6 @@ double ScanSamplingInfo::KeptBefore(idx_t row_idx) const {
     sample_phase);
 }
 
-bool ScanSamplingInfo::KeepsRow(idx_t row_idx) const {
-  return KeepsAnyRow(row_idx, 1);
-}
-
-bool ScanSamplingInfo::KeepsAnyRow(idx_t start_row, idx_t count) const {
-  return KeptBefore(start_row + count) > KeptBefore(start_row);
-}
-
 idx_t ScanSamplingInfo::SelectRows(idx_t start_row, idx_t count,
                                    SelectionVector& sel) const {
   static constexpr double JUMP_DISTANCE = 64;

@@ -464,20 +464,6 @@ void ShellState::Print(PrintOutput output, const char* str) {
 #endif
 }
 
-void ShellState::Print(PrintOutput output, const std::string& str) {
-  Print(output, str.c_str(), str.size());
-}
-
-void ShellState::Print(const std::string& str) {
-  Print(PrintOutput::STDOUT, str.c_str(), str.size());
-}
-
-void ShellState::Print(duckdb::string_t str) {
-  Print(PrintOutput::STDOUT, str.GetData(), str.GetSize());
-}
-
-void ShellState::Print(const char* str) { Print(PrintOutput::STDOUT, str); }
-
 ShellState::ShellState() : seenInterrupt(0) {
   nullValue = "NULL";
   strcpy(continuePrompt, "  ");
@@ -496,8 +482,6 @@ ShellState::~ShellState() {
   ResetOutput();
   ClearTempFile();
 }
-
-bool ShellState::IsSpace(char c) { return absl::ascii_isspace(c); }
 
 PagerState::~PagerState() {
 #if defined(_WIN32) || defined(WIN32)
@@ -518,14 +502,6 @@ PagerState::~PagerState() {
 */
 idx_t ShellState::RenderLength(const char* str, idx_t str_len) {
   return linenoiseComputeRenderWidth(str, str_len);
-}
-
-idx_t ShellState::RenderLength(duckdb::string_t str) {
-  return RenderLength(str.GetData(), str.GetSize());
-}
-
-idx_t ShellState::RenderLength(const std::string& str) {
-  return RenderLength(str.c_str(), str.size());
 }
 
 std::optional<int> ShellState::RunCommandLine(const char* text) {
@@ -958,12 +934,6 @@ ShellState*& ShellState::GetReference() {
   // with extensions that have statics
   static ShellState* reference = new ShellState();
   return reference;
-}
-
-ShellState& ShellState::Get() { return *GetReference(); }
-
-bool ShellState::IsShell(const duckdb::ClientContext& context) {
-  return interrupt_context.load(std::memory_order_acquire) == &context;
 }
 
 static bool ResultIsDescribeShaped(const duckdb::QueryResult& result) {
@@ -1451,14 +1421,6 @@ FILE* ShellState::OpenOutputFile(const char* zFile, int bTextMode) {
   }
   return f;
 }
-
-std::string ShellState::EnvironmentVariable(const char* name) const {
-  return absl::StrCat("SDB_", name);
-}
-
-std::string ShellState::InitFileName() const { return ".sdbrc"; }
-
-std::string ShellState::HistoryFileName() const { return ".sdb_history"; }
 
 std::string ShellState::FormatHelpText(const std::string& text) const {
   return absl::StrReplaceAll(text,

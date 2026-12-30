@@ -221,13 +221,6 @@ optional_ptr<RenderTreeNode> RenderTree::GetNode(idx_t x, idx_t y) {
   return nodes[GetPosition(x, y)].get();
 }
 
-idx_t RenderTree::GetPosition(idx_t x, idx_t y) { return y * width + x; }
-
-void RenderTree::SetNode(idx_t x, idx_t y,
-                         std::unique_ptr<RenderTreeNode> node) {
-  nodes[GetPosition(x, y)] = std::move(node);
-}
-
 std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(
   const LogicalOperator& op) {
   return CreateTree<LogicalOperator>(op);

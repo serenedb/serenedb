@@ -53,8 +53,6 @@
 
 namespace duckdb {
 
-const idx_t UnionType::MAX_UNION_MEMBERS;
-
 //! Computes the physical type of a type with the given id and no parameters -
 //! returns false for an unknown id
 static bool TryGetBuiltinPhysicalType(LogicalTypeId id,
@@ -252,8 +250,6 @@ const LogicalTypeInfo& LogicalType::GetBuiltinTypeInfo(LogicalTypeId id) {
   }
   return *info;
 }
-
-LogicalType::LogicalType() : LogicalType(LogicalTypeId::INVALID) {}
 
 LogicalType::LogicalType(LogicalTypeId id)
   : type_info_(GetBuiltinTypeInfo(id)) {}
@@ -800,10 +796,6 @@ bool LogicalType::IsTemporal() const {
     default:
       return false;
   }
-}
-
-bool LogicalType::IsValid() const {
-  return id() != LogicalTypeId::INVALID && id() != LogicalTypeId::UNKNOWN;
 }
 
 bool LogicalType::IsComplete() const {
@@ -1612,14 +1604,6 @@ bool LogicalType::ContainsDomain() const {
     *this, [](const LogicalType& type) { return type.IsDomain(); });
 }
 
-bool LogicalType::HasExtensionInfo() const {
-  return type_info_.get().extension_info != nullptr;
-}
-
-optional_ptr<const ExtensionTypeInfo> LogicalType::GetExtensionInfo() const {
-  return type_info_.get().extension_info.get();
-}
-
 LogicalType LogicalType::WithExtensionInfo(
   std::unique_ptr<ExtensionTypeInfo> info) const {
   auto new_info = CopyTypeInfo(type_info_.get());
@@ -1746,10 +1730,6 @@ idx_t StructType::GetChildIndexUnsafe(const LogicalType& type,
     type.ToString());
 }
 
-idx_t StructType::GetChildCount(const LogicalType& type) {
-  return StructType::GetChildTypes(type).size();
-}
-
 bool StructType::AllUnnamed(
   std::span<const std::pair<Identifier, LogicalType>> children) {
   if (children.empty()) {
@@ -1770,18 +1750,6 @@ LogicalType LogicalType::STRUCT(child_list_t<LogicalType> children) {
   }
   auto info = std::make_unique<StructTypeInfo>(std::move(children));
   return LogicalType(LogicalTypeId::STRUCT, std::move(info));
-}
-
-bool StructType::IsStruct(const LogicalType& type) {
-  return StructType::IsStruct(type.id());
-}
-
-bool StructType::IsStruct(LogicalTypeId id) {
-  return id == LogicalTypeId::STRUCT || id == LogicalTypeId::TUPLE;
-}
-
-std::string TupleType::GetChildName(idx_t index) {
-  return absl::StrCat("element", index + 1);
 }
 
 child_list_t<LogicalType> TupleType::NamedChildren(const LogicalType& type) {
@@ -1923,11 +1891,6 @@ const child_list_t<LogicalType> UnionType::CopyMemberTypes(
 }
 
 //===--------------------------------------------------------------------===//
-// Type Type
-//===--------------------------------------------------------------------===//
-LogicalType LogicalType::TYPE() { return LogicalType(LogicalTypeId::TYPE); }
-
-//===--------------------------------------------------------------------===//
 // Enum Type
 //===--------------------------------------------------------------------===//
 LogicalType LogicalType::ENUM(const Vector& ordered_data, idx_t size) {
@@ -1970,9 +1933,6 @@ LogicalType LogicalType::JSON() {
   return json_type;
 }
 
-bool LogicalType::IsAggregateState() const {
-  return Oid() == sdb::catalog::kAggregateStateType;
-}
 //===--------------------------------------------------------------------===//
 // Array Type
 //===--------------------------------------------------------------------===//
@@ -2123,10 +2083,6 @@ LogicalType LogicalType::VARIANT() {
 //===--------------------------------------------------------------------===//
 // Spatial Types
 //===--------------------------------------------------------------------===//
-
-LogicalType LogicalType::GEOMETRY() {
-  return LogicalType(LogicalTypeId::GEOMETRY);
-}
 
 LogicalType LogicalType::GEOMETRY(std::string_view crs) {
   return GEOMETRY(CoordinateReferenceSystem(crs));

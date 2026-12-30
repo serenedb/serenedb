@@ -554,9 +554,6 @@ bool JSONStructureNode::EliminateCandidateFormats(
   return false;
 }
 
-JSONStructureDescription::JSONStructureDescription(const LogicalTypeId type_p)
-  : type(type_p) {}
-
 static void SwapJSONStructureDescription(JSONStructureDescription& a,
                                          JSONStructureDescription& b) noexcept {
   std::swap(a.type, b.type);
@@ -578,11 +575,6 @@ JSONStructureNode& JSONStructureDescription::GetOrCreateChild() {
   }
   D_ASSERT(children.size() == 1);
   return children.back();
-}
-
-JSONStructureNode& JSONStructureDescription::GetOrCreateChild(
-  const char* key_ptr, const size_t key_size) {
-  return children[GetOrCreateChildIndex(key_ptr, key_size, children.size())];
 }
 
 optional_idx JSONStructureDescription::FindChild(const char* key_ptr,

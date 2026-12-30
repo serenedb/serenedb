@@ -52,7 +52,7 @@ struct ValidityMask;
 
 class ColumnWriterState {
  public:
-  virtual ~ColumnWriterState();
+  virtual ~ColumnWriterState() = default;
 
   irs::ScratchVector<uint16_t> definition_levels;
   std::vector<uint16_t> repetition_levels;
@@ -79,7 +79,7 @@ class ColumnWriter {
  public:
   ColumnWriter(ParquetWriter& writer, ParquetColumnSchema&& column_schema,
                std::vector<Identifier> schema_path);
-  virtual ~ColumnWriter();
+  virtual ~ColumnWriter() = default;
 
  public:
   const LogicalType& Type() const { return column_schema.type; }

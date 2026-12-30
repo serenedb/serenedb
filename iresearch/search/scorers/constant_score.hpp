@@ -59,7 +59,9 @@ class ConstantScore final : public irs::ScorerBase<ConstantScore, void> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("constant(value=", _value, ")");
+  }
 
  private:
   score_t _value;

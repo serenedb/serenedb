@@ -394,6 +394,4 @@ const BasicTermReader* IvfWriter::ClusterReader(
 
 IvfWriter::IvfWriter(AnnInfo info) : _info{info} {}
 
-IvfWriter::~IvfWriter() = default;
-
 }  // namespace irs

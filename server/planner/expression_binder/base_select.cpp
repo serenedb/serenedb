@@ -32,10 +32,6 @@
 
 namespace duckdb {
 
-BaseSelectBinder::BaseSelectBinder(Binder& binder, ClientContext& context,
-                                   BoundSelectNode& node)
-  : ExpressionBinder(binder, context), node(node) {}
-
 std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
   const ParsedExpression& input, idx_t depth, ErrorData& error) {
   const bool aggregate = inside_aggregate;
@@ -126,12 +122,6 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression& expr) {
     recorder->SameAs(expr, entry->first.get());
   }
   return entry->second;
-}
-
-BindResult BaseSelectBinder::BindColumnRef(
-  std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
-  bool root_expression) {
-  return ExpressionBinder::BindExpression(expr_ptr, depth);
 }
 
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,

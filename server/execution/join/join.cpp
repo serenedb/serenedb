@@ -18,13 +18,6 @@
 
 namespace duckdb {
 
-PhysicalJoin::PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
-                           PhysicalOperatorType type, JoinType join_type,
-                           idx_t estimated_cardinality)
-  : CachingPhysicalOperator(physical_plan, type, op.types,
-                            estimated_cardinality),
-    join_type(join_type) {}
-
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
   // then no row of the LHS has a match
   return DropsUnmatched(join_type, 0);
@@ -90,11 +83,6 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   if (downCast<PhysicalJoin>(op).IsSource()) {
     meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
   }
-}
-
-void PhysicalJoin::BuildPipelines(Pipeline& current,
-                                  MetaPipeline& meta_pipeline) {
-  PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
 }
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>

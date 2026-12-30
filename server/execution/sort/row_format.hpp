@@ -250,7 +250,9 @@ class RowGatherer {
   RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
 
   duckdb::data_ptr_t* Rows();
-  size_t RowsAhead() const;
+  size_t RowsAhead() const {
+    return _row_lines == 0 ? 0 : _format.RowsTogether() / 2;
+  }
   void Gather(size_t count, duckdb::DataChunk& to,
               std::span<const duckdb::data_ptr_t> next = {});
 

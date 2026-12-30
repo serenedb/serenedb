@@ -1187,18 +1187,10 @@ optional_idx PipelineBroadcastExchangeLocalState::GetSourceMinBatchIndex(
   return optional_idx(result);
 }
 
-bool PipelineBroadcastExchangeLocalState::HasDirectConsumers() const {
-  return !direct_executors.empty();
-}
-
 bool PipelineBroadcastExchangeLocalState::DirectConsumersFinished() const {
   return direct_executors.empty() ||
          direct_push_state ==
            PipelineBroadcastExchangeDirectPushState::FINISHED;
-}
-
-void PipelineBroadcastExchangeLocalState::ResetPush() {
-  direct_push_state = PipelineBroadcastExchangeDirectPushState::NOT_STARTED;
 }
 
 PipelineBroadcastExchange::AppendAdmission
@@ -1537,10 +1529,6 @@ PipelineBroadcastExchange::BufferedPushState PipelineBroadcastExchange::Append(
   CallbackAll(appenders);
   LogTransitions(log_entries);
   return result;
-}
-
-void PipelineBroadcastExchange::RecordProducedRows(idx_t count) {
-  produced_rows.fetch_add(count, std::memory_order_relaxed);
 }
 
 void PipelineBroadcastExchange::Finish() {

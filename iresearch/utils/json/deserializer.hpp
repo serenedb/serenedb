@@ -55,18 +55,20 @@ class JsonDeserializer final : public Deserializer {
   //===--------------------------------------------------------------------===//
   // Nested Types Hooks
   //===--------------------------------------------------------------------===//
-  void OnPropertyBegin(const field_id_t field_id, const char* tag) final;
-  void OnPropertyEnd() final;
+  void OnPropertyBegin(const field_id_t, const char* tag) final {
+    current_tag = tag;
+  }
+  void OnPropertyEnd() final {}
   bool OnOptionalPropertyBegin(const field_id_t field_id,
                                const char* tag) final;
-  void OnOptionalPropertyEnd(bool present) final;
+  void OnOptionalPropertyEnd(bool) final {}
 
   void OnObjectBegin() final;
-  void OnObjectEnd() final;
+  void OnObjectEnd() final { stack.pop_back(); }
   idx_t OnListBegin() final;
-  void OnListEnd() final;
+  void OnListEnd() final { Pop(); }
   bool OnNullableBegin() final;
-  void OnNullableEnd() final;
+  void OnNullableEnd() final {}
 
   //===--------------------------------------------------------------------===//
   // Primitive Types
@@ -80,7 +82,7 @@ class JsonDeserializer final : public Deserializer {
   uint32_t ReadUnsignedInt32() final;
   int64_t ReadSignedInt64() final;
   uint64_t ReadUnsignedInt64() final;
-  float ReadFloat() final;
+  float ReadFloat() final { return LossyNumericCast<float>(ReadDouble()); }
   double ReadDouble() final;
   std::string ReadString() final;
   hugeint_t ReadHugeInt() final;

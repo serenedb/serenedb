@@ -89,11 +89,6 @@ class PipelineFinishTask : public ExecutorTask {
 #endif
 };
 
-PipelineFinishEvent::PipelineFinishEvent(std::shared_ptr<Pipeline> pipeline_p)
-  : BasePipelineEvent(std::move(pipeline_p)) {}
-
 void PipelineFinishEvent::Schedule() { ScheduleOne<PipelineFinishTask>(); }
-
-void PipelineFinishEvent::FinishEvent() {}
 
 }  // namespace duckdb

@@ -249,8 +249,6 @@ void Bit::CopyBits(const bitstring_t& source, idx_t from, idx_t count,
   Bit::Finalize(target);
 }
 
-idx_t Bit::OctetLength(bitstring_t bits) { return bits.GetSize() - 1; }
-
 idx_t Bit::BitCount(bitstring_t bits) {
   const auto count = irs::CountSetBits(
     OctetLength(bits), [](uint64_t word) { return word; },
@@ -315,8 +313,6 @@ idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {
 idx_t Bit::GetBit(bitstring_t bit_string, idx_t n) {
   return Bit::GetBitInternal(bit_string, n + GetBitPadding(bit_string));
 }
-
-idx_t Bit::GetBitIndex(idx_t n) { return n / 8 + 1; }
 
 idx_t Bit::GetBitInternal(bitstring_t bit_string, idx_t n) {
   const char* buf = bit_string.GetData();

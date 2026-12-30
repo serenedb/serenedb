@@ -62,14 +62,6 @@ ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
   return schema;
 }
 
-ColumnDataCollectionSerializer::ColumnDataCollectionSerializer(
-  ClientProperties options, Allocator& allocator,
-  ArrowIpcCompressionOptions compression, bool track_body_size)
-  : options(std::move(options)),
-    allocator(allocator),
-    compression(compression),
-    track_body_size(track_body_size) {}
-
 void ColumnDataCollectionSerializer::Init(
   const ArrowSchema* schema, const std::vector<LogicalType>& logical_types) {
   header = ArrowIpcBytes();

@@ -66,8 +66,4 @@ void BufferedFileReader::Seek(uint64_t location) {
   SetReadWindow(data.get(), 0);
 }
 
-uint64_t BufferedFileReader::CurrentOffset() {
-  return total_read + UnsafeNumericCast<idx_t>(read_pos - data.get());
-}
-
 }  // namespace duckdb

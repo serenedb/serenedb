@@ -244,10 +244,6 @@ void ShellProgressBarDisplay::PrintProgressInternal(
 
 AgentProgressBarDisplay::AgentProgressBarDisplay() {}
 
-void AgentProgressBarDisplay::Finish() {
-  PrintProgressInternal(100, GetElapsedDuration(), true);
-}
-
 void AgentProgressBarDisplay::PrintProgressInternal(int32_t percentage,
                                                     double seconds,
                                                     bool is_finished) {

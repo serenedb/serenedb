@@ -33,18 +33,22 @@ namespace duckdb {
 
 class TextEscaping {
  public:
-  TextEscaping();
+  TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
   TextEscaping(std::string quote, uint32_t backslashes, char delimiter,
                bool controls);
 
   TextEscaping InArray() const;
-  TextEscaping InRecord() const;
+  TextEscaping InRecord() const {
+    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+  }
 
   const std::string& Quote() const { return quote; }
   char Delimiter() const { return delimiter; }
   bool Identity() const { return identity; }
 
-  idx_t Size(std::string_view raw) const;
+  idx_t Size(std::string_view raw) const {
+    return identity ? raw.size() : EscapedLength(raw);
+  }
   char* Write(char* out, std::string_view raw) const;
   idx_t EscapedLength(std::string_view raw) const;
   char* EscapeTo(char* out, std::string_view raw) const;
@@ -80,7 +84,9 @@ struct TextQuotedFraming {
 class TextQuotedColumn {
  public:
   TextColumn BindStrings(const UnifiedVectorFormat& strings,
-                         const TextQuotedFraming& framing);
+                         const TextQuotedFraming& framing_p) {
+    return Bind<false>(strings, framing_p);
+  }
   TextColumn BindRendered(const TextColumn& raw,
                           const UnifiedVectorFormat& rows,
                           const TextQuotedFraming& framing);

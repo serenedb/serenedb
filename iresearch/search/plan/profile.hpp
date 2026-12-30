@@ -192,7 +192,9 @@ class QueryProfile {
   }
 
   static uint64_t WindowDocs(const uint64_t* mask, doc_id_t min,
-                             doc_id_t max) noexcept;
+                             doc_id_t max) noexcept {
+    return max > min ? CountBitRange(mask, 0, max - min) : 0;
+  }
 
   template<typename Wrapper, typename Ptr>
   Ptr WrapAs(Ptr node, uint32_t id) {

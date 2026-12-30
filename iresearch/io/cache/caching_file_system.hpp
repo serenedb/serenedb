@@ -55,7 +55,6 @@ struct CachingFileHandle {
                     CachingFileSystem& caching_file_system,
                     const OpenFileInfo& path, FileOpenFlags flags,
                     optional_ptr<FileOpener> opener);
-  ~CachingFileHandle();
 
  public:
   //! Get shared ownership of the underlying FileHandle
@@ -68,17 +67,19 @@ struct CachingFileHandle {
   bool ReadAhead(idx_t nr_bytes, idx_t location);
   bool CacheAllowed() const;
   //! Get some properties of the file
-  std::string GetPath() const;
-  idx_t GetFileSize();
-  timestamp_t GetLastModifiedTime();
-  std::string GetVersionTag();
-  const CacheValidationInfo& GetValidationInfo() const;
+  std::string GetPath() const { return path.path; }
+  idx_t GetFileSize() { return info.validation.file_size.GetIndex(); }
+  timestamp_t GetLastModifiedTime() { return info.validation.last_modified; }
+  std::string GetVersionTag() { return info.validation.version_tag; }
+  const CacheValidationInfo& GetValidationInfo() const {
+    return info.validation;
+  }
   bool Validate() const;
-  bool CanSeek();
-  bool IsRemoteFile() const;
-  bool OnDiskFile();
+  bool CanSeek() { return info.can_seek; }
+  bool IsRemoteFile() const { return FileSystem::IsRemoteFile(path.path); }
+  bool OnDiskFile() { return info.on_disk; }
   bool TryGetNetworkThroughput(NetworkThroughputEstimate& result);
-  idx_t SeekPosition();
+  idx_t SeekPosition() { return position; }
   void Seek(idx_t location);
 
  private:
@@ -137,10 +138,13 @@ class CachingFileSystem {
 
  public:
   // Notice, the provided [file_system] should be a raw, non-caching filesystem.
-  explicit CachingFileSystem(FileSystem& file_system);
+  explicit CachingFileSystem(FileSystem& file_system_p)
+    : file_system(file_system_p) {}
 
  public:
-  static CachingFileSystem Get(ClientContext& context);
+  static CachingFileSystem Get(ClientContext& context) {
+    return CachingFileSystem(FileSystem::GetFileSystem(context));
+  }
 
   std::unique_ptr<CachingFileHandle> OpenFile(
     const OpenFileInfo& path, const FileOpenFlags& flags,

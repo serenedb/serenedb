@@ -24,9 +24,6 @@
 
 namespace duckdb {
 
-LateralBinder::LateralBinder(Binder& binder, ClientContext& context)
-  : ExpressionBinder(binder, context) {}
-
 void LateralBinder::ExtractCorrelatedColumns(const Expression& expr) {
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
@@ -70,10 +67,6 @@ BindResult LateralBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string LateralBinder::UnsupportedAggregateMessage() {
-  return "LATERAL join cannot contain aggregates!";
 }
 
 static void ReduceColumnRefDepth(BoundColumnRefExpression& expr,

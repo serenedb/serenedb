@@ -1059,34 +1059,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
   return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
 }
 
-BindResult ExpressionBinder::BindUnnest(FunctionExpression& expr, idx_t depth,
-                                        bool root_expression) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
-}
-
-BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
-  return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
-}
-
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
   return BindResult(BinderException::Unsupported(
     expr, "STAR expression is not supported here"));
-}
-
-void ExpressionBinder::ThrowIfUnnestInLambda(
-  const ColumnBinding& column_binding) {}
-
-std::string ExpressionBinder::UnsupportedAggregateMessage() {
-  return "Aggregate functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedWindowMessage() {
-  return "Window functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedUnnestMessage() {
-  return "UNNEST not supported here";
 }
 
 }  // namespace duckdb

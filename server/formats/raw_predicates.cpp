@@ -220,11 +220,6 @@ bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
   return true;
 }
 
-RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p)
-  : like(std::move(like_p)) {}
-
-RawContains::~RawContains() = default;
-
 std::shared_ptr<RawContains> RawContains::TryCreate(
   std::span<const RawPredicate> predicates) {
   if (predicates.size() != 1) {

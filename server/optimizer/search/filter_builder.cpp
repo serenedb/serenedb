@@ -73,6 +73,7 @@
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/function/scalar/string/pg_string.hpp"
 #include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/timestamptz/zone_transitions.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/function/search/ts_query_codec.hpp"
@@ -3106,7 +3107,7 @@ std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
   return std::move(cast.value);
 }
 
-void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+static void AddRange(BoolTarget target, const FilterContext& ctx,
                      const SearchColumnInfo& info, const duckdb::Value* min,
                      bool min_strict, const duckdb::Value* max,
                      bool max_strict) {
@@ -3133,6 +3134,69 @@ void AddNumericRange(BoolTarget target, const FilterContext& ctx,
   auto& bounds = range.mutable_options()->range;
   SetNumericBound(bounds, false, std::move(lower));
   SetNumericBound(bounds, true, std::move(upper));
+}
+
+static std::optional<duckdb::LocalTimes> LocalTimesNotBefore(
+  duckdb::ClientContext& context, const duckdb::LogicalType& type,
+  const duckdb::Value* bound, bool strict) {
+  if (!bound || bound->type().id() != duckdb::LogicalTypeId::TIMESTAMP_TZ ||
+      type.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ) {
+    return std::nullopt;
+  }
+  const auto instant = bound->GetValueUnsafe<duckdb::timestamp_tz_t>();
+  if (!duckdb::Value::IsFinite(instant)) {
+    return std::nullopt;
+  }
+  return duckdb::ICUZoneTransitions::NotBefore(
+    context, instant.value + (strict ? 1 : 0));
+}
+
+void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+                     const SearchColumnInfo& info, const duckdb::Value* min,
+                     bool min_strict, const duckdb::Value* max,
+                     bool max_strict) {
+  const auto from =
+    LocalTimesNotBefore(ctx.client_context, info.logical_type, min, min_strict);
+  const auto until = LocalTimesNotBefore(ctx.client_context, info.logical_type,
+                                         max, !max_strict);
+  const auto local = [](int64_t micros) {
+    return duckdb::Value::TIMESTAMP(duckdb::timestamp_t{micros});
+  };
+  const auto local_min = from ? local(from->begin) : duckdb::Value{};
+  const auto local_max = until ? local(until->begin) : duckdb::Value{};
+  if (from) {
+    min = &local_min;
+    min_strict = false;
+  }
+  if (until) {
+    max = &local_max;
+    max_strict = true;
+  }
+  const bool min_gap = from && from->HaveGap();
+  const bool max_gap = until && until->HaveGap();
+  if (!min_gap && !max_gap) {
+    AddRange(target, ctx, info, min, min_strict, max, max_strict);
+    return;
+  }
+  const auto add_gap = [&](BoolTarget to, const duckdb::LocalTimes& times) {
+    const auto gap = local(times.gap);
+    const auto gap_end = local(times.gap_end);
+    AddRange(to, ctx, info, &gap, false, &gap_end, true);
+  };
+  const auto all = AddGroup(target, irs::Occur::Must);
+  if (min || !max_gap) {
+    AddRange(all, ctx, info, min, min_strict, max_gap ? nullptr : max,
+             max_strict);
+  }
+  if (min_gap) {
+    add_gap(Negate(all), *from);
+  }
+  if (max_gap) {
+    const auto any = AddGroup(all, irs::Occur::Should);
+    AddRange(any, ctx, info, nullptr, false, max, max_strict);
+    add_gap(any, *until);
+    SetMinMatch(*any.node, 1);
+  }
 }
 
 absl::Status SetupTermClause(irs::TermClause& clause,

@@ -49,7 +49,10 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   // the speculative comparison path); under ts_* syntax that is a user error.
   const auto exact =
     ExactColumnValue(ctx.client_context, column_info.logical_type, value);
-  SDB_ASSERT(exact);
+  if (!exact) {
+    AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
+    return;
+  }
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),

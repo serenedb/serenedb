@@ -1376,8 +1376,9 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto prepared = PrepareInternal(
-    std::make_unique<duckdb::SelectStatement>(info.TakeSource()));
+  auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
+  query->query = std::move(statement->query);
+  auto prepared = PrepareInternal(std::move(query));
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -2005,9 +2006,14 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   Session().OpenImplicitBlock();
-  const auto plan =
-    ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  const auto shape = plan->Describe(portal.bind_info.param_values);
+  auto shape = portal.exec.pending
+                 ? _connection_ctx->StatementOf(*portal.exec.pending)
+                 : nullptr;
+  if (!shape) {
+    shape =
+      ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
+        ->Describe(portal.bind_info.param_values);
+  }
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
@@ -2045,6 +2051,10 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                              &hints);
   }();
   if (resolved->HasError()) {
+    auto& error = resolved->GetErrorObject();
+    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
+      error.Throw();
+    }
     return plan;
   }
   PlanPtr result{std::move(resolved)};

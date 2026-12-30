@@ -526,8 +526,23 @@ static double StoredNumber(const Value& value) {
   }
 }
 
-static double CountValues(const Value& min, const Value& max) {
-  return StoredNumber(max) - StoredNumber(min) + 1;
+static double CountValues(const BaseStatistics& stats) {
+  return StoredNumber(NumericStats::Max(stats)) -
+         StoredNumber(NumericStats::Min(stats)) + 1;
+}
+
+double StatisticsPropagator::MatchingShareOfRange(
+  const BaseStatistics& column, const BaseStatistics& other,
+  const ExpressionType comparison) {
+  if (column.GetType() != other.GetType() ||
+      !TypeIsIntegral(column.GetType().InternalType()) ||
+      !NumericStats::HasMinMax(column) || !NumericStats::HasMinMax(other)) {
+    return 1;
+  }
+  const auto matching = column.ToUnique();
+  const auto matching_other = other.ToUnique();
+  UpdateFilterStatistics(*matching, *matching_other, comparison);
+  return std::max(0.0, CountValues(*matching)) / CountValues(column);
 }
 
 void StatisticsPropagator::CreateFilterFromJoinStats(
@@ -547,8 +562,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   auto max_before = NumericStats::Max(stats_before);
   auto min_after = NumericStats::Min(stats_after);
   auto max_after = NumericStats::Max(stats_after);
-  if (CountValues(min_after, max_after) >
-      max_kept_share * CountValues(min_before, max_before)) {
+  if (CountValues(stats_after) > max_kept_share * CountValues(stats_before)) {
     return;
   }
 

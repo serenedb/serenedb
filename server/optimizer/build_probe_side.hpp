@@ -49,6 +49,8 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;
   bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
+  bool OuterRowsBoundLargeScan(LogicalComparisonJoin& join, idx_t outer_rows,
+                               idx_t searched_rows);
   bool CanFlip(const LogicalComparisonJoin& join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);

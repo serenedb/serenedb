@@ -275,7 +275,6 @@ class JsonDirectDecoder {
   JsonDirectDecoder(const std::vector<JsonDirectNode>& nodes,
                     JSONTransformOptions& options, JSONTreeParser& parser,
                     JSONStringWriter& writer);
-  ~JsonDirectDecoder();
 
   void Bind(idx_t id, Vector& vector, idx_t capacity);
   [[gnu::always_inline]] bool Decode(idx_t id, simdjson::ondemand::value& value,
@@ -412,10 +411,11 @@ class JsonDirectDecoder {
                                      : unknown_error)) {
           if constexpr (RETRY_ON_PENDING) {
             return JsonFieldsEnd::RETRY;
+          } else {
+            NoteError(
+              known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN,
+              *hint, escaped, pending, pending_key);
           }
-          NoteError(
-            known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN,
-            *hint, escaped, pending, pending_key);
         }
         if (!known || found[column] >= hint->strength) {
           if (!skip(field)) {
@@ -515,7 +515,6 @@ class JsonDirectDecoder {
   const JSONNode* ErrorNode(simdjson::ondemand::value& value);
   std::string ErrorValue(simdjson::ondemand::value& value);
   std::string ErrorText(std::string_view text);
-  void KeepGoing() { keep_going = true; }
   void Reset(bool keep_going_p) {
     conversion = false;
     keep_going = keep_going_p;

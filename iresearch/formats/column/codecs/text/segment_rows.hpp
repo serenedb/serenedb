@@ -232,7 +232,9 @@ class PlainRows final : public SegmentRows {
     AddValue(code == 0 ? nullptr : values[code - 1], append);
   }
 
-  uint64_t Estimate() const noexcept;
+  uint64_t Estimate() const noexcept {
+    return kHeaderSize + Packed(EntryCount(), _max_len);
+  }
 
   void Write(const EncodedFrames& frames, Segment& out);
 };

@@ -79,7 +79,8 @@ struct ColumnDataLocalScanState {
 
 class ColumnDataRow {
  public:
-  ColumnDataRow(DataChunk& chunk, idx_t row_index, idx_t base_index);
+  ColumnDataRow(DataChunk& chunk_p, idx_t row_index, idx_t base_index)
+    : chunk(chunk_p), row_index(row_index), base_index(base_index) {}
 
   DataChunk& chunk;
   idx_t row_index;

@@ -31,6 +31,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/merge/term_merge.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/size.hpp"
@@ -327,8 +328,7 @@ irs::TrackedVector<std::string> SplitSegmentKeys(
       samples.emplace_back(keys[i].AsView());
     }
   }
-  absl::c_sort(samples);
-  samples.erase(std::ranges::unique(samples).begin(), samples.end());
+  irs::containers::SortUnique(samples);
   irs::TrackedVector<std::string> bounds;
   if (samples.empty()) {
     return bounds;

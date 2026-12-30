@@ -21,16 +21,6 @@
 
 namespace duckdb {
 
-BatchedBufferedData::BatchedBufferedData(sdb::ConnectionContext& context,
-                                         ResultLifetime lifetime,
-                                         ResultFormatContext format_context,
-                                         std::shared_ptr<ResultFormat> format)
-  : BufferedData(BufferedData::Type::BATCHED, context, lifetime,
-                 std::move(format_context), std::move(format)),
-    buffer_byte_count(0),
-    read_queue_byte_count(0),
-    min_batch(0) {}
-
 bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
                                         idx_t batch,
                                         const InterruptState& blocked_sink) {
@@ -46,9 +36,8 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit,
     peak_streaming_bytes =
       std::max<idx_t>(peak_streaming_bytes,
                       read_queue_byte_count + buffer_byte_count + parked_bytes);
-    auto entry =
+    [[maybe_unused]] auto entry =
       blocked_sinks.emplace(batch, BlockedSink{blocked_sink, std::move(unit)});
-    (void)entry;
     D_ASSERT(entry.second);
     return true;
   }
@@ -255,7 +244,7 @@ void BatchedBufferedData::CompleteBatch(idx_t batch) {
 }
 
 void BatchedBufferedData::AssertNoBlockedSinks() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   absl::MutexLock lock(glock);
   D_ASSERT(blocked_sinks.empty());
 #endif

@@ -131,15 +131,8 @@ void ColumnDataAllocator::AllocateEmptyBlock(idx_t size) {
 void ColumnDataAllocator::AssignPointer(uint32_t& block_id, uint32_t& offset,
                                         data_ptr_t pointer) {
   auto pointer_value = uintptr_t(pointer);
-  if (sizeof(uintptr_t) == sizeof(uint32_t)) {
-    block_id = uint32_t(pointer_value);
-  } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
-    block_id = uint32_t(pointer_value & 0xFFFFFFFF);
-    offset = uint32_t(pointer_value >> 32);
-  } else {
-    throw InternalException(
-      "ColumnDataCollection: Architecture not supported!?");
-  }
+  block_id = uint32_t(pointer_value & 0xFFFFFFFF);
+  offset = uint32_t(pointer_value >> 32);
 }
 
 void ColumnDataAllocator::AllocateBuffer(idx_t size, uint32_t& block_id,
@@ -249,18 +242,9 @@ data_ptr_t ColumnDataAllocator::GetDataPointer(ChunkManagementState& state,
                                                uint32_t offset) {
   if (type == ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR) {
     // in-memory allocator: construct pointer from block_id and offset
-    if (sizeof(uintptr_t) == sizeof(uint32_t)) {
-      uintptr_t pointer_value = uintptr_t(block_id);
-      return (data_ptr_t)
-        pointer_value;  // NOLINT - convert from pointer value back to pointer
-    } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
-      uintptr_t pointer_value = (uintptr_t(offset) << 32) | uintptr_t(block_id);
-      return (data_ptr_t)
-        pointer_value;  // NOLINT - convert from pointer value back to pointer
-    } else {
-      throw InternalException(
-        "ColumnDataCollection: Architecture not supported!?");
-    }
+    uintptr_t pointer_value = (uintptr_t(offset) << 32) | uintptr_t(block_id);
+    return (data_ptr_t)
+      pointer_value;  // NOLINT - convert from pointer value back to pointer
   }
   D_ASSERT(state.handles.find(block_id) != state.handles.end());
   return state.handles[block_id].GetDataMutable() + offset;
@@ -293,7 +277,7 @@ void ColumnDataAllocator::UnswizzlePointers(
     const auto str_offset = str.GetPointer() - old_base_ptr;
     D_ASSERT(str_offset >= 0);
     str.SetPointer(new_base_ptr + str_offset);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (result.GetType() == LogicalType::VARCHAR) {
       str.Verify();
     }

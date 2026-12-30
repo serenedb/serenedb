@@ -38,6 +38,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -283,7 +284,7 @@ class Values final : public State {
     for (size_t row = 0; row < count;) {
       const size_t stop =
         std::min(count, row + kBlockValues - (at + row) % kBlockValues);
-      if (duckdb::CountValid(validity, row, stop) != stop - row) {
+      if (!validity.CheckAllValid(stop, row)) {
         MarkNulls(at + row, at + stop);
       }
       row = stop;

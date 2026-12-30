@@ -58,7 +58,8 @@ class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
   }
   idx_t StartsBefore(const idx_t row) const {
     const auto unit = row / UNIT_ROWS;
-    return starts_before[unit] + CountStarts(unit * UNIT_ROWS, row);
+    return starts_before[unit] +
+           partition_mask.CountValid(unit * UNIT_ROWS, row);
   }
   template<typename OP>
   void VisitPartitions(const idx_t row_idx, const idx_t count, OP&& op) const {
@@ -110,7 +111,6 @@ class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
     Vector values;
   };
 
-  idx_t CountStarts(idx_t begin, idx_t end) const;
   void CombineHeads();
   void FinishResults(idx_t unit);
 
@@ -134,26 +134,11 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(
     starts_before(irs::math::DivCeil64(row_count, UNIT_ROWS)),
     states(client, aggr) {}
 
-idx_t WindowConstantAggregatorGlobalState::CountStarts(const idx_t begin,
-                                                       const idx_t end) const {
-  D_ASSERT(begin % ValidityMask::BITS_PER_VALUE == 0);
-  idx_t starts = 0;
-  auto entry = begin / ValidityMask::BITS_PER_VALUE;
-  for (; entry < end / ValidityMask::BITS_PER_VALUE; ++entry) {
-    starts += std::popcount(partition_mask.GetValidityEntryUnsafe(entry));
-  }
-  if (const auto rest = end % ValidityMask::BITS_PER_VALUE) {
-    starts += std::popcount(partition_mask.GetValidityEntryUnsafe(entry) &
-                            ValidityMask::EntryWithValidBits(rest));
-  }
-  return starts;
-}
-
 void WindowConstantAggregatorGlobalState::Prepare() {
   steps.Run(COUNT, starts_before.size(), [&](const idx_t unit) {
     const auto begin = unit * UNIT_ROWS;
     starts_before[unit] =
-      CountStarts(begin, std::min(begin + UNIT_ROWS, row_count));
+      partition_mask.CountValid(begin, std::min(begin + UNIT_ROWS, row_count));
   });
   steps.Run(ALLOCATE, 1, [&](idx_t) {
     for (auto& starts : starts_before) {

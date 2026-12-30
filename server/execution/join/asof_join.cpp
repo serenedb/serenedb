@@ -36,8 +36,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
                                    std::vector<column_t> rhs_partition_cols)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN,
                            std::move(op.conditions), op.join_type,
-                           op.estimated_cardinality),
-    comparison_type(ExpressionType::INVALID) {
+                           op.estimated_cardinality) {
   // Convert the conditions partitions and sorts
   for (auto& cond : conditions) {
     D_ASSERT(cond.IsComparison());
@@ -108,7 +107,6 @@ class AsOfGlobalSinkState : public GlobalSinkState {
  public:
   using SortStrategyPtr = std::unique_ptr<SortStrategy>;
   using SortStrategySinkPtr = std::unique_ptr<GlobalSinkState>;
-  using PartitionMarkers = std::vector<OuterJoinMarker>;
 
   AsOfGlobalSinkState(ClientContext& client, const PhysicalAsOfJoin& op);
 
@@ -155,7 +153,7 @@ AsOfGlobalSinkState::AsOfGlobalSinkState(ClientContext& client,
   auto& lhs = op.children[0].get();
   OperatorPartitionInfo empty_info;
   const OperatorPartitionInfo& lhs_partition_info =
-    (op.partition_infos.size() > 0) ? op.partition_infos[0] : empty_info;
+    (!op.partition_infos.empty()) ? op.partition_infos[0] : empty_info;
   sort_strategies[0] = SortStrategy::Factory(
     client, op.lhs_partitions, op.lhs_orders, lhs.GetTypes(), partitions_stats,
     lhs_partition_info, lhs.estimated_cardinality);
@@ -315,15 +313,6 @@ SinkFinalizeType PhysicalAsOfJoin::Finalize(
 }
 
 //===--------------------------------------------------------------------===//
-// ExecuteInternal
-//===--------------------------------------------------------------------===//
-OperatorResultType PhysicalAsOfJoin::ExecuteInternal(
-  ExecutionContext& context, DataChunk& input, DataChunk& chunk,
-  GlobalOperatorState& gstate, OperatorState& lstate_p) const {
-  return OperatorResultType::FINISHED;
-}
-
-//===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 enum class AsOfJoinSourceStage : uint8_t {
@@ -405,7 +394,7 @@ class AsOfHashGroup {
                 const idx_t group_idx, const idx_t bin_idx);
 
   //! Is this a right join (do we have a RIGHT stage?)
-  inline bool IsRightOuter() const { return right_outer.Enabled(); }
+  bool IsRightOuter() const { return right_outer.Enabled(); }
 
   //! The processing stage for this group
   AsOfJoinSourceStage GetStage() const { return stage; }
@@ -416,10 +405,10 @@ class AsOfHashGroup {
   }
 
   //! The number of left chunks
-  inline idx_t LeftChunks() const { return left_stats.chunks; }
+  idx_t LeftChunks() const { return left_stats.chunks; }
 
   //! The number of right chunks
-  inline idx_t RightChunks() const { return right_stats.chunks; }
+  idx_t RightChunks() const { return right_stats.chunks; }
 
   // Set up the task parameters
   idx_t InitTasks(idx_t per_thread);
@@ -457,7 +446,7 @@ class AsOfHashGroup {
   //! The right outer join markers
   OuterJoinMarker right_outer;
   // The processing stage for this group
-  AsOfJoinSourceStage stage;
+  AsOfJoinSourceStage stage{AsOfJoinSourceStage::INIT};
   //! The the number of blocks per thread.
   idx_t per_thread = 0;
   //! The the number of tasks per stage.
@@ -486,7 +475,6 @@ AsOfHashGroup::AsOfHashGroup(ClientContext& client, const PhysicalAsOfJoin& op,
     left_stats(left_stats),
     right_stats(right_stats),
     right_outer(IsRightOuterJoin(op.join_type)),
-    stage(AsOfJoinSourceStage::INIT),
     sorted(0),
     materialized(0),
     left_completed(0),
@@ -778,7 +766,7 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext& client) {
     }
     partition_blocks.emplace_back(asof_hash_group->MaximumChunks(), group_idx);
   }
-  absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
+  absl::c_sort(partition_blocks, std::greater{});
   const auto& max_block = partition_blocks.front();
 
   // Schedule the largest group on as many threads as possible
@@ -879,7 +867,7 @@ class AsOfProbeBuffer {
   AsOfGlobalSourceState& gsource;
   //! Is the inequality strict?
   const bool strict;
-  bool fetch_next_left;
+  bool fetch_next_left{true};
   //! The current hash group
   optional_ptr<AsOfHashGroup> asof_hash_group;
   //! The task we are processing
@@ -914,7 +902,6 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext& client,
     op(op),
     gsource(gsource),
     strict(IsStrictComparison(op.comparison_type)),
-    fetch_next_left(true),
     left_outer(IsLeftOuterJoin(op.join_type)),
     lhs_executor(client) {
   lhs_keys.Initialize(client, op.join_key_types);

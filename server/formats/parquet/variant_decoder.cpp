@@ -11,7 +11,9 @@
 
 #include "server/formats/parquet/variant_decoder.hpp"
 
-#include <string.h>
+#include <absl/base/internal/endian.h>
+
+#include "iresearch/utils/helper.hpp"
 
 static constexpr uint8_t VERSION_MASK = 0xF;
 static constexpr uint8_t SORTED_STRINGS_MASK = 0x1;
@@ -39,26 +41,31 @@ static constexpr uint8_t ARRAY_IS_LARGE_SHIFT = 2;
 namespace duckdb {
 namespace {
 
-static idx_t ReadVariableLengthLittleEndian(idx_t length_in_bytes,
-                                            const_data_ptr_t ptr, idx_t& offset,
-                                            const idx_t capacity) {
-  if (length_in_bytes > sizeof(idx_t)) {
-    throw NotImplementedException("Can't read little-endian value of %d bytes",
-                                  length_in_bytes);
+idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
+  switch (size) {
+    case 1:
+      return *ptr;
+    case 2:
+      return absl::little_endian::Load16(ptr);
+    case 3:
+      return absl::little_endian::Load16(ptr) | static_cast<idx_t>(ptr[2])
+                                                  << 16;
+    default:
+      D_ASSERT(size == 4);
+      return absl::little_endian::Load32(ptr);
   }
-  if (offset + length_in_bytes > capacity) {
-    throw IOException(
-      "Data corruption detected, read of length_in_bytes (%d) would exceed "
-      "buffer capacity",
-      length_in_bytes);
-  }
-  idx_t result = 0;
-  memcpy(reinterpret_cast<uint8_t*>(&result), ptr + offset, length_in_bytes);
-  offset += length_in_bytes;
-  return result;
 }
 
 }  // namespace
+
+void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
+  if (ptr + size > end) {
+    throw IOException(
+      "Data corruption detected, read of length_in_bytes (%d) would exceed "
+      "buffer capacity",
+      size);
+  }
+}
 
 VariantMetadataHeader VariantMetadataHeader::FromHeaderByte(uint8_t byte) {
   VariantMetadataHeader header;
@@ -77,49 +84,76 @@ VariantMetadataHeader VariantMetadataHeader::FromHeaderByte(uint8_t byte) {
   return header;
 }
 
-void VariantMetadata::Reset(const string_t& blob) {
-  metadata = blob;
-  strings.clear();
-  auto metadata_data = reinterpret_cast<const_data_ptr_t>(metadata.GetData());
-  const auto metadata_buffer_capacity = metadata.GetSize();
-  if (!metadata_data || metadata.GetSize() < 1) {
+VariantMetadata::VariantMetadata(const string_t& metadata) : blob(metadata) {
+  const auto data = const_data_ptr_cast(blob.GetData());
+  const idx_t size = blob.GetSize();
+  if (size < 1) {
     throw IOException("Corrupted VARIANT 'metadata' buffer, empty or nullptr");
   }
-
-  idx_t metadata_offset = 0;
-  header =
-    VariantMetadataHeader::FromHeaderByte(metadata_data[metadata_offset]);
-  metadata_offset += sizeof(uint8_t);
-
-  idx_t dictionary_size =
-    ReadVariableLengthLittleEndian(header.offset_size, metadata_data,
-                                   metadata_offset, metadata_buffer_capacity);
-
-  auto data_start =
-    metadata_offset + ((dictionary_size + 1) * header.offset_size);
-  idx_t last_offset =
-    ReadVariableLengthLittleEndian(header.offset_size, metadata_data,
-                                   metadata_offset, metadata_buffer_capacity);
-  for (idx_t i = 0; i < dictionary_size; i++) {
-    auto next_offset =
-      ReadVariableLengthLittleEndian(header.offset_size, metadata_data,
-                                     metadata_offset, metadata_buffer_capacity);
-    if (next_offset < last_offset) {
+  const auto end = data + size;
+  offset_size = VariantMetadataHeader::FromHeaderByte(data[0]).offset_size;
+  CheckBinaryRead(data + 1, offset_size, end);
+  key_count = LoadVarLE(offset_size, data + 1);
+  const auto offsets = 1 + offset_size;
+  CheckBinaryRead(data + offsets, (key_count + 1) * offset_size, end);
+  keys = offsets + (key_count + 1) * offset_size;
+  auto last = Offset(0);
+  for (idx_t i = 1; i <= key_count; ++i) {
+    const auto next = Offset(i);
+    if (next < last) {
       throw IOException(
         "Corrupted VARIANT 'metadata' buffer, the next dictionary offset is "
         "smaller than the last offset");
     }
-    const idx_t string_size = next_offset - last_offset;
-    if (data_start + last_offset + string_size > metadata_buffer_capacity) {
+    if (keys + next > size) {
       throw IOException("Corrupted VARIANT 'metadata' buffer");
     }
-    strings.emplace_back(
-      reinterpret_cast<const char*>(metadata_data + data_start + last_offset),
-      string_size);
-    last_offset = next_offset;
+    last = next;
   }
-  //! header byte + offsets region + string bytes
-  total_size = metadata_offset + last_offset;
+}
+
+idx_t VariantMetadata::Offset(idx_t id) const {
+  return LoadVarLE(offset_size, const_data_ptr_cast(blob.GetData()) + 1 +
+                                  (id + 1) * offset_size);
+}
+
+std::string_view VariantMetadata::Key(idx_t id) const {
+  if (id >= key_count) {
+    throw IOException("Corrupted VARIANT 'value' buffer");
+  }
+  const auto begin = Offset(id);
+  return {blob.GetData() + keys + begin, Offset(id + 1) - begin};
+}
+
+VariantChildren::VariantChildren(const_data_ptr_t value, const_data_ptr_t end_p)
+  : end(end_p) {
+  const auto header = VariantValueMetadata::FromHeaderByte(value[0]);
+  D_ASSERT(header.basic_type == VariantBasicType::OBJECT ||
+           header.basic_type == VariantBasicType::ARRAY);
+  if (header.basic_type == VariantBasicType::OBJECT) {
+    key_id_size = header.field_id_size;
+  }
+  offset_size = header.field_offset_size;
+  const uint32_t count_size = header.is_large ? 4 : 1;
+  CheckBinaryRead(value + 1, count_size, end);
+  count = LoadVarLE(count_size, value + 1);
+  key_ids = value + 1 + count_size;
+  CheckBinaryRead(key_ids, count * key_id_size + (count + 1) * offset_size,
+                  end);
+  offsets = key_ids + count * key_id_size;
+  values = offsets + (count + 1) * offset_size;
+}
+
+idx_t VariantChildren::KeyId(idx_t i) const {
+  D_ASSERT(i < count);
+  return LoadVarLE(key_id_size, key_ids + i * key_id_size);
+}
+
+const_data_ptr_t VariantChildren::Child(idx_t i) const {
+  D_ASSERT(i < count);
+  const auto child = values + LoadVarLE(offset_size, offsets + i * offset_size);
+  CheckBinaryRead(child, 1, end);
+  return child;
 }
 
 VariantValueMetadata VariantValueMetadata::FromHeaderByte(uint8_t byte) {

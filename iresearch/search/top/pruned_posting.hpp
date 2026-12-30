@@ -37,6 +37,7 @@
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -164,7 +165,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     if (docs < k) {
       return kNone;
     }
-    std::sort(chosen.begin(), chosen.end());
+    absl::c_sort(chosen);
     std::atomic<score_t> threshold{bar};
     TrackedVector<ScoreDoc> hits(k);
     LoserScoreCollector collector{threshold, hits};

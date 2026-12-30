@@ -30,6 +30,7 @@
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
@@ -157,7 +158,7 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
       if (_dense) {
         const auto ordinals =
           std::views::iota(_dense_pos + 1, _dense_pos + 1 + count);
-        _pos.insert(_pos.end(), ordinals.begin(), ordinals.end());
+        _pos.append_range(ordinals);
         _dense_pos += count;
       } else {
         _pos.insert(_pos.end(), batch.pos, batch.pos + count);

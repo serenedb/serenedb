@@ -134,12 +134,12 @@ class TestMapping final : public duckdb::MemoryMappedFile {
 class MappedBlocks final : public duckdb::InMemoryBlockManager {
  public:
   explicit MappedBlocks(BufferManager& buffers)
-    : InMemoryBlockManager{buffers, DEFAULT_BLOCK_ALLOC_SIZE,
+    : InMemoryBlockManager{buffers, duckdb::DEFAULT_BLOCK_ALLOC_SIZE,
                            Storage::DEFAULT_BLOCK_HEADER_SIZE},
       _allocator{duckdb::BlockAllocator::Get()},
-      _bytes{
-        std::make_unique_for_overwrite<data_t[]>(DEFAULT_BLOCK_ALLOC_SIZE)},
-      _mapping{_bytes.get(), DEFAULT_BLOCK_ALLOC_SIZE} {}
+      _bytes{std::make_unique_for_overwrite<data_t[]>(
+        duckdb::DEFAULT_BLOCK_ALLOC_SIZE)},
+      _mapping{_bytes.get(), duckdb::DEFAULT_BLOCK_ALLOC_SIZE} {}
 
   std::unique_ptr<Block> CreateBlock(duckdb::block_id_t block_id,
                                      duckdb::FileBuffer*) final {

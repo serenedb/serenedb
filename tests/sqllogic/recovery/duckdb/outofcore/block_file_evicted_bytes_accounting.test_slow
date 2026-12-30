@@ -38,7 +38,7 @@ statement ok
 CREATE DATABASE acct;
 
 statement ok
-CREATE TABLE acct.public.t (id INTEGER, val VARCHAR);
+CREATE TABLE acct.public.t (id INTEGER, val VARCHAR) WITH (compaction_interval = 0);
 
 # Write ~57 MB of incompressible OVERFLOW_STRINGS data in 20-row batches.
 # Each row -> one OVERFLOW_STRINGS block of ~576 KB -> one .block file on eviction.

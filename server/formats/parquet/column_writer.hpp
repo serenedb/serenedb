@@ -43,11 +43,8 @@ namespace duckdb {
 class MemoryStream;
 class ParquetWriter;
 class ColumnWriterPageState;
-class PrimitiveColumnWriterState;
 struct ChildFieldIDs;
 struct ShreddingType;
-class ResizeableBuffer;
-class ParquetBloomFilter;
 class AllocatedData;
 class BoundReferenceExpression;
 class ClientContext;
@@ -61,7 +58,7 @@ class ColumnWriterState {
     : definition_levels(allocator),
       repetition_levels(allocator),
       is_empty(allocator) {}
-  virtual ~ColumnWriterState();
+  virtual ~ColumnWriterState() = default;
 
   irs::ScratchVector<uint16_t> definition_levels;
   irs::TrackedVector<uint16_t> repetition_levels;
@@ -88,17 +85,17 @@ class ColumnWriter {
  public:
   ColumnWriter(ParquetWriter& writer, ParquetColumnSchema&& column_schema,
                std::vector<Identifier> schema_path);
-  virtual ~ColumnWriter();
+  virtual ~ColumnWriter() = default;
 
  public:
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
   ParquetColumnSchema& Schema() { return column_schema; }
-  inline idx_t SchemaIndex() const {
+  idx_t SchemaIndex() const {
     D_ASSERT(column_schema.schema_index.IsValid());
     return column_schema.schema_index.GetIndex();
   }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
   virtual bool HasTransform() {
     for (auto& child_writer : child_writers) {

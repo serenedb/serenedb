@@ -25,6 +25,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/binder.hpp"
@@ -40,13 +41,7 @@ std::optional<uint32_t> ParseLsnPart(std::string_view digits) {
   if (digits.empty() || digits.size() > kLsnPartDigits) {
     return std::nullopt;
   }
-  uint32_t value = 0;
-  const auto* end = digits.data() + digits.size();
-  const auto [ptr, ec] = fast_float::from_chars(digits.data(), end, value, 16);
-  if (ec != std::errc{} || ptr != end) {
-    return std::nullopt;
-  }
-  return value;
+  return ParseNumber<uint32_t>(digits, 16);
 }
 
 std::optional<irs::pg::SqlErrorData> TryParseLsn(std::string_view text,

@@ -36,12 +36,12 @@ template<typename VALUE_TYPE,
            irs::TrackedFlatHashMap<string_t, VALUE_TYPE, StringHash>>
 class OwningStringMap {
  public:
-  using size_type = typename STRING_MAP_TYPE::size_type;
-  using key_type = typename STRING_MAP_TYPE::key_type;
-  using mapped_type = typename STRING_MAP_TYPE::mapped_type;
-  using value_type = typename STRING_MAP_TYPE::value_type;
-  using iterator = typename STRING_MAP_TYPE::iterator;
-  using const_iterator = typename STRING_MAP_TYPE::const_iterator;
+  using size_type = STRING_MAP_TYPE::size_type;
+  using key_type = STRING_MAP_TYPE::key_type;
+  using mapped_type = STRING_MAP_TYPE::mapped_type;
+  using value_type = STRING_MAP_TYPE::value_type;
+  using iterator = STRING_MAP_TYPE::iterator;
+  using const_iterator = STRING_MAP_TYPE::const_iterator;
 
  public:
   OwningStringMap() = default;

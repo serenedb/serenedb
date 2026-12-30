@@ -16,7 +16,9 @@
 
 #include <map>
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -41,30 +43,10 @@ struct EqualityDeleteField {
   idx_t target_index;
 };
 
-static bool TypeIsSupported(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::VARCHAR:
-      return true;
-    default:
-      return false;
-  }
-}
-
-static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
-                          std::span<const LogicalType> types,
-                          const IcebergEqualityDeleteFile& delete_file,
-                          std::span<const idx_t> source_indices) {
+bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
+                   std::span<const LogicalType> types,
+                   const IcebergEqualityDeleteFile& delete_file,
+                   std::span<const idx_t> source_indices) {
   auto count = delete_file.equality_values.size();
   std::vector<Vector> cast_columns;
   cast_columns.reserve(types.size());
@@ -141,8 +123,9 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       auto entry = field_indexes.find(field_id);
       if (entry == field_indexes.end() ||
           entry->second >= target_types.size() ||
-          !local_field_ids.count(field_id) ||
-          !TypeIsSupported(target_types[entry->second])) {
+          !local_field_ids.contains(field_id) ||
+          !IntegralTypes::With<bool, string_t>::Contains(
+            target_types[entry->second].InternalType())) {
         supported = false;
         break;
       }
@@ -196,74 +179,35 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
         {group.field_ids[column_idx], group.types[column_idx]});
     }
 
-    std::shared_ptr<LayoutLoadState> load;
-    bool build = false;
+    LayoutLoadState* load = nullptr;
     {
       absl::MutexLock guard(lock);
-      auto entry = layouts.find(key);
-      if (entry == layouts.end()) {
-        load = std::make_shared<LayoutLoadState>();
-        layouts.emplace(std::move(key), load);
-        build = true;
-      } else {
-        load = entry->second;
-      }
+      load = &layouts[std::move(key)];
     }
-    if (build) {
-      IcebergEqualityDeleteFastFilter::LayoutBuildResult built;
-      ErrorData error;
-      std::string error_context;
-      D_ASSERT(!group.files.empty());
-      std::string_view error_file_path =
-        delete_files[group.files[0].file_index].get().file_path;
-      try {
-        auto layout =
-          std::make_shared<IcebergEqualityDeleteFastFilter::Layout>();
-        layout->types = group.types;
-        layout->hash_table = std::make_unique<GroupedAggregateHashTable>(
-          context, allocator, layout->types,
-          TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-        built.layout = layout;
-        built.accelerated_files.resize(group.files.size(), false);
-        for (idx_t file_idx = 0; file_idx < group.files.size(); file_idx++) {
-          auto& descriptor = group.files[file_idx];
-          auto& file = delete_files[descriptor.file_index].get();
-          error_file_path = file.file_path;
+    load->attempt.Call([&] {
+      auto& built = load->result;
+      auto layout = std::make_shared<IcebergEqualityDeleteFastFilter::Layout>();
+      layout->types = group.types;
+      layout->hash_table = std::make_unique<GroupedAggregateHashTable>(
+        context, allocator, layout->types,
+        TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+      built.accelerated_files.resize(group.files.size(), false);
+      for (idx_t file_idx = 0; file_idx < group.files.size(); file_idx++) {
+        const auto& descriptor = group.files[file_idx];
+        const auto& file = delete_files[descriptor.file_index].get();
+        try {
           built.accelerated_files[file_idx] =
             AddDeleteFile(*layout->hash_table, layout->types, file,
                           descriptor.source_indices);
+        } catch (const std::exception& error) {
+          ErrorData{error}.Throw(absl::StrCat(
+            "Failed to build an equality-delete hash filter for file '",
+            file.file_path, "': "));
         }
-      } catch (std::exception& ex) {
-        error = ErrorData(ex);
-        error_context = absl::StrCat(
-          "Failed to build an equality-delete hash filter for file '",
-          error_file_path, "': ");
-      } catch (...) {  // LCOV_EXCL_START
-        error =
-          ErrorData(absl::StrCat("Unknown exception while building an Iceberg "
-                                 "equality-delete hash filter for file '",
-                                 error_file_path, "'"));
-      }  // LCOV_EXCL_STOP
-
-      {
-        absl::MutexLock guard(load->lock);
-        load->result = std::move(built);
-        load->error = std::move(error);
-        load->error_context = std::move(error_context);
-        load->complete = true;
       }
-    }
-
-    IcebergEqualityDeleteFastFilter::LayoutBuildResult cached;
-    {
-      absl::MutexLock guard(load->lock);
-      auto complete = [&load] { return load->complete; };
-      load->lock.Await(absl::Condition(&complete));
-      if (load->error.HasError()) {
-        load->error.Throw(load->error_context);
-      }
-      cached = load->result;
-    }
+      built.layout = std::move(layout);
+    });
+    const auto& cached = load->result;
 
     for (idx_t file_idx = 0; file_idx < group.files.size(); file_idx++) {
       result.accelerated_files[group.files[file_idx].file_index] =

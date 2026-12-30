@@ -26,13 +26,16 @@
 #include <cmath>
 #include <limits>
 
+#include "iresearch/search/match/phrase_hits.hpp"
 #include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/queries/estimate.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 
@@ -44,13 +47,14 @@ class PhraseQuery : public QueryBuilder {
     IndexFeatures::Freq | IndexFeatures::Pos;
 
   PhraseQuery(const SegmentView& segment, PhraseState&& state,
-              Positions&& positions, score_t boost,
-              PosAttr::value_t slop = 0) noexcept
+              Positions&& positions, score_t boost, PosAttr::value_t slop = 0,
+              PosAttr::value_t max_width = 0) noexcept
     : QueryBuilder{segment},
       boost{boost},
       state{std::move(state)},
       positions{std::move(positions)},
       slop{this->positions.size() > 1 ? slop : PosAttr::value_t{0}},
+      max_width{this->positions.size() > 1 ? max_width : PosAttr::value_t{0}},
       has_intervals{this->positions.size() > 1 &&
                     absl::c_any_of(this->positions,
                                    [](const auto& pos) {
@@ -59,7 +63,8 @@ class PhraseQuery : public QueryBuilder {
       has_open{absl::c_any_of(this->positions, [](const auto& pos) {
         return pos_limits::IsOpenGap(pos.offs_max);
       })} {
-    uint32_t least = std::numeric_limits<uint32_t>::max();
+    SDB_ASSERT(this->state.Slots() != 0);
+    uint64_t least = std::numeric_limits<uint64_t>::max();
     const double docs_count =
       static_cast<double>(std::max<uint64_t>(segment.Docs(), 1));
     double density = 1.0;
@@ -74,7 +79,10 @@ class PhraseQuery : public QueryBuilder {
            ++j) {
         slot += metas[j].docs_count;
       }
-      least = std::min(least, ClampEstimate(slot, segment));
+      if (slot < least) {
+        least = slot;
+        rarest = static_cast<uint32_t>(i);
+      }
       density *=
         std::sqrt(std::min(static_cast<double>(slot), docs_count) / docs_count);
       if (fixed && absl::c_linear_search(metas.first(i), metas[i])) {
@@ -84,7 +92,7 @@ class PhraseQuery : public QueryBuilder {
       leaves += this->state.offsets[i + 1] - this->state.offsets[i];
     }
     _kind = QueryKind::Phrase;
-    _estimate_max = least == std::numeric_limits<uint32_t>::max() ? 0 : least;
+    _estimate_max = ClampEstimate(least, segment);
     _estimate_matches = static_cast<uint32_t>(std::ceil(
       std::sqrt(static_cast<double>(_estimate_max) * docs_count) * density));
     _postings = postings;
@@ -97,6 +105,9 @@ class PhraseQuery : public QueryBuilder {
   PhraseState state;
   Positions positions;
   PosAttr::value_t slop{0};
+  PosAttr::value_t max_width{0};
+  uint32_t rarest = 0;
+  duckdb::ClientContext* client = nullptr;
   bool has_intervals;
   bool has_open;
 };
@@ -109,14 +120,25 @@ class PhraseQueryOf
  public:
   PhraseQueryOf(const SegmentView& segment, PhraseState&& state,
                 PhraseQuery::Positions&& positions, score_t boost,
-                PosAttr::value_t slop = 0) noexcept
-    : Base{segment, std::move(state), std::move(positions), boost, slop} {
+                PosAttr::value_t slop = 0,
+                PosAttr::value_t max_width = 0) noexcept
+    : Base{segment, std::move(state), std::move(positions), boost,
+           slop,    max_width} {
     SDB_ASSERT(this->state.Fixed() == Fixed);
   }
 
   void Visit(PreparedStateVisitor& visitor, score_t boost) const final {
     visitor.Visit(*this, this->state, boost * this->boost);
   }
+
+  const detail::PhraseHits& Hits() const
+    requires(!Fixed)
+  {
+    return _hits.Get([&] { return detail::ReadPhrase(*this); });
+  }
+
+ private:
+  [[no_unique_address]] utils::Need<!Fixed, Lazy<detail::PhraseHits>> _hits;
 };
 
 extern template class QueryBuilderImpl<FixedPhraseQuery, PhraseQuery>;

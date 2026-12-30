@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+COPY (SELECT 12 AS x) TO '${__TEST_DIR__}/fields.parquet' (FORMAT parquet);
+
+
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/fields.parquet',
+    schema = MAP {'x': {name:'v', type:'BIGINT', default_value:0, children:NULL}});
+----
+v
+12
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {label:'v', type:'INTEGER', default_value:0}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the first field of the struct to be called 'name'(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:7, type:'INTEGER', default_value:0}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the 'name' field to be of type VARCHAR, not INTEGER(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:'v', kind:'INTEGER', default_value:0}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the second field of the struct to be called 'type'(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:'v', type:7, default_value:0}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the 'type' field to be of type VARCHAR, not INTEGER(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:'v', type:'INTEGER', fallback:0}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the third field of the struct to be called 'default_value'(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:'v', type:'INTEGER', default_value:0, fields:NULL}});
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): 'schema' expects the fourth field of the struct to be called 'children'(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': {name:'v', type:'STRUCT(a INTEGER)', default_value:NULL,
+               children:MAP {'x': {name:'b', type:'VARCHAR', default_value:NULL}}}});
+----
+<REGEX>:^(db error: ERROR|Binder Error): 'schema' column "v" expects a child with name "a" \(got "b"\) and type "INTEGER" \(got "VARCHAR"\)(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP([]::VARCHAR[], []::STRUCT("name" VARCHAR, "type" VARCHAR, default_value INTEGER)[]));
+----
+<REGEX>:^(db error: ERROR|Binder Error): 'schema' cannot be empty(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$
+
+
+query error
+SELECT * FROM read_parquet(
+    '${__TEST_DIR__}/fields.parquet', schema = MAP {'x': NULL::STRUCT("name" VARCHAR, "type" VARCHAR, default_value INTEGER)});
+----
+<REGEX>:^(db error: ERROR|Binder Error): 'schema' definition cannot be NULL(\n\nLINE 1: SELECT \* FROM read_parquet\(\n {22}\^{13})?\n$

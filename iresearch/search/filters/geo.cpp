@@ -79,7 +79,7 @@ GeoPlan Cells(std::vector<std::string> terms, GeoAcceptor acceptor) {
   }
   return {.kind = GeoPlan::Kind::Cells,
           .terms = std::move(terms),
-          .acceptor = acceptor};
+          .acceptor = std::move(acceptor)};
 }
 
 QueryBuilder::ptr PrepareCells(const SegmentView& segment,
@@ -295,8 +295,8 @@ GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
   auto terms =
     irs::geo_terms::QueryTerms(options.options, ring, options.prefix);
 
-  return Resolve(min_incl, [&]<bool MinIncl>() {
-    return Resolve(max_incl, [&]<bool MaxIncl>() {
+  return Resolve(min_incl, [&]<bool MinIncl> {
+    return Resolve(max_incl, [&]<bool MaxIncl> {
       return Cells(std::move(terms), GeoDistanceRangeAcceptor<MinIncl, MaxIncl>{
                                        min_bound, max_bound});
     });
@@ -380,12 +380,6 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                    ctx.boost * GetBoost(), options(), *PlanGeo(options()));
 }
 
-PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
-                                                   StatsArena& stats,
-                                                   uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -405,17 +399,11 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
   return QueryBuilder::Empty();
 }
 
-PrepareCollector::ptr GeoDistanceFilter::MakeCollectorImpl(const Scorer* scorer,
-                                                           StatsArena& stats,
-                                                           uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
-}
-
 namespace detail {
 
 template<typename Family, typename Parser, typename Acceptor, typename Ctx>
-typename Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
-                                  const Ctx& ctx) {
+Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
+                         const Ctx& ctx) {
   return MakeKind<Family, GeoKind>(query, ctx);
 }
 

@@ -288,26 +288,6 @@ bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {
           ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations));
 }
 
-const Expression& BoundCastExpression::Child(
-  const BoundFunctionExpression& cast_expr) {
-  return *cast_expr.GetChildren()[0];
-}
-
-std::unique_ptr<Expression>& BoundCastExpression::ChildMutable(
-  BoundFunctionExpression& cast_expr) {
-  return cast_expr.GetChildrenMutable()[0];
-}
-
-const LogicalType& BoundCastExpression::TargetType(
-  const BoundFunctionExpression& cast_expr) {
-  return cast_expr.GetReturnType();
-}
-
-LogicalType BoundCastExpression::SourceType(
-  const BoundFunctionExpression& cast_expr) {
-  return Child(cast_expr).GetReturnType();
-}
-
 bool BoundCastExpression::IsTryCast(const BoundFunctionExpression& cast_expr) {
   return downCast<CastFunctionData>(*cast_expr.BindInfo()).try_cast;
 }

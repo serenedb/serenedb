@@ -37,7 +37,10 @@ class BlockManager {
   BlockManager() = delete;
   BlockManager(BufferManager& buffer_manager,
                const optional_idx block_alloc_size_p,
-               const optional_idx block_header_size_p);
+               const optional_idx block_header_size_p)
+    : buffer_manager(buffer_manager),
+      block_alloc_size(block_alloc_size_p),
+      block_header_size(block_header_size_p) {}
   virtual ~BlockManager() = default;
 
   //! The buffer manager

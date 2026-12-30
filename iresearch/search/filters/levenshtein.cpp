@@ -171,12 +171,7 @@ template<typename Visitor>
 void VisitImpl(const SegmentView& segment, const TermReader& reader,
                const LevenshteinAutomatonOptions& options, Visitor&& visitor) {
   SDB_ASSERT(options.parametric);
-  LevenshteinIterator it(reader, options);
-  if (!it.next()) {
-    return;
-  }
-  visitor.Prepare(segment, reader, it.GetImpl());
-  VisitTerms(it, visitor);
+  VisitTermsOf<LevenshteinIterator>(segment, reader, visitor, options);
 }
 
 template<typename OnTerms, typename OnTerm>

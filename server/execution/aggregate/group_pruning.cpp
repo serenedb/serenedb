@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/select.hpp"
@@ -556,7 +557,7 @@ idx_t RowBins::KeptRows(const idx_t row_count) const {
 }
 
 template<typename BINS, bool POSITIONAL, typename AMOUNT>
-void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
+void RowBins::AddRows(BINS::Word words[], uint32_t bins_of_rows[],
                       const data_ptr_t rows[], const idx_t count,
                       AMOUNT&& amount_of) {
   const auto mask = (hash_t(1) << bits) - 1;
@@ -574,19 +575,20 @@ void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
       BINS::Add(words, bins_of_rows[i], chunk_amounts[i]);
     }
     return;
-  }
-  for (idx_t i = 0; i < count; i++) {
-    const auto row = rows[i];
-    const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
-    BINS::Add(words, bin, amount_of(row));
-    if constexpr (POSITIONAL) {
-      bins_of_rows[i] = bin;
+  } else {
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows[i];
+      const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
+      BINS::Add(words, bin, amount_of(row));
+      if constexpr (POSITIONAL) {
+        bins_of_rows[i] = bin;
+      }
     }
   }
 }
 
 template<typename BINS>
-void RowBins::AddRows(typename BINS::Word words[], const optional_idx position,
+void RowBins::AddRows(BINS::Word words[], const optional_idx position,
                       const data_ptr_t rows[], const idx_t count) {
   const auto at_position = positional && position.IsValid();
   D_ASSERT(!at_position || position.GetIndex() + count <= row_bins_capacity);
@@ -703,10 +705,9 @@ static idx_t MarkRows(const LOADS& loads, const uint32_t words[],
 }
 
 template<typename BINS>
-idx_t RowBins::KeepRows(const typename BINS::Word words[],
-                        const optional_idx position, const data_ptr_t rows[],
-                        const idx_t count, validity_t kept[],
-                        validity_t dropped[]) const {
+idx_t RowBins::KeepRows(const BINS::Word words[], const optional_idx position,
+                        const data_ptr_t rows[], const idx_t count,
+                        validity_t kept[], validity_t dropped[]) const {
   const auto loads = MergedLoads(BINS::MAXIMUM);
   if (positional && position.IsValid()) {
     D_ASSERT(position.GetIndex() + count <= row_bins_capacity);

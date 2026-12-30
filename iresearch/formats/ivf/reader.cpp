@@ -60,8 +60,7 @@ uint32_t IvfSearchBeam(uint32_t nprobe, uint32_t min_fanout,
 
 VectorDistanceFn ResolveScoringDistance(VectorMetric metric) {
   VectorDistanceFn fn = nullptr;
-  Resolve(metric,
-          [&]<VectorMetric Metric>() { fn = &ComputeDistance<Metric>; });
+  Resolve(metric, [&]<VectorMetric Metric> { fn = &ComputeDistance<Metric>; });
   return fn;
 }
 

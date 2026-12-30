@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"

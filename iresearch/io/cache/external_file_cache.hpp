@@ -452,7 +452,8 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
 //! or the write ends
 class ExternalFileCacheAppender {
  public:
-  explicit ExternalFileCacheAppender(std::shared_ptr<InputFile> file);
+  explicit ExternalFileCacheAppender(std::shared_ptr<InputFile> file_p)
+    : file(std::move(file_p)) {}
 
   //! Appends [count] bytes of [data]; readers of an unbacked file see them once
   //! they are appended
@@ -462,7 +463,9 @@ class ExternalFileCacheAppender {
   FileWriteWindow Window();
   //! Appends the first [count] bytes of the last window
   void Commit(idx_t count);
-  FilePin ShareWindow(idx_t count);
+  FilePin ShareWindow(idx_t count) {
+    return current.Share(file->Blocks().OffsetInBlock(size), count);
+  }
   //! The bytes appended
   idx_t Size() const { return size; }
   //! Ends the write; a written file is published at the size appended, as the
@@ -583,7 +586,9 @@ class ExternalFileCache {
   bool IsCached(const InputFile& file, idx_t offset, idx_t size) const;
   //! Whether a reader of [offset, offset + size) has nothing to fetch: the
   //! blocks are cached, or a copy of exactly these bytes is in memory
-  bool IsHeld(const InputFile& file, idx_t offset, idx_t size) const;
+  bool IsHeld(const InputFile& file, idx_t offset, idx_t size) const {
+    return IsCached(file, offset, size) || HoldsCopy(file, offset, size);
+  }
   //! Starts fetching the missing blocks of [offset, offset + size), up to the
   //! bytes a file and the cache may have in flight, and returns whether the
   //! bytes were not held. Bytes a copy of which is in memory are not fetched

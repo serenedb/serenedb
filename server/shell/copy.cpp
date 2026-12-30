@@ -36,7 +36,8 @@ class CopyStreamHandle : public duckdb::FileHandle {
  public:
   CopyStreamHandle(duckdb::FileSystem& file_system, const std::string& path,
                    duckdb::FileOpenFlags flags)
-    : FileHandle(file_system, path, flags), input(path == COPY_STDIN_PATH) {}
+    : FileHandle(file_system, path, std::move(flags)),
+      input(path == COPY_STDIN_PATH) {}
 
   void Close() override {}
 

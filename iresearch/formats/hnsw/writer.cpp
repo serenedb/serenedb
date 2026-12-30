@@ -132,7 +132,7 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
   for (const auto& src : sources) {
     const uint64_t base = out_base;
     out_base += src.alive_count;
-    if (src.reader == nullptr || src.alive_count <= best.alive) {
+    if (!src.reader || src.alive_count <= best.alive) {
       continue;
     }
     const auto* hnsw = src.reader->Hnsw(column);
@@ -153,7 +153,7 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
                       .out_base = base,
                       .alive = src.alive_count};
   }
-  if (best.index != nullptr) {
+  if (best.index) {
     const auto& data = best.index->Load(On(workers));
     if (data.graph.Empty() || data.graph.M() != m) {
       return {};
@@ -441,8 +441,7 @@ struct HnswCodeBuildDist {
   }
 
   void SetQuery(uint32_t id) {
-    if (window != nullptr && id >= window_first &&
-        id - window_first < window_count) {
+    if (window && id >= window_first && id - window_first < window_count) {
       query_reader->SetQuery(
         {window + static_cast<size_t>(id - window_first) * d, d});
       return;
@@ -625,9 +624,9 @@ struct HnswInsertJob {
   };
 
   struct WorkerSlot {
-    explicit WorkerSlot(typename Factory::Dist d) : dist{std::move(d)} {}
+    explicit WorkerSlot(Factory::Dist d) : dist{std::move(d)} {}
 
-    typename Factory::Dist dist;
+    Factory::Dist dist;
     HnswBuildScratch scratch;
   };
 
@@ -964,11 +963,11 @@ void BuildDispatch(HnswGraphWriter& graph, const Factory& factory,
                    uint64_t seed, const MergeDonor& donor,
                    const Workers& workers, const HnswOriginals& src,
                    uint32_t d) {
-  if (donor.index != nullptr &&
+  if (donor.index &&
       BuildGraphFromMerge(graph, factory, valid, m, ef, seed, donor, workers)) {
     return;
   }
-  if (src.col != nullptr) {
+  if (src.col) {
     BuildGraphStreamed(graph, factory, valid, m, ef, seed, workers, src, d);
     return;
   }
@@ -1097,11 +1096,6 @@ void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
 }
 
 }  // namespace
-
-HnswWriter::HnswWriter(AnnInfo info, HnswBases& bases)
-  : _info{std::move(info)}, _bases{bases} {}
-
-HnswWriter::~HnswWriter() = default;
 
 std::shared_ptr<const QuantizerStats> HnswWriter::SerializeStats() {
   duckdb::MemoryStream blob;
@@ -1293,7 +1287,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
       LoadVectors(col, ctx, _rows, _d, normalize, valid, batch_buf);
   }
   const float* base = raw_build ? build_vectors.data() : _vectors.data();
-  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(_info.metric, [&]<VectorMetric M> {
     HnswRawDistFactory<M> factory{.base = base, .d = _d};
     BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor, workers,
                   HnswOriginals{}, _d);

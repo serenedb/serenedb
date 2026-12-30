@@ -31,7 +31,11 @@
 
 namespace irs::count {
 
+struct Root;
+
 struct Context {
+  using Root = count::Root;
+
   detail::TableFilter* table = nullptr;
   detail::FoldReach span = 0;
   bool partial = false;

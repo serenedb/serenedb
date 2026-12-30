@@ -129,7 +129,7 @@ void AllCollector::Finish(StatsArena& stats) {
 
 void CompoundCollector::Finish(StatsArena& stats) {
   for (auto& child : _children) {
-    if (child != nullptr) {
+    if (child) {
       child->Finish(stats);
     }
   }

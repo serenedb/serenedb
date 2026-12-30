@@ -129,7 +129,7 @@ class CopyBatchBuilder {
   bool Ready() const noexcept { return Full(); }
   bool HasRows() const noexcept { return _batch && !_batch->Empty(); }
   bool Ended() const noexcept { return _ended; }
-  std::unique_ptr<CopyBatch> Take();
+  std::unique_ptr<CopyBatch> Take() { return std::move(_batch); }
 
  private:
   bool Full() const noexcept { return _batch && _batch->bytes >= _target; }

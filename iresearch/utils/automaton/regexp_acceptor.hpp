@@ -113,7 +113,6 @@ class RegexpAcceptor {
                           size_t max_dfa_mem = kDefaultMaxDfaMem);
   RegexpAcceptor(const RegexpAcceptor&) = delete;
   RegexpAcceptor& operator=(const RegexpAcceptor&) = delete;
-  ~RegexpAcceptor();
 
   bool ok() const noexcept { return _start && !_start->dead; }
 

@@ -18,12 +18,12 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/session/result/query_result.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 //! Claims below this many body bytes would spend more on setup than on decoding
@@ -114,7 +114,7 @@ ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   const bool has_footer = reader.TryReadFooter();
   factory->GetFileSchema(schema_root);
   DeduplicateChildNames(schema_root.arrow_schema);
-  ArrowTableFunction::PopulateArrowTableSchema(context, arrow_table,
+  ArrowTableFunction::PopulateArrowTableSchema(arrow_table,
                                                schema_root.arrow_schema);
   names = arrow_table.GetNames();
   types = arrow_table.GetTypes();
@@ -247,8 +247,6 @@ idx_t ArrowFile::ClaimCount() const {
   }
   return std::max<idx_t>(claims.size(), 1);
 }
-
-bool ArrowFile::HasFooter() const { return !claims.empty(); }
 
 void ArrowFile::InitializeScan(const TableFunctionInitInput& input) {
   column_indexes = input.column_indexes;
@@ -751,15 +749,9 @@ void ArrowFile::Lookup(ClientContext& context, ArrowFileLocalState& lstate,
 
 double ArrowFile::Progress() const {
   if (!claims.empty()) {
-    const auto started = std::min<idx_t>(next_claim.load(), claims.size());
-    return 100.0 * static_cast<double>(started) /
-           static_cast<double>(claims.size());
+    return Percent(next_claim.load(), claims.size());
   }
-  if (file_size == 0) {
-    return 100;
-  }
-  const auto offset = std::min<idx_t>(progress_offset->load(), file_size);
-  return 100.0 * static_cast<double>(offset) / static_cast<double>(file_size);
+  return Percent(progress_offset->load(), file_size);
 }
 
 idx_t ArrowFile::EstimatedRowCount() const {
@@ -778,5 +770,4 @@ idx_t ArrowFile::EstimatedRowCount() const {
   return file_size / row_width;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -71,7 +71,7 @@ class FileOpenFlags {
     return a == CachingMode::NO_CACHING ? b : a;
   }
 
-  inline FileOpenFlags operator|(const FileOpenFlags& b) const {
+  FileOpenFlags operator|(const FileOpenFlags& b) const {
     FileOpenFlags result = *this;
     result |= b;
     return result;
@@ -99,36 +99,27 @@ class FileOpenFlags {
 
   void Verify();
 
-  inline bool OpenForReading() const { return flags & FILE_FLAGS_READ; }
-  inline bool OpenForWriting() const { return flags & FILE_FLAGS_WRITE; }
-  inline bool DirectIO() const { return flags & FILE_FLAGS_DIRECT_IO; }
-  inline bool CreateFileIfNotExists() const {
-    return flags & FILE_FLAGS_FILE_CREATE;
-  }
-  inline bool OverwriteExistingFile() const {
+  bool OpenForReading() const { return flags & FILE_FLAGS_READ; }
+  bool OpenForWriting() const { return flags & FILE_FLAGS_WRITE; }
+  bool DirectIO() const { return flags & FILE_FLAGS_DIRECT_IO; }
+  bool CreateFileIfNotExists() const { return flags & FILE_FLAGS_FILE_CREATE; }
+  bool OverwriteExistingFile() const {
     return flags & FILE_FLAGS_FILE_CREATE_NEW;
   }
-  inline bool OpenForAppending() const { return flags & FILE_FLAGS_APPEND; }
-  inline bool CreatePrivateFile() const { return flags & FILE_FLAGS_PRIVATE; }
-  inline bool ReturnNullIfNotExists() const {
+  bool OpenForAppending() const { return flags & FILE_FLAGS_APPEND; }
+  bool CreatePrivateFile() const { return flags & FILE_FLAGS_PRIVATE; }
+  bool ReturnNullIfNotExists() const {
     return flags & FILE_FLAGS_NULL_IF_NOT_EXISTS;
   }
-  inline bool RequireParallelAccess() const {
+  bool RequireParallelAccess() const {
     return flags & FILE_FLAGS_PARALLEL_ACCESS;
   }
-  inline bool ExclusiveCreate() const {
-    return flags & FILE_FLAGS_EXCLUSIVE_CREATE;
-  }
-  inline bool ReturnNullIfExists() const {
-    return flags & FILE_FLAGS_NULL_IF_EXISTS;
-  }
-  inline bool MultiClientAccess() const {
+  bool ExclusiveCreate() const { return flags & FILE_FLAGS_EXCLUSIVE_CREATE; }
+  bool ReturnNullIfExists() const { return flags & FILE_FLAGS_NULL_IF_EXISTS; }
+  bool MultiClientAccess() const {
     return flags & FILE_FLAGS_MULTI_CLIENT_ACCESS;
   }
-  inline bool DisableLogging() const {
-    return flags & FILE_FLAGS_DISABLE_LOGGING;
-  }
-  inline idx_t GetFlagsInternal() const { return flags; }
+  bool DisableLogging() const { return flags & FILE_FLAGS_DISABLE_LOGGING; }
 
  private:
   idx_t flags = 0;

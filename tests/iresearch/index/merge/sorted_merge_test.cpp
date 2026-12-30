@@ -139,7 +139,7 @@ TEST_P(SortedMergeOracleTest, RandomSortedSegmentSets) {
   Generator gen{seed};
   const auto spec = RandomSpec(gen);
   const uint32_t row_group_size =
-    gen.Coin(0.5) ? kSmallRowGroup : DEFAULT_ROW_GROUP_SIZE;
+    gen.Coin(0.5) ? kSmallRowGroup : duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto dir = MemoryDir();
   auto writer = MakeWriter(dir, row_group_size, SketchedColumns);
   size_t next_id = 0;
@@ -200,7 +200,7 @@ TEST_P(UnsortedMergeOracleTest, RandomUnsortedSegmentSets) {
                                    : duckdb::OrderByNullType::NULLS_LAST});
   }
   const uint32_t row_group_size =
-    gen.Coin(0.5) ? kSmallRowGroup : DEFAULT_ROW_GROUP_SIZE;
+    gen.Coin(0.5) ? kSmallRowGroup : duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto dir = MemoryDir();
   auto writer = MakeWriter(dir, row_group_size, SketchedColumns);
   size_t next_id = 0;
@@ -245,7 +245,7 @@ TEST_P(SortedFlushOracleTest, FlushedSegmentsComeOutInKeyOrder) {
   Generator gen{seed};
   const auto spec = RandomSpec(gen);
   const uint32_t row_group_size =
-    gen.Coin(0.5) ? kSmallRowGroup : DEFAULT_ROW_GROUP_SIZE;
+    gen.Coin(0.5) ? kSmallRowGroup : duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto shape = RandomShape(gen);
   const auto plain_dir = MemoryDir();
   const auto sorted_dir = MemoryDir();
@@ -1236,7 +1236,7 @@ TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {
   for (const auto* input : inputs) {
     live += input->LiveDocs();
   }
-  ASSERT_LT(DEFAULT_ROW_GROUP_SIZE, live);
+  ASSERT_LT(duckdb::DEFAULT_ROW_GROUP_SIZE, live);
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   for (const size_t threads : {1, 4}) {
     SCOPED_TRACE(threads);
@@ -1255,7 +1255,7 @@ TEST_F(SortedMergeTest, ListsReferencedFarApartMergeIntact) {
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto list_type = duckdb::LogicalType::LIST(text);
   const auto dir = MemoryDir();
-  auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+  auto writer = MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   size_t next = 0;
   for (int64_t input = 0; input != kInputs; ++input) {
     auto trx = writer->Session();
@@ -1291,8 +1291,9 @@ TEST_F(SortedMergeTest, ListsReferencedFarApartMergeIntact) {
     SCOPED_TRACE(threads);
     const auto out = MemoryDir();
     bool flushed = false;
-    const auto merged = SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE,
-                                    PlainColumns, flushed, threads);
+    const auto merged =
+      SortedMerge(out, inputs, &spec, duckdb::DEFAULT_ROW_GROUP_SIZE,
+                  PlainColumns, flushed, threads);
     ASSERT_TRUE(flushed);
     ASSERT_NE(nullptr, merged);
     EXPECT_EQ(
@@ -1368,7 +1369,7 @@ TEST_F(SortedMergeTest, WideMergesReadInputsInSmallerBatches) {
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto list_type = duckdb::LogicalType::LIST(text);
   const auto dir = MemoryDir();
-  auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+  auto writer = MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   size_t next = 0;
   std::vector<std::string> removed;
   for (int64_t input = 0; input != kInputs; ++input) {
@@ -1400,8 +1401,9 @@ TEST_F(SortedMergeTest, WideMergesReadInputsInSmallerBatches) {
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   const auto out = MemoryDir();
   bool flushed = false;
-  const auto merged = SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE,
-                                  PlainColumns, flushed, 4);
+  const auto merged =
+    SortedMerge(out, inputs, &spec, duckdb::DEFAULT_ROW_GROUP_SIZE,
+                PlainColumns, flushed, 4);
   ASSERT_TRUE(flushed);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ("",
@@ -1419,10 +1421,10 @@ TEST_F(SortedMergeTest, MoreInputsThanTheFanInAreRefused) {
   EXPECT_THROW(std::ignore = PreparePlan(plan, 1), irs::SqlException);
   const auto merged = MemoryDir();
   bool flushed = true;
-  EXPECT_THROW(
-    std::ignore = SortedMerge(merged, many, &spec, DEFAULT_ROW_GROUP_SIZE,
-                              PlainColumns, flushed, 4),
-    irs::SqlException);
+  EXPECT_THROW(std::ignore = SortedMerge(merged, many, &spec,
+                                         duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                         PlainColumns, flushed, 4),
+               irs::SqlException);
   EXPECT_TRUE(merged.Files().empty());
 }
 
@@ -1559,7 +1561,7 @@ irs::AnnFieldsByColumn IvfAnns() {
 TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
   const auto dir = MemoryDir();
   auto writer =
-    MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns());
+    MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, IvfColumns, {}, IvfAnns());
   const auto type =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, kVectorDim);
   std::mt19937_64 rng{17};
@@ -1593,8 +1595,9 @@ TEST(SortedMergeAnnTest, IvfClustersCoverTheSortedDocs) {
     {{.column = kBigint, .order = duckdb::OrderType::DESCENDING}}};
   const auto out = MemoryDir();
   bool flushed = false;
-  const auto merged = SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE,
-                                  IvfColumns, flushed, 1, nullptr, IvfAnns());
+  const auto merged =
+    SortedMerge(out, inputs, &spec, duckdb::DEFAULT_ROW_GROUP_SIZE, IvfColumns,
+                flushed, 1, nullptr, IvfAnns());
   ASSERT_TRUE(flushed);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(nullptr, merged->Hnsw(kVector));
@@ -1644,7 +1647,7 @@ TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
     shape.mixed = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                   irs::IndexFeatures::Offs;
     const auto dir = MemoryDir();
-    auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+    auto writer = MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
     std::vector<GeneratedDoc> all;
     size_t next_id = 0;
     for (size_t s = 0; s != 4; ++s) {
@@ -1656,7 +1659,7 @@ TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
     SortDocs(all, shape, spec);
     const auto rebuilt_dir = MemoryDir();
     auto rebuilt_writer =
-      MakeWriter(rebuilt_dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+      MakeWriter(rebuilt_dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
     InsertDocs(*rebuilt_writer, shape, all);
 
     const auto reader = writer->GetSnapshot();
@@ -1675,8 +1678,8 @@ TEST(SortedMergeStatisticsTest, PostingsAndScoreBoundsMatchASortedRebuild) {
       const auto out = MemoryDir();
       bool flushed = false;
       const auto segment =
-        SortedMerge(out, segments, sort, DEFAULT_ROW_GROUP_SIZE, PlainColumns,
-                    flushed, 1, &bm25);
+        SortedMerge(out, segments, sort, duckdb::DEFAULT_ROW_GROUP_SIZE,
+                    PlainColumns, flushed, 1, &bm25);
       EXPECT_TRUE(flushed);
       Merged merged;
       if (segment) {
@@ -1714,7 +1717,7 @@ TEST(SortedMergeStatisticsTest, UnsortedInputsMatchASortedRebuild) {
     shape.mixed = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
                   irs::IndexFeatures::Offs;
     const auto dir = MemoryDir();
-    auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+    auto writer = MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
     std::vector<GeneratedDoc> all;
     size_t next_id = 0;
     for (size_t s = 0; s != 4; ++s) {
@@ -1725,7 +1728,7 @@ TEST(SortedMergeStatisticsTest, UnsortedInputsMatchASortedRebuild) {
     SortDocs(all, shape, spec);
     const auto rebuilt_dir = MemoryDir();
     auto rebuilt_writer =
-      MakeWriter(rebuilt_dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+      MakeWriter(rebuilt_dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
     InsertDocs(*rebuilt_writer, shape, all);
 
     const auto reader = writer->GetSnapshot();
@@ -1741,8 +1744,8 @@ TEST(SortedMergeStatisticsTest, UnsortedInputsMatchASortedRebuild) {
       const auto out = MemoryDir();
       bool flushed = false;
       const auto merged =
-        SortedMerge(out, segments, sort, DEFAULT_ROW_GROUP_SIZE, PlainColumns,
-                    flushed, 1, &bm25, {}, false);
+        SortedMerge(out, segments, sort, duckdb::DEFAULT_ROW_GROUP_SIZE,
+                    PlainColumns, flushed, 1, &bm25, {}, false);
       EXPECT_TRUE(flushed);
       if (!merged) {
         return SegmentDump{};
@@ -1768,7 +1771,7 @@ TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
   using duckdb::Value;
   const bool interleaved = GetParam();
   const auto dir = MemoryDir();
-  auto writer = MakeWriter(dir, DEFAULT_ROW_GROUP_SIZE, PlainColumns);
+  auto writer = MakeWriter(dir, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns);
   for (int64_t s = 0; s != 2; ++s) {
     const auto value_of = [&](size_t column, int64_t i) -> Value {
       switch (column) {
@@ -1817,8 +1820,8 @@ TEST_P(SortedMergeListTest, RepeatedListsKeepTheirValues) {
   const std::vector<irs::SortKey> spec{{{.column = kKey}}};
   const auto out = MemoryDir();
   bool flushed = false;
-  const auto merged = SortedMerge(out, inputs, &spec, DEFAULT_ROW_GROUP_SIZE,
-                                  PlainColumns, flushed);
+  const auto merged = SortedMerge(
+    out, inputs, &spec, duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns, flushed);
   ASSERT_TRUE(flushed);
   EXPECT_EQ("",
             FirstDifference(ExpectedSortedMerge(inputs, spec), Dump(*merged)));

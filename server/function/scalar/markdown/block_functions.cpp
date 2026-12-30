@@ -272,7 +272,7 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
     AppendPandocText(out, c_val, depth + 1);
     out += marker;
   };
-  auto second_string = [&]() -> const JSONNode* {
+  auto second_string = [&] -> const JSONNode* {
     if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 2) {
       auto str = c_val->Get(1);
       if (str && str->type == JSONValueType::STRING) {
@@ -287,9 +287,9 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
         c_val->GetString(), out.empty() || out.back() == '\n');
     }
   } else if (t == "Space" || t == "SoftBreak") {
-    out += " ";
+    out += ' ';
   } else if (t == "LineBreak") {
-    out += "\n";
+    out += '\n';
   } else if (t == "Strong") {
     wrap("**");
   } else if (t == "Emph") {
@@ -728,10 +728,10 @@ void MdBlockFunctions::RenderInlineElementToMarkdown(
     out += content;
   } else if (element_type == Vocab::INLINE_SPACE) {
     // Word separator
-    out += " ";
+    out += ' ';
   } else if (element_type == Vocab::INLINE_SOFTBREAK) {
     // Soft line break
-    out += "\n";
+    out += '\n';
   } else if (IsHardBreak(element_type)) {
     // Hard line break
     out += "  \n";
@@ -900,7 +900,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
         absl::StrAppend(&out, ordered ? absl::StrCat(item_num++) : "-",
                         ordered ? ". " : " ", item, "\n");
       }
-      out += "\n";
+      out += '\n';
     } else {
       absl::StrAppend(&out, content, "\n\n");
     }
@@ -913,7 +913,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
     if (encoding == "json") {
       const auto root = ReadJson(parser, content);
       // Try standard {"headers": [...], "rows": [...]} format first
-      if (content.find("\"headers\"") != std::string_view::npos) {
+      if (content.contains("\"headers\"")) {
         ParseJsonTable(root, headers, rows);
         parsed = !headers.empty() || !rows.empty();
       }
@@ -1038,7 +1038,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
         for (const auto& definition : definitions) {
           absl::StrAppend(&out, ": ", definition, "\n");
         }
-        out += "\n";
+        out += '\n';
       }
     } else {
       absl::StrAppend(&out, content, "\n\n");
@@ -1204,8 +1204,8 @@ static std::string_view GetAttributeOf(const MdBlockView& block
 // Ordered-list markers. Pandoc carries the style and delimiter separately from
 // the number, so a list starting at iii) round-trips as iii) rather than 3.
 static std::string RomanNumeral(int n, bool upper) {
-  static const int values[] = {1000, 900, 500, 400, 100, 90, 50,
-                               40,   10,  9,   5,   4,   1};
+  static constexpr int values[] = {1000, 900, 500, 400, 100, 90, 50,
+                                   40,   10,  9,   5,   4,   1};
   static const char* lower[] = {"m",  "cm", "d",  "cd", "c",  "xc", "l",
                                 "xl", "x",  "ix", "v",  "iv", "i"};
   static const char* upper_s[] = {"M",  "CM", "D",  "CD", "C",  "XC", "L",
@@ -1428,7 +1428,7 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
               }
               j = item_end;
             }
-            result += "\n";
+            result += '\n';
             last_was_inline = false;
             i = scope_end;
             continue;
@@ -1497,7 +1497,7 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
             first_item = false;
             j = item_end;
           }
-          result += "\n";
+          result += '\n';
           last_was_inline = false;
           i = scope_end;
           continue;
@@ -1604,7 +1604,7 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
       if (!inner.empty()) {
         // Emphasis cannot span a paragraph break, so only a single-block
         // caption gets marked; a multi-block one is emitted as it stands.
-        const bool single_block = inner.find("\n\n") == std::string::npos;
+        const bool single_block = !inner.contains("\n\n");
         absl::StrAppend(&result, last_was_inline ? "\n\n" : "",
                         single_block ? "*" : "", inner,
                         single_block ? "*\n\n" : "\n\n");
@@ -1731,8 +1731,7 @@ std::string markdown_utils::RenderInlinesToMarkdown(
   JSONTreeParser& parser, const irs::TrackedVector<MarkdownBlock>& inlines) {
   std::vector<std::pair<std::string_view, std::string_view>> attributes;
   for (const auto& element : inlines) {
-    attributes.insert(attributes.end(), element.attributes.begin(),
-                      element.attributes.end());
+    attributes.append_range(element.attributes);
   }
   const auto* next_attribute = attributes.data();
   std::vector<MdBlockView> views;
@@ -1787,7 +1786,7 @@ static std::string YamlQuote(std::string_view text) {
         }
     }
   }
-  out += "\"";
+  out += '\"';
   return out;
 }
 
@@ -2072,13 +2071,11 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(
 
   // Section struct type: (section_id, level, title, content)
   child_list_t<LogicalType> section_struct_types;
-  section_struct_types.push_back(
-    std::make_pair("section_id", LogicalType::VARCHAR));
-  section_struct_types.push_back(
-    std::make_pair("section_path", LogicalType::VARCHAR));
-  section_struct_types.push_back(std::make_pair("level", LogicalType::INTEGER));
-  section_struct_types.push_back(std::make_pair("title", LogicalType::VARCHAR));
-  section_struct_types.push_back(std::make_pair("content", markdown_type));
+  section_struct_types.emplace_back("section_id", LogicalType::VARCHAR);
+  section_struct_types.emplace_back("section_path", LogicalType::VARCHAR);
+  section_struct_types.emplace_back("level", LogicalType::INTEGER);
+  section_struct_types.emplace_back("title", LogicalType::VARCHAR);
+  section_struct_types.emplace_back("content", markdown_type);
 
   auto section_struct_type = LogicalType::STRUCT(section_struct_types);
   auto section_list_type = LogicalType::LIST(section_struct_type);

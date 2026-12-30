@@ -92,7 +92,7 @@ KeyedRows KeysOf(std::span<const duckdb::LogicalType> group_types,
   const auto orders = OrdersByColumn(types, modifiers);
   std::vector<duckdb::idx_t> output(beside.size());
   absl::c_iota(output, columns.size());
-  types.insert(types.end(), beside.begin(), beside.end());
+  types.append_range(beside);
   return {orders, types, output, KeyedRows::Texts::Whole};
 }
 
@@ -219,7 +219,7 @@ void VisitVectors(std::span<duckdb::data_ptr_t> rows, const auto& visit) {
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers) {
   std::vector<duckdb::LogicalType> types{key_types.begin(), key_types.end()};
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   const std::array<duckdb::idx_t, 1> pointers{key_types.size()};
   return {OrdersByColumn(key_types, modifiers), types, pointers,
           KeyedRows::Texts::Whole};
@@ -353,14 +353,6 @@ CountedGroups::CountedGroups(duckdb::Allocator& allocator, size_t most)
     _words{allocator, std::max(RoomyWhereCached(most / 8, size_t{1} << 17),
                                kLeastCountedWords)} {}
 
-void CountedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6));
-}
-
-void CountedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_words.At(hash >> 6), 1);
-}
-
 bool CountedGroups::Knows(duckdb::hash_t hash) const {
   const uint64_t word = _words.At(hash >> 6).load(std::memory_order_relaxed);
   return ((word >> (hash & 63)) & 1) != 0;
@@ -402,14 +394,6 @@ double SharedGroups::PartOfLookupsMissed(size_t most, size_t threads) {
   const auto bytes =
     static_cast<double>(SlotsFor(most, threads) * sizeof(uint16_t));
   return 1 - std::min(1.0, cached / bytes);
-}
-
-void SharedGroups::Expect(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash));
-}
-
-void SharedGroups::ExpectNew(duckdb::hash_t hash) const {
-  __builtin_prefetch(&_tags.At(hash), 1);
 }
 
 bool SharedGroups::Knows(duckdb::hash_t hash) const {
@@ -543,7 +527,7 @@ size_t GroupCounter::Count(std::span<const duckdb::hash_t> hashes,
     }
     begin = end;
   }
-  AddPoints();
+  TryAddPoints();
   return found;
 }
 
@@ -665,6 +649,7 @@ size_t GroupBoundFilter::Select(const duckdb::TupleDataCollection& groups,
     _gathered.Initialize(_allocator, _bound.keys.OrderTypes());
   }
   GatherKeys(_bound, groups, rows, count, _gathered);
+  _filter.TakeNewest(_bound.boundary);
   return _filter.Select(_bound.boundary, _gathered, true, sel);
 }
 
@@ -741,7 +726,7 @@ bool ComeInOrder(duckdb::Allocator& allocator, const GroupBound& bound,
     return false;
   }
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   duckdb::DataChunk gathered;
   gathered.Initialize(allocator, types);
   duckdb::DataChunk keyed;
@@ -1030,7 +1015,7 @@ void SelectedGroups::Hash() {
 }
 
 std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   _taken_hashes->Flatten();
@@ -1039,7 +1024,7 @@ std::span<const duckdb::hash_t> SelectedGroups::HashesOfRuns() {
 }
 
 duckdb::DataChunk& SelectedGroups::GroupsOfRuns() {
-  if (_taken_hashes == nullptr) {
+  if (!_taken_hashes) {
     Hash();
   }
   return CountOfRuns() == Count() ? *_taken_groups : _taken_runs->groups;
@@ -1114,7 +1099,7 @@ void SelectedGroups::TakeRuns(duckdb::DataChunk& groups,
 
 size_t SelectedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                              const std::vector<duckdb::idx_t>& filter) {
-  return _taken_hashes == nullptr
+  return !_taken_hashes
            ? table.AddChunk(*_taken_groups, *_taken_payload, filter)
            : table.AddChunk(*_taken_groups, *_taken_runs, *_taken_hashes,
                             *_taken_payload, filter);
@@ -1291,7 +1276,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
       std::max({4 * bound.limit / threads, _batch_rows, kLeastCountedRows})},
     _batch_keys{bound.keys, bound.limit} {
   auto types = bound.keys.OrderTypes();
-  types.push_back(duckdb::LogicalType::POINTER);
+  types.emplace_back(duckdb::LogicalType::POINTER);
   _gathered.Initialize(allocator, types);
   bound.keys.Initialize(allocator, _keyed);
   constexpr size_t kFewThreads = 2;
@@ -1325,7 +1310,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                             const std::vector<duckdb::idx_t>& filter,
                             size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
-  AddPoints();
+  TryAddPoints();
   table.KeepNewRows(!_keeps_all && !waits_for_limit);
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
@@ -1403,10 +1388,15 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
   return in_bound.Count();
 }
 
-void BoundedGroups::AddPoints() {
+void BoundedGroups::TryAddPoints() {
   if (!_points_in_ranges.empty()) {
-    _bound.rows_in_ranges.Add(_points_in_ranges);
+    _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   }
+  _counter.TryAddPoints();
+}
+
+void BoundedGroups::AddPoints() {
+  _bound.rows_in_ranges.Add(_points_in_ranges);
   _counter.AddPoints();
 }
 
@@ -1649,7 +1639,7 @@ bool BoundedGroups::CountInRange(const NewGroups& groups) {
   }
   _groups_in_ranges += distinct;
   _points_in_ranges.push_back({groups.last_key, distinct});
-  _bound.rows_in_ranges.Add(_points_in_ranges);
+  _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   return true;
 }
 
@@ -1722,10 +1712,11 @@ void BoundedGroups::ForgetTable(duckdb::GroupedAggregateHashTable& table) {
 }
 
 std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
+  if (_own && table.Count() >= _bound.limit) {
+    ReadNewGroups(table);
+  }
+  AddPoints();
   if (_own) {
-    if (table.Count() >= _bound.limit) {
-      ReadNewGroups(table);
-    }
     return {};
   }
   if (!_bound.boundary.Key().HasValue()) {
@@ -1763,6 +1754,7 @@ TrackedVector<duckdb::data_ptr_t> BoundedGroups::BestRows(
     return RowsOf(table);
   }
   _own->Cut();
+  _own->PublishCut();
   const auto* const rows =
     FlatVector::GetData<duckdb::data_ptr_t>(_own->Rows().data.back());
   const auto oldest = table.OldestRows();

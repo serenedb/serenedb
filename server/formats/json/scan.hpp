@@ -47,7 +47,7 @@ struct JSONScanData : public TableFunctionData {
   JSONScanData();
   ~JSONScanData() override;
 
-  void InitializeFormats();
+  void InitializeFormats() { InitializeFormats(options.auto_detect); }
   void InitializeFormats(bool auto_detect);
 
  public:

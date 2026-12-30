@@ -473,7 +473,7 @@ class RecordCursor {
           otel::FindAttribute(resource.attributes, otel::kServiceNameKey);
         _shared.has_service = service != nullptr;
         _shared.service_name =
-          service == nullptr ? std::string{} : otel::BodyToText(service);
+          !service ? std::string{} : otel::BodyToText(service);
         _shared.resource_attributes =
           otel::AttributesToJson(resource.attributes);
         _shared.scope_attributes =
@@ -602,7 +602,7 @@ struct LogsSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* record = cursor.Next();
-    if (record == nullptr) {
+    if (!record) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *record); });
@@ -640,7 +640,7 @@ struct TracesSource {
     } else if constexpr (C == SpanName) {
       out.Text<C>(span.name);
     } else if constexpr (C == SpanKind) {
-      out.String<C>(otel::SpanKindName(span.kind));
+      out.String<C>(otel::EnumeratorName(span.kind));
     } else if constexpr (C == DurationNs) {
       if (span.end_time_unix_nano >= span.start_time_unix_nano &&
           span.end_time_unix_nano != 0) {
@@ -648,7 +648,7 @@ struct TracesSource {
                                            span.start_time_unix_nano));
       }
     } else if constexpr (C == StatusCode) {
-      out.String<C>(otel::StatusCodeName(span.status.code));
+      out.String<C>(otel::EnumeratorName(span.status.code));
     } else if constexpr (C == StatusMessage) {
       out.Text<C>(span.status.message);
     } else if constexpr (C == SpanAttributes) {
@@ -672,7 +672,7 @@ struct TracesSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* span = cursor.Next();
-    if (span == nullptr) {
+    if (!span) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *span); });
@@ -686,7 +686,7 @@ struct TracesSource {
 template<typename MetricShape>
 class PointCursor {
  public:
-  using Data = typename MetricShape::Data;
+  using Data = MetricShape::Data;
   using Point = std::remove_cvref_t<decltype(Data{}.data_points[0])>;
 
   PointCursor(const otel::ExportMetricsRequest* request, RecordPosition begin,
@@ -696,11 +696,11 @@ class PointCursor {
   // The next point; `metric` and `data` are its metric and shape data.
   const Point* Next() {
     while (true) {
-      if (_data != nullptr && _point < _data->data_points.size()) {
+      if (_data && _point < _data->data_points.size()) {
         return &_data->data_points[_point++];
       }
       _metric = _metrics.Next();
-      if (_metric == nullptr) {
+      if (!_metric) {
         return nullptr;
       }
       _data = std::get_if<Data>(&_metric->data);
@@ -722,7 +722,7 @@ class PointCursor {
 template<typename MetricShape>
 struct MetricsSource {
   using Cursor = PointCursor<MetricShape>;
-  using Column = typename MetricShape::Column;
+  using Column = MetricShape::Column;
   using Request = otel::ExportMetricsRequest;
 
   static size_t Rows(const otel::Metric& metric) {
@@ -731,8 +731,7 @@ struct MetricsSource {
   }
 
   template<Column C>
-  static void Put(Out& out, const Cursor& cursor,
-                  const typename Cursor::Point& point) {
+  static void Put(Out& out, const Cursor& cursor, const Cursor::Point& point) {
     const auto& metric = cursor.Metric();
     if constexpr (IsInherited<C>()) {
       PutInherited<C>(out, cursor.Records());
@@ -758,7 +757,7 @@ struct MetricsSource {
       }
     } else if constexpr (Named<C>("aggregation_temporality")) {
       out.String<C>(
-        otel::TemporalityName(cursor.Shape().aggregation_temporality));
+        otel::EnumeratorName(cursor.Shape().aggregation_temporality));
     } else if constexpr (Named<C>("exemplars")) {
       out.String<C>(otel::ExemplarsToJson(point.exemplars));
     } else {
@@ -768,7 +767,7 @@ struct MetricsSource {
 
   static bool WriteNext(Cursor& cursor, Out& out) {
     const auto* point = cursor.Next();
-    if (point == nullptr) {
+    if (!point) {
       return false;
     }
     ForEachColumn<Column>([&]<Column C> { Put<C>(out, cursor, *point); });
@@ -887,7 +886,7 @@ struct SummarySource {
 
 template<typename Source>
 struct SourceState final : duckdb::GlobalTableFunctionState {
-  const typename Source::Request* request = nullptr;
+  const Source::Request* request = nullptr;
   irs::TrackedVector<RecordPosition> bounds;
   std::atomic<size_t> next{0};
 
@@ -906,14 +905,13 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    using Request = const typename Source::Request;
+    using Request = const Source::Request;
     auto state = std::make_unique<SourceState>();
     const auto& data = irs::utils::downCast<SourceBindData>(*input.bind_data);
     const auto* request =
-      data.request != nullptr
-        ? static_cast<Request*>(data.request)
-        : ConnectionContext::Get(context).GetSideChannel<Request>();
-    if (request == nullptr) {
+      data.request ? static_cast<Request*>(data.request)
+                   : ConnectionContext::Get(context).GetSideChannel<Request>();
+    if (!request) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("OpenTelemetry source functions can only be called by the "

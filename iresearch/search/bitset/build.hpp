@@ -40,6 +40,7 @@
 #include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

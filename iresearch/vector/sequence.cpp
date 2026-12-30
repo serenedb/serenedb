@@ -22,17 +22,6 @@
 
 namespace duckdb {
 
-SequenceBuffer::SequenceBuffer(int64_t start_p, int64_t increment_p,
-                               count_t count_p)
-  : VectorBuffer(VectorType::SEQUENCE_VECTOR, VectorBufferType::SEQUENCE_BUFFER,
-                 count_p),
-    start(start_p),
-    increment(increment_p) {}
-
-idx_t SequenceBuffer::GetDataSize(const LogicalType& type, idx_t count) const {
-  return GetTypeIdSize(type.InternalType()) * count;
-}
-
 idx_t SequenceBuffer::GetAllocationSize() const {
   idx_t size = VectorBuffer::GetAllocationSize();
   size += sizeof(int64_t) * 3;

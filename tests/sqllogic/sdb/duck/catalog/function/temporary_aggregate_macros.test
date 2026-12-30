@@ -1,0 +1,62 @@
+statement ok
+CREATE TEMP MACRO udf_avg_double(i DOUBLE) RETURNS DOUBLE AS avg(i);
+
+statement ok
+CREATE TEMP MACRO udf_avg_int(i INTEGER) RETURNS INTEGER AS avg(i);
+
+statement ok
+CREATE TEMP MACRO udf_avg_time(t TIME) RETURNS TIME AS avg(t);
+
+statement ok
+CREATE TEMP MACRO udf_covar_pop_double(x DOUBLE, y DOUBLE) RETURNS DOUBLE AS covar_pop(x, y);
+
+statement ok
+CREATE TEMP MACRO udf_covar_pop_int(x INTEGER, y INTEGER) RETURNS INTEGER AS covar_pop(x, y);
+
+query
+SELECT udf_avg_double(i) AS d, udf_avg_int(i) AS n, udf_avg_time(TIME '01:00:00') AS t,
+       udf_avg_int(NULL) AS empty_, typeof(udf_avg_double(i)) AS td,
+       typeof(udf_avg_int(i)) AS tn, typeof(udf_avg_time(TIME '01:00:00')) AS tt
+FROM (VALUES (1), (2), (3), (4), (5), (NULL)) t(i);
+----
+d	n	t	empty_	td	tn	tt
+3	3	01:00:00	NULL	DOUBLE	INTEGER	TIME
+
+query
+SELECT udf_covar_pop_double(3, 3) AS dd, udf_covar_pop_double(NULL, 3) AS nd,
+       udf_covar_pop_double(3, NULL) AS dn, udf_covar_pop_double(NULL, NULL) AS no_d,
+       udf_covar_pop_int(3, 3) AS ii, udf_covar_pop_int(NULL, 3) AS ni,
+       udf_covar_pop_int(3, NULL) AS in_, udf_covar_pop_int(NULL, NULL) AS no_i;
+----
+dd	nd	dn	no_d	ii	ni	in_	no_i
+0	NULL	NULL	NULL	0	NULL	NULL	NULL
+
+query
+SELECT udf_covar_pop_double(x, y) AS d, udf_covar_pop_int(x, y) AS n,
+       typeof(udf_covar_pop_double(x, y)) AS td, typeof(udf_covar_pop_int(x, y)) AS tn
+FROM (VALUES (1, 3), (3, 7), (NULL, 9), (9, NULL)) t(x, y);
+----
+d	n	td	tn
+2	2	DOUBLE	INTEGER
+
+connection other
+statement error
+SELECT udf_avg_double(1);
+----
+db error: ERROR: function "udf_avg_double" does not exist
+HINT: Did you mean "<slt:ignore>"?
+
+
+connection other
+statement error
+SELECT udf_avg_int(1);
+----
+db error: ERROR: function "udf_avg_int" does not exist
+HINT: Did you mean "<slt:ignore>"?
+
+
+query
+SELECT udf_avg_double(1) AS d, udf_avg_int(1) AS n;
+----
+d	n
+1	1

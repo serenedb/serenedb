@@ -17,21 +17,10 @@
 
 namespace duckdb {
 
-ProgressData OuterJoinGlobalScanState::GetProgress() const {
-  const auto total = data->Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(rows_scanned.load()), double(total), false};
-}
-
 void OuterJoinLocalScanState::Reset() {
   scan_chunk.Reset();
   local_scan = ColumnDataLocalScanState();
 }
-
-OuterJoinMarker::OuterJoinMarker(bool enabled_p)
-  : enabled(enabled_p), count(0) {}
 
 void OuterJoinMarker::Initialize(idx_t count_p, Allocator& allocator) {
   if (!enabled) {
@@ -91,10 +80,6 @@ void OuterJoinMarker::ConstructLeftJoinResult(DataChunk& left,
       ConstantVector::SetNull(result.data[idx], count_t(remaining_count));
     }
   }
-}
-
-idx_t OuterJoinMarker::MaxThreads() const {
-  return count / (STANDARD_VECTOR_SIZE * 10ULL);
 }
 
 void OuterJoinMarker::InitializeScan(ColumnDataCollection& data,

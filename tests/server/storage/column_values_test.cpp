@@ -2014,11 +2014,11 @@ TEST_F(ColumnValuesTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     WriteViaSql(
       dir, "first", kId, type,
       absl::StrCat("SELECT ", expr, " FROM range(", kFirstRows, ") t(i)"),
-      DEFAULT_ROW_GROUP_SIZE, live);
+      duckdb::DEFAULT_ROW_GROUP_SIZE, live);
     WriteViaSql(
       dir, "second", kId, type,
       absl::StrCat("SELECT ", expr, " FROM range(", kSecondRows, ") t(i)"),
-      DEFAULT_ROW_GROUP_SIZE, second);
+      duckdb::DEFAULT_ROW_GROUP_SIZE, second);
     live.insert(live.end(), second.begin(), second.end());
     live.resize(kRows, duckdb::Value{type});
     const auto first_written = tests::MakeSegment(
@@ -2092,11 +2092,11 @@ TEST_F(ColumnValuesTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   WriteViaSql(dir, "first", kId, type,
               absl::StrCat("SELECT 'bounded-first-' || i FROM range(",
                            kFirstRows, ") t(i)"),
-              DEFAULT_ROW_GROUP_SIZE, live);
+              duckdb::DEFAULT_ROW_GROUP_SIZE, live);
   WriteViaSql(dir, "second", kId, type,
               absl::StrCat("SELECT 'bounded-second-' || i FROM range(",
                            kSecondRows, ") t(i)"),
-              DEFAULT_ROW_GROUP_SIZE, second);
+              duckdb::DEFAULT_ROW_GROUP_SIZE, second);
   live.resize(kFirstRows + kGapDocs, duckdb::Value{type});
   live.insert(live.end(), second.begin(), second.end());
   const auto first_written = tests::MakeSegment(
@@ -2201,7 +2201,7 @@ TEST_F(ColumnValuesTest, ARefusedStagingGrowthSealsShorterRowGroups) {
                            "'staged-value-longer-than-inline-' || (i + 10000) "
                            "END FROM range(",
                            kRows, ") t(i)"),
-              DEFAULT_ROW_GROUP_SIZE, expected);
+              duckdb::DEFAULT_ROW_GROUP_SIZE, expected);
   const auto written =
     tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
@@ -2262,7 +2262,7 @@ TEST_F(ColumnValuesTest, MergedListElementsCountInTheStagingBudget) {
               absl::StrCat("SELECT [repeat('a', 100) || i, repeat('b', 100) "
                            "|| i, repeat('c', 100) || i] FROM range(",
                            kRows, ") t(i)"),
-              DEFAULT_ROW_GROUP_SIZE, expected);
+              duckdb::DEFAULT_ROW_GROUP_SIZE, expected);
   const auto written =
     tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
@@ -2305,7 +2305,7 @@ TEST_F(ColumnValuesTest, ARowGroupShorterThanAChunkLeavesTheRowEstimate) {
   WriteViaSql(dir, "src", kId, type,
               absl::StrCat("SELECT 'short-row-group-value-' || i FROM range(",
                            kRows, ") t(i)"),
-              DEFAULT_ROW_GROUP_SIZE, expected);
+              duckdb::DEFAULT_ROW_GROUP_SIZE, expected);
   const auto written =
     tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();

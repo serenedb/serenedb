@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -145,7 +146,7 @@ class ListElements {
   ListElements& operator=(const ListElements&) = delete;
 
   const Vector& Lists() const { return *_lists; }
-  bool ComparesKeys() const { return kIsText && _keys.has_value(); }
+  bool ComparesKeys() const { return kIsText && _keys; }
 
   std::span<const T> Of(const list_entry_t& list) {
     if (_is_plain) {
@@ -203,13 +204,13 @@ class ListElements {
     _list = list;
     const auto begin = list.offset;
     const auto end = begin + list.length;
-    if (_is_flat && CountValid(_format.validity, begin, end) == list.length) {
+    if (_is_flat && _format.validity.CountValid(begin, end) == list.length) {
       _elements = {_values + begin, list.length};
       return;
     }
     if (_gathered.size() < list.length || _gathered.empty()) {
       _gathered.resize(std::max<size_t>(list.length, 1));
-      if (kIsText) {
+      if constexpr (kIsText) {
         _rows.resize(_gathered.size());
       }
     }
@@ -220,7 +221,7 @@ class ListElements {
     for (idx_t row = begin; values && row < end; ++row) {
       const auto at = _format.sel->get_index(row);
       gathered[count] = values[at];
-      if (kIsText) {
+      if constexpr (kIsText) {
         rows[count] = row;
       }
       count += _format.validity.RowIsValid(at);

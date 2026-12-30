@@ -40,7 +40,6 @@
 namespace irs::term_dict {
 
 inline constexpr size_t kMaskBits = 64;
-inline constexpr size_t kMaskUnionBytes = sizeof(ByteSet::words);
 
 struct BlockNeed {
   uint64_t bits = 0;

@@ -57,8 +57,6 @@ inline constexpr std::string_view kFormatExt = "col";
 class CentroidsTree;
 class HnswIndex;
 
-uint64_t NullRowBytes(const duckdb::LogicalType& type);
-
 class SegmentReader final {
  public:
   SegmentReader(duckdb::FileSystem& fs, std::string_view root,
@@ -103,7 +101,9 @@ class SegmentReader final {
     return std::forward<Self>(self)._store;
   }
 
-  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width);
+  PieceTermReader& AddPiece(FieldMeta meta, uint32_t width) {
+    return _pieces.emplace_back(*this, meta, width);
+  }
   void SealPiece(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
   size_t PieceBytes() const noexcept;
   void OpenPostings(PostingsInputs postings) {
@@ -139,8 +139,8 @@ class SegmentReader final {
   containers::FlatHashMap<field_id, FieldDicts> _by_field;
   std::vector<field_id> _ids;
 #ifndef IRESEARCH_NO_VECTOR
-  containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
-  containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::NodeHashMap<field_id, HnswIndex> _hnsw;
+  containers::NodeHashMap<field_id, CentroidsTree> _centroids;
   containers::NodeHashMap<field_id, Lazy<std::unique_ptr<const AnnEntries>>>
     _entries;
 #endif

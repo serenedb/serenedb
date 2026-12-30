@@ -35,6 +35,7 @@
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/term_view.hpp"
 
@@ -103,6 +104,7 @@ struct CompiledPhrase {
   std::vector<Slot> slots;
   TrackedVector<TrackedBytes> terms;
   Slop slop;
+  PosAttr::value_t max_span = pos_limits::eof();
   bool open = false;
   bool compare_words = false;
   analysis::dict::StringMap<std::string_view, Accept> accept;

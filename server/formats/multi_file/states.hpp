@@ -11,11 +11,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <span>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -48,6 +50,16 @@ struct MultiFileReaderBindData {
   std::vector<MultiFileColumnDefinition> schema;
   //! The method used to map local -> global columns
   MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
+
+  const HivePartitioningIndex* FindHivePartition(idx_t column) const {
+    return irs::FindBy(hive_partitioning_indexes, &HivePartitioningIndex::index,
+                       column);
+  }
+
+  //! Whether the values of a column come from the path of the file
+  bool IsPathColumn(idx_t column) const {
+    return FindHivePartition(column) || filename_idx == column;
+  }
 };
 
 //! Global state for MultiFileReads
@@ -58,7 +70,7 @@ struct MultiFileReaderGlobalState {
     : extra_columns(std::move(extra_columns_p)),
       file_list(file_list_p),
       supports_local_extra_columns(supports_local_extra_columns_p) {}
-  virtual ~MultiFileReaderGlobalState();
+  virtual ~MultiFileReaderGlobalState() = default;
 
   //! extra columns that will be produced during scanning
   const std::vector<LogicalType> extra_columns;
@@ -105,15 +117,6 @@ struct MultiFileBindData : public TableFunctionData {
   //! Whether the scan reads a planned set of partitions, or the partitions in a
   //! planned order - see PlanPartitions
   bool PlansPartitions() const { return scan_order || partitions_to_scan; }
-
-  bool IsHivePartitioningColumn(idx_t column_idx) const {
-    for (auto& hive : reader_bind.hive_partitioning_indexes) {
-      if (hive.index == column_idx) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   void Initialize(std::shared_ptr<BaseFileReader> reader) {
     initial_reader = std::move(reader);
@@ -172,7 +175,7 @@ struct MultiFileReaderData {
   std::vector<LogicalType> GetExtraColumns(
     const MultiFileReaderGlobalState& global_state) const {
     auto result = global_state.extra_columns;
-    result.insert(result.end(), extra_columns.begin(), extra_columns.end());
+    result.append_range(extra_columns);
     return result;
   }
 
@@ -181,9 +184,12 @@ struct MultiFileReaderData {
 };
 
 struct MultiFileGlobalState : public GlobalTableFunctionState {
-  explicit MultiFileGlobalState(MultiFileList& file_list_p);
+  explicit MultiFileGlobalState(MultiFileList& file_list_p)
+    : file_list(file_list_p) {}
   explicit MultiFileGlobalState(
-    std::unique_ptr<MultiFileList> owned_file_list_p);
+    std::unique_ptr<MultiFileList> owned_file_list_p)
+    : file_list(*owned_file_list_p),
+      owned_file_list(std::move(owned_file_list_p)) {}
   ~MultiFileGlobalState() override;
 
   static bool ClaimsInOrder(ClientContext& context);
@@ -212,7 +218,8 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   bool claims_in_order = true;
   std::atomic<idx_t> claim_budget{DConstants::INVALID_INDEX};
   std::atomic<idx_t> files_wanted{DConstants::INVALID_INDEX};
-  idx_t files_taken = 0;
+  std::atomic<idx_t> files_taken{0};
+  mutable std::atomic<bool> shows_progress{false};
   idx_t files_done = 0;
   idx_t run_files = 1;
   std::unique_ptr<HeldMemory> held_memory;
@@ -255,8 +262,6 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   optional_ptr<const PhysicalOperator> op;
 
   idx_t MaxThreads() const override { return max_threads; }
-
-  bool CanRemoveColumns() const { return !projection_ids.empty(); }
 };
 
 //! Lifecycle of the job a scanning thread currently holds

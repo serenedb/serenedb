@@ -33,8 +33,7 @@
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr uint32_t UNSTABLE = 0xFFFFFFFF;
@@ -524,5 +523,4 @@ size_t Transform::Apply(std::string_view input, TransformOutput& output,
   return length;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

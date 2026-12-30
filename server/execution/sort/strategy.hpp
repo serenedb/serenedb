@@ -68,8 +68,10 @@ class SortStrategy {
     ExecutionContext& context) const = 0;
   virtual std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
     ClientContext& client) const = 0;
-  virtual SinkNextBatchType NextBatch(ExecutionContext&,
-                                      OperatorSinkNextBatchInput&) const;
+  virtual SinkNextBatchType NextBatch(ExecutionContext& context,
+                                      OperatorSinkNextBatchInput& batch) const {
+    return SinkNextBatchType::READY;
+  }
   virtual SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                               OperatorSinkInput& input) const = 0;
   virtual SinkCombineResultType Combine(
@@ -77,7 +79,7 @@ class SortStrategy {
   virtual SinkFinalizeType Finalize(
     ClientContext& client, OperatorSinkFinalizeInput& finalize) const = 0;
   virtual void Synchronize(ClientContext& client, const GlobalSinkState& source,
-                           GlobalSinkState& target) const;
+                           GlobalSinkState& target) const {}
   virtual ProgressData GetSinkProgress(
     const GlobalSinkState&, const ProgressData& source_progress) const {
     return source_progress;
@@ -88,7 +90,9 @@ class SortStrategy {
   // Source Interface
   //===--------------------------------------------------------------------===//
   virtual std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const;
+    ExecutionContext& context, GlobalSourceState& gstate) const {
+    return std::make_unique<LocalSourceState>();
+  }
   virtual std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context, GlobalSinkState& sink) const = 0;
 
@@ -99,8 +103,8 @@ class SortStrategy {
   virtual void SortColumnData(ExecutionContext& context, hash_t hash_bin,
                               OperatorSinkFinalizeInput& finalize) const;
 
-  virtual void MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
-                                     OperatorSourceInput& source) const;
+  virtual void MaterializeColumnData(ExecutionContext&, idx_t,
+                                     OperatorSourceInput&) const {}
   virtual HashGroupPtr GetColumnData(idx_t hash_bin,
                                      OperatorSourceInput& source) const = 0;
   virtual irs::TrackedVector<idx_t> GetPartitionBegins(
@@ -111,8 +115,9 @@ class SortStrategy {
     GlobalSinkState& sink;
     idx_t partition_keys;
   };
-  virtual SortedGroup GetSortedGroup(idx_t hash_bin,
-                                     GlobalSinkState& gstate) const;
+  virtual SortedGroup GetSortedGroup(idx_t, GlobalSinkState&) const {
+    SDB_UNREACHABLE();
+  }
 
   // The chunk and row counts of the hash groups.
   struct ChunkRow {

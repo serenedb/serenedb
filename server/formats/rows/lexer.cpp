@@ -196,6 +196,15 @@ bool EmitShape(void* shapes, const RowCount& row) {
 
 }  // namespace
 
+#ifdef SDB_GTEST
+ScopedPortableRowRuns::ScopedPortableRowRuns(bool enable) noexcept
+  : _previous{portable_runs.exchange(enable, std::memory_order_relaxed)} {}
+
+ScopedPortableRowRuns::~ScopedPortableRowRuns() noexcept {
+  portable_runs.store(_previous, std::memory_order_relaxed);
+}
+#endif
+
 #ifdef DUCKDB_ROW_RUN_AVX512
 bool RowRunAvx512Supported() {
   static const bool supported = [] {
@@ -454,10 +463,6 @@ void RowLexer::RestartShapes(RowCursor& cursor, idx_t stop, bool quotes,
   cursor.empty_lines = empty_lines;
   cursor.line_start = line_start;
   cursor.lines = lines;
-}
-
-bool RowLexer::ScansQuotes() const {
-  return lean && dialect.quoting == RowQuoting::FIELD_START;
 }
 
 bool RowLexer::ScanQuotes(RowQuoteScan& scan, const char* data, idx_t base,
@@ -773,7 +778,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
       break;
     }
     uint64_t special_before = 0;
-    if (SHAPE) {
+    if constexpr (SHAPE) {
       special_before = after_terms;
       if (d.quoting == RowQuoting::FIELD_START && (raw_quote | after_closer)) {
         special_before |= ((raw_quote & ~in) << 1) | after_closer;
@@ -792,7 +797,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
                   (block[CSV_BLOCK_BYTES - 1] == ' ');
     quotes = quotes || raw_quote;
     ever_quoted = ever_quoted || in;
-    if (SHAPE) {
+    if constexpr (SHAPE) {
       if (ShapeBlockRows(
             terms, delims, after_terms, from_delims, pos, delimiters,
             empty_lines, line_start,
@@ -826,10 +831,10 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
         cursor.first_boundary = cursor.first_term + 1;
       }
     }
-    if (!SHAPE) {
+    if constexpr (!SHAPE) {
       lines += std::popcount(terms);
     }
-    if (EXTRACT) {
+    if constexpr (EXTRACT) {
       const uint32_t offset = static_cast<uint32_t>(pos - anchor);
       rows_out = WritePositions<4>(row_starts, offset, rows_out);
       uint32_t* block_ends = ends_out;
@@ -851,7 +856,7 @@ bool RowLexer::LeanBlocks(RowCursor& cursor, const char* data, idx_t base,
   if (pos == cursor.pos) {
     return false;
   }
-  if (SHAPE) {
+  if constexpr (SHAPE) {
     cursor.delimiters = delimiters;
     cursor.empty_lines = empty_lines;
     cursor.line_start = line_start;
@@ -908,14 +913,14 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
   auto c = cursor;
   uint32_t* rows_out = nullptr;
   uint32_t* ends_out = nullptr;
-  if (EXTRACT) {
+  if constexpr (EXTRACT) {
     fields->Reserve(end - c.pos + CSV_BLOCK_BYTES + 1);
     rows_out = fields->rows + fields->row_count;
     ends_out = fields->ends + fields->end_count;
   }
   auto fail = [&] {
     c.ok = false;
-    if (EXTRACT) {
+    if constexpr (EXTRACT) {
       fields->row_count = static_cast<idx_t>(rows_out - fields->rows);
       fields->end_count = static_cast<idx_t>(ends_out - fields->ends);
     }
@@ -986,7 +991,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
         if (track_fields && c.field_blank) {
           c.field_blank = vector.Equal(' ') == ~uint64_t(0);
         }
-        if (SHAPE) {
+        if constexpr (SHAPE) {
           c.trailing_empty = false;
           c.reopen_last = false;
         }
@@ -1401,7 +1406,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
                                     before_event) != 0;
       }
     }
-    if (SHAPE) {
+    if constexpr (SHAPE) {
       const bool skip = shapes->skip;
       const uint64_t escaped_returns =
         d.carry_on ? ((escaped & carriage_return & ~in) << 1) | escaped_cr_in
@@ -1514,7 +1519,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
           row_starts &= ~row_start;
         } else {
           dropped |= below;
-          if (EXTRACT) {
+          if constexpr (EXTRACT) {
             rows_out--;
             ends_out -= std::min(c.phase, columns);
             fields->extras.resize(fields->extras.size() - fields->open_extras);
@@ -1525,7 +1530,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
         }
         row_index--;
         dropped_rows++;
-        if (EXTRACT) {
+        if constexpr (EXTRACT) {
           for (idx_t i = events_from; i < fields->events.size(); i++) {
             if (fields->events[i].row > row_index + fields->base) {
               fields->events[i].row--;
@@ -1632,7 +1637,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
         }
       }
     }
-    if (!SHAPE) {
+    if constexpr (!SHAPE) {
       c.lines += std::popcount(
         d.physical_lines ? (d.line_break == '\n' ? line_feed : carriage_return)
                          : terms);
@@ -1640,7 +1645,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
         c.lines -= std::popcount(feeds & ((carriage << 1) | c.after_cr));
       }
     }
-    if (EXTRACT) {
+    if constexpr (EXTRACT) {
       const uint32_t offset = static_cast<uint32_t>(c.pos - c.anchor);
       rows_out = WritePositions<0>(row_starts, offset, rows_out);
       c.open_rows += std::popcount(row_starts);
@@ -1738,7 +1743,7 @@ bool RowLexer::FeedBlocks(RowCursor& cursor, const char* data, idx_t base,
     }
     c.pos += size;
   }
-  if (EXTRACT) {
+  if constexpr (EXTRACT) {
     fields->row_count = static_cast<idx_t>(rows_out - fields->rows);
     fields->end_count = static_cast<idx_t>(ends_out - fields->ends);
   }
@@ -1944,8 +1949,7 @@ RowDialect RowLineBreakSearch::CarriageTerms(RowDialect dialect) {
 
 RowLineBreakSearch::RowLineBreakSearch(RowDialect dialect,
                                        bool merge_carriage_p)
-  : lexer(CarriageTerms(std::move(dialect)), 1,
-          std::numeric_limits<idx_t>::max(), false),
+  : lexer(CarriageTerms(dialect), 1, std::numeric_limits<idx_t>::max(), false),
     merge_carriage(merge_carriage_p) {
   lexer.Start(cursor, 0, true, false);
   cursor.file_start = true;

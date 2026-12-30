@@ -170,12 +170,12 @@ void TopNRows::Share() {
     _points.push_back(
       {_columns.SortKeyOf(_rows, sorted[end - 1]), end - begin});
   }
-  _known.Add(_points);
+  _known.TryAdd(_points);
   _shared = _rows.size();
 }
 
 void TopNRows::Cut() {
-  if (_best.size() < _limit || (_is_cut && _best.size() == _limit)) {
+  if (_best.size() < _limit || IsCutToLimit()) {
     return;
   }
   ordering::SelectRows(_best.data(), _best.size(), _limit - 1,
@@ -186,7 +186,7 @@ void TopNRows::Cut() {
   _is_cut = true;
   _uncut = 0;
   _requests = 0;
-  const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
+  const std::string last = LastKey();
   _bound.TryRefresh(_known.Boundary().Key());
   if (!_bound || last < *_bound) {
     _known.Boundary().TryUpdate(duckdb::string_t{last});
@@ -196,6 +196,16 @@ void TopNRows::Cut() {
     DropCutRows();
   }
   _rows_at_cut = _rows.size();
+}
+
+void TopNRows::PublishCut() {
+  if (!IsCutToLimit()) {
+    return;
+  }
+  _bound.Refresh(_known.Boundary().Key());
+  if (const auto last = LastKey(); !_bound || last < *_bound) {
+    _known.Boundary().Update(duckdb::string_t{last});
+  }
 }
 
 void TopNRows::Tighten() {
@@ -209,11 +219,11 @@ void TopNRows::Tighten() {
 }
 
 bool TopNRows::AreBestIn(const duckdb::SortKeyBoundary& boundary) const {
-  if (!_is_cut || _best.size() != _limit) {
+  if (!IsCutToLimit()) {
     return false;
   }
   const auto bound = boundary.Key().Newest();
-  return bound && _columns.SortKeyOf(_rows, _best.back().row) <= *bound;
+  return bound && LastKey() <= *bound;
 }
 
 void TopNRows::SpaceCuts(size_t added) {

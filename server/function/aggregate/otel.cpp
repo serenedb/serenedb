@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -36,6 +37,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -140,14 +142,13 @@ template<typename T>
 void Append(irs::TrackedVector<T>& source, irs::TrackedVector<T>& target,
             const duckdb::AggregateInputData& input) {
   if (!MayMove(input)) {
-    target.insert(target.end(), source.begin(), source.end());
+    target.append_range(source);
     return;
   }
   if (target.size() < source.size()) {
     std::swap(target, source);
   }
-  target.insert(target.end(), std::make_move_iterator(source.begin()),
-                std::make_move_iterator(source.end()));
+  target.append_range(std::views::as_rvalue(source));
   source = irs::TrackedVector<T>{};
 }
 
@@ -165,12 +166,12 @@ void Write(duckdb::Vector& list, duckdb::idx_t row,
 
 template<typename T, typename Rank>
 void Normalize(irs::TrackedVector<T>& samples, Rank rank) {
-  absl::c_sort(samples, [&](const T& lhs, const T& rhs) {
-    return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
-  });
-  const auto [first, last] = std::ranges::unique(
-    samples, [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
-  samples.erase(first, last);
+  irs::containers::SortUnique(
+    samples,
+    [&](const T& lhs, const T& rhs) {
+      return lhs.ts != rhs.ts ? lhs.ts < rhs.ts : rank(lhs) > rank(rhs);
+    },
+    [](const T& lhs, const T& rhs) { return lhs.ts == rhs.ts; });
 }
 
 double Increase(double previous, double current) {
@@ -1512,7 +1513,7 @@ duckdb::AggregateFunction MakeAggregate(
 template<Counter Kind, int64_t TicksPerSecond>
 duckdb::AggregateFunction CounterFunction(const duckdb::LogicalType& ts) {
   using Op = CounterOperation<Kind, TicksPerSecond>;
-  using Result = typename Op::Result;
+  using Result = Op::Result;
   return MakeAggregate<SeriesState, Op>(
     {duckdb::LogicalType::DOUBLE, ts},
     CountsEvents(Kind) ? duckdb::LogicalType::BIGINT

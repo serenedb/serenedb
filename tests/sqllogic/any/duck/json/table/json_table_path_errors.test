@@ -1,0 +1,28 @@
+statement error
+SELECT * FROM json_each('{"a":[1,2]}', '$.a[*]');
+----
+<REGEX>:^(db error: ERROR|Binder Error): Wildcard JSON path not supported in json_each/json_tree\n$
+
+
+statement error
+SELECT * FROM json_tree('{"a":{"b":1}}', '$..b');
+----
+<REGEX>:^(db error: ERROR|Binder Error): Wildcard JSON path not supported in json_each/json_tree\n$
+
+
+statement error
+SELECT * FROM json_tree('{"a":[1,2]}', '/a/0');
+----
+<REGEX>:^(db error: ERROR|Binder Error): JSON path must start with '\$' for json_each/json_tree\n$
+
+
+statement error
+SELECT * FROM json_each('{"a":1}', '$."a');
+----
+<REGEX>:^(db error: ERROR|Binder Error): JSON path error near '\."a'\n$
+
+
+statement error
+SELECT json_extract('{"a":1}', ['$.a', NULL, '$.b']);
+----
+<REGEX>:^(db error: ERROR|Binder Error): JSON path cannot be NULL\n$

@@ -16,14 +16,6 @@
 
 namespace duckdb {
 
-FileBufferHandleGroup::FileBufferHandleGroup(
-  irs::TrackedVector<FilePin> handles_p)
-  : handles(std::move(handles_p)) {}
-
-const irs::TrackedVector<FilePin>& FileBufferHandleGroup::GetHandles() const {
-  return handles;
-}
-
 FilePin FileBufferHandleGroup::Share(idx_t index, idx_t offset, idx_t size) {
   D_ASSERT(index < handles.size());
   return handles[index].Share(offset, size);

@@ -128,6 +128,8 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
       auto pivot_value_lists = FlatVector::GetData<list_entry_t>(
         input.data[bound_pivot.group_count + aggr]);
       auto position = next[match.column + aggr]++;
+      D_ASSERT(position == column_start[match.column + aggr] ||
+               target_rows[position - 1] < match.row);
       target_rows[position] = match.row;
       sources.set_index(position,
                         pivot_value_lists[match.row].offset + match.element);

@@ -1,0 +1,54 @@
+statement ok
+CREATE TEMP TABLE candidates AS SELECT i::INT AS k, i % 4 AS bucket FROM range(-4, 33) t(i);
+
+statement ok
+INSERT INTO candidates VALUES (NULL, 1);
+
+query
+SELECT k FROM candidates
+WHERE k >= 0 AND k <= 24
+  AND k <> 0 AND k <> 1 AND k <> 2 AND k <> 3 AND k <> 4 AND k <> 5
+  AND k <> 6 AND k <> 7 AND k <> 8 AND k <> 9 AND k <> 10 AND k <> 11
+  AND k <> 12 AND k <> 13 AND k <> 14 AND k <> 15 AND k <> 16 AND k <> 17
+  AND k <> 18 AND k <> 19 AND k <> 9 AND k <> 30 AND k <> -2
+ORDER BY k;
+----
+k
+20
+21
+22
+23
+24
+
+query
+SELECT count(*) AS matching FROM candidates
+WHERE k >= 0 AND k <= 18
+  AND k <> 1 AND k <> 2 AND k <> 3 AND k <> 4 AND k <> 5 AND k <> 6
+  AND k <> 7 AND k <> 8 AND k <> 9 AND k <> 10 AND k <> 11 AND k <> 12
+  AND k <> 13 AND k <> 14 AND k <> 15 AND k <> 16 AND k <> 17 AND k <> 18
+  AND k <= 0 AND k <> 0;
+----
+matching
+0
+
+query
+SELECT a.k AS value_a, b.bucket AS bucket_b
+FROM candidates a JOIN candidates b ON a.k = b.k
+WHERE a.k BETWEEN 1 AND 22 AND b.k > 0
+  AND a.k <> 1 AND a.k <> 3 AND a.k <> 5 AND a.k <> 7 AND a.k <> 9
+  AND a.k <> 11 AND a.k <> 13 AND a.k <> 15 AND a.k <> 17 AND a.k <> 19
+  AND b.k <> 2 AND b.k <> 4 AND b.k <> 6 AND b.k <> 8 AND b.k <> 10
+  AND b.k <> 12 AND b.k <> 14 AND b.k <> 16 AND b.k <> 18 AND b.k <> 21
+  AND b.k <> 17
+ORDER BY a.k;
+----
+value_a	bucket_b
+20	0
+22	2
+
+query
+SELECT count(*) AS matching FROM candidates
+WHERE k NOT IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, NULL);
+----
+matching
+0

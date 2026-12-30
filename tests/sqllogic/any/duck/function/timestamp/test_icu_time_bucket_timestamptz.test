@@ -1160,7 +1160,12 @@ select time_bucket('1 microseconds'::interval, '294247-01-10 04:00:54.775+00'::t
 ----
 294247-01-09 20:00:54.775-08
 
+onlyif duckdb
 statement error Can't bucket using zero days
+SELECT TIME_BUCKET(CAST('0.' AS INTERVAL), CAST('2000-01-01 00:00:00+00' AS TIMESTAMPTZ));
+
+skipif duckdb
+statement error Period must be greater than 0
 SELECT TIME_BUCKET(CAST('0.' AS INTERVAL), CAST('2000-01-01 00:00:00+00' AS TIMESTAMPTZ));
 
 query

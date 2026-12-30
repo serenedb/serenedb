@@ -57,18 +57,21 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -459,7 +462,6 @@ constexpr uint16_t kNumericPositiveInfinity = 0xD000;
 constexpr uint16_t kNumericNegativeInfinity = 0xF000;
 constexpr uint16_t kNumericDscaleMask = 0x3FFF;
 constexpr uint16_t kNumericBase = 10000;
-constexpr int kNumericDigitPow10[] = {1, 10, 100, 1000};
 
 struct PgNumeric {
   int16_t weight;
@@ -519,16 +521,17 @@ uint64_t SmallNumericMagnitude(const PgNumeric& value, int32_t scale) {
     if (below >= 4) {
       group = 0;
     } else if (below > 0) {
-      group = static_cast<uint32_t>(group / duckdb::PowerOfTen(below) *
-                                    duckdb::PowerOfTen(below));
+      group =
+        static_cast<uint32_t>(group / duckdb::kPowersOfTen<uint64_t>[below] *
+                              duckdb::kPowersOfTen<uint64_t>[below]);
     }
     const int32_t target = exponent + scale;
     if (target >= 0) {
-      acc += group * duckdb::PowerOfTen(target);
+      acc += group * duckdb::kPowersOfTen<uint64_t>[target];
     } else if (target > -4) {
-      acc += group / duckdb::PowerOfTen(-target);
-      round_digit =
-        static_cast<uint32_t>(group / duckdb::PowerOfTen(-target - 1) % 10);
+      acc += group / duckdb::kPowersOfTen<uint64_t>[-target];
+      round_digit = static_cast<uint32_t>(
+        group / duckdb::kPowersOfTen<uint64_t>[-target - 1] % 10);
     } else if (target == -4) {
       round_digit = group / 1000;
     }
@@ -569,7 +572,7 @@ bool PgNumericMagnitude(const PgNumeric& value, int32_t scale,
       const int exponent = 4 * (weight - i) + k;
       const int target = exponent + scale;
       const int digit =
-        exponent < -dscale ? 0 : (group / kNumericDigitPow10[k]) % 10;
+        exponent < -dscale ? 0 : (group / duckdb::kPowersOfTen<int>[k]) % 10;
       if (target >= 0) {
         if (checked && (acc > kMaxTenth || (acc == kMaxTenth && digit > 5))) {
           return false;
@@ -674,11 +677,9 @@ PgDecimalRead PgDecimalMagnitude(const DeserializeContext& context,
   }
   const auto& decimal =
     irs::utils::downCast<duckdb::DecimalTypeInfo>(type.GetTypeInfo());
-  const auto& limit = duckdb::Hugeint::POWERS_OF_TEN[decimal.width];
   if (!IsFinite(value) ||
       !PgNumericMagnitude(value, decimal.scale, magnitude) ||
-      magnitude >=
-        absl::MakeUint128(static_cast<uint64_t>(limit.upper), limit.lower)) {
+      magnitude >= duckdb::kPowersOfTen<absl::uint128>[decimal.width]) {
     THROW_SQL_ERROR(
       ERR_CODE(value.sign == kNumericNaN ? ERRCODE_FEATURE_NOT_SUPPORTED
                                          : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -825,7 +826,7 @@ struct BoolText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     bool value = false;
-    if (!duckdb::TryCastStringBool(data.data(), data.size(), value,
+    if (!duckdb::TryCastStringBool(data, value,
                                    /*strict=*/false)) {
       return false;
     }
@@ -848,13 +849,8 @@ duckdb::TextParsed ParsePgText(const DeserializeContext& ctx,
   if constexpr (duckdb::TextParse::INTEGER<T> || std::is_floating_point_v<T>) {
     return duckdb::TextParse::Number<PG>(data.data(), data.size(),
                                          ReadLimit(ctx, data), '.', out);
-  } else if constexpr (std::is_same_v<T, duckdb::date_t>) {
-    return duckdb::TextParse::Date<PG>(data.data(), data.size(), out);
-  } else if constexpr (std::is_same_v<T, duckdb::dtime_t> ||
-                       std::is_same_v<T, duckdb::dtime_ns_t>) {
-    return duckdb::TextParse::Time<PG>(data.data(), data.size(), out);
   } else {
-    return duckdb::TextParse::Timestamp<PG>(data.data(), data.size(), out);
+    return duckdb::TextParse::Temporal<PG>(data.data(), data.size(), out);
   }
 }
 
@@ -1028,8 +1024,7 @@ void FillDeserializeContext(duckdb::ClientContext& client,
       context.today = duckdb::ICUDateFunc::LocalToday(
         context.session_calendar->GetTimeZone(), now);
     }
-    if (context.session_calendar &&
-        std::strcmp(context.session_calendar->GetType(), "gregorian") == 0) {
+    if (context.session_calendar && context.session_calendar->IsGregorian()) {
       context.session_lut =
         duckdb::ZoneLUT::Get(context.session_calendar->GetTimeZone());
     }
@@ -1219,19 +1214,13 @@ struct EnumCore {
     if (pos < 0) {
       return false;
     }
-    switch (duckdb::EnumType::GetPhysicalType(type)) {
-      case duckdb::PhysicalType::UINT8:
-        sink.template Enum<uint8_t>(static_cast<uint8_t>(pos));
+    return irs::ResolveOr<duckdb::EnumTypes>(
+      duckdb::EnumType::GetPhysicalType(type),
+      [&]<typename T> IRS_FORCE_INLINE {
+        sink.template Enum<T>(static_cast<T>(pos));
         return true;
-      case duckdb::PhysicalType::UINT16:
-        sink.template Enum<uint16_t>(static_cast<uint16_t>(pos));
-        return true;
-      case duckdb::PhysicalType::UINT32:
-        sink.template Enum<uint32_t>(static_cast<uint32_t>(pos));
-        return true;
-      default:
-        return false;
-    }
+      },
+      [] { return false; });
   }
 };
 
@@ -1246,8 +1235,7 @@ struct BitBin {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     // PG bit binary: int32 nbits + ceil(nbits/8) bytes, bits MSB-first from
-    // bit 0 with trailing zero padding in the last byte. Read them out into a
-    // "0101" string and let the bit cast build the DuckDB bitstring.
+    // bit 0 with trailing zero padding in the last byte.
     if (data.size() < 4) {
       return false;
     }
@@ -1259,13 +1247,9 @@ struct BitBin {
     if (data.size() < 4 + nbytes) {
       return false;
     }
-    std::string bits;
-    bits.reserve(static_cast<size_t>(nbits));
-    for (int32_t b = 0; b < nbits; ++b) {
-      const auto byte = static_cast<uint8_t>(data[4 + b / 8]);
-      bits += ((byte >> (7 - b % 8)) & 1) ? '1' : '0';
-    }
-    return sink.Bit(bits);
+    sink.BitBytes(reinterpret_cast<const uint8_t*>(data.data()) + 4,
+                  static_cast<duckdb::idx_t>(nbits));
+    return true;
   }
 };
 
@@ -1494,7 +1478,7 @@ bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
   const auto fn = GetDeserialization<VectorSink>(child_type, format);
-  if (fn == nullptr) {
+  if (!fn) {
     return false;
   }
   VectorSink sink{child, index};
@@ -1509,7 +1493,7 @@ bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
 // re-resolving per field. STRUCT uses its field types; MAP its key/value.
 const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   DeserializeContext& ctx, const duckdb::LogicalType& type, VarFormat format) {
-  if (ctx.record_cache == nullptr) {
+  if (!ctx.record_cache) {
     ctx.record_cache = std::make_unique<RecordDeserializers>();
   }
   const auto key = reinterpret_cast<uintptr_t>(&type.GetTypeInfo()) |
@@ -1526,7 +1510,6 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
       const auto& children = duckdb::StructType::GetChildTypes(type);
       fns.reserve(children.size());
       for (const auto& [name, child_type] : children) {
-        (void)name;
         fns.push_back(GetDeserialization<VectorSink>(child_type, format));
       }
     }
@@ -1807,12 +1790,12 @@ std::string_view ResolveArrayLeaf(std::string_view raw, std::string& scratch,
   is_null = false;
   if (!raw.empty() && raw.front() == '"') {
     const std::string_view inner = raw.substr(1, raw.size() - 2);
-    if (inner.find('\\') == std::string_view::npos) {
+    if (!inner.contains('\\')) {
       return inner;
     }
     return Unbackslash(inner, scratch);
   }
-  if (raw.find('\\') == std::string_view::npos) {
+  if (!raw.contains('\\')) {
     is_null = IsNullElement(raw);
     return raw;
   }
@@ -1876,8 +1859,7 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
 std::string_view ResolveRecordField(std::string_view raw, std::string& scratch,
                                     bool& is_null) {
   is_null = false;
-  if (raw.find('"') == std::string_view::npos &&
-      raw.find('\\') == std::string_view::npos) {
+  if (!raw.contains('"') && !raw.contains('\\')) {
     is_null = raw.empty();
     return raw;
   }
@@ -2299,7 +2281,7 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
     inet.address.upper = 0;
     inet.address.lower = absl::big_endian::Load<uint32_t>(addr);
   }
-  if (Cidr && ipaddress_has_host_bits(&inet)) {
+  if (Cidr && ipaddress_has_host_bits(inet)) {
     return false;
   }
   StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
@@ -2310,21 +2292,12 @@ bool DeserializeBinaryInet(DeserializeContext&, std::string_view data,
 template<bool Cidr>
 bool DeserializeTextInet(DeserializeContext&, std::string_view data,
                          duckdb::Vector& vec, duckdb::idx_t row) {
-  INET_IPAddress inet;
-  try {
-    inet = Cidr ? cidr_from_string(data.data(), data.size())
-                : ipaddress_from_string(data.data(), data.size());
-  } catch (...) {
+  const auto inet = Cidr ? cidr_from_string(data) : ipaddress_from_string(data);
+  if (!inet || (Cidr && ipaddress_has_host_bits(*inet))) {
     return false;
   }
-  if (inet.type == INET_IP_ADDRESS_INVALID) {
-    return false;
-  }
-  if (Cidr && ipaddress_has_host_bits(&inet)) {
-    return false;
-  }
-  StoreInet(vec, row, inet.type, inet.address.upper, inet.address.lower,
-            inet.mask);
+  StoreInet(vec, row, inet->type, inet->address.upper, inet->address.lower,
+            inet->mask);
   return true;
 }
 
@@ -2713,7 +2686,7 @@ DeserializationFunction<Sink> GetDeserialization(
                              Nested<DeserializeTextRange>, Sink>(binary);
       }
       if (const auto geometric = GeometricOf(type)) {
-        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+        return irs::Resolve(*geometric, [&]<Geometric Kind> {
           return SelectDecoder<Nested<DeserializeBinaryGeometric<Kind>>,
                                Nested<DeserializeTextGeometric<Kind>>, Sink>(
             binary);
@@ -2785,7 +2758,7 @@ bool BinaryNumericShape(std::string_view data, NumericShape& shape) {
       if (exponent < -shape.scale) {
         return true;
       }
-      if ((group / kNumericDigitPow10[k]) % 10 != 0) {
+      if ((group / duckdb::kPowersOfTen<int>[k]) % 10 != 0) {
         shape.integral = std::max(exponent + 1, 0);
         return true;
       }

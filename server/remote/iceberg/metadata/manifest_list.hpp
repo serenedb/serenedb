@@ -14,15 +14,16 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
+#include "server/remote/iceberg/metadata/record_columns.hpp"
 
 namespace duckdb {
 
@@ -32,30 +33,27 @@ using sequence_number_t = int64_t;
 
 struct FieldSummary {
  public:
+  static constexpr auto Columns() {
+    using sdb::remote::RecordColumn;
+    return std::tuple{
+      RecordColumn{
+        "contains_null", 509, &FieldSummary::contains_null, {.required = true}},
+      RecordColumn{"contains_nan", 518, &FieldSummary::contains_nan},
+      RecordColumn{"lower_bound", 510, &FieldSummary::lower_bound},
+      RecordColumn{"upper_bound", 511, &FieldSummary::upper_bound},
+    };
+  }
+
+ public:
   bool contains_null = false;
-  //! Optional
-  std::optional<bool> contains_nan = false;
-  //! Optional
-  Value lower_bound;
-  //! Optional
-  Value upper_bound;
-};
-
-struct ManifestPartitions {
- public:
-  void Create(const IcebergTableMetadata& metadata,
-              const IcebergTableSchema& target_schema,
-              const IcebergPartitionSpec& partition_spec,
-              std::span<const IcebergManifestEntry> entries);
-
- public:
-  bool has_partitions = false;
-  std::vector<FieldSummary> field_summary;
+  std::optional<bool> contains_nan;
+  Value lower_bound{LogicalType::BLOB};
+  Value upper_bound{LogicalType::BLOB};
 };
 
 struct IcebergManifestCounts {
  public:
-  static IcebergManifestCounts Zero();
+  static IcebergManifestCounts Zero() { return {0, 0, 0, 0, 0, 0}; }
 
   bool FilesComplete() const {
     return added_files_count && existing_files_count && deleted_files_count;
@@ -66,9 +64,9 @@ struct IcebergManifestCounts {
   bool Complete() const { return FilesComplete() && RowsComplete(); }
 
  public:
-  std::optional<idx_t> added_files_count;
-  std::optional<idx_t> existing_files_count;
-  std::optional<idx_t> deleted_files_count;
+  std::optional<uint32_t> added_files_count;
+  std::optional<uint32_t> existing_files_count;
+  std::optional<uint32_t> deleted_files_count;
   std::optional<idx_t> added_rows_count;
   std::optional<idx_t> existing_rows_count;
   std::optional<idx_t> deleted_rows_count;
@@ -98,27 +96,76 @@ struct IcebergManifestMetadata {
     std::optional<int32_t> partition_spec_id = std::nullopt);
 
  public:
-  const int32_t schema_id;
-  const int32_t partition_spec_id;
-  const int32_t format_version;
-  const IcebergManifestContentType content;
+  int32_t schema_id;
+  int32_t partition_spec_id;
+  int32_t format_version;
+  IcebergManifestContentType content;
 };
 
-irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
+child_list_t<Value> GetManifestMetadata(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata);
 
 struct IcebergManifestFile {
  public:
+  static constexpr auto Columns() {
+    using File = IcebergManifestFile;
+    using sdb::remote::RecordColumn;
+    constexpr sdb::remote::ColumnRules kCount{.written_non_null = true};
+    constexpr sdb::remote::ColumnRules kSinceV2{
+      .since = 2, .required = true, .zero_if_missing = true};
+    return std::tuple{
+      RecordColumn{
+        "manifest_path", 500, &File::manifest_path, {.required = true}},
+      RecordColumn{
+        "manifest_length", 501, &File::manifest_length, {.required = true}},
+      RecordColumn{
+        "partition_spec_id", 502, &File::partition_spec_id, {.required = true}},
+      RecordColumn{
+        "added_snapshot_id", 503, &File::added_snapshot_id, {.required = true}},
+      RecordColumn{
+        "added_files_count", 504,
+        [](auto& file) -> auto& { return file.counts.added_files_count; },
+        kCount},
+      RecordColumn{
+        "existing_files_count", 505,
+        [](auto& file) -> auto& { return file.counts.existing_files_count; },
+        kCount},
+      RecordColumn{
+        "deleted_files_count", 506,
+        [](auto& file) -> auto& { return file.counts.deleted_files_count; },
+        kCount},
+      RecordColumn{
+        "added_rows_count", 512,
+        [](auto& file) -> auto& { return file.counts.added_rows_count; },
+        kCount},
+      RecordColumn{
+        "existing_rows_count", 513,
+        [](auto& file) -> auto& { return file.counts.existing_rows_count; },
+        kCount},
+      RecordColumn{
+        "deleted_rows_count", 514,
+        [](auto& file) -> auto& { return file.counts.deleted_rows_count; },
+        kCount},
+      RecordColumn{"partitions", 507, &File::partitions, {.nested_ids = {508}}},
+      RecordColumn{"content", 517, &File::content, kSinceV2},
+      RecordColumn{"sequence_number", 515, &File::sequence_number, kSinceV2},
+      RecordColumn{"min_sequence_number", 516, &File::min_sequence_number,
+                   kSinceV2},
+      RecordColumn{"first_row_id", 520, &File::first_row_id, {.since = 3}},
+    };
+  }
+
+ public:
   //! Path to the manifest AVRO file
   std::string manifest_path;
   //! Length of the manifest file in bytes
-  int64_t manifest_length;
+  int64_t manifest_length = 0;
   //! The id of the partition spec referenced by this manifest (and the data
   //! files that are part of it)
-  int32_t partition_spec_id;
+  int32_t partition_spec_id = 0;
   //! either data or deletes
-  IcebergManifestContentType content;
+  IcebergManifestContentType content = IcebergManifestContentType::DATA;
   std::optional<sequence_number_t> first_row_id;
   //! sequence_number when manifest was added to table (0 for Iceberg v1)
   std::optional<sequence_number_t> sequence_number;
@@ -126,15 +173,16 @@ struct IcebergManifestFile {
   std::optional<int64_t> added_snapshot_id;
   //! The count fields were optional in V1 manifest lists. A missing count means
   //! unknown/non-zero, not zero.
-  std::optional<IcebergManifestCounts> counts;
+  IcebergManifestCounts counts;
   //! The field summaries of the partition (if present)
-  ManifestPartitions partitions;
+  std::vector<FieldSummary> partitions;
 
  public:
-  IcebergManifestFile(std::string manifest_path_p)
-    : manifest_path(std::move(manifest_path_p)) {}
-
   void SetCountsFromEntries(std::span<const IcebergManifestEntry> entries);
+  void SetPartitionsFromEntries(const IcebergTableMetadata& metadata,
+                                const IcebergTableSchema& target_schema,
+                                const IcebergPartitionSpec& partition_spec,
+                                std::span<const IcebergManifestEntry> entries);
 };
 
 //! Snapshot metrics gathered for a manifest
@@ -173,40 +221,11 @@ struct IcebergManifestMetrics {
 
 struct IcebergManifestListEntry {
  public:
+  IcebergManifestListEntry() = default;
   IcebergManifestListEntry(IcebergManifestFile file) : file(std::move(file)) {}
   IcebergManifestListEntry(IcebergManifestFile file,
                            IcebergManifestMetadata manifest_metadata)
-    : file(std::move(file)), manifest_metadata(std::move(manifest_metadata)) {}
-  IcebergManifestListEntry(const IcebergManifestListEntry&) = default;
-  IcebergManifestListEntry(IcebergManifestListEntry&&) = default;
-  IcebergManifestListEntry& operator=(const IcebergManifestListEntry& other) {
-    if (this != &other) {
-      file = other.file;
-      manifest_entries = other.manifest_entries;
-      metrics = other.metrics;
-      if (other.manifest_metadata) {
-        manifest_metadata.reset();
-        manifest_metadata.emplace(*other.manifest_metadata);
-      } else {
-        manifest_metadata.reset();
-      }
-    }
-    return *this;
-  }
-  IcebergManifestListEntry& operator=(IcebergManifestListEntry&& other) {
-    if (this != &other) {
-      file = std::move(other.file);
-      manifest_entries = std::move(other.manifest_entries);
-      metrics = std::move(other.metrics);
-      if (other.manifest_metadata) {
-        manifest_metadata.reset();
-        manifest_metadata.emplace(*other.manifest_metadata);
-      } else {
-        manifest_metadata.reset();
-      }
-    }
-    return *this;
-  }
+    : file(std::move(file)), manifest_metadata(manifest_metadata) {}
 
  public:
   static IcebergManifestListEntry CreateFromEntries(
@@ -247,7 +266,9 @@ struct IcebergManifestList {
 
  public:
   const irs::TrackedVector<IcebergManifestListEntry>& GetManifestFilesConst()
-    const;
+    const {
+    return manifest_entries;
+  }
   const std::string& GetPath() const { return path; }
   sequence_number_t GetSequenceNumber() const { return sequence_number; }
 
@@ -266,10 +287,11 @@ struct IcebergManifestList {
     manifest_entries.push_back(std::move(manifest_file));
   }
 
-  irs::TrackedVector<IcebergManifestListEntry> GetManifestListEntries();
+  irs::TrackedVector<IcebergManifestListEntry> GetManifestListEntries() {
+    return std::move(manifest_entries);
+  }
 
  public:
-  static LogicalType FieldSummaryType();
   static void LoadManifestFiles(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata, ClientContext& context,
@@ -287,28 +309,6 @@ struct IcebergManifestList {
 };
 
 namespace manifest_list {
-
-static constexpr const int32_t MANIFEST_PATH = 500;
-static constexpr const int32_t MANIFEST_LENGTH = 501;
-static constexpr const int32_t PARTITION_SPEC_ID = 502;
-static constexpr const int32_t CONTENT = 517;
-static constexpr const int32_t SEQUENCE_NUMBER = 515;
-static constexpr const int32_t MIN_SEQUENCE_NUMBER = 516;
-static constexpr const int32_t ADDED_SNAPSHOT_ID = 503;
-static constexpr const int32_t ADDED_FILES_COUNT = 504;
-static constexpr const int32_t EXISTING_FILES_COUNT = 505;
-static constexpr const int32_t DELETED_FILES_COUNT = 506;
-static constexpr const int32_t ADDED_ROWS_COUNT = 512;
-static constexpr const int32_t EXISTING_ROWS_COUNT = 513;
-static constexpr const int32_t DELETED_ROWS_COUNT = 514;
-static constexpr const int32_t PARTITIONS = 507;
-static constexpr const int32_t PARTITIONS_ELEMENT = 508;
-static constexpr const int32_t FIELD_SUMMARY_CONTAINS_NULL = 509;
-static constexpr const int32_t FIELD_SUMMARY_CONTAINS_NAN = 518;
-static constexpr const int32_t FIELD_SUMMARY_LOWER_BOUND = 510;
-static constexpr const int32_t FIELD_SUMMARY_UPPER_BOUND = 511;
-static constexpr const int32_t KEY_METADATA = 519;
-static constexpr const int32_t FIRST_ROW_ID = 520;
 
 void WriteToFile(const IcebergTableMetadata& table_metadata,
                  const IcebergManifestList& manifest_list,

@@ -30,8 +30,9 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/http_exception.hpp"
@@ -43,13 +44,10 @@ namespace {
 constexpr const char* kHttpSecret[] = {"http"};
 
 std::string Join(std::string_view base, std::string_view segment) {
-  while (!base.empty() && base.back() == '/') {
-    base.remove_suffix(1);
-  }
-  while (!segment.empty() && segment.front() == '/') {
+  while (segment.starts_with('/')) {
     segment.remove_prefix(1);
   }
-  return absl::StrCat(base, "/", segment);
+  return absl::StrCat(url::WithoutSlashes(base), "/", segment);
 }
 
 [[noreturn]] void HfUrlError(std::string_view url) {
@@ -86,15 +84,12 @@ std::string NextPage(std::string_view link) {
 HfUrl ParseHf(std::string_view path,
               duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto url = HfUrl::Parse(path);
-  auto endpoint = Setting<std::string>(opener, "hf_endpoint", {});
+  auto endpoint = Setting<duckdb::HfEndpointSetting>(opener);
   if (endpoint.empty()) {
     endpoint = cloud::Env("HF_ENDPOINT");
   }
-  while (endpoint.ends_with('/')) {
-    endpoint.pop_back();
-  }
-  if (!endpoint.empty()) {
-    url.endpoint = std::move(endpoint);
+  if (const auto host = url::WithoutSlashes(endpoint); !host.empty()) {
+    url.endpoint = host;
   }
   return url;
 }
@@ -117,8 +112,6 @@ HttpStore::HttpStore(std::string url, std::string display,
   _options = std::move(options);
 }
 
-std::string HttpStore::Display(std::string_view) const { return _display; }
-
 void HttpStore::Prepare(const Call& call, std::string& url,
                         http::HeaderMap& headers, Attempts&) {
   url = _url;
@@ -134,8 +127,8 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
 
 irs::TrackedVector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
-  if (path.find('*') != std::string::npos && opener &&
-      !Setting(opener, "allow_asterisks_in_http_paths", false)) {
+  if (path.contains('*') && opener &&
+      !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
     throw duckdb::InvalidInputException(
       "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
       "allow_asterisks_in_http_paths = true;` to allow this behaviour");
@@ -273,7 +266,7 @@ irs::TrackedVector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const auto pattern = url.path;
   const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);
-  const auto limit = Setting<uint64_t>(opener, "hf_max_per_page", 0);
+  const auto limit = Setting<duckdb::HfMaxPerPageSetting>(opener);
   std::vector<std::string> files;
   std::vector<std::string> directories{
     slash == std::string::npos ? std::string{} : url.path.substr(0, slash)};
@@ -290,12 +283,12 @@ irs::TrackedVector<duckdb::OpenFileInfo> HfFileSystem::Glob(
                                 page);
     }
     if (response.status != 200) {
-      const auto code = duckdb::ToHTTPStatusCode(response.status);
+      const std::string reason{
+        sdb::network::http::ReasonPhrase(response.status)};
       throw duckdb::HTTPException(
-        response.status, response.body, response.headers,
-        duckdb::HTTPStatusMessage(code), "HTTP %s error %s '%s' (HTTP %d %s)",
-        "GET", "listing", page, static_cast<int>(response.status),
-        duckdb::HTTPStatusMessage(code));
+        response.status, response.body, response.headers, reason,
+        "HTTP %s error %s '%s' (HTTP %d %s)", "GET", "listing", page,
+        static_cast<int>(response.status), reason);
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

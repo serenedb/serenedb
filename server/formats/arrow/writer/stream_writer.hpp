@@ -20,8 +20,7 @@
 #include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
 #include "server/function/copy_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ArrowFieldMetadata {
   idx_t column_index;
@@ -83,5 +82,4 @@ struct ArrowStreamWriter {
   ArrowSchemaWrapper schema;
 };
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

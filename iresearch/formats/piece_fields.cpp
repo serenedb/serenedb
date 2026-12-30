@@ -34,6 +34,7 @@
 #include "iresearch/utils/automaton/conjunction_acceptor.hpp"
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -60,20 +61,8 @@ TermBound SeekTerm(const PieceTermReader& field, bytes_view term,
     exact |= order == 0;
     return order < 0;
   };
-  size_t lo = 0;
-  size_t hi = field.size();
-  if (near != 0) {
-    lo = GallopIndex(near, hi, below);
-    return {lo, exact};
-  }
-  while (lo < hi) {
-    const auto middle = lo + (hi - lo) / 2;
-    if (below(middle)) {
-      lo = middle + 1;
-    } else {
-      hi = middle;
-    }
-  }
+  const auto lo = near != 0 ? GallopIndex(near, field.size(), below)
+                            : PartitionIndex(0, field.size(), below);
   return {lo, exact};
 }
 
@@ -254,7 +243,7 @@ SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
 
 PieceTermReader::PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                                  uint32_t width) noexcept
-  : _owner{&owner}, _meta{std::move(meta)} {
+  : _owner{&owner}, _meta{meta} {
   key_width = width;
 }
 
@@ -350,15 +339,6 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
   }
 }
 
-void PieceTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
-  ReadPostingDocs(*this, Lookup(term), acceptor);
-}
-
-void PieceTermReader::ReadDocs(const PostingMeta& meta,
-                               Acceptor acceptor) const {
-  ReadPostingDocs(*this, meta, acceptor);
-}
-
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
                                  TermVisitor visit) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
@@ -423,7 +403,7 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
   FieldMeta meta{reader.id(), props.index_features};
   meta.norm = props.norm;
   meta.dict = dict;
-  auto& field = _fields->AddPiece(std::move(meta), reader.key_width);
+  auto& field = _fields->AddPiece(meta, reader.key_width);
   const bool freq =
     IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
   uint64_t total_freq = 0;
@@ -479,7 +459,7 @@ PieceTermReader& PieceFieldWriter::BeginSlot(field_id id, DictRef dict) {
   _pw.BeginField({});
   FieldMeta meta{id, IndexFeatures::None};
   meta.dict = dict;
-  return _fields->AddPiece(std::move(meta), 0);
+  return _fields->AddPiece(meta, 0);
 }
 
 void PieceFieldWriter::EndSlot(PieceTermReader& field,
@@ -490,7 +470,5 @@ void PieceFieldWriter::EndSlot(PieceTermReader& field,
   _pw.EndField();
   _fields->SealPiece(field, posting.meta.docs_count, 0);
 }
-
-void PieceFieldWriter::end() { _pw.End(); }
 
 }  // namespace irs

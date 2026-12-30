@@ -528,7 +528,7 @@ Multirange<typename Traits::Element> MultirangeUnion(
   const Multirange<typename Traits::Element>& left,
   const Multirange<typename Traits::Element>& right) {
   auto ranges = left;
-  ranges.insert(ranges.end(), right.begin(), right.end());
+  ranges.append_range(right);
   return Normalize<Traits>(std::move(ranges));
 }
 
@@ -844,7 +844,7 @@ bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
 template<typename Traits>
 bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
                  duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  using T = typename Traits::Element;
+  using T = Traits::Element;
   duckdb::Vector lower_text{duckdb::LogicalType::VARCHAR, count};
   duckdb::Vector upper_text{duckdb::LogicalType::VARCHAR, count};
   std::vector<uint8_t> flags(count);

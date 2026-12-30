@@ -30,7 +30,8 @@ struct IcebergDeleteScanInfo : public TableFunctionInfo {
 };
 
 struct IcebergDeleteFileReader : public MultiFileReader {
-  IcebergDeleteFileReader(std::shared_ptr<TableFunctionInfo> function_info);
+  IcebergDeleteFileReader(std::shared_ptr<TableFunctionInfo> function_info)
+    : function_info(std::move(function_info)) {}
 
   std::shared_ptr<MultiFileList> CreateFileList(
     ClientContext& context, const std::vector<std::string>& paths,
@@ -41,7 +42,9 @@ struct IcebergDeleteFileReader : public MultiFileReader {
             MultiFileReaderBindData& bind_data) override;
 
   static std::unique_ptr<MultiFileReader> CreateInstance(
-    const BoundTableFunction& table);
+    const BoundTableFunction& table) {
+    return std::make_unique<IcebergDeleteFileReader>(table.function_info);
+  }
 
  public:
   std::shared_ptr<TableFunctionInfo> function_info;

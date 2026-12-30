@@ -11,13 +11,16 @@
 
 #include "server/remote/postgres/hstore.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <ranges>
 #include <string_view>
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
@@ -29,20 +32,9 @@ struct HstorePair {
 
 namespace {
 
-bool IsSpace(const char c) {
-  const auto u = static_cast<unsigned char>(c);
-  return std::isspace(u);
-}
-
-void SkipWhitespace(std::string_view input, size_t& pos) {
-  while (pos < input.size() && IsSpace(input[pos])) {
-    ++pos;
-  }
-}
-
 std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
                                               size_t& pos, bool is_key) {
-  SkipWhitespace(input, pos);
+  pos = irs::SkipSpaces(input, pos);
   if (pos >= input.size()) {
     return nullptr;
   }
@@ -76,7 +68,7 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
   auto terminator = is_key ? '=' : ',';
   while (pos < input.size()) {
     char c = input[pos];
-    if (std::isspace(static_cast<unsigned char>(c)) || c == terminator) {
+    if (absl::ascii_isspace(c) || c == terminator) {
       break;
     }
     if (c == '\\') {
@@ -104,7 +96,7 @@ std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
 }
 
 void ExpectArrow(std::string_view input, size_t& pos) {
-  SkipWhitespace(input, pos);
+  pos = irs::SkipSpaces(input, pos);
   if (pos + 1 >= input.size() || input[pos] != '=' || input[pos + 1] != '>') {
     throw InvalidInputException(
       "syntax error in hstore, near \"%c\" at position %d",
@@ -117,7 +109,7 @@ irs::TrackedVector<HstorePair> ParseHstore(std::string_view input) {
   irs::TrackedVector<HstorePair> pairs;
   size_t pos = 0;
 
-  SkipWhitespace(input, pos);
+  pos = irs::SkipSpaces(input, pos);
   while (pos < input.size()) {
     auto key = ReadToken(input, pos, /* is_key = */ true);
     D_ASSERT(key);
@@ -126,7 +118,7 @@ irs::TrackedVector<HstorePair> ParseHstore(std::string_view input) {
     pairs.push_back({std::move(*key), std::move(value)});
 
     // Expect comma or end
-    SkipWhitespace(input, pos);
+    pos = irs::SkipSpaces(input, pos);
     if (pos >= input.size()) {
       break;
     }
@@ -136,7 +128,7 @@ irs::TrackedVector<HstorePair> ParseHstore(std::string_view input) {
         static_cast<int>(pos));
     }
     ++pos;
-    SkipWhitespace(input, pos);
+    pos = irs::SkipSpaces(input, pos);
   }
 
   return pairs;
@@ -152,12 +144,12 @@ void PostgresHstoreGetFun(DataChunk& args, ExpressionState& state,
     [&](string_t hstore, string_t key) -> std::optional<string_t> {
       auto pairs = ParseHstore(hstore.AsView());
 
-      for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
-        if (it->key == key.AsView()) {
-          if (!it->value) {
+      for (const auto& pair : std::views::reverse(pairs)) {
+        if (pair.key == key.AsView()) {
+          if (!pair.value) {
             return std::nullopt;
           }
-          return StringVector::AddString(result, *it->value);
+          return StringVector::AddString(result, *pair.value);
         }
       }
       return std::nullopt;

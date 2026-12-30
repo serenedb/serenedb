@@ -35,9 +35,6 @@ namespace duckdb {
 
 using namespace duckdb_parquet;  // NOLINT
 
-using duckdb_parquet::ConvertedType;
-using duckdb_parquet::FieldRepetitionType;
-
 class StructColumnWriterState : public ColumnWriterState {
  public:
   StructColumnWriterState(const Allocator& allocator,
@@ -183,7 +180,7 @@ idx_t StructColumnWriter::FinalizeSchema(
     schema_element.__isset.field_id = true;
     schema_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
   }
-  schemas.push_back(std::move(schema_element));
+  schemas.push_back(schema_element);
 
   idx_t unique_columns = 0;
   for (auto& child_writer : child_writers) {

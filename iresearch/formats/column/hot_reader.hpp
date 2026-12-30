@@ -49,8 +49,7 @@ class HotChunkStats final {
 
  private:
   TrackedFlatHashMap<const void*, duckdb::BaseStatistics> _full;
-  TrackedFlatHashMap<const void*, std::unique_ptr<duckdb::DistinctStatistics>>
-    _full_distinct;
+  TrackedNodeHashMap<const void*, duckdb::DistinctStatistics> _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
 

@@ -12,6 +12,7 @@
 #include "server/function/scalar/json/structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -71,10 +72,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode&& other) noexcept {
 static void DetachChildren(JSONStructureNode& node,
                            irs::TrackedVector<JSONStructureNode>& pending) {
   for (auto& description : node.descriptions) {
-    irs::containers::ReserveMore(pending, description.children.size());
-    for (auto& child : description.children) {
-      pending.push_back(std::move(child));
-    }
+    pending.append_range(std::views::as_rvalue(description.children));
     description.children.clear();
   }
 }
@@ -534,7 +532,7 @@ bool JSONStructureNode::EliminateCandidateFormats(
       continue;
     }
 
-    const auto success = [&]() -> bool {
+    const auto success = [&] -> bool {
       switch (type) {
         case LogicalTypeId::DATE:
           return TryParse<TryParseDate, date_t>(string_vector, format,
@@ -555,9 +553,6 @@ bool JSONStructureNode::EliminateCandidateFormats(
 
   return false;
 }
-
-JSONStructureDescription::JSONStructureDescription(const LogicalTypeId type_p)
-  : type(type_p) {}
 
 static void SwapJSONStructureDescription(JSONStructureDescription& a,
                                          JSONStructureDescription& b) noexcept {
@@ -580,11 +575,6 @@ JSONStructureNode& JSONStructureDescription::GetOrCreateChild() {
   }
   D_ASSERT(children.size() == 1);
   return children.back();
-}
-
-JSONStructureNode& JSONStructureDescription::GetOrCreateChild(
-  const char* key_ptr, const size_t key_size) {
-  return children[GetOrCreateChildIndex(key_ptr, key_size, children.size())];
 }
 
 optional_idx JSONStructureDescription::FindChild(const char* key_ptr,

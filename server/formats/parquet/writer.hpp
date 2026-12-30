@@ -54,11 +54,8 @@
 namespace duckdb {
 
 class FileSystem;
-class FileOpener;
 class ParquetEncryptionConfig;
 class ParquetStatsAccumulator;
-class Serializer;
-class Deserializer;
 class ColumnWriterStatistics;
 struct CopyFunctionFileStatistics;
 class ClientContext;
@@ -132,7 +129,7 @@ struct ParquetWriteLocalState : public LocalFunctionData {
 
 struct ParquetWriteGlobalState final : public CopyFileGlobalState {
  public:
-  ParquetWriteGlobalState();
+  ParquetWriteGlobalState() = default;
   CopyFileWriter& File() final;
   void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) final;
 
@@ -224,9 +221,6 @@ class ParquetWriter {
   duckdb_parquet::CompressionCodec::type GetCodec() { return options.codec; }
   duckdb_parquet::Type::type GetType(idx_t schema_idx) {
     return schema[schema_idx].type;
-  }
-  LogicalType GetSQLType(idx_t schema_idx) const {
-    return options.sql_types[schema_idx];
   }
   idx_t GetTotalWritten() const { return batch->GetTotalWritten(); }
   CopyFileWriter& File() { return *file; }

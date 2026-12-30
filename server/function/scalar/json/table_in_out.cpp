@@ -16,6 +16,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/table_function.hpp"
 
@@ -173,13 +174,12 @@ struct JSONTableInOutRecursionNode {
   JSONTableInOutRecursionNode(std::string path_p, const JSONNode* parent_val_p)
     : path(std::move(path_p)),
       parent_val(parent_val_p),
-      child(parent_val_p->First()),
-      child_index(0) {}
+      child(parent_val_p->First()) {}
 
   std::string path;
   const JSONNode* parent_val;
   const JSONNode* child;
-  idx_t child_index;
+  idx_t child_index{0};
 };
 
 struct JSONTableInOutLocalState : LocalTableFunctionState {
@@ -187,11 +187,7 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
                            Allocator& allocator)
     : gstate(gstate),
       parser(JSONCommon::READ_FLAG, allocator),
-      writer(JSONCommon::WRITE_FLAG),
-      len(DConstants::INVALID_INDEX),
-      doc_root(nullptr),
-      initialized(false),
-      total_count(0) {}
+      writer(JSONCommon::WRITE_FLAG) {}
 
   std::string GetPath() const {
     auto size = path.size();
@@ -227,12 +223,12 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
   idx_t produced_rows = 0;
 
   std::string path;
-  idx_t len;
-  const JSONNode* doc_root;
-  bool initialized;
+  idx_t len{DConstants::INVALID_INDEX};
+  const JSONNode* doc_root{nullptr};
+  bool initialized{false};
   idx_t input_row = 0;
 
-  idx_t total_count;
+  idx_t total_count{0};
   irs::TrackedVector<JSONTableInOutRecursionNode> recursion_nodes;
 };
 
@@ -252,10 +248,8 @@ static double JSONTableInOutProgress(
   if (total_rows == 0) {
     return 0;
   }
-  auto produced_rows = std::min<idx_t>(
-    gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
-  return 100.0 * static_cast<double>(produced_rows) /
-         static_cast<double>(total_rows);
+  return Percent(gstate.produced_rows.load(std::memory_order_relaxed),
+                 total_rows);
 }
 
 template<typename T>
@@ -275,8 +269,7 @@ struct JSONTableInOutResultVector {
 struct JSONTableInOutResult {
   explicit JSONTableInOutResult(const JSONTableInOutGlobalState& gstate,
                                 DataChunk& output)
-    : count(0),
-      key(output, gstate.key_column_index),
+    : key(output, gstate.key_column_index),
       value(output, gstate.value_column_index),
       type(output, gstate.type_column_index),
       atom(output, gstate.atom_column_index),
@@ -353,7 +346,7 @@ struct JSONTableInOutResult {
     count++;
   }
 
-  idx_t count;
+  idx_t count{0};
   JSONTableInOutResultVector<string_t> key;
   JSONTableInOutResultVector<string_t> value;
   JSONTableInOutResultVector<string_t> type;
@@ -411,7 +404,7 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   const auto is_container = root->IsContainer();
   // json_each produces a row per element of the root, json_tree a row per value
   // (the value count is an upper bound)
-  if (TYPE == JSONTableInOutType::TREE) {
+  if constexpr (TYPE == JSONTableInOutType::TREE) {
     lstate.estimated_rows = lstate.parser.NodeCount();
   } else {
     lstate.estimated_rows = is_container ? root->size : 1;
@@ -520,16 +513,16 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
 virtual_column_map_t GetJSONTableInOutVirtualColumns(
   ClientContext&, optional_ptr<FunctionData>) {
   virtual_column_map_t result;
-  result.insert(std::make_pair(
+  result.emplace(
     VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::JSON_COLUMN_OFFSET,
-    TableColumn("json", LogicalType::JSON())));
-  result.insert(std::make_pair(
+    TableColumn("json", LogicalType::JSON()));
+  result.emplace(
     VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::ROOT_COLUMN_OFFSET,
-    TableColumn("root", LogicalType::VARCHAR)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY,
-                               TableColumn("", LogicalType::BOOLEAN)));
-  result.insert(std::make_pair(COLUMN_IDENTIFIER_ROW_ID,
-                               TableColumn("rowid", LogicalType::BIGINT)));
+    TableColumn("root", LogicalType::VARCHAR));
+  result.emplace(COLUMN_IDENTIFIER_EMPTY,
+                 TableColumn("", LogicalType::BOOLEAN));
+  result.emplace(COLUMN_IDENTIFIER_ROW_ID,
+                 TableColumn("rowid", LogicalType::BIGINT));
   return result;
 }
 

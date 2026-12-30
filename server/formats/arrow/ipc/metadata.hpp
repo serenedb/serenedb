@@ -73,8 +73,6 @@ enum class ArrowIpcValidation : uint8_t {
 static constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
 static constexpr int16_t ARROW_IPC_METADATA_V4 = 3;
 static constexpr int16_t ARROW_IPC_METADATA_V5 = 4;
-static constexpr const char* ARROW_IPC_FILE_MAGIC = "ARROW1";
-static constexpr idx_t ARROW_IPC_FILE_MAGIC_SIZE = 6;
 
 //! A message of the file format, as its footer lists it
 struct ArrowIpcBlock {
@@ -318,7 +316,7 @@ struct ArrowIpcCollectedBatch {
 class ArrowIpcEncoder {
  public:
   //! Throws for a type the writer does not encode
-  explicit ArrowIpcEncoder(const ArrowSchema& schema);
+  explicit ArrowIpcEncoder(const ArrowSchema& schema) : tree(schema, {}) {}
 
   const ArrowIpcFieldTree& Tree() const { return tree; }
   //! Lists the nodes and buffers of a batch (a struct array), leaving out the

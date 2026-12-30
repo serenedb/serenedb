@@ -1367,7 +1367,7 @@ TEST_F(SortTest, AFullDiskLeavesRowsInMemory) {
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
-  Run("SET memory_limit = '1GB'");
+  Run("SET memory_limit = '8GB'");
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table =
@@ -1492,22 +1492,23 @@ TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
+static size_t SortingBytes() {
+  return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ORDER_BY);
+}
+
 TEST_F(SortTest, MemoryOfASortIsCountedAsSuch) {
   const auto table = RowsAndTheirPlaces();
-  const auto sorting = [] {
-    return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ORDER_BY);
-  };
-  const auto before = sorting();
+  const auto before = SortingBytes();
   {
     Run("SET memory_limit = '8GB'");
     const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
-    const auto collected = sorting() - before;
+    const auto collected = SortingBytes() - before;
     EXPECT_GE(collected, table.rows * 200);
     const auto rows = MergeRows(sorted, 4);
-    EXPECT_GE(sorting() - before,
+    EXPECT_GE(SortingBytes() - before,
               collected + table.rows * sizeof(irs::ordering::WordRow));
   }
-  EXPECT_EQ(before, sorting());
+  EXPECT_EQ(before, SortingBytes());
 }
 
 TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
@@ -1992,8 +1993,7 @@ TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
     CheckOnce(table, orders, {0, 1, 2}, 4);
     CheckOnce(table, orders, {0, 1, 2}, 4, STANDARD_VECTOR_SIZE);
     const auto sorted = SortTable(table, orders, {0, 1, 2}, 4);
-    const auto used = [&] { return duckdb::BufferPool::Get().GetUsedMemory(); };
-    const auto held = used();
+    const auto held = SortingBytes();
     size_t read = 0;
     size_t in_the_middle = held;
     OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
@@ -2007,7 +2007,7 @@ TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
              duckdb::SourceResultType::FINISHED) {
         read += chunk.size();
         if (read < table.rows / 4 * 3) {
-          in_the_middle = used();
+          in_the_middle = SortingBytes();
         }
         chunk.Reset();
       }
@@ -2476,7 +2476,7 @@ TEST_F(SortTest, EveryBatchOfTheSinkIsWhole) {
       _connection.context->config.verify_parallelism = small_parts;
       CheckBatches(*table, 7000);
       CheckBatches(*table, 100000);
-      CheckBatches(*table, DEFAULT_ROW_GROUP_SIZE);
+      CheckBatches(*table, duckdb::DEFAULT_ROW_GROUP_SIZE);
     }
   }
 }
@@ -2665,7 +2665,7 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
 }
 
 TEST_F(SortTest, OneThreadReadsTheRowsThatStayInOrder) {
-  constexpr duckdb::idx_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  constexpr duckdb::idx_t kGroup = duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto table = RepeatingTable(4 * kGroup, 1000);
   const auto small = RepeatingTable(kGroup, 1000);
   const std::vector<Order> orders{

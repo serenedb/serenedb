@@ -30,8 +30,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/copy/options.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 ArrowIpcCompressionOptions FromCompression(const CopyCompression& compression) {
@@ -116,5 +115,4 @@ void ArrowIpcBodyCompressor::Compress(BlockCompressor& compressor,
   memcpy(dst.data.get(), &prefix, sizeof(prefix));
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

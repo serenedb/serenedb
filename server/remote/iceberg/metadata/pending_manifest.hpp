@@ -21,7 +21,7 @@ class IcebergPendingManifest {
  public:
   IcebergPendingManifest(IcebergManifestMetadata metadata,
                          irs::TrackedVector<IcebergManifestEntry> entries)
-    : metadata(std::move(metadata)), entries(std::move(entries)) {}
+    : metadata(metadata), entries(std::move(entries)) {}
 
   const IcebergManifestMetadata& GetMetadata() const { return metadata; }
   const irs::TrackedVector<IcebergManifestEntry>& GetEntries() const {

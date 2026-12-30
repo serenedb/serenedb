@@ -150,7 +150,7 @@ struct LocalTableChangesEntry {
   }
 
   bool HasBufferedRows() const noexcept {
-    return collection != nullptr && collection->Count() > 0;
+    return collection && collection->Count() > 0;
   }
 
   // Bytes a flush would reclaim. Deletes are deliberately not counted: a flush
@@ -166,8 +166,7 @@ struct LocalTableChangesEntry {
   }
 
   bool Empty() const noexcept {
-    return collection == nullptr && removals.empty() && patches.empty() &&
-           !truncate;
+    return !collection && removals.empty() && patches.empty() && !truncate;
   }
 };
 

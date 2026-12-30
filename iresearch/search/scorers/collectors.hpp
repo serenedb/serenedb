@@ -31,11 +31,11 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/stats_arena.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"

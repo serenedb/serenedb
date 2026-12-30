@@ -24,23 +24,6 @@
 
 namespace duckdb {
 
-ConstantOrNullSimplification::ConstantOrNullSimplification(
-  ClientContext& context_p)
-  : context(context_p) {}
-
-static std::optional<bool> GetBooleanConstant(const Expression& expr) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return std::optional<bool>();
-  }
-
-  auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
-  if (constant.IsNull() || constant.type().id() != LogicalTypeId::BOOLEAN) {
-    return std::optional<bool>();
-  }
-
-  return BooleanValue::Get(constant);
-}
-
 static std::optional<bool> GetConstantOrNullBoolean(Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
@@ -69,16 +52,8 @@ static bool ConstantOrNullInputsAreNotNull(
 
   // Folding is only valid when the NULL-preserving inputs cannot be NULL.
   for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-    if (children[child_idx]->GetExpressionClass() ==
-        ExpressionClass::BOUND_CONSTANT) {
-      auto& constant =
-        downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
-      if (!constant.IsNull()) {
-        continue;
-      }
-    }
-
-    if (!analyzer.IsNotNull(input, *children[child_idx])) {
+    if (!BoundConstantExpression::TryGetNotNull(*children[child_idx]) &&
+        !analyzer.IsNotNull(input, *children[child_idx])) {
       return false;
     }
   }
@@ -110,15 +85,14 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
       return expr;
     }
     auto value = GetConstantOrNullBoolean(*expr);
-    if (!value.has_value()) {
+    if (!value) {
       return expr;
     }
 
     auto& func = downCast<BoundFunctionExpression>(*expr);
     if (!ConstantOrNullInputsAreVolatile(func) &&
         ConstantOrNullInputsAreNotNull(input, func, analyzer)) {
-      return std::make_unique<BoundConstantExpression>(
-        Value::BOOLEAN(value.value()));
+      return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(*value));
     }
 
     return expr;
@@ -132,14 +106,14 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
   auto& not_expr = downCast<BoundOperatorExpression>(*expr);
   D_ASSERT(not_expr.GetChildren().size() == 1);
 
-  auto value = GetBooleanConstant(*not_expr.GetChildren()[0]);
-  if (value.has_value()) {
-    return std::make_unique<BoundConstantExpression>(
-      Value::BOOLEAN(!value.value()));
+  auto value =
+    BoundConstantExpression::TryGetBoolean(*not_expr.GetChildren()[0]);
+  if (value) {
+    return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value));
   }
 
   value = GetConstantOrNullBoolean(*not_expr.GetChildren()[0]);
-  if (!value.has_value()) {
+  if (!value) {
     return expr;
   }
 
@@ -150,13 +124,13 @@ std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(
   std::vector<std::unique_ptr<Expression>> children;
   children.reserve(func_children.size());
   children.push_back(
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!value.value())));
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!*value)));
   for (idx_t child_idx = 1; child_idx < func_children.size(); ++child_idx) {
     children.push_back(std::move(func_children[child_idx]));
   }
 
   return ExpressionRewriter::ConstantOrNull(this->context, std::move(children),
-                                            Value::BOOLEAN(!value.value()));
+                                            Value::BOOLEAN(!*value));
 }
 
 std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
@@ -177,10 +151,10 @@ std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(
   for (auto& expr : filter.expressions) {
     expr = SimplifyExpression(*filter.children[0], std::move(expr), analyzer,
                               allow_folding);
-    auto value = GetBooleanConstant(*expr);
-    if (!value.has_value()) {
+    auto value = BoundConstantExpression::TryGetBoolean(*expr);
+    if (!value) {
       remaining_expressions.push_back(std::move(expr));
-    } else if (!value.value()) {
+    } else if (!*value) {
       return std::make_unique<LogicalEmptyResult>(std::move(op));
     }
   }

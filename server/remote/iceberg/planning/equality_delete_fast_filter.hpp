@@ -21,6 +21,7 @@
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/sync/single_attempt.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/remote/iceberg/deletes/equality.hpp"
@@ -130,17 +131,13 @@ class IcebergEqualityDeleteFastFilterCache {
   //! One builder publishes each layout key; waiters share its result while
   //! unrelated layouts build concurrently.
   struct LayoutLoadState {
-    absl::Mutex lock;
-    bool complete = false;
-    ErrorData error;
-    std::string error_context;
+    irs::SingleAttempt attempt;
     IcebergEqualityDeleteFastFilter::LayoutBuildResult result;
   };
 
   absl::Mutex lock;
-  irs::TrackedFlatHashMap<EqualityDeleteFastFilterKey,
-                          std::shared_ptr<LayoutLoadState>>
-    layouts ABSL_GUARDED_BY(lock);
+  irs::TrackedNodeHashMap<EqualityDeleteFastFilterKey, LayoutLoadState> layouts
+    ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

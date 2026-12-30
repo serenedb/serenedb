@@ -33,6 +33,7 @@
 
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -343,7 +344,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   IRS_FORCE_INLINE bool MatchesOf(bytes_view term, PayloadType& payload) const;
 
  private:
-  using AcceptorState = typename A::State;
+  using AcceptorState = A::State;
 
   struct Key {
     Parts parts;

@@ -23,6 +23,7 @@
 #include <tuple>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::analysis {

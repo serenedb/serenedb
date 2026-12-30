@@ -577,7 +577,7 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
   if (_meta.metric != VectorMetric::L1 && count >= kTileQueries) {
     SquaredNorms(queries, d, query_norms);
   }
-  Resolve(_meta.metric, [&]<VectorMetric Metric>() {
+  Resolve(_meta.metric, [&]<VectorMetric Metric> {
     for (size_t level = root.level;; --level) {
       for (size_t n = 0; n < nodes.size(); ++n) {
         const auto& node = nodes[n];

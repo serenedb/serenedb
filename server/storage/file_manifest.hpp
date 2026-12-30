@@ -31,6 +31,7 @@
 #include "iresearch/io/cache/validation.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
@@ -85,8 +86,7 @@ struct FileManifest {
   IcebergTableColumns table;
 
   const FileManifestEntry* FindById(uint64_t id) const noexcept {
-    const auto it = entries.find(id);
-    return it == entries.end() ? nullptr : &it->second;
+    return irs::FindIn(entries, id);
   }
 
   void Write(duckdb::BinarySerializer& out) const;

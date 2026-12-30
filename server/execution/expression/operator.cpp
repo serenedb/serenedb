@@ -151,7 +151,7 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   }
   if (is_in) {
     for (idx_t i = 0; i < 3; i++) {
-      result->types.push_back(LogicalType::BOOLEAN);
+      result->types.emplace_back(LogicalType::BOOLEAN);
       result->initialize.push_back(true);
     }
   }

@@ -512,7 +512,7 @@ static void ReadSingleParquetFileLookup(ClientContext& context,
     std::vector<idx_t> output_to_scan_col(output.ColumnCount());
     absl::c_iota(output_to_scan_col, 0);
     lstate.lookup = std::make_unique<ParquetLookupCursor>(
-      context, reader, output.GetTypes(), std::move(output_to_scan_col));
+      context, output.GetTypes(), std::move(output_to_scan_col));
   }
   ParquetLookupRows(context, reader, gstate.state, *lstate.lookup,
                     input.pk_lookups, input.pk_survivors, output);
@@ -610,14 +610,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   }
   const idx_t idx = column_id.GetPrimaryIndex();
   // Don't do pushdown of strlen to hive and filename columns
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   auto& reader = downCast<TableFunctionFileReader>(*bind_data.initial_reader);

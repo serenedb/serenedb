@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "server/planner/expression/reference.hpp"
 
@@ -61,14 +62,11 @@ WindowIndexSort::WindowIndexSort(ClientContext& client,
                                  const idx_t count, const bool unique)
   : allocator(Allocator::Get(client)),
     threads(TaskScheduler::QueryThreads(client)),
-    columns(orders.size() + 1),
-    key_columns(orders.size() + unique),
+    columns(irs::Indexes<column_t>(orders.size() + 1)),
+    key_columns(irs::Indexes<column_t>(orders.size() + unique)),
     order_idx(std::move(order_idx_p)),
     narrow(count < std::numeric_limits<uint32_t>::max() &&
            !SDB_FAILURE_ARMED("force_external")) {
-  std::iota(columns.begin(), columns.end(), 0);
-  std::iota(key_columns.begin(), key_columns.end(), 0);
-
   types.reserve(columns.size());
   std::vector<BoundOrderByNode> keys;
   keys.reserve(key_columns.size());

@@ -15,6 +15,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -37,9 +38,7 @@ PartitionedTupleData::PartitionedTupleData(
     tag(tag_p),
     radix_bits(radix_bits_p),
     hash_col_idx(hash_col_idx_p),
-    skip_bits(skip_bits_p),
-    count(0),
-    data_size(0) {
+    skip_bits(skip_bits_p) {
   D_ASSERT(radix_bits + skip_bits <= RadixPartitioning::MAX_RADIX_BITS);
   D_ASSERT(hash_col_idx < layout.GetTypes().size());
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
@@ -47,14 +46,6 @@ PartitionedTupleData::PartitionedTupleData(
     partitions.emplace_back(CreatePartitionCollection());
     partitions.back()->SetPartitionIndex(i);
   }
-}
-
-std::shared_ptr<TupleDataLayout> PartitionedTupleData::GetLayoutPtr() const {
-  return layout_ptr;
-}
-
-const TupleDataLayout& PartitionedTupleData::GetLayout() const {
-  return *layout_ptr;
 }
 
 void PartitionedTupleData::InitializeAppendState(
@@ -216,7 +207,7 @@ idx_t PartitionedTupleData::TakeHashedRows(
     if (PREFETCH && i + PREFETCH_DISTANCE < append_count) {
       const auto& ahead = cursors[partition_of(i + PREFETCH_DISTANCE)];
       __builtin_prefetch(ahead.rows.next, 1);
-      if (HEAP) {
+      if constexpr (HEAP) {
         __builtin_prefetch(ahead.heap.next, 1);
       }
     }
@@ -228,21 +219,15 @@ idx_t PartitionedTupleData::TakeHashedRows(
     }
     const auto row = cursor.rows.Take(row_width);
     rows[i] = row;
-    if (HEAP) {
+    if constexpr (HEAP) {
       heaps[i] = cursor.heap.Take(heap_size);
       total_heap_size += heap_size;
     }
-    if (DESTRUCTOR) {
+    if constexpr (DESTRUCTOR) {
       layout.ClearDestructorStates(row);
     }
   }
   return total_heap_size;
-}
-
-void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState& state,
-                                      TupleDataChunkState& input,
-                                      const idx_t count) {
-  Append(state, input, count, radix_bits);
 }
 
 void PartitionedTupleData::FlushAppendState(
@@ -321,7 +306,8 @@ void PartitionedTupleData::Reset() {
 
 void PartitionedTupleData::Repartition(
   ClientContext& context, PartitionedTupleData& new_partitioned_data,
-  optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker) {
+  optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker,
+  const TupleDataPinProperties properties) {
   D_ASSERT(layout.GetTypes() == new_partitioned_data.layout.GetTypes());
 
   if (partitions.size() == new_partitioned_data.partitions.size()) {
@@ -341,7 +327,7 @@ void PartitionedTupleData::Repartition(
   const auto fanout_bits = new_partitioned_data.radix_bits - radix_bits;
   const auto multiplier = RadixPartitioning::NumberOfPartitions(fanout_bits);
   PartitionedTupleDataAppendState append_state;
-  new_partitioned_data.InitializeAppendState(append_state);
+  new_partitioned_data.InitializeAppendState(append_state, properties);
   try {
     for (idx_t partition_idx = 0; partition_idx < partitions.size();
          partition_idx++) {
@@ -424,12 +410,6 @@ std::unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {
   return data_collection;
 }
 
-idx_t PartitionedTupleData::Count() const { return count; }
-
-idx_t PartitionedTupleData::SizeInBytes() const {
-  return data_size + stl_allocator->AllocationSize();
-}
-
 idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
   idx_t result = stl_allocator->AllocationSize();
   for (const auto& partition : partitions) {
@@ -437,8 +417,6 @@ idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
   }
   return result;
 }
-
-idx_t PartitionedTupleData::PartitionCount() const { return partitions.size(); }
 
 void PartitionedTupleData::GetSizesAndCounts(
   std::span<idx_t> partition_sizes, std::span<idx_t> partition_counts) const {
@@ -462,7 +440,7 @@ irs::TrackedVector<idx_t> PartitionedTupleData::GetRowCounts(
 }
 
 void PartitionedTupleData::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   idx_t total_size = 0;

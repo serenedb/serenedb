@@ -17,6 +17,7 @@
 #include <numeric>
 
 #include "iresearch/types/blob.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -46,7 +47,7 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInputError(std::string_view message) {
-  throw InvalidInputException(std::string(message));
+  throw InvalidInputException(message);
 }
 
 IRS_FORCE_INLINE std::optional<sgl::vertex_xy> ReadPoint(
@@ -2740,10 +2741,10 @@ struct ST_ForceBase {
         func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
           variant.AddParameter("geom", LogicalType::GEOMETRY());
 
-          if (IMPL::HAS_Z) {
+          if constexpr (IMPL::HAS_Z) {
             variant.AddParameter("z", LogicalType::DOUBLE);
           }
-          if (IMPL::HAS_M) {
+          if constexpr (IMPL::HAS_M) {
             variant.AddParameter("m", LogicalType::DOUBLE);
           }
 
@@ -3681,7 +3682,7 @@ std::unique_ptr<FunctionData> BindDefaultOffset(
   if (arguments.size() < COUNT) {
     arguments.push_back(
       std::make_unique<BoundConstantExpression>(Value::DOUBLE(0.0)));
-    input.GetBoundFunction().GetArguments().push_back(LogicalType::DOUBLE);
+    input.GetBoundFunction().GetArguments().emplace_back(LogicalType::DOUBLE);
   }
   return nullptr;
 }
@@ -4194,7 +4195,7 @@ struct ST_InteriorRingN {
           ring = ring->get_next();
         }
 
-        D_ASSERT(ring != nullptr);
+        D_ASSERT(ring);
         return lstate.Serialize(result, *ring);
       });
   }
@@ -6251,8 +6252,8 @@ struct PointAccessFunctionBase {
         func.SetCategory("property");
       });
 
-    if (OP::ORDINATE == VertexOrdinate::X ||
-        OP::ORDINATE == VertexOrdinate::Y) {
+    if constexpr (OP::ORDINATE == VertexOrdinate::X ||
+                  OP::ORDINATE == VertexOrdinate::Y) {
       FunctionBuilder::RegisterScalar(
         loader, OP::NAME, [](ScalarFunctionBuilder& func) {
           func.AddVariant([](ScalarFunctionVariantBuilder& variant) {

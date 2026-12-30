@@ -90,7 +90,7 @@ struct IcebergDeleteData
 struct IcebergDeleteFilter : public DeleteFilter {
  public:
   IcebergDeleteFilter(std::shared_ptr<const IcebergDeleteData> data)
-    : data(data) {}
+    : data(std::move(data)) {}
 
  public:
   idx_t Filter(row_t start_row_index, idx_t count,

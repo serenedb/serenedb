@@ -20,11 +20,7 @@
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/rows/stream.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
-
-ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator& allocator_p)
-  : allocator(allocator_p) {}
+namespace duckdb::ext_arrow {
 
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   ArrowStreamParameters& parameters) {
@@ -118,5 +114,4 @@ std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
                                                &scheduler, rows, host, context);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -42,8 +42,8 @@ class InsertionOrderPreservingMap {
   using key_type = K;
   using mapped_type = V;
   using value_type = std::pair<K, V>;
-  using iterator = typename std::vector<value_type>::iterator;
-  using const_iterator = typename std::vector<value_type>::const_iterator;
+  using iterator = std::vector<value_type>::iterator;
+  using const_iterator = std::vector<value_type>::const_iterator;
 
   auto begin(this auto& self) noexcept { return self._entries.begin(); }
   auto end(this auto& self) noexcept { return self._entries.end(); }

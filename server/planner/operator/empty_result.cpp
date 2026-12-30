@@ -21,13 +21,4 @@ LogicalEmptyResult::LogicalEmptyResult(std::unique_ptr<LogicalOperator> op)
   this->return_types = op->types;
 }
 
-LogicalEmptyResult::LogicalEmptyResult(std::vector<LogicalType> return_types_p,
-                                       std::vector<ColumnBinding> bindings_p)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_EMPTY_RESULT),
-    return_types(std::move(return_types_p)),
-    bindings(std::move(bindings_p)) {}
-
-LogicalEmptyResult::LogicalEmptyResult()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_EMPTY_RESULT) {}
-
 }  // namespace duckdb

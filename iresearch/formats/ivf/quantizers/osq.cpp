@@ -23,6 +23,7 @@
 #include <limits>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::quantizers {

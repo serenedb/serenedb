@@ -57,6 +57,7 @@
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -193,8 +194,7 @@ void ValidateIndexName(std::string_view name) {
 void ValidateFieldName(std::string_view index, std::string_view name) {
   // Leading '_' collides with ES metadata fields (_id, _source); '.' means an
   // object field path, which the flat column model doesn't support yet.
-  if (name.empty() || name.front() == '_' ||
-      name.find('.') != std::string_view::npos) {
+  if (name.empty() || name.front() == '_' || name.contains('.')) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse mapping: invalid field name [",
                             name, "] for index [", index, "]"));
@@ -1075,10 +1075,7 @@ class EarliestFailure {
 
   void Record(size_t chunk, std::exception_ptr error) noexcept {
     _errors[chunk] = std::move(error);
-    auto earliest = _earliest.load(std::memory_order_relaxed);
-    while (chunk < earliest && !_earliest.compare_exchange_weak(
-                                 earliest, chunk, std::memory_order_relaxed)) {
-    }
+    _earliest.fetch_min(chunk, std::memory_order_relaxed);
   }
 
   bool Leave() noexcept {
@@ -1495,11 +1492,10 @@ std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
 
 std::optional<EsDate> EsDateFromText(std::string_view text) {
   constexpr std::string_view kYear = "0000";
-  const auto* const end = text.data() + text.size();
-  int64_t ms = 0;
-  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, ms);
-  if (ec == std::errc{} && ptr == end && text.size() != kYear.size()) {
-    return EsDateFromEpochMs(ms);
+  if (text.size() != kYear.size()) {
+    if (const auto ms = irs::ParseNumber<int64_t>(text)) {
+      return EsDateFromEpochMs(*ms);
+    }
   }
   const auto given = DateShapeSize(text);
   const auto rest = text.substr(given);

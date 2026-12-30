@@ -31,6 +31,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -63,13 +64,13 @@ class IndexedFiles final : public duckdb::MultiFileList {
 
   duckdb::idx_t GetTotalFileCount() const final { return _files.size(); }
 
-  std::vector<duckdb::OpenFileInfo> GetSchemaFiles(
+  irs::TrackedVector<duckdb::OpenFileInfo> GetSchemaFiles(
     duckdb::ClientContext& context, duckdb::idx_t max_files) const final {
     if (!_source.samples_files) {
       return {GetFile(_hit)};
     }
     auto& fs = duckdb::FileSystem::GetFileSystem(context);
-    std::vector<duckdb::OpenFileInfo> files(
+    irs::TrackedVector<duckdb::OpenFileInfo> files(
       std::min<size_t>(max_files, _files.size()));
     irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
       auto file = GetFile(i);
@@ -183,9 +184,9 @@ void NativeIndexSource::ListFiles(duckdb::ClientContext& context,
 }
 
 duckdb::MultiFileOptions NativeIndexSource::FindFileOptions(
-  duckdb::ClientContext& context, std::span<const AskedColumn> columns) const {
+  duckdb::ClientContext& context, std::span<const AskedColumn> columns,
+  const absl::btree_map<std::string, std::string>& partitions) const {
   auto options = FileOptionsOf(context, _fast_path);
-  const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
   if (!_table && absl::c_any_of(columns, [&](const AskedColumn& column) {
         return FindPartition(partitions, column.name);
       })) {
@@ -217,8 +218,8 @@ void NativeIndexSource::ListColumns(duckdb::ClientContext& context,
     }
     return field && field->type.IsNested() ? field->type : seen[column]->type;
   });
-  const auto options = FindFileOptions(context, asked);
   const auto partitions = duckdb::HivePartitioning::Parse(_files.front()->path);
+  const auto options = FindFileOptions(context, asked, partitions);
   for (duckdb::idx_t column = 0; column != asked.size(); ++column) {
     const duckdb::Identifier name{asked[column].name};
     const auto* field = asked[column].field;

@@ -36,6 +36,7 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/info/create_table.hpp"
@@ -64,7 +65,7 @@ constexpr std::string_view kFormatVersion = "format-version";
 
 std::string QualifyPath(FileSystem& files, const std::string& given) {
   if (Path::FromString(given).IsRemote()) {
-    return std::string{sdb::remote::WithoutSlashes(given)};
+    return std::string{irs::url::WithoutSlashes(given)};
   }
   auto path = Path::FromString(files.ExpandPath(given));
   if (!path.IsAbsolute()) {

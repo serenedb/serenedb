@@ -24,6 +24,7 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -250,8 +251,8 @@ size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
     const float* query_level = query + level * p.level_width_floats;
     const size_t width =
       std::min(p.level_width_floats, p.d - level * p.level_width_floats);
-    const auto run = [&]<bool kAllActive>() {
-      ResolveLevelWidth<8>(width, [&]<size_t kWidth>() {
+    const auto run = [&]<bool kAllActive> {
+      ResolveLevelWidth<8>(width, [&]<size_t kWidth> {
         LevelDots<kAllActive, kWidth>(query_level, storage, active.data(),
                                       num_active, width, dots.data());
       });

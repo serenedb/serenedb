@@ -28,7 +28,9 @@ struct OuterJoinGlobalScanState {
   ColumnDataParallelScanState global_scan;
   std::atomic<idx_t> rows_scanned{0};
 
-  ProgressData GetProgress() const;
+  ProgressData GetProgress() const {
+    return ProgressData::Of(rows_scanned.load(), data->Count());
+  }
 };
 
 struct OuterJoinLocalScanState {
@@ -41,7 +43,7 @@ struct OuterJoinLocalScanState {
 
 class OuterJoinMarker : private irs::util::Noncopyable {
  public:
-  explicit OuterJoinMarker(bool enabled);
+  explicit OuterJoinMarker(bool enabled_p) : enabled(enabled_p) {}
 
   bool Enabled() const { return enabled; }
   //! Initializes the outer join counter
@@ -60,7 +62,7 @@ class OuterJoinMarker : private irs::util::Noncopyable {
 
   //! Returns the maximum number of threads that can be associated with an
   //! right-outer join scan
-  idx_t MaxThreads() const;
+  idx_t MaxThreads() const { return count / (STANDARD_VECTOR_SIZE * 10ULL); }
 
   //! Initialize a scan
   void InitializeScan(ColumnDataCollection& data,
@@ -81,7 +83,7 @@ class OuterJoinMarker : private irs::util::Noncopyable {
   bool enabled;
   bool* found_match = nullptr;
   irs::ScratchVector<uint8_t> owned_matches;
-  idx_t count;
+  idx_t count{0};
 };
 
 }  // namespace duckdb

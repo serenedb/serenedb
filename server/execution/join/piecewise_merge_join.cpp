@@ -126,7 +126,7 @@ class MergeJoinGlobalState : public GlobalSinkState {
     ResetState(client);
   }
 
-  inline idx_t Count() const { return table->count; }
+  idx_t Count() const { return table->count; }
 
   void Sink(ExecutionContext& context, DataChunk& input,
             MergeJoinLocalState& lstate);
@@ -702,11 +702,7 @@ PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<PiecewiseJoinGlobalScanState>(gstate);
-  const auto total = state.table.Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(state.rows_scanned.load()), double(total), false};
+  return ProgressData::Of(state.rows_scanned.load(), state.table.Count());
 }
 
 std::unique_ptr<LocalSourceState>

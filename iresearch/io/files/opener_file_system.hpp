@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <span>
@@ -34,8 +35,12 @@ class OpenerFileSystem : public FileSystem {
   virtual bool ChecksAccess() const { return true; }
 
   void VerifyNoOpener(optional_ptr<FileOpener> opener);
-  void VerifyCanAccessDirectory(const std::string& path, FileUse use);
-  void VerifyCanAccessFile(const std::string& path, FileUse use);
+  void VerifyCanAccessDirectory(const std::string& path, FileUse use) {
+    VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_DIR, use);
+  }
+  void VerifyCanAccessFile(const std::string& path, FileUse use) {
+    VerifyCanAccessFileInternal(path, FileType::FILE_TYPE_REGULAR, use);
+  }
 
   //! Whether the path is the connection of the client that runs the statement,
   //! not a file
@@ -320,10 +325,10 @@ class OpenerFileSystem : public FileSystem {
   void Compact(std::span<const std::string> paths) override;
 
  protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override {
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override {
     VerifyNoOpener(opener);
     VerifyCanAccessDirectory(directory, FileUse::Read);
     return GetFileSystem().ListFiles(directory, callback, GetOpener().get(),

@@ -80,8 +80,8 @@ IndexBytes(const TrackedFlatHashMap<K, uint32_t>& index) noexcept {
 template<bool kSigned, typename K>
 void SortEntries(const TrackedFlatHashMap<K, uint32_t>& index,
                  TrackedVector<K>& keys, std::span<uint32_t> codes) {
-  using Ordered = typename std::conditional_t<kSigned, std::make_signed<K>,
-                                              std::type_identity<K>>::type;
+  using Ordered = std::conditional_t<kSigned, std::make_signed<K>,
+                                     std::type_identity<K>>::type;
   std::span sorted{reinterpret_cast<Ordered*>(keys.data()), keys.size()};
   if (absl::c_is_sorted(sorted)) {
     return;
@@ -429,7 +429,7 @@ class Frames final : public State {
  public:
   static constexpr StateId kId = Transform::kId;
 
-  using T = typename Transform::Value;
+  using T = Transform::Value;
 
   Frames(ColumnDataCheckpointData& data, double bound)
     : _data{data}, _transform{data, bound} {}
@@ -466,7 +466,7 @@ class Frames final : public State {
         if (store.shuffled) {
           SDB_ASSERT(raw.data() != copy.data());
           copy.resize(raw.size());
-          Shuffle(raw.data(), count, items.stored, copy.data());
+          Shuffle(raw.data(), count, count, items.stored, copy.data());
         } else if (raw.data() != copy.data()) {
           return raw;
         }
@@ -524,14 +524,14 @@ class Frames final : public State {
         continue;
       }
       writer.Leaf(m, f, count * item, _data, store, samples,
-                  [&]() -> std::span<const uint8_t> {
+                  [&] -> std::span<const uint8_t> {
                     const std::span<const uint8_t> raw =
                       _transform.Frame(begin, count, scratch.frame);
                     if (!store.shuffled) {
                       return raw;
                     }
                     scratch.shuffled.resize(raw.size());
-                    Shuffle(raw.data(), count, items.stored,
+                    Shuffle(raw.data(), count, count, items.stored,
                             scratch.shuffled.data());
                     return scratch.shuffled;
                   });
@@ -635,7 +635,7 @@ class Blocks final : public State {
  public:
   static constexpr StateId kId = Transform::kId;
 
-  using T = typename Transform::Value;
+  using T = Transform::Value;
 
   Blocks(ColumnDataCheckpointData& data, double bound)
     : _data{data}, _transform{data, bound} {}

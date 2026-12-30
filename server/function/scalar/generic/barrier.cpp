@@ -13,12 +13,17 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <optional>
+
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 namespace {
@@ -78,6 +83,27 @@ idx_t ExpressionBarrier::Level(const Expression& expr) {
     level = std::max(level, Level(child));
   });
   return level + (IsBarrier(expr) ? 1 : 0);
+}
+
+ExpressionBarrier::Levels ExpressionBarrier::LevelsOf(
+  const Expression& filter) {
+  if (filter.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
+    const auto level = Level(filter);
+    return {.highest = level, .lowest = level};
+  }
+  std::optional<Levels> levels;
+  for (const auto& child :
+       downCast<BoundConjunctionExpression>(filter).GetChildren()) {
+    if (ExpressionFilter::IsOptionalExpression(*child)) {
+      continue;
+    }
+    const auto level = Level(*child);
+    if (!levels) {
+      levels = {.highest = level, .lowest = level};
+    }
+    levels->highest = std::max(levels->highest, level);
+  }
+  return levels.value_or(Levels{.highest = 0, .lowest = 0});
 }
 
 void ExpressionBarrier::Sort(

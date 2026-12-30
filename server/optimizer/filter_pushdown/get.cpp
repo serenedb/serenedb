@@ -106,18 +106,24 @@ bool FilterPushdown::PushdownBarrierFilter(LogicalGet& get,
       })) {
     return false;
   }
-  // the scan runs all filters of a column together: once two columns have a
-  // barrier, neither may hold a second filter, which would run at a wrong time
+  // the scan runs all filters of a column together, so one of any two columns
+  // has to be able to run completely before the other
   const auto column = bindings[0].column_index;
-  const bool shares_column = get.table_filters.HasFilter(column);
+  const auto levels_of = [](const TableFilter& table_filter) {
+    return ExpressionBarrier::LevelsOf(*ExpressionFilter::GetExpressionFilter(
+                                          table_filter, "PushdownBarrierFilter")
+                                          .expr);
+  };
+  auto lowest = filter.barrier_level;
+  if (const auto same = get.table_filters.TryGetFilterByColumnIndex(column)) {
+    lowest = std::min(lowest, levels_of(*same).lowest);
+  }
   for (const auto& entry : get.table_filters) {
-    const auto& other = *ExpressionFilter::GetExpressionFilter(
-                           entry.Filter(), "PushdownBarrierFilter")
-                           .expr;
-    const bool has_several =
-      other.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
-    if (entry.GetIndex() != column && ExpressionBarrier::Contains(other) &&
-        (shares_column || has_several)) {
+    if (entry.GetIndex() == column) {
+      continue;
+    }
+    const auto other = levels_of(entry.Filter());
+    if (other.highest > lowest && other.lowest < filter.barrier_level) {
       return false;
     }
   }

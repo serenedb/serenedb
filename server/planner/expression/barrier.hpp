@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <compare>
+
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
@@ -28,6 +30,20 @@ struct ExpressionBarrier {
   static bool IsBarrier(const Expression& expr);
   //! How many barriers are around each other in the expression tree
   static idx_t Level(const Expression& expr);
+
+  struct Levels {
+    idx_t highest;
+    idx_t lowest;
+
+    auto operator<=>(const Levels&) const = default;
+  };
+
+  //! The levels of a scan filter: its conjuncts run from the lowest level to
+  //! the highest one, and what a join adds later comes after them. Of two
+  //! filters that can run one after the other, the smaller one runs first.
+  //! Nothing has to wait for an optional filter, which removes only rows that
+  //! others remove too
+  static Levels LevelsOf(const Expression& filter);
   //! Whether the expression tree contains a barrier
   static bool Contains(const Expression& expr) { return Level(expr) != 0; }
   //! Puts the filters in the order in which they have to run

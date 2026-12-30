@@ -46,6 +46,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -629,6 +630,18 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
     BuildTableFilter(state, bind_data, *input.filters);
   }
   BuildRowFilters(state, bind_data);
+  if (state.col_filters.size() > 1) {
+    const auto levels_of = [](const ScanGlobalState::ColFilter& cf) {
+      return duckdb::ExpressionBarrier::LevelsOf(
+        *duckdb::ExpressionFilter::GetExpressionFilter(*cf.filter,
+                                                       "InitScanState")
+           .expr);
+    };
+    absl::c_stable_sort(state.col_filters,
+                        [&](const auto& left, const auto& right) {
+                          return levels_of(left) < levels_of(right);
+                        });
+  }
   if (!bind_data.plan_cache.deferred) {
     AddDeferredChecks(state, bind_data.search.deferred);
     BuildDualFilters(state, bind_data.search.duals);

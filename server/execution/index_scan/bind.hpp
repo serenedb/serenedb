@@ -100,6 +100,7 @@ struct ScoreSpec {
   std::optional<irs::ScorerOptions> prune;
   std::optional<duckdb::OrderType> order;
   bool top_n_consumed = false;
+  bool guards_barrier = false;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
 

@@ -11,11 +11,14 @@
 
 #include "server/planner/filter/set.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <ranges>
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
@@ -172,9 +175,15 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     return;
   }
   if (IsConjunctionAnd(*new_filter.expr)) {
-    downCast<BoundConjunctionExpression>(*new_filter.expr)
-      .GetChildrenMutable()
-      .push_back(std::move(existing.expr));
+    auto& children = downCast<BoundConjunctionExpression>(*new_filter.expr)
+                       .GetChildrenMutable();
+    const bool keeps_order =
+      ExpressionBarrier::Contains(*existing.expr) &&
+      absl::c_any_of(children, [](const auto& child) {
+        return !ExpressionFilter::IsOptionalExpression(*child);
+      });
+    children.insert(keeps_order ? children.begin() : children.end(),
+                    std::move(existing.expr));
     entry->second = std::move(filter);
     return;
   }

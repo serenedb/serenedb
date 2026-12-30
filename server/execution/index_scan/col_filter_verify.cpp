@@ -20,11 +20,14 @@
 
 #include "server/execution/index_scan/col_filter_verify.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/col_filter_share.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
@@ -208,8 +211,12 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();
     } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
+      const auto first_barrier =
+        absl::c_find_if(seg_cls.active, [](const irs::ColFilterSpec& spec) {
+          return duckdb::ExpressionBarrier::Contains(
+            *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr);
+        });
+      seg_cls.active.insert(first_barrier, column_form_cls.active.begin(),
                             column_form_cls.active.end());
     }
   }

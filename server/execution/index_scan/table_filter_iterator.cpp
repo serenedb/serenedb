@@ -42,7 +42,6 @@
 #include "iresearch/vector/list.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/barrier.hpp"
-#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace irs {
@@ -73,28 +72,6 @@ void SetEmptyColumn(duckdb::Vector& vector) {
 IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
                                 duckdb::idx_t span) {
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
-}
-
-[[maybe_unused]] bool RunsInBarrierOrder(const auto& cols) {
-  duckdb::idx_t highest = 0;
-  const auto runs_in_order = [&](const duckdb::Expression& conjunct) {
-    const auto level = duckdb::ExpressionBarrier::Level(conjunct);
-    if (level == 0) {
-      return true;
-    }
-    const bool in_order = level >= highest;
-    highest = level;
-    return in_order;
-  };
-  return absl::c_all_of(cols, [&](const auto& c) {
-    const auto& expr = *c.expr->expr;
-    return expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND
-             ? absl::c_all_of(
-                 utils::downCast<duckdb::BoundConjunctionExpression>(expr)
-                   .GetChildren(),
-                 [&](const auto& child) { return runs_in_order(*child); })
-             : runs_in_order(expr);
-  });
 }
 
 void ConfigureScan(ColFilterChain::Col& c) {
@@ -343,7 +320,7 @@ void ColFilterChain::FinishBind() {
   }
   // Reordering must not evaluate a throwing expression on rows an earlier
   // filter would have excluded (duckdb's AdaptiveFilter applies the same
-  // guard); keep such chains in push order, barriers last.
+  // guard); keep such chains in push order.
   const bool can_reorder =
     _cols.size() > 1 && absl::c_none_of(_cols, [](const Col& c) {
       return c.expr->expr->CanThrow();
@@ -361,13 +338,11 @@ void ColFilterChain::FinishBind() {
     }
   } else {
     _adaptive.reset();
-    if (_cols.size() > 1) {
-      absl::c_stable_sort(_cols, [](const Col& left, const Col& right) {
-        return duckdb::ExpressionBarrier::Level(*left.expr->expr) <
-               duckdb::ExpressionBarrier::Level(*right.expr->expr);
-      });
-      SDB_ASSERT(RunsInBarrierOrder(_cols));
-    }
+    SDB_ASSERT(
+      absl::c_adjacent_find(_cols, [](const Col& left, const Col& right) {
+        return duckdb::ExpressionBarrier::LevelsOf(*left.expr->expr).highest >
+               duckdb::ExpressionBarrier::LevelsOf(*right.expr->expr).lowest;
+      }) == _cols.end());
   }
   _dense = nullptr;
   if (_rows.empty() && _cols.size() == 1) {

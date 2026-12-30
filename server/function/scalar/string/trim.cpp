@@ -11,6 +11,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <bit>
 #include <vector>
 
 #include "iresearch/utils/bits/byte_set.hpp"
@@ -25,6 +27,11 @@ namespace {
 
 struct SpaceSeparators {
   bool HasAscii(uint8_t character) const { return character == ' '; }
+
+  uint32_t AsciiInlined(const string_t& text) const {
+    return irs::simd::MoveMask(std::bit_cast<irs::simd::U8x16>(text) ==
+                               uint8_t{' '});
+  }
 
   bool Has(int32_t codepoint) const {
     return irs::utf8_utils::CharGeneralCategory(static_cast<uint32_t>(
@@ -56,6 +63,11 @@ class TrimmedCharacters {
 
   bool HasAscii(uint8_t character) const { return _ascii.Contains(character); }
 
+  uint32_t AsciiInlined(const string_t& text) const {
+    return irs::ClassifyByteSet16(
+      reinterpret_cast<const irs::byte_type*>(&text), _ascii);
+  }
+
   bool Has(int32_t codepoint) const {
     return absl::c_linear_search(_others, codepoint);
   }
@@ -70,6 +82,14 @@ template<bool LTRIM, bool RTRIM, typename Trimmed>
 string_t TrimText(const string_t& text, const Trimmed& trimmed) {
   const char* const data = text.GetData();
   const idx_t size = text.GetSize();
+  const auto may_be_trimmed = [&](char character) {
+    const auto byte = static_cast<uint8_t>(character);
+    return byte >= 0x80 || trimmed.HasAscii(byte);
+  };
+  if (size == 0 || !((LTRIM && may_be_trimmed(data[0])) ||
+                     (RTRIM && may_be_trimmed(data[size - 1])))) {
+    return text;
+  }
   const auto trimmed_bytes = [&](idx_t begin, idx_t end) -> idx_t {
     if (const auto byte = static_cast<uint8_t>(data[begin]); byte < 0x80) {
       return trimmed.HasAscii(byte);
@@ -80,6 +100,14 @@ string_t TrimText(const string_t& text, const Trimmed& trimmed) {
   };
   idx_t begin = 0;
   idx_t end = size;
+  if (text.IsInlined()) {
+    constexpr auto LENGTH_BYTES = sizeof(string_t) - string_t::INLINE_LENGTH;
+    const auto ends_at = uint32_t{1} << size;
+    const auto kept =
+      ~(trimmed.AsciiInlined(text) >> LENGTH_BYTES) & (ends_at - 1);
+    begin = LTRIM ? std::countr_zero(kept | ends_at) : 0;
+    end = RTRIM ? std::max<idx_t>(begin, std::bit_width(kept)) : size;
+  }
   while (LTRIM && begin < end) {
     const auto bytes = trimmed_bytes(begin, end);
     if (bytes == 0) {

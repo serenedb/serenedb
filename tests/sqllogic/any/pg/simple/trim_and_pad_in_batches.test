@@ -73,6 +73,13 @@ filled	lefts	rights	constant
 
 
 query
+SELECT md5(string_agg(lpad(w, id % 1500, '='), ',' ORDER BY id)) AS one, md5(string_agg(lpad(w, id % 1500, repeat('ab', id % 300)), ',' ORDER BY id)) AS two, md5(string_agg(rpad(w, id % 1500, repeat('-ß', id % 400)), ',' ORDER BY id)) AS others FROM words;
+----
+one	two	others
+805d2a92e807236c60e5e2b98c9f82ce	3e1ad3abdd85a45d0250c8344658754e	d76917d3e8887334f20aec7eff5b0cd6
+
+
+query
 SELECT id, lpad(w, 12, '-') AS lefts, rpad(w, 6, '-') AS rights, lpad(id::TEXT, 7, '0') AS number FROM words WHERE id BETWEEN 200 AND 211 ORDER BY id;
 ----
 id	lefts	rights	number

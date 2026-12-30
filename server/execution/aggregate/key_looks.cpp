@@ -77,26 +77,21 @@ double KeysMet::Groups() const {
   return DrawsForDistinct(std::min(keys + unmet, kKeys - 1), kKeys);
 }
 
-size_t KeyLooks::RunsOfTop(const KeyLook& look, const KeysMet& met) {
-  static constexpr uint64_t kOneLook = uint64_t{1} << 40;
+size_t KeyLooks::RunsOfTop(size_t top, const KeysMet& met) const {
   static constexpr double kFrequentKeys = 256;
   std::array<uint64_t, KeyLook::kLoads> frequent;
   size_t count = 0;
-  for (size_t i = 0; i < _loads.size(); ++i) {
-    uint64_t sum = _loads[i].load(std::memory_order_relaxed);
-    if (const uint64_t load = look._loads[i]; load != 0) {
-      const uint64_t more = kOneLook + load;
-      sum = _loads[i].fetch_add(more, std::memory_order_relaxed) + more;
-    }
+  for (const auto& load : _loads) {
+    const uint64_t sum = load.load(std::memory_order_relaxed);
     const uint64_t runs = sum % kOneLook;
     const uint64_t looks = sum / kOneLook;
     frequent[count] = runs;
     count += static_cast<double>(runs) * kFrequentKeys >= met.runs &&
-             static_cast<double>(2 * looks) > met.looks;
+             static_cast<double>(looks) >= met.looks;
   }
-  if (count > look._top) {
-    ordering::Select(frequent.data(), count, look._top - 1, std::greater{});
-    count = look._top;
+  if (count > top) {
+    ordering::Select(frequent.data(), count, top - 1, std::greater{});
+    count = top;
   }
   return std::accumulate(frequent.begin(), frequent.begin() + count, size_t{0});
 }
@@ -106,6 +101,11 @@ KeysMet KeyLooks::Add(const KeyLook& look) {
     uint64_t keys = look._met[word];
     for (size_t times = 0; keys != 0 && times < _met.size(); ++times) {
       keys &= _met[times][word].fetch_or(keys, std::memory_order_relaxed);
+    }
+  }
+  for (size_t i = 0; i < look._loads.size(); ++i) {
+    if (const uint64_t load = look._loads[i]; load != 0) {
+      _loads[i].fetch_add(kOneLook + load, std::memory_order_relaxed);
     }
   }
   const auto add = [](std::atomic<size_t>& sum, size_t more) {
@@ -124,7 +124,7 @@ KeysMet KeyLooks::Add(const KeyLook& look) {
     met.once += std::popcount(once & ~twice);
     met.twice += std::popcount(twice & ~often);
   }
-  met.runs_of_top = static_cast<double>(RunsOfTop(look, met));
+  met.runs_of_top = static_cast<double>(RunsOfTop(look._top, met));
   return met;
 }
 

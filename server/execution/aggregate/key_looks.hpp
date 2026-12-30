@@ -76,7 +76,9 @@ class KeyLooks {
   size_t Count() const { return _looks.load(std::memory_order_relaxed); }
 
  private:
-  size_t RunsOfTop(const KeyLook& look, const KeysMet& met);
+  static constexpr uint64_t kOneLook = uint64_t{1} << 40;
+
+  size_t RunsOfTop(size_t top, const KeysMet& met) const;
 
   std::array<std::array<std::atomic<uint64_t>, KeyLook::kKeys / 64>, 3> _met{};
   std::array<std::atomic<uint64_t>, KeyLook::kLoads> _loads{};

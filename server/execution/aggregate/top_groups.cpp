@@ -222,7 +222,7 @@ size_t TopGroups::RowsToLookAt(Trial& trial) {
   if (trial.chunks < trial.next_look) {
     return 0;
   }
-  trial.next_look = 2 * trial.chunks;
+  trial.next_look = trial.chunks + trial.chunks / 8 + 1;
   const auto read = Note(trial);
   if (read.rows_to_come < _least_rows) {
     return 0;

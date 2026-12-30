@@ -39,6 +39,18 @@ k	first	last	most
 4	4	59999	4
 
 query
+SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds, max(s) AS most FROM (SELECT i, x, sum(i) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS s FROM srd) w;
+----
+first	last	kinds	most
+0	99999	7	399990
+
+query
+SELECT sum(d) AS total, max(s) AS most FROM (SELECT i * 0.5::DOUBLE PRECISION AS d, sum(i) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS s FROM range(200000) t(i)) w;
+----
+total	most
+9999950000	799990
+
+query
 WITH top AS MATERIALIZED (SELECT i // 2 AS i, count(*) AS c FROM srd GROUP BY 1 ORDER BY 1 LIMIT 30000)
 SELECT (SELECT first(late(i)) FROM top) AS first, (SELECT last(i) FROM top) AS last, (SELECT sum(c) FROM top) AS rows;
 ----

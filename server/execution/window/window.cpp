@@ -16,6 +16,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -489,6 +490,9 @@ class WindowGlobalSourceState : public GlobalSourceState {
 
  public:
   idx_t MaxThreads() override { return total_blocks; }
+  idx_t MaxThreadsInOrder() override {
+    return total_rows <= DEFAULT_ROW_GROUP_SIZE ? 1 : total_blocks;
+  }
 
  protected:
   static constexpr idx_t TASKS_PER_THREAD = 4;

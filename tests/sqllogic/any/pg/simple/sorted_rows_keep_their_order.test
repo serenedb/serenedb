@@ -1,4 +1,4 @@
-# array_agg takes the rows of a sorted CTE that is read twice in their order. The first row takes long to compute, so every other thread is ahead of it.
+# array_agg takes the rows of a sorted CTE that is read twice, and the rows of a window, in their order. The first row takes long to compute, so every other thread is ahead of it.
 
 statement ok
 CREATE TABLE srk AS SELECT i FROM generate_series(0, 99999) AS t(i);
@@ -23,3 +23,10 @@ SELECT (SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = ''
 ----
 in_order	rows
 t	40000
+
+query
+SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END) = (SELECT array_agg(i ORDER BY i) FROM srk) AS in_order, max(s) AS most
+FROM (SELECT i, sum(i) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS s FROM srk) w;
+----
+in_order	most
+t	399990

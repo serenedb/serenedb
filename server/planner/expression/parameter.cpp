@@ -36,6 +36,11 @@ std::unique_ptr<Expression> BoundParameterExpression::OfResult(
   return result;
 }
 
+bool BoundParameterExpression::IsUntyped(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_PARAMETER &&
+         expr.GetReturnType().IsUnknown();
+}
+
 bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;

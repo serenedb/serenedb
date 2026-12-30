@@ -11,9 +11,12 @@
 
 #include "server/planner/expression/cast.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/default.hpp"
@@ -52,6 +55,33 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
       function.Function().IsParallelUnsafe();
   }
   return cast;
+}
+
+static std::unique_ptr<Expression> TypeRowParameters(
+  ClientContext& context, std::unique_ptr<Expression> expr,
+  const LogicalType& type) {
+  if (!StructType::IsStruct(type) ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return expr;
+  }
+  auto& row = downCast<BoundFunctionExpression>(*expr);
+  auto& fields = row.GetChildrenMutable();
+  const auto& types = StructType::GetChildTypes(type);
+  if (row.Function().GetName() != "row" || fields.size() != types.size() ||
+      absl::c_none_of(fields, [](const auto& field) {
+        return BoundParameterExpression::IsUntyped(*field);
+      })) {
+    return expr;
+  }
+  for (idx_t i = 0; i < fields.size(); ++i) {
+    if (BoundParameterExpression::IsUntyped(*fields[i])) {
+      fields[i] = BoundCastExpression::AddCastToType(
+        context, std::move(fields[i]), types[i].second);
+    }
+  }
+  auto typed = BindBuiltinScalarFunction(context, "row", std::move(fields));
+  typed->SetQueryLocation(expr->GetQueryLocation());
+  return typed;
 }
 
 static std::unique_ptr<Expression> AddCastToTypeInternal(
@@ -106,6 +136,9 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   }
   if (!target_type.IsValid()) {
     return expr;
+  }
+  if (get_input.context) {
+    expr = TypeRowParameters(*get_input.context, std::move(expr), target_type);
   }
 
   auto cast_function = cast_functions.GetCastFunction(expr->GetReturnType(),

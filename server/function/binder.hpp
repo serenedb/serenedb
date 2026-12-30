@@ -69,9 +69,10 @@ class FunctionBinder {
   optional_idx BindFunction(const Identifier& name,
                             const FunctionSet<T>& functions,
                             std::span<const LogicalType> arguments,
-                            ErrorData& error) const {
+                            ErrorData& error,
+                            bool infer_parameters = false) const {
     return ChooseOverload(_context, name, functions, ArgumentTypesOf(arguments),
-                          error);
+                          error, infer_parameters);
   }
 
   template<typename T>

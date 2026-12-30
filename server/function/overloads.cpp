@@ -128,6 +128,14 @@ bool IsTextOrList(const LogicalType& type) {
           IsTextOrList(ListType::GetChildType(type)));
 }
 
+bool TakeAlike(std::span<const FunctionSignature* const> signatures,
+               idx_t position) {
+  const auto& type = TypeAt(*signatures.front(), position);
+  return absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
+    return TypeAt(*signature, position) == type;
+  });
+}
+
 const LogicalType* AgreedType(
   std::span<const FunctionSignature* const> signatures, idx_t position) {
   const LogicalType* text = nullptr;
@@ -143,14 +151,32 @@ const LogicalType* AgreedType(
   if (text) {
     return text;
   }
-  const auto& type = TypeAt(*signatures.front(), position);
-  const bool agreed =
-    absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
-      return TypeAt(*signature, position) == type;
-    });
-  return agreed && type.id() != LogicalTypeId::ANY && !type.IsTemplated()
-           ? &type
-           : nullptr;
+  if (TakeAlike(signatures, position)) {
+    const auto& type = TypeAt(*signatures.front(), position);
+    return type.id() != LogicalTypeId::ANY && !type.IsTemplated() ? &type
+                                                                  : nullptr;
+  }
+  const LogicalType* number = nullptr;
+  for (const auto* signature : signatures) {
+    const auto& type = TypeAt(*signature, position);
+    if (!type.IsNumeric()) {
+      return nullptr;
+    }
+    if (type.id() == LogicalTypeId::DOUBLE) {
+      number = &type;
+    }
+  }
+  return number;
+}
+
+bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,
+                      std::span<const ArgumentType> arguments) {
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    if (!arguments[i].type->IsUnknown() && !TakeAlike(signatures, i)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 optional_idx InferAndChoose(
@@ -159,7 +185,8 @@ optional_idx InferAndChoose(
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
   ArgumentTypes assumed{arguments.begin(), arguments.end()};
-  if (shared.IsValid()) {
+  if (shared.IsValid() &&
+      KnownTypesDecide(signatures, arguments.first(positional))) {
     for (auto& argument : assumed) {
       if (argument.name.empty() && argument.type->IsUnknown()) {
         argument.type = &shared;

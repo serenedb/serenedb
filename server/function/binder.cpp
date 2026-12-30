@@ -711,8 +711,7 @@ void ApplyDeclaredTypes(ClientContext& context,
                         std::vector<std::unique_ptr<Expression>>& arguments) {
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto& argument = arguments[i];
-    if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
-        !argument->GetReturnType().IsUnknown()) {
+    if (!BoundParameterExpression::IsUntyped(*argument)) {
       continue;
     }
     const auto declared = DeclaredType(function.GetArguments()[i]);

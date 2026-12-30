@@ -38,6 +38,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -307,7 +308,16 @@ bool IsArrayRow(const LogicalType& type) {
 void ReadQuotedArray(ClientContext& context,
                      std::unique_ptr<Expression>& quoted,
                      const LogicalType& array_type) {
-  if (!IsStringLiteral(*quoted) || !ArrayDimensions(array_type)) {
+  if (!ArrayDimensions(array_type)) {
+    return;
+  }
+  if (BoundParameterExpression::IsUntyped(*quoted)) {
+    quoted = BoundCastExpression::AddCastToType(
+      context, std::move(quoted),
+      ArrayType::ConvertDimensionsToList(array_type));
+    return;
+  }
+  if (!IsStringLiteral(*quoted)) {
     return;
   }
   auto type = ListOrArrayChildType(array_type);
@@ -432,7 +442,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
-  bool has_unknown = false;
   // blob and bit string concat is only supported for the concat operator -
   // regular concat converts to varchar
   auto bytes_type = LogicalTypeId::VARCHAR;
@@ -440,7 +449,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   bool has_text_literal = false;
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      has_unknown = true;
       all_null = false;
       continue;
     }
@@ -465,9 +473,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     }
   }
   if (list_concat) {
-    if (has_unknown) {
-      throw ParameterNotResolvedException();
-    }
     return BindListConcat(context, bound_function, arguments, is_operator);
   }
   if (is_operator) {

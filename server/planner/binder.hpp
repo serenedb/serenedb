@@ -1091,6 +1091,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     RowIndexes& indexes);
   void BindValuesList(ExpressionListRef& values, const WriteTarget& target,
                       std::span<const uint32_t> columns, RowIndexes& indexes);
+  void TypeBareParameters(BoundStatement& query,
+                          absl::FunctionRef<LogicalType(idx_t)> type_of);
   std::vector<std::unique_ptr<Expression>> BindInsertedRow(
     const WriteTarget& target, const RowIndexes& indexes,
     absl::FunctionRef<std::unique_ptr<Expression>(idx_t)> given,

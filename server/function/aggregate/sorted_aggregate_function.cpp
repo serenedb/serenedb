@@ -78,7 +78,6 @@ std::vector<LogicalType> MapSortedColumns(
   return column_types;
 }
 
-//! The struct type of a buffered row: the buffered columns named v0, v1, ...
 struct SortedAggregateBindData : public FunctionData {
   using Expressions = std::vector<std::unique_ptr<Expression>>;
   using BindInfoPtr = std::unique_ptr<FunctionData>;

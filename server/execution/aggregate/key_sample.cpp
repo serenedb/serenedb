@@ -163,6 +163,10 @@ KeySample KeySampler::Summarize(size_t top) const {
           break;
         case 3:
           sample.twice -= 1;
+          sample.thrice += 1;
+          break;
+        case 4:
+          sample.thrice -= 1;
           break;
         default:
           break;

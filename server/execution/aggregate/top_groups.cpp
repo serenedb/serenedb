@@ -220,11 +220,12 @@ std::optional<bool> TopGroups::PaysToCount(duckdb::ClientContext& context,
     fprintf(stderr,
             "seen places %.0f rows %.0f runs %.0f keys %.0f once %.0f twice "
             "%.0f topruns %.0f toprows %.0f "
-            "table %.0f groups %.0f estimate %.0f width %zu threads %.0f\n",
+            "table %.0f groups %.0f estimate %.0f width %zu threads %.0f "
+            "thrice %.0f\n",
             sample.places, sample.rows, sample.runs, sample.keys, sample.once,
             sample.twice, sample.runs_of_top, sample.rows_of_top,
             sample.rows_of_table, groups, sample.error_of_once,
-            _bytes_per_group, threads);
+            _bytes_per_group, threads, sample.thrice);
     fflush(stderr);
     if (kLog[0] == '1') {
       return std::nullopt;

@@ -29,6 +29,7 @@
 #include <memory>
 #include <string_view>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -138,7 +139,12 @@ class ScanColumn {
     return column;
   }
 
+  constexpr explicit ScanColumn(duckdb::GeometryAxes axes) noexcept
+    : _axes{axes} {}
+
   ColumnOutput Output() const noexcept { return _output; }
+  duckdb::GeometryAxes Axes() const noexcept { return _axes; }
+  void AddAxes(duckdb::GeometryAxes axes) noexcept { _axes |= axes; }
   OutputArgs Args() const noexcept { return _args; }
   uint64_t TextBytes() const noexcept {
     switch (_output) {
@@ -216,6 +222,7 @@ class ScanColumn {
 
   OutputArgs _args;
   ColumnOutput _output = ColumnOutput::Values;
+  duckdb::GeometryAxes _axes;
 };
 
 }  // namespace irs

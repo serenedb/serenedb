@@ -50,8 +50,10 @@ struct OnPlane {
     bool empty;
   };
 
-  static Box BoxOf(const GeometryRows& rows, idx_t row) {
-    const auto sink = RangesOf<2>({rows, row});
+  using Rows = Argument<RangesSink<2>>;
+
+  static Box BoxOf(const Rows& rows, idx_t row) {
+    const auto sink = rows[row];
     return {.x = sink.ranges[0], .y = sink.ranges[1], .empty = sink.empty};
   }
 
@@ -80,9 +82,11 @@ struct OnSphere {
     bool empty;
   };
 
-  static Box BoxOf(const GeometryRows& rows, idx_t row) {
+  using Rows = Argument<GeometryRow>;
+
+  static Box BoxOf(const Rows& rows, idx_t row) {
     SphereBox box;
-    rows.Read(row, box);
+    rows[row].Read(box);
     return {.extent = box.Extent(), .empty = box.VertexCount() == 0};
   }
 
@@ -132,8 +136,8 @@ void Intersect(const duckdb::Vector& left, const duckdb::Vector& right,
   }
   const bool all_constant = constant(left) && constant(right);
   const auto rows = all_constant ? idx_t{1} : count;
-  const GeometryRows left_rows{left};
-  const GeometryRows right_rows{right};
+  const typename Model::Rows left_rows{left};
+  const typename Model::Rows right_rows{right};
   std::optional<typename Model::Box> right_box;
   if (constant(right)) {
     right_box = Model::BoxOf(right_rows, 0);
@@ -142,7 +146,7 @@ void Intersect(const duckdb::Vector& left, const duckdb::Vector& right,
                                     : duckdb::VectorType::FLAT_VECTOR);
   auto* out = duckdb::FlatVector::GetDataMutableUnsafe<bool>(result);
   auto& valid = result.BufferMutable().GetValidityMask();
-  if (const auto* points = left_rows.Points();
+  if (const auto* points = left_rows.Rows().Points();
       points && right_box && !right_box->empty) {
     const auto* x = points->axes[0];
     const auto* y = points->axes[1];

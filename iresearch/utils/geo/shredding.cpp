@@ -21,10 +21,12 @@
 #include "iresearch/utils/geo/shredding.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,6 +51,7 @@ using duckdb::idx_t;
 using duckdb::list_entry_t;
 using duckdb::VertexType;
 
+constexpr std::array<std::string_view, kAxes> kAxisNames = {"x", "y", "z", "m"};
 constexpr idx_t kHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
 constexpr idx_t kPartSize = kHeaderSize + sizeof(uint32_t);
 constexpr idx_t kVertexStep = 4;
@@ -186,6 +189,18 @@ struct Arrays {
   std::array<double*, kAxes> axes{};
   idx_t vertices = 0;
 };
+
+duckdb::GeometryAxes AxesOf(const duckdb::LogicalType& vertex) {
+  auto axes = duckdb::GeometryAxes::None();
+  for (const auto& [name, _] : duckdb::StructType::GetChildTypes(vertex)) {
+    const auto axis = absl::c_find(kAxisNames, name.GetIdentifierName());
+    if (axis != kAxisNames.end()) {
+      axes |= duckdb::GeometryAxes::Of(
+        static_cast<size_t>(axis - kAxisNames.begin()));
+    }
+  }
+  return axes;
+}
 
 uint8_t CodeOf(const duckdb::string_t& blob) noexcept {
   const auto prefix =
@@ -368,10 +383,17 @@ constexpr auto kPrefixes = [] {
 template<VertexType VERTEX, uint32_t LISTS>
 class BlobWriter {
  public:
-  explicit BlobWriter(const ShapeArrays& arrays) noexcept
+  BlobWriter(const ShapeArrays& arrays, std::vector<double>& zeros)
     : _lists{arrays.lists},
       _axes{AxesOf<VERTEX>(arrays.axes, 0)},
-      _vertices{arrays.vertices} {}
+      _vertices{arrays.vertices} {
+    for (auto& axis : _axes) {
+      if (!axis) {
+        zeros.resize(_vertices);
+        axis = zeros.data();
+      }
+    }
+  }
 
   IRS_FORCE_INLINE duckdb::data_ptr_t Write(const PartPrefixes& prefixes,
                                             idx_t at,
@@ -447,8 +469,9 @@ duckdb::string_t BlobOf(duckdb::const_data_ptr_t begin,
 
 template<VertexType VERTEX, uint32_t LISTS>
 void WriteAlike(const ShapeArrays& arrays, uint8_t code, idx_t count,
-                duckdb::string_t* to, duckdb::data_ptr_t out) {
-  const BlobWriter<VERTEX, LISTS> shapes{arrays};
+                std::vector<double>& zeros, duckdb::string_t* to,
+                duckdb::data_ptr_t out) {
+  const BlobWriter<VERTEX, LISTS> shapes{arrays, zeros};
   const auto prefixes = kPrefixes[LISTS][code];
   const auto* const sel = arrays.rows.sel->data();
   for (idx_t row = 0; row != count; ++row) {
@@ -505,6 +528,15 @@ class ArrayRows {
 
   bool HaveOneKind() const noexcept { return _one_kind; }
 
+  VertexType VertexOf(idx_t count) const {
+    uint8_t vertex = 0;
+    for (idx_t row = 0; row != (_one_kind ? 1 : count); ++row) {
+      vertex |= std::to_underlying(
+        GeometryShape::Of(_codes[_kinds.sel->get_index(row)]).vertex);
+    }
+    return VertexType{vertex};
+  }
+
   const duckdb::string_t* Other(idx_t row) const { return _others.Other(row); }
 
   const list_entry_t& ListAt(idx_t row) const {
@@ -555,7 +587,7 @@ struct BlobsAhead {
 BlobsAhead LookAhead(const ArrayRows& rows, idx_t count) {
   const auto& arrays = rows.Arrays();
   const auto vertex =
-    kHeaderSize + duckdb::GetDimensions(arrays.layout.vertex) * sizeof(double);
+    kHeaderSize + duckdb::GetDimensions(rows.VertexOf(count)) * sizeof(double);
   idx_t bytes = 0;
   idx_t shapes = 0;
   Resolve<ByteAxis<kMostLists + 1>>(arrays.layout.lists, [&]<uint32_t LISTS> {
@@ -661,17 +693,17 @@ ShreddedRows ShredRows(const Rows& rows, const duckdb::Vector& others_of,
 
 }  // namespace
 
-duckdb::LogicalType ShapeType(GeometryLayout layout) {
-  constexpr std::array<const char*, kAxes> kNames = {"x", "y", "z", "m"};
-  duckdb::child_list_t<duckdb::LogicalType> axes;
-  axes.reserve(kAxes);
+duckdb::LogicalType ShapeType(uint8_t lists, duckdb::GeometryAxes axes) {
+  duckdb::child_list_t<duckdb::LogicalType> columns;
+  columns.reserve(kAxes);
   for (size_t axis = 0; axis != kAxes; ++axis) {
-    if (HasAxis(layout.vertex, axis)) {
-      axes.emplace_back(kNames[axis], duckdb::LogicalType::DOUBLE);
+    if (axes.Has(axis)) {
+      columns.emplace_back(std::string{kAxisNames[axis]},
+                           duckdb::LogicalType::DOUBLE);
     }
   }
-  auto type = duckdb::LogicalType::STRUCT(std::move(axes));
-  for (uint8_t level = 0; level != layout.lists; ++level) {
+  auto type = duckdb::LogicalType::STRUCT(std::move(columns));
+  for (uint8_t level = 0; level != lists; ++level) {
     type = duckdb::LogicalType::LIST(std::move(type));
   }
   return type;
@@ -683,18 +715,20 @@ GeometryLayout LayoutOf(const duckdb::LogicalType& shape_type) {
   for (; type->id() == duckdb::LogicalTypeId::LIST; ++layout.lists) {
     type = &duckdb::ListType::GetChildType(*type);
   }
-  const auto& axes = duckdb::StructType::GetChildTypes(*type);
-  layout.vertex = [&] {
-    if (axes.size() == kAxes) {
-      return VertexType::XYZM;
-    }
-    if (axes.size() == 2) {
-      return VertexType::XY;
-    }
-    return axes.back().first.GetIdentifierName() == "z" ? VertexType::XYZ
-                                                        : VertexType::XYM;
-  }();
+  const auto axes = AxesOf(*type);
+  layout.vertex = VertexType{
+    static_cast<uint8_t>(uint8_t{axes.Has(2)} | uint8_t{axes.Has(3)} << 1)};
   return layout;
+}
+
+std::string NamesOf(duckdb::GeometryAxes axes) {
+  std::string names;
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    if (axes.Has(axis)) {
+      absl::StrAppend(&names, names.empty() ? "" : ", ", kAxisNames[axis]);
+    }
+  }
+  return names.empty() ? "no coordinates" : names;
 }
 
 bool IsLayoutOf(GeometryLayout layout, uint8_t shape_code) noexcept {
@@ -731,11 +765,8 @@ bool IsShredded(const duckdb::LogicalType& type) {
   for (; vertex->id() == duckdb::LogicalTypeId::LIST; ++lists) {
     vertex = &duckdb::ListType::GetChildType(*vertex);
   }
-  if (lists > kMostLists || vertex->id() != duckdb::LogicalTypeId::STRUCT) {
-    return false;
-  }
-  const auto axes = duckdb::StructType::GetChildCount(*vertex);
-  return axes >= 2 && axes <= kAxes && shape == ShapeType(LayoutOf(shape));
+  return lists <= kMostLists && vertex->id() == duckdb::LogicalTypeId::STRUCT &&
+         *vertex == ShapeType(0, AxesOf(*vertex));
 }
 
 ShreddedRows::ShreddedRows(const duckdb::Vector& data)
@@ -898,13 +929,14 @@ void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
   auto* const to =
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(blobs) + at;
   const auto& arrays = rows.Arrays();
+  std::vector<double> zeros;
   if (const auto code = ahead.one_kind ? rows.CodeAt(0) : uint8_t{0};
       code != 0) {
     Resolve<EnumAxis<VertexType>>(
       GeometryShape::Of(code).vertex, [&]<VertexType VERTEX> {
         Resolve<ByteAxis<kMostLists + 1>>(
           arrays.layout.lists, [&]<uint32_t LISTS> {
-            WriteAlike<VERTEX, LISTS>(arrays, code, count, to, out);
+            WriteAlike<VERTEX, LISTS>(arrays, code, count, zeros, to, out);
           });
       });
     return;
@@ -915,7 +947,7 @@ void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
       GeometryShape::Of(rows.CodeAt(row)).vertex, [&]<VertexType VERTEX> {
         Resolve<ByteAxis<kMostLists + 1>>(
           arrays.layout.lists, [&]<uint32_t LISTS> {
-            const BlobWriter<VERTEX, LISTS> shapes{arrays};
+            const BlobWriter<VERTEX, LISTS> shapes{arrays, zeros};
             for (; row != count; ++row) {
               const auto code = rows.CodeAt(row);
               if (code == 0) {
@@ -943,7 +975,7 @@ void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
   }
 }
 
-void Check(const ShreddedRows& shredded, idx_t count) {
+void Check(const ShreddedRows& shredded, idx_t count, GeometryLayout layout) {
   constexpr uint8_t kUnknown = kMostLists + 1;
   const ArrayRows rows{shredded};
   const auto& arrays = rows.Arrays();
@@ -953,10 +985,9 @@ void Check(const ShreddedRows& shredded, idx_t count) {
   for (const auto code : kShapeCodes) {
     const auto shape = GeometryShape::Of(code);
     const auto own = ListsOf(shape.type);
-    if (own <= arrays.layout.lists &&
-        (std::to_underlying(shape.vertex) &
-         ~std::to_underlying(arrays.layout.vertex)) == 0) {
-      wraps_of[code] = static_cast<uint8_t>(arrays.layout.lists - own);
+    if (own <= layout.lists && duckdb::GeometryAxes::Of(layout.vertex)
+                                 .Has(duckdb::GeometryAxes::Of(shape.vertex))) {
+      wraps_of[code] = static_cast<uint8_t>(layout.lists - own);
     }
   }
   uint8_t most = 0;
@@ -998,9 +1029,10 @@ ShapeArrays::ShapeArrays(const duckdb::Vector& shapes)
     vector->Flatten();
   }
   vertices = vector->size();
+  const auto read = AxesOf(vector->GetType());
   auto entry = duckdb::StructVector::GetEntries(*vector).begin();
   for (size_t axis = 0; axis != kAxes; ++axis) {
-    if (HasAxis(layout.vertex, axis)) {
+    if (read.Has(axis)) {
       axes[axis] = duckdb::FlatVector::GetData<double>(*entry++);
     }
   }

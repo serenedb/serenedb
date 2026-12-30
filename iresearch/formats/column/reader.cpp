@@ -1292,12 +1292,13 @@ void ColumnReader::SkipRows(ScanState& s, duckdb::idx_t count) const {
   s.st.offset_in_column = target - s.window.begin;
 }
 
-void KeepReadahead(const ColumnReader::ScanState& from,
-                   ColumnReader::ScanState& to) noexcept {
+void StartOver(const ColumnReader::ScanState& from,
+               ColumnReader::ScanState& to) noexcept {
   SDB_ASSERT(from.child_states.size() == to.child_states.size());
   to.advised_end = from.advised_end;
+  to.unread_children = from.unread_children;
   for (size_t i = 0; i != to.child_states.size(); ++i) {
-    KeepReadahead(from.child_states[i], to.child_states[i]);
+    StartOver(from.child_states[i], to.child_states[i]);
   }
 }
 
@@ -1493,13 +1494,13 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  std::shared_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
-                                                    uint64_t count) const {
+  static std::shared_ptr<duckdb::DictionaryEntry> NewLists(
+    const ScanState& s, const duckdb::LogicalType& type, uint64_t count) {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto dictionary =
       s.ctx->MergeRead()
-        ? duckdb::DictionaryVector::CreateReusableDictionary(_type, n)
-        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
+        ? duckdb::DictionaryVector::CreateReusableDictionary(type, n)
+        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{type, n});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};
@@ -1512,7 +1513,7 @@ class ListColumnReader final : public ColumnReader {
     uint64_t pos = reader.GatherCursor(state);
     if (target < pos) {
       auto fresh = reader.InitScan(s.ctx);
-      KeepReadahead(state, fresh);
+      StartOver(state, fresh);
       s.retired_states.push_back(std::move(state));
       state = std::move(fresh);
       pos = 0;
@@ -1702,9 +1703,10 @@ class ListColumnReader final : public ColumnReader {
     return w * 64 + static_cast<uint64_t>(std::countr_zero(word));
   }
 
-  bool ReadRuns(ScanState& s, ListDictionary& d, uint64_t base, uint64_t total,
+  bool ReadRuns(ScanState& s, const duckdb::LogicalType& type,
+                ListDictionary& d, uint64_t base, uint64_t total,
                 uint64_t max_elems) const {
-    auto dictionary = NewLists(s, total);
+    auto dictionary = NewLists(s, type, total);
     auto& lists = dictionary->data;
     const uint64_t end = base + d.runs.back().end;
     if (EndsDecoded(d, base, end)) {
@@ -1733,9 +1735,9 @@ class ListColumnReader final : public ColumnReader {
     return true;
   }
 
-  void ReferencedLists(ScanState& s, ListDictionary& d,
-                       std::span<const uint64_t> codes, uint64_t lo,
-                       uint64_t hi) const {
+  void ReferencedLists(ScanState& s, const duckdb::LogicalType& type,
+                       ListDictionary& d, std::span<const uint64_t> codes,
+                       uint64_t lo, uint64_t hi) const {
     auto& bits = d.decoded;
     bits.reset(hi - lo + 1);
     for (const auto code : codes) {
@@ -1763,17 +1765,17 @@ class ListColumnReader final : public ColumnReader {
       d.ranks[w] = static_cast<uint32_t>(total);
       total += static_cast<uint64_t>(std::popcount(bits[w]));
     }
-    ReadRuns(s, d, lo, total, kAnyElems);
+    ReadRuns(s, type, d, lo, total, kAnyElems);
   }
 
-  void Lists(ScanState& s, ListDictionary& d, uint64_t lo, uint64_t hi,
-             duckdb::idx_t rows) const {
+  void Lists(ScanState& s, const duckdb::LogicalType& type, ListDictionary& d,
+             uint64_t lo, uint64_t hi, duckdb::idx_t rows) const {
     const uint64_t distinct = _children[1]->RowCount();
     SDB_ASSERT(hi < distinct);
     d.decoded.reset(0);
     const auto read = [&](uint64_t first, uint64_t last, uint64_t max_elems) {
       d.runs.assign(1, {.end = last - first + 1});
-      return ReadRuns(s, d, first, last - first + 1, max_elems);
+      return ReadRuns(s, type, d, first, last - first + 1, max_elems);
     };
     uint64_t first = lo;
     uint64_t last = hi;
@@ -1980,9 +1982,9 @@ class ListColumnReader final : public ColumnReader {
     auto& d = state.dictionary;
     if (!Covers(d, codes, lo, hi)) {
       if (Reusable(s) && s.ctx->ReadAhead() && hi - lo < 2 * kReadAheadLists) {
-        Lists(s, d, lo, hi, scan_count);
+        Lists(s, result.GetType(), d, lo, hi, scan_count);
       } else {
-        ReferencedLists(s, d, codes, lo, hi);
+        ReferencedLists(s, result.GetType(), d, codes, lo, hi);
       }
     }
     auto& sel = state.sel;
@@ -2083,12 +2085,8 @@ class StructColumnReader final : public ColumnReader {
   }
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {
-    SDB_ASSERT(_validity || (!_children.empty() && s.child_states.size() > 1));
-    const uint64_t row =
-      _validity ? _validity->ColumnReader::GatherCursor(s.child_states[0])
-                : _children.front()->GatherCursor(s.child_states[1]);
-    SDB_ASSERT(InStep(s, row));
-    return row;
+    SDB_ASSERT(InStep(s));
+    return ColumnReader::GatherCursor(s);
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
@@ -2110,18 +2108,18 @@ class StructColumnReader final : public ColumnReader {
         _validity->ColumnReader::Scan(s.child_states[0], result, count);
       if (result.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
         SDB_ASSERT(duckdb::ConstantVector::IsNull(result));
-        for (size_t fi = 0; fi < _children.size(); ++fi) {
-          _children[fi]->Skip(s.child_states[fi + 1], scan_count);
-        }
+        ForEachChild(s, [&](const ColumnReader& child, ScanState& state,
+                            size_t) { child.Skip(state, scan_count); });
+        s.st.offset_in_column += scan_count;
         return scan_count;
       }
     }
     auto& entries = duckdb::StructVector::GetEntries(result);
-    SDB_ASSERT(entries.size() == _children.size());
-    SDB_ASSERT(s.child_states.size() == _children.size() + 1);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->Scan(s.child_states[fi + 1], entries[fi], count);
-    }
+    ForEachChild(
+      s, [&](const ColumnReader& child, ScanState& state, size_t entry) {
+        child.Scan(state, entries[entry], count);
+      });
+    s.st.offset_in_column += count;
     duckdb::FlatVector::SetSize(result, scan_count);
     return scan_count;
   }
@@ -2135,10 +2133,11 @@ class StructColumnReader final : public ColumnReader {
                                                       count, result_offset);
     }
     auto& entries = duckdb::StructVector::GetEntries(result);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->ScanCount(s.child_states[fi + 1], entries[fi], count,
-                               result_offset);
-    }
+    ForEachChild(
+      s, [&](const ColumnReader& child, ScanState& state, size_t entry) {
+        child.ScanCount(state, entries[entry], count, result_offset);
+      });
+    s.st.offset_in_column += count;
     return scan_count;
   }
 
@@ -2146,9 +2145,10 @@ class StructColumnReader final : public ColumnReader {
     if (_validity) {
       _validity->ColumnReader::Skip(s.child_states[0], count);
     }
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->Skip(s.child_states[fi + 1], count);
-    }
+    ForEachChild(s, [&](const ColumnReader& child, ScanState& state, size_t) {
+      child.Skip(state, count);
+    });
+    s.st.offset_in_column += count;
   }
 
   void GatherScatter(ScanState& s, uint64_t anchor,
@@ -2162,10 +2162,11 @@ class StructColumnReader final : public ColumnReader {
                                              hits, out, at);
     }
     auto& entries = duckdb::StructVector::GetEntries(out);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->GatherScatter(s.child_states[fi + 1], anchor, sel, hits,
-                                   entries[fi], at);
-    }
+    ForEachChild(
+      s, [&](const ColumnReader& child, ScanState& state, size_t entry) {
+        child.GatherScatter(state, anchor, sel, hits, entries[entry], at);
+      });
+    s.st.offset_in_column = anchor + sel.get_index(hits - 1) + 1;
   }
 
   void GatherDense(ScanState& s, uint64_t anchor,
@@ -2185,13 +2186,15 @@ class StructColumnReader final : public ColumnReader {
     if (_validity) {
       _validity->ColumnReader::GatherScatter(s.child_states[0], anchor, sel,
                                              hits, out, 0);
+      MoveTo(*_validity, s.child_states[0], anchor + span);
     }
     auto& entries = duckdb::StructVector::GetEntries(out);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->GatherDense(s.child_states[fi + 1], anchor, sel, hits,
-                                 span, entries[fi]);
-    }
-    SkipTo(s, anchor + span);
+    ForEachChild(
+      s, [&](const ColumnReader& child, ScanState& state, size_t entry) {
+        child.GatherDense(state, anchor, sel, hits, span, entries[entry]);
+        MoveTo(child, state, anchor + span);
+      });
+    s.st.offset_in_column = anchor + span;
   }
 
   void FetchValues(PointReader& reader, uint64_t first, uint64_t count,
@@ -2203,28 +2206,40 @@ class StructColumnReader final : public ColumnReader {
   }
 
  private:
-  bool InStep(const ScanState& s, uint64_t row) const noexcept {
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      if (_children[fi]->GatherCursor(s.child_states[fi + 1]) != row) {
+  static bool IsRead(const ScanState& s, size_t child) noexcept {
+    return (s.unread_children >> child & 1) == 0;
+  }
+
+  template<typename F>
+  void ForEachChild(ScanState& s, F&& f) const {
+    SDB_ASSERT(s.child_states.size() == _children.size() + 1);
+    size_t entry = 0;
+    for (size_t fi = 0; fi != _children.size(); ++fi) {
+      if (IsRead(s, fi)) {
+        f(*_children[fi], s.child_states[fi + 1], entry++);
+      }
+    }
+  }
+
+  static void MoveTo(const ColumnReader& part, ScanState& s, uint64_t row) {
+    if (const auto at = part.GatherCursor(s); at < row) {
+      part.Skip(s, row - at);
+    }
+  }
+
+  bool InStep(const ScanState& s) const noexcept {
+    const auto row = ColumnReader::GatherCursor(s);
+    if (_validity &&
+        _validity->ColumnReader::GatherCursor(s.child_states[0]) != row) {
+      return false;
+    }
+    for (size_t fi = 0; fi != _children.size(); ++fi) {
+      if (IsRead(s, fi) &&
+          _children[fi]->GatherCursor(s.child_states[fi + 1]) != row) {
         return false;
       }
     }
     return true;
-  }
-
-  void SkipTo(ScanState& s, uint64_t row) const {
-    if (_validity) {
-      auto& vs = s.child_states[0];
-      if (const auto at = _validity->ColumnReader::GatherCursor(vs); at < row) {
-        _validity->ColumnReader::Skip(vs, row - at);
-      }
-    }
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      auto& fs = s.child_states[fi + 1];
-      if (const auto at = _children[fi]->GatherCursor(fs); at < row) {
-        _children[fi]->Skip(fs, row - at);
-      }
-    }
   }
 };
 

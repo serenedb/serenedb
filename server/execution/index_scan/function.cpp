@@ -760,6 +760,7 @@ void ScanSerialize(duckdb::Serializer& serializer,
           100, "output", std::string{magic_enum::enum_name(output.Output())});
         object.WriteProperty(101, "skip", output.Args().skip);
         object.WriteProperty(102, "take", output.Args().take);
+        object.WriteProperty(103, "axes", output.Axes().Bits());
       });
     });
 }

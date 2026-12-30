@@ -46,6 +46,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -211,6 +212,9 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.filter = &filter;
   cf.type = std::move(type);
   cf.null_check = DetectNullCheck(expr);
+  if (duckdb::GeoType::IsGeo(cf.type)) {
+    cf.axes = sdb::optimizer::AxesReadBy(expr);
+  }
   cf.not_null = MakeNotNullFilter(cf.type);
   cf.split = cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
 }

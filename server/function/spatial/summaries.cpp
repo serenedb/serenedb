@@ -181,9 +181,10 @@ ScalarFunctionSet StSummaryFun::GetFunctions() {
 }
 
 ScalarFunction StMemsizeFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}},
-    LogicalType::INTEGER, MeasureMemory);
+  return ReadsOnly(
+    GeometryAxes::None(),
+    MakeGeoFunction(std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}},
+                    LogicalType::INTEGER, MeasureMemory));
 }
 
 ScalarFunction StHasarcFun::GetFunction() {

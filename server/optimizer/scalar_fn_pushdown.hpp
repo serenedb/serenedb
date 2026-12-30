@@ -15,6 +15,8 @@
 
 namespace duckdb {
 
+bool ReadsByPosition(const LogicalOperator& op, idx_t child);
+
 struct ScalarFnCollect final : LogicalOperatorVisitor {
   static constexpr bool CASTS = false;
 

@@ -117,6 +117,68 @@ RangesSink<Axes> RangesOf(const GeometryRow& row) {
 }
 
 template<size_t Axes>
+class Argument<RangesSink<Axes>> {
+ public:
+  explicit Argument(const duckdb::Vector& vector) : _rows{vector} {
+    if (vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
+      if (_rows.IsValid(0)) {
+        _constant = RangesOf<Axes>({_rows, 0});
+      }
+      return;
+    }
+    using enum duckdb::GeometryType;
+    const auto only = _rows.OnlyShape();
+    if (only && only->type != POINT && only->type != MULTIPOINT) {
+      _vertices = _rows.AllVertices(vector.size(), &_ends);
+      _vertex = only->vertex;
+    }
+  }
+
+  const GeometryRows& Rows() const noexcept { return _rows; }
+
+  bool IsValid(duckdb::idx_t row) const {
+    return _constant || _vertices || _rows.IsValid(row);
+  }
+
+  RangesSink<Axes> operator[](duckdb::idx_t row) const {
+    if (_constant) {
+      return *_constant;
+    }
+    if (!_vertices) {
+      return RangesOf<Axes>({_rows, row});
+    }
+    const auto first = row == 0 ? 0 : _ends[row - 1];
+    const auto size = _ends[row] - first;
+    RangesSink<Axes> sink;
+    sink.vertex = _vertex;
+    sink.empty = size == 0;
+    for (size_t axis = 0; axis != Axes; ++axis) {
+      if (const auto* const values = _vertices->axes[axis]) {
+        AddRun(sink.ranges[axis], values + first, size);
+      }
+    }
+    return sink;
+  }
+
+ private:
+  static void AddRun(Range& range, const double* values, uint32_t size) {
+    if (size >= RangesSink<Axes>::kLongRun) {
+      range.Add(values, size);
+      return;
+    }
+    for (uint32_t at = 0; at != size; ++at) {
+      range.Add(values[at]);
+    }
+  }
+
+  GeometryRows _rows;
+  ScratchVector<uint32_t> _ends;
+  std::optional<VertexColumns> _vertices;
+  std::optional<RangesSink<Axes>> _constant;
+  duckdb::VertexType _vertex = duckdb::VertexType::XY;
+};
+
+template<size_t Axes>
 struct BoxRow {
   bool operator==(const BoxRow&) const = default;
 

@@ -27,6 +27,7 @@
 #include <string_view>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/column_id.hpp"
@@ -245,8 +246,12 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
                                   std::span<const std::string> names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
-    if (bind.columns.Output(col_id).Derived()) {
+    const auto output = bind.columns.Output(col_id);
+    if (output.Derived()) {
       return bind.columns.pushed[col_id].name;
+    }
+    if (const auto axes = output.Axes(); axes != duckdb::GeometryAxes{}) {
+      return absl::StrCat(names[col_id], " (", irs::geo::NamesOf(axes), ")");
     }
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
         col_id < bind.columns.types.size()) {

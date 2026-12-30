@@ -94,8 +94,12 @@ class GeometryColumnReader final : public RowGroupColumnReader {
 
   void MoveCursor(ScanState& s, size_t rg) const;
 
+  void StartRowGroup(const ScanState& s, size_t rg,
+                     RowGroupScan& scan) const final;
+
   std::span<const RowGroupMeta> _metas;
   std::vector<duckdb::LogicalType> _shredded_types;
+  std::vector<bool> _nan_points;
   std::vector<uint64_t> _zone_offsets;
   std::vector<const duckdb::BaseStatistics*> _zone_stats;
 };

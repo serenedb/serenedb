@@ -74,46 +74,48 @@ IRS_FORCE_INLINE double WithXY(const Vertices& vertices,
                   [&](idx_t vertex) { return vertices.Y(vertex); });
 }
 
-IRS_FORCE_INLINE double AreaOfRing(const Vertices& ring) noexcept {
-  SDB_ASSERT(ring.size() > 1);
-  return WithXY(ring, [&](auto x, auto y) {
-    const auto origin = x(0);
-    const auto twice = SumOf(ring.size() - 2, [&](idx_t at) {
-      return (x(at + 1) - origin) * (y(at + 2) - y(at));
-    });
-    return twice / 2;
+template<typename X, typename Y>
+IRS_FORCE_INLINE double AreaOfRing(idx_t size, X x, Y y) noexcept {
+  SDB_ASSERT(size > 1);
+  const auto origin = x(0);
+  const auto twice = SumOf(size - 2, [&](idx_t at) {
+    return (x(at + 1) - origin) * (y(at + 2) - y(at));
+  });
+  return twice / 2;
+}
+
+template<typename X, typename Y>
+IRS_FORCE_INLINE double LengthOfLine(idx_t size, X x, Y y) noexcept {
+  if (size < 2) {
+    return 0;
+  }
+  return SumOf(size - 1, [&](idx_t at) {
+    const auto dx = x(at + 1) - x(at);
+    const auto dy = y(at + 1) - y(at);
+    return std::sqrt(dx * dx + dy * dy);
   });
 }
 
 }  // namespace
 
 double RingArea(const Vertices& ring) noexcept {
-  return std::abs(AreaOfRing(ring));
+  return std::abs(SignedRingArea(ring));
 }
 
 double SignedRingArea(const Vertices& ring) noexcept {
-  return AreaOfRing(ring);
+  return WithXY(ring,
+                [&](auto x, auto y) { return AreaOfRing(ring.size(), x, y); });
 }
 
 namespace {
 
 struct Plane {
   static double LengthOf(const Vertices& line) noexcept {
-    if (line.size() < 2) {
-      return 0;
-    }
-    return WithXY(line, [&](auto x, auto y) {
-      return SumOf(line.size() - 1, [&](idx_t at) {
-        const auto dx = x(at + 1) - x(at);
-        const auto dy = y(at + 1) - y(at);
-        return std::sqrt(dx * dx + dy * dy);
-      });
-    });
+    return WithXY(
+      line, [&](auto x, auto y) { return LengthOfLine(line.size(), x, y); });
   }
 
-  static double AreaOf(const Vertices& ring) noexcept {
-    return std::abs(AreaOfRing(ring));
-  }
+  static double AreaOf(const Vertices& ring) noexcept { return RingArea(ring); }
 };
 
 struct Space : Plane {
@@ -341,11 +343,59 @@ void MeasureRows(Measure measure, const Of& of, const duckdb::Vector& rows,
     [&](const GeometryRow& row) { return MeasureRow(measure, of, row); });
 }
 
+template<bool kHasHoles, typename OfLine>
+void SumOverLines(const LineColumns& columns, idx_t count,
+                  duckdb::Vector& result, OfLine&& of_line) {
+  const auto of = [&](const duckdb::list_entry_t& line) {
+    const auto* xs = columns.xs + line.offset;
+    const auto* ys = columns.ys + line.offset;
+    return of_line(
+      line.length, [xs](idx_t at) { return xs[at]; },
+      [ys](idx_t at) { return ys[at]; });
+  };
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  ResultColumn<double> out{result};
+  for (idx_t row = 0; row != count; ++row) {
+    const auto at = columns.rows.sel->get_index(row);
+    if (!columns.rows.validity.RowIsValid(at)) {
+      out.SetNull(row);
+      continue;
+    }
+    const auto& parts = columns.parts[at];
+    if (!columns.lines) {
+      out.Set(row, of(parts));
+      continue;
+    }
+    const auto* lines = columns.lines + parts.offset;
+    double total = 0;
+    for (idx_t line = 0; line != parts.length; ++line) {
+      const auto own = of(lines[line]);
+      total += kHasHoles && line != 0 ? -own : own;
+    }
+    out.Set(row, total);
+  }
+  duckdb::FlatVector::SetSize(result, count);
+}
+
 }  // namespace
 
 void MeasureOnPlane(Measure measure, const duckdb::Vector& rows, idx_t count,
                     duckdb::Vector& result) {
-  MeasureRows(measure, Plane{}, rows, count, result);
+  const GeometryRows shapes{rows};
+  const auto lines = shapes.Lines();
+  const bool are_areas = lines && lines->type == duckdb::GeometryType::POLYGON;
+  if (!lines || are_areas != (measure != Measure::Length)) {
+    MeasureRows(measure, Plane{}, rows, count, result);
+  } else if (measure == Measure::Area) {
+    SumOverLines</*kHasHoles=*/true>(*lines, count, result,
+                                     [](idx_t size, auto x, auto y) {
+                                       return std::abs(AreaOfRing(size, x, y));
+                                     });
+  } else {
+    SumOverLines</*kHasHoles=*/false>(
+      *lines, count, result,
+      [](idx_t size, auto x, auto y) { return LengthOfLine(size, x, y); });
+  }
 }
 
 void MeasureInSpace(Measure measure, const duckdb::Vector& rows, idx_t count,

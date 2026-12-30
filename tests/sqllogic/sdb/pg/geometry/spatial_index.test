@@ -491,7 +491,7 @@ QUERY PLAN
 │ Table: stops                                                │
 │ Nearest:                                                    │
 │ 5 by st_distance(geog, 'POINT(42.1 17.2)'::GEOGRAPHY, true) │
-│ Projections: id, geog                                       │
+│ Projections: id, geog (x, y)                                │
 │ Column Filter: line = 'red'                                 │
 │ ~1,600 rows                                                 │
 ╰─────────────────────────────────────────────────────────────╯

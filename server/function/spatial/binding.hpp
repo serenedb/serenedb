@@ -63,6 +63,14 @@ ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
 
 ScalarFunction NeverFailing(ScalarFunction function);
 
+template<typename Function>
+Function ReadsOnly(GeometryAxes axes, Function function) {
+  function.SetReadAxes(axes);
+  return function;
+}
+
+inline constexpr auto kPlaneAxes = GeometryAxes::Of(VertexType::XY);
+
 ScalarFunctionSet AsOperator(ScalarFunctionSet functions);
 
 template<typename MakeFunction>

@@ -126,6 +126,7 @@ void RowGroupColumnReader::SeekRowGroup(ScanState& s, size_t rg,
     ForEachPart(parts, rs, [&](const ColumnReader& part, auto& state) {
       state = std::make_unique<ScanState>(part.InitScan(s.ctx));
     });
+    StartRowGroup(s, rg, rs);
   }
   ForEachPart(parts, rs, [&](const ColumnReader& part, const auto& state) {
     if (const auto at = part.GatherCursor(*state); at < target_local) {

@@ -122,7 +122,8 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   });
   FlatVector::SetSize(shredded_data, count);
   if (GeoType::IsGeo(type)) {
-    irs::geo::Check(irs::geo::ShreddedRows{shredded_data}, count);
+    const irs::geo::ShreddedRows rows{shredded_data};
+    irs::geo::Check(rows, count, irs::geo::LayoutOf(rows.shapes.GetType()));
   }
   return std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(count));
 }

@@ -30,6 +30,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::geo {
@@ -37,8 +38,8 @@ namespace irs::geo {
 class Vertices {
  public:
   Vertices(const std::array<duckdb::const_data_ptr_t, kAxes>& axes,
-           uint32_t stride, duckdb::idx_t size) noexcept
-    : _axes{axes}, _stride{stride}, _size{size} {}
+           uint32_t stride, duckdb::idx_t size, bool whole = true) noexcept
+    : _axes{axes}, _stride{stride}, _whole{whole}, _size{size} {}
   Vertices(const double* xs, const double* ys, duckdb::idx_t size) noexcept
     : Vertices{{reinterpret_cast<duckdb::const_data_ptr_t>(xs),
                 reinterpret_cast<duckdb::const_data_ptr_t>(ys)},
@@ -65,6 +66,9 @@ class Vertices {
   double Y(duckdb::idx_t vertex) const noexcept { return At(1, vertex); }
 
   bool IsEmpty(duckdb::idx_t vertex) const noexcept {
+    if (!_whole) {
+      return false;
+    }
     bool nan = std::isnan(X(vertex)) && std::isnan(Y(vertex));
     for (size_t axis = 2; axis != kAxes; ++axis) {
       nan = nan && (!Has(axis) || std::isnan(At(axis, vertex)));
@@ -75,6 +79,7 @@ class Vertices {
  private:
   std::array<duckdb::const_data_ptr_t, kAxes> _axes;
   uint32_t _stride;
+  bool _whole;
   duckdb::idx_t _size;
 };
 
@@ -187,6 +192,15 @@ struct VertexColumns {
   duckdb::idx_t size;
 };
 
+struct LineColumns {
+  const duckdb::UnifiedVectorFormat& rows;
+  duckdb::GeometryType type;
+  const duckdb::list_entry_t* parts;
+  const duckdb::list_entry_t* lines;
+  const double* xs;
+  const double* ys;
+};
+
 inline duckdb::GeometryShape ShapeOf(const duckdb::string_t& blob) {
   const auto [type, vertex] =
     duckdb::WKBReader{blob.GetData(), static_cast<uint32_t>(blob.GetSize())}
@@ -227,11 +241,16 @@ class GeometryRows {
                                          : std::nullopt;
   }
 
+  std::optional<duckdb::GeometryShape> OnlyShape() const;
+
   const ShapeArrays* Points() const;
 
   const duckdb::Vector* PointAxis(size_t axis) const;
 
-  std::optional<VertexColumns> AllVertices(duckdb::idx_t count) const;
+  std::optional<VertexColumns> AllVertices(
+    duckdb::idx_t count, ScratchVector<uint32_t>* ends = nullptr) const;
+
+  std::optional<LineColumns> Lines() const;
 
  private:
   struct Shapes {
@@ -327,13 +346,18 @@ class GeometryRows {
     void Part(duckdb::VertexType vertex, const duckdb::list_entry_t& vertices,
               Sink& sink) const {
       std::array<duckdb::const_data_ptr_t, kAxes> axes{};
+      bool whole = true;
       for (size_t axis = 0; axis != kAxes; ++axis) {
-        if (HasAxis(vertex, axis)) {
-          axes[axis] =
-            duckdb::const_data_ptr_cast(arrays.axes[axis] + vertices.offset);
+        if (!HasAxis(vertex, axis)) {
+          continue;
+        }
+        if (const auto* const values = arrays.axes[axis]) {
+          axes[axis] = duckdb::const_data_ptr_cast(values + vertices.offset);
+        } else {
+          whole = false;
         }
       }
-      sink.Part(Vertices{axes, sizeof(double), vertices.length});
+      sink.Part(Vertices{axes, sizeof(double), vertices.length, whole});
     }
 
     ShreddedRows parts;

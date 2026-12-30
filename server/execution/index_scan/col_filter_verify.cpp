@@ -119,6 +119,7 @@ void ClassifySegmentColFilters(
       .is_dynamic = cf.is_dynamic,
       .optional = cf.optional,
       .null_check = cf.null_check,
+      .axes = cf.axes,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
       .extract_path = cf.extract_path,

@@ -191,6 +191,7 @@ class ColumnReader {
     double read_share = 0;
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
+    uint32_t unread_children = 0;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;

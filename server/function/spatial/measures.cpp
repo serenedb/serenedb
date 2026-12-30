@@ -44,20 +44,28 @@ void OnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
                            ArgumentsOf(args), args.size(), result);
 }
 
-ScalarFunction OfGeometry(scalar_function_t execute) {
-  return NeverFailing(MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}},
-    LogicalType::DOUBLE, execute));
+ScalarFunction OfGeometry(scalar_function_t execute, VertexType axes) {
+  return ReadsOnly(
+    GeometryAxes::Of(axes),
+    NeverFailing(MakeGeoFunction(
+      std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}},
+      LogicalType::DOUBLE, execute)));
+}
+
+template<Measure M>
+ScalarFunction OnPlaneOnly() {
+  return OfGeometry(OnPlane<M>, VertexType::XY);
 }
 
 template<Measure M>
 ScalarFunctionSet OfBoth() {
   ScalarFunctionSet set;
-  set.AddFunction(OfGeometry(OnPlane<M>));
-  set.AddFunction(NeverFailing(MakeGeoFunction(
-    std::array<GeoParameter, 2>{
-      {{"geog", LogicalType::GEOGRAPHY()}, UseSpheroid()}},
-    LogicalType::DOUBLE, OnGlobe<M>, GlobeData::Bind)));
+  set.AddFunction(OnPlaneOnly<M>());
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes, NeverFailing(MakeGeoFunction(
+                  std::array<GeoParameter, 2>{
+                    {{"geog", LogicalType::GEOGRAPHY()}, UseSpheroid()}},
+                  LogicalType::DOUBLE, OnGlobe<M>, GlobeData::Bind))));
   return set;
 }
 
@@ -74,19 +82,19 @@ ScalarFunctionSet StPerimeterFun::GetFunctions() {
 }
 
 ScalarFunction StLength2dFun::GetFunction() {
-  return OfGeometry(OnPlane<Measure::Length>);
+  return OnPlaneOnly<Measure::Length>();
 }
 
 ScalarFunction StPerimeter2dFun::GetFunction() {
-  return OfGeometry(OnPlane<Measure::Perimeter>);
+  return OnPlaneOnly<Measure::Perimeter>();
 }
 
 ScalarFunction St3dlengthFun::GetFunction() {
-  return OfGeometry(InSpace<Measure::Length>);
+  return OfGeometry(InSpace<Measure::Length>, VertexType::XYZ);
 }
 
 ScalarFunction St3dperimeterFun::GetFunction() {
-  return OfGeometry(InSpace<Measure::Perimeter>);
+  return OfGeometry(InSpace<Measure::Perimeter>, VertexType::XYZ);
 }
 
 }  // namespace duckdb

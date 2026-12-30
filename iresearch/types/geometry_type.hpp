@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -68,6 +69,43 @@ struct GeometryShape {
   }
 
   bool operator==(const GeometryShape&) const = default;
+};
+
+class GeometryAxes {
+ public:
+  constexpr GeometryAxes() noexcept = default;
+
+  static constexpr GeometryAxes None() noexcept { return GeometryAxes{0}; }
+  static constexpr GeometryAxes Of(size_t axis) noexcept {
+    return GeometryAxes{static_cast<uint8_t>(1 << axis)};
+  }
+  static constexpr GeometryAxes Of(VertexType vertex) noexcept {
+    return GeometryAxes{
+      static_cast<uint8_t>(0b11 | std::to_underlying(vertex) << 2)};
+  }
+
+  constexpr bool Has(size_t axis) const noexcept { return _bits >> axis & 1; }
+  constexpr bool Has(GeometryAxes other) const noexcept {
+    return (_bits & other._bits) == other._bits;
+  }
+
+  constexpr GeometryAxes operator|(GeometryAxes other) const noexcept {
+    return GeometryAxes{static_cast<uint8_t>(_bits | other._bits)};
+  }
+  constexpr GeometryAxes operator&(GeometryAxes other) const noexcept {
+    return GeometryAxes{static_cast<uint8_t>(_bits & other._bits)};
+  }
+  constexpr GeometryAxes& operator|=(GeometryAxes other) noexcept {
+    return *this = *this | other;
+  }
+  constexpr bool operator==(const GeometryAxes&) const noexcept = default;
+
+  constexpr uint8_t Bits() const noexcept { return _bits; }
+
+ private:
+  explicit constexpr GeometryAxes(uint8_t bits) noexcept : _bits{bits} {}
+
+  uint8_t _bits = 0b1111;
 };
 
 struct GeometryLayout {

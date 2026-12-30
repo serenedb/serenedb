@@ -199,7 +199,7 @@ ScalarFunction OfGeographies(scalar_function_t execute,
     LogicalType::BOOLEAN, execute, GlobeData::Bind);
   function.SetInitStateCallback(InitGeoState<GlobeState>);
   function.SetFilterPruneCallback(prune);
-  return NeverFailing(std::move(function));
+  return ReadsOnly(kPlaneAxes, NeverFailing(std::move(function)));
 }
 
 void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -279,7 +279,7 @@ ScalarFunction OfGeometries(LogicalType result, scalar_function_t execute,
   auto function = MakeGeoFunction(parameters, std::move(result), execute,
                                   GeoTypes::PropagateCRS);
   function.SetInitStateCallback(InitGeoState<RelateState>);
-  return function;
+  return ReadsOnly(kPlaneAxes, std::move(function));
 }
 
 template<Relation R>
@@ -452,19 +452,22 @@ ScalarFunctionSet StRelateFun::GetFunctions() {
 }
 
 ScalarFunction StLinecrossingdirectionFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"line1", LogicalType::GEOMETRY()},
-               GeoParameter{"line2", LogicalType::GEOMETRY()}},
-    LogicalType::INTEGER, CrossingDirections, GeoTypes::PropagateCRS);
+  return ReadsOnly(
+    kPlaneAxes,
+    MakeGeoFunction(std::array{GeoParameter{"line1", LogicalType::GEOMETRY()},
+                               GeoParameter{"line2", LogicalType::GEOMETRY()}},
+                    LogicalType::INTEGER, CrossingDirections,
+                    GeoTypes::PropagateCRS));
 }
 
 ScalarFunction StPointinsidecircleFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"point", LogicalType::GEOMETRY()},
-               GeoParameter{"center_x", LogicalType::DOUBLE},
-               GeoParameter{"center_y", LogicalType::DOUBLE},
-               GeoParameter{"radius", LogicalType::DOUBLE}},
-    LogicalType::BOOLEAN, ArePointsInCircles);
+  return ReadsOnly(
+    kPlaneAxes,
+    MakeGeoFunction(std::array{GeoParameter{"point", LogicalType::GEOMETRY()},
+                               GeoParameter{"center_x", LogicalType::DOUBLE},
+                               GeoParameter{"center_y", LogicalType::DOUBLE},
+                               GeoParameter{"radius", LogicalType::DOUBLE}},
+                    LogicalType::BOOLEAN, ArePointsInCircles));
 }
 
 ScalarFunction StRelatematchFun::GetFunction() {

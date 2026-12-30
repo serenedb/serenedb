@@ -291,14 +291,18 @@ void ExtendOnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
 
 ScalarFunctionSet StAzimuthFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(
-    std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOMETRY()},
-                                 {"target", LogicalType::GEOMETRY()}}},
-    LogicalType::DOUBLE, PlaneAzimuth, GeoTypes::PropagateCRS));
-  set.AddFunction(MakeGeoFunction(
-    std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOGRAPHY()},
-                                 {"target", LogicalType::GEOGRAPHY()}}},
-    LogicalType::DOUBLE, GlobeAzimuth, GlobeData::Bind));
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes,
+    MakeGeoFunction(
+      std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOMETRY()},
+                                   {"target", LogicalType::GEOMETRY()}}},
+      LogicalType::DOUBLE, PlaneAzimuth, GeoTypes::PropagateCRS)));
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes,
+    MakeGeoFunction(
+      std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOGRAPHY()},
+                                   {"target", LogicalType::GEOGRAPHY()}}},
+      LogicalType::DOUBLE, GlobeAzimuth, GlobeData::Bind)));
   return set;
 }
 

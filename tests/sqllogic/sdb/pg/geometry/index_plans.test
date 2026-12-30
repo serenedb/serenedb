@@ -169,7 +169,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, other);
 QUERY PLAN
 PROJECTION (est=1) Projections: #2
   FILTER (est=1) Expression: st_intersects(geo, other)
-    IRESEARCH_SCAN (est=2) Table: places; Projections: geo, other, id
+    IRESEARCH_SCAN (est=2) Table: places; Projections: geo (x, y), other (x, y), id
 
 
 # --- a column that is not in the index: a filter ---

@@ -113,6 +113,8 @@ class Argument<GeometryRow> {
  public:
   explicit Argument(const duckdb::Vector& vector) : _rows{vector} {}
 
+  const GeometryRows& Rows() const noexcept { return _rows; }
+
   bool IsValid(duckdb::idx_t row) const { return _rows.IsValid(row); }
   GeometryRow operator[](duckdb::idx_t row) const { return {_rows, row}; }
 

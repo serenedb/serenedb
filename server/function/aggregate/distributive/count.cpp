@@ -305,6 +305,7 @@ AggregateFunction CountFunctionBase::GetFunction() {
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetStructStateExport(GetCountStateType);
   fun.SetStatisticsCallback(CountPropagateStats);
+  fun.SetReadAxes(GeometryAxes::None());
   return fun;
 }
 

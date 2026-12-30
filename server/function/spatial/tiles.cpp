@@ -488,14 +488,16 @@ void FinishTiles(Vector& states_vector, AggregateFinalizeInputData& input,
 }  // namespace
 
 ScalarFunction StAsmvtgeomFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{
-      GeoParameter{"geom", LogicalType::GEOMETRY()},
-      GeoParameter{"bounds", irs::pg::BOX2D()},
-      GeoParameter{"extent", LogicalType::INTEGER, Value::INTEGER(kExtent)},
-      GeoParameter{"buffer", LogicalType::INTEGER, Value::INTEGER(256)},
-      GeoParameter{"clip_geom", LogicalType::BOOLEAN, Value::BOOLEAN(true)}},
-    LogicalType::GEOMETRY(), ShapeForTile, GeoTypes::PropagateCRS);
+  return ReadsOnly(
+    kPlaneAxes,
+    MakeGeoFunction(
+      std::array{
+        GeoParameter{"geom", LogicalType::GEOMETRY()},
+        GeoParameter{"bounds", irs::pg::BOX2D()},
+        GeoParameter{"extent", LogicalType::INTEGER, Value::INTEGER(kExtent)},
+        GeoParameter{"buffer", LogicalType::INTEGER, Value::INTEGER(256)},
+        GeoParameter{"clip_geom", LogicalType::BOOLEAN, Value::BOOLEAN(true)}},
+      LogicalType::GEOMETRY(), ShapeForTile, GeoTypes::PropagateCRS));
 }
 
 AggregateFunctionSet StAsmvtFun::GetFunctions() {

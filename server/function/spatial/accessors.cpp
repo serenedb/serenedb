@@ -463,70 +463,83 @@ ScalarFunction NumberedOfGeometry(scalar_function_t execute) {
     LogicalType::GEOMETRY(), execute, GeoTypes::PropagateCRS);
 }
 
-ScalarFunctionSet OfBoth(const LogicalType& result, scalar_function_t execute) {
+ScalarFunction OfStructure(const LogicalType& type, scalar_function_t execute) {
+  return ReadsOnly(GeometryAxes::None(),
+                   NeverFailing(OfGeometry(type, execute)));
+}
+
+ScalarFunctionSet OfStructures(const LogicalType& result,
+                               scalar_function_t execute) {
   return ForEachGeoType([&](const LogicalType& type) {
-    return NeverFailing(
-      MakeGeoFunction(std::array<GeoParameter, 1>{{{"geom", type}}}, result,
-                      execute, GeoTypes::PropagateCRS));
+    return ReadsOnly(GeometryAxes::None(),
+                     NeverFailing(MakeGeoFunction(
+                       std::array<GeoParameter, 1>{{{"geom", type}}}, result,
+                       execute, GeoTypes::PropagateCRS)));
   });
+}
+
+template<size_t Axis>
+ScalarFunction OfAxis() {
+  return ReadsOnly(GeometryAxes::Of(Axis),
+                   OfGeometry(LogicalType::DOUBLE, Ordinate<Axis>));
 }
 
 }  // namespace
 
 ScalarFunctionSet GeometrytypeFun::GetFunctions() {
-  return OfBoth(LogicalType::VARCHAR, TypeName);
+  return OfStructures(LogicalType::VARCHAR, TypeName);
 }
 
 ScalarFunction StGeometrytypeFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::VARCHAR, StandardTypeName));
+  return OfStructure(LogicalType::VARCHAR, StandardTypeName);
 }
 
 ScalarFunction StDimensionFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, Dimension));
+  return OfStructure(LogicalType::INTEGER, Dimension);
 }
 
 ScalarFunction StNdimsFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::SMALLINT, AxisCount));
+  return OfStructure(LogicalType::SMALLINT, AxisCount);
 }
 
 ScalarFunction StHaszFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::BOOLEAN, HasAxis<2>));
+  return OfStructure(LogicalType::BOOLEAN, HasAxis<2>);
 }
 
 ScalarFunction StHasmFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::BOOLEAN, HasAxis<3>));
+  return OfStructure(LogicalType::BOOLEAN, HasAxis<3>);
 }
 
 ScalarFunction StZmflagFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::SMALLINT, AxisFlags));
+  return OfStructure(LogicalType::SMALLINT, AxisFlags);
 }
 
 ScalarFunction StNpointsFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, PointCount));
+  return OfStructure(LogicalType::INTEGER, PointCount);
 }
 
 ScalarFunction StNumpointsFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, LinePointCount));
+  return OfStructure(LogicalType::INTEGER, LinePointCount);
 }
 
 ScalarFunction StNumgeometriesFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, MemberCount));
+  return OfStructure(LogicalType::INTEGER, MemberCount);
 }
 
 ScalarFunction StNringsFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, RingCount));
+  return OfStructure(LogicalType::INTEGER, RingCount);
 }
 
 ScalarFunction StNuminteriorringsFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::INTEGER, HoleCount));
+  return OfStructure(LogicalType::INTEGER, HoleCount);
 }
 
 ScalarFunctionSet StIsemptyFun::GetFunctions() {
-  return OfBoth(LogicalType::BOOLEAN, IsEmpty);
+  return OfStructures(LogicalType::BOOLEAN, IsEmpty);
 }
 
 ScalarFunction StIscollectionFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::BOOLEAN, IsCollectionRow));
+  return OfStructure(LogicalType::BOOLEAN, IsCollectionRow);
 }
 
 ScalarFunction StIsclosedFun::GetFunction() {
@@ -541,21 +554,13 @@ ScalarFunction StIspolygonccwFun::GetFunction() {
   return OfGeometry(LogicalType::BOOLEAN, AreRingsOriented<true>);
 }
 
-ScalarFunction StXFun::GetFunction() {
-  return OfGeometry(LogicalType::DOUBLE, Ordinate<0>);
-}
+ScalarFunction StXFun::GetFunction() { return OfAxis<0>(); }
 
-ScalarFunction StYFun::GetFunction() {
-  return OfGeometry(LogicalType::DOUBLE, Ordinate<1>);
-}
+ScalarFunction StYFun::GetFunction() { return OfAxis<1>(); }
 
-ScalarFunction StZFun::GetFunction() {
-  return OfGeometry(LogicalType::DOUBLE, Ordinate<2>);
-}
+ScalarFunction StZFun::GetFunction() { return OfAxis<2>(); }
 
-ScalarFunction StMFun::GetFunction() {
-  return OfGeometry(LogicalType::DOUBLE, Ordinate<3>);
-}
+ScalarFunction StMFun::GetFunction() { return OfAxis<3>(); }
 
 ScalarFunction StStartpointFun::GetFunction() {
   return OfGeometry(LogicalType::GEOMETRY(), StartPoint);

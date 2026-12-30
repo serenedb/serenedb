@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/geo/geometry_rows.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/struct.hpp"
 
@@ -37,20 +39,54 @@ bool GeometryRows::Shapes::HaveSameAxes() const {
           parts.kinds.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR);
 }
 
+std::optional<duckdb::GeometryShape> GeometryRows::OnlyShape() const {
+  if (!_rows || _rows->parts.HasOthers() ||
+      _rows->parts.kinds.GetVectorType() !=
+        duckdb::VectorType::CONSTANT_VECTOR) {
+    return std::nullopt;
+  }
+  return duckdb::GeometryShape::Of(_rows->codes[0]);
+}
+
 const ShapeArrays* GeometryRows::Points() const {
   return _rows && _rows->arrays.layout.lists == 0 && _rows->HaveSameAxes()
            ? &_rows->arrays
            : nullptr;
 }
 
+std::optional<LineColumns> GeometryRows::Lines() const {
+  using enum duckdb::GeometryType;
+  const auto only = OnlyShape();
+  if (!only) {
+    return std::nullopt;
+  }
+  const auto& arrays = _rows->arrays;
+  const auto type = only->type;
+  const bool has_lines = type == POLYGON || type == MULTILINESTRING;
+  if ((type != LINESTRING && !has_lines) ||
+      arrays.layout.lists != (has_lines ? 2 : 1)) {
+    return std::nullopt;
+  }
+  return LineColumns{.rows = arrays.rows,
+                     .type = type,
+                     .parts = arrays.lists[0],
+                     .lines = has_lines ? arrays.lists[1] : nullptr,
+                     .xs = arrays.axes[0],
+                     .ys = arrays.axes[1]};
+}
+
 std::optional<VertexColumns> GeometryRows::AllVertices(
-  duckdb::idx_t count) const {
+  duckdb::idx_t count, ScratchVector<uint32_t>* ends) const {
   if (!_rows || !_rows->HaveSameAxes()) {
     return std::nullopt;
   }
   const auto& arrays = _rows->arrays;
   if (arrays.rows.sel->IsSet() || arrays.rows.validity.CanHaveNull()) {
     return std::nullopt;
+  }
+  if (ends) {
+    ends->resize(count);
+    absl::c_iota(*ends, 1U);
   }
   duckdb::idx_t first = 0;
   auto last = count;
@@ -64,6 +100,14 @@ std::optional<VertexColumns> GeometryRows::AllVertices(
         return std::nullopt;
       }
       next += entries[at].length;
+    }
+    if (ends) {
+      for (auto& end : *ends) {
+        if (end != 0) {
+          const auto& entry = entries[first + end - 1];
+          end = static_cast<uint32_t>(entry.offset + entry.length - start);
+        }
+      }
     }
     first = start;
     last = next;

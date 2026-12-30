@@ -55,9 +55,9 @@ using irs::geo::Vertex;
 
 template<size_t Axes>
 void GeometryBox(DataChunk& args, ExpressionState&, Vector& result) {
-  Evaluate<BoxRow<Axes>, GeometryRow>(
+  Evaluate<BoxRow<Axes>, RangesSink<Axes>>(
     ArgumentsOf(args), args.size(), result,
-    [](const GeometryRow& row) { return BoxOf(RangesOf<Axes>(row)); });
+    [](const RangesSink<Axes>& ranges) { return BoxOf(ranges); });
 }
 
 template<bool Max, size_t Axis>
@@ -202,8 +202,8 @@ void BoundingDiagonal(DataChunk& args, ExpressionState&, Vector& result) {
 
 template<size_t Axes>
 struct Boxes {
-  const RangesSink<Axes>& left;
-  const RangesSink<Axes>& right;
+  RangesSink<Axes> left;
+  RangesSink<Axes> right;
 
   template<typename Holds>
   bool OnShared(Holds&& holds) const {
@@ -239,8 +239,12 @@ struct Boxes {
   }
 };
 
-RangesSink<3> SolidOf(const GeometryRow& row) {
-  auto sink = RangesOf<3>(row);
+template<size_t Axes>
+RangesSink<Axes> AsIs(RangesSink<Axes> sink) {
+  return sink;
+}
+
+RangesSink<3> SolidOf(RangesSink<3> sink) {
   if (!HasAxis(sink.vertex, 2)) {
     sink.vertex = VertexType::XYZ;
     sink.ranges[2] = {0, 0};
@@ -248,26 +252,13 @@ RangesSink<3> SolidOf(const GeometryRow& row) {
   return sink;
 }
 
-template<typename Result, size_t Axes, auto Read = RangesOf<Axes>,
-         typename Compare>
+template<typename Result, size_t Axes, auto Read = AsIs<Axes>, typename Compare>
 void CompareBoxes(DataChunk& args, Vector& result, Compare&& compare) {
-  const auto is_constant = [&](idx_t argument) {
-    return args.data[argument].GetVectorType() == VectorType::CONSTANT_VECTOR;
-  };
-  const bool left_constant = is_constant(0);
-  const bool right_constant = is_constant(1);
-  std::optional<RangesSink<Axes>> left_box;
-  std::optional<RangesSink<Axes>> right_box;
-  Evaluate<Result, GeometryRow, GeometryRow>(
+  using Ranges = RangesSink<Axes>;
+  Evaluate<Result, Ranges, Ranges>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& left, const GeometryRow& right) {
-      if (!left_box || !left_constant) {
-        left_box = Read(left);
-      }
-      if (!right_box || !right_constant) {
-        right_box = Read(right);
-      }
-      return compare(Boxes<Axes>{*left_box, *right_box});
+    [&](const Ranges& left, const Ranges& right) {
+      return compare(Boxes<Axes>{Read(left), Read(right)});
     });
 }
 
@@ -290,26 +281,26 @@ bool NotBefore(const Range& own, const Range& other) {
 }
 bool After(const Range& own, const Range& other) { return own.min > other.max; }
 
-template<size_t Axes, auto Read = RangesOf<Axes>>
+template<size_t Axes, auto Read = AsIs<Axes>>
 void BoxesMeet(DataChunk& args, ExpressionState&, Vector& result) {
   CompareBoxes<bool, Axes, Read>(
     args, result, [](const Boxes<Axes>& boxes) { return boxes.Meet(); });
 }
 
-template<size_t Axes, auto Read = RangesOf<Axes>>
+template<size_t Axes, auto Read = AsIs<Axes>>
 void BoxCovers(DataChunk& args, ExpressionState&, Vector& result) {
   CompareBoxes<bool, Axes, Read>(
     args, result, [](const Boxes<Axes>& boxes) { return boxes.Covers(); });
 }
 
-template<size_t Axes, auto Read = RangesOf<Axes>>
+template<size_t Axes, auto Read = AsIs<Axes>>
 void BoxIsCovered(DataChunk& args, ExpressionState&, Vector& result) {
   CompareBoxes<bool, Axes, Read>(args, result, [](const Boxes<Axes>& boxes) {
     return Boxes<Axes>{boxes.right, boxes.left}.Covers();
   });
 }
 
-template<size_t Axes, auto Read = RangesOf<Axes>>
+template<size_t Axes, auto Read = AsIs<Axes>>
 void BoxesAreSame(DataChunk& args, ExpressionState&, Vector& result) {
   CompareBoxes<bool, Axes, Read>(
     args, result, [](const Boxes<Axes>& boxes) { return boxes.AreSame(); });
@@ -328,6 +319,12 @@ void BoxDistance(DataChunk& args, ExpressionState&, Vector& result) {
       const auto distance = std::sqrt(dx * dx + dy * dy);
       return std::isinf(distance) ? std::nullopt : std::optional{distance};
     });
+}
+
+constexpr GeometryAxes AxesOf(size_t axes) noexcept {
+  return axes == 2   ? kPlaneAxes
+         : axes == 3 ? GeometryAxes::Of(VertexType::XYZ)
+                     : GeometryAxes{};
 }
 
 template<size_t Axes>
@@ -357,21 +354,22 @@ struct Extent {
 
   static void Update(Vector inputs[], AggregateInputData&, idx_t,
                      Vector& states, idx_t count) {
-    const irs::geo::GeometryRows rows{inputs[0]};
+    const irs::geo::Argument<RangesSink<Axes>> rows{inputs[0]};
     const auto own = states.Values<State*>();
     for (idx_t row = 0; row != count; ++row) {
       if (rows.IsValid(row)) {
-        own[row].GetValue()->Add(RangesOf<Axes>({rows, row}));
+        own[row].GetValue()->Add(rows[row]);
       }
     }
   }
 
   static void ClusterUpdate(Vector inputs[], AggregateInputData&, idx_t,
                             const ClusteredAggr& clustered, idx_t count) {
-    const irs::geo::GeometryRows rows{inputs[0]};
+    const irs::geo::Argument<RangesSink<Axes>> rows{inputs[0]};
     for (const auto& run : clustered.runs()) {
       auto& state = *reinterpret_cast<State*>(run.state);
-      if (const auto columns = run.sel ? std::nullopt : rows.AllVertices(count);
+      if (const auto columns =
+            run.sel ? std::nullopt : rows.Rows().AllVertices(count);
           columns && run.count == count) {
         for (size_t axis = 0; axis != Axes; ++axis) {
           if (columns->axes[axis]) {
@@ -385,7 +383,7 @@ struct Extent {
       for (idx_t at = 0; at != run.count; ++at) {
         const auto row = run.sel ? run.sel[at] : at;
         if (rows.IsValid(row)) {
-          state.Add(RangesOf<Axes>({rows, row}));
+          state.Add(rows[row]);
         }
       }
     }
@@ -423,7 +421,7 @@ struct Extent {
       Initialize, Update,        Combine,
       Finalize,   ClusterUpdate, GeoTypes::PropagateCRS};
     function.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
-    return function;
+    return ReadsOnly(AxesOf(Axes), std::move(function));
   }
 };
 
@@ -450,8 +448,9 @@ ScalarFunction OfBox(size_t axes, const LogicalType& result,
 template<bool Max, size_t Axis>
 ScalarFunctionSet Bounds() {
   ScalarFunctionSet set;
-  set.AddFunction(
-    NeverFailing(OfGeometry(LogicalType::DOUBLE, GeometryBound<Max, Axis>)));
+  set.AddFunction(ReadsOnly(
+    GeometryAxes::Of(Axis),
+    NeverFailing(OfGeometry(LogicalType::DOUBLE, GeometryBound<Max, Axis>))));
   if constexpr (Axis < 2) {
     set.AddFunction(OfBox(2, LogicalType::DOUBLE, BoxBound<Max, Axis, 2>));
   }
@@ -469,14 +468,16 @@ ScalarFunction OfTwo(const LogicalType& result, scalar_function_t execute) {
 }
 
 ScalarFunctionSet Operator(scalar_function_t execute) {
-  return AsOperator(ScalarFunctionSet{OfTwo(LogicalType::BOOLEAN, execute)});
+  return AsOperator(ScalarFunctionSet{
+    ReadsOnly(kPlaneAxes, OfTwo(LogicalType::BOOLEAN, execute))});
 }
 
 template<BoxRule Rule>
-ScalarFunctionSet PruningOperator(scalar_function_t execute) {
+ScalarFunctionSet PruningOperator(size_t axes, scalar_function_t execute) {
   auto function = OfTwo(LogicalType::BOOLEAN, execute);
   function.SetFilterPruneCallback(PruneByBoxOperator<Rule>);
-  return AsOperator(ScalarFunctionSet{std::move(function)});
+  return AsOperator(
+    ScalarFunctionSet{ReadsOnly(AxesOf(axes), std::move(function))});
 }
 
 template<typename Row, typename Other, typename BoxOfOther>
@@ -510,9 +511,8 @@ void CombineBoxes(DataChunk& args, Vector& result, BoxOfOther&& box_of) {
 
 template<size_t Axes>
 void AddShapeToBox(DataChunk& args, ExpressionState&, Vector& result) {
-  CombineBoxes<BoxRow<Axes>, GeometryRow>(
-    args, result,
-    [](const GeometryRow& row) { return BoxOf(RangesOf<Axes>(row)); });
+  CombineBoxes<BoxRow<Axes>, RangesSink<Axes>>(
+    args, result, [](const RangesSink<Axes>& ranges) { return BoxOf(ranges); });
 }
 
 void AddBoxToBox(DataChunk& args, ExpressionState&, Vector& result) {
@@ -532,11 +532,11 @@ ScalarFunction Combining(const LogicalType& box, const LogicalType& other,
 }  // namespace
 
 ScalarFunction Box2dFun::GetFunction() {
-  return OfGeometry(irs::pg::BOX2D(), GeometryBox<2>);
+  return ReadsOnly(AxesOf(2), OfGeometry(irs::pg::BOX2D(), GeometryBox<2>));
 }
 
 ScalarFunction Box3dFun::GetFunction() {
-  return OfGeometry(irs::pg::BOX3D(), GeometryBox<3>);
+  return ReadsOnly(AxesOf(3), OfGeometry(irs::pg::BOX3D(), GeometryBox<3>));
 }
 
 ScalarFunctionSet StXminFun::GetFunctions() { return Bounds<false, 0>(); }
@@ -591,7 +591,7 @@ ScalarFunctionSet StCombinebboxFun::GetFunctions() {
 }
 
 ScalarFunction StEnvelopeFun::GetFunction() {
-  return OfGeometry(LogicalType::GEOMETRY(), Envelope);
+  return ReadsOnly(kPlaneAxes, OfGeometry(LogicalType::GEOMETRY(), Envelope));
 }
 
 ScalarFunction StBoundingdiagonalFun::GetFunction() {
@@ -640,51 +640,52 @@ ScalarFunctionSet GeoAboveFun::GetFunctions() {
 }
 
 ScalarFunctionSet GeoBoxCoversFun::GetFunctions() {
-  return PruningOperator<BoxRule::FirstCovers>(BoxCovers<2>);
+  return PruningOperator<BoxRule::FirstCovers>(2, BoxCovers<2>);
 }
 
 ScalarFunctionSet GeoBoxCoveredFun::GetFunctions() {
-  return PruningOperator<BoxRule::SecondCovers>(BoxIsCovered<2>);
+  return PruningOperator<BoxRule::SecondCovers>(2, BoxIsCovered<2>);
 }
 
 ScalarFunctionSet GeoBoxSameFun::GetFunctions() {
-  return PruningOperator<BoxRule::Same>(BoxesAreSame<2>);
+  return PruningOperator<BoxRule::Same>(2, BoxesAreSame<2>);
 }
 
 ScalarFunctionSet GeoBoxDistanceFun::GetFunctions() {
-  return AsOperator(ScalarFunctionSet{OfTwo(LogicalType::DOUBLE, BoxDistance)});
+  return AsOperator(ScalarFunctionSet{
+    ReadsOnly(kPlaneAxes, OfTwo(LogicalType::DOUBLE, BoxDistance))});
 }
 
 ScalarFunctionSet GeoBoxesMeetNdFun::GetFunctions() {
-  return PruningOperator<BoxRule::Meet>(BoxesMeet<kAxes>);
+  return PruningOperator<BoxRule::Meet>(kAxes, BoxesMeet<kAxes>);
 }
 
 ScalarFunctionSet GeoBoxCoversNdFun::GetFunctions() {
-  return PruningOperator<BoxRule::FirstCovers>(BoxCovers<kAxes>);
+  return PruningOperator<BoxRule::FirstCovers>(kAxes, BoxCovers<kAxes>);
 }
 
 ScalarFunctionSet GeoBoxCoveredNdFun::GetFunctions() {
-  return PruningOperator<BoxRule::SecondCovers>(BoxIsCovered<kAxes>);
+  return PruningOperator<BoxRule::SecondCovers>(kAxes, BoxIsCovered<kAxes>);
 }
 
 ScalarFunctionSet GeoBoxSameNdFun::GetFunctions() {
-  return PruningOperator<BoxRule::Same>(BoxesAreSame<kAxes>);
+  return PruningOperator<BoxRule::Same>(kAxes, BoxesAreSame<kAxes>);
 }
 
 ScalarFunctionSet GeoSolidsMeetFun::GetFunctions() {
-  return PruningOperator<BoxRule::Meet>(BoxesMeet<3, SolidOf>);
+  return PruningOperator<BoxRule::Meet>(3, BoxesMeet<3, SolidOf>);
 }
 
 ScalarFunctionSet GeoSolidCoversFun::GetFunctions() {
-  return PruningOperator<BoxRule::FirstCovers>(BoxCovers<3, SolidOf>);
+  return PruningOperator<BoxRule::FirstCovers>(3, BoxCovers<3, SolidOf>);
 }
 
 ScalarFunctionSet GeoSolidCoveredFun::GetFunctions() {
-  return PruningOperator<BoxRule::SecondCovers>(BoxIsCovered<3, SolidOf>);
+  return PruningOperator<BoxRule::SecondCovers>(3, BoxIsCovered<3, SolidOf>);
 }
 
 ScalarFunctionSet GeoSolidSameFun::GetFunctions() {
-  return PruningOperator<BoxRule::Same>(BoxesAreSame<3, SolidOf>);
+  return PruningOperator<BoxRule::Same>(3, BoxesAreSame<3, SolidOf>);
 }
 
 }  // namespace duckdb

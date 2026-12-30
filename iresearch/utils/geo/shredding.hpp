@@ -24,6 +24,7 @@
 #include <bit>
 #include <cstdint>
 #include <span>
+#include <string>
 
 #include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -66,9 +67,15 @@ constexpr bool HasAxis(duckdb::VertexType vertex, size_t axis) noexcept {
   return axis < 2 || (axis == 2 ? duckdb::HasZ(vertex) : duckdb::HasM(vertex));
 }
 
-duckdb::LogicalType ShapeType(duckdb::GeometryLayout layout);
+duckdb::LogicalType ShapeType(uint8_t lists, duckdb::GeometryAxes axes);
+
+inline duckdb::LogicalType ShapeType(duckdb::GeometryLayout layout) {
+  return ShapeType(layout.lists, duckdb::GeometryAxes::Of(layout.vertex));
+}
 
 duckdb::GeometryLayout LayoutOf(const duckdb::LogicalType& shape_type);
+
+std::string NamesOf(duckdb::GeometryAxes axes);
 
 bool IsLayoutOf(duckdb::GeometryLayout layout, uint8_t shape_code) noexcept;
 
@@ -124,7 +131,8 @@ void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
 void Unshred(const ShreddedRows& rows, duckdb::idx_t count,
              duckdb::Vector& blobs, duckdb::idx_t at);
 
-void Check(const ShreddedRows& rows, duckdb::idx_t count);
+void Check(const ShreddedRows& rows, duckdb::idx_t count,
+           duckdb::GeometryLayout layout);
 
 struct ShapeArrays {
   explicit ShapeArrays(const duckdb::Vector& shapes);

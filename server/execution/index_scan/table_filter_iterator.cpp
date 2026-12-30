@@ -247,6 +247,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .filter = spec.filter,
       .expr = &utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .split = nested ? nullptr : spec.split,
+      .column = irs::ScanColumn{spec.axes},
       .is_dynamic = spec.is_dynamic,
       .null_check = spec.null_check,
       .list_like = list_like,
@@ -284,9 +285,11 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
     const auto& stats = c.reader->MergedStatistics();
     if (!output.Derived() || (c.split && output.ForBlock(stats).Answers(
                                            c.split->input.ForBlock(stats)))) {
-      SDB_ASSERT(c.output_slots.empty() || c.column == output);
+      auto column = output;
+      column.AddAxes(c.column.Axes());
+      SDB_ASSERT(c.output_slots.empty() || c.column == column);
       c.output_slots.push_back(slot);
-      c.column = output;
+      c.column = column;
       return true;
     }
     c.projected = output;

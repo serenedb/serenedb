@@ -99,6 +99,7 @@ struct ColFilterSpec {
   // Bare IS [NOT] NULL: evaluated on the validity child alone where the block
   // codec keeps validity separate (see ColumnReader::GatherFilter).
   irs::NullCheckKind null_check = irs::NullCheckKind::None;
+  duckdb::GeometryAxes axes;
   // Opaque per-row predicate: no statistics, evaluated on the gathered
   // survivors only (the children-backed path of FilterWindow).
   bool row_gather = false;

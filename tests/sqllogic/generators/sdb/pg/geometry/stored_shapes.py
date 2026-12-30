@@ -93,6 +93,21 @@ ST_Intersection({g}, {o}); ST_Difference({g}, {o}); ST_Difference({o}, {g}); ST_
 ST_Union({g}, {o}, 0.5); ST_Snap({g}, {o}, 1); ST_Split({g}, {o}); ST_SharedPaths({g}, {o}); ST_Collect({g}, {o});
 ST_ClosestPoint({g}, {o}); ST_ShortestLine({g}, {o}); ST_LongestLine({g}, {o}); ST_3DShortestLine({g}, {o}); ST_ClipByBox2D({g}, {o}::box2d);
 ST_Intersection({g}::geography, {o}::geography)::geometry; ST_VoronoiPolygons({g}, 0, {o})"""
+PARTIAL = """
+ST_NPoints({g}); ST_NumPoints({g}); ST_NumGeometries({g}); ST_NRings({g}); ST_NumInteriorRings({g}); ST_GeometryType({g});
+GeometryType({g}); ST_Dimension({g}); ST_NDims({g}); ST_CoordDim({g}); ST_Zmflag({g}); ST_HasZ({g}); ST_HasM({g});
+ST_IsCollection({g}); ST_IsEmpty({g}); ST_MemSize({g}); {g} IS NULL; ST_XMin({g}); ST_XMax({g}); ST_YMin({g}); ST_YMax({g});
+ST_ZMin({g}); ST_ZMax({g}); ST_MMin({g}); ST_MMax({g}); ST_Area({g}); ST_Length({g}); ST_Perimeter({g}); ST_3DLength({g});
+ST_3DPerimeter({g}); Box2D({g}); Box3D({g}); ST_Envelope({g}); ST_IsValid({g}); ST_IsValidReason({g}); ST_IsSimple({g});
+ST_GeoHash({g}); ST_Hilbert({g}); ST_AsMVTGeom({g}, 'BOX(-30 -30, 30 30)'::box2d); ST_XMax({g}) + ST_YMin({g})"""
+PARTIAL_POINTS = """
+ST_X({g}); ST_Y({g}); ST_Z({g}); ST_M({g}); ST_QuadKey({g}, 5); ST_Azimuth({g}, 'POINT(1 1)'); ST_PointInsideCircle({g}, 1, 1, 9);
+ST_X({g}) + ST_M({g})"""
+PARTIAL_PAIRS = """
+ST_Distance({g}, {o}); ST_MaxDistance({o}, {g}); ST_DWithin({g}, {o}, 3); ST_Intersects({g}, {o}); ST_Disjoint({o}, {g});
+ST_Contains({g}, {o}); ST_Within({g}, {o}); ST_Covers({o}, {g}); ST_Touches({g}, {o}); ST_Crosses({g}, {o}); ST_Overlaps({g}, {o});
+ST_Equals({g}, {o}); ST_Relate({g}, {o}); {g} && {o}; {o} && {g}; {g} << {o}; {g} |>> {o}; {g} ~ {o}; {g} @ {o}; {g} ~= {o};
+{g} &&& {o}; {g} <#> {o}; {g} <-> {o}; {g} &/& {o}"""
 ODD = [
     "POINT(1 2)",
     "POINT EMPTY",
@@ -179,6 +194,19 @@ def check(table, functions, other="", where=""):
                 f"(SELECT g, ST_GeomFromEWKB(ST_AsEWKB(g)) AS same FROM {table}{where}) s")
 
 
+def check_alone(table, functions, other="", where="", tried=False):
+    call = "TRY({})" if tried else "{}"
+    functions = listed(functions)
+    for start in range(0, len(functions), 12):
+        some = functions[start:start + 12]
+        names = [function.format(g="shape", o="other").replace("'", "") for function in some]
+        counts = ",\n    ".join(
+            f"(SELECT count(*) FROM (SELECT id, ({call.format(function.format(g='g', o=other))})::text FROM {table}{where} "
+            f"EXCEPT SELECT id, ({call.format(function.format(g='ST_GeomFromEWKB(b)', o=other))})::text FROM {table}_bytes) d) AS \"{name}\""
+            for function, name in zip(some, names))
+        t.expect(f"SELECT {counts}", names, [[0] * len(some)])
+
+
 def check_odd(functions):
     expect_none(functions, lambda function: f"TRY({function.format(g='g', o='o')}) IS DISTINCT FROM "
                                             f"TRY({function.format(g='same', o='same_other')})",
@@ -230,6 +258,44 @@ for name, (kind, axes) in tables.items():
     for title, other in OTHERS.items():
         t.section(f"{name}: with {title}.")
         check(name, PAIRS, other)
+
+for name in [*tables, "odd"]:
+    t.statement(f"CREATE TABLE {name}_bytes AS SELECT id, ST_AsEWKB(g) AS b FROM {name}")
+t.section("One function alone reads only the axes it needs.")
+for name, (kind, axes) in tables.items():
+    functions = PARTIAL + (";" + PARTIAL_POINTS if kind == "point" else "")
+    check_alone(name, functions)
+    check_alone(name, functions, where=" WHERE id % 40 = 3")
+    check_alone(name, PARTIAL_PAIRS, OTHERS["an area"])
+check_alone("odd", PARTIAL, tried=True)
+check_alone("odd", PARTIAL_PAIRS, OTHERS["an area"], tried=True)
+for name in tables:
+    names = ["count", "extent", "solid"]
+    t.expect(f"""SELECT (SELECT count(g) FROM {name}) = (SELECT count(b) FROM {name}_bytes) AS count,
+    (SELECT ST_Extent(g) FROM {name})::text IS NOT DISTINCT FROM (SELECT ST_Extent(ST_GeomFromEWKB(b)) FROM {name}_bytes)::text AS extent,
+    (SELECT ST_3DExtent(g) FROM {name})::text IS NOT DISTINCT FROM (SELECT ST_3DExtent(ST_GeomFromEWKB(b)) FROM {name}_bytes)::text AS solid""",
+             names, [["t"] * 3])
+
+t.section("Rows an index finds lie in many row groups, each with shapes of its own.")
+t.statement("""CREATE TABLE spread (id INT, g GEOMETRY) WITH (row_group_size = 2048, compaction_interval = 0)""")
+t.statement(f"""INSERT INTO spread SELECT i, CASE i // 2048 WHEN 0 THEN {SHAPES['point']} WHEN 1 THEN {AXES['xyz'].format(SHAPES['point'])}
+    WHEN 2 THEN {SHAPES['line']} WHEN 3 THEN {AXES['xyzm'].format(SHAPES['polygon'])} WHEN 4 THEN {SHAPES['polygons']}
+    ELSE CASE i % 3 WHEN 0 THEN {AXES['xym'].format(SHAPES['point'])} WHEN 1 THEN {SHAPES['line']} END END
+    FROM generate_series(0, 6 * 2048 - 1) i""")
+t.statement("CREATE INDEX spread_id ON spread USING inverted (id) INCLUDE (g)")
+t.statement("CREATE TABLE spread_bytes AS SELECT id, ST_AsEWKB(g) AS b FROM spread WHERE id % 97 = 5")
+t.statement("CHECKPOINT")
+for source in ("spread", "spread_id"):
+    found = "(" + ", ".join(str(i) for i in range(5, 6 * 2048, 97)) + ")"
+    functions = listed(PARTIAL)
+    for start in range(0, len(functions), 12):
+        some = functions[start:start + 12]
+        names = [function.format(g="shape").replace("'", "") for function in some]
+        counts = ",\n    ".join(
+            f"(SELECT count(*) FROM (SELECT id, ({function.format(g='g')})::text FROM {source} WHERE id IN {found} "
+            f"EXCEPT SELECT id, ({function.format(g='ST_GeomFromEWKB(b)')})::text FROM spread_bytes) d) AS \"{name}\""
+            for function, name in zip(some, names))
+        t.expect(f"SELECT {counts}", names, [[0] * len(some)])
 
 t.section("Odd shapes: empty parts, NaN, repeated vertices, rings without an inside, nested collections. Where a function "
           "fails, it fails for both.")

@@ -154,13 +154,14 @@ std::unique_ptr<FunctionData> BindDetail(BindScalarFunctionInput& input) {
 }  // namespace
 
 ScalarFunction StIsvalidFun::GetFunction() {
-  return MakeGeoFunction(std::array{Shape(), Flags()}, LogicalType::BOOLEAN,
-                         IsValid);
+  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape(), Flags()},
+                                               LogicalType::BOOLEAN, IsValid));
 }
 
 ScalarFunction StIsvalidreasonFun::GetFunction() {
-  return MakeGeoFunction(std::array{Shape(), Flags()}, LogicalType::VARCHAR,
-                         IsValidReason);
+  return ReadsOnly(kPlaneAxes,
+                   MakeGeoFunction(std::array{Shape(), Flags()},
+                                   LogicalType::VARCHAR, IsValidReason));
 }
 
 ScalarFunction StIsvaliddetailFun::GetFunction() {
@@ -173,11 +174,13 @@ ScalarFunction StIsvaliddetailFun::GetFunction() {
 }
 
 ScalarFunction StIssimpleFun::GetFunction() {
-  return MakeGeoFunction(std::array{Shape()}, LogicalType::BOOLEAN, IsSimple);
+  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape()},
+                                               LogicalType::BOOLEAN, IsSimple));
 }
 
 ScalarFunction StIsringFun::GetFunction() {
-  return MakeGeoFunction(std::array{Shape()}, LogicalType::BOOLEAN, IsRing);
+  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape()},
+                                               LogicalType::BOOLEAN, IsRing));
 }
 
 }  // namespace duckdb

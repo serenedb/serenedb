@@ -101,6 +101,8 @@ A `GEOMETRY` column stores the coordinates of a row group as `DOUBLE` columns. S
 
 A row group that mixes geometry types or vertex dimensions takes the deepest of their layouts, with every coordinate that any of its geometries has, and a `UTINYINT` column beside it holds the type of each geometry. A `GEOMETRYCOLLECTION` stays in WKB beside the other geometries of its row group.
 
+A query reads only the coordinates its functions need: `ST_X(geom)` reads the `x` column alone, `ST_Area(geom)` reads `x` and `y`, and `ST_NPoints(geom)` or `ST_GeometryType(geom)` read none. `EXPLAIN` shows them behind the name of the column, as in `geom (x, y)`.
+
 A row group keeps all of its geometries in WKB when it holds nothing but geometry collections, repeats its geometries so that each appears at least twice on average (`NULL` counts as a geometry here), or has fewer rows than the `geometry_minimum_shredding_size` setting: 30,000 by default, about a quarter of a row group. Set it to `0` to shred row groups of any size, or to `-1` to write every row group in WKB:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_003" />

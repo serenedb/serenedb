@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/local_state.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -355,6 +356,7 @@ struct FunctionProperties {
   FunctionErrors errors = FunctionErrors::CANNOT_ERROR;
   FunctionCollationHandling collation_handling =
     FunctionCollationHandling::PROPAGATE_COLLATIONS;
+  GeometryAxes read_axes;
   bool capture_argument_aliases = false;
   bool requires_expression_names = false;
   bool requires_ordered_execution = false;
@@ -393,6 +395,11 @@ class WithProperties {
   }
   void SetFallible() noexcept {
     SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  }
+
+  GeometryAxes GetReadAxes() const noexcept { return properties.read_axes; }
+  void SetReadAxes(GeometryAxes value) noexcept {
+    properties.read_axes = value;
   }
 
   FunctionCollationHandling GetCollationHandling() const noexcept {

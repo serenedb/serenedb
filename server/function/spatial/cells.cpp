@@ -380,10 +380,11 @@ ScalarFunction OfGeoHash(const LogicalType& result, scalar_function_t execute) {
 
 ScalarFunctionSet StGeohashFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    return MakeGeoFunction(
-      More{{"geom", type},
-           {"maxchars", LogicalType::INTEGER, Value::INTEGER(0)}},
-      LogicalType::VARCHAR, GeoHash, GeoTypes::PropagateCRS);
+    return ReadsOnly(
+      kPlaneAxes, MakeGeoFunction(
+                    More{{"geom", type},
+                         {"maxchars", LogicalType::INTEGER, Value::INTEGER(0)}},
+                    LogicalType::VARCHAR, GeoHash, GeoTypes::PropagateCRS));
   });
 }
 
@@ -406,9 +407,10 @@ ScalarFunctionSet StQuadkeyFun::GetFunctions() {
                                        {"latitude", LogicalType::DOUBLE},
                                        level},
                                   LogicalType::VARCHAR, QuadKey));
-  set.AddFunction(MakeGeoFunction(
-    More{{"point", LogicalType::GEOMETRY()}, level}, LogicalType::VARCHAR,
-    QuadKeyOfPoint, GeoTypes::PropagateCRS));
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes, MakeGeoFunction(More{{"point", LogicalType::GEOMETRY()}, level},
+                                LogicalType::VARCHAR, QuadKeyOfPoint,
+                                GeoTypes::PropagateCRS)));
   return set;
 }
 
@@ -419,10 +421,12 @@ ScalarFunctionSet StHilbertFun::GetFunctions() {
   set.AddFunction(MakeGeoFunction(
     More{{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, bounds},
     LogicalType::UINTEGER, Hilbert));
-  set.AddFunction(MakeGeoFunction(More{geom, bounds}, LogicalType::UINTEGER,
-                                  HilbertInBounds, GeoTypes::PropagateCRS));
-  set.AddFunction(MakeGeoFunction(More{geom}, LogicalType::UINTEGER,
-                                  HilbertOfShape, GeoTypes::PropagateCRS));
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes, MakeGeoFunction(More{geom, bounds}, LogicalType::UINTEGER,
+                                HilbertInBounds, GeoTypes::PropagateCRS)));
+  set.AddFunction(ReadsOnly(
+    kPlaneAxes, MakeGeoFunction(More{geom}, LogicalType::UINTEGER,
+                                HilbertOfShape, GeoTypes::PropagateCRS)));
   set.AddFunction(MakeGeoFunction(More{{"box", irs::pg::BOX2D()}, bounds},
                                   LogicalType::UINTEGER, HilbertOfBox));
   return set;

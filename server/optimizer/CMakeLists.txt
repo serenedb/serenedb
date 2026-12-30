@@ -2,6 +2,7 @@ target_sources(
     sereneserver
     PRIVATE
         nearest_join.cpp
+        read_axes.cpp
         search/ann_join_plan.cpp
         search/filter_builder.cpp
         search/filter_printer.cpp

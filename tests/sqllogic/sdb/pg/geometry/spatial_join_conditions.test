@@ -225,8 +225,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.id = b.id AND ST_Int
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=200) Join Type: INNER; Conditions: id = id, st_intersects(geom, geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: id, geom; Column Filter: (id <= 200)
-    IRESEARCH_SCAN (est=200) Table: b; Projections: id, geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: id, geom (x, y); Column Filter: (id <= 200)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: id, geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.kind = b.kind AND ST_Intersects(a.geom, b.geom);
@@ -243,8 +243,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Intersects(a.geom, 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   BLOCKWISE_NL_JOIN (est=300) Join Type: INNER; Condition: (st_intersects(geom, geom) OR st_touches(geom, geom))
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geom, b.geom, a.radius * b.radius);
@@ -252,8 +252,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geom, b.g
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   BLOCKWISE_NL_JOIN (est=300) Join Type: INNER; Condition: st_dwithin(geom, geom, CAST((radius * radius) AS DOUBLE))
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom, radius
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom, radius
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y), radius
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y), radius
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Disjoint(a.geom, b.geom);
@@ -261,8 +261,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Disjoint(a.geom, b.
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   BLOCKWISE_NL_JOIN (est=300) Join Type: INNER; Condition: st_disjoint(geom, geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
 # the points that can be reached in steps of at most 5
 statement ok

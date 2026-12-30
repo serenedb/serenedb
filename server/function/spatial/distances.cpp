@@ -407,15 +407,20 @@ ScalarFunction OfSpheroidLength() {
                          LogicalType::DOUBLE, LengthSpheroid<WithHeights>);
 }
 
+GeometryAxes AxesFor(const LogicalType& result) {
+  return GeoType::IsGeo(result) ? GeometryAxes{} : kPlaneAxes;
+}
+
 ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
                        const MoreParameters& more = {}) {
   MoreParameters parameters{{"geom1", LogicalType::GEOMETRY()},
                             {"geom2", LogicalType::GEOMETRY()}};
   parameters.insert(parameters.end(), more.begin(), more.end());
+  const auto axes = AxesFor(result);
   auto function = MakeGeoFunction(parameters, std::move(result), execute,
                                   GeoTypes::PropagateCRS);
   function.SetInitStateCallback(InitGeoState<PlaneState>);
-  return function;
+  return ReadsOnly(axes, std::move(function));
 }
 
 ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
@@ -423,10 +428,11 @@ ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
   MoreParameters parameters{{"geog1", LogicalType::GEOGRAPHY()},
                             {"geog2", LogicalType::GEOGRAPHY()}};
   parameters.insert(parameters.end(), more.begin(), more.end());
+  const auto axes = AxesFor(result);
   auto function =
     MakeGeoFunction(parameters, std::move(result), execute, GlobeData::Bind);
   function.SetInitStateCallback(InitGeoState<GlobeState>);
-  return function;
+  return ReadsOnly(axes, std::move(function));
 }
 
 std::unique_ptr<FunctionData> BindPlaneWithin(BindScalarFunctionInput& input) {

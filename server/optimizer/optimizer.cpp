@@ -55,6 +55,7 @@
 #include "server/optimizer/pass.hpp"
 #include "server/optimizer/projection_placement.hpp"
 #include "server/optimizer/projection_pullup.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/optimizer/regex_range_filter.hpp"
 #include "server/optimizer/remove_duplicate_groups.hpp"
 #include "server/optimizer/remove_redundant_order_keys.hpp"
@@ -630,6 +631,8 @@ void Optimizer::RunBuiltInOptimizers() {
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
                [&] { ExecutionRewrites().VisitOperator(*plan); });
+  RunOptimizer(OptimizerType::SCALAR_FN_PUSHDOWN,
+               [&] { sdb::optimizer::PlanReadAxes(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(

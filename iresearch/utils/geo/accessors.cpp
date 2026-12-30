@@ -66,6 +66,31 @@ bool ReferencesAxis(const duckdb::Vector& vector, size_t axis, idx_t count,
   return true;
 }
 
+template<typename OnRun>
+bool EvaluateRuns(const duckdb::Vector& vector, size_t axis, idx_t count,
+                  duckdb::Vector& result, OnRun&& on_run) {
+  ScratchVector<uint32_t> ends;
+  const auto columns = GeometryRows{vector}.AllVertices(count, &ends);
+  if (!columns || !columns->axes[axis]) {
+    return false;
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  ResultColumn<double> out{result};
+  const auto* values = columns->axes[axis];
+  uint32_t first = 0;
+  for (idx_t row = 0; row != count; ++row) {
+    const auto end = ends[row];
+    if (const auto value = on_run(values + first, end - first)) {
+      out.Set(row, *value);
+    } else {
+      out.SetNull(row);
+    }
+    first = end;
+  }
+  duckdb::FlatVector::SetSize(result, count);
+  return true;
+}
+
 struct AxisSink {
   void Begin(duckdb::GeometryShape, uint32_t) noexcept {}
 
@@ -144,22 +169,50 @@ void BoundsOfRows(const duckdb::Vector& vector, size_t axis, bool max,
   if (ReferencesAxis(vector, axis, count, result)) {
     return;
   }
+  if (EvaluateRuns(vector, axis, count, result,
+                   [&](const double* values, uint32_t size) {
+                     Range range;
+                     for (uint32_t at = 0; at != size; ++at) {
+                       range.Add(values[at]);
+                     }
+                     return range.IsEmpty() ? std::nullopt
+                            : max           ? std::optional{range.max}
+                                            : std::optional{range.min};
+                   })) {
+    return;
+  }
   constexpr size_t kZ = 2;
   Evaluate<double, GeometryRow>(
     {&vector, 1}, count, result,
     [&](const GeometryRow& row) -> std::optional<double> {
-      const bool is_flat = axis == kZ && !HasAxis(row.Shape().vertex, kZ);
-      AxisSink sink{.axis = is_flat ? 0 : axis};
-      row.Read(sink);
-      if (sink.range.IsEmpty()) {
-        return std::nullopt;
+      if (axis == kZ && !HasAxis(row.Shape().vertex, kZ)) {
+        CountSink vertices;
+        row.Read(vertices);
+        return vertices.count == 0 ? std::nullopt : std::optional{0.0};
       }
-      return is_flat ? 0 : max ? sink.range.max : sink.range.min;
+      AxisSink sink{.axis = axis};
+      row.Read(sink);
+      return sink.range.IsEmpty() ? std::nullopt
+             : max                ? std::optional{sink.range.max}
+                                  : std::optional{sink.range.min};
     });
 }
 
 void VertexCounts(const duckdb::Vector& vector, idx_t count,
                   duckdb::Vector& result) {
+  const GeometryRows shapes{vector};
+  ScratchVector<uint32_t> ends;
+  if (shapes.Lines() && shapes.AllVertices(count, &ends)) {
+    result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+    auto* counts = duckdb::FlatVector::GetDataMutable<int32_t>(result);
+    uint32_t first = 0;
+    for (idx_t row = 0; row != count; ++row) {
+      counts[row] = static_cast<int32_t>(ends[row] - first);
+      first = ends[row];
+    }
+    duckdb::FlatVector::SetSize(result, count);
+    return;
+  }
   Evaluate<int32_t, GeometryRow>(
     {&vector, 1}, count, result, [](const GeometryRow& row) {
       if (const auto vertices = row.LineVertices()) {

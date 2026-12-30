@@ -38,6 +38,7 @@
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/geo/statistics.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -45,10 +46,12 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/string.hpp"
+#include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -210,6 +213,56 @@ Rows EveryShape() {
   return rows;
 }
 
+void WithoutAxes(const duckdb::Vector& from, duckdb::GeometryAxes axes,
+                 duckdb::Vector& to, duckdb::idx_t count) {
+  duckdb::FlatVector::SetSize(to, count);
+  duckdb::FlatVector::ValidityMutable(to).Combine(
+    duckdb::FlatVector::Validity(from), count);
+  if (from.GetType().id() == duckdb::LogicalTypeId::LIST) {
+    const auto size = duckdb::ListVector::GetListSize(from);
+    duckdb::ListVector::Reserve(to, size);
+    std::copy_n(duckdb::FlatVector::GetData<duckdb::list_entry_t>(from), count,
+                duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(to));
+    WithoutAxes(duckdb::ListVector::GetChild(from), axes,
+                duckdb::ListVector::GetChildMutable(to), size);
+    duckdb::ListVector::SetListSize(to, size);
+    return;
+  }
+  size_t kept = 0;
+  for (size_t axis = 0; axis != irs::geo::kAxes; ++axis) {
+    if (axes.Has(axis)) {
+      std::copy_n(duckdb::FlatVector::GetData<double>(
+                    duckdb::StructVector::GetEntries(from)[axis]),
+                  count,
+                  duckdb::FlatVector::GetDataMutable<double>(
+                    duckdb::StructVector::GetEntries(to)[kept++]));
+    }
+  }
+}
+
+std::string Zeroed(std::string wkb, duckdb::GeometryAxes axes) {
+  struct Sink {
+    void Begin(GeometryShape shape, uint32_t) { vertex = shape.vertex; }
+    void Part(const irs::geo::Vertices& vertices) {
+      for (size_t axis = 0; axis != irs::geo::kAxes; ++axis) {
+        for (duckdb::idx_t at = 0;
+             vertices.Has(axis) && !axes.Has(axis) && at != vertices.size();
+             ++at) {
+          std::memset(const_cast<uint8_t*>(vertices.DataAt(axis, at)), 0,
+                      sizeof(double));
+        }
+      }
+    }
+    void End() {}
+
+    duckdb::GeometryAxes axes;
+    VertexType vertex = VertexType::XY;
+  };
+  Sink sink{.axes = axes};
+  irs::geo::BlobStream{duckdb::string_t{wkb}, sink}.Read();
+  return wkb;
+}
+
 const std::array kEmpty = {
   "POINT EMPTY",           "POINT Z EMPTY",
   "LINESTRING EMPTY",      "POLYGON EMPTY",
@@ -259,7 +312,8 @@ TEST(GeometryShreddingTests, AnyTwoShapesShareALayout) {
                              std::nullopt, Wkb(Wkt(type, vertex, 3))};
           const auto parts = Parts(rows, LayoutFor(rows));
           EXPECT_FALSE(parts.HasOthers());
-          irs::geo::Check(parts, rows.size());
+          irs::geo::Check(parts, rows.size(),
+                          irs::geo::LayoutOf(parts.shapes.GetType()));
           ExpectUnshreds(parts, rows);
         }
       }
@@ -326,7 +380,8 @@ TEST(GeometryShreddingTests, RebuiltBlobsAreTheOriginals) {
     }
     const auto layout = random() % 4 == 0 ? kWidest : LayoutFor(rows);
     const auto parts = Parts(rows, layout);
-    irs::geo::Check(parts, rows.size());
+    irs::geo::Check(parts, rows.size(),
+                    irs::geo::LayoutOf(parts.shapes.GetType()));
     ExpectUnshreds(parts, rows);
 
     duckdb::Vector blobs{duckdb::LogicalType::GEOMETRY(), rows.size()};
@@ -425,7 +480,8 @@ TEST(GeometryShreddingTests, ShapesMoveIntoAWiderLayout) {
       const auto own = Parts(rows, LayoutFor(rows));
       const auto wide = irs::geo::Shred(own, rows.size(), kWidest);
       EXPECT_EQ(irs::geo::LayoutOf(wide.shapes.GetType()), kWidest);
-      irs::geo::Check(wide, rows.size());
+      irs::geo::Check(wide, rows.size(),
+                      irs::geo::LayoutOf(wide.shapes.GetType()));
       ExpectUnshreds(wide, rows);
     }
   }
@@ -605,9 +661,10 @@ TEST(GeometryShreddingTests, CheckRefusesKindsThatDontFitTheShapes) {
   const auto code = [](GeometryType type, VertexType vertex) {
     return GeometryShape{type, vertex}.Code();
   };
-  EXPECT_NO_THROW(irs::geo::Check(good, 1));
+  const auto layout = irs::geo::LayoutOf(good.shapes.GetType());
+  EXPECT_NO_THROW(irs::geo::Check(good, 1, layout));
   EXPECT_NO_THROW(irs::geo::Check(
-    with_kind(code(GeometryType::MULTILINESTRING, VertexType::XY)), 1));
+    with_kind(code(GeometryType::MULTILINESTRING, VertexType::XY)), 1, layout));
   for (const uint8_t bad : {
          code(GeometryType::GEOMETRYCOLLECTION, VertexType::XY),
          code(GeometryType::MULTIPOLYGON, VertexType::XY),
@@ -618,7 +675,7 @@ TEST(GeometryShreddingTests, CheckRefusesKindsThatDontFitTheShapes) {
          uint8_t{255},
        }) {
     SCOPED_TRACE(static_cast<int>(bad));
-    EXPECT_THROW(irs::geo::Check(with_kind(bad), 1), irs::SqlException);
+    EXPECT_THROW(irs::geo::Check(with_kind(bad), 1, layout), irs::SqlException);
   }
 }
 
@@ -635,14 +692,46 @@ TEST(GeometryShreddingTests, OnlyStructsOfShapesAreShreddedTypes) {
   const auto four_lists = LogicalType::LIST(irs::geo::ShapeType(kWidest));
   const auto swapped = LogicalType::STRUCT(
     {{"y", LogicalType::DOUBLE}, {"x", LogicalType::DOUBLE}});
-  const auto one_axis = LogicalType::STRUCT({{"x", LogicalType::DOUBLE}});
+  const auto unknown_axis = LogicalType::STRUCT({{"w", LogicalType::DOUBLE}});
   for (const auto& shape :
-       {four_lists, swapped, one_axis, LogicalType{LogicalType::DOUBLE}}) {
+       {four_lists, swapped, unknown_axis, LogicalType{LogicalType::DOUBLE}}) {
     SCOPED_TRACE(shape.ToString());
     EXPECT_FALSE(irs::geo::IsShredded(irs::geo::ShreddedType(geometry, shape)));
   }
   EXPECT_FALSE(irs::geo::IsShredded(geometry));
   EXPECT_FALSE(irs::geo::IsShredded(swapped));
+}
+
+TEST(GeometryShreddingTests, AxesThatWereNotReadAreZero) {
+  constexpr size_t kAxes = irs::geo::kAxes;
+  const Rows rows = EveryShape();
+  const auto blobs = Blobs(rows);
+  const auto parts = Parts(rows, kWidest);
+  for (uint8_t bits = 0; bits != 1 << kAxes; ++bits) {
+    SCOPED_TRACE(static_cast<int>(bits));
+    auto axes = duckdb::GeometryAxes::None();
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      if (bits >> axis & 1) {
+        axes |= duckdb::GeometryAxes::Of(axis);
+      }
+    }
+    const auto shape_type = irs::geo::ShapeType(kWidest.lists, axes);
+    const auto type =
+      irs::geo::ShreddedType(duckdb::LogicalType::GEOMETRY(), shape_type);
+    ASSERT_TRUE(irs::geo::IsShredded(type));
+    duckdb::Vector shapes{shape_type, rows.size()};
+    WithoutAxes(parts.shapes, axes, shapes, rows.size());
+    irs::geo::ShreddedRows some{std::move(shapes),
+                                duckdb::Vector::Ref(parts.kinds),
+                                duckdb::Vector::Ref(parts.others)};
+    irs::geo::Check(some, rows.size(), kWidest);
+    Rows expected;
+    for (const auto& row : rows) {
+      expected.emplace_back(row ? std::optional{Zeroed(*row, axes)}
+                                : std::nullopt);
+    }
+    ExpectUnshreds(some, expected);
+  }
 }
 
 TEST(GeometryShreddingTests, AnAxisWithANanIsUnknown) {

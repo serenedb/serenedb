@@ -212,6 +212,7 @@ struct MacroParameterUse {
 };
 
 struct MacroArgumentScan {
+  bool in_query = false;
   bool blocked = false;
   bool constant = true;
   bool has_parameter = false;

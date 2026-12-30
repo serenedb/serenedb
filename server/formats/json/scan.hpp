@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <span>
 #include <utility>
 
@@ -47,8 +45,7 @@ struct JSONScanData : public TableFunctionData {
   JSONScanData();
   ~JSONScanData() override;
 
-  void InitializeFormats() { InitializeFormats(options.auto_detect); }
-  void InitializeFormats(bool auto_detect);
+  void InitializeFormats();
 
  public:
   //! JSON reader options
@@ -61,7 +58,7 @@ struct JSONScanData : public TableFunctionData {
   std::vector<JSONFeatureColumn> feature_columns;
 
   //! The date format map
-  std::unique_ptr<DateFormatMap> date_format_map;
+  std::shared_ptr<const DateFormatMap> date_format_map;
   //! Options when transforming the JSON to columnar data
   JSONTransformOptions transform_options;
 
@@ -80,7 +77,7 @@ struct JSONScanData : public TableFunctionData {
   bool saw_every_record = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
-  std::unique_ptr<JSONStructureNode> structure;
+  std::shared_ptr<const JSONStructureNode> structure;
 };
 
 struct JSONScanInfo : public TableFunctionInfo {

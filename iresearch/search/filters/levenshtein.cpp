@@ -241,7 +241,10 @@ void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
     reader, options, limit,
     [&](TermIterator& terms) { selector.Prepare(segment, reader, terms); },
     [&](score_t key) { selector.Visit(key); });
-  selector.Visit([&aggregate_stats](TopTermState<score_t>& s) {
+  selector.Visit([&](TopTermState<score_t>& s) {
+    if (!bytes_view{s.term}.starts_with(options.chosen_prefix)) {
+      return;
+    }
     aggregate_stats.boost = std::max(0.f, s.key);
     aggregate_stats.term = s.term;
     s.Visit(aggregate_stats);
@@ -258,8 +261,11 @@ TrackedVector<TopTerm<score_t>> SelectTerms(
     [&](TermIterator& terms) { selector.Prepare(reader, terms); },
     [&](score_t key) { selector.Visit(key); });
   TrackedVector<TopTerm<score_t>> selected;
-  selector.Visit(
-    [&](TopTerm<score_t>& term) { selected.push_back(std::move(term)); });
+  selector.Visit([&](TopTerm<score_t>& term) {
+    if (bytes_view{term.term}.starts_with(options.chosen_prefix)) {
+      selected.push_back(std::move(term));
+    }
+  });
   absl::c_sort(selected, [](const auto& lhs, const auto& rhs) {
     return lhs.term < rhs.term;
   });
@@ -355,6 +361,7 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
                                 opts.term,
                                 max_terms};
   filter->mutable_options()->merge = target.merge;
+  filter->mutable_options()->chosen_prefix = opts.chosen_prefix;
   return filter;
 }
 
@@ -453,10 +460,28 @@ Filter::ptr LowerExactLevenshtein(const FieldTarget& target,
 }
 
 TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
-  if (!options().source) {
+  if (!options().source || options().max_terms != 0) {
     return nullptr;
   }
   return options().source->Predicate();
+}
+
+TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicateOver(
+  const TermReader& reader) const {
+  if (options().max_terms == 0) {
+    return CompileTermPredicate();
+  }
+  const auto terms = CompileTermIterator(reader);
+  if (!terms) {
+    return nullptr;
+  }
+  std::vector<bstring> kept;
+  while (terms->next()) {
+    kept.emplace_back(terms->value());
+  }
+  return MakeTermPredicate([kept = std::move(kept)](bytes_view term) {
+    return absl::c_binary_search(kept, term);
+  });
 }
 
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {

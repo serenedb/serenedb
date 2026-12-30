@@ -44,15 +44,6 @@ struct RegrSlopeOperation : public PairAggregate<RegrSlopeOperation> {
     state.var_pop = {moments.count, moments.mean_x, moments.squares_x};
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    CovarOperation::Combine<CovarState, OP>(source.cov_pop, target.cov_pop,
-                                            aggr_input_data);
-    STDDevBaseOperation::Combine<StddevState, OP>(
-      source.var_pop, target.var_pop, aggr_input_data);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

@@ -111,6 +111,12 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddCastToType(
     Binder& binder, std::unique_ptr<Expression> expr,
     const LogicalType& target_type, bool try_cast = false);
+  static std::unique_ptr<Expression> AddCastToType(
+    ClientContext& context, optional_ptr<Binder> binder,
+    std::unique_ptr<Expression> expr, const LogicalType& target_type);
+  static bool IsParallelUnsafe(ClientContext& context,
+                               optional_ptr<Binder> binder,
+                               const LogicalType& target_type);
 
   //! If the expression returns an array, cast it to return a list with the same
   //! child type. Otherwise do nothing.

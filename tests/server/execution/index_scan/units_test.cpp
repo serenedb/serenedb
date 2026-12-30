@@ -281,7 +281,8 @@ class LeftScanUnitsTest : public ::testing::Test {
     ScanUnits::Range range;
     uint32_t run = 0;
     uint32_t finished = 0;
-    while (_units->Claim(*_units->SlotOf(worker), range, run, finished)) {
+    while (
+      _units->Claim(worker, *_units->SlotOf(worker), range, run, finished)) {
       const auto unit = range.next;
       EXPECT_EQ(_units->RunOf(unit), run);
       if (range.was_left || in_memory(unit) || !_units->Leave(unit)) {
@@ -346,17 +347,17 @@ TEST_F(LeftScanUnitsTest, WhoeverHasNoMoreTakesWhatOthersLeft) {
   ScanUnits::Range range;
   uint32_t run = 0;
   uint32_t finished = 0;
-  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), range, run, finished));
+  ASSERT_TRUE(_units->Claim(0, *_units->SlotOf(0), range, run, finished));
   const auto left = range.next;
   EXPECT_TRUE(_units->Leave(left));
   for (uint32_t unit = 1; unit != kUnits; ++unit) {
-    ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+    ASSERT_TRUE(_units->Claim(1, *_units->SlotOf(1), range, run, finished));
     EXPECT_FALSE(range.was_left);
   }
-  ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+  ASSERT_TRUE(_units->Claim(1, *_units->SlotOf(1), range, run, finished));
   EXPECT_TRUE(range.was_left);
   EXPECT_EQ(left, range.next);
-  EXPECT_FALSE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+  EXPECT_FALSE(_units->Claim(1, *_units->SlotOf(1), range, run, finished));
 }
 
 TEST_F(LeftScanUnitsTest, AUnitThatWasPassedCantBeLeft) {
@@ -365,10 +366,10 @@ TEST_F(LeftScanUnitsTest, AUnitThatWasPassedCantBeLeft) {
   ScanUnits::Range range;
   uint32_t run = 0;
   uint32_t finished = 0;
-  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), late, run, finished));
-  ASSERT_TRUE(_units->Claim(*_units->SlotOf(1), range, run, finished));
+  ASSERT_TRUE(_units->Claim(0, *_units->SlotOf(0), late, run, finished));
+  ASSERT_TRUE(_units->Claim(1, *_units->SlotOf(1), range, run, finished));
   EXPECT_TRUE(_units->Leave(range.next));
-  while (_units->Claim(*_units->SlotOf(1), range, run, finished)) {
+  while (_units->Claim(1, *_units->SlotOf(1), range, run, finished)) {
   }
   EXPECT_FALSE(_units->Leave(late.next));
 }

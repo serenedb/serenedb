@@ -140,9 +140,7 @@ class ScanUnits {
   }
   void Seal(size_t segments, uint32_t workers);
   void Slice();
-  void AllowLeaving() {
-    _marks = std::make_unique<std::atomic_uint8_t[]>(_size);
-  }
+  void AllowLeaving();
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
   template<typename KeysOf>
   void OrderFewRuns(KeysOf&& keys_of) {
@@ -198,7 +196,7 @@ class ScanUnits {
            (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
   }
   uint32_t Claimed() const noexcept {
-    const auto next = _next.load(std::memory_order_relaxed);
+    const auto next = _first_round.next.load(std::memory_order_relaxed);
     return _slices.empty()
              ? std::min(next, _size)
              : _slices[std::min<size_t>(next, _slices.size() - 1)];
@@ -209,17 +207,21 @@ class ScanUnits {
              : Range{};
   }
   Slot* SlotOf(uint32_t worker) const noexcept {
-    return _slots && worker < _workers ? &_slots[worker].range : nullptr;
+    return _first_round.slots && worker < _workers
+             ? &_first_round.slots[worker].range
+             : nullptr;
   }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
+  bool Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
-  bool AllowsLeaving() const noexcept { return static_cast<bool>(_marks); }
+  bool AllowsLeaving(uint32_t worker) const noexcept {
+    return _marks && worker < _workers;
+  }
   bool Leave(uint32_t unit) noexcept {
     return _marks[unit].exchange(kLeft, std::memory_order_relaxed) != kPassed;
   }
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
-    const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
+    const auto unit = _first_round.next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
       return false;
     }
@@ -306,6 +308,10 @@ class ScanUnits {
   struct ABSL_CACHELINE_ALIGNED SlotCell {
     Slot range{0};
   };
+  struct Round {
+    std::unique_ptr<SlotCell[]> slots;
+    ABSL_CACHELINE_ALIGNED std::atomic_uint32_t next{0};
+  };
   struct Run {
     uint32_t seg = 0;
     uint32_t first = 0;
@@ -350,8 +356,9 @@ class ScanUnits {
   static constexpr uint8_t kLeft = 1;
   static constexpr uint8_t kPassed = 2;
 
-  bool Steal(Slot& own, uint32_t& run) noexcept;
-  bool ClaimLeft(Range& range, uint32_t& run) noexcept;
+  bool Claim(Round& round, Slot& own, Range& range, uint32_t& run,
+             uint32_t& finished) noexcept;
+  bool Steal(Round& round, Slot& own, uint32_t& run) noexcept;
   bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
   template<typename KeysOf>
   void SortRun(const OrderEntry& entry, KeysOf&& keys_of) {
@@ -377,14 +384,13 @@ class ScanUnits {
   uint32_t _size = 0;
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
-  std::unique_ptr<SlotCell[]> _slots;
   std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   std::unique_ptr<std::atomic_uint8_t[]> _marks;
   uint32_t _workers = 1;
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next_left{0};
+  Round _first_round;
+  Round _second_round;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 

@@ -61,7 +61,8 @@ struct CopyInFileHandle final : public duckdb::FileHandle {
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
       _owned{!stream},
-      _reopened{state.copy_stdin_open_count++ != 0},
+      _reopened{state.copy_stdin_open_count.fetch_add(
+                  1, std::memory_order_relaxed) != 0},
       _stream{_owned ? std::make_shared<irs::pg::CopyInStream>(
                          batches, batches.Capacity())
                      : std::move(stream)} {}

@@ -32,6 +32,11 @@ on:
         type: string
         required: false
         default: ""
+      PRECOMPILED_HEADERS:
+        description: "Compare the lists of precompiled headers with what the files of this build include (a build without precompiled headers, such as dev)"
+        type: boolean
+        required: false
+        default: false
       BIGLAKE_TEST_ARGS:
         description: "scripts/ci/test.py arguments of the biglake check, a second test run on this build"
         type: string
@@ -63,6 +68,9 @@ on:
       runs:
         description: "Each test run's shard, plan and check, by name, as JSON"
         value: ${{ jobs.build.outputs.runs }}
+      precompiled_headers:
+        description: "A line for every list of precompiled headers that should change; empty when none should, and when the bundle was built before"
+        value: ${{ jobs.build.outputs.precompiled_headers }}
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
@@ -85,6 +93,7 @@ jobs:
       base_digest: ${{ steps.base.outputs.base_digest }}
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
+      precompiled_headers: ${{ steps.precompiled_headers.outputs.warnings }}
     steps:
       - name: AWS credentials for the store
         if: env.SDB_STORE_S3 != ''
@@ -150,6 +159,18 @@ jobs:
         run: |
           set -f
           ./scripts/ci/build_bundle.sh "${{ inputs.CONFIG }}" ${{ inputs.TEST_ARGS }}
+
+      - name: Compare the lists of precompiled headers with what the files include
+        id: precompiled_headers
+        if: inputs.PRECOMPILED_HEADERS && steps.build.outputs.reused == 'false'
+        run: |
+          source scripts/ci/config.sh
+          sdb_config "${{ inputs.CONFIG }}"
+          warnings=out/precompiled_headers.txt
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/serenedb" -w /serenedb "$BUILD_IMAGE" \
+            python3 scripts/precompiled_headers.py "$BUILD_DIR" --warnings "$warnings" ||
+            echo "⚠ the lists could not be checked: see the log of build ${{ inputs.CONFIG }}" >"$warnings"
+          { echo 'warnings<<EOF'; cat "$warnings"; echo EOF; } >> "$GITHUB_OUTPUT"
 
       - name: Publish the bundle
         if: inputs.PUBLISH

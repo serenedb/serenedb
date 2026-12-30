@@ -358,11 +358,10 @@ class RunsReader final : public FrameReader<T> {
     const auto end = this->EndRow(f);
     const auto rows = static_cast<uint32_t>(end - m.frame.first_entry);
     if (this->Packed()) {
-      LoadPacked(m, rows, f);
+      LoadPacked(m, rows);
     } else {
       Load(m, rows, f);
     }
-    _listed = {};
     this->_view_held.reset();
     this->Window(nullptr, m.frame.first_entry, end);
     this->_next = end;
@@ -439,13 +438,44 @@ class RunsReader final : public FrameReader<T> {
     };
   }
 
-  void RunValues(uint32_t first, std::span<const uint64_t> ended,
-                 uint64_t count, T* out) const noexcept {
-    const auto* values = _values.data() + first;
-    if (ended.empty()) {
-      std::memcpy(out, values, count * sizeof(T));
+  void RunValues(const PickedRuns& runs, T* out) const noexcept {
+    const auto* values = _values.data() + runs.first;
+    if (runs.kept) {
+      numeric::PickRuns(runs.ends, runs.kept, runs.ended, values, runs.count,
+                        out);
+    } else if (runs.ended) {
+      numeric::ExpandRuns(runs.ended, values, runs.count, out);
     } else {
-      numeric::ExpandRuns(ended.data(), values, count, out);
+      std::memcpy(out, values, runs.count * sizeof(T));
+    }
+    this->Rescale(out, runs.count);
+  }
+
+  uint32_t EntryCount() const noexcept {
+    uint32_t count = 0;
+    for (uint32_t f = 0; f < this->_f.frame_count; ++f) {
+      count += RunsIn(this->MetaAt(f));
+    }
+    return count;
+  }
+
+  void Entries(uint32_t first, uint32_t count, T* out) {
+    if (first == 0) {
+      _listed.begin = _listed.end = _listed.next_frame = 0;
+    }
+    auto* to = reinterpret_cast<U*>(out);
+    auto* const end = to + count;
+    while (to != end) {
+      const auto room = static_cast<uint32_t>(end - to);
+      if (first >= _listed.end) {
+        first += ListFrame(first, room, to);
+        continue;
+      }
+      const auto taken = std::min(room, _listed.end - first);
+      WidenAdd(_listed.values + size_t{first - _listed.begin} * _listed.stored,
+               taken, _listed.stored, static_cast<U>(_own.base), to);
+      first += taken;
+      to += taken;
     }
     this->Rescale(out, count);
   }
@@ -474,35 +504,6 @@ class RunsReader final : public FrameReader<T> {
             std::min(_ends[run], pos + static_cast<uint32_t>(count)) - pos};
   }
 
-  uint32_t EntryCount() const noexcept {
-    uint32_t count = 0;
-    for (uint32_t f = 0; f < this->_f.frame_count; ++f) {
-      count += RunsIn(this->MetaAt(f));
-    }
-    return count;
-  }
-
-  void Entries(uint32_t first, uint32_t count, T* out) {
-    if (first < _listed.begin) {
-      _listed = {};
-    }
-    auto* to = reinterpret_cast<U*>(out);
-    auto* const end = to + count;
-    while (to != end) {
-      const auto room = static_cast<uint32_t>(end - to);
-      if (first >= _listed.end) {
-        first += ListFrame(first, room, to);
-        continue;
-      }
-      const auto taken = std::min(room, _listed.end - first);
-      WidenAdd(_listed.values + size_t{first - _listed.begin} * _listed.stored,
-               taken, _listed.stored, static_cast<U>(_own.base), to);
-      first += taken;
-      to += taken;
-    }
-    this->Rescale(out, count);
-  }
-
  private:
   struct Listed {
     const uint8_t* values = nullptr;
@@ -510,6 +511,8 @@ class RunsReader final : public FrameReader<T> {
     uint32_t end = 0;
     uint32_t next_frame = 0;
     uint8_t stored = 0;
+    ScratchVector<uint8_t> bytes;
+    std::shared_ptr<DecodedFrame> held;
   };
 
   uint32_t ListFrame(uint32_t first, uint32_t room, U*& out) {
@@ -522,7 +525,8 @@ class RunsReader final : public FrameReader<T> {
     }
     if (!this->Packed()) {
       this->_scan = true;
-      _listed.values = this->Inflated(m, nullptr, f, this->_held);
+      _listed.bytes.resize(m.frame.raw_len);
+      _listed.values = this->Inflated(m, _listed.bytes.data(), f, _listed.held);
       _listed.stored = this->_f.stored;
       return 0;
     }
@@ -533,10 +537,10 @@ class RunsReader final : public FrameReader<T> {
       out += runs;
       return runs;
     }
-    this->Window(nullptr, 0, 0);
-    _values.resize(PackedRuns(runs));
-    this->UnpackStream(src, m.frame.raw_len, 0, runs, _values.data());
-    _listed.values = reinterpret_cast<const uint8_t*>(_values.data());
+    _listed.bytes.resize(PackedRuns(runs) * sizeof(U));
+    this->UnpackStream(src, m.frame.raw_len, 0, runs,
+                       reinterpret_cast<U*>(_listed.bytes.data()));
+    _listed.values = _listed.bytes.data();
     _listed.stored = sizeof(T);
     return 0;
   }
@@ -621,8 +625,12 @@ class RunsReader final : public FrameReader<T> {
   }
 
   void Load(const NumericFrameMeta& m, uint32_t rows, uint32_t frame) {
-    const auto runs = CountRuns(m, frame);
     const auto* src = this->Inflated(m, nullptr, frame, this->_held);
+    const uint32_t item = this->_f.stored + _own.run_width;
+    if (!(m.frame.raw_len % item == 0 && m.frame.raw_len != 0)) [[unlikely]] {
+      ThrowCorrupted("numeric", "runs are inconsistent");
+    }
+    const uint32_t runs = m.frame.raw_len / item;
     _values.resize(size_t{runs} + kRunPad);
     _ends.resize(runs);
     WidenAdd(src, runs, this->_f.stored, static_cast<U>(_own.base),
@@ -632,10 +640,15 @@ class RunsReader final : public FrameReader<T> {
     EndRuns(src + size_t{runs} * this->_f.stored, _own.run_width, rows);
   }
 
-  void LoadPacked(const NumericFrameMeta& m, uint32_t rows, uint32_t frame) {
-    const auto runs = CountRuns(m, frame);
-    _values.resize(PackedRuns(runs) + kRunPad);
-    _ends.resize(PackedRuns(runs));
+  void LoadPacked(const NumericFrameMeta& m, uint32_t rows) {
+    if (!(m.base != 0 && m.base <= rows && m.base <= kRleBitpackingFrameRuns))
+      [[unlikely]] {
+      ThrowCorrupted("numeric", "runs are inconsistent");
+    }
+    const auto runs = static_cast<uint32_t>(m.base);
+    const size_t blocks = (runs + kBlockValues - 1) / kBlockValues;
+    _values.resize(blocks * kBlockValues + kRunPad);
+    _ends.resize(blocks * kBlockValues);
     const auto* src = this->Data(m);
     const auto lengths =
       this->UnpackStream(src, m.frame.raw_len, 0, runs, _values.data());
@@ -644,7 +657,7 @@ class RunsReader final : public FrameReader<T> {
     if (off != m.frame.raw_len) [[unlikely]] {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
-    _length_bound = LengthBound(src + lengths, _ends.size() / kBlockValues);
+    _length_bound = LengthBound(src + lengths, blocks);
     _values.resize(size_t{runs} + kRunPad);
     std::fill_n(_values.data() + runs, kRunPad, U{});
     _ends.resize(runs);

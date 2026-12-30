@@ -697,9 +697,10 @@ class DictionaryReader final : public FrameReader<T> {
   uint32_t EntryCount() const noexcept { return _own.count; }
 
   void Entries(uint32_t first, uint32_t count, T* out) const noexcept {
-    std::memcpy(out, this->_base + _own.offset + size_t{first} * sizeof(T),
-                size_t{count} * sizeof(T));
-    this->Rescale(out, count);
+    const auto* dict = this->_base + _own.offset + size_t{first} * sizeof(U);
+    for (uint32_t i = 0; i < count; ++i) {
+      out[i] = this->Scaled(duckdb::Load<U>(dict + size_t{i} * sizeof(U)));
+    }
   }
 
   void UnpackBlock(uint64_t first, uint64_t rows, U* out) {
@@ -812,6 +813,8 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
+  uint32_t entries = 0;
+  uint32_t listed = 0;
   [[no_unique_address]] R::Matches matches;
 };
 
@@ -1286,72 +1289,62 @@ template<typename R>
 FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
                  [[maybe_unused]] duckdb::TableFilterState* filter_state) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
-  uint64_t row = state.GetPositionInSegment();
+  const auto row = state.GetPositionInSegment();
   if constexpr (std::is_integral_v<typename R::Value>) {
     if (filter_state) {
-      row = SkipDeadFrames(segment, scan, row, *filter_state);
+      const auto live = SkipDeadFrames(segment, scan, row, *filter_state);
+      if (live != row) {
+        return {.begin = live, .end = live};
+      }
     }
   }
-  return row < segment.count ? scan.frames.RunsAt(row)
-                             : FrameRuns{.begin = row, .end = row};
+  return scan.frames.RunsAt(row);
 }
 
 template<typename R>
-void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-               std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result, idx_t at) {
+void RunValues(const ColumnSegment&, ColumnScanState& state,
+               const PickedRuns& runs, duckdb::Vector& result, idx_t at) {
   utils::downCast<ScanState<R>>(*state.scan_state)
     .frames.RunValues(
-      first, ended, count,
-      duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
+      runs, duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
 }
 
 template<typename R>
-BlockEntries EntriesOf(
-  const ColumnSegment&, ColumnScanState& state,
-  [[maybe_unused]] duckdb::TableFilterState* filter_state) {
-  if constexpr (requires(R& frames) { frames.RunsAt(0); }) {
-    if (filter_state) {
-      return {};
-    }
+Scanned ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
+                     uint64_t rows, idx_t most,
+                     duckdb::TableFilterState* filter_state,
+                     duckdb::Vector& result) {
+  constexpr bool kHasRuns = requires(R& frames) { frames.RunsAt(0); };
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  if (rows != segment.count || (kHasRuns && filter_state)) {
+    return {};
   }
-  const auto count =
-    utils::downCast<ScanState<R>>(*state.scan_state).frames.EntryCount();
-  return {.total = count, .count = count};
-}
-
-template<typename R>
-void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::Vector& result) {
-  utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.Entries(
-      first, static_cast<uint32_t>(count),
+  SDB_ASSERT(scan.listed == 0 || scan.listed < scan.entries);
+  if (scan.listed == 0) {
+    scan.entries = scan.frames.EntryCount();
+  }
+  const auto count = std::min<idx_t>(scan.entries - scan.listed, most);
+  if (count != 0) {
+    scan.frames.Entries(
+      scan.listed, static_cast<uint32_t>(count),
       duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+    scan.listed += static_cast<uint32_t>(count);
+  }
+  return {
+    .values = count,
+    .rows = scan.listed == scan.entries ? rows : 0,
+    .different = scan.entries,
+  };
 }
 
-template<typename T>
-inline constexpr bool kIsWide = sizeof(T) == 16;
-
 template<typename R>
-constexpr DecompressionFunction Decompression(
-  decltype(DecompressionFunction::get_segment_info) info) {
-  DecompressionFunction function{
-    .init_scan = InitScan<R>,
-    .scan = Scan<R>,
-    .select = Select<R>,
-    .filter = Filter<R>,
-    .fetch_rows = FetchRows<R>,
-    .get_segment_info = info,
-  };
+constexpr DecompressionFunction WithDistinct(DecompressionFunction function) {
   if constexpr (requires(R& frames) { frames.RunsAt(0); }) {
     function.runs = RunsAt<R>;
     function.run_values = RunValues<R>;
-  } else {
-    static_assert(!R::kHasRuns || kIsWide<typename R::Value>);
   }
   if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
-    function.entries = EntriesOf<R>;
-    function.entry_values = EntryValues<R>;
+    function.scan_distinct = ScanDistinct<R>;
   }
   if constexpr (requires { R::CodesRange; }) {
     function.codes_range = R::CodesRange;
@@ -1360,7 +1353,14 @@ constexpr DecompressionFunction Decompression(
 }
 
 template<typename R>
-inline constexpr auto kDecompression = Decompression<R>(SegmentInfo);
+inline constexpr auto kDecompression = WithDistinct<R>({
+  .init_scan = InitScan<R>,
+  .scan = Scan<R>,
+  .select = Select<R>,
+  .filter = Filter<R>,
+  .fetch_rows = FetchRows<R>,
+  .get_segment_info = SegmentInfo,
+});
 
 constexpr bool StoresHalves(duckdb::CompressionType codec) noexcept {
   using enum duckdb::CompressionType;
@@ -1637,7 +1637,7 @@ class WideReader {
     return _high ? 0 : _low.EntryCount();
   }
 
-  void Entries(uint32_t first, uint32_t count, W* out) {
+  IRS_NO_INLINE void Entries(uint32_t first, uint32_t count, W* out) {
     if (_lows.size() < count) {
       _lows.resize(count);
     }
@@ -1695,29 +1695,22 @@ class WideDictionaryReader {
   static constexpr bool kFiltersRuns = false;
   static constexpr bool kFiltersEntries = false;
 
-  static duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
-                                      uint64_t size, uint64_t rows,
-                                      duckdb::CompressionType codec) {
-    const auto header = Header(base, size);
-    const auto at = CodesOffset(header);
-    auto begin = size;
-    if (header.form == WideForm::Entries) {
-      begin = std::min(at + sizeof(FrameHeader), size);
-    } else if (header.form == WideForm::Offsets) {
-      begin = at + ParseFrames(base + at, size - at, rows, codec).off_data;
-    }
-    return {.offset = begin, .size = size - begin};
-  }
-
   WideDictionaryReader(duckdb::const_data_ptr_t base,
                        const ColumnSegment& segment) {
-    const auto header = Header(base, segment.size);
+    if (segment.size < sizeof(WideHeader)) [[unlikely]] {
+      ThrowCorrupted("numeric", "segment is smaller than its header");
+    }
+    const auto header = duckdb::Load<WideHeader>(base);
     if (header.form != WideForm::Entries) {
       _parts.emplace(base, segment);
-      _count = _parts->EntryCount();
       return;
     }
-    const auto at = CodesOffset(header);
+    const uint64_t at =
+      sizeof(WideHeader) + uint64_t{header.entries} * sizeof(W);
+    if (!(header.entries != 0 && header.entries <= kMostWideDictionaryEntries &&
+          at < segment.size && CodesCodec(header.codes))) [[unlikely]] {
+      ThrowCorrupted("numeric", "header is inconsistent");
+    }
     _entries = base + sizeof(WideHeader);
     _count = header.entries;
     _frames =
@@ -1834,7 +1827,28 @@ class WideDictionaryReader {
     return true;
   }
 
-  uint32_t EntryCount() const noexcept { return _count; }
+  static duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
+                                      uint64_t size, uint64_t rows,
+                                      duckdb::CompressionType codec) {
+    auto begin = size;
+    if (size >= sizeof(WideHeader)) {
+      const auto header = duckdb::Load<WideHeader>(base);
+      const auto at = sizeof(WideHeader) + uint64_t{header.entries} * sizeof(W);
+      if (header.form == WideForm::Entries) {
+        begin = std::min(at + sizeof(FrameHeader), size);
+      } else if (header.form == WideForm::Offsets) {
+        begin = sizeof(WideHeader) + ParseFrames(base + sizeof(WideHeader),
+                                                 size - sizeof(WideHeader),
+                                                 rows, codec)
+                                       .off_data;
+      }
+    }
+    return {.offset = begin, .size = size - begin};
+  }
+
+  uint32_t EntryCount() const noexcept {
+    return _parts ? _parts->EntryCount() : _count;
+  }
 
   void Entries(uint32_t first, uint32_t count, W* out) {
     if (_parts) {
@@ -1847,26 +1861,6 @@ class WideDictionaryReader {
 
  private:
   static_assert(kMostWideDictionaryEntries <= STANDARD_VECTOR_SIZE);
-
-  static uint64_t CodesOffset(const WideHeader& header) noexcept {
-    return sizeof(WideHeader) + (header.form == WideForm::Entries
-                                   ? uint64_t{header.entries} * sizeof(W)
-                                   : 0);
-  }
-
-  static WideHeader Header(duckdb::const_data_ptr_t base, uint64_t size) {
-    if (size < sizeof(WideHeader)) [[unlikely]] {
-      ThrowCorrupted("numeric", "segment is smaller than its header");
-    }
-    const auto header = duckdb::Load<WideHeader>(base);
-    if (header.form == WideForm::Entries &&
-        !(header.entries != 0 && header.entries <= kMostWideDictionaryEntries &&
-          CodesOffset(header) < size && CodesCodec(header.codes)))
-      [[unlikely]] {
-      ThrowCorrupted("numeric", "header is inconsistent");
-    }
-    return header;
-  }
 
   template<typename F>
   IRS_FORCE_INLINE decltype(auto) Visit(F&& f) {
@@ -1881,8 +1875,8 @@ class WideDictionaryReader {
     if (!_dictionary) {
       _dictionary =
         duckdb::DictionaryVector::CreateReusableDictionary(type, _count);
-      Entries(0, _count,
-              duckdb::FlatVector::GetDataMutable<W>(_dictionary->data));
+      std::memcpy(duckdb::FlatVector::GetDataMutable<W>(_dictionary->data),
+                  _entries, size_t{_count} * sizeof(W));
     }
     return _dictionary;
   }
@@ -1931,9 +1925,19 @@ duckdb::InsertionOrderPreservingMap<std::string> WideSegmentInfo(
 }
 
 template<typename R>
-inline constexpr auto kWideDecompression = Decompression<R>(WideSegmentInfo<R>);
+inline constexpr auto kWideDecompression = WithDistinct<R>({
+  .init_scan = InitScan<R>,
+  .scan = Scan<R>,
+  .select = Select<R>,
+  .filter = Filter<R>,
+  .fetch_rows = FetchRows<R>,
+  .get_segment_info = WideSegmentInfo<R>,
+});
 
 namespace {
+
+template<typename T>
+constexpr bool kIsWide = sizeof(T) == 16;
 
 template<typename T>
 using Inner = std::conditional_t<kIsWide<T>, uint64_t, T>;

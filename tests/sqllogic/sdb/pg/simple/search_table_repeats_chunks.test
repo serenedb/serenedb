@@ -37,8 +37,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
       PROJECTION (est=199895, rows=62857, time=0.000000s) Projections: 42
         HASH_GROUP_BY (est=199895, rows=62857, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-          PROJECTION (est=200000, rows=62867, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER)
-            TABLE_SCAN (est=200000, rows=62867, time=0.000000s) Table: rep_chunks_rle; Projections: a, b
+          PROJECTION (est=200000, rows=62857, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER)
+            TABLE_SCAN (est=200000, rows=62857, time=0.000000s) Table: rep_chunks_rle; Projections: a, b
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 query
@@ -51,8 +51,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
       PROJECTION (est=39999, rows=43687, time=0.000000s) Projections: 42
         HASH_GROUP_BY (est=39999, rows=43687, time=0.000000s) Groups: #0, #1, #2; Unread Groups: #0, #1, #2
-          PROJECTION (est=40000, rows=67931, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER), CAST(n AS SMALLINT)
-            TABLE_SCAN (est=40000, rows=67931, time=0.000000s) Table: rep_chunks_rle; Projections: a, b, n
+          PROJECTION (est=40000, rows=67924, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS INTEGER), CAST(n AS SMALLINT)
+            TABLE_SCAN (est=40000, rows=67924, time=0.000000s) Table: rep_chunks_rle; Projections: a, b, n
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
                 Column {Field: long; Check: long > 20}

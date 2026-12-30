@@ -568,10 +568,17 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
   return h.off_symtab;
 }
 
-inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
-                                    uint64_t, duckdb::CompressionType codec) {
-  const auto h = Header::Parse(base, size, codec);
-  return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+inline duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
+                                    uint64_t size, uint64_t,
+                                    duckdb::CompressionType) {
+  if (size >= kHeaderSize) {
+    const auto h = duckdb::Load<Header>(base);
+    if (h.version == kSegmentVersion && h.off_codes <= h.off_symtab &&
+        h.off_symtab <= size) {
+      return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+    }
+  }
+  return {.offset = size};
 }
 
 template<typename Scan>
@@ -751,16 +758,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
-                     duckdb::TableFilterState* filter_state) {
+Scanned ScanDistinct(const ColumnSegment&, ColumnScanState& state,
+                     uint64_t rows, idx_t most,
+                     duckdb::TableFilterState* filter_state,
+                     duckdb::Vector& result) {
   return utils::downCast<Scan>(*state.scan_state)
-    .OpenEntries(state, filter_state);
-}
-
-template<typename Scan>
-void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::Vector& result) {
-  utils::downCast<Scan>(*state.scan_state).WriteEntries(first, count, result);
+    .ScanDistinct(state, rows, most, filter_state, result);
 }
 
 template<typename Scan>
@@ -778,8 +781,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filters_only_selected = true;
   }
   if constexpr (Scan::kShape == Shape::Dictionary) {
-    f.entries = Entries<Scan>;
-    f.entry_values = EntryValues<Scan>;
+    f.scan_distinct = ScanDistinct<Scan>;
     f.codes_range = CodesRange;
   }
   return f;

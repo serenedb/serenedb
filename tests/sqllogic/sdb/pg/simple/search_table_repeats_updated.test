@@ -166,17 +166,17 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=662, rows=496, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=662, rows=496, time=0.000000s) Groups: #0
-            TABLE_SCAN (est=65435, rows=22963, time=0.000000s) Table: rep_new_runs; Projections: r
+            TABLE_SCAN (est=65435, rows=22962, time=0.000000s) Table: rep_new_runs; Projections: r
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=65383, rows=2133, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=65383, rows=2133, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            TABLE_SCAN (est=65435, rows=24037, time=0.000000s) Table: rep_new_runs; Projections: r, s
+            TABLE_SCAN (est=65435, rows=24036, time=0.000000s) Table: rep_new_runs; Projections: r, s
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=8671, rows=15, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=8671, rows=15, time=0.000000s) Groups: #0, #1
-            TABLE_SCAN (est=13087, rows=1340, time=0.000000s) Table: rep_new_runs; Projections: n, z
+            TABLE_SCAN (est=13087, rows=703, time=0.000000s) Table: rep_new_runs; Projections: n, z
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
               Column Filter:
                 Column {Field: n; Check: (n >= 9) AND (n <= 23)}
@@ -243,3 +243,47 @@ statement ok
 DEALLOCATE renewed
 
 endloop
+
+statement ok
+CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT USING COMPRESSION uncompressed) WITH (compaction_interval = 0)
+
+statement count 130000
+INSERT INTO rep_new_blocks SELECT i, CASE WHEN i = 100011 THEN 29 ELSE 0 END FROM range(130000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_new_blocks
+
+statement ok
+UPDATE rep_new_blocks SET p = p WHERE id % 9000 = 0
+
+query
+SELECT count(*) AS n, sum(p) AS p FROM (SELECT DISTINCT p FROM rep_new_blocks WHERE p = 0) q
+UNION ALL SELECT count(*), sum(p) FROM (SELECT DISTINCT p FROM rep_new_blocks) q
+----
+n	p
+1	0
+2	29
+
+statement ok
+CREATE TABLE rep_new_far (id INTEGER, p INTEGER USING COMPRESSION rle, q INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+
+statement count 120000
+INSERT INTO rep_new_far SELECT i, i // 40000, i // 300 FROM range(120000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_new_far
+
+statement ok
+UPDATE rep_new_far SET p = 7, q = NULL WHERE id = 30000
+
+query
+SELECT 'p' AS filter, p AS value FROM (SELECT DISTINCT p FROM rep_new_far WHERE p = 7) q
+UNION ALL SELECT 'p, NULL or', p FROM (SELECT DISTINCT p FROM rep_new_far WHERE p IS NULL OR p = 7) q
+UNION ALL SELECT 'q', q FROM (SELECT DISTINCT q FROM rep_new_far WHERE q IS NULL) q
+UNION ALL SELECT 'p and q', coalesce(q, p) FROM (SELECT DISTINCT p, q FROM rep_new_far WHERE p > 5) q
+----
+filter	value
+p	7
+p, NULL or	7
+q	NULL
+p and q	7

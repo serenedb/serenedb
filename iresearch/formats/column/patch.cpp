@@ -628,6 +628,26 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Builder::Finish() && {
   return patch;
 }
 
+bool ColumnPatch::Overlaps(uint64_t first, uint64_t last) const noexcept {
+  if (first >= last || _groups.empty()) {
+    return false;
+  }
+  for (uint64_t c = first >> kChunkShift; c <= (last - 1) >> kChunkShift; ++c) {
+    const auto* chunk = FindChunk(c);
+    if (!chunk) {
+      continue;
+    }
+    const uint64_t chunk_row = c << kChunkShift;
+    const auto from =
+      static_cast<uint16_t>(first > chunk_row ? first - chunk_row : 0);
+    const auto it = absl::c_lower_bound(chunk->offsets, from);
+    if (it != chunk->offsets.end() && chunk_row + *it < last) {
+      return true;
+    }
+  }
+  return false;
+}
+
 uint64_t ColumnPatch::NextRow(uint64_t first, uint64_t last) const noexcept {
   auto it = absl::c_lower_bound(
     _groups, first >> kGroupRowShift,

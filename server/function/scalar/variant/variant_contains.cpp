@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/variant/comparison.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -24,39 +26,20 @@ static bool IsObjectEqual(const VariantNode& haystack,
   // for every needle we need to find an occurrence in the haystack
   // elements in the haystack are not consumed, so multiple needles can be
   // satisfied by one haystack element
-  for (const auto& needle_child : needle.GetObjectChildren()) {
-    auto found = false;
-    for (const auto& haystack_child : haystack.GetObjectChildren()) {
-      if (needle_child.key != haystack_child.key) {
-        continue;
-      }
-      if (IsEqual(haystack_child.value, needle_child.value)) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      return false;
-    }
-  }
-  return true;
+  return absl::c_all_of(needle.GetObjectChildren(), [&](const auto& wanted) {
+    return absl::c_any_of(haystack.GetObjectChildren(), [&](const auto& child) {
+      return child.key == wanted.key && IsEqual(child.value, wanted.value);
+    });
+  });
 }
 
 static bool IsArrayEqual(const VariantNode& haystack,
                          const VariantNode& needle) {
-  for (const auto needle_child : needle.GetArrayChildren()) {
-    auto found = false;
-    for (const auto haystack_child : haystack.GetArrayChildren()) {
-      if (IsEqual(haystack_child, needle_child)) {
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      return false;
-    }
-  }
-  return true;
+  return absl::c_all_of(needle.GetArrayChildren(), [&](const auto& wanted) {
+    return absl::c_any_of(haystack.GetArrayChildren(), [&](const auto& child) {
+      return IsEqual(child, wanted);
+    });
+  });
 }
 
 static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
@@ -113,24 +96,18 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
 
   switch (haystack.GetTypeId()) {
     case VariantLogicalType::ARRAY:
-      for (const auto child : haystack.GetArrayChildren()) {
-        if (RecursiveHaystackWalk(child, needle)) {
-          return true;
-        }
-      }
-      break;
+      return absl::c_any_of(haystack.GetArrayChildren(),
+                            [&](const auto& child) {
+                              return RecursiveHaystackWalk(child, needle);
+                            });
     case VariantLogicalType::OBJECT:
-      for (const auto& child : haystack.GetObjectChildren()) {
-        if (RecursiveHaystackWalk(child.value, needle)) {
-          return true;
-        }
-      }
-      break;
+      return absl::c_any_of(haystack.GetObjectChildren(),
+                            [&](const auto& child) {
+                              return RecursiveHaystackWalk(child.value, needle);
+                            });
     default:
       return false;
   }
-
-  return false;
 }
 
 static void VariantContainsFunction(DataChunk& input, ExpressionState& state,

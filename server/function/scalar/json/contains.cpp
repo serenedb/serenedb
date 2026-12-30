@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/scalar/json/executors.hpp"
 
@@ -33,29 +35,17 @@ static bool JSONFuzzyEquals(const JSONNode& haystack, const JSONNode& needle,
   switch (needle.type) {
     case JSONValueType::ARRAY:
       StackDepth::Check();
-      for (auto& needle_child : needle.Elements()) {
-        bool found = false;
-        for (auto& haystack_child : haystack.Elements()) {
-          if (JSONFuzzyEquals(haystack_child, needle_child, unequal)) {
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
-          return false;
-        }
-      }
-      return true;
+      return absl::c_all_of(needle.Elements(), [&](const JSONNode& wanted) {
+        return absl::c_any_of(haystack.Elements(), [&](const JSONNode& child) {
+          return JSONFuzzyEquals(child, wanted, unequal);
+        });
+      });
     case JSONValueType::OBJECT:
       StackDepth::Check();
-      for (auto& key : needle.Keys()) {
-        auto haystack_child = haystack.Get(key.GetString());
-        if (!haystack_child ||
-            !JSONFuzzyEquals(*haystack_child, *(&key + 1), unequal)) {
-          return false;
-        }
-      }
-      return true;
+      return absl::c_all_of(needle.Keys(), [&](const JSONNode& key) {
+        const auto* const child = haystack.Get(key.GetString());
+        return child && JSONFuzzyEquals(*child, *(&key + 1), unequal);
+      });
     default:
       return false;
   }
@@ -69,20 +59,14 @@ static bool JSONContains(const JSONNode& haystack, const JSONNode& needle) {
   switch (haystack.type) {
     case JSONValueType::ARRAY:
       StackDepth::Check();
-      for (auto& child_haystack : haystack.Elements()) {
-        if (JSONContains(child_haystack, needle)) {
-          return true;
-        }
-      }
-      return false;
+      return absl::c_any_of(haystack.Elements(), [&](const JSONNode& child) {
+        return JSONContains(child, needle);
+      });
     case JSONValueType::OBJECT:
       StackDepth::Check();
-      for (auto& key : haystack.Keys()) {
-        if (JSONContains(*(&key + 1), needle)) {
-          return true;
-        }
-      }
-      return false;
+      return absl::c_any_of(haystack.Keys(), [&](const JSONNode& key) {
+        return JSONContains(*(&key + 1), needle);
+      });
     default:
       return false;
   }

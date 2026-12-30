@@ -1792,8 +1792,10 @@ static double RowsOfAllThreads(ExecutionContext& context,
     gstate.stored_rows.fetch_add(new_rows, std::memory_order_relaxed) +
     new_rows);
   const auto knows_rows = gstate.likely_rows == gstate.input_rows;
-  static const bool part = irs::ProbeSide().starts_with("part");
-  static const bool keep = irs::ProbeSide().starts_with("keep");
+  static const bool part = irs::ProbeSide().starts_with("part") ||
+                           irs::ProbeSide().starts_with("both");
+  static const bool keep = irs::ProbeSide().starts_with("keep") ||
+                           irs::ProbeSide().starts_with("both");
   if (part && !knows_rows && !gstate.radix_ht.op.StopsAtLimit()) {
     const auto read = context.pipeline->GetSourceProgress();
     return read.IsValid() && read.done > 0
@@ -1826,7 +1828,8 @@ static void ChoosePartitions(ExecutionContext& context,
     RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
   const idx_t tables_per_partition = pruning ? 4 : layout.AllConstant() ? 1 : 3;
   static const bool cured = irs::ProbeSide().starts_with("part") ||
-                            irs::ProbeSide().starts_with("keep");
+                            irs::ProbeSide().starts_with("keep") ||
+                            irs::ProbeSide().starts_with("both");
   const idx_t tables_per_thread =
     cured && !pruning && !layout.AllConstant() ? 2 : 1;
   const auto least_rows = std::max(
@@ -1835,7 +1838,8 @@ static void ChoosePartitions(ExecutionContext& context,
       GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
   if (RowsOfAllThreads(context, gstate, lstate, partitions, grows) <=
       static_cast<double>(least_rows)) {
-    static const bool keep = irs::ProbeSide().starts_with("keep");
+    static const bool keep = irs::ProbeSide().starts_with("keep") ||
+                           irs::ProbeSide().starts_with("both");
     const auto held =
       std::max<idx_t>(ht.GetMaterializedCount(), lstate.expected_groups);
     if (keep && !pruning && gstate.likely_rows != gstate.input_rows &&

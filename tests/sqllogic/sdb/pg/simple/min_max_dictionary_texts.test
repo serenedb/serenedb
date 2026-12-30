@@ -29,16 +29,17 @@ VACUUM (FLUSH_TABLE) min_max_texts;
 endloop
 
 query
-SELECT column_name, bool_or(compression LIKE 'DICT%') AS dictionary, bool_or(compression NOT LIKE 'DICT%') AS without_one, count(*) > 3 AS several
-FROM pragma_storage_info('min_max_texts')
+SELECT column_name, bool_or(compression LIKE 'DICT%') AS dictionary, bool_or(compression NOT LIKE 'DICT%') AS without_one, count(*) > 3 AS several,
+  bool_or(segment_info LIKE '%sorted: true%') AS in_order, bool_or(segment_info LIKE '%sorted: false%') AS in_another_order
+FROM pragma_storage_info('min_max_texts', include_segment_info = true)
 WHERE column_name <> 'id' AND segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	dictionary	without_one	several
-bytes	t	f	t
-partly	t	t	t
-sorted	t	f	t
-unsorted	t	f	t
+column_name	dictionary	without_one	several	in_order	in_another_order
+bytes	t	f	t	t	f
+partly	t	t	t	t	f
+sorted	t	f	t	t	f
+unsorted	t	f	t	f	t
 
 statement ok
 CREATE VIEW min_max_keys AS

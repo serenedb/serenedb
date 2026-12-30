@@ -35,12 +35,10 @@ namespace sdb::catalog {
 
 SequenceDefinition NewSequence(const duckdb::SequenceOptions& options);
 void RequireIdentityType(const duckdb::LogicalType& type);
-void SetIdentityType(SequenceDefinition& sequence,
-                     const duckdb::LogicalType& type);
 
 void OwnSequence(Change& change, Object& sequence,
                  const duckdb::QualifiedColumnName& owned_by);
-void RestartSequence(Change& change, const Object& sequence,
-                     std::optional<int64_t> with);
+void ChangeSequence(Change& change, Object sequence,
+                    const duckdb::SequenceChange& wanted);
 
 }  // namespace sdb::catalog

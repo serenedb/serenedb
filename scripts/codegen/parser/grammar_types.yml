@@ -1194,8 +1194,8 @@ SequenceOptions:
     - SeqStartWith
     - SequenceOption
 
-AlterSequenceClause:
-  type: "AlterSequenceClause"
+SequenceChange:
+  type: "SequenceChange"
   rules:
     - AlterSequenceOption
     - AlterSequenceSetting

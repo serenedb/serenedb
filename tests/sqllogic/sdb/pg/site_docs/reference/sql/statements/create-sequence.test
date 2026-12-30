@@ -37,3 +37,22 @@ DROP SEQUENCE serial;
 
 statement ok
 DROP SEQUENCE IF EXISTS serial;
+
+# DOCS_TEST: alter_001
+
+statement ok
+CREATE SEQUENCE ticket_numbers;
+
+statement ok
+SELECT nextval('ticket_numbers') FROM range(3);
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER SEQUENCE ticket_numbers INCREMENT BY 50 MAXVALUE 1000000;
+
+query
+SELECT nextval('ticket_numbers') AS next;
+----
+next
+53

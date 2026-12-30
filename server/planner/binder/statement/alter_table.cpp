@@ -438,15 +438,8 @@ class TableAlteration final {
     for (auto& [trigger, definition] : _triggers) {
       change.Put(change.Get(trigger), std::move(definition));
     }
-    for (const auto& [sequence, type] : _retyped) {
-      const auto& object = change.Get(sequence);
-      auto definition = std::make_shared<sdb::catalog::SequenceDefinition>(
-        object.As<sdb::catalog::SequenceDefinition>());
-      sdb::catalog::SetIdentityType(*definition, type);
-      change.Put(object, std::move(definition));
-    }
-    for (const auto& [sequence, with] : _restarted) {
-      sdb::catalog::RestartSequence(change, change.Get(sequence), with);
+    for (const auto& [sequence, wanted] : _sequences) {
+      ChangeSequence(change, change.Get(sequence), wanted);
     }
     for (const auto& notice : _notices) {
       change.Notice(notice);
@@ -639,7 +632,7 @@ class TableAlteration final {
     }
     if (column.identity != Column::Identity::None) {
       sdb::catalog::RequireIdentityType(type);
-      _retyped.emplace_back(SequenceOf(_draft.View(), column).header.oid, type);
+      ChangeSequenceOf(column, {.options = {.type = type}});
     }
     Convert(column, std::move(type), std::move(value));
     if (column.value) {
@@ -716,6 +709,11 @@ class TableAlteration final {
     _table.SetValue(column, *set.value);
   }
 
+  void ChangeSequenceOf(const Column& column, SequenceChange wanted) {
+    _sequences.emplace_back(SequenceOf(_draft.View(), column).header.oid,
+                            std::move(wanted));
+  }
+
   void Take(const Info::AddIdentity& add) {
     auto& column = ColumnToChange(
       TopLevel(add.column, "Adding an identity to a nested field"));
@@ -750,10 +748,7 @@ class TableAlteration final {
     if (set.kind) {
       column.identity = *set.kind;
     }
-    if (set.restart) {
-      _restarted.emplace_back(SequenceOf(_draft.View(), column).header.oid,
-                              set.restart_with);
-    }
+    ChangeSequenceOf(column, set.change);
   }
 
   void Take(const Info::SetNotNull& set) {
@@ -1139,8 +1134,7 @@ class TableAlteration final {
   std::vector<Object> _indexes;
   irs::containers::FlatHashMap<Oid, std::shared_ptr<const TriggerDefinition>>
     _triggers;
-  std::vector<std::pair<Oid, LogicalType>> _retyped;
-  std::vector<std::pair<Oid, std::optional<int64_t>>> _restarted;
+  std::vector<std::pair<Oid, SequenceChange>> _sequences;
   std::vector<std::string> _notices;
 };
 

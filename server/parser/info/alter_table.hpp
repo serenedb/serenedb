@@ -75,8 +75,7 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   struct SetIdentity {
     Path column;
     std::optional<ParsedIdentity::Kind> kind;
-    std::optional<int64_t> restart_with;
-    bool restart = false;
+    SequenceChange change;
   };
   struct DropIdentity {
     Path column;

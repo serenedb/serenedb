@@ -283,16 +283,12 @@ BoundStatement BindAlterSequence(Binder& binder, AlterSequenceInfo& info) {
   }
   return BindChange(
     binder, kCommand,
-    [oid = found.object->header.oid, restart = info.restart,
-     with = info.restart_with, owned_by = info.owned_by](Change& change) {
-      if (owned_by) {
-        auto sequence = change.Get(oid);
+    [oid = found.object->header.oid, wanted = info.change](Change& change) {
+      auto sequence = change.Get(oid);
+      if (const auto& owned_by = wanted.options.owned_by) {
         OwnSequence(change, sequence, *owned_by);
-        change.Put(std::move(sequence));
       }
-      if (restart) {
-        RestartSequence(change, change.Get(oid), with);
-      }
+      ChangeSequence(change, std::move(sequence), wanted);
     });
 }
 

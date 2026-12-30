@@ -122,12 +122,6 @@ struct IndexColumnsClause {
   std::vector<ParsedIndexKey> included;
 };
 
-struct AlterSequenceClause {
-  SequenceOptions options;
-  std::optional<int64_t> restart_with;
-  bool restart = false;
-};
-
 struct JobBodyClause {
   std::string script;
   bool quoted = false;

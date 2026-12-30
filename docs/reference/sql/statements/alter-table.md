@@ -210,12 +210,11 @@ These forms change the [identity](./create-table.md#identity-columns) of a colum
 | :--- | :----- |
 | `ALTER COLUMN c ADD GENERATED ⟨ALWAYS or BY DEFAULT⟩ AS IDENTITY [(options)]` | Makes the column an identity column. It has to be `NOT NULL` and without a default. The rows that are there keep their values, so start the sequence behind them with `START WITH`. |
 | `ALTER COLUMN c SET GENERATED ⟨ALWAYS or BY DEFAULT⟩` | Changes who gives the values. |
+| `ALTER COLUMN c SET ⟨option⟩` | Changes one option of the sequence, such as `SET INCREMENT BY 10` or `SET MAXVALUE 1000`, as [`ALTER SEQUENCE`](./create-sequence.md#changing-a-sequence) does. |
 | `ALTER COLUMN c RESTART [WITH value]` | Lets the sequence go on at its start value or at `value`. |
 | `ALTER COLUMN c DROP IDENTITY [IF EXISTS]` | Makes it an ordinary column again and drops the sequence. |
 
 <SqlLogicTest id="reference/sql/statements/alter-table/identity" />
-
-The other options of the sequence, such as `INCREMENT BY`, can't be changed.
 
 ## `ADD PRIMARY KEY`
 

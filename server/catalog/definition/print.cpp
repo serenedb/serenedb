@@ -527,8 +527,9 @@ std::string OwnerText(const Printer& printer, const Object& sequence) {
   }
   duckdb::AlterSequenceInfo info;
   info.target = TargetOf(printer, sequence);
-  info.owned_by.emplace(printer.NameOf(printer.View().Get(definition.table)),
-                        Identifier{column->name});
+  info.change.options.owned_by.emplace(
+    printer.NameOf(printer.View().Get(definition.table)),
+    Identifier{column->name});
   return TextOf(info);
 }
 

@@ -346,6 +346,7 @@ class PEGTransformerFactory {
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
   static FunctionClause Merge(std::vector<FunctionClause> clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
+  static void Merge(SequenceChange& merged, const SequenceChange& added);
 
   static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
                                    GroupingExpressionMap& map,

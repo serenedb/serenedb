@@ -35,7 +35,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | DROP TABLE              | Yes           |     |
 | Default Values          | Yes           |   |
 | GENERATED               | Yes           |  |
-| Identity Columns        | Yes           | `GENERATED ... AS IDENTITY` with its options, `OVERRIDING` and the forms of `ALTER TABLE`, except `SET INCREMENT` and the like; see [Identity Columns](../sql/statements/create-table.md#identity-columns) |
+| Identity Columns        | Yes           | `GENERATED ... AS IDENTITY` with its options, `OVERRIDING` and the forms of `ALTER TABLE`; see [Identity Columns](../sql/statements/create-table.md#identity-columns) |
 | Check Constraints       | Yes           |   |
 | Not-Null Constraints    | Yes           |   |
 | Unique Constraints      | Yes           |   |

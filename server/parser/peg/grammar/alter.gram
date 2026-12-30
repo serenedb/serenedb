@@ -126,7 +126,7 @@ AddIdentity <- 'ADD' IdentityConstraint
 SetIdentity <- IdentitySetting+
 IdentitySetting <- SetIdentityKind / SetIdentityOption / IdentityRestart
 SetIdentityKind <- 'SET' 'GENERATED' IdentityKind
-SetIdentityOption <- 'SET' AlterSequenceOption
+SetIdentityOption <- 'SET' SequenceOption
 IdentityRestart <- SeqRestart
 DropIdentity <- 'DROP' 'IDENTITY' IfExists?
 SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'

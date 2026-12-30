@@ -158,12 +158,10 @@ std::string AlterTableInfo::ToString(const Action& action) {
                             add.identity.ToString());
       },
       [&](const SetIdentity& set) {
-        return absl::StrCat(
-          "ALTER COLUMN ", path(set.column), set.kind ? " SET GENERATED " : "",
-          set.kind ? ParsedIdentity::ToString(*set.kind) : "",
-          set.restart ? " RESTART" : "",
-          set.restart_with ? absl::StrCat(" WITH ", *set.restart_with)
-                           : std::string{});
+        return absl::StrCat("ALTER COLUMN ", path(set.column),
+                            set.kind ? " SET GENERATED " : "",
+                            set.kind ? ParsedIdentity::ToString(*set.kind) : "",
+                            set.change.ToString(" SET "));
       },
       [&](const DropIdentity& drop) {
         return absl::StrCat("ALTER COLUMN ", path(drop.column),
@@ -375,14 +373,7 @@ std::string AlterIndexInfo::ToString() const {
 }
 
 std::string AlterSequenceInfo::ToString() const {
-  if (owned_by) {
-    return Alter(target, absl::StrCat("OWNED BY ", owned_by->column.empty()
-                                                     ? "NONE"
-                                                     : owned_by->ToString()));
-  }
-  return Alter(target, restart_with
-                         ? absl::StrCat("RESTART WITH ", *restart_with)
-                         : "RESTART");
+  return Alter(target, absl::StripPrefix(change.ToString(), " "));
 }
 
 std::string AlterFunctionInfo::ToString() const {

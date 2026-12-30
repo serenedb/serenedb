@@ -24,14 +24,18 @@
 #include <cuda_runtime_api.h>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/log/log.hpp"
 
 namespace irs {
 
 bool CudaIvfBuildBackend::Available() {
   static const bool kAvailable = [] {
     int count = 0;
-    if (cudaGetDeviceCount(&count) != cudaSuccess) {
+    const auto status = cudaGetDeviceCount(&count);
+    if (status != cudaSuccess) {
       cudaGetLastError();
+      SDB_INFO(IRESEARCH,
+               "IVF builds run on the CPU: ", cudaGetErrorString(status));
       return false;
     }
     return count > 0;

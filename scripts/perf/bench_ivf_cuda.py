@@ -2,10 +2,12 @@ import argparse
 import contextlib
 import importlib.util
 import json
+import os
 import platform
 import socket
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -15,6 +17,11 @@ import numpy as np
 import psycopg
 import pyarrow.parquet as pq
 from vectorbench import metrics
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tests" / "drivers" / "harness")]
+
+from serened import listens_on  # noqa: E402
 
 
 K = 10
@@ -27,27 +34,24 @@ CREATE_INDEX = """CREATE INDEX items_ivf ON items
 
 
 @contextlib.contextmanager
-def server(binary, data, log):
+def server(binary, data, log, gpu):
+    env = None if gpu else os.environ | {"CUDA_VISIBLE_DEVICES": ""}
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     with log.open("wb") as output:
         process = subprocess.Popen(
             [str(binary), "server", str(data), f"--listen=postgres://127.0.0.1:{port}"],
-            stdout=output, stderr=subprocess.STDOUT,
+            stdout=output, stderr=subprocess.STDOUT, env=env,
         )
         try:
             deadline = time.monotonic() + 30
-            while True:
-                try:
-                    conn = psycopg.connect(host="127.0.0.1", port=port, user="postgres",
-                                           dbname="postgres", autocommit=True, connect_timeout=1)
-                    break
-                except psycopg.OperationalError:
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        raise RuntimeError(f"server failed to start, see {log}") from None
-                    time.sleep(0.1)
-            with conn:
+            while not listens_on(process.pid, [port]):
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"server failed to start, see {log}")
+                time.sleep(0.1)
+            with psycopg.connect(host="127.0.0.1", port=port, user="postgres",
+                                 dbname="postgres", autocommit=True) as conn:
                 yield process.pid, port, conn
         finally:
             if process.poll() is None:
@@ -121,7 +125,7 @@ def trial(args, label, binary, repeat, manifest, client_class, queries, gt_ids, 
     shards = str(args.dataset / "base" / "part_*.parquet")
     dims = manifest["dims"]
     with tempfile.TemporaryDirectory(prefix=f"ivf-{stem}-") as data:
-        with server(binary, Path(data), log) as (pid, port, conn):
+        with server(binary, Path(data), log, gpu=label == "cuda") as (pid, port, conn):
             conn.execute("SET statement_timeout = '10min'")
             conn.execute(f"SET threads = {THREADS}")
             conn.execute(f"SET sdb_ivf_posting_size = {POSTING_SIZE}")
@@ -132,10 +136,12 @@ def trial(args, label, binary, repeat, manifest, client_class, queries, gt_ids, 
             if conn.execute("SELECT count(*) FROM items").fetchone()[0] != manifest["rows"]:
                 raise RuntimeError("loaded row count does not match the VectorBench manifest")
             build_seconds, peak_rss_bytes = timed_build(conn, pid)
+            if label == "cuda" and "on the CPU" in log.read_text():
+                raise RuntimeError(f"the cuda build of {stem} ran on the CPU, see {log}")
             if uses_gpu(pid) != (label == "cuda"):
                 raise RuntimeError(f"the {label} build of {stem} ran on the wrong device")
             recall = measure_recall(client_class, port, dims, queries, gt_ids, gt_dists, NPROBES)
-        with server(args.cpu_bin, Path(data), args.out / f"{stem}-reopen.log") as (_, port, _):
+        with server(args.cpu_bin, Path(data), args.out / f"{stem}-reopen.log", gpu=False) as (_, port, _):
             reopened = measure_recall(client_class, port, dims, queries, gt_ids, gt_dists, NPROBES)
             if reopened != recall:
                 raise RuntimeError(f"recall changed after reopening {stem} with the CPU binary")

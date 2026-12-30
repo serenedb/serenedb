@@ -20,12 +20,14 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/variadic.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/timestamptz/bucket.hpp"
 #include "server/function/scalar/timestamptz/casts.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -168,6 +170,28 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
     }
   }
 
+  //! The Gregorian calendar takes the fields that make_timestamp() takes. The
+  //! other calendars move what is out of range into the next month or year.
+  static std::unique_ptr<Expression> BindGregorianFields(
+    FunctionBindExpressionInput& input) {
+    const auto& info = downCast<BindData>(*input.bind_data);
+    if (!info.IsGregorian()) {
+      return nullptr;
+    }
+    auto fields = std::move(input.children);
+    std::vector<std::unique_ptr<Expression>> local(2);
+    if (fields.size() == 7) {
+      local[0] = std::move(fields.back());
+      fields.pop_back();
+    } else {
+      local[0] =
+        std::make_unique<BoundConstantExpression>(Value(info.tz_setting));
+    }
+    FunctionBinder binder(input.context);
+    local[1] = binder.BindScalarFunction("make_timestamp", std::move(fields));
+    return binder.BindScalarFunction("timezone", std::move(local));
+  }
+
   static ScalarFunction GetFieldsFunction(bool with_zone) {
     ScalarFunction function({}, LogicalType::TIMESTAMP_TZ, Execute<int64_t>,
                             Bind);
@@ -181,6 +205,7 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
     }
     function.SetFallible();
     function.SetInitStateCallback(InitCalendarCache);
+    function.SetBindExpressionCallback(BindGregorianFields);
     return function;
   }
 

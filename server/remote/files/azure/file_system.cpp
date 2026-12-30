@@ -368,7 +368,7 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
       "Cannot do Azure storage Glob without FileOpener");
   }
   auto url = Url::Parse(path);
-  if (url.path.find_first_of("*[\\") == std::string::npos) {
+  if (!IsGlob(url.path)) {
     std::vector<duckdb::OpenFileInfo> files;
     if (FileExists(path, opener)) {
       files.emplace_back(path);

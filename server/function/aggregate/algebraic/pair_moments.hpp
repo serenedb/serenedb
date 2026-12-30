@@ -24,6 +24,7 @@
 #include <array>
 #include <cmath>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/function/aggregate/sum_helpers.hpp"
@@ -88,7 +89,7 @@ struct PairMoments {
     count += other.count;
   }
 
-  void MergeRepeated(const PairMoments& other, idx_t times) {
+  IRS_FORCE_INLINE void MergeRepeated(const PairMoments& other, idx_t times) {
     const PairMoments repeated{
       .count = RepeatedStateValue::Multiply(other.count, times),
       .sum_y = RepeatedStateValue::Multiply(other.sum_y, times),
@@ -131,8 +132,10 @@ struct PairAggregate {
   }
 
   template<typename STATE, typename>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
+  IRS_FORCE_INLINE static void RepeatedCombine(const STATE& source,
+                                               STATE& target,
+                                               AggregateInputData&,
+                                               idx_t count) {
     auto moments = OP::Moments(target);
     moments.MergeRepeated(OP::Moments(source), count);
     OP::SetMoments(target, moments);

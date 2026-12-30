@@ -36,7 +36,7 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from specs with `scripts/codegen/`.
 - Bison >= 3.8 and Flex: they generate the parser of the Lucene query syntax
 
-The toolchain only moves forward.
+The toolchain only moves forward. An update of the compiler checks whether arm64 Linux builds still need `-enable-shrink-wrap=false`: without it, clang 23.1.8 writes unwind data that loses the return address in some functions, and an exception that crosses one of them ends the server (llvm/llvm-project issue 250323).
 
 ### Build
 
@@ -113,7 +113,7 @@ cmake --build build_sbg -t search-benchmark-game
 
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
 - The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb`; no index files or data directory are written.
-- On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/app/docs/index_image.cpp`.
+- On macOS the index gets a fixed 8 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/app/docs/index_image.cpp`.
 
 ### The TPC data generators
 

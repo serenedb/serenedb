@@ -1,4 +1,4 @@
-ced7d450483d5118
+69f59c7e92e83691
 	rel	col	coltype	not_null
 	pg_aggregate	aggfnoid	regproc	t
 	pg_aggregate	aggkind	"char"	t
@@ -1418,21 +1418,21 @@ ced7d450483d5118
 	pg_wait_events	type	text	f
 	pg_wait_events	name	text	f
 	pg_wait_events	description	text	f
-1e02cceb38cebc29
+ce79b6aacc37100d
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric	f
 	pg_stat_io	write_bytes	numeric	f
 	pg_stat_io	extend_bytes	numeric	f
 	pg_stat_ssl	client_serial	numeric	f
 	pg_stat_wal	wal_bytes	numeric	f
-06195f105910e76f
+51e847730a6e571b
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric(38,10)	f
 	pg_stat_io	write_bytes	numeric(38,10)	f
 	pg_stat_io	extend_bytes	numeric(38,10)	f
 	pg_stat_ssl	client_serial	text	f
 	pg_stat_wal	wal_bytes	numeric(38,10)	f
-d41f9a234f51bd45
+9f00ff0f81214331
 	rel	col	coltype	not_null
 	_pg_foreign_data_wrappers	oid	oid	f
 	_pg_foreign_data_wrappers	fdwowner	oid	f
@@ -2130,7 +2130,7 @@ d41f9a234f51bd45
 	views	is_trigger_updatable	information_schema.yes_or_no	f
 	views	is_trigger_deletable	information_schema.yes_or_no	f
 	views	is_trigger_insertable_into	information_schema.yes_or_no	f
-225d77e54535706e
+67468ac6d02012fd
 	nsp	rel	oid	relkind	relnatts	relisshared	relpersistence	rowtype	typtype	linked	array_type
 	information_schema	_pg_foreign_data_wrappers	NULL	v	7	f	p	_pg_foreign_data_wrappers	c	t	__pg_foreign_data_wrappers
 	information_schema	_pg_foreign_servers	NULL	v	9	f	p	_pg_foreign_servers	c	t	__pg_foreign_servers
@@ -2345,7 +2345,7 @@ d41f9a234f51bd45
 	pg_catalog	pg_user_mappings	NULL	v	6	f	p	pg_user_mappings	c	t	_pg_user_mappings
 	pg_catalog	pg_views	NULL	v	4	f	p	pg_views	c	t	_pg_views
 	pg_catalog	pg_wait_events	NULL	v	3	f	p	pg_wait_events	c	t	_pg_wait_events
-c8b5a6bb2eb8a885
+9b57c9c3ffbb0e2a
 	nsp	rel	some_columns
 	information_schema	_pg_foreign_data_wrappers	f
 	information_schema	_pg_foreign_servers	f
@@ -2370,12 +2370,12 @@ c8b5a6bb2eb8a885
 	pg_catalog	pg_statistic_ext_data	f
 	pg_catalog	pg_subscription	t
 	pg_catalog	pg_user_mapping	f
-199133e5c8f21a8f
+a2f7f85aad163a58
 	nsp	rel	some_columns
-64683ec3921832ce
+bba71dc20ee3b4da
 	nsp	rel	some_columns
 	pg_catalog	pg_foreign_server	f
-ce1fe9f2a1e571e3
+e4294445ae572fc7
 	nsp	rel	col
 	pg_catalog	pg_subscription	subconninfo
 77d080627c6aa1a6

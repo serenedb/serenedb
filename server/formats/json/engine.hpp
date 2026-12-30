@@ -30,6 +30,7 @@
 #include "server/formats/json/direct.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/json/source.hpp"
+#include "server/formats/json/structure_sample.hpp"
 #include "server/formats/pushed_filters.hpp"
 #include "server/formats/rows/chain.hpp"
 #include "server/formats/rows/range_lines.hpp"
@@ -173,7 +174,7 @@ class JsonScan {
   void Release() { claimed = false; }
   idx_t Scan(DataChunk& output,
              optional_ptr<TableFunctionInput> input = nullptr);
-  idx_t Sample(const JSONNode**& values, idx_t& bytes);
+  idx_t Sample(JSONStructureSample& sample, idx_t& bytes);
   idx_t Lookup(std::span<const int64_t> offsets, std::span<idx_t> survivors,
                DataChunk& output);
 
@@ -201,6 +202,7 @@ class JsonScan {
   void SkipArrayStart();
   bool Parse(idx_t index, idx_t record, const char* data, idx_t size,
              idx_t readable);
+  bool ParseSampled(idx_t begin, idx_t json_size);
   bool ParseBatch();
   void PrepareDirect(idx_t rows);
   bool DecodeDirect(DataChunk& output, idx_t& rows);
@@ -293,7 +295,7 @@ class JsonScan {
   idx_t unit_records = 0;
   bool claimed = false;
   bool loaded = false;
-  bool sampling = false;
+  optional_ptr<JSONStructureSample> sample;
   bool first = false;
   bool done = false;
   bool stopped = false;
@@ -315,7 +317,6 @@ class JsonScan {
   idx_t sizes[STANDARD_VECTOR_SIZE];
   idx_t lengths[STANDARD_VECTOR_SIZE];
   idx_t roots[STANDARD_VECTOR_SIZE];
-  const JSONNode* values[STANDARD_VECTOR_SIZE];
   JSONParserBuffers direct_memory;
   simdjson::ondemand::parser direct_parser;
   simdjson::ondemand::parser walk_parser;

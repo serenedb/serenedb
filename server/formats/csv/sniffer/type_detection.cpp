@@ -313,19 +313,11 @@ static idx_t FirstUnsettled(const StrpTimeFormat& format,
                             const string_t* values,
                             const ValidityMask& validity, idx_t row,
                             idx_t end) {
-  constexpr bool DATE = std::is_same_v<T, date_t>;
   StrpTimeFormat::ParseResult result;
   return FirstUnparsed<T>(
     values, validity, row, end, [&](const char* value, idx_t size, T& out) {
       if (!format.Empty()) {
-        if (!format.Parse(value, size, result, true)) {
-          return false;
-        }
-        if constexpr (DATE) {
-          return result.TryToDate(out);
-        } else {
-          return result.TryToTimestamp(out);
-        }
+        return format.Parse(value, size, result, true) && result.TryTo(out);
       }
       return StartsWithLongYear(value, size) &&
              TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out).Ok();

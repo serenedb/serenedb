@@ -1005,7 +1005,7 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
       irs::utils::downCast<LevenshteinAutomatonFilter>(child);
     const auto& options = filter.options();
     SDB_ASSERT(options.parametric);
-    if (options.starts_with) {
+    if (options.starts_with || options.max_terms != 0) {
       return std::nullopt;
     }
     auto pattern = options.target;

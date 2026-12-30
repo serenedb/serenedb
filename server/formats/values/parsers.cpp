@@ -22,7 +22,7 @@
 
 namespace duckdb {
 
-bool HasValueParser(const LogicalType& type) {
+static bool HasValueParser(const LogicalType& type) {
   static const StrpTimeFormat NO_FORMAT;
   const ValueParseContext context{&NO_FORMAT, &NO_FORMAT, nullptr, '.'};
   return VisitValueParser<TextForm::DuckDB>(

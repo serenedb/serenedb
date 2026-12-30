@@ -256,6 +256,10 @@ class Filter {
 
   virtual TermPredicate::ptr CompileTermPredicate() const { return nullptr; }
 
+  virtual TermPredicate::ptr CompileTermPredicateOver(const TermReader&) const {
+    return CompileTermPredicate();
+  }
+
   virtual TermIterator::ptr CompileTermIterator(const TermReader& reader) const;
 
   static Filter::ptr empty();

@@ -31,6 +31,7 @@
 #include <memory>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
@@ -84,6 +85,12 @@ class RankBitVector {
       line.prefix = prefix;
       ones += in_line;
     }
+  }
+
+  bool Contains(size_t i) const noexcept {
+    SDB_ASSERT(i < _size);
+    const auto bit = i % kLineBits;
+    return (_lines[i / kLineBits].words[bit / 64] >> (bit % 64)) & 1;
   }
 
   size_t Rank1(size_t i) const noexcept {
@@ -181,9 +188,28 @@ class WaveletMatrix {
                                  std::array<uint64_t, M> ks) const noexcept {
     SDB_ASSERT(0 < count && count <= N);
     return Resolve<ByteAxis<N>>(static_cast<uint32_t>(count - 1),
-                                [&]<uint32_t Last>() IRS_FORCE_INLINE {
+                                [&]<uint32_t Last> IRS_FORCE_INLINE {
                                   return SelectIn<Last + 1>(ranges, ks);
                                 });
+  }
+
+  size_t CountLess(Range range, uint64_t value) const noexcept {
+    const auto levels = _levels.size();
+    if (static_cast<size_t>(std::bit_width(value)) > levels) {
+      return range.end - range.begin;
+    }
+    size_t less = 0;
+    for (size_t level = 0; level != levels; ++level) {
+      const auto& bits = _levels[level];
+      const Range ones{bits.Rank1(range.begin), bits.Rank1(range.end)};
+      const auto zeros = (range.end - range.begin) - (ones.end - ones.begin);
+      const bool right = (value >> (levels - 1 - level)) & 1;
+      less += right ? zeros : 0;
+      range.begin =
+        right ? _zeros[level] + ones.begin : range.begin - ones.begin;
+      range.end = right ? _zeros[level] + ones.end : range.end - ones.end;
+    }
+    return less;
   }
 
  private:

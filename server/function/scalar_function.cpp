@@ -21,6 +21,7 @@
 #include "server/function/scalar_function.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -31,6 +32,22 @@
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
+
+FunctionStatisticsInput::FunctionStatisticsInput(
+  BoundFunctionExpression& expr, optional_ptr<FunctionData> bind_data,
+  std::vector<BaseStatistics>& child_stats,
+  std::unique_ptr<Expression>* expr_ptr)
+  : expr(expr),
+    bind_data(bind_data),
+    child_stats(child_stats),
+    expr_ptr(expr_ptr) {
+  for (auto& stats : child_stats) {
+    if (NumericStats::HoldsValuesBelowInfinity(stats)) {
+      NumericStats::SetMin(stats, Value(stats.GetType()));
+      NumericStats::SetMax(stats, Value(stats.GetType()));
+    }
+  }
+}
 
 Binder& BindScalarFunctionInput::GetBinder() const {
   SDB_ENSURE(_binder, "function ", _bound_function.GetName(),
@@ -46,11 +63,6 @@ LogicalType BindScalarFunctionInput::GetNamedType(std::string_view name) const {
 const sdb::catalog::RoleAccess& BindScalarFunctionInput::Role() const {
   return _binder ? _binder->Role()
                  : sdb::ConnectionContext::Get(GetClientContext()).Role();
-}
-
-std::unique_ptr<Expression> BucketRewrite::UnbucketCore(
-  std::unique_ptr<Expression> bucket) const {
-  return Unbucket(std::move(bucket));
 }
 
 void ThrowNonFallibleFunctionError(const Identifier& name,
@@ -106,24 +118,6 @@ ScalarFunction::ScalarFunction(
 }
 
 ScalarFunction::ScalarFunction(
-  std::vector<LogicalType> arguments, LogicalType return_type,
-  scalar_function_t function, bind_scalar_function_t bind,
-  function_statistics_t statistics, init_local_state_t init_local_state,
-  LogicalType varargs, FunctionStability stability,
-  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
-  : ScalarFunction{Identifier{},
-                   std::move(arguments),
-                   std::move(return_type),
-                   std::move(function),
-                   bind,
-                   statistics,
-                   init_local_state,
-                   std::move(varargs),
-                   stability,
-                   null_handling,
-                   bind_lambda} {}
-
-ScalarFunction::ScalarFunction(
   Identifier name, std::initializer_list<FunctionParameter> parameters,
   LogicalType return_type, scalar_function_t function,
   bind_scalar_function_t bind, function_statistics_t statistics,
@@ -147,24 +141,6 @@ ScalarFunction::ScalarFunction(
     signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
   }
 }
-
-ScalarFunction::ScalarFunction(
-  std::initializer_list<FunctionParameter> parameters, LogicalType return_type,
-  scalar_function_t function, bind_scalar_function_t bind,
-  function_statistics_t statistics, init_local_state_t init_local_state,
-  LogicalType varargs, FunctionStability stability,
-  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
-  : ScalarFunction{Identifier{},
-                   parameters,
-                   std::move(return_type),
-                   std::move(function),
-                   bind,
-                   statistics,
-                   init_local_state,
-                   std::move(varargs),
-                   stability,
-                   null_handling,
-                   bind_lambda} {}
 
 void ScalarFunction::NopFunction(DataChunk& input, ExpressionState&,
                                  Vector& result) {

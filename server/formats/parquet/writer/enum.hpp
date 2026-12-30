@@ -37,6 +37,8 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                    std::vector<Identifier> schema_path_p);
   ~EnumColumnWriter() override = default;
 
+  std::unique_ptr<ColumnWriterState> InitializeWriteState(
+    duckdb_parquet::RowGroup& row_group) override;
   std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
   void WriteVector(WriteStream& temp_writer, ColumnWriterStatistics* stats_p,
@@ -50,9 +52,13 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                       ColumnWriterPageState* state_p) override;
 
   duckdb_parquet::Encoding::type GetEncoding(
-    PrimitiveColumnWriterState& state) override;
+    PrimitiveColumnWriterState& state) override {
+    return Encoding::RLE_DICTIONARY;
+  }
 
-  bool HasDictionary(PrimitiveColumnWriterState& state) override;
+  bool HasDictionary(PrimitiveColumnWriterState& state) override {
+    return true;
+  }
 
   idx_t DictionarySize(PrimitiveColumnWriterState& state_p) override;
 
@@ -60,7 +66,9 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                        ColumnWriterStatistics* stats_p) override;
 
   idx_t GetRowSize(const Vector& vector, const idx_t index,
-                   const PrimitiveColumnWriterState& state) const override;
+                   const PrimitiveColumnWriterState& state) const override {
+    return (bit_width + 7) / 8;
+  }
 
  private:
   template<typename T>
@@ -69,8 +77,6 @@ class EnumColumnWriter : public PrimitiveColumnWriter {
                          EnumWriterPageState& page_state);
 
   uint32_t bit_width;
-  //! Tracks which enum values have actually been written.
-  std::vector<bool> seen_enum;
 };
 
 }  // namespace duckdb

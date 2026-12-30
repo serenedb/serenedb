@@ -43,6 +43,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/civil.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -50,12 +51,14 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -147,9 +150,6 @@ constexpr std::string_view kGmtZoneIds[] = {
   "GMT",       "Etc/GMT", "GMT0",      "Etc/GMT0",  "GMT+0",
   "Etc/GMT+0", "GMT-0",   "Etc/GMT-0", "Greenwich", "Etc/Greenwich",
 };
-constexpr std::string_view kZeroOffsetAbbreviations[] = {
-  "gmt", "uct", "ut", "utc", "z", "zulu",
-};
 constexpr std::array<int64_t, kMaxTimestampPrecision + 1> kTimestampScales = {
   1000000, 100000, 10000, 1000, 100, 10, 1,
 };
@@ -157,7 +157,7 @@ constexpr std::array<int64_t, kMaxTimestampPrecision + 1> kTimestampOffsets = {
   500000, 50000, 5000, 500, 50, 5, 0,
 };
 
-int32_t DateToJulian(int32_t year, int32_t month, int32_t day) {
+int64_t DateToJulian(int32_t year, int32_t month, int32_t day) {
   int64_t shifted_year = year;
   int64_t shifted_month = month;
   if (month > 2) {
@@ -168,50 +168,35 @@ int32_t DateToJulian(int32_t year, int32_t month, int32_t day) {
     shifted_year += 4799;
   }
   const int64_t century = shifted_year / 100;
-  const int64_t julian = shifted_year * 365 - 32167 + shifted_year / 4 -
-                         century + century / 4 + 7834 * shifted_month / 256 +
-                         day;
-  return static_cast<int32_t>(julian);
+  return shifted_year * 365 - 32167 + shifted_year / 4 - century + century / 4 +
+         7834 * shifted_month / 256 + day;
 }
 
-void JulianToDate(int32_t julian_day, int32_t& year, int32_t& month,
+duckdb::date_t JulianToDate(int64_t julian_day) {
+  return duckdb::date_t{static_cast<int32_t>(julian_day - kUnixEpochJulianDay)};
+}
+
+void JulianToDate(int64_t julian_day, int32_t& year, int32_t& month,
                   int32_t& day) {
-  auto julian = static_cast<uint32_t>(julian_day);
-  julian += 32044;
-  uint32_t quad = julian / 146097;
-  const uint32_t extra = (julian - quad * 146097) * 4 + 3;
-  julian += 60 + quad * 3 + extra / 146097;
-  quad = julian / 1461;
-  julian -= quad * 1461;
-  auto y = static_cast<int32_t>(julian * 4 / 1461);
-  julian = (y != 0 ? (julian + 305) % 365 : (julian + 306) % 366) + 123;
-  y += static_cast<int32_t>(quad * 4);
-  year = y - 4800;
-  quad = julian * 2141 / 65536;
-  day = static_cast<int32_t>(julian - 7834 * quad / 256);
-  month = static_cast<int32_t>((quad + 10) % kMonthsPerYear + 1);
+  const auto date = duckdb::AnyDayToCivil(julian_day - kUnixEpochJulianDay);
+  year = date.year;
+  month = static_cast<int32_t>(date.month);
+  day = static_cast<int32_t>(date.day);
 }
 
-int32_t JulianToWeekday(int32_t julian_day) {
-  julian_day += 1;
-  julian_day %= 7;
-  if (julian_day < 0) {
-    julian_day += 7;
-  }
-  return julian_day;
+int32_t JulianToWeekday(int64_t julian_day) {
+  return duckdb::Date::ExtractISODayOfTheWeek(JulianToDate(julian_day)) % 7;
 }
 
-int32_t IsoWeekToJulian(int32_t year, int32_t week) {
-  const int32_t day4 = DateToJulian(year, 1, 4);
-  const int32_t day0 = JulianToWeekday(day4 - 1);
-  return static_cast<int32_t>((int64_t{week} - 1) * 7 + day4 - day0);
+int64_t IsoWeekToJulian(int32_t year, int32_t week) {
+  const auto day4 = DateToJulian(year, 1, 4);
+  return (int64_t{week} - 1) * 7 + day4 - JulianToWeekday(day4 - 1);
 }
 
 void IsoWeekDateToDate(int32_t week, int32_t weekday, int32_t& year,
                        int32_t& month, int32_t& day) {
-  const int64_t julian_day =
-    int64_t{IsoWeekToJulian(year, week)} + (weekday > 1 ? weekday - 2 : 6);
-  JulianToDate(static_cast<int32_t>(julian_day), year, month, day);
+  JulianToDate(IsoWeekToJulian(year, week) + (weekday > 1 ? weekday - 2 : 6),
+               year, month, day);
 }
 
 int32_t WrappingNegate(int32_t value) {
@@ -224,22 +209,13 @@ struct IsoWeek {
 };
 
 IsoWeek DateToIsoWeek(int32_t year, int32_t month, int32_t day) {
-  const int32_t day_number = DateToJulian(year, month, day);
-  int32_t start = IsoWeekToJulian(year, 1);
-  if (day_number < start) {
-    start = IsoWeekToJulian(--year, 1);
-  }
-  int32_t week = (day_number - start) / 7 + 1;
-  if (week >= 52) {
-    if (const int32_t next = IsoWeekToJulian(year + 1, 1); day_number >= next) {
-      ++year;
-      week = (day_number - next) / 7 + 1;
-    }
-  }
-  return {year, week};
+  IsoWeek result;
+  duckdb::Date::ExtractISOYearWeek(JulianToDate(DateToJulian(year, month, day)),
+                                   result.year, result.week);
+  return result;
 }
 
-int32_t DateToIsoYearDay(int32_t year, int32_t month, int32_t day) {
+int64_t DateToIsoYearDay(int32_t year, int32_t month, int32_t day) {
   return DateToJulian(year, month, day) -
          IsoWeekToJulian(DateToIsoWeek(year, month, day).year, 1) + 1;
 }
@@ -597,10 +573,9 @@ const Keyword* SearchKeyword(std::string_view str, const Keyword (&keywords)[N],
 }
 
 const KeySuffix* SearchSuffix(std::string_view str, SuffixType type) {
-  const auto* it = absl::c_find_if(kDchSuffixes, [&](const KeySuffix& s) {
+  return irs::FindIf(kDchSuffixes, [&](const KeySuffix& s) {
     return s.type == type && str.starts_with(s.name);
   });
-  return it == std::end(kDchSuffixes) ? nullptr : it;
 }
 
 template<typename Keyword>
@@ -946,7 +921,7 @@ char* WriteNumber(char* out, int64_t value, int32_t width) {
   const auto magnitude = NumberText::Magnitude(value);
   const auto digits = NumberText::Digits(magnitude);
   out = std::fill_n(out, width - static_cast<int32_t>(digits), '0');
-  return NumberText::Portable::WriteUnsignedExact(magnitude, digits, out);
+  return NumberText::WriteUnsignedExact(magnitude, digits, out);
 }
 
 char* WriteOrdinal(char* out, const char* number, uint8_t suffix) {
@@ -1693,7 +1668,7 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
-  bool has_tz = false;
+  const duckdb::TimeZoneAbbreviation* zone = nullptr;
   DateMode mode = DateMode::kNone;
   int32_t tzsign = 0;
   int32_t tzh = 0;
@@ -1863,17 +1838,19 @@ void SkipOrdinal(const char*& src, uint8_t suffix) {
   }
 }
 
-size_t ZeroOffsetAbbreviationLength(const char* str) {
-  std::string token;
-  while (token.size() < kZoneTokenMaxLength &&
-         absl::ascii_isalpha(str[token.size()])) {
-    token.push_back(absl::ascii_tolower(str[token.size()]));
+const duckdb::TimeZoneAbbreviation* ReadZoneAbbreviation(const char*& src) {
+  size_t length = 0;
+  while (length < kZoneTokenMaxLength && absl::ascii_isalpha(src[length])) {
+    ++length;
   }
-  while (!token.empty() &&
-         !absl::c_linear_search(kZeroOffsetAbbreviations, token)) {
-    token.pop_back();
+  for (; length > 0; --length) {
+    const auto* zone = duckdb::TimeZoneNames::FindAbbreviation({src, length});
+    if (zone) {
+      src += length;
+      return zone;
+    }
   }
-  return token.size();
+  return nullptr;
 }
 
 void ParseZoneSign(const char*& src, TmFromChar& out, int32_t extra_skip) {
@@ -1899,10 +1876,9 @@ void ParseZoneOffset(const char*& src, TmFromChar& out, int32_t extra_skip,
 
 bool ParseZoneAbbreviation(const char*& src, TmFromChar& out,
                            const DchNode& node) {
-  if (const auto length = ZeroOffsetAbbreviationLength(src)) {
-    out.has_tz = true;
+  if (const auto* zone = ReadZoneAbbreviation(src)) {
+    out.zone = zone;
     out.tzsign = 0;
-    src += length;
     return true;
   }
   if (absl::ascii_isalpha(*src)) {
@@ -2227,6 +2203,7 @@ struct ParsedDateTime {
   int32_t fsec = 0;
   bool has_tz = false;
   int32_t gmtoffset = 0;
+  std::string_view zone;
   int32_t fprec = 0;
 };
 
@@ -2249,9 +2226,7 @@ bool IsValidDate(int32_t mask, const PgTm& tm) {
     return false;
   }
   return (mask & kFieldDate) != kFieldDate ||
-         tm.tm_mday <= (duckdb::Date::IsLeapYear(tm.tm_year)
-                          ? duckdb::Date::LEAP_DAYS
-                          : duckdb::Date::NORMAL_DAYS)[tm.tm_mon];
+         tm.tm_mday <= duckdb::Date::MonthDays(tm.tm_year, tm.tm_mon);
 }
 
 void ApplyCentury(TmFromChar& tmfc, PgTm& tm, const char* text) {
@@ -2286,25 +2261,23 @@ void ApplyDayOfYear(const TmFromChar& tmfc, PgTm& tm, int32_t& mask) {
       ERR_MSG("cannot calculate day of year without year information"));
   }
   if (tmfc.mode == DateMode::kIsoWeek) {
-    const int64_t julian_day =
-      int64_t{IsoWeekToJulian(tm.tm_year, 1)} - 1 + tmfc.ddd;
-    JulianToDate(static_cast<int32_t>(julian_day), tm.tm_year, tm.tm_mon,
-                 tm.tm_mday);
+    JulianToDate(IsoWeekToJulian(tm.tm_year, 1) - 1 + tmfc.ddd, tm.tm_year,
+                 tm.tm_mon, tm.tm_mday);
     mask |= kFieldDate;
     return;
   }
-  const auto* days = duckdb::Date::IsLeapYear(tm.tm_year)
-                       ? duckdb::Date::CUMULATIVE_LEAP_DAYS
-                       : duckdb::Date::CUMULATIVE_DAYS;
   int32_t month = 1;
-  while (month <= kMonthsPerYear && tmfc.ddd > days[month]) {
+  int32_t day = tmfc.ddd;
+  for (int32_t days = 31; month <= kMonthsPerYear && day > days;
+       days = duckdb::Date::MonthDays(tm.tm_year, month)) {
+    day -= days;
     ++month;
   }
   if (tm.tm_mon <= 1) {
     tm.tm_mon = month;
   }
   if (tm.tm_mday <= 1) {
-    tm.tm_mday = tmfc.ddd - days[month - 1];
+    tm.tm_mday = day;
   }
   mask |= kFieldMonth | kFieldDay;
 }
@@ -2432,8 +2405,10 @@ ParsedDateTime DoToTimestamp(std::span<const DchNode> nodes, const char* text) {
     if (tmfc.tzsign > 0) {
       result.gmtoffset = -result.gmtoffset;
     }
-  } else if (tmfc.has_tz) {
-    result.has_tz = true;
+  } else if (tmfc.zone) {
+    result.has_tz = tmfc.zone->zone.empty();
+    result.gmtoffset = -tmfc.zone->utc_offset;
+    result.zone = tmfc.zone->zone;
   }
   return result;
 }
@@ -2853,8 +2828,8 @@ class NumProcessor {
       _inout_p{inout},
       _input_length{input_length} {}
 
-  char* Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
-            int32_t sign) {
+  std::string_view Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
+                       int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
     }
@@ -2863,7 +2838,7 @@ class NumProcessor {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("\"EEEE\" not supported for input"));
       }
-      return std::strcpy(_inout, _number);
+      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -2890,9 +2865,7 @@ class NumProcessor {
             std::min(static_cast<int32_t>(std::strlen(_number)) - 1,
                      _num.zero_end - _out_pre_spaces);
           const char* last_zero = _number + last_zero_position;
-          if (_last_relevant < last_zero) {
-            _last_relevant = last_zero;
-          }
+          _last_relevant = std::max(_last_relevant, last_zero);
         }
       }
       if (!_sign_wrote && _out_pre_spaces == 0) {
@@ -2923,16 +2896,13 @@ class NumProcessor {
       }
     }
     if (_is_to_char) {
-      *_inout_p = '\0';
-      return _inout;
+      return {_inout, _text_end ? _text_end : _inout_p};
     }
     if (*(_number_p - 1) == '.') {
-      *(_number_p - 1) = '\0';
-    } else {
-      *_number_p = '\0';
+      --_number_p;
     }
     _num.post = _read_post;
-    return _number;
+    return {_number, _number_p};
   }
 
  private:
@@ -3008,6 +2978,9 @@ class NumProcessor {
         return ApplySign('+');
       case NumKey::kPlusMinus:
         if (_is_to_char) {
+          if (_sign == 0) {
+            EndText(_inout_p);
+          }
           *_inout_p = static_cast<char>(_sign);
           return true;
         }
@@ -3075,6 +3048,12 @@ class NumProcessor {
     _num.post = 0;
   }
 
+  void EndText(const char* end) {
+    if (!_text_end) {
+      _text_end = end;
+    }
+  }
+
   void AppendSign() { *_inout_p++ = _sign == '-' ? '-' : '+'; }
 
   void WriteNumberPart(NumKey id) {
@@ -3113,7 +3092,8 @@ class NumProcessor {
       *_inout_p++ = '0';
       _num_in = true;
     } else {
-      if (*_number_p == '.') {
+      const char digit = *_number_p;
+      if (digit == '.') {
         *_inout_p++ = '.';
       } else if (!_last_relevant || _number_p <= _last_relevant ||
                  id == NumKey::kZero) {
@@ -3124,12 +3104,14 @@ class NumProcessor {
             *_inout_p++ = '0';
           }
         } else {
-          *_inout_p++ = *_number_p;
+          *_inout_p++ = digit;
           _num_in = true;
         }
       }
-      if (*_number_p != '\0') {
+      if (digit != '\0') {
         ++_number_p;
+      } else if (_num_in) {
+        EndText(_inout_p - 1);
       }
     }
     int32_t end =
@@ -3211,7 +3193,7 @@ class NumProcessor {
   void EatNonDataChars(int32_t count) {
     const std::string_view data_chars{"0123456789.,+-"};
     for (; count > 0 && !AtEnd(); --count) {
-      if (data_chars.find(*_inout_p) != std::string_view::npos) {
+      if (data_chars.contains(*_inout_p)) {
         break;
       }
       _inout_p += CharLength(std::string_view{
@@ -3297,6 +3279,7 @@ class NumProcessor {
   char* _number_p;
   char* _inout;
   char* _inout_p;
+  const char* _text_end = nullptr;
   const char* _last_relevant = nullptr;
   int32_t _input_length;
   int32_t _num_count = 0;
@@ -3325,6 +3308,15 @@ void SetSignedDigits(NumberText& text, std::string digits) {
     digits.erase(0, 1);
   }
   text.number = std::move(digits);
+}
+
+void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
+  using Text = duckdb::NumberText;
+  const auto magnitude = Text::Magnitude(value);
+  const auto digits = Text::Digits(magnitude);
+  text.sign = value < 0 ? '-' : '+';
+  text.number.resize(digits + zeros, '0');
+  Text::WriteUnsignedExact(magnitude, digits, text.number.data());
 }
 
 enum class FloatStyle : uint8_t {
@@ -3414,18 +3406,18 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
+  int64_t shifted = value;
+  int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int32_t, 10> kPowers = {
+    constexpr std::array<int64_t, 10> kPowers = {
       1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
     };
-    const auto factor = num.multi < static_cast<int32_t>(kPowers.size())
-                          ? kPowers[num.multi]
-                          : std::numeric_limits<int32_t>::min();
-    value = static_cast<int32_t>(static_cast<uint32_t>(value) *
-                                 static_cast<uint32_t>(factor));
+    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
+    shifted *= kPowers[step];
+    zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, shifted, zeros);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3460,7 +3452,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     }
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, value);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3556,11 +3548,6 @@ class FormatCache {
   std::optional<Format> _format;
 };
 
-[[noreturn]] void ThrowTimestampOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("timestamp out of range"));
-}
-
 enum class ZoneAbbreviation : uint8_t {
   kUtc,
   kGmt,
@@ -3581,7 +3568,7 @@ int64_t ToWall(int64_t instant, int64_t offset) {
   int64_t wall = 0;
   if (__builtin_add_overflow(instant, offset, &wall) ||
       !duckdb::timestamp_t{wall}.IsFinite()) {
-    ThrowTimestampOutOfRange();
+    duckdb::Timestamp::ThrowOutOfRange();
   }
   return wall;
 }
@@ -3700,6 +3687,17 @@ struct FormattingState final : duckdb::FunctionLocalState {
   std::string input;
   std::string number;
   std::optional<SessionZone> zone;
+  const duckdb::ICUDateFunc::BindData* bind_data = nullptr;
+  std::optional<duckdb::ICUDateFunc::CalendarCacheState> named_zones;
+
+  int64_t ResolveIn(std::string_view name, int64_t wall) {
+    if (!named_zones) {
+      named_zones.emplace(*bind_data);
+    }
+    return duckdb::ICUDateFunc::FromNaive(named_zones->GetCalendar(name),
+                                          duckdb::timestamp_t{wall})
+      .value;
+  }
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
@@ -3717,8 +3715,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(
-    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
+  state->bind_data =
+    &irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data);
+  state->zone.emplace(*state->bind_data);
   return state;
 }
 
@@ -3996,21 +3995,36 @@ template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+  const auto convert = [&](T value, std::string_view format,
+                           const ParsedFormat<NumKeyword>& parsed) {
+    if (format.empty()) {
+      return duckdb::string_t{""};
+    }
+    auto num = parsed.num;
+    auto text = prepare(value, num);
+    local.output.assign(
+      format.size() * kNumMaxItemSize + text.number.size() + 2, '\0');
+    NumProcessor processor{num, true, text.number.data(), local.output.data(),
+                           0};
+    return duckdb::StringVector::AddString(
+      result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+  };
+  auto& formats = args.data[1];
+  if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+      !duckdb::ConstantVector::IsNull(formats)) {
+    const auto format =
+      duckdb::ConstantVector::GetData<duckdb::string_t>(formats)->AsView();
+    const auto& parsed = local.number_formats.Get(format);
+    duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
+      args.data[0], result, args.size(),
+      [&](T value) { return convert(value, format, parsed); });
+    return;
+  }
   duckdb::BinaryExecutor::Execute<T, duckdb::string_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
+    args.data[0], formats, result, args.size(),
     [&](T value, duckdb::string_t format) {
-      if (format.GetSize() == 0) {
-        return duckdb::string_t{""};
-      }
-      const auto& parsed = local.number_formats.Get(format.AsView());
-      auto num = parsed.num;
-      auto text = prepare(value, num);
-      local.output.assign(
-        format.GetSize() * kNumMaxItemSize + text.number.size() + 2, '\0');
-      NumProcessor processor{num, true, text.number.data(), local.output.data(),
-                             0};
-      return duckdb::StringVector::AddString(
-        result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+      const auto text = format.AsView();
+      return convert(value, text, local.number_formats.Get(text));
     });
 }
 
@@ -4025,12 +4039,10 @@ template<typename T>
 void DecimalToCharFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
-  const auto& type = args.data[0].GetType();
-  const auto width = duckdb::DecimalType::GetWidth(type);
-  const auto scale = duckdb::DecimalType::GetScale(type);
+  const auto scale = duckdb::DecimalType::GetScale(args.data[0].GetType());
   NumberToChar<T>(args, state, result, [&](T value, NumDesc& num) {
     return PrepareDecimal(
-      DecimalFromText(duckdb::Decimal::ToString(value, width, scale)), num);
+      DecimalFromText(duckdb::Decimal::ToString(value, scale)), num);
   });
 }
 
@@ -4062,7 +4074,7 @@ DecimalNumber ReadNumber(FormattingState& local,
   local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
-  const std::string_view digits{processor.Run(parsed.nodes, 0, 0)};
+  const auto digits = processor.Run(parsed.nodes, 0, 0);
   const int32_t scale = num.post;
   const int32_t precision = num.pre + num.multi + scale;
   auto number = NumericInput(digits);
@@ -4285,7 +4297,7 @@ void ToDateFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("date out of range: \"", local.input.c_str(), "\""));
       }
-      return duckdb::date_t{julian_day - kUnixEpochJulianDay};
+      return JulianToDate(julian_day);
     },
     [](const ReadPlan&, const ReadColumns& columns, size_t count,
        duckdb::date_t* IRS_RESTRICT out) {
@@ -4310,7 +4322,7 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
     instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
   int64_t rounded = 0;
   if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
-    ThrowTimestampOutOfRange();
+    duckdb::Timestamp::ThrowOutOfRange();
   }
   return rounded;
 }
@@ -4325,7 +4337,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       const auto parsed = ParseDateTime(local, text, nodes);
       const auto& tm = parsed.tm;
       if (!IsValidJulian(tm.tm_year, tm.tm_mon)) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       const int64_t days =
         DateToJulian(tm.tm_year, tm.tm_mon, tm.tm_mday) - kUnixEpochJulianDay;
@@ -4337,20 +4349,22 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       int64_t wall = 0;
       if (__builtin_mul_overflow(days, kUsecsPerDay, &wall) ||
           __builtin_add_overflow(wall, time, &wall)) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       int64_t instant = 0;
       if (parsed.has_tz) {
         if (__builtin_add_overflow(
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
-          ThrowTimestampOutOfRange();
+          duckdb::Timestamp::ThrowOutOfRange();
         }
+      } else if (!parsed.zone.empty()) {
+        instant = local.ResolveIn(parsed.zone, wall);
       } else {
         instant = local.zone->Resolve(wall);
       }
       if (instant < kMinTimestampUsecs ||
           !duckdb::timestamp_t{instant}.IsFinite()) {
-        ThrowTimestampOutOfRange();
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       if (parsed.fprec) {
         instant = AdjustTimestampPrecision(instant, parsed.fprec);
@@ -4775,7 +4789,7 @@ std::optional<Extracted> TimestampField(DateUnit unit, const TmToChar& tm) {
     return field;
   }
   if (unit == DateUnit::kJulian) {
-    const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+    const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
     const int64_t time =
       ((tm.tm_hour * kMinsPerHour + tm.tm_min) * kSecsPerMinute + tm.tm_sec) *
         kUsecsPerSec +
@@ -4964,7 +4978,7 @@ std::unique_ptr<duckdb::FunctionData> BindExtract(
 }
 
 duckdb::hugeint_t ToScale(const Extracted& value, uint8_t scale) {
-  const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+  const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
   if (value.scale <= scale) {
     return value.digits * powers[scale - value.scale];
   }

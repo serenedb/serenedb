@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,8 +72,8 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
       .elem = MetaRows(meta.children[0]),
     });
   }
-  absl::c_move(part.data, std::back_inserter(meta.data));
-  absl::c_move(part.validity, std::back_inserter(meta.validity));
+  meta.data.append_range(std::views::as_rvalue(part.data));
+  meta.validity.append_range(std::views::as_rvalue(part.validity));
   for (size_t i = 0; i != part.children.size(); ++i) {
     AppendPart(meta.children[i], part.children[i]);
   }
@@ -87,8 +87,6 @@ ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
     _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
-
-ColWriter::~ColWriter() = default;
 
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {
@@ -105,38 +103,50 @@ void ColWriter::AddColumn(field_id id, uint32_t parts) {
   _columns.emplace_back(parts);
 }
 
-ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
-                                    ColumnWriterOptions options) {
-  SDB_ASSERT(options.row_group_size != 0);
-  options.codec_params.tier = _tier;
+ColumnWriter& ColWriter::Open(
+  field_id id, duckdb::LogicalType type,
+  absl::FunctionRef<ColumnWriterOptions()> declared) {
+  const auto make_options = [&] {
+    auto options = declared();
+    SDB_ASSERT(options.row_group_size != 0);
+    options.codec_params.tier = _tier;
+    return options;
+  };
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
     auto& column = _columns[it->second];
     SDB_ASSERT(column.size() == 1 && column.front().writer);
     auto& existing = *column.front().writer;
-    SDB_ASSERT(existing.Type() == type && existing.Options() == options);
+    SDB_ASSERT(existing.Type() == type && existing.Options() == make_options());
     return existing;
   }
   auto writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
-                                               options, _deferred, 0);
+                                               make_options(), _deferred, 0);
   AddColumn(id, 1);
   auto& added = _columns.back().front().writer;
   added = std::move(writer);
   return *added;
 }
 
+ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
+                                    ColumnWriterOptions options) {
+  return Open(id, std::move(type), [&] { return options; });
+}
+
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
-  ColumnWriterOptions options;
-  if (_field_options) {
-    const auto opts = _field_options->GetColumnOptions(id);
-    options = {
-      .skip_validity = opts.skip_validity,
-      .row_group_size = _field_options->row_group_size,
-      .compression = opts.compression,
-      .distinct = opts.distinct,
-      .codec_params = _field_options->CodecParams(opts),
-    };
-  }
-  return OpenColumn(id, std::move(type), options);
+  return Open(id, std::move(type), [&] {
+    ColumnWriterOptions options;
+    if (_field_options) {
+      const auto opts = _field_options->GetColumnOptions(id);
+      options = {
+        .skip_validity = opts.skip_validity,
+        .row_group_size = _field_options->row_group_size,
+        .compression = opts.compression,
+        .distinct = opts.distinct,
+        .codec_params = _field_options->CodecParams(opts),
+      };
+    }
+    return options;
+  });
 }
 
 ColumnWriter& ColWriter::OpenedColumn(field_id id) noexcept {
@@ -185,10 +195,6 @@ ColumnWriter& ColWriter::OpenColumnPart(field_id id, uint32_t part,
   return *writer;
 }
 
-void ColWriter::CloseColumnPart(field_id id, uint32_t part) {
-  Close(PartOf(id, part));
-}
-
 ColumnMeta ColWriter::Assemble(Column& column) {
   SDB_ASSERT(absl::c_all_of(column, [](const ColumnEntry& part) {
     return !part.writer &&
@@ -203,8 +209,6 @@ ColumnMeta ColWriter::Assemble(Column& column) {
   }
   return meta;
 }
-
-void ColWriter::Rollback() noexcept { _reader.reset(); }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
   SDB_ASSERT(new2old.empty() || new2old.size() == rows);
@@ -244,12 +248,6 @@ ColWriter::StagedSize ColWriter::Staged() const noexcept {
   return size;
 }
 
-constexpr auto kNoCancel = [] { return true; };
-
-bool ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
-  return Commit(target_row, kNoCancel, new2old);
-}
-
 uint64_t ColWriter::RowGroupRows(uint64_t row,
                                  uint64_t uniform) const noexcept {
   const auto next = absl::c_upper_bound(_row_group_starts, row);
@@ -257,11 +255,8 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
                                          : *next - row;
 }
 
-bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-                       std::span<const uint32_t> new2old) {
-  if (_committed) {
-    return true;
-  }
+void ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
+  SDB_ASSERT(!_committed);
   SDB_ASSERT(new2old.empty() || _deferred);
   if (!new2old.empty()) {
     Reorder(target_row, new2old);
@@ -270,15 +265,12 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   if (_columns.empty()) {
     _reader = std::make_shared<SegmentReader>(nullptr, SegmentMeta{});
     _committed = true;
-    return true;
+    return;
   }
   for (auto& column : _columns) {
     auto& entry = column.front();
     if (!entry.writer) {
       continue;
-    }
-    if (!progress()) {
-      return false;
     }
     SDB_ASSERT(column.size() == 1);
     Close(entry);
@@ -297,7 +289,6 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
   _reader = std::make_shared<SegmentReader>(std::move(file), std::move(meta));
   _committed = true;
-  return true;
 }
 
 }  // namespace irs

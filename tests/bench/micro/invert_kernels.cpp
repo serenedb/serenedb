@@ -37,6 +37,7 @@
 #include "iresearch/analysis/tokenizers/text.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/catalog/tokenizer/config.hpp"
@@ -1549,7 +1550,7 @@ void RunTextDictionary(benchmark::State& state, bool by_entry) {
       ok &= by_entry ? field->AppendEntries(batch, runs)
                      : field->InvertBlock(batch, runs);
     };
-    ::tests::FnTokenSink sink{layout, invert};
+    tests::FnTokenSink sink{layout, invert};
     doc_id_t doc = doc_limits::kMin;
     for (const auto& chunk : input.chunks) {
       chunk.ToUnifiedFormat(fmt);
@@ -1943,7 +1944,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   const auto consume = [&](TokenBatch& batch, DocRuns runs) {
     benchmark::DoNotOptimize(field->InvertBlock(batch, runs));
   };
-  ::tests::FnTokenSink sink{TokenLayout::TermsPos, consume};
+  tests::FnTokenSink sink{TokenLayout::TermsPos, consume};
   for (auto _ : state) {
     FieldsInverter inv{mem};
     field = inv.Emplace(1, StringLayout::kStrings, features);

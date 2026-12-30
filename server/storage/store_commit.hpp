@@ -38,7 +38,10 @@
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/compression/frames.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -51,6 +54,11 @@ inline constexpr Tick kAllApplied = std::numeric_limits<Tick>::max();
 
 inline constexpr uint32_t kPieceTierBits = 3;
 inline constexpr uint32_t kPieceFanIn = uint32_t{1} << kPieceTierBits;
+
+inline uint32_t PieceDocsMax() noexcept {
+  SDB_IF_FAILURE("piece_100_docs_max") { return 100; }
+  return irs::doc_limits::kMaxDocs;
+}
 
 constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
   return std::numeric_limits<uint64_t>::max() - generation;
@@ -206,8 +214,7 @@ class LiveSegments {
   const std::vector<Segment>& Segments() const noexcept { return _segments; }
   const Segment* Find(uint64_t id) const noexcept;
   const irs::DocumentMask* Removed(uint64_t id) const noexcept {
-    const auto it = _removed.find(id);
-    return it == _removed.end() ? nullptr : &it->second;
+    return irs::FindIn(_removed, id);
   }
 
  private:

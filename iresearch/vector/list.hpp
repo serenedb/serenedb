@@ -33,24 +33,27 @@ class VectorListBuffer : public StandardVectorBuffer {
                             const VectorListBuffer& parent);
   explicit VectorListBuffer(AllocatedData allocated_data, count_t count,
                             const VectorListBuffer& parent);
-  ~VectorListBuffer() override;
 
  public:
   Vector& GetChild() { return *child; }
   const Vector& GetChild() const { return *child; }
   std::unique_ptr<Vector>& GetChildMutable() { return child; }
-  void Reserve(idx_t to_reserve);
+  void Reserve(idx_t to_reserve) { child->Reserve(to_reserve); }
 
-  void AppendToChild(const Vector& to_append, idx_t to_append_size);
+  void AppendToChild(const Vector& to_append, idx_t to_append_size) {
+    child->Append(to_append, to_append_size, VectorAppendMode::ALLOW_RESIZE);
+  }
   void AppendToChild(const Vector& to_append, const SelectionVector& sel,
                      idx_t to_append_size);
 
-  void PushBack(const Value& insert);
+  void PushBack(const Value& insert) {
+    child->Append(insert, VectorAppendMode::ALLOW_RESIZE);
+  }
 
   idx_t GetChildSize() const { return child->size(); }
 
-  idx_t GetChildCapacity() const;
-  void SetChildSize(idx_t new_size);
+  idx_t GetChildCapacity() const { return FlatVector::GetCapacity(*child); }
+  void SetChildSize(idx_t new_size) { FlatVector::SetSize(*child, new_size); }
 
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
@@ -69,8 +72,8 @@ class VectorListBuffer : public StandardVectorBuffer {
   std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData&& new_data,
                                              count_t count) const override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
-                    idx_t source_count, idx_t source_offset,
-                    idx_t target_offset, idx_t copy_count) override;
+                    idx_t source_offset, idx_t target_offset,
+                    idx_t copy_count) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;

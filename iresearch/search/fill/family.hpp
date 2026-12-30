@@ -56,9 +56,10 @@ struct Family {
     ScoreMergeType merge;
   };
 
-  static uint64_t Interrogations(const DocsContext&) noexcept { return 0; }
-
-  static uint64_t Interrogations(const ScoredContext&) noexcept { return 0; }
+  template<typename Context>
+  static uint64_t Interrogations(const Context&) noexcept {
+    return 0;
+  }
 
   static DocsContext DocsOf(const ScoredContext&) noexcept { return {}; }
 
@@ -159,10 +160,6 @@ struct Family {
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;
-  }
-
-  static doc_id_t BitsetSpan(const DocsContext&, doc_id_t docs_count) noexcept {
-    return docs_count;
   }
 
   static Result WrapMerge(ScoreMergeType merge, Result child) {

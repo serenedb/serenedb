@@ -33,8 +33,7 @@ class LogicalCTERef : public LogicalOperator {
     : LogicalOperator(LogicalOperatorType::LOGICAL_CTE_REF),
       is_recurring(is_recurring),
       table_index(table_index),
-      cte_index(cte_index),
-      correlated_columns(0) {
+      cte_index(cte_index) {
     D_ASSERT(!types.empty());
     chunk_types = std::move(types);
     bound_columns = std::move(colnames);
@@ -50,7 +49,7 @@ class LogicalCTERef : public LogicalOperator {
   //! The types of the chunk
   std::vector<LogicalType> chunk_types;
   //! Number of correlated columns
-  idx_t correlated_columns;
+  idx_t correlated_columns{0};
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;

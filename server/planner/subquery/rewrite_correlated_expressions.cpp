@@ -23,12 +23,6 @@
 
 namespace duckdb {
 
-RewriteCorrelatedExpressions::RewriteCorrelatedExpressions(
-  column_binding_map_t<ColumnBinding> current_binding_map,
-  column_binding_map_t<ColumnBinding>& correlated_aliases)
-  : current_binding_map(std::move(current_binding_map)),
-    correlated_aliases(correlated_aliases) {}
-
 void RewriteCorrelatedExpressions::Rewrite(
   LogicalOperator& op, column_binding_map_t<ColumnBinding> current_binding_map,
   column_binding_map_t<ColumnBinding>& correlated_aliases) {
@@ -93,10 +87,6 @@ std::unique_ptr<Expression> RewriteCorrelatedExpressions::VisitReplace(
   return nullptr;
 }
 
-RewriteCorrelatedAggregates::RewriteCorrelatedAggregates(
-  column_binding_map_t<CorrelatedAggregateReplacement>& replacement_map)
-  : replacement_map(replacement_map) {}
-
 void RewriteCorrelatedAggregates::Rewrite(
   LogicalOperator& op,
   column_binding_map_t<CorrelatedAggregateReplacement>& replacement_map) {
@@ -111,8 +101,7 @@ std::unique_ptr<Expression> RewriteCorrelatedAggregates::VisitReplace(
     // Replace this with CASE WHEN the aggregate group is missing THEN
     // EMPTY_RESULT ELSE AGGREGATE END.
     auto is_null = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-    is_null->GetChildrenMutable().push_back(
+      ExpressionType::OPERATOR_IS_NULL,
       std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT,
                                                  entry->second.marker));
     auto check = std::move(is_null);

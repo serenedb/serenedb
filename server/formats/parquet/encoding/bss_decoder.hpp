@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -23,7 +24,7 @@ class BssDecoder {
  public:
   /// Create a decoder object. buffer/buffer_len is the encoded data.
   BssDecoder(data_ptr_t buffer, uint32_t buffer_len)
-    : buffer_(buffer, buffer_len), value_offset_(0) {}
+    : buffer_(buffer, buffer_len) {}
 
  public:
   template<typename T>
@@ -37,13 +38,9 @@ class BssDecoder {
 
     buffer_.available((value_offset_ + batch_size) * sizeof(T));
 
-    for (uint32_t byte_offset = 0; byte_offset < sizeof(T); ++byte_offset) {
-      data_ptr_t input_bytes =
-        buffer_.ptr + byte_offset * num_buffer_values + value_offset_;
-      for (uint32_t i = 0; i < batch_size; ++i) {
-        values_target_ptr[byte_offset + i * sizeof(T)] = *(input_bytes + i);
-      }
-    }
+    irs::codecs::numeric::Unshuffle(buffer_.ptr + value_offset_,
+                                    num_buffer_values, batch_size, sizeof(T),
+                                    values_target_ptr);
     value_offset_ += batch_size;
   }
 
@@ -60,7 +57,7 @@ class BssDecoder {
 
  private:
   ByteBuffer buffer_;
-  uint32_t value_offset_;
+  uint32_t value_offset_{0};
 };
 
 }  // namespace duckdb

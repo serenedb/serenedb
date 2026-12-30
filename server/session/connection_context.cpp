@@ -229,10 +229,6 @@ catalog::Transaction& ConnectionContext::Transaction() const {
   return _session->Active();
 }
 
-const catalog::CatalogView& ConnectionContext::View() const {
-  return Transaction().View();
-}
-
 const catalog::RoleAccess& ConnectionContext::Role(
   catalog::Oid bound, catalog::Oid database) const {
   const auto* access =
@@ -514,7 +510,7 @@ void ConnectionContext::OnQueryBegin() {
 
 void ConnectionContext::OnQueryEnd() {
   ResetAIQuery();
-  copy_stdin_open_count = 0;
+  copy_stdin_open_count.store(0, std::memory_order_relaxed);
   if (_send_gate) {
     _send_gate->EndQuery();
   }
@@ -572,8 +568,17 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
   return _send_gate;
 }
 
+void ConnectionContext::NameTimeout(duckdb::ErrorData& error) const {
+  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
+      TimeLeft() <= absl::ZeroDuration()) {
+    error = duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
+                              duckdb::InterruptException::TIMEOUT_MESSAGE};
+  }
+}
+
 void ConnectionContext::ProcessError(duckdb::ErrorData& error,
                                      std::string_view query) const {
+  NameTimeout(error);
   error.FinalizeError();
   if (duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*this)) {
     error.ConvertErrorToJSON();

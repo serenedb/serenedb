@@ -12,6 +12,7 @@
 #include "server/function/scalar/date/strftime_format.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
@@ -984,10 +985,8 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           return false;
         }
         for (++pos; pos < size && absl::ascii_isspace(data[pos]); ++pos) {
-          continue;
         }
         for (++l; l < literal.size() && absl::ascii_isspace(literal[l]); ++l) {
-          continue;
         }
         continue;
       }
@@ -1448,6 +1447,12 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
             return false;
           }
           result.tz.assign(tz_begin, tz_end);
+          if (result.tz.find_first_of("+-") == 3 &&
+              (absl::StartsWithIgnoreCase(result.tz, "GMT") ||
+               absl::StartsWithIgnoreCase(result.tz, "UTC"))) {
+            // GMT+0300, as JavaScript prints it, is east of Greenwich
+            result.tz[3] = result.tz[3] == '+' ? '-' : '+';
+          }
           break;
         }
         default:
@@ -1567,8 +1572,6 @@ bool StrpTimeFormat::TryParse(const std::string& format_string,
   }
   return format.Parse(text, result);
 }
-
-bool StrTimeFormat::Empty() const { return format_specifier.empty(); }
 
 std::string StrpTimeFormat::FormatStrpTimeError(std::string_view input,
                                                 optional_idx position) {
@@ -1748,17 +1751,6 @@ bool StrpTimeFormat::TryParseTimestamp(const char* data, size_t size,
     return false;
   }
   return parse_result.TryToTimestamp(result);
-}
-
-bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t& result,
-                                         std::string& error_message) const {
-  ParseResult parse_result;
-  if (!Parse(input, parse_result)) {
-    error_message = parse_result.FormatError(input, format_specifier);
-    return false;
-  }
-  return ConvertedOrError(parse_result.TryToTimestampNS(result), input,
-                          format_specifier, "timestamp", error_message);
 }
 
 }  // namespace duckdb

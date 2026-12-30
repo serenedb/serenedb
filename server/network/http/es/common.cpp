@@ -98,7 +98,8 @@ void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                  "es_rejected_execution_exception", data.errmsg);
       return;
     default:
-      WriteError(writer, HttpStatus::InternalError, "exception", data.errmsg);
+      WriteError(writer, HttpStatus::InternalServerError, "exception",
+                 data.errmsg);
       return;
   }
 }

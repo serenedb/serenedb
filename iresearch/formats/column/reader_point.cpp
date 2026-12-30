@@ -42,11 +42,13 @@ using column_internal::FetchSegmentRows;
 
 ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
                                        const ColumnReader& col,
-                                       bool random_access)
+                                       bool random_access,
+                                       const ScanColumn& column)
   : _ctx{col_reader, random_access},
     _reader{&col},
+    _column{column},
     _stored{!col.InMemory() && !col.Patched()},
-    _data{col.Patched() ? col.PatchBase() : &col},
+    _data{col.Patched() ? col.PatchBase() : &col, column},
     _validity{col.Validity()} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
@@ -60,7 +62,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   if (!block.segment) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
     Evict(bytes);
-    block.segment = blocks.reader->Open(window.block, _ctx);
+    block.segment = blocks.reader->Open(window.block, _ctx, blocks.column);
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);
@@ -92,17 +94,6 @@ IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
   FetchSegmentRows(*block.segment, block.state, &local, 1, out,
                    *duckdb::FlatVector::IncrementalSelectionVector(),
                    out_offset);
-}
-
-bool ColumnReader::FetchPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& out,
-                              duckdb::idx_t out_offset) const {
-  return reader.FetchStored(row, out, out_offset);
-}
-
-bool ColumnReader::ValidPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& scratch) const {
-  return reader.ValidStored(row, scratch);
 }
 
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,

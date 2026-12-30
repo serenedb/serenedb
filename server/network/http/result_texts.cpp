@@ -220,7 +220,7 @@ std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
     if (count == 0) {
       continue;
     }
-    const duckdb::Vector* vector = &chunk.data[0];
+    const duckdb::Vector* vector = chunk.data.data();
     std::optional<duckdb::Vector> cast;
     if (vector->GetType() != type) {
       cast.emplace(type, count);

@@ -33,11 +33,13 @@ class RandomEngine {
 
   //! Generate a random number between 0 and 1
   double NextRandom();
+  void NextRandom(double* numbers, idx_t count);
   //! Generate a random number between 0 and 1, using 32-bits as a base
-  double NextRandom32();
+  double NextRandom32() { return NextRandomInteger() * 0x1p-32; }
   double NextRandom32(double min, double max);
   uint32_t NextRandomInteger32(uint32_t min, uint32_t max);
   uint32_t NextRandomInteger();
+  void NextRandomIntegers(uint32_t* integers, idx_t count);
   uint32_t NextRandomInteger(uint32_t min, uint32_t max);
   uint64_t NextRandomInteger64();
 

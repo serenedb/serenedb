@@ -236,3 +236,19 @@ statement error
 SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
+
+
+# each row has the offset of its own date, also after a date before Christ
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT ts::TIMETZ, ts::TIMETZ IS NOT DISTINCT FROM ts::TIMESTAMPTZ::TIMETZ
+FROM (VALUES (1, TIMESTAMP '0044-03-15 12:00:00 BC'), (2, TIMESTAMP '2024-07-01 12:00:00'), (3, NULL),
+	(4, TIMESTAMP '0001-01-01 00:00:00 BC'), (5, TIMESTAMP '2024-01-01 12:00:00')) dates(i, ts) ORDER BY i;
+----
+12:00:00-04:56:02	t
+12:00:00-04	t
+NULL	t
+00:00:00-04:56:02	t
+12:00:00-05	t

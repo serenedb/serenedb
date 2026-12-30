@@ -22,6 +22,7 @@
 
 #include <utility>
 
+#include "server/function/scalar/generic/common.hpp"
 #include "server/function/types/aclitem.hpp"
 #include "server/function/types/bytea.hpp"
 #include "server/function/types/char.hpp"
@@ -59,6 +60,7 @@ void RegisterTypes(duckdb::BuiltinFunctions& loader) {
   irs::pg::RegisterGeometric(casts, functions);
   irs::pg::RegisterTimeZoneAbbreviations();
   RegisterDomain(casts);
+  duckdb::ExportAggregateFunction::RegisterCasts(casts);
   irs::pg::RegisterFunctions(loader, std::move(functions));
 }
 

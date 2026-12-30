@@ -31,6 +31,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -212,7 +213,7 @@ class ConnectionContext final
 
   catalog::Session& Session() const noexcept { return *_session; }
   catalog::Transaction& Transaction() const;
-  const catalog::CatalogView& View() const;
+  const catalog::CatalogView& View() const { return Transaction().View(); }
   const catalog::RoleAccess& Role(catalog::Oid bound = 0,
                                   catalog::Oid database = 0) const;
 
@@ -234,13 +235,12 @@ class ConnectionContext final
 
   class [[nodiscard]] AccessScopeGuard final {
    public:
-    AccessScopeGuard(duckdb::optional_ptr<duckdb::ClientContext> client,
-                     const AccessScope& scope) {
-      if (!client || (!scope.during_execution &&
-                      Get(*client).ActiveStatementProperties())) {
+    AccessScopeGuard(duckdb::ClientContext& client, const AccessScope& scope) {
+      auto& context = Get(client);
+      if (!scope.during_execution && context.IsExecuting()) {
         return;
       }
-      _context = Get(*client);
+      _context = context;
       _previous = _context->access_scope;
       _context->access_scope = &scope;
     }
@@ -257,12 +257,29 @@ class ConnectionContext final
     duckdb::optional_ptr<const AccessScope> _previous;
   };
 
+  class [[nodiscard]] PlanningGuard final {
+   public:
+    PlanningGuard(ConnectionContext& context,
+                  const duckdb::StatementProperties& planned)
+      : _context{context},
+        _previous{std::exchange(context.planned_properties, &planned)} {}
+    ~PlanningGuard() { _context.planned_properties = _previous; }
+    PlanningGuard(const PlanningGuard&) = delete;
+    PlanningGuard& operator=(const PlanningGuard&) = delete;
+
+   private:
+    ConnectionContext& _context;
+    duckdb::optional_ptr<const duckdb::StatementProperties> _previous;
+  };
+
+  bool IsExecuting() const noexcept;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
 
+  void NameTimeout(duckdb::ErrorData& error) const;
   void ProcessError(duckdb::ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
@@ -350,6 +367,8 @@ class ConnectionContext final
   }
 
   bool IsActiveResult(ConnectionLock& lock, duckdb::BaseQueryResult& result);
+  std::shared_ptr<const duckdb::PreparedStatementData> StatementOf(
+    const duckdb::BaseQueryResult& result) const;
   bool HasActiveQuery() const noexcept { return !!_active_query; }
   void ResumeQuery(bool failure_keeps_block);
   duckdb::Executor& GetExecutor();

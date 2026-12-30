@@ -45,23 +45,22 @@ namespace irs::detail {
 inline LeadNode::ptr LeadOf(const PostingClause& posting,
                             const QueryBuilder* child,
                             const SegmentView& segment) {
-  return child == nullptr ? lead::MakePostingDocs(posting, segment)
-                          : child->PlanLead({});
+  return !child ? lead::MakePostingDocs(posting, segment) : child->PlanLead({});
 }
 
 inline ProbeNode::ptr ProbeOf(const PostingClause& posting,
                               const QueryBuilder* child,
                               const SegmentView& segment,
                               uint64_t interrogations) {
-  return child == nullptr ? probe::MakePostingDocs(posting, segment)
-                          : child->PlanProbe({}, interrogations);
+  return !child ? probe::MakePostingDocs(posting, segment)
+                : child->PlanProbe({}, interrogations);
 }
 
 inline FillNode::ptr FillOf(const PostingClause& posting,
                             const QueryBuilder* child,
                             const SegmentView& segment) {
-  return child == nullptr ? fill::MakePostingDocs(posting, segment)
-                          : child->PlanFill({}, ScoreMergeType::Noop);
+  return !child ? fill::MakePostingDocs(posting, segment)
+                : child->PlanFill({}, ScoreMergeType::Noop);
 }
 
 inline auto ProbeClauseOf(const SegmentView& segment) noexcept {
@@ -89,6 +88,19 @@ uint64_t IncludeCandidates(std::span<const Term> terms,
     candidates = std::min(candidates, ChildCandidates(*filters.front()));
   }
   return candidates;
+}
+
+template<typename Term>
+uint64_t RowsKept(std::span<const Term> terms,
+                  std::span<const QueryBuilder::ptr> filters, uint64_t rows,
+                  const SegmentView& segment) noexcept {
+  for (const auto& term : terms) {
+    rows = RowsLeft(rows, CookieOf(term).docs_count, segment.Docs());
+  }
+  for (const auto& child : filters) {
+    rows = RowsLeft(rows, ChildCandidates(*child), segment.Docs());
+  }
+  return rows;
 }
 
 template<typename Term>

@@ -49,6 +49,8 @@ struct SortedAggregateStateOrder {
   idx_t column;
   OrderType order_type;
   OrderByNullType null_order;
+
+  bool operator==(const SortedAggregateStateOrder&) const = default;
 };
 
 template<typename Function>
@@ -107,6 +109,9 @@ class FunctionBinder {
                                    const LogicalType& type);
   static void DropDomain(ClientContext& context,
                          std::unique_ptr<Expression>& argument);
+  static std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
+  WithNames(std::span<const FunctionArgument> arguments,
+            std::vector<std::unique_ptr<Expression>> bound);
 
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,

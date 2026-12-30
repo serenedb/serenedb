@@ -47,13 +47,7 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
       }
     }
   }
-  bool result = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!result && HasRewritableInClause(child)) {
-      result = true;
-    }
-  });
-  return result;
+  return ExpressionIterator::AnyChild(expr, HasRewritableInClause);
 }
 
 std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
@@ -236,10 +230,8 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
       ColumnBinding(mark_index, ProjectionIndex(0)));
   if (!is_regular_in) {
     // NOT IN: invert
-    auto invert = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-    invert->GetChildrenMutable().push_back(std::move(result));
-    result = std::move(invert);
+    result = std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_NOT, std::move(result));
   }
   return result;
 }

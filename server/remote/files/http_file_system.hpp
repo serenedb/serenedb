@@ -30,7 +30,7 @@ class HttpStore final : public Store {
  public:
   HttpStore(std::string url, std::string display, http::Options options);
 
-  std::string Display(std::string_view key) const final;
+  std::string Display(std::string_view) const final { return _display; }
   void Prepare(const Call& call, std::string& url, http::HeaderMap& headers,
                Attempts& attempts) final;
 

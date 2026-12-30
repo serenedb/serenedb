@@ -21,11 +21,15 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <array>
 #include <chrono>
+#include <span>
 #include <thread>
+#include <utility>
 
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/stream.hpp"
@@ -65,6 +69,12 @@ class StreamWaitTest : public ::testing::Test {
   }
 
   void Send() { ASSERT_EQ(::send(_peer, "x", 1, MSG_NOSIGNAL), 1); }
+
+  void AwaitInput() {
+    pollfd input{
+      .fd = _stream.Lowest().native_handle(), .events = POLLIN, .revents = 0};
+    ASSERT_EQ(::poll(&input, 1, -1), 1);
+  }
 
   IoThreadPool _pool{1};
   Stream _stream{_pool.Next()};
@@ -159,6 +169,7 @@ TEST_F(StreamWaitTest, WakeBeforeTheWaitIsKept) {
 
 TEST_F(StreamWaitTest, WakeAfterInputIsKeptForTheNextWait) {
   Send();
+  AwaitInput();
   _stream.Wake();
   char byte = 0;
   size_t read = 0;
@@ -167,6 +178,30 @@ TEST_F(StreamWaitTest, WakeAfterInputIsKeptForTheNextWait) {
   EXPECT_EQ(read, 1);
   EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
             Stream::Status::Again);
+}
+
+TEST_F(StreamWaitTest, WakeBetweenTwoReadsOfAWaitEndsIt) {
+  std::thread sender{[&] {
+    std::this_thread::sleep_for(20ms);
+    Send();
+  }};
+  std::array<char, 8> bytes{};
+  size_t read = 0;
+  bool woken = false;
+  const auto start = Clock::now();
+  EXPECT_EQ(_stream.ReadUntil(bytes, start + 10s, read,
+                              [&](std::span<const char>) {
+                                if (!std::exchange(woken, true)) {
+                                  Send();
+                                  AwaitInput();
+                                  _stream.Wake();
+                                }
+                                return false;
+                              }),
+            Stream::Status::Done);
+  EXPECT_LT(Clock::now() - start, 5s);
+  EXPECT_EQ(read, 2);
+  sender.join();
 }
 
 TEST_F(StreamWaitTest, InterruptEndsABlockedReadAndEveryLaterWait) {

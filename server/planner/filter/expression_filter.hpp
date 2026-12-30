@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 
 #include "server/planner/expression/comparison.hpp"
@@ -19,6 +20,11 @@
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
+namespace irs {
+
+enum class ColumnOutput : uint8_t;
+
+}  // namespace irs
 namespace duckdb {
 
 class ExpressionExecutor;
@@ -35,9 +41,13 @@ class ExpressionFilter : public TableFilter {
     TableFilterType::EXPRESSION_FILTER;
 
  public:
-  explicit ExpressionFilter(std::unique_ptr<Expression> expr);
-  ExpressionFilter(std::unique_ptr<Expression> expr,
-                   std::vector<ProjectionIndex> column_indexes);
+  explicit ExpressionFilter(std::unique_ptr<Expression> expr_p)
+    : ExpressionFilter(std::move(expr_p), {}) {}
+  ExpressionFilter(std::unique_ptr<Expression> expr_p,
+                   std::vector<ProjectionIndex> column_indexes_p)
+    : TableFilter(TableFilterType::EXPRESSION_FILTER),
+      expr(std::move(expr_p)),
+      column_indexes(std::move(column_indexes_p)) {}
 
   //! The expression to evaluate
   std::unique_ptr<Expression> expr;
@@ -63,11 +73,35 @@ class ExpressionFilter : public TableFilter {
     std::unique_ptr<Expression> column, std::vector<Value> values);
   //! Build an IS NULL/IS NOT NULL expression over a single-column filter
   //! subject.
-  static std::unique_ptr<Expression> CreateNullCheckExpression(
-    std::unique_ptr<Expression> column, ExpressionType expression_type);
   //! Build a single-column filter comparing against a constant.
   static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(
     ExpressionType comparison_type, Value constant);
+  struct ColumnFunction {
+    irs::ColumnOutput output;
+    optional_ptr<const Expression> input;
+    int64_t first = 1;
+    int64_t count = 0;
+
+    bool Computes(const ColumnFunction& other) const {
+      return output == other.output && first == other.first &&
+             count == other.count;
+    }
+  };
+  static std::optional<ColumnFunction> GetColumnFunction(
+    const Expression& expr);
+  struct LengthComparison {
+    ColumnFunction function;
+    ExpressionType comparison;
+    int64_t constant;
+
+    bool IsEmptiness() const {
+      return constant == 0 &&
+             (comparison == ExpressionType::COMPARE_EQUAL ||
+              comparison == ExpressionType::COMPARE_GREATERTHAN);
+    }
+  };
+  static std::optional<LengthComparison> GetLengthComparison(
+    const Expression& expr);
   static bool IsSimpleFilterColumnRef(const Expression& expr);
   //! Flips comparison_type for a constant on the left
   static optional_ptr<const BoundConstantExpression>
@@ -75,11 +109,17 @@ class ExpressionFilter : public TableFilter {
                                  ExpressionType& comparison_type);
 
   //! Enhanced CheckStatistics that recognizes standard expression patterns
+  static FilterPropagateResult CheckBooleanStatistics(
+    const BaseStatistics& stats, bool negated);
   static FilterPropagateResult CheckExpressionStatistics(
-    const Expression& expr, const BaseStatistics& stats);
+    const Expression& expr, const BaseStatistics& stats) {
+    return CheckExpressionStatistics(nullptr, expr, std::span(&stats, 1));
+  }
   static FilterPropagateResult CheckExpressionStatistics(
     optional_ptr<ClientContext> context_p, const Expression& expr,
-    const BaseStatistics& stats);
+    const BaseStatistics& stats) {
+    return CheckExpressionStatistics(context_p, expr, std::span(&stats, 1));
+  }
   static FilterPropagateResult CheckExpressionStatistics(
     optional_ptr<ClientContext> context_p, const Expression& expr,
     std::span<const BaseStatistics> input_stats);
@@ -113,9 +153,13 @@ class ExpressionFilter : public TableFilter {
 
   //! Plan-time statistics checks: walk the expression (used once per filter by
   //! the optimizer)
-  FilterPropagateResult CheckStatistics(const BaseStatistics& stats) const;
+  FilterPropagateResult CheckStatistics(const BaseStatistics& stats) const {
+    return CheckExpressionStatistics(*expr, stats);
+  }
   FilterPropagateResult CheckStatistics(ClientContext& context,
-                                        const BaseStatistics& stats) const;
+                                        const BaseStatistics& stats) const {
+    return CheckExpressionStatistics(&context, *expr, stats);
+  }
   //! Scan-time statistics check through the state's compiled ZonemapChecker
   //! (see ExpressionFilterState); this is the hot path for
   //! per-row-group/segment/group probes
@@ -124,9 +168,15 @@ class ExpressionFilter : public TableFilter {
   bool HoldsForAllButNull(const BaseStatistics& stats,
                           TableFilterState& state) const;
 
-  std::string ToString(const std::string& column_name) const;
-  bool Equals(const ExpressionFilter& other) const;
-  std::unique_ptr<ExpressionFilter> Copy() const;
+  std::string ToString(const std::string& column_name) const {
+    return ExpressionToFriendlyString(*expr, column_name);
+  }
+  bool Equals(const ExpressionFilter& other) const {
+    return column_indexes == other.column_indexes && other.expr->Equals(*expr);
+  }
+  std::unique_ptr<ExpressionFilter> Copy() const {
+    return std::make_unique<ExpressionFilter>(expr->Copy(), column_indexes);
+  }
   std::unique_ptr<Expression> ToExpression(
     const Expression& column) const override;
   void Serialize(Serializer& serializer) const override;

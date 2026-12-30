@@ -43,6 +43,7 @@
 #include "iresearch/types/operator/greatest_common_divisor.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -207,8 +208,8 @@ duckdb::hugeint_t DecimalLcm(duckdb::hugeint_t a, duckdb::hugeint_t b) {
   if (!duckdb::Hugeint::TryMultiply(
         duckdb::Hugeint::Abs(a) / duckdb::GreatestCommonDivisor(a, b),
         duckdb::Hugeint::Abs(b), lcm) ||
-      lcm >=
-        duckdb::Hugeint::POWERS_OF_TEN[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
+      lcm >= duckdb::kPowersOfTen<
+               duckdb::hugeint_t>[duckdb::Decimal::MAX_WIDTH_DECIMAL]) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("numeric field overflow"));
   }
@@ -220,25 +221,112 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         duckdb::Vector& result) {
   duckdb::BinaryExecutor::Execute<duckdb::hugeint_t, duckdb::hugeint_t,
                                   duckdb::hugeint_t>(
-    args.data[0], args.data[1], result, args.size(), Apply);
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::hugeint_t a, duckdb::hugeint_t b) { return Apply(a, b); });
 }
 
-// cotd(x) -> double -- PG-compatible, ported from Velox PgCotD
-constexpr double kDegreesToRadians = M_PI / 180.0;
+[[noreturn]] void ThrowInputOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("input is out of range"));
+}
 
-void CotDFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                  duckdb::Vector& result) {
+constexpr double kRadiansPerDegree = std::numbers::pi / 180;
+constexpr double kDegreesPerRadian = 180 / std::numbers::pi;
+
+struct FoldedAngle {
+  double angle;
+  double periods;
+};
+
+template<int Period>
+FoldedAngle FoldAngle(double x) {
+  const auto periods = std::rint(x * (1.0 / Period));
+  const auto angle = std::fma(periods, -Period, x);
+  if (std::abs(angle) <= Period / 2) [[likely]] {
+    return {.angle = angle, .periods = periods};
+  }
+  if (std::isnan(x)) {
+    return {.angle = x, .periods = 0};
+  }
+  if (std::isinf(x)) {
+    ThrowInputOutOfRange();
+  }
+  const auto turn = std::remainder(x, 360);
+  return {.angle = std::remainder(turn, Period),
+          .periods = std::rint(turn / Period)};
+}
+
+double SineOf(double angle) {
+  return std::abs(angle) == 30 ? std::copysign(0.5, angle)
+                               : std::sin(angle * kRadiansPerDegree);
+}
+
+double SinDegrees(double x) {
+  const auto [angle, half_turns] = FoldAngle<180>(x);
+  if (angle == 0) [[unlikely]] {
+    return std::copysign(0.0, x);
+  }
+  const auto sine = SineOf(angle);
+  const bool is_turned = static_cast<int64_t>(half_turns) & 1;
+  return is_turned ? -sine : sine;
+}
+
+double CosDegrees(double x) {
+  return SineOf(90 - std::abs(FoldAngle<360>(x).angle));
+}
+
+double InfiniteCotangent(double x) {
+  const auto turned = std::fmod(x, 360);
+  return std::copysign(std::numeric_limits<double>::infinity(),
+                       turned * (90 - std::abs(turned)));
+}
+
+template<bool Cotangent>
+double TangentDegrees(double x) {
+  const auto angle = FoldAngle<180>(x).angle;
+  const auto size = std::abs(angle);
+  if (Cotangent && size == 0) [[unlikely]] {
+    return InfiniteCotangent(x);
+  }
+  const auto tangent =
+    size == 45 ? 1 : std::tan(std::min(size, 90 - size) * kRadiansPerDegree);
+  const auto inverse = 1 / tangent;
+  const bool is_result = (size <= 45) != Cotangent;
+  const auto value = std::copysign(is_result ? tangent : inverse, angle);
+  return Cotangent ? value + 0.0 : value;
+}
+
+double AsinDegrees(double x) {
+  const auto size = std::abs(x);
+  if (size > 1) [[unlikely]] {
+    ThrowInputOutOfRange();
+  }
+  return size == 0.5 ? std::copysign(30, x) : std::asin(x) * kDegreesPerRadian;
+}
+
+double AcosDegrees(double x) {
+  return x > 0.5 && x <= 1 ? std::acos(x) * kDegreesPerRadian
+                           : 90 - AsinDegrees(x);
+}
+
+double AtanDegrees(double x) { return std::atan(x) * kDegreesPerRadian; }
+
+double Atan2Degrees(double y, double x) {
+  return std::atan2(y, x) * kDegreesPerRadian;
+}
+
+template<double (*F)(double)>
+void DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                     duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<double, double>(
-    args.data[0], result, args.size(), [](double x) -> double {
-      if (std::isinf(x)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("input is out of range"));
-      }
-      if (x == 0.0) {
-        return std::numeric_limits<double>::infinity();
-      }
-      return 1.0 / std::tan(x * kDegreesToRadians);
-    });
+    args.data[0], result, args.size(), [](double x) { return F(x); });
+}
+
+void Atan2DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<double, double, double>(
+    args.data[0], args.data[1], result, args.size(),
+    [](double y, double x) { return Atan2Degrees(y, x); });
 }
 
 bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
@@ -310,8 +398,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (modulo < 0 && (!duckdb::TrySubtractOperator::Operation(
                            bin.value, stride_us, bin.value) ||
                          bin <= duckdb::timestamp_t::ninfinity())) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("timestamp out of range"));
+        duckdb::Timestamp::ThrowOutOfRange();
       }
       return bin;
     });
@@ -393,7 +480,8 @@ template<duckdb::interval_t (*Justify)(duckdb::interval_t)>
 void JustifyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
-    args.data[0], result, args.size(), Justify);
+    args.data[0], result, args.size(),
+    [](duckdb::interval_t span) { return Justify(span); });
 }
 
 duckdb::LogicalType DecimalArgument(duckdb::BindScalarFunctionInput& input,
@@ -494,7 +582,7 @@ absl::uint128 Magnitude(duckdb::hugeint_t value) {
 
 absl::uint128 TruncatedQuotient(absl::uint128 dividend, absl::uint128 divisor,
                                 int32_t shift) {
-  const auto& powers = duckdb::Hugeint::POWERS_OF_TEN;
+  const auto& powers = duckdb::kPowersOfTen<duckdb::hugeint_t>;
   if (shift <= 0) {
     const auto scale = powers[-shift].ToUint128();
     return divisor > absl::Uint128Max() / scale ? 0
@@ -914,52 +1002,14 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   const auto physical_type = type.id() == duckdb::LogicalTypeId::TIME_TZ
                                ? duckdb::PhysicalType::INVALID
                                : type.InternalType();
-  switch (physical_type) {
-    case duckdb::PhysicalType::BOOL:
-    case duckdb::PhysicalType::INT8:
-      function.SetFunctionCallback(ClampFunction<int8_t>);
-      break;
-    case duckdb::PhysicalType::INT16:
-      function.SetFunctionCallback(ClampFunction<int16_t>);
-      break;
-    case duckdb::PhysicalType::INT32:
-      function.SetFunctionCallback(ClampFunction<int32_t>);
-      break;
-    case duckdb::PhysicalType::INT64:
-      function.SetFunctionCallback(ClampFunction<int64_t>);
-      break;
-    case duckdb::PhysicalType::INT128:
-      function.SetFunctionCallback(ClampFunction<duckdb::hugeint_t>);
-      break;
-    case duckdb::PhysicalType::UINT8:
-      function.SetFunctionCallback(ClampFunction<uint8_t>);
-      break;
-    case duckdb::PhysicalType::UINT16:
-      function.SetFunctionCallback(ClampFunction<uint16_t>);
-      break;
-    case duckdb::PhysicalType::UINT32:
-      function.SetFunctionCallback(ClampFunction<uint32_t>);
-      break;
-    case duckdb::PhysicalType::UINT64:
-      function.SetFunctionCallback(ClampFunction<uint64_t>);
-      break;
-    case duckdb::PhysicalType::UINT128:
-      function.SetFunctionCallback(ClampFunction<duckdb::uhugeint_t>);
-      break;
-    case duckdb::PhysicalType::FLOAT:
-      function.SetFunctionCallback(ClampFunction<float>);
-      break;
-    case duckdb::PhysicalType::DOUBLE:
-      function.SetFunctionCallback(ClampFunction<double>);
-      break;
-    case duckdb::PhysicalType::VARCHAR:
-      function.SetFunctionCallback(ClampFunction<duckdb::string_t>);
-      break;
-    default:
+  irs::ResolveOr<
+    duckdb::NumericTypes::With<bool, duckdb::string_t>::BoolAsByte>(
+    physical_type,
+    [&]<typename T> { function.SetFunctionCallback(ClampFunction<T>); },
+    [&] {
       function.SetFunctionCallback(ClampSortKeyFunction);
       function.SetInitStateCallback(ClampSortKeyInit);
-      break;
-  }
+    });
   return nullptr;
 }
 
@@ -1036,13 +1086,31 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
   lcm.SetFallible();
   loader.AddFunction(std::move(lcm));
 
-  // cotd(x) -> double
-  duckdb::ScalarFunction cotd{"cotd",
-                              {duckdb::LogicalType::DOUBLE},
-                              duckdb::LogicalType::DOUBLE,
-                              CotDFunction};
-  cotd.SetFallible();
-  loader.AddFunction(std::move(cotd));
+  struct InDegrees {
+    std::string_view name;
+    duckdb::scalar_function_t function;
+  };
+  for (const auto& [name, function] : {
+         InDegrees{"sind", DegreesFunction<SinDegrees>},
+         InDegrees{"cosd", DegreesFunction<CosDegrees>},
+         InDegrees{"tand", DegreesFunction<TangentDegrees<false>>},
+         InDegrees{"cotd", DegreesFunction<TangentDegrees<true>>},
+         InDegrees{"asind", DegreesFunction<AsinDegrees>},
+         InDegrees{"acosd", DegreesFunction<AcosDegrees>},
+         InDegrees{"atand", DegreesFunction<AtanDegrees>},
+       }) {
+    duckdb::ScalarFunction in_degrees{duckdb::Identifier{name},
+                                      {duckdb::LogicalType::DOUBLE},
+                                      duckdb::LogicalType::DOUBLE,
+                                      function};
+    in_degrees.SetFallible();
+    loader.AddFunction(std::move(in_degrees));
+  }
+  loader.AddFunction(duckdb::ScalarFunction{
+    "atan2d",
+    {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
+    duckdb::LogicalType::DOUBLE,
+    Atan2DegreesFunction});
 
   // date_bin(stride interval, source timestamp, origin timestamp) -> timestamp
   {

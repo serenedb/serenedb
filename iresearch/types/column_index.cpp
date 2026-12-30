@@ -62,9 +62,7 @@ const LogicalType& ColumnIndex::GetType() const {
   D_ASSERT(type.id() != LogicalTypeId::INVALID);
   return type;
 }
-void ColumnIndex::AddChildIndex(ColumnIndex new_index) {
-  this->child_indexes.push_back(std::move(new_index));
-}
+
 bool ColumnIndex::IsRowIdColumn() const {
   if (!has_index) {
     return false;
@@ -82,12 +80,6 @@ bool ColumnIndex::IsEmptyColumn() const {
     return false;
   }
   return index == COLUMN_IDENTIFIER_EMPTY;
-}
-bool ColumnIndex::IsVirtualColumn() const {
-  if (!has_index) {
-    return false;
-  }
-  return index >= VIRTUAL_COLUMN_START;
 }
 void ColumnIndex::VerifySinglePath() const {
   if (child_indexes.empty()) {
@@ -139,7 +131,6 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex& path) const {
     a = a.get().GetChildIndexes()[0];
     b = b.get().GetChildIndexes()[0];
   }
-  return true;
 }
 
 std::string ColumnIndex::GetName(const std::string& column_name) const {

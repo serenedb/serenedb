@@ -1,0 +1,134 @@
+control substitution on
+
+
+statement ok
+CREATE SERVER vop_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE SCHEMA vop_${__DATABASE__}.vop_ops;
+
+
+statement ok
+CREATE TABLE vop_${__DATABASE__}.vop_ops.samples (
+  id int PRIMARY KEY,
+  a text CHECK (a ~ '^[ a-z_]+$'),
+  n int CHECK (n / 100 = 0),
+  half int GENERATED ALWAYS AS (n / 2) STORED,
+  tidy text DEFAULT trim('  new ')
+);
+
+
+statement ok
+CREATE UNIQUE INDEX samples_parts ON vop_${__DATABASE__}.vop_ops.samples ((n / 2), (trim(a)), (a LIKE 'a!_%' ESCAPE '!'));
+
+
+statement count 3
+INSERT INTO vop_${__DATABASE__}.vop_ops.samples (id, a, n) VALUES (1, ' xylophone ', 7), (2, 'a_b', -7), (3, 'axb', 99);
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.regex AS SELECT id, a ~ '^a' AS m, a !~* 'X' AS nm FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.patterns AS SELECT id, a LIKE 'a!_%' ESCAPE '!' AS l, a NOT ILIKE 'A!_%' ESCAPE '!' AS nl, a SIMILAR TO 'a(_|x)%' AS s, a NOT SIMILAR TO 'a#_%' ESCAPE '#' AS ns FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.plain AS SELECT id, n / 2 AS half, trim(a) AS t, trim(BOTH 'a' FROM a) AS ta, count(*) OVER () AS rows FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.grouped AS SELECT n / 50 AS g, count(*) AS c FROM vop_${__DATABASE__}.vop_ops.samples WHERE a ~ 'x' GROUP BY n / 50 HAVING count(*) > 0;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.keywords AS SELECT id, nullif(n, 7) AS nu, greatest(n, 0) AS g, least(n, 0) AS l, (id, n) = ROW(1, 7) AS r FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+statement ok
+CREATE VIEW vop_${__DATABASE__}.vop_ops.ordered_sets AS SELECT mode() WITHIN GROUP (ORDER BY n / 50) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS c, percentile_disc(0.5) WITHIN GROUP (ORDER BY n DESC) FILTER (WHERE id > 1) AS d FROM vop_${__DATABASE__}.vop_ops.samples;
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.regex ORDER BY id;
+----
+id	m	nm
+1	f	f
+2	t	t
+3	t	f
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.patterns ORDER BY id;
+----
+id	l	nl	s	ns
+1	f	t	f	t
+2	t	f	t	f
+3	f	t	t	t
+
+
+query
+SELECT id, half, t, ta, rows FROM vop_${__DATABASE__}.vop_ops.plain ORDER BY id;
+----
+id	half	t	ta	rows
+1	3	xylophone	 xylophone 	3
+2	-3	a_b	_b	3
+3	49	axb	xb	3
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.grouped ORDER BY g;
+----
+g	c
+0	1
+1	1
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.keywords ORDER BY id;
+----
+id	nu	g	l	r
+1	NULL	7	0	t
+2	-7	0	-7	f
+3	99	99	0	f
+
+
+query
+SELECT * FROM vop_${__DATABASE__}.vop_ops.ordered_sets;
+----
+m	c	d
+0	7	99
+
+
+query
+SELECT id, half, tidy FROM vop_${__DATABASE__}.vop_ops.samples ORDER BY id;
+----
+id	half	tidy
+1	3	new
+2	-3	new
+3	49	new
+
+
+query
+SELECT def FROM postgres_query('vop_${__DATABASE__}', 'SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = ''vop_ops.samples''::regclass AND contype = ''c''') ORDER BY 1;
+----
+def
+CHECK (((a)::text ~ '^[ a-z_]+$'::text))
+CHECK (((n / 100) = 0))
+
+
+query
+SELECT def FROM postgres_query('vop_${__DATABASE__}', 'SELECT pg_get_indexdef(''vop_ops.samples_parts''::regclass) AS def');
+----
+def
+CREATE UNIQUE INDEX samples_parts ON vop_ops.samples USING btree (((n / 2)), TRIM(BOTH FROM a), (((a)::text ~~ like_escape('a!_%'::text, '!'::text))))
+
+
+statement ok
+DROP SCHEMA vop_${__DATABASE__}.vop_ops CASCADE;
+
+
+statement ok
+DROP SERVER vop_${__DATABASE__};

@@ -273,15 +273,7 @@ struct ICUDatePart : public ICUDateFunc {
       ConstantVector::SetNull(result, ConstantVector::IsNull(input));
     } else {
       result.SetVectorType(VectorType::FLAT_VECTOR);
-      const auto validity = input.Validity();
-      if (validity.CanHaveNull()) {
-        auto& result_validity = FlatVector::ValidityMutable(result);
-        for (idx_t i = 0; i < validity.size(); ++i) {
-          if (!validity.IsValid(i)) {
-            result_validity.SetInvalid(i);
-          }
-        }
-      }
+      FlatVector::ValidityMutable(result).Combine(input, args.size());
     }
 
     auto& child_entries = StructVector::GetEntries(result);
@@ -362,12 +354,13 @@ struct ICUDatePart : public ICUDateFunc {
   }
 
   static void AddDatePartFunctions(const Identifier& name,
-                                   BuiltinFunctions& loader) {
+                                   BuiltinFunctions& loader,
+                                   std::string_view alias_of = {}) {
     ScalarFunctionSet set{name};
     set.AddFunction(GetBinaryPartCodeFunction());
     set.AddFunction(GetStructFunction());
     set.SetFallible();
-    loader.AddFunction(set);
+    loader.AddFunction(set, alias_of);
   }
 
   static std::unique_ptr<FunctionData> BindLastDay(
@@ -458,7 +451,7 @@ void RegisterICUDatePartFunctions(BuiltinFunctions& loader) {
 
   // finally the actual date_part function
   ICUDatePart::AddDatePartFunctions("date_part", loader);
-  ICUDatePart::AddDatePartFunctions("datepart", loader);
+  ICUDatePart::AddDatePartFunctions("datepart", loader, "date_part");
 }
 
 }  // namespace duckdb

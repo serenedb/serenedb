@@ -450,7 +450,8 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
 //! or the write ends
 class ExternalFileCacheAppender {
  public:
-  explicit ExternalFileCacheAppender(std::shared_ptr<InputFile> file);
+  explicit ExternalFileCacheAppender(std::shared_ptr<InputFile> file_p)
+    : file(std::move(file_p)) {}
 
   //! Appends [count] bytes of [data]; readers of an unbacked file see them once
   //! they are appended
@@ -460,7 +461,9 @@ class ExternalFileCacheAppender {
   FileWriteWindow Window();
   //! Appends the first [count] bytes of the last window
   void Commit(idx_t count);
-  FilePin ShareWindow(idx_t count);
+  FilePin ShareWindow(idx_t count) {
+    return current.Share(file->Blocks().OffsetInBlock(size), count);
+  }
   //! The bytes appended
   idx_t Size() const { return size; }
   //! Ends the write; a written file is published at the size appended, as the
@@ -575,11 +578,13 @@ class ExternalFileCache {
   //! of their blocks are in memory; empty otherwise
   std::vector<FilePin> TryPinRange(InputFile& file, idx_t offset, idx_t size);
   //! Whether every block of [offset, offset + size) is in memory, in a
-  //! temporary file or loading
+  //! temporary file, loading or part of a run that a reader is claiming
   bool IsCached(const InputFile& file, idx_t offset, idx_t size) const;
   //! Whether a reader of [offset, offset + size) has nothing to fetch: the
   //! blocks are cached, or a copy of exactly these bytes is in memory
-  bool IsHeld(const InputFile& file, idx_t offset, idx_t size) const;
+  bool IsHeld(const InputFile& file, idx_t offset, idx_t size) const {
+    return IsCached(file, offset, size) || HoldsCopy(file, offset, size);
+  }
   //! Starts fetching the missing blocks of [offset, offset + size), up to the
   //! bytes a file and the cache may have in flight, and returns whether the
   //! bytes were not held. Bytes a copy of which is in memory are not fetched
@@ -637,6 +642,13 @@ class ExternalFileCache {
     //! Whether the budget ran out
     bool exhausted;
   };
+  //! A run that a reader is still claiming
+  struct OtherRun {
+    //! A block of the run its reader has claimed; null when there is no run
+    optional_ptr<BlockMemory> claimed;
+    //! The first block behind the run
+    idx_t end;
+  };
   struct FileRecord {
     ExternalFileCacheFileInfo info;
     //! The blocks of this version of the file, which its open files share
@@ -651,7 +663,12 @@ class ExternalFileCache {
   //! inside a file that is fetched, a whole block of a file that is written
   BlockMemory& MemoryOf(const InputFile& file, ExternalFileCacheSlot& slot,
                         idx_t block, idx_t size);
-  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block);
+  //! Claims block [block] and announces the claims of the [behind] blocks
+  //! behind it, unless another reader has it or its bytes are in memory
+  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block,
+                                         idx_t behind);
+  //! The run of another reader that holds the missing block [block]
+  static OtherRun RunOver(const ExternalFileCacheBlocks& blocks, idx_t block);
   //! Lets the slots of [blocks] go, destroying their blocks and the copies of
   //! them at once or with their last pin; the copies its readers share go the
   //! same way
@@ -687,7 +704,8 @@ class ExternalFileCache {
   //! A gap of up to MERGE_GAP of blocks it does not fetch is bridged when one
   //! request for the blocks on both sides takes fewer pieces than a request for
   //! each side, the rule of Prefetch for ranges; the run takes at most
-  //! MAX_REQUEST and never ends in a gap
+  //! MAX_REQUEST and never ends in a gap. The claim of each block says how far
+  //! the run goes on, so that other readers leave the rest of it alone
   template<typename ADMIT>
   RunPlan PlanRun(InputFile& file, idx_t block, idx_t end, ADMIT&& admit);
   //! Reads the [claimed] blocks of the run of [file] from [first_block] with

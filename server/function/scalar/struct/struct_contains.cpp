@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -26,7 +28,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
                                   const Vector& target, const idx_t count,
                                   Vector& result) {
   // If the return type is not a bool, return the position
-  const auto return_pos = std::is_same<RETURN_TYPE, int32_t>::value;
+  const auto return_pos = std::is_same_v<RETURN_TYPE, int32_t>;
 
   const auto& target_type = target.GetType();
 
@@ -50,7 +52,7 @@ static void TemplatedStructSearch(const Vector& input_vector,
       total_matches++;
     } else {
       member_data_ptrs.push_back(nullptr);
-      member_vectors.push_back(UnifiedVectorFormat());
+      member_vectors.emplace_back();
     }
   }
 
@@ -139,14 +141,14 @@ static void StructNestedOp(const Vector& input_vector,
   for (idx_t i = 0; i < members_size; i++) {
     Vector member_sort_key_vec(LogicalType::BLOB, count);
     CreateSortKeyHelpers::CreateSortKeyWithValidity(
-      members[i], member_sort_key_vec, order_modifiers);
+      members[i], member_sort_key_vec, order_modifiers, members[i].size());
 
     member_sort_key_vectors.push_back(std::move(member_sort_key_vec));
   }
 
   Vector target_sort_key_vec(LogicalType::BLOB, count);
-  CreateSortKeyHelpers::CreateSortKeyWithValidity(target, target_sort_key_vec,
-                                                  order_modifiers);
+  CreateSortKeyHelpers::CreateSortKeyWithValidity(
+    target, target_sort_key_vec, order_modifiers, target.size());
 
   TemplatedStructSearch<string_t, RETURN_TYPE, FIND_NULLS>(
     input_vector, member_sort_key_vectors, target_sort_key_vec, count, result);
@@ -158,60 +160,25 @@ static void StructSearchOp(const Vector& input_vector,
                            const Vector& target, const idx_t count,
                            Vector& result) {
   const auto& target_type = target.GetType().InternalType();
-  switch (target_type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TemplatedStructSearch<int8_t, RETURN_TYPE, FIND_NULLS>(
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    target_type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      return TemplatedStructSearch<T, RETURN_TYPE, FIND_NULLS>(
         input_vector, members, target, count, result);
-    case PhysicalType::INT16:
-      return TemplatedStructSearch<int16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT32:
-      return TemplatedStructSearch<int32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT64:
-      return TemplatedStructSearch<int64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INT128:
-      return TemplatedStructSearch<hugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT8:
-      return TemplatedStructSearch<uint8_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT16:
-      return TemplatedStructSearch<uint16_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT32:
-      return TemplatedStructSearch<uint32_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT64:
-      return TemplatedStructSearch<uint64_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::UINT128:
-      return TemplatedStructSearch<uhugeint_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::FLOAT:
-      return TemplatedStructSearch<float, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::DOUBLE:
-      return TemplatedStructSearch<double, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::VARCHAR:
-      return TemplatedStructSearch<string_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::INTERVAL:
-      return TemplatedStructSearch<interval_t, RETURN_TYPE, FIND_NULLS>(
-        input_vector, members, target, count, result);
-    case PhysicalType::STRUCT:
-    case PhysicalType::LIST:
-    case PhysicalType::ARRAY:
-      return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
-                                                     target, count, result);
-    default:
-      throw NotImplementedException(
-        "This function has not been implemented for logical type %s",
-        magic_enum::enum_name(target_type));
-  }
+    },
+    [&] {
+      switch (target_type) {
+        case PhysicalType::STRUCT:
+        case PhysicalType::LIST:
+        case PhysicalType::ARRAY:
+          return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
+                                                         target, count, result);
+        default:
+          throw NotImplementedException(
+            "This function has not been implemented for logical type %s",
+            magic_enum::enum_name(target_type));
+      }
+    });
 }
 
 template<typename RETURN_TYPE, bool FIND_NULLS = false>
@@ -275,8 +242,8 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   child_list_t<LogicalType> cast_children;
   for (idx_t i = 0; i < struct_children.size(); i++) {
     auto& child = struct_children[i];
-    cast_children.push_back(std::make_pair(
-      child.first, compatible_children[i] ? max_child_type : child.second));
+    cast_children.emplace_back(
+      child.first, compatible_children[i] ? max_child_type : child.second);
     if (compatible_children[i]) {
       bound_function.GetArguments()[1] = max_child_type;
     }

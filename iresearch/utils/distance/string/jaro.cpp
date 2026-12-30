@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string/lanes.hpp"
 #include "iresearch/utils/distance/string/pattern_index.hpp"
@@ -236,7 +237,7 @@ Matches MatchLong(std::span<const Unit> pattern, std::span<const Unit> text,
     const bool hit = at - 1 <= i + bound;
     taken[at] = hit;
     const size_t following = next[at];
-    first = static_cast<Index>(IRS_UNPREDICTABLE(hit) ? following : at);
+    first = static_cast<Index>(__builtin_unpredictable(hit) ? following : at);
     matched[common] = text[i];
     common += hit;
   }

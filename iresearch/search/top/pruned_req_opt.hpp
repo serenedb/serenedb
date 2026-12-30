@@ -30,6 +30,7 @@
 #include "iresearch/search/top/pruned_leaves.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/search/top/score_filter.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {

@@ -678,6 +678,16 @@ duckdb::AggregateObject CountOfRows() {
           duckdb::PhysicalType::INT64};
 }
 
+TEST(AggregateHashTableTest, TheSmallestTableForACountHoldsThatMany) {
+  using Table = duckdb::GroupedAggregateHashTable;
+  for (duckdb::idx_t count = Table::InitialCapacity(); count != 1 << 20;
+       ++count) {
+    const auto capacity = Table::GetCapacityForCount(count);
+    ASSERT_LE(count, Table::ResizeThreshold(capacity));
+    ASSERT_GT(count, Table::ResizeThreshold(capacity / 2));
+  }
+}
+
 TEST(AggregateHashTableTest, SlotsStayFreeWhileTheyFitTheCache) {
   using Table = duckdb::GroupedAggregateHashTable;
   constexpr duckdb::idx_t kCachedBytes = duckdb::idx_t{32} << 20;
@@ -732,7 +742,33 @@ TEST(AggregateHashTableTest, MoreKeptRowsThanFitMakeTheTableGrow) {
   }
 }
 
-std::atomic<size_t> destroyed_states{0};
+struct DestroyedStates final : duckdb::FunctionData {
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<DestroyedStates>(*this);
+  }
+  bool Equals(const duckdb::FunctionData& other) const final {
+    return this == &other;
+  }
+
+  std::vector<duckdb::data_ptr_t> addresses;
+};
+
+DestroyedStates& RecordDestroyedStates(duckdb::AggregateObject& aggregate) {
+  auto data = std::make_unique<DestroyedStates>();
+  auto& destroyed = *data;
+  aggregate.bind_data_wrapper =
+    std::make_shared<duckdb::FunctionDataWrapper>(std::move(data));
+  aggregate.function.SetStateDestructorCallback(
+    [](duckdb::Vector& states, duckdb::AggregateInputData& input,
+       duckdb::idx_t count) {
+      const auto addresses = states.Values<duckdb::data_ptr_t>();
+      auto& destroyed = irs::utils::downCast<DestroyedStates>(*input.bind_data);
+      for (duckdb::idx_t i = 0; i != count; ++i) {
+        destroyed.addresses.push_back(addresses[i].GetValueUnsafe());
+      }
+    });
+  return destroyed;
+}
 
 TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
   constexpr size_t kChunks = 24;
@@ -744,13 +780,10 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
                                        LogicalType::VARCHAR};
   const auto used = [] { return duckdb::BufferPool::Get().Root().Used(); };
   auto counted = CountOfRows();
-  counted.function.SetStateDestructorCallback(
-    [](duckdb::Vector&, duckdb::AggregateInputData&, duckdb::idx_t count) {
-      destroyed_states += count;
-    });
+  auto& destroyed = RecordDestroyedStates(counted);
   for (const size_t given_before_failure : {kRows, kRows / 3}) {
     SCOPED_TRACE(given_before_failure);
-    destroyed_states = 0;
+    destroyed.addresses.clear();
     duckdb::GroupedAggregateHashTable table{context, allocator, types,
                                             std::vector<LogicalType>{},
                                             std::vector{counted}};
@@ -796,8 +829,48 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
     } else {
       EXPECT_THROW(give(), std::runtime_error);
     }
-    EXPECT_EQ(kRows, destroyed_states);
+    EXPECT_EQ(kRows, destroyed.addresses.size());
   }
+}
+
+TEST(AggregateHashTableTest, StatesAreDestroyedOnceAfterAConstantGroupFails) {
+  constexpr size_t kGroups = 100;
+  constexpr size_t kRows = 2;
+  constexpr size_t kFailingRows = 3;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto failing = CountOfRows();
+  failing.function.SetStateClusterUpdateCallback(nullptr);
+  failing.function.SetStateUpdateCallback(
+    [](duckdb::Vector[], duckdb::AggregateInputData&, duckdb::idx_t,
+       duckdb::Vector&, duckdb::idx_t count) {
+      if (count == kFailingRows) {
+        throw std::runtime_error{"enough"};
+      }
+    });
+  const auto& destroyed = RecordDestroyedStates(failing);
+  {
+    duckdb::GroupedAggregateHashTable table{context, allocator, types,
+                                            std::vector<LogicalType>{},
+                                            std::vector{failing}};
+    const auto add_group = [&](size_t group, size_t rows) {
+      duckdb::DataChunk chunk;
+      chunk.InitializeEmpty(types);
+      chunk.data[0].Reference(
+        duckdb::Value::BIGINT(static_cast<int64_t>(group)),
+        duckdb::count_t{rows});
+      chunk.SetChildCardinality(rows);
+      duckdb::DataChunk payload;
+      table.AddChunk(chunk, payload, {0});
+    };
+    for (size_t group = 1; group != kGroups; ++group) {
+      add_group(group, kRows);
+    }
+    EXPECT_THROW(add_group(kGroups, kFailingRows), std::runtime_error);
+  }
+  EXPECT_EQ(kGroups, destroyed.addresses.size());
+  EXPECT_EQ(kGroups, Distinct(destroyed.addresses).size());
 }
 
 TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
@@ -827,7 +900,7 @@ TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
   };
   add_rows();
   table.SetRadixBits(3);
-  table.Repartition();
+  table.Repartition(duckdb::TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   table.Resize(table.Capacity());
   add_rows();
   EXPECT_EQ(kEntries, table.Count());

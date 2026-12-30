@@ -1,0 +1,69 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('id,note,flag' || chr(13) || chr(10) ||
+                    '1,"a,b",true' || chr(13) || chr(10) ||
+                    '2,"a""b",false'))
+TO '${__TEST_DIR__}/sample.csv' (FORMAT BLOB);
+
+query
+SELECT * FROM read_csv_auto('${__TEST_DIR__}/sample.csv', sample_size=1) ORDER BY id LIMIT 10;
+----
+id	note	flag
+1	a,b	t
+2	a"b	f
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/sample.csv',
+                       columns={'c1':'VARCHAR','c2':'VARCHAR','c3':'VARCHAR'},
+                       auto_detect=false, header=false, sample_size=1)
+ORDER BY c1 LIMIT 10;
+----
+c1	c2	c3
+1	a,b	true
+2	a"b	false
+id	note	flag
+
+query
+SELECT i, json_valid(v) AS valid, json_type(v) AS kind, json_extract(v, '$') AS root
+FROM (VALUES (1, '{"a":"it''s","b":[1,null]}'), (2, '[true, false]'), (3, 'null')) t(i,v)
+ORDER BY i;
+----
+i	valid	kind	root
+1	t	OBJECT	{"a":"it's","b":[1,null]}
+2	t	ARRAY	[true,false]
+3	t	NULL	null
+
+query
+SELECT json_valid('{"a":') AS truncated, json_valid('[' || repeat(' ',8190) || ']') AS at_limit,
+       json_valid('[1,,2]') AS missing;
+----
+truncated	at_limit	missing
+f	t	f
+
+statement ok
+COPY (SELECT encode('[{"id":1,"note":"it''s","flag":true},{"id":2,"note":"a,b","flag":false}]'))
+TO '${__TEST_DIR__}/sample.json' (FORMAT BLOB);
+
+query
+SELECT * FROM read_json_auto('${__TEST_DIR__}/sample.json', maximum_sample_files=1, sample_size=1)
+ORDER BY id LIMIT 10;
+----
+id	note	flag
+1	it's	t
+2	a,b	f
+
+statement ok
+COPY (SELECT from_hex('7b2261223a202278ff79227d0a')) TO '${__TEST_DIR__}/bad.json' (FORMAT BLOB);
+
+statement error
+SELECT * FROM read_json_auto('${__TEST_DIR__}/bad.json', maximum_sample_files=1, sample_size=1) LIMIT 10;
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>/bad.json", at byte 9 in record/value 1: invalid utf-8 encoding in string.
+
+
+query
+SELECT json_extract('{"a":[42]}', '$.a[0]')::INTEGER AS value;
+----
+value
+42

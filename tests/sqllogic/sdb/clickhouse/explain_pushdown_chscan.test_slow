@@ -67,7 +67,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff OFFSET 2;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Offset: 2
+STREAMING_LIMIT (est=6) Offset: 2
   CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Projections: id
 
 # 6 rows, offset 2 -> 4 remain.
@@ -98,7 +98,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id + 1 AS x FROM chexp.chtest.vedernikoff LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: x
+PROJECTION (est=3) Projections: x
   CLICKHOUSE_SCAN (est=6) Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
 
 # 3 rows.
@@ -184,7 +184,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT name FROM chexp.chtest.widgets LIMIT 2;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 2
+STREAMING_LIMIT (est=2) Limit: 2
   HASH_GROUP_BY (est=5) Groups: #0; Group Limit: 2
     CLICKHOUSE_SCAN (est=5) Table: chtest.widgets; Projections: name
 
@@ -201,7 +201,7 @@ query
 EXPLAIN (FORMAT compact) SELECT name, count(*) FROM chexp.chtest.widgets GROUP BY name LIMIT 2;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 2
+STREAMING_LIMIT (est=2) Limit: 2
   HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(); Group Limit: 2
     CLICKHOUSE_SCAN (est=5) Table: chtest.widgets; Projections: name; Column Filter: optional: Dynamic Filter (name <= ?)
 

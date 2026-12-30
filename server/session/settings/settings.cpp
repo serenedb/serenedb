@@ -83,7 +83,8 @@ void NoteChange(duckdb::ClientContext& context,
 
 void RunCallback(duckdb::ClientContext& context,
                  const duckdb::ConfigurationOption& option,
-                 duckdb::SetScope scope, duckdb::Value& value, bool is_reset) {
+                 duckdb::SetScope scope, duckdb::Value& value, bool is_reset,
+                 bool only_checks = false) {
   if (option.set_callback) {
     duckdb::SettingCallbackInfo info{
       .config = irs::Runtime::Get().Config(),
@@ -91,6 +92,7 @@ void RunCallback(duckdb::ClientContext& context,
       .context = &context,
       .scope = scope,
       .is_reset = is_reset,
+      .only_checks = only_checks,
     };
     option.set_callback(info, value);
   }
@@ -149,10 +151,11 @@ void StoreCustom(duckdb::ClientContext& context, std::string_view name,
 }
 
 void ResetOption(duckdb::ClientContext& context,
-                 const duckdb::ConfigurationOption& option,
+                 const duckdb::ConfigurationOption& named,
                  duckdb::SetScope scope) {
+  const auto& option = StoredAs(named);
   if (scope == duckdb::SetScope::GLOBAL) {
-    SessionSettings::CheckLock(context, option.name);
+    SessionSettings::CheckLock(context, named.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
     return;
   }
@@ -172,7 +175,7 @@ void ResetOption(duckdb::ClientContext& context,
     return;
   }
   if (!is_default) {
-    SessionSettings::CheckLock(context, option.name);
+    SessionSettings::CheckLock(context, named.name);
   }
   if (has_default) {
     Store(context, option, scope, kept->second, /*is_reset=*/true,
@@ -309,9 +312,11 @@ void SessionSettings::CheckLock(const duckdb::ClientContext& context,
     return;
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
+  const auto& allowed = config.options.allowed_configs;
   if (option && (option->name == duckdb::SearchPathSetting::Name ||
                  option->name == duckdb::SchemaSetting::Name ||
-                 config.options.allowed_configs.contains(option->index))) {
+                 allowed.contains(option->index) ||
+                 allowed.contains(StoredAs(*option).index))) {
     return;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
@@ -339,6 +344,25 @@ duckdb::Value SessionSettings::ValueOf(duckdb::ClientContext& context,
     ERR_HINT("The parameter has the type ", type.ToString(), "."));
 }
 
+static duckdb::Value StoredValue(duckdb::ClientContext& context,
+                                 const duckdb::ConfigurationOption& option,
+                                 const duckdb::Value& value) {
+  auto input =
+    SessionSettings::ValueOf(context, option.name, option.type, value);
+  return option.to_stored ? option.to_stored(input) : input;
+}
+
+void SessionSettings::Check(duckdb::ClientContext& context,
+                            std::string_view name, const duckdb::Value& value) {
+  if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
+    auto input = StoredValue(context, *option, value);
+    if (option->scope != duckdb::SettingScopeTarget::GLOBAL_ONLY) {
+      RunCallback(context, StoredAs(*option), duckdb::SetScope::SESSION, input,
+                  /*is_reset=*/false, /*only_checks=*/true);
+    }
+  }
+}
+
 void SessionSettings::Change(duckdb::ClientContext& context,
                              std::string_view name, duckdb::SetScope scope,
                              const duckdb::Value& value,
@@ -357,12 +381,9 @@ void SessionSettings::Change(duckdb::ClientContext& context,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
   }
-  auto input = ValueOf(context, option->name, option->type, value);
-  if (option->to_stored) {
-    input = option->to_stored(input);
-  }
+  auto input = StoredValue(context, *option, value);
   const auto& stored = StoredAs(*option);
-  CheckLock(context, stored.name);
+  CheckLock(context, option->name);
   if (scope == duckdb::SetScope::GLOBAL) {
     irs::Runtime::Get().Config().SetOption(stored, input, &context);
   } else {
@@ -408,7 +429,7 @@ void SessionSettings::Reset(duckdb::ClientContext& context,
     CheckChange(*check_as, name, option->access, scope);
   }
   RefuseInBlock(context, name, scope, "reset");
-  ResetOption(context, StoredAs(*option), scope);
+  ResetOption(context, *option, scope);
 }
 
 void SessionSettings::ResetAll(duckdb::ClientContext& context,

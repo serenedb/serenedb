@@ -145,13 +145,10 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
   Binder& binder, std::unique_ptr<Expression> expr,
   const LogicalType& target_type, bool try_cast) {
   std::string name;
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-      irs::pg::IsRegLike(target_type)) {
-    const auto& value = downCast<BoundConstantExpression>(*expr).GetValue();
-    if (!value.IsNull() &&
-        value.type().InternalType() == PhysicalType::VARCHAR) {
-      name = StringValue::Get(value);
-    }
+  const auto* value = BoundConstantExpression::TryGetNotNull(*expr);
+  if (value && irs::pg::IsRegLike(target_type) &&
+      value->type().InternalType() == PhysicalType::VARCHAR) {
+    name = StringValue::Get(*value);
   }
   auto cast = AddContextCastToType(binder.context, std::move(expr), target_type,
                                    try_cast, &binder);
@@ -176,6 +173,25 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType& source_type,
          kept == CastFidelity::UnorderedValue || kept == CastFidelity::Value;
 }
 
+static bool TryCastCanFail(const BoundFunctionExpression& cast_expr,
+                           const LogicalType& source_type) {
+  return BoundCastExpression::IsTryCast(cast_expr) &&
+         BoundCastExpression::CastCanThrow(source_type,
+                                           cast_expr.GetReturnType(), false);
+}
+
+bool BoundCastExpression::KeepsValuesDistinct(
+  const BoundFunctionExpression& cast_expr, const Expression& child) {
+  return CastIsInvertible(child.GetReturnType(), cast_expr.GetReturnType()) &&
+         !TryCastCanFail(cast_expr, child.GetReturnType());
+}
+
+bool BoundCastExpression::WidensFloat(const BoundFunctionExpression& cast_expr,
+                                      const Expression& child) {
+  return cast_expr.GetReturnType().id() == LogicalTypeId::DOUBLE &&
+         child.GetReturnType().id() == LogicalTypeId::FLOAT;
+}
+
 bool BoundCastExpression::CanCompareSource(
   const BoundFunctionExpression& cast_expr, ExpressionType comparison) {
   const auto source_type = SourceType(cast_expr);
@@ -186,8 +202,7 @@ bool BoundCastExpression::CanCompareSource(
     !IsEqualityComparison(NegateComparisonExpression(comparison));
   return (kept == CastFidelity::Value ||
           (kept == CastFidelity::UnorderedValue && !by_order)) &&
-         (!IsTryCast(cast_expr) ||
-          !CastCanThrow(source_type, target_type, false));
+         !TryCastCanFail(cast_expr, source_type);
 }
 
 std::optional<Value> BoundCastExpression::TryInvertConstant(
@@ -240,26 +255,37 @@ static bool NestedCastCanThrow(const LogicalType& source_type,
       }
       auto& source_children = StructType::GetChildTypes(source_type);
       auto& target_children = StructType::GetChildTypes(target_type);
-      if (source_children.size() != target_children.size()) {
+      if (source_children.size() != target_children.size() &&
+          (source_children.empty() || target_children.empty() ||
+           StructType::IsUnnamed(source_type) ||
+           StructType::IsUnnamed(target_type))) {
         return true;
       }
-      for (idx_t child_idx = 0; child_idx < source_children.size();
-           child_idx++) {
-        if (BoundCastExpression::CastCanThrow(source_children[child_idx].second,
-                                              target_children[child_idx].second,
-                                              false)) {
+      const auto matches = MatchFields(target_type, source_type);
+      bool matched = false;
+      for (size_t i = 0; i < matches.size(); ++i) {
+        if (!matches[i].IsValid()) {
+          continue;
+        }
+        matched = true;
+        if (BoundCastExpression::CastCanThrow(
+              source_children[i].second,
+              target_children[matches[i].GetIndex()].second, false)) {
           return true;
         }
       }
-      return false;
+      return !matched;
     }
     case LogicalTypeId::MAP:
       if (target_type.id() != LogicalTypeId::MAP) {
         return true;
       }
-      // Map keys cannot be NULL, so a failing key cast throws even when the
-      // value cast would default to NULL
-      return BoundCastExpression::CastCanThrow(MapType::KeyType(source_type),
+      // Map keys must stay unique and cannot be NULL, so a key cast that can
+      // make two keys equal or fail throws even when the value cast would
+      // default to NULL
+      return !BoundCastExpression::CastIsInvertible(
+               MapType::KeyType(source_type), MapType::KeyType(target_type)) ||
+             BoundCastExpression::CastCanThrow(MapType::KeyType(source_type),
                                                MapType::KeyType(target_type),
                                                false) ||
              BoundCastExpression::CastCanThrow(MapType::ValueType(source_type),
@@ -303,6 +329,10 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   if (target_type.id() == LogicalTypeId::VARCHAR) {
     return false;
   }
+  if (source_type.id() == LogicalTypeId::GEOMETRY &&
+      target_type.id() == LogicalTypeId::GEOMETRY) {
+    return false;
+  }
   // Casting from a string requires parsing it, which throws whenever the string
   // is not a valid representation of the target type. Types that sit above
   // VARCHAR in the coercion lattice (e.g. UUID, BLOB, BIT, nested types) would
@@ -334,11 +364,7 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   // Casting to a TIMESTAMP overflows for values outside of the timestamp range,
   // even when widening the type, e.g. a DATE far in the future does not fit in
   // a TIMESTAMP
-  if (LogicalType::TypeIsTimestamp(target_type) ||
-      target_type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
-    return true;
-  }
-  if (target_type.id() == LogicalTypeId::TIME_TZ) {
+  if (target_type.IsTimestamp() || target_type.id() == LogicalTypeId::TIME_TZ) {
     return true;
   }
   // A cast only succeeds for every input if the target type can represent every

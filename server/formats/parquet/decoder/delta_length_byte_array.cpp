@@ -32,10 +32,11 @@ namespace duckdb {
 class Vector;
 
 DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader& reader)
-  : reader(reader), length_buffer(reader.encoding_buffers[0]), length_idx(0) {}
+  : reader(reader), length_buffer(reader.encoding_buffers[0]) {}
 
 void DeltaLengthByteArrayDecoder::InitializePage() {
-  if (reader.Type().InternalType() != PhysicalType::VARCHAR) {
+  reads_lengths = reader.ReadsByteLengths();
+  if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reads_lengths) {
     throw std::runtime_error(
       "Delta Length Byte Array encoding is only supported for string/blob "
       "data");
@@ -70,11 +71,56 @@ bool TouchesUtf8Boundary(const char* data, uint32_t len) {
 void DeltaLengthByteArrayDecoder::Read(
   std::shared_ptr<ResizeableBuffer>& block_ref, uint8_t* defines,
   idx_t read_count, Vector& result, idx_t result_offset) {
+  if (reads_lengths) {
+    if (defines) {
+      ReadLengthsInternal<true>(defines, read_count, result, result_offset);
+    } else {
+      ReadLengthsInternal<false>(defines, read_count, result, result_offset);
+    }
+    return;
+  }
   if (defines) {
     ReadInternal<true>(block_ref, defines, read_count, result, result_offset);
   } else {
     ReadInternal<false>(block_ref, defines, read_count, result, result_offset);
   }
+}
+
+template<bool HAS_DEFINES>
+void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
+  uint8_t* const defines, const idx_t read_count, Vector& result,
+  const idx_t result_offset) {
+  auto& block = *reader.block;
+  const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
+  auto result_data =
+    FlatVector::Writer<int64_t>(result, read_count, result_offset);
+  if (!HAS_DEFINES && length_idx + read_count > byte_array_count) {
+    throw IOException(
+      "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte array "
+      "lengths "
+      "(attempted read of %d from %d entries) - corrupt file?",
+      length_idx + read_count, byte_array_count);
+  }
+  idx_t skip_bytes = 0;
+  for (idx_t row_idx = 0; row_idx < read_count; row_idx++) {
+    if constexpr (HAS_DEFINES) {
+      if (defines[result_offset + row_idx] != reader.MaxDefine()) {
+        result_data.WriteNull();
+        continue;
+      }
+      if (length_idx >= byte_array_count) {
+        throw IOException(
+          "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
+          "array lengths "
+          "(attempted read of %d from %d entries) - corrupt file?",
+          length_idx, byte_array_count);
+      }
+    }
+    const auto str_len = length_data[length_idx++];
+    result_data.WriteValue(static_cast<int64_t>(str_len));
+    skip_bytes += str_len;
+  }
+  block.inc(skip_bytes);
 }
 
 template<bool HAS_DEFINES>
@@ -84,7 +130,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
   auto& block = *block_ref;
   const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
 
-  if (!HAS_DEFINES) {
+  if constexpr (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + read_count > byte_array_count) {
       throw IOException(
@@ -112,7 +158,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
 
   for (idx_t row_idx = 0; row_idx < read_count; row_idx++) {
     const auto result_idx = result_offset + row_idx;
-    if (HAS_DEFINES) {
+    if constexpr (HAS_DEFINES) {
       if (defines[result_idx] != reader.MaxDefine()) {
         result_data.WriteNull();
         continue;
@@ -161,7 +207,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
   auto& block = *reader.block;
   const auto length_data = reinterpret_cast<uint32_t*>(length_buffer.ptr);
 
-  if (!HAS_DEFINES) {
+  if constexpr (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + skip_count > byte_array_count) {
       throw IOException(
@@ -174,7 +220,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
 
   idx_t skip_bytes = 0;
   for (idx_t row_idx = 0; row_idx < skip_count; row_idx++) {
-    if (HAS_DEFINES) {
+    if constexpr (HAS_DEFINES) {
       if (defines[row_idx] != reader.MaxDefine()) {
         continue;
       }

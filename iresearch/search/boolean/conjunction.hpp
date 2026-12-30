@@ -29,6 +29,8 @@
 #include <vector>
 
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
+#include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/bitset/window_set.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
@@ -39,9 +41,36 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
+#include "iresearch/search/queries/boolean.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::detail {
+
+template<typename Term>
+bool HoldsList(const QueryBuilder& child, const Term& list,
+               const TermReader& field) {
+  const auto among = [&](auto terms, const TermReader* own) {
+    return !FoldIsBuilt(TermsKey(terms)) &&
+           absl::c_any_of(terms, [&](const auto& term) {
+             return CookieOf(term) == CookieOf(list) &&
+                    &FieldOf(term, own) == &field;
+           });
+  };
+  if (child.Kind() == QueryKind::Terms) {
+    const auto& state = irs::utils::downCast<MultiTermQuery>(child).State();
+    return among(std::span<const MultiTermState::Entry>{state.Terms()},
+                 state.Reader());
+  }
+  if (child.Kind() != QueryKind::Boolean) {
+    return false;
+  }
+  const auto& query = irs::utils::downCast<BooleanQuery>(child);
+  return query.MinShouldMatch() == 1 && query.Bucket(Occur::Must).empty() &&
+         query.Bucket(Occur::MustNot).empty() &&
+         among(query.Terms(Occur::Should), nullptr);
+}
 
 template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename LeadClause, typename Make>
@@ -56,8 +85,9 @@ Result BuildConjunction(std::span<const Term> terms,
   const auto rest = head_term ? terms.subspan(1) : terms;
   const auto rest_filters = head_term ? filters : filters.subspan(1);
   const auto rest_size = rest.size() + rest_filters.size();
-  const uint64_t reach =
-    kScored ? HeadCandidates(terms, filters) : HeadEstimate(terms, filters);
+  const bool split = !FoldReachesSegment(static_cast<doc_id_t>(segment.Docs()));
+  uint64_t reach = kScored || split ? HeadCandidates(terms, filters)
+                                    : HeadEstimate(terms, filters);
   const auto clause = [&](const Term& term) {
     return ClauseOf(term, field, scoring.scorer, scoring.boost);
   };
@@ -80,7 +110,7 @@ Result BuildConjunction(std::span<const Term> terms,
     rest_size != 0 && rest_filters.empty() &&
     (!kScored || absl::c_all_of(rest, [&](const Term& term) {
       const auto one = clause(term);
-      return one.stats.stats != nullptr && FreqOf(*one.state.reader) &&
+      return one.stats.stats && FreqOf(*one.state.reader) &&
              ScoresPerDoc(one.stats.scorer);
     }));
 
@@ -114,21 +144,30 @@ Result BuildConjunction(std::span<const Term> terms,
   const auto build_erased = [&]<typename Head>(auto&& head) -> Result {
     std::vector<ProbeNode::ptr> probes;
     probes.reserve(rest_size);
-    const auto take = [&](ProbeNode::ptr node) {
+    const auto take = [&](ProbeNode::ptr node, uint64_t docs) {
       if (!node) {
         return false;
       }
       probes.emplace_back(std::move(node));
+      if (split) {
+        reach = RowsLeft(reach, docs, segment.Docs());
+      }
       return true;
     };
     if (!VisitOrderedOf(
           rest, rest_filters, true, 0, std::numeric_limits<size_t>::max(),
           [&](const Term& term) {
-            return take(probe_clause(clause(term), nullptr, reach));
+            return take(probe_clause(clause(term), nullptr, reach),
+                        CookieOf(term).docs_count);
           },
           [&](const QueryBuilder& child) {
-            return take(probe_clause(
-              PostingClause{TermState{nullptr, PostingMeta{}}}, &child, reach));
+            const bool passes =
+              !kScored && split && head_term &&
+              HoldsList(child, terms.front(), FieldOf(terms.front(), field));
+            return take(
+              probe_clause(PostingClause{TermState{nullptr, PostingMeta{}}},
+                           &child, passes ? 1 : reach),
+              child.EstimateMax());
           })) {
       return {};
     }

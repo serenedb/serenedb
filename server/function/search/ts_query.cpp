@@ -627,15 +627,19 @@ void PrepareSearchRewrites(duckdb::OptimizerPassInput& input,
             "inverted-indexed column."));
 }
 
-duckdb::ScalarFunction TSQConstructor(std::vector<duckdb::LogicalType> args) {
-  return duckdb::ScalarFunction(std::move(args), MakeTSQueryType(),
-                                TSQueryStubFn);
+duckdb::ScalarFunction TSQConstructor(
+  duckdb::Identifier name, std::vector<duckdb::LogicalType> args,
+  duckdb::LogicalType type = MakeTSQueryType()) {
+  duckdb::ScalarFunction fn{std::move(name), std::move(args), std::move(type),
+                            TSQueryStubFn};
+  fn.SetPlannerOnly(true);
+  return fn;
 }
 
-duckdb::ScalarFunction TSQConstructor(duckdb::Identifier name,
-                                      std::vector<duckdb::LogicalType> args) {
-  return duckdb::ScalarFunction(std::move(name), std::move(args),
-                                MakeTSQueryType(), TSQueryStubFn);
+duckdb::ScalarFunction TSQConstructor(
+  std::vector<duckdb::LogicalType> args,
+  duckdb::LogicalType type = MakeTSQueryType()) {
+  return TSQConstructor(duckdb::Identifier{}, std::move(args), std::move(type));
 }
 
 void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
@@ -837,8 +841,8 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
 }
 
 void RegisterTSQueryAliasCasts(duckdb::BuiltinFunctions& loader) {
-  const auto tsq = MakeTSQueryType();
-  const auto modifier = MakeModifierTSQueryType();
+  const auto& tsq = MakeTSQueryType();
+  const auto& modifier = MakeModifierTSQueryType();
 
   for (const auto& target : {tsq, modifier}) {
     loader.AddCastFunction(duckdb::LogicalType::VARCHAR, target,
@@ -1097,8 +1101,7 @@ void RegisterTSQueryConstructors(duckdb::BuiltinFunctions& loader) {
     const std::array<duckdb::LogicalType, 2> opts{
       MakeTSQueryType(), duckdb::LogicalType::LIST(MakeTSQueryType())};
     auto register_one = [&](std::vector<duckdb::LogicalType> args) {
-      auto fn = duckdb::ScalarFunction(std::move(args), MakeTSQueryType(),
-                                       TSQueryStubFn);
+      auto fn = TSQConstructor(std::move(args));
       // Without SPECIAL_HANDLING, DuckDB folds any call with a NULL
       // arg to NULL at bind time; we'd never see the user's bucket
       // structure (e.g. `compound(list, NULL, NULL)` -> NULL).
@@ -1134,19 +1137,14 @@ void RegisterTSQueryConstructors(duckdb::BuiltinFunctions& loader) {
       set.AddFunction(TSQConstructor({first_arg}));
       set.AddFunction(
         TSQConstructor({first_arg, duckdb::LogicalType::VARCHAR}));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::LIST(first_arg)},
-        duckdb::LogicalType::LIST(MakeTSQueryType()), TSQueryStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::LIST(first_arg), duckdb::LogicalType::VARCHAR},
-        duckdb::LogicalType::LIST(MakeTSQueryType()), TSQueryStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ARRAY(first_arg, duckdb::optional_idx{})},
-        duckdb::LogicalType::LIST(MakeTSQueryType()), TSQueryStubFn));
-      set.AddFunction(duckdb::ScalarFunction(
-        {duckdb::LogicalType::ARRAY(first_arg, duckdb::optional_idx{}),
-         duckdb::LogicalType::VARCHAR},
-        duckdb::LogicalType::LIST(MakeTSQueryType()), TSQueryStubFn));
+      for (const auto& texts :
+           {duckdb::LogicalType::LIST(first_arg),
+            duckdb::LogicalType::ARRAY(first_arg, duckdb::optional_idx{})}) {
+        const auto tokens = duckdb::LogicalType::LIST(MakeTSQueryType());
+        set.AddFunction(TSQConstructor({texts}, tokens));
+        set.AddFunction(
+          TSQConstructor({texts, duckdb::LogicalType::VARCHAR}, tokens));
+      }
     }
     loader.AddFunction(std::move(set));
   }
@@ -1239,12 +1237,8 @@ void RegisterTSQueryOperators(duckdb::BuiltinFunctions& loader) {
     loader.AddFunction(std::move(set));
   }
 
-  {
-    duckdb::ScalarFunction fn(duckdb::Identifier{kTSQueryNot},
-                              {MakeTSQueryType()}, MakeTSQueryType(),
-                              TSQueryStubFn);
-    loader.AddFunction(std::move(fn));
-  }
+  loader.AddFunction(
+    TSQConstructor(duckdb::Identifier{kTSQueryNot}, {MakeTSQueryType()}));
 
   loader.AddFunction(duckdb::ScalarFunction(
     duckdb::Identifier{kTSQueryBoost},
@@ -1291,9 +1285,9 @@ void RegisterTSQueryOperators(duckdb::BuiltinFunctions& loader) {
   }
 
   loader.AddFunction(
-    duckdb::ScalarFunction(duckdb::Identifier{kTSQueryMatch},
-                           {duckdb::LogicalType::ANY, MakeTSQueryType()},
-                           duckdb::LogicalType::BOOLEAN, TSQueryStubFn));
+    TSQConstructor(duckdb::Identifier{kTSQueryMatch},
+                   {duckdb::LogicalType::ANY, MakeTSQueryType()},
+                   duckdb::LogicalType::BOOLEAN));
 }
 
 // Stub registrations for sugar predicates -- the filter builder

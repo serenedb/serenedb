@@ -121,8 +121,7 @@ class JSONPathIterator {
 enum class JSONPathForm : uint8_t {
   AS_GIVEN,
   INDEX,
-  POINTER_KEY,
-  QUOTED_KEY,
+  KEY,
 };
 
 inline JSONPathForm GetJSONPathForm(const char* ptr, idx_t len, bool integral) {
@@ -132,8 +131,7 @@ inline JSONPathForm GetJSONPathForm(const char* ptr, idx_t len, bool integral) {
   if (integral) {
     return JSONPathForm::INDEX;
   }
-  return memchr(ptr, '"', len) ? JSONPathForm::POINTER_KEY
-                               : JSONPathForm::QUOTED_KEY;
+  return JSONPathForm::KEY;
 }
 
 //! Common JSON functionality for most JSON functions
@@ -151,20 +149,14 @@ struct JSONCommon {
  public:
   //! Constant JSON type strings
   static constexpr const char* TYPE_STRING_NULL = "NULL";
-  static constexpr const char* TYPE_STRING_BOOLEAN = "BOOLEAN";
-  static constexpr const char* TYPE_STRING_BIGINT = "BIGINT";
-  static constexpr const char* TYPE_STRING_UBIGINT = "UBIGINT";
-  static constexpr const char* TYPE_STRING_DOUBLE = "DOUBLE";
-  static constexpr const char* TYPE_STRING_HUGEINT = "HUGEINT";
-  static constexpr const char* TYPE_STRING_VARCHAR = "VARCHAR";
   static constexpr const char* TYPE_STRING_ARRAY = "ARRAY";
   static constexpr const char* TYPE_STRING_OBJECT = "OBJECT";
 
-  static inline const char* ValTypeToString(const JSONNode& val) {
+  static const char* ValTypeToString(const JSONNode& val) {
     return JSONTypeName(val.type);
   }
 
-  static inline string_t ValTypeToStringT(const JSONNode& val) {
+  static string_t ValTypeToStringT(const JSONNode& val) {
     return string_t(ValTypeToString(val));
   }
 
@@ -194,9 +186,9 @@ struct JSONCommon {
   }
 
  public:
-  static inline const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
-                                                   const string_t& input,
-                                                   JSONParseError& error) {
+  static const JSONNode* ReadDocumentUnsafe(JSONTreeParser& parser,
+                                            const string_t& input,
+                                            JSONParseError& error) {
     return parser.ParseBorrowed(input.GetData(), input.GetSize(), error);
   }
   static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
@@ -208,8 +200,8 @@ struct JSONCommon {
     }
     return *root;
   }
-  static inline const JSONNode& ReadDocument(JSONTreeParser& parser,
-                                             const string_t& input) {
+  static const JSONNode& ReadDocument(JSONTreeParser& parser,
+                                      const string_t& input) {
     return ReadDocument(parser, input.GetData(), input.GetSize());
   }
   static inline const JSONNode& ReadBorrowedDocument(JSONTreeParser& parser,
@@ -263,8 +255,8 @@ struct JSONCommon {
     });
     return result;
   }
-  static inline string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
-                                  Vector& vector) {
+  static string_t WriteVal(const JSONNode& val, JSONStringWriter& writer,
+                           Vector& vector) {
     return WriteTo(vector, 0, writer, [&] { writer.Value(val); });
   }
   static std::string Truncate(std::string_view text, idx_t max_len) {

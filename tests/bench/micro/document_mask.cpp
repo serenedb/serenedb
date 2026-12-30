@@ -43,6 +43,7 @@
 #include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -249,7 +250,7 @@ class BitsetProbeMask {
  public:
   explicit BitsetProbeMask(std::span<const doc_id_t> deleted)
     : _bytes{size_t{(kDocs + kBits - 1) / kBits} * sizeof(uint64_t)},
-      _docs{MakeStorage(deleted)} {}
+      _docs{irs::detail::BitsetStorage::Share(MakeStorage(deleted), false)} {}
 
   class Cursor {
    public:

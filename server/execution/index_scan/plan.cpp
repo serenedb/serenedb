@@ -90,9 +90,9 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
 std::unique_ptr<duckdb::TableFilter> MakeNotNullFilter(
   const duckdb::LogicalType& type) {
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::ExpressionFilter::CreateNullCheckExpression(
-      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
-      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL));
+    std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL,
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL)));
 }
 
 std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
@@ -136,17 +136,12 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
   if (children.size() != 1) {
     return irs::NullCheckKind::None;
   }
-  const auto* ref = children.front().get();
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (duckdb::BoundCastExpression::CastCanThrow(
-          child.GetReturnType(), ref->GetReturnType(), false)) {
-      return irs::NullCheckKind::None;
-    }
-    ref = &child;
-  }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    *children.front(), [](const auto& cast, const auto& child) {
+      return !duckdb::BoundCastExpression::CastCanThrow(
+        child.GetReturnType(), cast.GetReturnType(), false);
+    });
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
     return irs::NullCheckKind::None;
   }
   return type == duckdb::ExpressionType::OPERATOR_IS_NULL
@@ -202,6 +197,19 @@ void WrapScoreRefsWithEmit(std::unique_ptr<duckdb::Expression>& expr,
     });
 }
 
+void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
+                          const duckdb::TableFilter& filter,
+                          duckdb::LogicalType type) {
+  const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
+                        filter, "BindExpressionFilter")
+                        .expr;
+  cf.filter = &filter;
+  cf.type = std::move(type);
+  cf.null_check = DetectNullCheck(expr);
+  cf.not_null = MakeNotNullFilter(cf.type);
+  cf.split = cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
+}
+
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
   const auto score_emit = bind_data.score.vector
@@ -246,7 +254,6 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
     } else {
       auto& cf = state.col_filters.emplace_back();
       cf.field = col_id;
-      cf.filter = &entry.Filter();
       const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
                             entry.Filter(), "BuildTableFilter")
                             .expr;
@@ -255,6 +262,15 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       cf.optional =
         duckdb::ExpressionFilter::IsRootNonSelectivityOptionalFilter(
           entry.Filter());
+      auto type = bind_data.columns.types[bind_index];
+      if (proj_idx < state.projected_column_indexes.size()) {
+        const auto& column_index = state.projected_column_indexes[proj_idx];
+        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
+          DecodeExtractPath(column_index, type, cf.extract_path);
+          type = column_index.GetScanType();
+        }
+      }
+      BindExpressionFilter(cf, entry.Filter(), std::move(type));
       if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(expr)) {
         const auto& per_row = state.dynamic_filters.emplace_back(
           std::make_unique<duckdb::ExpressionFilter>(
@@ -264,31 +280,8 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
               .column_indexes));
         cf.filter = per_row.get();
       }
-      cf.null_check = DetectNullCheck(expr);
-      cf.type = bind_data.columns.types[bind_index];
-      if (proj_idx < state.projected_column_indexes.size()) {
-        const auto& column_index = state.projected_column_indexes[proj_idx];
-        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
-          DecodeExtractPath(column_index, bind_data.columns.types[bind_index],
-                            cf.extract_path);
-          cf.type = column_index.GetScanType();
-        }
-      }
-      cf.not_null = MakeNotNullFilter(cf.type);
     }
   }
-}
-
-void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
-                          const duckdb::TableFilter& filter,
-                          duckdb::LogicalType type) {
-  cf.filter = &filter;
-  cf.type = std::move(type);
-  cf.null_check =
-    DetectNullCheck(*duckdb::ExpressionFilter::GetExpressionFilter(
-                       filter, "BindExpressionFilter")
-                       .expr);
-  cf.not_null = MakeNotNullFilter(cf.type);
 }
 
 void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
@@ -395,6 +388,18 @@ const irs::Filter& MatchAllFilter() {
   return kInstance;
 }
 
+bool AnswersFilter(const irs::ScanColumn& output,
+                   const duckdb::TableFilter& filter) {
+  const auto& expr =
+    *duckdb::ExpressionFilter::GetExpressionFilter(filter, "AnswersFilter")
+       .expr;
+  if (DetectNullCheck(expr) != irs::NullCheckKind::None) {
+    return true;
+  }
+  const auto split = irs::ScanFilter::Of(expr);
+  return split && (split->TestsEmptiness() || output.Answers(split->input));
+}
+
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
   static constexpr auto kNone = std::numeric_limits<float>::lowest();
   exact = false;
@@ -417,37 +422,21 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
   if (!duckdb::BoundComparisonExpression::IsComparison(expr)) {
     return kNone;
   }
-  const auto& cmp = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto* ref = &duckdb::BoundComparisonExpression::Left(cmp);
-  const auto* cst = &duckdb::BoundComparisonExpression::Right(cmp);
-  auto type = expr.GetExpressionType();
-  if (ref->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    std::swap(ref, cst);
-    type = duckdb::FlipComparisonExpression(type);
-  }
+  const auto [score, bound, type] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   if (type != duckdb::ExpressionType::COMPARE_GREATERTHAN &&
       type != duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
     return kNone;
   }
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (ref->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
-        child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
-      return kNone;
-    }
-    ref = &child;
-  }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF ||
-      cst->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    score, duckdb::BoundCastExpression::WidensFloat);
+  const auto* val = duckdb::BoundConstantExpression::TryGetNotNull(bound);
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF || !val ||
+      !val->type().IsNumeric()) {
     return kNone;
   }
-  const auto& val =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(*cst).GetValue();
-  if (val.IsNull() || !val.type().IsNumeric()) {
-    return kNone;
-  }
-  const double c = val.GetValue<double>();
+  const double c = val->GetValue<double>();
   if (std::isnan(c)) {
     return kNone;
   }
@@ -525,16 +514,16 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
     } else if (col_id == kColumnIdentifierDocAddress) {
       state.doc_address_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierRowId) {
       state.row_id_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierTableOid) {
       state.tableoid_output_idx = proj;
       state.tableoid_value = bind_data.relation.oid;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id ==
                  duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX ||
                col_id == kColumnIdentifierPkRowNumber) {
@@ -550,16 +539,17 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       (file_index ? state.file_index_output_idx : state.row_number_output_idx) =
         proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(file_index ? duckdb::LogicalType::UBIGINT
-                                                 : duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(file_index
+                                           ? duckdb::LogicalType::UBIGINT
+                                           : duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_NUMBER) {
       state.numbering_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+      state.projected_types.emplace_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_EMPTY) {
       state.empty_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
-      state.projected_types.push_back(duckdb::LogicalType::BOOLEAN);
+      state.projected_types.emplace_back(duckdb::LogicalType::BOOLEAN);
       continue;
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID &&
                bind_data.relation.IsIndex()) {
@@ -586,7 +576,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
         if (col_index.IsPushdownExtract() && col_index.HasChildren()) {
           state.projected_types.push_back(col_index.GetScanType());
         } else {
-          state.projected_types.push_back(bind_data.columns.types[col_id]);
+          state.projected_types.push_back(bind_data.columns.Output(col_id).Type(
+            bind_data.columns.types[col_id]));
         }
       }
     } else {
@@ -627,6 +618,31 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
   state.remote = bind_data.relation.store->Remote();
 }
 
+void EnsureLookupable(const ScanGlobalState& state, const ScanBindData& ss) {
+  if (!state.needs_lookup) {
+    return;
+  }
+  const auto pk_kind = ss.relation.config->pk;
+  if (pk_kind == search::PkColumnKind::None) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("inverted index \"", ss.relation.name,
+              "\" was created WITH (store_pk = 'none'), so it does not store "
+              "row PKs and hits cannot be mapped back to source rows; select "
+              "only INCLUDE'd columns, counts or scores through this index"));
+  }
+  if (pk_kind == search::PkColumnKind::Unable) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("materialising real columns from this view-backed inverted "
+              "index is not yet supported -- view body must be a simple "
+              "`SELECT * FROM <reader>(literal_args)` over a recognised "
+              "fast-path source (read_parquet/csv/json/...)"),
+      ERR_HINT("A table on another server needs a primary key, or the index "
+               "WITH (key_columns = '...')."));
+  }
+}
+
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                     const ScanBindData& bind_data) {
   if (state.generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX) {
@@ -661,7 +677,10 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
         continue;
       }
       const auto col_id = bind_data.columns.ids[bind_col];
-      irs::ColumnstoreProjection cp{.output_slot = proj, .column_id = col_id};
+      irs::ColumnstoreProjection cp{
+        .output_slot = proj,
+        .column_id = col_id,
+        .output = bind_data.columns.Output(bind_col)};
       if (proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
@@ -691,7 +710,10 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       if (!state.in_output[proj]) {
         continue;
       }
-      irs::ColumnstoreProjection cp{.output_slot = proj, .column_id = col_id};
+      irs::ColumnstoreProjection cp{
+        .output_slot = proj,
+        .column_id = col_id,
+        .output = bind_data.columns.Output(bind_col)};
       if (info->store_values && proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {

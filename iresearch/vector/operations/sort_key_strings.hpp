@@ -26,24 +26,24 @@ struct SortKeyWord {
   static constexpr data_t BLOB_ESCAPE_CHARACTER = 1;
 
   //! Flags every byte of `word` that has to be escaped (\x00 or \x01)
-  static inline uint64_t EscapedBytes(uint64_t word) {
+  static uint64_t EscapedBytes(uint64_t word) {
     // clearing the lowest bit maps both \x00 and \x01 - and nothing else - onto
     // \x00
     return SwarWord::ZeroBytes(word & ~SwarWord::LSB);
   }
 
   //! Adds one to every byte of `word`, wrapping around within each byte
-  static inline uint64_t IncrementBytes(uint64_t word) {
+  static uint64_t IncrementBytes(uint64_t word) {
     return ((word & SwarWord::LOW7) + SwarWord::LSB) ^ (word & SwarWord::MSB);
   }
 
   template<bool FLIP_BYTES>
-  static inline data_t FlipByte(data_t byte) {
+  static data_t FlipByte(data_t byte) {
     return FLIP_BYTES ? static_cast<data_t>(~byte) : byte;
   }
 
   template<bool FLIP_BYTES>
-  static inline uint64_t FlipWord(uint64_t word) {
+  static uint64_t FlipWord(uint64_t word) {
     return FLIP_BYTES ? ~word : word;
   }
 };
@@ -205,42 +205,49 @@ struct SortKeyBlobOperator {
   }
 
   template<bool FLIP_BYTES>
+  static idx_t GetPlainLength(const_data_ptr_t input, idx_t input_size) {
+    idx_t pos = 0;
+    for (; pos + SwarWord::SIZE <= input_size; pos += SwarWord::SIZE) {
+      const auto word =
+        SortKeyWord::FlipWord<FLIP_BYTES>(Load<uint64_t>(input + pos));
+      if (const auto escapes = SortKeyWord::EscapedBytes(word)) {
+        return pos + SwarWord::FirstFlagged(escapes);
+      }
+    }
+    return pos;
+  }
+
+  template<bool FLIP_BYTES>
   static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector& result,
                       TYPE& result_value) {
-    // scan until we find the delimiter, keeping in mind escapes
-    data_t string_delimiter = SortKeyWord::STRING_DELIMITER;
-    data_t escape_character = SortKeyWord::BLOB_ESCAPE_CHARACTER;
-    if (FLIP_BYTES) {
-      string_delimiter = static_cast<data_t>(~string_delimiter);
-      escape_character = static_cast<data_t>(~escape_character);
+    const auto string_delimiter =
+      SortKeyWord::FlipByte<FLIP_BYTES>(SortKeyWord::STRING_DELIMITER);
+    const auto escape_character =
+      SortKeyWord::FlipByte<FLIP_BYTES>(SortKeyWord::BLOB_ESCAPE_CHARACTER);
+    const auto plain_len = GetPlainLength<FLIP_BYTES>(input, input_size);
+    D_ASSERT(plain_len < input_size);
+    idx_t encoded_len = plain_len;
+    idx_t escapes = 0;
+    for (bool escaped = false;
+         escaped || input[encoded_len] != string_delimiter; encoded_len++) {
+      D_ASSERT(encoded_len + 1 < input_size);
+      escaped = !escaped && input[encoded_len] == escape_character;
+      escapes += escaped;
     }
-    D_ASSERT(input_size > 0);
-    idx_t blob_len = 0;
-    idx_t pos;
-    for (pos = 0; input[pos] != string_delimiter; pos++) {
-      blob_len++;
-      if (input[pos] == escape_character) {
-        // escape character - skip the next byte
-        pos++;
-      }
-      D_ASSERT(pos + 1 < input_size);
+    result_value = StringVector::EmptyString(result, encoded_len - escapes);
+    const auto str_data = data_ptr_cast(result_value.GetDataWriteable());
+    idx_t pos = 0;
+    for (; pos < plain_len; pos++) {
+      str_data[pos] = SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]);
     }
-    // now allocate the blob data and fill it with the decoded data
-    result_value = StringVector::EmptyString(result, blob_len);
-    auto str_data = data_ptr_cast(result_value.GetDataWriteable());
-    for (idx_t input_pos = 0, result_pos = 0; input_pos < pos; input_pos++) {
-      if (input[input_pos] == escape_character) {
-        // if we encounter an escape character - copy the NEXT byte
-        input_pos++;
-      }
-      if (FLIP_BYTES) {
-        str_data[result_pos++] = static_cast<data_t>(~input[input_pos]);
-      } else {
-        str_data[result_pos++] = input[input_pos];
-      }
+    idx_t result_pos = plain_len;
+    for (bool escaped = false; pos < encoded_len; pos++) {
+      str_data[result_pos] = SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]);
+      escaped = !escaped && input[pos] == escape_character;
+      result_pos += !escaped;
     }
     result_value.Finalize();
-    return pos + 1;
+    return encoded_len + 1;
   }
 };
 

@@ -113,15 +113,6 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
-  template<typename TermCb, typename QueryCb>
-  bool VisitHead(Occur occur, TermCb&& term_cb, QueryCb&& query_cb) const {
-    const auto& bucket = _clauses[OccurIndex(occur)];
-    return detail::VisitOrderedOf(
-      std::span<const detail::PostingClause>{bucket.postings},
-      std::span<const QueryBuilder::ptr>{bucket.filters}, occur == Occur::Must,
-      0, 1, std::forward<TermCb>(term_cb), std::forward<QueryCb>(query_cb));
-  }
-
   static PreparedBucket& Steal(const BooleanQuery& query,
                                Occur occur) noexcept {
     return const_cast<BooleanQuery&>(query)._clauses[OccurIndex(occur)];
@@ -157,6 +148,11 @@ class BooleanBuilder {
                const PostingPositions& positions = {});
 
   void Inherit(const BooleanQuery& nested);
+
+  bool Unmatched(Occur next) const noexcept {
+    return _empty || (next == Occur::MustNot &&
+                      _clauses[OccurIndex(Occur::Should)].size() < _msm);
+  }
 
   QueryBuilder::ptr Finish();
 

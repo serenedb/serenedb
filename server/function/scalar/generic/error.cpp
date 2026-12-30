@@ -11,17 +11,39 @@
 
 #include <iostream>
 
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/state.hpp"
 #include "server/function/scalar/generic/functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 namespace {
 
-static void ErrorFunction(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
+struct ErrorBindData final : FunctionData {
+  explicit ErrorBindData(std::string subtype) : subtype(std::move(subtype)) {}
+
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<ErrorBindData>(subtype);
+  }
+  bool Equals(const FunctionData& other) const override {
+    return subtype == downCast<ErrorBindData>(other).subtype;
+  }
+
+  std::string subtype;
+};
+
+void ErrorFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   for (auto entry : args.data[0].Values<string_t>()) {
     if (!entry.IsValid()) {
       FlatVector::SetNull(result, entry.GetIndex(), true);
       continue;
+    }
+    const auto& bind_info =
+      downCast<BoundFunctionExpression>(state.expr).BindInfo();
+    if (bind_info) {
+      throw InvalidInputException(
+        {{"error_subtype", downCast<ErrorBindData>(*bind_info).subtype}},
+        entry.GetValue().AsView());
     }
     throw InvalidInputException(entry.GetValue().AsView());
   }
@@ -34,6 +56,10 @@ bool ErrorFun::IsError(const BoundScalarFunction& function) {
   const auto callback = function.GetFunctionCallback();
   const auto target = callback.target<error_callback_t>();
   return target && *target == ErrorFunction;
+}
+
+void ErrorFun::SetSubtype(BoundFunctionExpression& error, std::string subtype) {
+  error.BindInfoMutable() = std::make_unique<ErrorBindData>(std::move(subtype));
 }
 
 ScalarFunction ErrorFun::GetFunction() {

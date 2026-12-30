@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -37,13 +38,22 @@ struct ScoredCtx {
   ColumnArgsFetcher* fetcher = nullptr;
 };
 
+template<typename Query>
+ScoreArgs ArgsOf(const Query& query, const ScoredCtx& ctx) {
+  return ArgsOf(query.Stats(ctx), ctx.fetcher, query.Boost());
+}
+
 }  // namespace detail
 namespace hits {
 
+struct Root;
+
 struct Context {
+  using Root = hits::Root;
+
   const Scorer& scorer;
   ColumnArgsFetcher& fetcher;
-  doc_id_t span = 0;
+  detail::FoldReach span = 0;
 };
 
 inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {

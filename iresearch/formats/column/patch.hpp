@@ -109,7 +109,7 @@ class ColumnPatch final {
 
   class Builder {
    public:
-    explicit Builder(duckdb::LogicalType type);
+    explicit Builder(duckdb::LogicalType type) : _type{std::move(type)} {}
 
     void Add(std::span<const uint64_t> rows, const duckdb::Vector& values);
     std::shared_ptr<const ColumnPatch> Finish() &&;
@@ -229,9 +229,9 @@ class PatchedColumnReader final : public ColumnReader {
                       std::vector<ColumnBlockMeta> blocks,
                       std::shared_ptr<const ColumnPatch> patch);
 
-  void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
-                     duckdb::idx_t hits, duckdb::Vector& out,
-                     duckdb::idx_t at) const;
+  void ApplySelected(const ScanColumn& column, uint64_t anchor,
+                     const duckdb::SelectionVector& sel, duckdb::idx_t hits,
+                     duckdb::Vector& out, duckdb::idx_t at) const;
 
   std::vector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;

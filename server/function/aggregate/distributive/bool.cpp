@@ -69,26 +69,24 @@ struct BoolAggregate {
 using BoolAndFunFunction = BoolAggregate<LogicalAnd, true>;
 using BoolOrFunFunction = BoolAggregate<LogicalOr, false>;
 
+template<typename OP>
+AggregateFunction MakeBoolAggregate() {
+  auto result = AggregateFunction::UnaryAggregate<BoolState, bool, bool, OP>(
+    LogicalType::BOOLEAN, LogicalType::BOOLEAN, "arg");
+  result.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  result.SetDistinctDependent(
+    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+  return result;
+}
+
 }  // namespace
 
 AggregateFunction BoolOrFun::GetFunction() {
-  auto fun =
-    AggregateFunction::UnaryAggregate<BoolState, bool, bool, BoolOrFunFunction>(
-      LogicalType(LogicalTypeId::BOOLEAN), LogicalType::BOOLEAN);
-  fun.GetSignature().GetParameter(0).SetName("arg");
-  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-  return fun;
+  return MakeBoolAggregate<BoolOrFunFunction>();
 }
 
 AggregateFunction BoolAndFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<BoolState, bool, bool,
-                                               BoolAndFunFunction>(
-    LogicalType(LogicalTypeId::BOOLEAN), LogicalType::BOOLEAN);
-  fun.GetSignature().GetParameter(0).SetName("arg");
-  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-  return fun;
+  return MakeBoolAggregate<BoolAndFunFunction>();
 }
 
 }  // namespace duckdb

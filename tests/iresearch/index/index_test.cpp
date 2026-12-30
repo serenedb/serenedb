@@ -71,13 +71,13 @@ inline void CaptureNameLikeFields(irs::SegmentWriter::Batch& d,
   if (const auto* name =
         dynamic_cast<const tests::StringField*>(indexed.get("name"))) {
     if (auto* cs = d.Columns(); cs != nullptr) {
-      irs::tests::StoreFieldAt(*cs, kNameColumnId, d.DocId(), *name);
+      tests::StoreFieldAt(*cs, kNameColumnId, d.DocId(), *name);
     }
   }
   if (const auto* name_upper =
         dynamic_cast<const tests::StringField*>(indexed.get("NAME"))) {
     if (auto* cs = d.Columns(); cs != nullptr) {
-      irs::tests::StoreFieldAt(*cs, kNameUpper, d.DocId(), *name_upper);
+      tests::StoreFieldAt(*cs, kNameUpper, d.DocId(), *name_upper);
     }
   }
 }
@@ -87,7 +87,7 @@ inline void CaptureNameLikeFields(irs::SegmentWriter::Batch& d,
 // The bytes are discarded; only the return value matters.
 inline bool ProbeWritable(const tests::Particle& indexed) {
   irs::bstring scratch;
-  irs::tests::BstringDataOutput out{scratch};
+  tests::BstringDataOutput out{scratch};
   for (auto it = indexed.begin(); it != indexed.end(); ++it) {
     scratch.clear();
     if (!it->Write(out)) {
@@ -139,8 +139,6 @@ tests::Terms MakeByTerms(irs::field_id field_id,
 namespace tests {
 
 struct IncompatibleAttribute : irs::Attribute {};
-
-REGISTER_ATTRIBUTE(IncompatibleAttribute);
 
 std::string IndexTestBase::to_string(
   const testing::TestParamInfo<index_test_context>& info) {
@@ -440,7 +438,7 @@ class IndexTestCase : public tests::IndexTestBase {
     ASSERT_EQ(1, segment.LiveDocs());
     auto* column = segment.Column(kNameColumnId);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
     auto terms = segment.Field(kSameFieldId);
     ASSERT_NE(nullptr, terms);
     auto term_itr = terms->iterator();
@@ -449,7 +447,7 @@ class IndexTestCase : public tests::IndexTestBase {
     auto docs_itr = tests::MaskPostings(segment, *terms, term_itr->cookie(),
                                         irs::IndexFeatures::None);
     ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
+    ASSERT_EQ("C", tests::ReadStoredStr<std::string_view>(
                      values, docs_itr->Value()));  // 'name' value in doc3
     ASSERT_FALSE(!irs::doc_limits::eof(docs_itr->Next()));
   }
@@ -479,14 +477,14 @@ class IndexTestCase : public tests::IndexTestBase {
           if (!column) {
             return false;
           }
-          irs::tests::BlobPointReader values{segment, *column};
+          tests::BlobPointReader values{segment, *column};
           for (irs::doc_id_t doc = irs::doc_limits::kMin, max = segment.Docs();
                doc < max; ++doc) {
             auto* expected_doc = expected_docs[i];
             auto expected_name =
               expected_doc->stored.get<tests::StringField>("name")->value();
             if (expected_name !=
-                irs::tests::ReadStoredStr<std::string_view>(values, doc)) {
+                tests::ReadStoredStr<std::string_view>(values, doc)) {
               return false;
             }
 
@@ -1236,7 +1234,7 @@ TEST_P(IndexTestCase, segment_column_user_system) {
 
   const auto* column = segment.Column(kNameColumnId);
   ASSERT_NE(nullptr, column);
-  irs::tests::BlobPointReader values{segment, *column};
+  tests::BlobPointReader values{segment, *column};
   ASSERT_EQ(expected_name.size() + 1,
             segment.Docs());  // total count of documents (+1 for doc0)
   auto terms = segment.Field(kSameFieldId);
@@ -1247,9 +1245,8 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   for (auto docs_itr =
          tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
        !irs::doc_limits::eof(docs_itr->Next());) {
-    ASSERT_EQ(1,
-              expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-                values, docs_itr->Value())));
+    ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                   values, docs_itr->Value())));
   }
 
   ASSERT_TRUE(expected_name.empty());
@@ -1304,7 +1301,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       auto& segment = reader[0];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
@@ -1315,9 +1312,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1329,7 +1325,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       auto& segment = reader[1];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
@@ -1340,9 +1336,8 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1382,13 +1377,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1407,13 +1401,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1450,13 +1443,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
     const auto* column = segment.Column(kNameColumnId);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
            tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
-      ASSERT_EQ(1,
-                expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-                  values, docs_itr->Value())));
+      ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                     values, docs_itr->Value())));
     }
 
     ASSERT_TRUE(expected_name.empty());
@@ -1492,13 +1484,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1516,13 +1507,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1562,13 +1552,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
     const auto* column = segment.Column(kNameColumnId);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
            tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
-      ASSERT_EQ(1,
-                expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-                  values, docs_itr->Value())));
+      ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                     values, docs_itr->Value())));
     }
 
     ASSERT_TRUE(expected_name.empty());
@@ -1610,13 +1599,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
              segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1635,13 +1623,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1681,13 +1668,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
     const auto* column = segment.Column(kNameColumnId);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
            tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
-      ASSERT_EQ(1,
-                expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-                  values, docs_itr->Value())));
+      ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                     values, docs_itr->Value())));
     }
 
     ASSERT_TRUE(expected_name.empty());
@@ -1728,13 +1714,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
              segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1753,13 +1738,12 @@ TEST_P(IndexTestCase, segment_compact_policy) {
 
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
              segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1939,7 +1923,7 @@ TEST_P(IndexTestCase, segment_options) {
       auto& segment = reader[0];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
@@ -1950,9 +1934,8 @@ TEST_P(IndexTestCase, segment_options) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -1964,7 +1947,7 @@ TEST_P(IndexTestCase, segment_options) {
       auto& segment = reader[1];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       ASSERT_EQ(expected_name.size(),
                 segment.Docs());  // total count of documents
       auto terms = segment.Field(kSameFieldId);
@@ -1975,9 +1958,8 @@ TEST_P(IndexTestCase, segment_options) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -2003,7 +1985,7 @@ TEST_P(IndexTestCase, segment_options) {
       auto& segment = reader[0];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       // total count of documents
       ASSERT_EQ(expected_name.size(), segment.Docs());
       auto terms = segment.Field(kSameFieldId);
@@ -2014,9 +1996,8 @@ TEST_P(IndexTestCase, segment_options) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());
@@ -2028,7 +2009,7 @@ TEST_P(IndexTestCase, segment_options) {
       auto& segment = reader[1];
       const auto* column = segment.Column(kNameColumnId);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       // total count of documents
       ASSERT_EQ(expected_name.size(), segment.Docs());
       auto terms = segment.Field(kSameFieldId);
@@ -2039,9 +2020,8 @@ TEST_P(IndexTestCase, segment_options) {
       for (auto docs_itr =
              tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
-        ASSERT_EQ(
-          1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
-               values, docs_itr->Value())));
+        ASSERT_EQ(1, expected_name.erase(tests::ReadStoredStr<std::string_view>(
+                       values, docs_itr->Value())));
       }
 
       ASSERT_TRUE(expected_name.empty());

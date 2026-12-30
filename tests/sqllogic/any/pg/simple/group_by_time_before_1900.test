@@ -1,0 +1,52 @@
+# the start of an hour can lie before a clock change of minutes and seconds
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE gbt_berlin AS SELECT g AS ts FROM generate_series('1893-03-31 22:30:00+00'::TIMESTAMPTZ, '1893-03-31 23:30:00+00', INTERVAL '10 minutes') g;
+
+query
+SELECT date_trunc('hour', ts)::TIME AS h, count(*) AS n FROM gbt_berlin GROUP BY 1 ORDER BY 1;
+----
+h	n
+23:00:00	4
+23:53:28	3
+
+query
+SELECT date_trunc('minute', ts)::TIME AS m, count(*) AS n FROM gbt_berlin GROUP BY 1 ORDER BY 1;
+----
+m	n
+00:10:00	1
+00:20:00	1
+00:30:00	1
+23:23:00	1
+23:33:00	1
+23:43:00	1
+23:53:00	1
+
+statement ok
+INSERT INTO gbt_berlin SELECT g FROM generate_series('2026-10-25 00:00:00+00'::TIMESTAMPTZ, '2026-10-25 03:00:00+00', INTERVAL '10 minutes') g;
+
+query
+SELECT date_trunc('hour', ts)::TIME AS h, count(*) AS n FROM gbt_berlin GROUP BY 1 ORDER BY 1;
+----
+h	n
+02:00:00	12
+03:00:00	6
+04:00:00	1
+23:00:00	4
+23:53:28	3
+
+query
+SELECT date_trunc('hour', ts)::TIME AS h, count(*) AS n FROM gbt_berlin WHERE ts > '2000-01-01' GROUP BY 1 ORDER BY 1;
+----
+h	n
+02:00:00	12
+03:00:00	6
+04:00:00	1
+
+statement ok
+RESET TimeZone;
+
+statement ok
+DROP TABLE gbt_berlin;

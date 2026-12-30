@@ -30,14 +30,6 @@
 
 namespace duckdb {
 
-PhysicalStreamingWindow::PhysicalStreamingWindow(
-  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
-  std::vector<std::unique_ptr<Expression>> select_list,
-  idx_t estimated_cardinality, PhysicalOperatorType type)
-  : PhysicalOperator(physical_plan, type, std::move(types),
-                     estimated_cardinality),
-    select_list(std::move(select_list)) {}
-
 class StreamingWindowGlobalState : public GlobalOperatorState {
  public:
   explicit StreamingWindowGlobalState(ClientContext& client);
@@ -147,7 +139,7 @@ class StreamingWindowState : public OperatorState {
   };
 
   explicit StreamingWindowState(ClientContext& client)
-    : initialized(false), allocator(Allocator::Get(client)) {}
+    : allocator(Allocator::Get(client)) {}
 
   ~StreamingWindowState() override = default;
 
@@ -176,18 +168,18 @@ class StreamingWindowState : public OperatorState {
       }
     }
     if (lead_count) {
-      delayed_capacity = lead_count + STANDARD_VECTOR_SIZE;
+      const auto delayed_capacity = lead_count + STANDARD_VECTOR_SIZE;
       delayed.Initialize(client, input.GetTypes(), delayed_capacity);
       shifted.Initialize(client, input.GetTypes(), delayed_capacity);
     }
     initialized = true;
   }
 
-  static inline void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
+  static void ResetChunk(DataChunk& chunk) { chunk.Reset(); }
 
  public:
   //! We can't initialise until we have an input chunk
-  bool initialized;
+  bool initialized{false};
   //! Set when `delayed` has been flushed into the output by reference - we must
   //! defer resetting (resizing) it until the next call, by which point the
   //! referencing output chunk has been consumed.
@@ -197,8 +189,6 @@ class StreamingWindowState : public OperatorState {
   Allocator& allocator;
   //! The number of rows ahead to buffer for LEAD
   idx_t lead_count = 0;
-  //! The full capacity of the delayed chunk
-  idx_t delayed_capacity = 0;
   //! A buffer for delayed input
   DataChunk delayed;
   //! A buffer for shifting delayed input
@@ -391,8 +381,8 @@ void PhysicalStreamingWindow::ExecuteFunctions(
         context, output, result);
     } else if (wexpr.WindowFunction() &&
                wexpr.WindowFunction()->HasStreamingDataCallback()) {
-      wexpr.WindowFunction()->GetStreamingData(
-        context, output, delayed, state.delayed_capacity, result, fstate);
+      wexpr.WindowFunction()->GetStreamingData(context, output, delayed, result,
+                                               fstate);
     } else {
       throw NotImplementedException(
         "GetStreamingData for %s",

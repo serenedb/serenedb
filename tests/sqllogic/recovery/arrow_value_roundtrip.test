@@ -1,0 +1,110 @@
+control substitution on
+
+statement ok
+CREATE VIEW points AS SELECT
+    'POINT(1 2)'::GEOMETRY('OGC:CRS84') AS named,
+    'POINT(1 2)'::GEOMETRY('{"type":"GeographicCRS","name":"custom","id":{"authority":"X","code":7},
+    "bbox":{"south_latitude":-90.5,"west_longitude":-180,"north_latitude":90},
+    "axis":[{"name":"lon"},{"name":"lat"}],"deprecated":false,"remarks":null}') AS custom;
+
+statement ok
+COPY points TO '${__TEST_DIR__}/points.arrow' (FORMAT ARROW);
+
+query
+SELECT p.named = a.named AS same_point, st_crs(a.named) AS named_crs,
+       p.custom = a.custom AS same_custom, st_crs(p.custom) = st_crs(a.custom) AS same_definition
+FROM points p, read_arrow('${__TEST_DIR__}/points.arrow') a;
+----
+same_point	named_crs	same_custom	same_definition
+t	OGC:CRS84	t	t
+
+statement ok
+CREATE VIEW strings AS
+SELECT i, s, s::BLOB AS b FROM (
+    SELECT i, CASE WHEN i % 7 <> 3 THEN left(repeat(md5(i::VARCHAR), 10), i % 300) END AS s
+    FROM range(5000) t(i)
+) source_rows;
+
+statement ok
+CREATE VIEW repeated_values AS
+SELECT 'bla' AS s, 'bla'::BLOB AS b, '3d038406-6275-4aae-bec1-1235ccdeaade'::UUID AS id
+FROM range(10000);
+
+statement ok
+CREATE VIEW extensions AS
+SELECT '170141183460469231731687303715884105727'::HUGEINT AS h,
+       '170141183460469231731687303715884105727'::UHUGEINT AS u, '0101011'::BIT AS b,
+       '02:30:00+04'::TIMETZ AS t, 85070591730234614260976917445211069672::BIGNUM AS n,
+       '{"name":"Pedro", "age":28, "car":"VW Fox"}'::JSON AS j
+FROM range(5);
+
+foreach large false true
+
+statement ok
+SET arrow_large_buffer_size = ${large};
+
+foreach source strings repeated_values extensions
+
+onlyif source=strings
+statement ok
+SET arrow_lossless_conversion = false;
+
+skipif source=strings
+statement ok
+SET arrow_lossless_conversion = true;
+
+statement ok
+COPY ${source} TO '${__TEST_DIR__}/${source}_${large}.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 10000);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/${source}_${large}.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM ${source})
+    UNION ALL
+    (FROM ${source} EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+query
+WITH expected AS (DESCRIBE FROM ${source}),
+     actual AS (DESCRIBE FROM read_arrow('${__TEST_DIR__}/${source}_${large}.arrow'))
+SELECT count(*) AS mismatched_types FROM expected FULL JOIN actual USING (column_name)
+WHERE expected.column_type IS DISTINCT FROM actual.column_type;
+----
+mismatched_types
+0
+
+endloop
+
+endloop
+
+statement ok
+RESET arrow_large_buffer_size;
+
+statement ok
+COPY (SELECT * FROM test_all_types()) TO '${__TEST_DIR__}/all_types.arrow' (FORMAT ARROW);
+
+query
+WITH scanned AS (FROM read_arrow('${__TEST_DIR__}/all_types.arrow'))
+SELECT count(*) AS differences FROM (
+    (FROM scanned EXCEPT ALL FROM test_all_types())
+    UNION ALL
+    (FROM test_all_types() EXCEPT ALL FROM scanned)
+) diff;
+----
+differences
+0
+
+query
+WITH expected AS (
+    DESCRIBE SELECT * REPLACE (small_enum::VARCHAR AS small_enum, medium_enum::VARCHAR AS medium_enum,
+                               large_enum::VARCHAR AS large_enum, tuple::STRUCT(element1 INT, element2 VARCHAR) AS tuple)
+    FROM test_all_types()
+), actual AS (DESCRIBE FROM read_arrow('${__TEST_DIR__}/all_types.arrow'))
+SELECT count(*) AS mismatched_types FROM expected FULL JOIN actual USING (column_name)
+WHERE expected.column_type IS DISTINCT FROM actual.column_type;
+----
+mismatched_types
+0

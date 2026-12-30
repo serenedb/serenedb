@@ -1,0 +1,90 @@
+# In fn:or, fn:unordered, fn:atLeast and fn:ngram a word the dictionary splits stands for all its tokens, adjacent and in order.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tfsw_dict AS split_text(case := 'lower') WITH (frequency, position)
+
+
+statement ok
+CREATE TABLE tfsw (id INTEGER PRIMARY KEY, body TEXT)
+
+
+statement ok
+INSERT INTO tfsw VALUES (1, 'ax foo bar bx'), (2, 'foo bx'), (3, 'bar bx'), (4, 'bar foo bx')
+
+
+statement ok
+CREATE INDEX tfsw_idx ON tfsw USING inverted (id, body tfsw_dict)
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:ordered(foo-bar bx)') ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:unordered(foo-bar bx)') ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:unordered(bx bar-foo)') ORDER BY id
+----
+id
+4
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:or(foo-bar zz)') ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:atLeast(2 foo-bar bx)') ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:ngram(1 foo-bar bx)') ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM tfsw_idx WHERE body @@ to_tsquery('fn:or(foo zz)') ORDER BY id
+----
+id
+1
+2
+4
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tfsw_plain AS split_text(case := 'lower')
+
+
+statement ok
+CREATE TABLE tfsw_p (id INTEGER PRIMARY KEY, body TEXT)
+
+
+statement ok
+INSERT INTO tfsw_p SELECT * FROM tfsw
+
+
+statement ok
+CREATE INDEX tfsw_p_idx ON tfsw_p USING inverted (id, body tfsw_plain)
+
+
+query
+SELECT id FROM tfsw_p_idx WHERE body @@ to_tsquery('fn:unordered(foo-bar bx)') ORDER BY id
+----
+id
+1

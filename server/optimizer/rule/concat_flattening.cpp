@@ -46,7 +46,7 @@ void CollectConcatOperands(std::unique_ptr<Expression>& expr,
                            const LogicalType& type,
                            std::vector<std::unique_ptr<Expression>>& operands) {
   std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> stack;
-  stack.push_back(expr);
+  stack.emplace_back(expr);
   while (!stack.empty()) {
     auto& current = stack.back().get();
     stack.pop_back();
@@ -57,7 +57,7 @@ void CollectConcatOperands(std::unique_ptr<Expression>& expr,
     auto& children =
       downCast<BoundFunctionExpression>(*current).GetChildrenMutable();
     for (idx_t i = children.size(); i > 0; i--) {
-      stack.push_back(children[i - 1]);
+      stack.emplace_back(children[i - 1]);
     }
   }
 }
@@ -72,7 +72,8 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
   const auto is_concat = [&](const auto& expr) {
     return expr && IsConcatOf(*expr, type);
   };
-  if (!IsConcatOf(concat, type) || is_concat(rewriter.CurrentParent()) ||
+  if (type.id() == LogicalTypeId::BIT || !IsConcatOf(concat, type) ||
+      is_concat(rewriter.CurrentParent()) ||
       absl::c_none_of(concat.GetChildren(), is_concat)) {
     return nullptr;
   }
@@ -80,13 +81,19 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
   for (auto& child : concat.GetChildrenMutable()) {
     CollectConcatOperands(child, type, operands);
   }
-  FunctionBinder binder(rewriter.context);
-  auto result = binder.BindScalarFunction(concat.Function().GetDefinition(),
-                                          std::move(operands), true);
+  return Rebind(rewriter.context, concat, std::move(operands));
+}
+
+std::unique_ptr<Expression> ConcatFlatteningRule::Rebind(
+  ClientContext& context, const BoundFunctionExpression& concat,
+  std::vector<std::unique_ptr<Expression>> operands) {
+  const auto& type = concat.GetReturnType();
+  auto result = FunctionBinder{context}.BindScalarFunction(
+    concat.Function().GetDefinition(), std::move(operands), true);
   if (result->GetReturnType() != type) {
-    return BoundCastExpression::AddCastToType(rewriter.context,
-                                              std::move(result), type);
+    return BoundCastExpression::AddCastToType(context, std::move(result), type);
   }
+  result->SetReturnType(type);
   return result;
 }
 

@@ -141,15 +141,11 @@ struct BitStringAggOperation {
         "Invalid explicit bitstring range: Minimum (%d) > maximum (%d)", min,
         max);
     }
-    INPUT_TYPE result;
-    if (!TrySubtractOperator::Operation(max, min, result)) {
+    const auto range = Hugeint::Convert(max) - Hugeint::Convert(min);
+    if (range >= Hugeint::Convert(std::numeric_limits<idx_t>::max())) {
       return std::numeric_limits<idx_t>::max();
     }
-    auto val = NumericCast<idx_t>(result);
-    if (val == std::numeric_limits<idx_t>::max()) {
-      return val;
-    }
-    return val + 1;
+    return Hugeint::Cast<idx_t>(range) + 1;
   }
 
   template<typename INPUT_TYPE, typename STATE>
@@ -169,7 +165,8 @@ struct BitStringAggOperation {
       target.min = source.min;
       target.max = source.max;
     } else {
-      Bit::BitwiseOr(source.value, target.value, target.value);
+      Bit::Bitwise<std::bit_or<>, "OR">(source.value, target.value,
+                                        target.value);
     }
   }
 
@@ -265,6 +262,7 @@ void BindBitString(AggregateFunctionSet& bitstring_agg,
     AggregateFunction::UnaryAggregate<BitAggState<TYPE>, TYPE, string_t,
                                       BitStringAggOperation>(type,
                                                              LogicalType::BIT);
+  function.SetFallible();
   function.SetBindCallback(
     BindBitstringAgg);  // create new a 'BitstringAggBindData'
   function.SetSerializeCallback(BitstringAggBindData::Serialize);

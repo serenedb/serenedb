@@ -92,8 +92,7 @@ static void RepeatListFunction(DataChunk& args, ExpressionState& state,
     auto list = result_writer.WriteDynamicList();
     for (idx_t j = 0; j < copy_count; j++) {
       list.Append(source_child, *FlatVector::IncrementalSelectionVector(),
-                  list_input.offset + list_input.length, list_input.offset,
-                  list_input.length);
+                  list_input.offset, list_input.length);
       appended += list_input.length;
       if (appended >= REPEAT_CHECK_ELEMENTS) {
         state.InterruptCheck();
@@ -107,25 +106,18 @@ static void RepeatListFunction(DataChunk& args, ExpressionState& state,
 static std::unique_ptr<BaseStatistics> RepeatStringStats(
   ClientContext&, FunctionStatisticsInput& input) {
   auto& children = input.expr.GetChildren();
-  if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-      !StringStats::HasMaxStringLength(input.child_stats[0])) {
+  const auto count = BoundConstantExpression::TryGetInt64(*children[1]);
+  if (!count || !StringStats::HasMaxStringLength(input.child_stats[0])) {
     return nullptr;
   }
-  auto& count_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (count_value.IsNull()) {
-    return nullptr;
-  }
-  auto count = count_value.GetValue<int64_t>();
   auto input_size = StringStats::MaxStringLength(input.child_stats[0]);
   uint64_t result_size = 0;
-  if (count > 0 &&
+  if (*count > 0 &&
       !TryMultiplyOperator::Operation<uint64_t, uint64_t, uint64_t>(
-        input_size, NumericCast<uint64_t>(count), result_size)) {
+        input_size, NumericCast<uint64_t>(*count), result_size)) {
     return nullptr;
   }
-  if (result_size > string_t::MAX_STRING_SIZE ||
-      result_size > std::numeric_limits<uint32_t>::max()) {
+  if (result_size > string_t::MAX_STRING_SIZE) {
     return nullptr;
   }
   auto result = StringStats::CreateUnknown(input.expr.GetReturnType());

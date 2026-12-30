@@ -28,6 +28,15 @@
 
 namespace duckdb {
 
+Identifier Binder::AliasOrUnnamed(const TableRef& ref) {
+  if (!ref.alias.empty()) {
+    return ref.alias;
+  }
+  const auto index = unnamed_subquery_index++;
+  return index > 1 ? Identifier{absl::StrCat("unnamed_subquery", index)}
+                   : Identifier{"unnamed_subquery"};
+}
+
 BoundStatement Binder::Bind(SubqueryRef& ref) {
   const auto binder = CreateBinder(context, this);
   binder->SetInsideSubquery();
@@ -44,16 +53,8 @@ BoundStatement Binder::Bind(SubqueryRef& ref) {
     return binder->BindNode(*ref.subquery->node);
   }();
   binder->alias = ref.alias.empty() ? "unnamed_subquery" : ref.alias;
-  auto alias = [&] -> Identifier {
-    if (!ref.alias.empty()) {
-      return ref.alias;
-    }
-    const auto index = unnamed_subquery_index++;
-    return index > 1 ? Identifier{absl::StrCat("unnamed_subquery", index)}
-                     : Identifier{"unnamed_subquery"};
-  }();
   binder->is_outside_flattened = is_outside_flattened;
-  bind_context.AddSubquery(subquery.plan->GetRootIndex(), alias,
+  bind_context.AddSubquery(subquery.plan->GetRootIndex(), AliasOrUnnamed(ref),
                            ref.column_name_alias, subquery);
   MoveCorrelatedExpressions(*binder);
   return subquery;

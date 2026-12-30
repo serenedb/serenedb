@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <bit>
 #include <optional>
@@ -31,7 +32,7 @@
 namespace duckdb {
 namespace {
 
-static constexpr int64_t MAX_APPROX_K = 1000000;
+constexpr int64_t MAX_APPROX_K = 1000000;
 
 struct ApproxTopKString {
   ApproxTopKString() : str(UINT32_C(0)), hash(0) {}
@@ -99,6 +100,11 @@ struct InternalApproxTopKState {
   idx_t capacity = 0;
   idx_t filter_mask;
 
+  template<typename Self>
+  auto& FilterSlot(this Self& self, hash_t hash) {
+    return self.filter[hash & self.filter_mask];
+  }
+
   void Initialize(idx_t kval) {
     static constexpr idx_t MONITORED_VALUES_RATIO = 3;
     static constexpr idx_t FILTER_RATIO = 8;
@@ -130,35 +136,45 @@ struct InternalApproxTopKState {
       // we can always add this entry
       auto& val = stored_values[values.size()];
       val.index = values.size();
-      values.push_back(val);
+      values.emplace_back(val);
     }
     auto& value = values.back().get();
     if (value.count > 0) {
-      // the capacity is reached - we need to replace an entry
-
-      // we use the filter as an early out
-      // based on the hash - we find a slot in the filter
-      // instead of monitoring the value immediately, we add to the slot in the
-      // filter ONLY when the value in the filter exceeds the current min value,
-      // we start monitoring the value this speeds up the algorithm as switching
-      // monitor values means we need to erase/insert in the hash table
-      auto& filter_value = filter[key.hash & filter_mask];
-      if (filter_value + increment < value.count) {
-        // if the filter has a lower count than the current min count
-        // we can skip adding this entry (for now)
-        filter_value += increment;
-        return;
-      }
-      // the filter exceeds the min value - start monitoring this value
-      // erase the existing entry from the map
+      // the capacity is reached - replace the entry with the lowest count
+      // erase it from the map
       // and set the filter for the minimum value back to the current minimum
       // value
-      filter[value.hash & filter_mask] = value.count;
+      FilterSlot(value.hash) = value.count;
       lookup_map.erase(value.Key());
     }
     value.Assign(key, new_value, aggr_input.allocator);
     lookup_map.emplace(value.Key(), value);
     IncrementCount(value, increment);
+  }
+
+  bool IsFull() const { return values.size() == capacity; }
+
+  bool HasSparseFilter() const {
+    constexpr idx_t kSlotsPerValue = 4;
+    const auto used =
+      absl::c_count_if(filter, [](const idx_t count) { return count != 0; });
+    return static_cast<idx_t>(used) * kSlotsPerValue <= filter.size();
+  }
+
+  bool CountInFilter(const ApproxTopKString& key) {
+    if (!IsFull()) {
+      return false;
+    }
+    // instead of monitoring the value immediately, we add to its slot in the
+    // filter ONLY when the slot reaches the current min count, we start
+    // monitoring the value this speeds up the algorithm as switching monitor
+    // values means we need to erase/insert in the hash table
+    auto& filter_value = FilterSlot(key.hash);
+    if (filter_value + 1 < values.back().get().count) {
+      filter_value++;
+      return true;
+    }
+    return false;
   }
 
   void IncrementCount(ApproxTopKValue& value, idx_t increment = 1) {
@@ -248,7 +264,7 @@ struct ApproxTopKOperation {
     if (entry != state.lookup_map.end()) {
       // the input is monitored - increment the count
       state.IncrementCount(entry->second.get());
-    } else {
+    } else if (!state.CountInFilter(topk_string)) {
       // the input is not monitored - replace the first entry with the current
       // entry and increment
       state.InsertOrReplaceEntry(topk_string, value, aggr_input);
@@ -269,75 +285,76 @@ struct ApproxTopKOperation {
       return;
     }
     source.Verify();
-    auto min_source = source.values.size() < source.capacity
-                        ? 0
-                        : source.values.back().get().count;
-    idx_t min_target;
     if (target.values.empty()) {
-      min_target = 0;
       target.Initialize(source.k);
-    } else {
-      if (source.k != target.k) {
-        throw NotImplementedException(
-          "Approx Top K - cannot combine approx_top_K with different k values. "
-          "K values must be the same for all entries within the same group");
+    } else if (source.k != target.k) {
+      throw NotImplementedException(
+        "Approx Top K - cannot combine approx_top_K with different k values. "
+        "K values must be the same for all entries within the same group");
+    }
+    D_ASSERT(source.filter.size() == target.filter.size());
+    const bool one_is_exact = !source.IsFull() || !target.IsFull();
+    const bool source_filter_counts = one_is_exact || source.HasSparseFilter();
+    const bool target_filter_counts = one_is_exact || target.HasSparseFilter();
+    absl::InlinedVector<idx_t, 32> untracked_counts;
+    untracked_counts.reserve(source.values.size());
+    for (auto& source_entry : source.values) {
+      auto& val = source_entry.get();
+      idx_t merged_count = 0;
+      if (!target.lookup_map.contains(val.Key())) {
+        merged_count =
+          val.count + (target_filter_counts ? target.FilterSlot(val.hash) : 0);
       }
-      min_target = target.values.size() < target.capacity
-                     ? 0
-                     : target.values.back().get().count;
+      untracked_counts.push_back(merged_count);
     }
     // for all entries in target
     // check if they are tracked in source
     //     if they do - add the tracked count
-    //     if they do not - add the minimum count
+    //     if they do not - add what the filter of source has counted, unless
+    //     too many values share its slots
     for (idx_t target_idx = 0; target_idx < target.values.size();
          target_idx++) {
       auto& val = target.values[target_idx].get();
       auto source_entry = source.lookup_map.find(val.Key());
-      idx_t increment = min_source;
+      idx_t increment = 0;
       if (source_entry != source.lookup_map.end()) {
         increment = source_entry->second.get().count;
+      } else if (source_filter_counts) {
+        increment = source.FilterSlot(val.hash);
       }
       if (increment == 0) {
         continue;
       }
       target.IncrementCount(val, increment);
     }
-    // now for each entry in source, if it is not tracked by the target, at the
-    // target minimum
-    for (auto& source_entry : source.values) {
-      auto& source_val = source_entry.get();
-      auto target_entry = target.lookup_map.find(source_val.Key());
-      if (target_entry != target.lookup_map.end()) {
-        // already tracked - no need to add anything
-        continue;
-      }
-      auto new_count = source_val.count + min_target;
-      idx_t increment;
-      if (target.values.size() >= target.capacity) {
-        idx_t current_min =
-          target.values.empty() ? 0 : target.values.back().get().count;
-        D_ASSERT(target.values.size() == target.capacity);
-        // target already has capacity values
-        // check if we should insert this entry
-        if (new_count <= current_min) {
-          // if we do not we can skip this entry
-          continue;
-        }
-        increment = new_count - current_min;
-      } else {
-        // target does not have capacity entries yet
-        // just add this entry with the full count
-        increment = new_count;
-      }
-      target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
-                                  aggr_input, increment);
-    }
-    // copy over the filter
-    D_ASSERT(source.filter.size() == target.filter.size());
+    // copy over the filter before evicting, so that an evicted value sets its
+    // slot to its merged count
     for (idx_t filter_idx = 0; filter_idx < source.filter.size();
          filter_idx++) {
       target.filter[filter_idx] += source.filter[filter_idx];
+    }
+    // now for each entry in source, if it is not tracked by the target
+    for (idx_t source_idx = 0; source_idx < source.values.size();
+         source_idx++) {
+      const auto merged_count = untracked_counts[source_idx];
+      if (merged_count == 0) {
+        // already tracked - no need to add anything
+        continue;
+      }
+      auto& source_val = source.values[source_idx].get();
+      idx_t current_min = 0;
+      if (target.IsFull()) {
+        // target already has capacity values
+        // check if we should insert this entry
+        current_min = target.values.back().get().count;
+        if (merged_count <= current_min) {
+          // if we do not we can skip this entry
+          target.FilterSlot(source_val.hash) += source_val.count;
+          continue;
+        }
+      }
+      target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
+                                  aggr_input, merged_count - current_min);
     }
     target.Verify();
   }
@@ -617,7 +634,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
 
       auto& val = target.stored_values[target.values.size()];
       val.index = target.values.size();
-      target.values.push_back(val);
+      target.values.emplace_back(val);
 
       const auto key = values.Key(idx);
       val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx),

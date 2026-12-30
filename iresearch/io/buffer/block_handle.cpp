@@ -69,11 +69,6 @@ bool BlockCopyName::TryParse(const std::string& text, BlockCopyName& result) {
 }
 
 BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-                         MemoryTag tag_p, idx_t block_alloc_size_p)
-  : BlockMemory(buffer_manager, block_id_p, tag_p, block_alloc_size_p,
-                FileBufferType::BLOCK, DestroyBufferUpon::EVICTION) {}
-
-BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
                          MemoryTag tag_p, idx_t block_alloc_size_p,
                          FileBufferType buffer_type_p,
                          DestroyBufferUpon destroy_buffer_upon_p)
@@ -122,8 +117,6 @@ class LoadKick final : public InterruptListener {
 
 }  // namespace
 
-void BlockMemory::WaitForLoad() { std::ignore = WaitForLoad(nullptr); }
-
 bool BlockMemory::WaitForLoad(InterruptListeners* interrupts) {
   auto current = loading.load(std::memory_order_acquire);
   if (current == 0) {
@@ -132,12 +125,13 @@ bool BlockMemory::WaitForLoad(InterruptListeners* interrupts) {
   LoadKick kick(*this, interrupts);
   TaskScheduler::BlockingScope blocking;
   while (current != 0) {
-    if (current == CLAIMED) {
-      if (!loading.compare_exchange_weak(current, AWAITED,
+    if (!(current & AWAITED)) {
+      const auto awaited = current | AWAITED;
+      if (!loading.compare_exchange_weak(current, awaited,
                                          std::memory_order_seq_cst)) {
         continue;
       }
-      current = AWAITED;
+      current = awaited;
     }
     if (kick.raised.load(std::memory_order_seq_cst)) {
       return false;
@@ -151,7 +145,7 @@ bool BlockMemory::WaitForLoad(InterruptListeners* interrupts) {
 void BlockMemory::Kick() {
   auto current = loading.load(std::memory_order_seq_cst);
   while ((current & AWAITED) &&
-         !loading.compare_exchange_weak(current, uint8_t(current + KICKED),
+         !loading.compare_exchange_weak(current, current + KICKED,
                                         std::memory_order_seq_cst)) {
   }
   if (current & AWAITED) {

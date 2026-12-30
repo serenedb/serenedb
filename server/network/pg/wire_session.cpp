@@ -89,7 +89,6 @@ using irs::pg::ConstantTimeEqual;
 using irs::pg::Frame;
 using irs::pg::FrameKind;
 using irs::pg::FrameStatus;
-using irs::pg::ParseErrorResponse;
 using irs::pg::RandomBytes;
 using irs::pg::StartupCode;
 using irs::pg::WriteCopyDone;
@@ -147,6 +146,12 @@ inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
   return id < oids.size() && IsNumericOid(oids[id]);
 }
 
+bool IsNumeric(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::LIST
+           ? IsNumeric(duckdb::ListType::GetChildType(type))
+           : type.id() == duckdb::LogicalTypeId::DECIMAL;
+}
+
 duckdb::LogicalType DeclaredNumericParamType(
   const duckdb::PreparedStatement& prepared, const Statement& stmt, size_t id,
   std::span<const duckdb::Value> values) {
@@ -154,7 +159,7 @@ duckdb::LogicalType DeclaredNumericParamType(
     return values[id].type();
   }
   duckdb::LogicalType type;
-  if (PlannedParamType(prepared, id, type)) {
+  if (PlannedParamType(prepared, id, type) && IsNumeric(type)) {
     return type;
   }
   type = duckdb::DefaultNumericType();
@@ -163,30 +168,18 @@ duckdb::LogicalType DeclaredNumericParamType(
            : type;
 }
 
-bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
-                                 const Statement& stmt,
-                                 std::span<const duckdb::Value> values) {
-  for (size_t id = 0; id < values.size(); ++id) {
-    if (!IsDeclaredNumeric(stmt, id) || values[id].IsNull()) {
-      continue;
-    }
+bool DeclaredNumericRetyped(const duckdb::PreparedStatement& prepared,
+                            const Statement& stmt,
+                            std::span<const duckdb::Value> values) {
+  for (size_t id = 0; id < stmt.ParamOids().size(); ++id) {
     duckdb::LogicalType type;
-    if (!PlannedParamType(prepared, id, type) || type != values[id].type()) {
+    if (IsDeclaredNumeric(stmt, id) &&
+        (!PlannedParamType(prepared, id, type) ||
+         type != DeclaredNumericParamType(prepared, stmt, id, values))) {
       return true;
     }
   }
   return false;
-}
-
-// Rethrow a DuckDB result's error iff it carries one. ErrorData::Throw()
-// re-raises the original exception_ptr, so a serenedb irs::SqlException
-// (sqlstate/detail/hint) survives execution typed -- instead of being flattened
-// through DuckErrorToSqlData, which only sees the bare message.
-template<typename Result>
-void ThrowIfError(Result& result) {
-  if (result.HasError()) {
-    result.GetErrorObject().Throw();
-  }
 }
 
 // Rethrow a driven pending query's error iff the drive failed -- the executor
@@ -215,7 +208,7 @@ inline std::unique_ptr<duckdb::QueryResult> FinishDrive(
     pending->Complete();
     result = pending.Release();
   }
-  ThrowIfError(*result);
+  result->ThrowIfError();
   return result;
 }
 
@@ -480,9 +473,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_copy_from_mid_stream") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CopyFrom &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_copy_from_mid_stream");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
       SDB_IF_FAILURE("pause_copy_to_mid_stream") {
@@ -493,9 +486,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_ctas_mid_ingest") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CreateTableAs &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_ctas_mid_ingest");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
     };
@@ -584,7 +577,7 @@ PgWireSession::DriveStatementToResult(
   std::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
   std::shared_ptr<WireSinkContext> wire) {
   pending = Submit(std::move(statement), wire);
-  ThrowIfError(*pending);
+  pending->ThrowIfError();
   // The collector hook engages the context only for QUERY_RESULT plans;
   // everything else drives without the wire drain.
   const bool engaged = wire && wire->engaged;
@@ -748,10 +741,6 @@ void PgWireSession::ReportParameter(std::string_view name,
                                     std::string_view value) {
   _reported_params.insert_or_assign(name, value);
   WriteParameterStatus(this->_send, name, value);
-}
-
-catalog::Session& PgWireSession::Session() const noexcept {
-  return _conn->context->Session();
 }
 
 void PgWireSession::RequireNotAborted(
@@ -1047,10 +1036,6 @@ yaclib::Task<bool> PgWireSession::Radius(const hba::RadiusOptions& options,
   co_return RadiusLogin(this->_stream.Executor(), options, user, password);
 }
 
-yaclib::Task<std::string> PgWireSession::Ident() {
-  return this->QueryClientIdent(_auth_timeout);
-}
-
 yaclib::Task<LoginStatus> PgWireSession::AuthenticateMd5(
   std::string stored_md5) {
   uint8_t salt[4];
@@ -1239,7 +1224,7 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> PgWireSession::DriveToResult(
   duckdb::PreparedStatement& prepared, std::vector<duckdb::Value>& values,
   ClosingPending& pending, std::shared_ptr<WireSinkContext> wire) {
   pending = Submit(prepared, values, wire);
-  ThrowIfError(*pending);
+  pending->ThrowIfError();
   const auto status = co_await DriveQuery(*pending, wire.get());
   // Partial rows may already be on the wire; the error response after them is
   // exactly postgres's mid-stream error behavior.
@@ -1282,7 +1267,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
       ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
               "file format requires a regular file; use FORMAT arrows"));
   }
-  _connection_ctx->copy_stdin_open_count = 0;
+  _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info =
@@ -1371,8 +1356,9 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto prepared = PrepareInternal(
-    std::make_unique<duckdb::SelectStatement>(info.TakeSource()));
+  auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
+  query->query = std::move(statement->query);
+  auto prepared = PrepareInternal(std::move(query));
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -1479,7 +1465,7 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       batches.Fail(std::current_exception());
     }
   };
-  const auto publish = [&]() -> yaclib::Task<> {
+  const auto publish = [&] -> yaclib::Task<> {
     if (!feeding()) {
       batches.Release(std::exchange(retained, {}));
       co_return {};
@@ -1714,7 +1700,7 @@ void PgWireSession::HandleParse(ParseRequest request) {
   auto prepared = _conn->Prepare(std::move(parsed),
                                  type_hints.empty() ? nullptr : &type_hints,
                                  statement_name.empty() ? nullptr : &alias);
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   statement.SetPrepared(std::move(prepared));
   statement.SetTypeHints(std::move(type_hints));
   statement.SetParamOids(std::move(param_oids));
@@ -1846,14 +1832,9 @@ void PgWireSession::RevalidatePlan(Statement& stmt) {
     return entry ? _conn->context->Replan(entry, source.Copy(), hints)
                  : _conn->Prepare(source.Copy(), hints);
   }();
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   stmt.SetPrepared(std::move(prepared));
   stmt.SetTag(sdb::pg::BuildCommandTag(source, *_conn->context));
-}
-
-bool PgWireSession::IsForgotten(std::string_view name,
-                                const Statement& stmt) const {
-  return stmt.Entry() && !_conn->context->prepared_statements.contains(name);
 }
 
 void PgWireSession::DropForgotten(std::string_view name) {
@@ -2000,16 +1981,20 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   Session().OpenImplicitBlock();
-  const auto plan =
-    ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  auto& prepared = *plan;
-  const auto return_type = prepared.GetStatementProperties().return_type;
-  if (return_type != duckdb::StatementReturnType::QUERY_RESULT) {
+  auto shape = portal.exec.pending
+                 ? _connection_ctx->StatementOf(*portal.exec.pending)
+                 : nullptr;
+  if (!shape) {
+    shape =
+      ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
+        ->Describe(portal.bind_info.param_values);
+  }
+  if (shape->properties.return_type !=
+      duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
   RequireNotAborted(nullptr);
-  const auto shape = prepared.Describe(portal.bind_info.param_values);
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
   portal.stmt->MarkDescribed(*shape);
@@ -2021,7 +2006,7 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                    std::span<const duckdb::Value> values) {
   if (!plan || IsTransaction(stmt.Unbound()) ||
       (plan->GetStatementProperties().bound_all_parameters &&
-       !DeclaredNumericValueRetyped(*plan, stmt, values))) {
+       !DeclaredNumericRetyped(*plan, stmt, values))) {
     return plan;
   }
   auto hints = stmt.TypeHints();
@@ -2041,6 +2026,10 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                              &hints);
   }();
   if (resolved->HasError()) {
+    auto& error = resolved->GetErrorObject();
+    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
+      error.Throw();
+    }
     return plan;
   }
   PlanPtr result{std::move(resolved)};
@@ -2054,7 +2043,7 @@ std::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
   std::unique_ptr<duckdb::SQLStatement> statement) {
   const auto internal = _connection_ctx->InternalStatements();
   auto prepared = _conn->Prepare(std::move(statement));
-  ThrowIfError(*prepared);
+  prepared->ThrowIfError();
   return prepared;
 }
 
@@ -2189,26 +2178,31 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
   // Plan + drive exactly once per portal (planning was deferred from Bind so
   // max_rows can pick the path); a re-Execute resumes the retained pipeline.
   if (exec.state == PortalState::Unstarted) {
-    if (prepared.GetStatementProperties().return_type !=
-        duckdb::StatementReturnType::QUERY_RESULT) {
+    auto wire = MakeWireContext(portal.bind_info.output_formats);
+    wire->described = portal.stmt->Described();
+    wire->paged = max_rows != 0;
+    wire->row_budget.store(max_rows, std::memory_order_relaxed);
+    exec.pending = Submit(prepared, portal.bind_info.param_values, wire);
+    exec.pending->ThrowIfError();
+    if (!wire->engaged) {
       // DDL/DML/SET: materialize, write the command tag (affected-row count),
       // done in this Execute -- these never page.
-      auto result = co_await DriveToResult(
-        prepared, portal.bind_info.param_values, exec.pending, nullptr);
-      WriteCommandTag(tag, *result);
+      ThrowIfDriveFailed(*exec.pending,
+                         co_await DriveQuery(*exec.pending, nullptr));
+      WriteCommandTag(tag, *FinishDrive(exec.pending));
       exec.state = PortalState::Done;
       if (ForgetsStatements(type)) {
         ReleaseForgotten();
       }
       co_return {};
     }
-    auto wire = MakeWireContext(portal.bind_info.output_formats);
-    wire->described = portal.stmt->Described();
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.
-      co_await DriveToResult(prepared, portal.bind_info.param_values,
-                             exec.pending, wire);
+      ThrowIfDriveFailed(*exec.pending,
+                         co_await DriveQuery(*exec.pending, wire.get()));
+      co_await FinishWireDrain(*wire);
+      FinishDrive(exec.pending);
       exec.state = PortalState::Exhausted;
       WriteCommandComplete(this->_send, tag,
                            wire->rows.load(std::memory_order_relaxed));
@@ -2217,11 +2211,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
     // Paged: the single Direct sink encodes into _send and suspends at the row
     // budget. The ctx + pending are retained per portal (exec) so an
     // interleaved portal cannot clobber them; a re-Execute raises the budget.
-    wire->paged = true;
-    wire->row_budget.store(max_rows, std::memory_order_relaxed);
     exec.wire = std::move(wire);
-    exec.pending = Submit(prepared, portal.bind_info.param_values, exec.wire);
-    ThrowIfError(*exec.pending);
     exec.state = PortalState::Paging;
   } else if (exec.state == PortalState::Paging) {
     _connection_ctx->ReportQuery(portal.stmt->Text());
@@ -2285,7 +2275,7 @@ yaclib::Task<> PgWireSession::SendKept(PortalExecution& exec) {
       exec.kept->Write(*_conn->context, this->_send, budget - sent);
     if (written == 0) {
       if (exec.pending) {
-        ThrowIfError(*exec.pending);
+        exec.pending->ThrowIfError();
       }
       break;
     }
@@ -2365,7 +2355,7 @@ yaclib::Task<> PgWireSession::LeaveSuspended() {
     FinishDrive(exec.pending);
     exec.pending.Reset();
   } else if (exec.pending->GetErrorType() == duckdb::ExceptionType::INTERRUPT) {
-    ThrowIfError(*exec.pending);
+    exec.pending->ThrowIfError();
   }
   exec.kept = std::make_unique<KeptRows>(*_conn->context, *exec.wire);
   co_return {};

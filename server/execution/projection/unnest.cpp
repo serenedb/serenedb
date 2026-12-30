@@ -29,11 +29,7 @@ class UnnestOperatorState : public OperatorState {
  public:
   UnnestOperatorState(ClientContext& context,
                       std::span<const std::unique_ptr<Expression>> select_list)
-    : current_row(0),
-      list_position(0),
-      first_fetch(true),
-      input_sel(STANDARD_VECTOR_SIZE),
-      executor(context) {
+    : input_sel(STANDARD_VECTOR_SIZE), executor(context) {
     // for each UNNEST in the select_list, we add the child expression to the
     // expression executor and set the return type in the list_data chunk, which
     // will contain the evaluated expression results
@@ -42,7 +38,7 @@ class UnnestOperatorState : public OperatorState {
       D_ASSERT(exp->GetExpressionType() == ExpressionType::BOUND_UNNEST);
       auto& bue = downCast<BoundUnnestExpression>(*exp);
       list_data_types.push_back(bue.Child()->GetReturnType());
-      executor.AddExpression(*bue.Child().get());
+      executor.AddExpression(*bue.Child());
 
       unnest_sels.emplace_back(STANDARD_VECTOR_SIZE);
       null_sels.emplace_back(STANDARD_VECTOR_SIZE);
@@ -56,10 +52,10 @@ class UnnestOperatorState : public OperatorState {
     list_child_data.resize(list_data.ColumnCount());
   }
 
-  idx_t current_row;
-  idx_t list_position;
+  idx_t current_row{0};
+  idx_t list_position{0};
   std::vector<idx_t> unnest_lengths;
-  bool first_fetch;
+  bool first_fetch{true};
   SelectionVector input_sel;
   std::vector<SelectionVector> unnest_sels;
   std::vector<SelectionVector> null_sels;
@@ -147,18 +143,11 @@ void UnnestOperatorState::PrepareInput(
       auto list_data_entries =
         UnifiedVectorFormat::GetData<list_entry_t>(vector_data);
       auto list_entry = list_data_entries[current_idx];
-      if (list_entry.length > unnest_lengths[r]) {
-        unnest_lengths[r] = list_entry.length;
-      }
+      unnest_lengths[r] = std::max(unnest_lengths[r], list_entry.length);
     }
   }
 
   first_fetch = false;
-}
-
-std::unique_ptr<OperatorState> PhysicalUnnest::GetOperatorState(
-  ExecutionContext& context) const {
-  return PhysicalUnnest::GetState(context, select_list);
 }
 
 std::unique_ptr<OperatorState> PhysicalUnnest::GetState(
@@ -308,13 +297,6 @@ OperatorResultType PhysicalUnnest::ExecuteInternal(
     }
   } while (chunk.size() == 0);
   return OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-OperatorResultType PhysicalUnnest::Execute(ExecutionContext& context,
-                                           DataChunk& input, DataChunk& chunk,
-                                           GlobalOperatorState&,
-                                           OperatorState& state) const {
-  return ExecuteInternal(context, input, chunk, state, select_list);
 }
 
 }  // namespace duckdb

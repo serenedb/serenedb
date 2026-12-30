@@ -194,14 +194,14 @@ query error
 SELECT a FROM foo_idx WHERE b @@ ts_phrase('quick', 4294967296, 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967296 (at most 2147483646) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 query error
 SELECT a FROM foo_idx WHERE b @@ ts_phrase('quick', 4294967293, 'fox');
 ----
 db error: ERROR: ts_phrase gap too large: 4294967293 (at most 2147483646) (argument 1)
-HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps).
+HINT: Example: ts_phrase('quick brown fox') or ts_phrase('a', 1, 'b', slop := 2). INTEGER / INTEGER[] gap allowed between text args; `slop := N` is a non-negative budget for position rearrangements (incompatible with interval gaps); `maxwidth := W` keeps the whole match within W positions.
 
 
 # Error: the gaps of one phrase add up to more positions than a value holds

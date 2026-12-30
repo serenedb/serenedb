@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/formats/column/filter/conjunction_verdict.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -41,40 +42,12 @@
 namespace duckdb {
 namespace {
 
-FilterPropagateResult NotVerdict(FilterPropagateResult child_result) {
-  if (child_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (child_result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
 template<bool NEGATED>
 class BoolZonemapChecker final : public ZonemapChecker {
  public:
   FilterPropagateResult Check(const BaseStatistics& stats,
                               optional_ptr<ClientContext> context) const final {
-    if (stats.GetType().id() != LogicalTypeId::BOOLEAN) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    if (!stats.CanHaveNoNull()) {
-      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-    }
-    if (!NumericStats::HasMinMax(stats)) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    const auto min_value = NumericStats::GetMinUnsafe<bool>(stats);
-    if (min_value != NumericStats::GetMaxUnsafe<bool>(stats)) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    if (min_value == NEGATED) {
-      return stats.CanHaveNull() ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                                 : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    return stats.CanHaveNull() ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                               : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+    return ExpressionFilter::CheckBooleanStatistics(stats, NEGATED);
   }
 };
 
@@ -196,32 +169,28 @@ CompileResult CompileRemappedInput(const Expression& input) {
 }
 
 CompileResult CompileComparison(const BoundFunctionExpression& func) {
-  auto comparison = func.GetExpressionType();
-  auto& left = BoundComparisonExpression::Left(func);
-  auto& right = BoundComparisonExpression::Right(func);
-  optional_ptr<const Expression> input;
-  optional_ptr<const BoundConstantExpression> constant_expr;
-  if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    input = &left;
-    constant_expr = &downCast<BoundConstantExpression>(right);
-  } else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    input = &right;
-    constant_expr = &downCast<BoundConstantExpression>(left);
-    comparison = FlipComparisonExpression(comparison);
-  } else {
-    if (MayDeriveStats(left) && MayDeriveStats(right)) {
+  const auto [input, right, comparison] =
+    BoundComparisonExpression::ConstantOnTheRight(func);
+  const auto* constant = BoundConstantExpression::TryGet(right);
+  if (!constant) {
+    if (MayDeriveStats(input) && MayDeriveStats(right)) {
       return {};
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  if (!IsColumnRef(*input)) {
-    return CompileRemappedInput(*input);
+  if (!IsColumnRef(input)) {
+    if (const auto length = ExpressionFilter::GetLengthComparison(func);
+        length && IsColumnRef(*length->function.input)) {
+      return ZonemapChecker::CompileLength(
+        length->function.output, length->comparison, length->constant);
+    }
+    return CompileRemappedInput(input);
   }
-  auto& value = constant_expr->GetValue();
+  auto& value = *constant;
   if (value.IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& input_type = input->GetReturnType();
+  auto& input_type = input.GetReturnType();
   if (input_type.id() == LogicalTypeId::VARIANT ||
       value.type().id() == LogicalTypeId::VARIANT) {
     return {};
@@ -233,15 +202,11 @@ CompileResult CompileComparison(const BoundFunctionExpression& func) {
 }
 
 CompileResult CompileBetween(const BoundFunctionExpression& between) {
-  auto& lower = BoundBetweenExpression::LowerBound(between);
-  auto& upper = BoundBetweenExpression::UpperBound(between);
-  if (lower.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      upper.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& lower_value = downCast<BoundConstantExpression>(lower).GetValue();
-  auto& upper_value = downCast<BoundConstantExpression>(upper).GetValue();
-  if (lower_value.IsNull() || upper_value.IsNull()) {
+  const auto* lower_value = BoundConstantExpression::TryGetNotNull(
+    BoundBetweenExpression::LowerBound(between));
+  const auto* upper_value = BoundConstantExpression::TryGetNotNull(
+    BoundBetweenExpression::UpperBound(between));
+  if (!lower_value || !upper_value) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   auto& input = BoundBetweenExpression::Input(between);
@@ -250,15 +215,15 @@ CompileResult CompileBetween(const BoundFunctionExpression& between) {
   }
   auto& input_type = input.GetReturnType();
   if (input_type.id() == LogicalTypeId::VARIANT ||
-      lower_value.type() != input_type || upper_value.type() != input_type) {
+      lower_value->type() != input_type || upper_value->type() != input_type) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   const auto lower_comparison =
     BoundBetweenExpression::LowerComparisonType(between);
   const auto upper_comparison =
     BoundBetweenExpression::UpperComparisonType(between);
-  return ZonemapChecker::CompileBetween(lower_comparison, lower_value,
-                                        upper_comparison, upper_value);
+  return ZonemapChecker::CompileBetween(lower_comparison, *lower_value,
+                                        upper_comparison, *upper_value);
 }
 
 CompileResult CompileIn(const BoundOperatorExpression& op) {
@@ -273,16 +238,12 @@ CompileResult CompileIn(const BoundOperatorExpression& op) {
   std::vector<const Value*> values;
   values.reserve(op.GetChildren().size() - 1);
   for (idx_t i = 1; i < op.GetChildren().size(); i++) {
-    auto& child = *op.GetChildren()[i];
-    if (child.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    const auto* value = BoundConstantExpression::TryGet(*op.GetChildren()[i]);
+    if (!value || value->type() != input_type) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    auto& value = downCast<BoundConstantExpression>(child).GetValue();
-    if (value.type() != input_type) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    if (!value.IsNull()) {
-      values.push_back(&value);
+    if (!value->IsNull()) {
+      values.push_back(value);
     }
   }
   if (values.empty()) {
@@ -298,11 +259,10 @@ CompileResult CompileNot(const BoundOperatorExpression& op, bool use_context) {
   auto& child = *op.GetChildren()[0];
   if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
     auto& in_children = downCast<BoundOperatorExpression>(child).GetChildren();
-    if (in_children.size() == 2 &&
-        in_children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-        downCast<BoundConstantExpression>(*in_children[1])
-          .GetValue()
-          .IsNull()) {
+    const auto* value = in_children.size() == 2
+                          ? BoundConstantExpression::TryGet(*in_children[1])
+                          : nullptr;
+    if (value && value->IsNull()) {
       return FilterPropagateResult::FILTER_FALSE_OR_NULL;
     }
   }
@@ -403,10 +363,8 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
     std::unique_ptr<BaseStatistics> child_stats;
     if (IsColumnRef(child)) {
       column_children.push_back(child_idx);
-    } else if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      child_stats = BaseStatistics::FromConstant(
-                      downCast<BoundConstantExpression>(child).GetValue())
-                      .ToUnique();
+    } else if (const auto* value = BoundConstantExpression::TryGet(child)) {
+      child_stats = BaseStatistics::FromConstant(*value).ToUnique();
     } else if (MayDeriveStats(child)) {
       return {};
     }

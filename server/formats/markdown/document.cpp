@@ -21,7 +21,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,6 +33,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/scalar/markdown/block_functions.hpp"
 #include "server/function/scalar/markdown/block_vocabulary.hpp"
@@ -243,10 +243,7 @@ struct FrontmatterMatch {
 // skips it, so every cmark-backed extractor here was always immune; the linear
 // scanners in this file have to skip it explicitly or they disagree with cmark
 // on the very same document -- a BOM-prefixed post silently got no frontmatter
-// and no tags (#21). Returns the offset of the first content byte.
-static size_t SkipBOM(std::string_view s) {
-  return StringUtil::StartsWithBOM(s) ? 3 : 0;
-}
+// and no tags (#21): StringUtil::ByteOrderMarkSize.
 
 static bool IsCodeFenceLine(std::string_view line) {
   size_t p = 0;
@@ -335,7 +332,7 @@ static FrontmatterMatch FindFrontmatterDelimited(std::string_view s, char d) {
   m.delimiter = d;
 
   // Opening fence: an optional BOM, then a line that is exactly the fence.
-  const size_t b = SkipBOM(s);
+  const size_t b = StringUtil::ByteOrderMarkSize(s);
   const size_t open_eol = s.find('\n', b);
   if (open_eol == std::string::npos) {
     return m;  // a single unterminated line cannot open a block
@@ -617,6 +614,36 @@ class BodyKeepingLines {
   idx_t line_offset;
 };
 
+//! Calls visit for every node of a document, a parent before its children
+template<typename F>
+static void ForEachNode(cmark_node* root, F visit) {
+  cmark_iter* iter = cmark_iter_new(root);
+  for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
+       event = cmark_iter_next(iter)) {
+    if (event == CMARK_EVENT_ENTER) {
+      visit(cmark_iter_get_node(iter));
+    }
+  }
+}
+
+//! The same for what follows the frontmatter, with the line of every node in
+//! the whole document
+template<typename F>
+static void ForEachBodyNode(
+  const BodyKeepingLines& body, F visit,
+  std::span<cmark_syntax_extension* const> extensions = {}) {
+  if (body.View().empty()) {
+    return;
+  }
+  const CmarkArenaScope arena;
+  ForEachNode(ParseCmark(arena, body.View(), CMARK_OPT_DEFAULT, extensions),
+              [&](cmark_node* node) {
+                visit(node,
+                      static_cast<idx_t>(cmark_node_get_start_line(node)) +
+                        body.LineOffset());
+              });
+}
+
 // Structural counts taken from cmark's AST, for CalculateStats(...,
 // exact=true). Parsed with CMARK_OPT_DEFAULT and no extensions registered,
 // which is exactly what ExtractLinks and ExtractCodeBlocks do -- that is the
@@ -633,15 +660,8 @@ static void CountStructuralNodes(std::string_view markdown_str,
   }
 
   const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-  cmark_iter* iter = cmark_iter_new(doc);
-
-  cmark_event_type ev_type;
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    if (ev_type != CMARK_EVENT_ENTER) {
-      continue;
-    }
-    switch (cmark_node_get_type(cmark_iter_get_node(iter))) {
+  ForEachNode(ParseCmark(arena, markdown_str), [&](cmark_node* node) {
+    switch (cmark_node_get_type(node)) {
       case CMARK_NODE_HEADING:
         stats.heading_count++;
         break;
@@ -656,7 +676,7 @@ static void CountStructuralNodes(std::string_view markdown_str,
       default:
         break;
     }
-  }
+  });
 }
 
 MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
@@ -665,7 +685,7 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
   // Skip a leading BOM before counting anything: it is an encoding marker,
   // not a character of the document, and cmark does not see it either (#21).
   const std::string_view after_bom =
-    markdown_str_in.substr(SkipBOM(markdown_str_in));
+    markdown_str_in.substr(StringUtil::ByteOrderMarkSize(markdown_str_in));
 
   // #58: frontmatter is document METADATA, not body prose. Counting it made
   // word_count/char_count/line_count -- and reading_time_minutes, derived from
@@ -889,50 +909,27 @@ static std::string_view FenceLanguage(std::string_view info) {
   return info.substr(0, info.find(' '));
 }
 
-std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str_in,
+std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str,
                                          const std::string& language_filter) {
   std::vector<CodeBlock> code_blocks;
-
-  if (markdown_str_in.empty()) {
-    return code_blocks;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for code block nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_CODE_BLOCK) {
-      CodeBlock block;
-
-      // Get code block properties
-      const char* info = cmark_node_get_fence_info(cur);
-      const char* literal = cmark_node_get_literal(cur);
-
-      block.info_string = info ? info : "";
-      block.code = literal ? literal : "";
-      block.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-      block.language = FenceLanguage(block.info_string);
-
-      // Apply language filter if specified
-      if (language_filter.empty() ||
-          absl::EqualsIgnoreCase(block.language, language_filter)) {
-        code_blocks.push_back(std::move(block));
-      }
+  ForEachBodyNode(BodyKeepingLines(markdown_str), [&](cmark_node* node,
+                                                      idx_t line) {
+    if (cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
+      return;
     }
-  }
-
+    const auto info = absl::NullSafeStringView(cmark_node_get_fence_info(node));
+    const auto language = FenceLanguage(info);
+    if (language_filter.empty() ||
+        absl::EqualsIgnoreCase(language, language_filter)) {
+      code_blocks.push_back({
+        .language = std::string(language),
+        .code =
+          std::string(absl::NullSafeStringView(cmark_node_get_literal(node))),
+        .line_number = line,
+        .info_string = std::string(info),
+      });
+    }
+  });
   return code_blocks;
 }
 
@@ -1097,9 +1094,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
     } else {
       // No next heading found -- extend to end of document
       idx_t doc_end = cmark_node_get_end_line(doc);
-      if (doc_end > section.end_line) {
-        section.end_line = doc_end;
-      }
+      section.end_line = std::max(section.end_line, doc_end);
     }
 
     if (include_content) {
@@ -1194,7 +1189,7 @@ static std::string RenderNodeContent(cmark_node* node) {
     return "";
   }
   std::string result(text.get());
-  StringUtil::RTrim(result, "\r\n");
+  result.erase(result.find_last_not_of("\r\n") + 1);
   return result;
 }
 
@@ -1272,9 +1267,9 @@ std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
                     : literal;
       }
     } else if (type == CMARK_NODE_SOFTBREAK) {
-      result += " ";
+      result += ' ';
     } else if (IsLineBreak(child)) {
-      result += "\n";
+      result += '\n';
     } else if (form != InlineText::Plain &&
                (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE)) {
       const char* url_c = cmark_node_get_url(child);
@@ -1356,7 +1351,7 @@ MarkdownTable ReadGfmTable(
     // short row is padded here as well so the invariant holds for any
     // input.
     while (cells.size() < table.num_columns) {
-      cells.push_back("");
+      cells.emplace_back("");
     }
 
     if (is_header && table.headers.empty()) {
@@ -1746,7 +1741,7 @@ static bool SingleTextChild(cmark_node* container, std::string& text,
     text.clear();
     return true;
   }
-  if (cmark_node_next(c) != nullptr) {
+  if (cmark_node_next(c)) {
     return false;
   }
   if (cmark_node_get_type(c) != CMARK_NODE_TEXT) {
@@ -1984,7 +1979,7 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
     // only folded would collapse a nested tight list back onto loose -- the
     // same defect in a narrower case, and worse for looking fixed.
     cmark_node* only = cmark_node_first_child(item);
-    const bool lone_para = only && cmark_node_next(only) == nullptr &&
+    const bool lone_para = only && !cmark_node_next(only) &&
                            cmark_node_get_type(only) == CMARK_NODE_PARAGRAPH;
     std::string folded;
     if (is_tight && lone_para &&
@@ -2162,7 +2157,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
       b.block_type = "html";
       const char* literal = cmark_node_get_literal(c);
       b.content = literal ? literal : "";
-      StringUtil::RTrim(b.content, "\n");
+      b.content.erase(b.content.find_last_not_of('\n') + 1);
       break;
     }
     default: {
@@ -2358,9 +2353,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     size_t i = 0;
     size_t n = line.size();
     // ^\s*
-    while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
-      i++;
-    }
+    i = irs::SkipSpaces(line, i);
     if (i >= n || line[i] != '[') {
       continue;
     }
@@ -2379,9 +2372,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     i++;  // past ':'
     // \s+
     size_t ws_start = i;
-    while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
-      i++;
-    }
+    i = irs::SkipSpaces(line, i);
     if (i == ws_start) {  // need at least one whitespace
       continue;
     }
@@ -2391,8 +2382,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     }
     // ([^\s>]+)
     size_t url_start = i;
-    while (i < n && !std::isspace(static_cast<unsigned char>(line[i])) &&
-           line[i] != '>') {
+    while (i < n && !absl::ascii_isspace(line[i]) && line[i] != '>') {
       i++;
     }
     if (i == url_start) {  // empty URL
@@ -2401,125 +2391,41 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
     reference_urls.emplace(line.substr(url_start, i - url_start));
   }
 
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for link nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_LINK) {
-      MarkdownLink link;
-
-      // Get link properties
-      const char* url = cmark_node_get_url(cur);
-      const char* title = cmark_node_get_title(cur);
-
-      link.url = url ? url : "";
-      link.title = title ? title : "";
-      link.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-
-      // Check if this URL matches a reference definition
-      link.is_reference = reference_urls.contains(link.url);
-
-      // Get link text from child text nodes
-      cmark_node* child = cmark_node_first_child(cur);
-      std::string text;
-      while (child) {
-        if (cmark_node_get_type(child) == CMARK_NODE_TEXT) {
-          const char* child_text = cmark_node_get_literal(child);
-          if (child_text) {
-            text += child_text;
-          }
-        } else if (cmark_node_get_type(child) == CMARK_NODE_CODE) {
-          // Handle inline code within links
-          const char* code_text = cmark_node_get_literal(child);
-          if (code_text) {
-            text += code_text;
-          }
-        }
-        child = cmark_node_next(child);
-      }
-      link.text = std::move(text);
-
-      links.push_back(std::move(link));
+  ForEachBodyNode(body, [&](cmark_node* node, idx_t line_number) {
+    if (cmark_node_get_type(node) == CMARK_NODE_LINK) {
+      const auto url = absl::NullSafeStringView(cmark_node_get_url(node));
+      links.push_back({
+        .text = GetInlineText(node, InlineText::Plain),
+        .url = std::string(url),
+        .title =
+          std::string(absl::NullSafeStringView(cmark_node_get_title(node))),
+        .is_reference = reference_urls.contains(url),
+        .line_number = line_number,
+      });
     }
-  }
-
+  });
   return links;
 }
 
-std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str_in) {
+std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str) {
   std::vector<MarkdownImage> images;
-
-  if (markdown_str_in.empty()) {
-    return images;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str);
-
-  // Walk the AST looking for image nodes
-  cmark_iter* iter = cmark_iter_new(doc);
-  cmark_event_type ev_type;
-
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    cmark_node* cur = cmark_iter_get_node(iter);
-
-    if (ev_type == CMARK_EVENT_ENTER &&
-        cmark_node_get_type(cur) == CMARK_NODE_IMAGE) {
-      MarkdownImage image;
-
-      // Get image properties
-      const char* url = cmark_node_get_url(cur);
-      const char* title = cmark_node_get_title(cur);
-
-      image.url = url ? url : "";
-      image.title = title ? title : "";
-      image.line_number = cmark_node_get_start_line(cur) + body.LineOffset();
-
-      // Get alt text from child text nodes
-      cmark_node* child = cmark_node_first_child(cur);
-      std::string alt_text;
-      while (child) {
-        if (cmark_node_get_type(child) == CMARK_NODE_TEXT) {
-          const char* text = cmark_node_get_literal(child);
-          if (text) {
-            alt_text += text;
-          }
-        }
-        child = cmark_node_next(child);
-      }
-      image.alt_text = std::move(alt_text);
-
-      images.push_back(std::move(image));
+  ForEachBodyNode(BodyKeepingLines(markdown_str), [&](cmark_node* node,
+                                                      idx_t line) {
+    if (cmark_node_get_type(node) == CMARK_NODE_IMAGE) {
+      images.push_back({
+        .alt_text = GetInlineText(node, InlineText::Plain),
+        .url = std::string(absl::NullSafeStringView(cmark_node_get_url(node))),
+        .title =
+          std::string(absl::NullSafeStringView(cmark_node_get_title(node))),
+        .line_number = line,
+      });
     }
-  }
-
+  });
   return images;
 }
 
-std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
+std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str) {
   std::vector<MarkdownTable> tables;
-
-  if (markdown_str_in.empty()) {
-    return tables;
-  }
-  // #58: frontmatter is document metadata, not body content. KeepLines offsets
-  // line_number by the removed region's lines so it still points at the
-  // original document rather than at the body's own numbering.
-  const BodyKeepingLines body(markdown_str_in);
-  const std::string_view markdown_str = body.View();
-
   // Tables come from cmark-gfm's GFM table extension -- the same parser
   // ParseBlocks uses (#21). There used to be a second, hand-rolled pipe-table
   // scanner here whose own comment called itself a fallback, so the same
@@ -2528,34 +2434,10 @@ std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
   // blockquotes and list items, missed tables written without leading pipes,
   // split cells on escaped `\|`, and accepted header/delimiter rows whose cell
   // counts disagreed (not a GFM table). One parser now serves both.
-  //
-  // The document is parsed whole, without stripping frontmatter, so
-  // line_number is an absolute line in the input -- matching ExtractLinks and
-  // ExtractImages, which also use cmark's native line tracking.
-  const CmarkArenaScope arena;
-  cmark_node* doc = ParseCmark(arena, markdown_str, CMARK_OPT_DEFAULT,
-                               GetCmarkExtensions().table);
-  if (!doc) {
-    return tables;
-  }
-
-  cmark_iter* iter = cmark_iter_new(doc);
-  if (!iter) {
-    return tables;
-  }
-
-  cmark_event_type ev_type;
-  while ((ev_type = cmark_iter_next(iter)) != CMARK_EVENT_DONE) {
-    if (ev_type != CMARK_EVENT_ENTER) {
-      continue;
+  const auto visit = [&](cmark_node* node, idx_t line) {
+    if (absl::NullSafeStringView(cmark_node_get_type_string(node)) != "table") {
+      return;
     }
-    cmark_node* node = cmark_iter_get_node(iter);
-    const char* type_string = cmark_node_get_type_string(node);
-    if (!type_string || strcmp(type_string, "table") != 0) {
-      continue;
-    }
-
-    MarkdownTable table = ReadGfmTable(node);
     // Exact except when the table interrupts a paragraph, where cmark reports
     // the paragraph's first line instead of the header row's (#21 item 4).
     // Not fixable cleanly: the table_header child carries the same wrong
@@ -2563,11 +2445,10 @@ std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
     // as 0, and deriving the header line from the first body row is a
     // heuristic with no answer for a header-only table. Pinned in
     // tests/sqllogic/any/duck/markdown/markdown_tables_edge_cases.test.
-    table.line_number =
-      static_cast<idx_t>(cmark_node_get_start_line(node)) + body.LineOffset();
-    tables.push_back(std::move(table));
-  }
-
+    tables.emplace_back(ReadGfmTable(node)).line_number = line;
+  };
+  ForEachBodyNode(BodyKeepingLines(markdown_str), visit,
+                  GetCmarkExtensions().table);
   return tables;
 }
 
@@ -2602,7 +2483,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
   std::vector<std::string_view> titles;
   const MarkdownSection* current = it->second;
 
-  while (current != nullptr) {
+  while (current) {
     titles.push_back(current->title);
     if (current->parent_id.empty()) {
       break;
@@ -2947,8 +2828,7 @@ class CodeLineScan {
 
   static bool StartsParagraph(std::string_view text) {
     if (text.starts_with('#')) {
-      return text.size() > 1 &&
-             std::isalpha(static_cast<unsigned char>(text[1]));
+      return text.size() > 1 && absl::ascii_isalpha(text[1]);
     }
     return !text.empty() && text[0] != '=' && text[0] != '_';
   }
@@ -2995,13 +2875,9 @@ class CodeBlocks {
 std::vector<LineRange> CodeBlocks::Parse(std::string_view markdown) {
   std::vector<LineRange> blocks;
   const CmarkArenaScope arena;
-  cmark_iter* iter = cmark_iter_new(ParseCmark(arena, markdown));
-  for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
-       event = cmark_iter_next(iter)) {
-    cmark_node* node = cmark_iter_get_node(iter);
-    if (event != CMARK_EVENT_ENTER ||
-        cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
-      continue;
+  ForEachNode(ParseCmark(arena, markdown), [&](cmark_node* node) {
+    if (cmark_node_get_type(node) != CMARK_NODE_CODE_BLOCK) {
+      return;
     }
     const auto begin = NumericCast<idx_t>(cmark_node_get_start_line(node));
     int length;
@@ -3016,7 +2892,7 @@ std::vector<LineRange> CodeBlocks::Parse(std::string_view markdown) {
       end++;
     }
     blocks.push_back({begin, end});
-  }
+  });
   return blocks;
 }
 
@@ -3155,7 +3031,7 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
   const BodyKeepingLines body(markdown_str_in);
   const std::string_view fm_stripped = body.View();
   const std::string_view markdown_str =
-    fm_stripped.substr(SkipBOM(fm_stripped));
+    fm_stripped.substr(StringUtil::ByteOrderMarkSize(fm_stripped));
 
   // Inline #tag / #nested/tag. v1 limitations (documented): tags inside link
   // URLs or wikilink targets are not suppressed; fenced code blocks and inline

@@ -731,6 +731,7 @@ AggregateFunctionSet EntropyFun::GetFunctions() {
     {}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindEntropyAggregate);
   fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
+  fun.SetCollationHandling(FunctionCollationHandling::COMPARE_ARGUMENTS);
   entropy.AddFunction(fun);
   return entropy;
 }

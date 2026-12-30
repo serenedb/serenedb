@@ -331,6 +331,9 @@ query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
 ----
 QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    COMMAND (rows=0)
 
 
 # EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) must actually create the index

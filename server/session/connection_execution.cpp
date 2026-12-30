@@ -503,6 +503,12 @@ ConnectionContext::ActiveStatementProperties() const {
                        : planned_properties;
 }
 
+duckdb::StatementType ConnectionContext::ActiveStatementType() const {
+  return _active_query && _active_query->prepared
+           ? _active_query->prepared->statement_type
+           : duckdb::StatementType::INVALID_STATEMENT;
+}
+
 bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
                                        duckdb::BaseQueryResult& result) {
   return _active_query && _active_query->IsOpenResult(result);

@@ -277,6 +277,7 @@ class ConnectionContext final
   bool IsExecuting() const noexcept;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
+  duckdb::StatementType ActiveStatementType() const;
   void CheckFileAccess(const std::string& path,
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;

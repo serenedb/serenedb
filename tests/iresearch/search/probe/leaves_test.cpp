@@ -146,7 +146,7 @@ void CheckDecides(Leaves& leaves, const Clauses& clauses, uint32_t min_match,
 template<typename Check>
 void ForEachCase(Check&& check) {
   std::mt19937 rng{20261223};
-  for (const size_t size : {2, 3, 7, 8, 9, 16, 33, 64, 200}) {
+  for (const size_t size : {1, 2, 3, 7, 8, 9, 16, 17, 33, 64, 200}) {
     for (const doc_id_t range : {1, 64, 1000}) {
       for (const doc_id_t step : {1, 3, 40}) {
         SCOPED_TRACE(testing::Message{} << "size " << size << " range " << range
@@ -162,15 +162,24 @@ void ForEachCase(Check&& check) {
 
 TEST(ProbeLeavesTest, or_matches_what_any_clause_matches) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
-    irs::probe::OrLeaves<Erased, 0, true> scored{size, clauses.Init()};
-    CheckDecides(scored, clauses, 1, range, step);
-    irs::probe::OrLeaves<Erased> leaves{size, clauses.Init()};
-    CheckDecides(leaves, clauses, 1, range, step);
+    const auto check = [&]<size_t N> {
+      irs::probe::OrLeaves<Erased, N, true> scored{size, clauses.Init()};
+      CheckDecides(scored, clauses, 1, range, step);
+      irs::probe::OrLeaves<Erased, N> leaves{size, clauses.Init()};
+      CheckDecides(leaves, clauses, 1, range, step);
+    };
+    check.template operator()<0>();
+    if (size == 2) {
+      check.template operator()<2>();
+    }
   });
 }
 
 TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
+    if (size == 1) {
+      return;
+    }
     const auto all = static_cast<uint32_t>(size);
     for (const uint32_t min_match : {2U, all / 2 + 1, all}) {
       irs::probe::ThresholdLeaves<Erased, true> scored{size, clauses.Init(),
@@ -185,12 +194,18 @@ TEST(ProbeLeavesTest, threshold_matches_what_enough_clauses_match) {
 
 TEST(ProbeLeavesTest, boost_adds_every_matching_clause) {
   ForEachCase([](Clauses& clauses, size_t size, doc_id_t range, doc_id_t step) {
-    irs::probe::BoostLeaves<Erased> leaves{size, clauses.Init()};
-    auto score = leaves.PrepareScore(ScoreMergeType::Sum);
-    for (doc_id_t doc = 0; doc < range; doc += step) {
-      ASSERT_EQ(doc, leaves.Probe(doc));
-      leaves.FetchScoreArgs(0);
-      ASSERT_EQ(clauses.Score(doc), score.Score());
+    const auto check = [&]<size_t N> {
+      irs::probe::BoostLeaves<Erased, N> leaves{size, clauses.Init()};
+      auto score = leaves.PrepareScore(ScoreMergeType::Sum);
+      for (doc_id_t doc = 0; doc < range; doc += step) {
+        ASSERT_EQ(doc, leaves.Probe(doc));
+        leaves.FetchScoreArgs(0);
+        ASSERT_EQ(clauses.Score(doc), score.Score());
+      }
+    };
+    check.template operator()<0>();
+    if (size == 1) {
+      check.template operator()<1>();
     }
   });
 }

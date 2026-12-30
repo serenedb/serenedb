@@ -982,6 +982,13 @@ TEST_P(PrunedTopTest, single_terms_with_exclusions) {
        }) {
     Check(shape);
   }
+  std::vector<std::string> words;
+  for (size_t i = 0; i != 20; ++i) {
+    words.push_back(absl::StrCat("pfx", i));
+  }
+  for (const std::string_view lead : {"rare", "sparse"}) {
+    Check({{lead}, {words.begin(), words.end()}});
+  }
 }
 
 TEST(PrunedExcludeCosts, sparse_term_under_a_dense_lead_is_probed) {
@@ -1403,6 +1410,24 @@ TEST_P(PrunedTopTest, nested_groups_score_as_their_parts) {
     check(filter,
           both(term("mid"), either(alone(std::make_unique<irs::All>()),
                                    term("dense"), irs::ScoreMergeType::Sum)));
+  }
+  {
+    SCOPED_TRACE("sparse (half dense burst pfx0 .. pfx99)");
+    std::vector<std::string> words{"half", "dense", "burst"};
+    for (size_t i = 0; i != 100; ++i) {
+      words.push_back(absl::StrCat("pfx", i));
+    }
+    auto inner = std::make_unique<irs::BooleanFilter>();
+    Scores sums;
+    for (const auto& word : words) {
+      inner->Add(Clause(word), irs::Occur::Should);
+      sums = either(std::move(sums), term(word), irs::ScoreMergeType::Sum);
+    }
+    inner->SetMinShouldMatch(1);
+    irs::BooleanFilter filter;
+    filter.Add(Clause("sparse"), irs::Occur::Must);
+    filter.Add(std::move(inner), irs::Occur::Must);
+    check(filter, both(term("sparse"), sums));
   }
 }
 

@@ -184,6 +184,53 @@ n	first	last	b
 2051	1	7	NULL
 
 
+statement count 1
+COPY (SELECT 10, '{"[1,2]",NULL,"[3,4]"}') TO '${__TEST_DIR__}/cfa_pairs.txt';
+
+
+statement count 1
+COPY cfa (id, pairs) FROM '${__TEST_DIR__}/cfa_pairs.txt';
+
+
+statement count 1
+COPY (SELECT 11, ARRAY[NULL::INTEGER]) TO '${__TEST_DIR__}/cfa_lists.bin' (FORMAT binary);
+
+
+statement count 1
+COPY cfa (id, lists) FROM '${__TEST_DIR__}/cfa_lists.bin' (FORMAT binary);
+
+
+query
+SELECT id, pairs::TEXT AS pairs, lists::TEXT AS lists FROM cfa WHERE id IN (10, 11) ORDER BY id;
+----
+id	pairs	lists
+10	[[1, 2], NULL, [3, 4]]	NULL
+11	NULL	[NULL]
+
+
+statement ok
+CREATE TABLE cfa_filtered (id INT, ip INET, t TIMETZ);
+
+
+statement count 3
+COPY (SELECT * FROM (VALUES
+    (1, 'not-an-address', '08:00+00'),
+    (2, '::1', '12:00 Mars/Olympus'),
+    (3, '127.0.0.1', '09:00+00')
+) t(id, ip, tm)) TO '${__TEST_DIR__}/cfa_filtered.txt';
+
+
+statement count 1
+COPY cfa_filtered FROM '${__TEST_DIR__}/cfa_filtered.txt' (ON_ERROR ignore);
+
+
+query
+SELECT id, host(ip) AS ip, t = '09:00+00'::TIMETZ AS correct_time FROM cfa_filtered;
+----
+id	ip	correct_time
+3	127.0.0.1	t
+
+
 # the number of elements has to fit
 
 statement ok

@@ -252,13 +252,13 @@ Built Build(std::unique_ptr<IvfBuildBackend> backend,
   auto qw = MakeQuantizerWriter(none, kDim, VectorMetric::InnerProduct);
   qw->Train(rows.data(), kRows);
   HostRows payload{rows};
-  std::vector<uint32_t> order(kRows);
-  std::iota(order.begin(), order.end(), 0);
+  std::vector<doc_id_t> docs(kRows);
+  std::iota(docs.begin(), docs.end(), 1);
   const auto encoder = coordinator.MakeEncoder({
     .d = kDim,
     .qw = qw.get(),
     .rows = &payload,
-    .assign_order = order,
+    .docs = docs,
   });
   duckdb::MemoryStream file;
   off = 0;
@@ -359,8 +359,8 @@ TEST(ivf_build_coordinator_test, frees_the_encoder_when_its_field_ends) {
   constexpr size_t kBatch = 1024;
   const auto rows = MakeRows(kBatch + 1, 5);
   const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
-  std::vector<uint32_t> order(kBatch + 1);
-  std::iota(order.begin(), order.end(), 0);
+  std::vector<doc_id_t> docs(kBatch + 1);
+  std::iota(docs.begin(), docs.end(), 1);
   for (const size_t pending : {size_t{0}, size_t{1}}) {
     SCOPED_TRACE(pending);
     auto qw = MakeQuantizerWriter(none, kDim, VectorMetric::InnerProduct);
@@ -373,7 +373,7 @@ TEST(ivf_build_coordinator_test, frees_the_encoder_when_its_field_ends) {
       .d = kDim,
       .qw = qw.get(),
       .rows = payload.get(),
-      .assign_order = std::span{order}.first(kBatch + pending),
+      .docs = std::span{docs}.first(kBatch + pending),
     });
     duckdb::MemoryStream file;
     encoder->Encode(file, 0, kBatch + pending);

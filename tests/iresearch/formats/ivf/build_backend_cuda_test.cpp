@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <cuda_runtime_api.h>
 
 #include <algorithm>
@@ -39,10 +41,13 @@
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/payload_loader.hpp"
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
 #include "iresearch/formats/ivf/cuda/tree_search.hpp"
+#include "iresearch/formats/ivf/cuda/vector_cache.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -90,6 +95,15 @@ std::vector<uint32_t> Shuffled(size_t n, uint32_t seed) {
   std::iota(order.begin(), order.end(), 0);
   std::shuffle(order.begin(), order.end(), std::mt19937{seed});
   return order;
+}
+
+std::vector<doc_id_t> DocsWithGaps(std::span<const uint32_t> order) {
+  std::vector<doc_id_t> docs;
+  docs.reserve(order.size());
+  for (const uint32_t row : order) {
+    docs.push_back(static_cast<doc_id_t>(1 + row + row / 3));
+  }
+  return docs;
 }
 
 std::vector<float> Gathered(std::span<const float> rows,
@@ -241,17 +255,18 @@ void AssignInChunks(IvfBuildBackend& backend, std::span<const float> rows,
 
 std::vector<float> EncodeChunks(IvfBuildBackend& backend,
                                 QuantizerWriter& writer, IvfPayloadRows& rows,
-                                std::span<const uint32_t> order, uint32_t d) {
+                                std::span<const doc_id_t> docs, uint32_t d) {
   constexpr std::array<size_t, 5> kChunks{7, 2048, 1, 900, 44};
-  const auto encoder = backend.Make(IvfEncode{d, &writer, &rows, order});
+  const auto encoder = backend.Make(IvfEncode{d, &writer, &rows, docs});
   duckdb::MemoryStream file;
   size_t off = 0;
   for (const size_t m : kChunks) {
     encoder->Encode(file, off, m);
     off += m;
   }
-  EXPECT_EQ(off, order.size());
+  EXPECT_EQ(off, docs.size());
   encoder->Finish(file);
+  EXPECT_EQ(writer.PendingLanes(), 0);
   return Payload(file);
 }
 
@@ -268,7 +283,7 @@ Encoded Encode(IvfBuildBackend& backend, std::span<const float> rows,
   writer->Train(rows.data(), rows.size() / d);
   const auto ordered = Gathered(rows, order, d);
   HostRows source{ordered, d};
-  auto payload = EncodeChunks(backend, *writer, source, order, d);
+  auto payload = EncodeChunks(backend, *writer, source, DocsWithGaps(order), d);
   return {std::move(writer), std::move(payload), source.Reads()};
 }
 
@@ -476,7 +491,21 @@ TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
       << e.what();
     EXPECT_TRUE(e.OutOfMemory());
   }
+  EXPECT_FALSE(
+    cuda::TryAllocateDevice<float>(kTooManyFloats, "allocating vectors"));
   EXPECT_TRUE(buffer.Reserve(kFloats, "allocating vectors"));
+}
+
+TEST_F(ivf_cuda_build_backend_test, leaves_memory_beside_the_cache) {
+  constexpr uint32_t d = 1024;
+  const size_t free = cuda::FreeDeviceBytes();
+  if (free < 2 * cuda::kReservedDeviceBytes) {
+    GTEST_SKIP() << "the device is busy";
+  }
+  const size_t rows =
+    (free - cuda::kReservedDeviceBytes / 2) / (d * sizeof(float));
+  EXPECT_FALSE((cuda::VectorCache{rows, d}.Append(1)));
+  EXPECT_TRUE((cuda::VectorCache{1, d}.Append(1)));
 }
 
 TEST_F(ivf_cuda_build_backend_test, tells_out_of_memory_from_other_errors) {
@@ -622,7 +651,7 @@ TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {
 TEST_F(ivf_cuda_build_backend_test, encodes_assigned_rows_without_reading) {
   constexpr size_t n = 3000;
   const auto order = Shuffled(n, 9);
-  for (const uint32_t d : {32U, 64U}) {
+  for (const uint32_t d : {32U, 64U, 65U}) {
     SCOPED_TRACE(d);
     const auto rows = MakeRows(d, n, 8);
     CpuIvfBuildBackend cpu;
@@ -630,7 +659,7 @@ TEST_F(ivf_cuda_build_backend_test, encodes_assigned_rows_without_reading) {
     AssignInChunks(cuda, rows, d, n + 5);
     const auto want = Encode(cpu, rows, order, d);
     const auto got = Encode(cuda, rows, order, d);
-    EXPECT_EQ(got.writer->Rotation() != nullptr, d == 64);
+    EXPECT_EQ(got.writer->Rotation() != nullptr, d != 32);
     EXPECT_EQ(got.reads, 0);
     ExpectNear(want.payload, got.payload);
   }
@@ -642,13 +671,14 @@ TEST_F(ivf_cuda_build_backend_test, the_cpu_finishes_a_started_payload) {
   constexpr std::array<size_t, 6> kChunks{5, 1019, 1, 2048, 700, 227};
   const auto rows = MakeRows(d, n, 18);
   const auto order = Shuffled(n, 19);
+  const auto docs = DocsWithGaps(order);
   const auto ordered = Gathered(rows, order, d);
   const auto encode = [&](size_t cuda_chunks) {
     auto writer = MakeQuantizerWriter({.kind = VectorQuantization::None}, d,
                                       VectorMetric::InnerProduct);
     writer->Train(rows.data(), n);
     HostRows source{ordered, d};
-    const IvfEncode stage{d, writer.get(), &source, order};
+    const IvfEncode stage{d, writer.get(), &source, docs};
     CudaIvfBuildBackend cuda;
     AssignInChunks(cuda, rows, d, n);
     auto encoder =
@@ -695,6 +725,30 @@ TEST_F(ivf_cuda_build_backend_test, reads_rows_the_cache_does_not_hold) {
   };
   expect_read(rows, kTooManyRows);
   expect_read(std::span{rows}.first(1100 * d), n);
+}
+
+TEST_F(ivf_cuda_build_backend_test, loads_rows_before_the_next_read) {
+  constexpr uint32_t d = 1024;
+  constexpr uint32_t n = cuda::kPayloadBatch;
+  const auto rows = MakeRows(d, n, 22);
+  auto buffer = rows;
+  const auto lock = PageLock(buffer);
+  HostRows source{buffer, d};
+  cuda::Context context{CUBLAS_DEFAULT_MATH};
+  cuda::PayloadLoader loader{
+    context, IvfEncode{d, /*qw=*/nullptr, &source, {}}, {}};
+  ASSERT_EQ(cudaLaunchHostFunc(
+              context.Stream(),
+              [](void*) { absl::SleepFor(absl::Milliseconds(50)); }, nullptr),
+            cudaSuccess);
+  const float* batch = loader.Load(0, n);
+  absl::c_fill(buffer, 0.f);
+  std::vector<float> got(rows.size());
+  ASSERT_EQ(cudaMemcpyAsync(got.data(), batch, got.size() * sizeof(float),
+                            cudaMemcpyDeviceToHost, context.Stream()),
+            cudaSuccess);
+  context.Synchronize("downloading the batch");
+  EXPECT_EQ(got, rows);
 }
 
 TEST_F(ivf_cuda_build_backend_test, encodes_unrotated_rows_unchanged) {

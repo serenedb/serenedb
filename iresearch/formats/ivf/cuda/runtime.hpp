@@ -56,6 +56,8 @@ void* DeviceAllocate(size_t bytes, std::string_view operation);
 
 void* TryDeviceAllocate(size_t bytes, std::string_view operation);
 
+size_t FreeDeviceBytes();
+
 template<typename T>
 DeviceBuffer<T> AllocateDevice(size_t count, std::string_view operation) {
   return DeviceBuffer<T>{

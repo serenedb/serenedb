@@ -28,15 +28,18 @@
 
 namespace irs::cuda {
 
+inline constexpr size_t kReservedDeviceBytes = size_t{512} << 20;
+
 class VectorCache {
  public:
   VectorCache() = default;
 
-  VectorCache(size_t capacity, uint32_t d)
-    : _rows{
-        TryAllocateDevice<float>(capacity * d, "allocating the vector cache")},
-      _capacity{capacity},
-      _d{d} {}
+  VectorCache(size_t capacity, uint32_t d) : _capacity{capacity}, _d{d} {
+    const size_t floats = capacity * d;
+    if (floats * sizeof(float) + kReservedDeviceBytes <= FreeDeviceBytes()) {
+      _rows = TryAllocateDevice<float>(floats, "allocating the vector cache");
+    }
+  }
 
   float* Append(size_t n) {
     if (!_rows) {

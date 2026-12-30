@@ -66,6 +66,13 @@ void* TryDeviceAllocate(size_t bytes, std::string_view operation) {
   return data;
 }
 
+size_t FreeDeviceBytes() {
+  size_t free = 0;
+  size_t total = 0;
+  CheckCuda(cudaMemGetInfo(&free, &total), "reading free device memory");
+  return free;
+}
+
 RegisteredBuffer TryRegister(std::span<float> buffer) {
   if (cudaHostRegister(buffer.data(), buffer.size_bytes(),
                        cudaHostRegisterDefault) != cudaSuccess) {

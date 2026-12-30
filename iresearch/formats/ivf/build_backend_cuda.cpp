@@ -169,7 +169,7 @@ class CudaPanoramaEncoderStrategy final : public IvfEncoder {
   }
 
   void Finish(duckdb::WriteStream& out) final {
-    _qw.WritePacked(out, _packer.Finish(), _packer.Pending());
+    _qw.WritePacked(out, _packer.Finish(), /*pending=*/0);
   }
 
  private:
@@ -213,7 +213,7 @@ std::unique_ptr<IvfAssigner> CudaIvfBuildBackend::Make(const IvfAssign& stage) {
 
 std::unique_ptr<IvfEncoder> CudaIvfBuildBackend::Make(const IvfEncode& stage) {
   auto cache = std::exchange(_cache, {});
-  if (cache.Size() != stage.assign_order.size()) {
+  if (cache.Size() != stage.docs.size()) {
     cache = {};
   }
   if (stage.qw->Rotation()) {

@@ -52,7 +52,6 @@ struct BuiltIvf {
   bool empty = true;
   uint32_t d = 0;
   std::vector<doc_id_t> cluster_docs;
-  std::vector<uint32_t> assign_order;
   std::vector<uint64_t> cluster_offsets;
   irs::containers::FlatHashMap<uint32_t, std::span<const float>>
     cluster_centroids;

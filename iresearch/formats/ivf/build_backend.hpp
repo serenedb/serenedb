@@ -31,6 +31,7 @@
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -121,7 +122,7 @@ struct IvfEncode {
   uint32_t d;
   QuantizerWriter* qw;
   IvfPayloadRows* rows;
-  std::span<const uint32_t> assign_order;
+  std::span<const doc_id_t> docs;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

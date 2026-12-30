@@ -46,10 +46,7 @@ void FlatSearch::LoadSample(const float* rows, size_t n) {
   _rows = rows;
   _n = n;
   const size_t bytes = n * _d * sizeof(float);
-  size_t free = 0;
-  size_t total = 0;
-  CheckCuda(cudaMemGetInfo(&free, &total), "reading free device memory");
-  if (bytes > free / kSampleFreeMemoryShare) {
+  if (bytes > FreeDeviceBytes() / kSampleFreeMemoryShare) {
     return;
   }
   _sample = TryAllocateDevice<float>(n * _d, "allocating the training sample");

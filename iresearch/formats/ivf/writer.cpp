@@ -258,14 +258,12 @@ BuiltIvf IvfBuilder::Compute(IvfBuildCoordinator& coordinator,
     result.cluster_offsets[c + 1] += result.cluster_offsets[c];
   }
   result.cluster_docs.resize(valid_rows.size());
-  result.assign_order.resize(valid_rows.size());
   {
     std::vector<uint64_t> cursor(result.cluster_offsets.begin(),
                                  result.cluster_offsets.begin() + n_clusters);
     for (size_t i = 0; i < valid_rows.size(); ++i) {
       const auto at = cursor[doc_cluster[i]]++;
       result.cluster_docs[at] = valid_rows[i];
-      result.assign_order[at] = static_cast<uint32_t>(i);
     }
   }
 
@@ -449,7 +447,7 @@ const BasicTermReader* IvfWriter::ClusterReader(
       .d = data.d,
       .qw = _result.qw.get(),
       .rows = rows.get(),
-      .assign_order = data.assign_order,
+      .docs = data.cluster_docs,
     });
     _reader = std::make_unique<IvfTermReader>(
       std::move(rows), std::move(encoder), _info.index_id, data.cluster_docs,

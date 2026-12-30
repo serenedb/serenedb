@@ -79,7 +79,7 @@ class CpuEncoderStrategy final : public IvfEncoder {
   explicit CpuEncoderStrategy(const IvfEncode& stage)
     : _qw{*stage.qw},
       _rows{*stage.rows},
-      _count{stage.assign_order.size()},
+      _count{stage.docs.size()},
       _unread{_qw.PendingLanes()} {}
 
   void Encode(duckdb::WriteStream& out, size_t first, size_t n) final {

@@ -54,6 +54,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/planner/relation/sequence_scan.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/at_clause.hpp"
@@ -675,37 +676,26 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
 }
 
 BoundStatement Binder::BindSequence(BaseTableRef& ref, Relation relation) {
-  const auto& sequence = *std::get<LocalRelation>(relation).object;
+  if (ref.of_copy) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("cannot copy from sequence \"",
+                            sdb::connector::NameOf(relation), "\""));
+  }
   const auto checks =
     ReadChecks(relation, TableRefUse::READ, sdb::catalog::AclMode::NoRights);
-  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
-  auto& body = binder->NewBodyScope(
-    {context,
-     View(),
-     {
-       .place = scope->lookup.Scope().place,
-       .path = std::make_shared<const sdb::catalog::SearchPath>(),
-       .session_objects = false,
-     },
-     scope->lookup.ActsAs()});
-  body.unchecked = true;
-  body.trusted = true;
-  binder->Enter(body);
-  const auto query = Parser::GetBuiltinParser().ParseSelectNode(
-    absl::StrCat("SELECT last_value, 0::BIGINT AS log_cnt, is_called FROM "
-                 "pg_get_sequence_data(",
-                 sequence.header.oid, ")"));
-  ForgetText(*query);
-  auto bound = binder->Bind(*query);
+  auto rows = sdb::connector::ScanSequence(
+    std::get<LocalRelation>(relation).object->header.oid, GenerateTableIndex());
   std::vector<RelationColumn> columns;
-  columns.reserve(bound.types.size());
-  for (size_t i = 0; i != bound.types.size(); ++i) {
+  columns.reserve(rows->names.size());
+  for (size_t i = 0; i != rows->names.size(); ++i) {
     columns.push_back({
-      .name = bound.names[i],
-      .type = &bound.types[i],
+      .name = rows->names[i],
+      .type = &rows->returned_types[i],
       .not_null = true,
     });
   }
+  BoundStatement bound{.types = rows->returned_types, .names = rows->names};
+  bound.plan = std::move(rows);
   return AddViewBinding(ref, std::move(relation), std::move(columns), checks,
                         std::move(bound));
 }

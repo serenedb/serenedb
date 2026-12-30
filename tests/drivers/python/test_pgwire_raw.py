@@ -4707,6 +4707,24 @@ def test_pivot_beside_a_function_whose_columns_need_a_value(conn, values):
     conn.run_ok("DROP TABLE pivot_beside")
 
 
+def test_search_index_whose_dictionary_plans_a_pivot(conn):
+    _pivot_setup(conn, "plans_pivoted")
+    pivot = "PIVOT plans_pivoted ON q USING sum(a)"
+    try:
+        for sql in (
+            "CREATE TEXT SEARCH DICTIONARY plans AS (lambda x: json_serialize_plan(x)::text)",
+            "CREATE TABLE plans_docs (id INT PRIMARY KEY, body TEXT)",
+            "CREATE INDEX plans_idx ON plans_docs USING inverted (id, body plans)",
+            f"INSERT INTO plans_docs VALUES (1, 'SELECT 1'), (2, '{pivot}')",
+        ):
+            conn.run_ok(sql)
+        m = conn.run_ok(f"SELECT id FROM plans_idx WHERE body @@ ts_tokenize('{pivot}')")
+        assert all_fields(m) == [b"2"], errors(m)
+    finally:
+        conn.run("DROP TABLE IF EXISTS plans_docs, plans_pivoted")
+        conn.run("DROP TEXT SEARCH DICTIONARY IF EXISTS plans")
+
+
 @pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
 @pytest.mark.parametrize("step", ["describe", "execute"])
 def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_by):

@@ -219,7 +219,6 @@ ScalarFunctionSet JSONFunctions::GetSerializePlanFunction() {
     .AddParameter("skip_default", LogicalType::BOOLEAN, Value::BOOLEAN(false))
     .AddParameter("format", LogicalType::BOOLEAN, Value::BOOLEAN(false))
     .AddParameter("optimize", LogicalType::BOOLEAN, Value::BOOLEAN(false));
-  func.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
   func.required_capability = RoleCapability::Superuser;
 
   set.AddFunction(std::move(func));

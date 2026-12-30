@@ -26,13 +26,6 @@ CREATE TEXT SEARCH DICTIONARY sql_imm_random AS
 db error: ERROR: sql: functions in the expression must be immutable
 
 
-statement error
-CREATE TEXT SEARCH DICTIONARY sql_imm_plan AS
-    (lambda x: json_serialize_plan(x)::VARCHAR)
-----
-db error: ERROR: sql: functions in the expression must be immutable
-
-
 statement ok
 CREATE TEXT SEARCH DICTIONARY sql_imm_lower AS
     (lambda x: list_value(lower(x), upper(x)))

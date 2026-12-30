@@ -323,6 +323,7 @@ std::string TableToMarkdown(const std::vector<std::string>& headers,
                             const std::vector<std::string>& alignments);
 
 constexpr std::string_view kTableMarkdown = "markdown";
+constexpr std::string_view kTableAlignment = "alignment";
 
 void RestoreTableFormatting(std::string_view markdown,
                             std::vector<std::string>& headers,

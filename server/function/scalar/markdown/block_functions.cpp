@@ -16,6 +16,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -933,6 +934,11 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
       markdown_utils::RestoreTableFormatting(
         GetAttribute(attributes, markdown_utils::kTableMarkdown), headers, rows,
         alignments);
+      if (const auto alignment =
+            GetAttribute(attributes, markdown_utils::kTableAlignment);
+          !alignment.empty()) {
+        alignments = absl::StrSplit(alignment, ',');
+      }
       absl::StrAppend(
         &out, markdown_utils::TableToMarkdown(headers, rows, alignments), "\n");
     } else {

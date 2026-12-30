@@ -216,6 +216,26 @@ keeps_all	link
 t	See https://example.com/path_\n\n
 
 
+# The alignment of a table is an attribute of its block, for tables of one's own too.
+query
+SELECT b.content, b.attributes FROM (SELECT unnest(parse_markdown_to_md_blocks(E'| a | b | c |\n|:---|---|---:|\n| 1 | 2 | 3 |\n')) AS b) q;
+----
+content	attributes
+{"headers":["a","b","c"],"rows":[["1","2","3"]]}	{alignment="left,none,right"}
+
+
+query
+SELECT to_json(md_blocks_to_md([mrt('block', 'table', '{"headers":["a","b","c"],"rows":[["1","2","3"]]}', 1, MAP {'alignment': alignment}, 0)]))::TEXT AS written
+FROM (VALUES (1, 'left,none,right'), (2, 'center'), (3, ''), (4, 'left,left,left,left'), (5, 'diagonal')) v(id, alignment) ORDER BY id;
+----
+written
+"| a | b | c |\\n|:---|---|---:|\\n| 1 | 2 | 3 |\\n\\n"
+"| a | b | c |\\n|:---:|---|---|\\n| 1 | 2 | 3 |\\n\\n"
+"| a | b | c |\\n|---|---|---|\\n| 1 | 2 | 3 |\\n\\n"
+"| a | b | c |\\n|:---|:---|:---|\\n| 1 | 2 | 3 |\\n\\n"
+"| a | b | c |\\n|---|---|---|\\n| 1 | 2 | 3 |\\n\\n"
+
+
 statement ok
 DROP MACRO mrt_attribute;
 

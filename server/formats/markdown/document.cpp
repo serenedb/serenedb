@@ -2292,16 +2292,21 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
         b.block_type = Vocab::TYPE_TABLE;
         b.encoding = Vocab::ENCODING_JSON;
         b.content = TableJson(table);
-        const bool is_aligned = absl::c_any_of(
-          table.alignments,
-          [](std::string_view alignment) { return alignment != "none"; });
-        if (is_aligned || has_markup) {
-          const auto formatted = has_markup ? ReadFormattedTable(c) : table;
-          if (is_aligned || formatted.headers != table.headers ||
+        if (has_markup) {
+          const auto formatted = ReadFormattedTable(c);
+          if (formatted.headers != table.headers ||
               formatted.rows != table.rows) {
             b.attributes[std::string(kTableMarkdown)] = TableToMarkdown(
               formatted.headers, formatted.rows, formatted.alignments);
+            break;
           }
+        }
+        const bool is_aligned = absl::c_any_of(
+          table.alignments,
+          [](std::string_view alignment) { return alignment != "none"; });
+        if (is_aligned) {
+          b.attributes[std::string(kTableAlignment)] =
+            absl::StrJoin(table.alignments, ",");
         }
         break;
       }

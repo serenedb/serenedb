@@ -9,17 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/base/prefetch.h>
-
-#include <array>
 #include <bit>
-#include <span>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -193,23 +188,21 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  uint32_t best_score;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t alloc_size;
+  uint8_t capacity_log2;
 
   void Assign(string_t input, AggregateInputData& input_data) {
     if (input.IsInlined() || input_data.borrow_strings) {
       value = input;
-      alloc_size = 0;
+      capacity_log2 = 0;
     } else {
       auto len = input.GetSize();
       char* ptr;
-      if (alloc_size >= len) {
+      if (len <= idx_t{1} << capacity_log2) {
         ptr = value.GetDataWriteable();
       } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
+        capacity_log2 = std::bit_width(len - 1);
+        ptr = char_ptr_cast(
+          input_data.allocator.Allocate(idx_t{1} << capacity_log2));
       }
       memcpy(ptr, input.GetData(), len);
       value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
@@ -221,6 +214,7 @@ struct MinMaxStringState : BaseMinMaxStringState {
   //! The value is exported with the aggregate's return type - it can be e.g. a
   //! VARCHAR, BLOB or BIT value
   using STATE_TYPE = OptionalStateType<StateString<StateReturnType>>;
+  sel_t best_rank;
 };
 
 struct StringMinMaxBase : public MinMaxBase {
@@ -266,68 +260,11 @@ struct StringMinMaxBase : public MinMaxBase {
   }
 };
 
-template<bool LOWEST>
-class SortedTexts {
- public:
-  using Groups = std::array<MinMaxStringState*, STANDARD_VECTOR_SIZE>;
-
-  SortedTexts(const Vector& texts, Groups& groups)
-    : _dictionary{DictionaryVector::Child(texts)},
-      _texts{FlatVector::GetData<string_t>(_dictionary)},
-      _entries{DictionaryVector::SelVector(texts).data()},
-      _groups{groups.data()} {}
-
-  uint32_t Score(idx_t row) const {
-    return LOWEST ? 0 - _entries[row] : _entries[row];
-  }
-
-  uint32_t BestScore(const sel_t* rows, idx_t count) const {
-    uint32_t best = 0;
-    for (idx_t i = 0; i < count; ++i) {
-      best = Max::Operation(best, Score(rows ? rows[i] : i));
-    }
-    return best;
-  }
-
-  void Offer(MinMaxStringState& state, uint32_t score) {
-    if (score > state.best_score) {
-      _groups[_count] = &state;
-      _count += state.best_score == 0;
-      state.best_score = score;
-      absl::PrefetchToLocalCache(&TextWith(score));
-    }
-  }
-
-  template<typename OP>
-  void LookUp(AggregateInputData& input_data) const {
-    const std::span groups{_groups, _count};
-    for (const auto* state : groups) {
-      absl::PrefetchToLocalCache(TextWith(state->best_score).GetData());
-      absl::PrefetchToLocalCache(state->value.GetData());
-    }
-    AggregateUnaryInput input{input_data, FlatVector::Validity(_dictionary)};
-    for (auto* state : groups) {
-      OP::template Operation<string_t, MinMaxStringState, OP>(
-        *state, TextWith(state->best_score), input);
-      state->best_score = 0;
-    }
-  }
-
- private:
-  const string_t& TextWith(uint32_t score) const {
-    return _texts[LOWEST ? 0 - score : score];
-  }
-
-  const Vector& _dictionary;
-  const string_t* _texts;
-  const sel_t* _entries;
-  MinMaxStringState** _groups;
-  idx_t _count = 0;
-};
-
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
-  using Texts = SortedTexts<std::is_same_v<COMPARE, LessThan>>;
+  static sel_t Rank(sel_t entry) {
+    return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
+  }
 
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input,
@@ -350,42 +287,6 @@ struct StringMinMaxOperation : public StringMinMaxBase {
                                                       input);
       }
     }
-  }
-
-  static void Update(Vector inputs[], AggregateInputData& input_data,
-                     idx_t input_count, Vector& states, idx_t count) {
-    if (!DictionaryVector::IsSorted(inputs[0])) {
-      AggregateFunction::UnaryScatterUpdate<MinMaxStringState, string_t,
-                                            StringMinMaxOperation>(
-        inputs, input_data, input_count, states, count);
-      return;
-    }
-    states.Flatten();
-    const auto groups = FlatVector::GetData<MinMaxStringState*>(states);
-    typename Texts::Groups found;
-    Texts texts{inputs[0], found};
-    for (idx_t row = 0; row < count; ++row) {
-      texts.Offer(*groups[row], texts.Score(row));
-    }
-    texts.template LookUp<StringMinMaxOperation>(input_data);
-  }
-
-  static void ClusterUpdate(Vector inputs[], AggregateInputData& input_data,
-                            idx_t input_count, const ClusteredAggr& clustered,
-                            idx_t count) {
-    if (!DictionaryVector::IsSorted(inputs[0])) {
-      AggregateFunction::UnaryClusterUpdate<MinMaxStringState, string_t,
-                                            StringMinMaxOperation>(
-        inputs, input_data, input_count, clustered, count);
-      return;
-    }
-    typename Texts::Groups found;
-    Texts texts{inputs[0], found};
-    for (const auto& run : clustered.runs()) {
-      texts.Offer(*reinterpret_cast<MinMaxStringState*>(run.state),
-                  texts.BestScore(run.sel, run.count));
-    }
-    texts.template LookUp<StringMinMaxOperation>(input_data);
   }
 };
 
@@ -483,15 +384,9 @@ template<typename OP, typename OP_STRING, typename OP_VECTOR>
 static AggregateFunction GetMinMaxOperator(const LogicalType& type) {
   auto internal_type = type.InternalType();
   switch (internal_type) {
-    case PhysicalType::VARCHAR: {
-      auto function =
-        AggregateFunction::UnaryAggregate<MinMaxStringState, string_t, string_t,
-                                          OP_STRING>(
-          type, type, FunctionNullHandling::DEFAULT_NULL_HANDLING,
-          OP_STRING::Update);
-      function.SetStateClusterUpdateCallback(OP_STRING::ClusterUpdate);
-      return function;
-    }
+    case PhysicalType::VARCHAR:
+      return AggregateFunction::UnaryAggregate<MinMaxStringState, string_t,
+                                               string_t, OP_STRING>(type, type);
     case PhysicalType::LIST:
     case PhysicalType::STRUCT:
     case PhysicalType::ARRAY:

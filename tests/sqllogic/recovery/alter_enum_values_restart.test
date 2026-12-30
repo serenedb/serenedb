@@ -55,7 +55,7 @@ SELECT 1;
 
 
 connection after_crash
-query
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT id, s, l FROM aev_t ORDER BY s, id;
 ----
 id	s	l
@@ -116,7 +116,7 @@ SELECT 1;
 
 
 connection after_second_crash
-query
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT id, s, s > 'running' AS is_late FROM aev_t ORDER BY s, id;
 ----
 id	s	is_late

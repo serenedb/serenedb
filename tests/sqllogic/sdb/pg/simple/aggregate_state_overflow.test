@@ -70,6 +70,12 @@ SELECT finalize(combine_aggr(half)) FROM states, range(3);
 db error: ERROR: Overflow in aggregate state combine
 
 
+statement error
+SELECT finalize(combine_aggr(half, 3)) FROM states;
+----
+db error: ERROR: Overflow in repeated aggregate state combine
+
+
 statement ok
 DROP TABLE states;
 
@@ -112,6 +118,59 @@ db error: ERROR: Overflow in aggregate state combine
 
 
 endloop
+
+statement error
+SELECT finalize(combine_aggr(s, 2)) FROM top WHERE name = 'full';
+----
+db error: ERROR: Overflow in repeated aggregate state combine
+
+
+statement error
+SELECT finalize(combine_aggr(s, 2)) FROM top WHERE name = 'others';
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+# approx_quantile weighs its values with a DOUBLE besides counting them.
+statement ok
+CREATE TABLE heavy AS
+SELECT to_aggregate_state({'count': 1, 'min': 0, 'max': 1, 'centroids': [{'mean': 0, 'weight': 1e308}, {'mean': 1, 'weight': 1}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]) AS s;
+
+query
+SELECT finalize(combine_aggr(s)) AS once FROM heavy;
+----
+once
+1
+
+foreach call combine(s,s) combine_aggr(s,2)
+
+statement error
+SELECT finalize(${call}) FROM heavy GROUP BY s;
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+endloop
+
+# A text holds 4 GiB at most.
+statement ok
+CREATE TABLE text AS SELECT string_agg('ab', ',') EXPORT_STATE AS s, string_agg('', '') EXPORT_STATE AS empty;
+
+foreach times 2000000000 9223372036854775807
+
+statement error
+SELECT finalize(combine_aggr(s, ${times})) FROM text;
+----
+db error: ERROR: string_agg string size exceeds maximum string size
+
+
+endloop
+
+query
+SELECT length(finalize(combine_aggr(empty, 9223372036854775807))) AS empty FROM text;
+----
+empty
+0
 
 # Every thread merges its own states first, and none of them alone has too many.
 statement ok

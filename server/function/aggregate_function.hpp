@@ -231,6 +231,10 @@ class AggregateFunctionCallbacks {
   aggregate_combine_exported_t GetCombineExportedCallback() const noexcept {
     return combine_exported;
   }
+  void SetCombineExportedCallback(
+    aggregate_combine_exported_t callback) noexcept {
+    combine_exported = callback;
+  }
 
   bool HasStateFinalizeCallback() const noexcept { return finalize; }
   aggregate_finalize_t GetStateFinalizeCallback() const noexcept {
@@ -693,7 +697,8 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                     Op::template RepeatedCombine<State, Op>(source, target,
                                                             data, idx_t{1});
                   }) {
-      result.combine_exported = AggregateExecutor::CombineExported<State, Op>;
+      result.SetCombineExportedCallback(
+        AggregateExecutor::CombineExported<State, Op>);
     }
   }
 

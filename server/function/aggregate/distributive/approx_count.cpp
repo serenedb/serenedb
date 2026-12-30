@@ -189,6 +189,7 @@ AggregateFunction GetApproxCountDistinctFunction(
     nullptr);
   fun.GetSignature().AddParameter("any", input_type);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   fun.SetStateExportCallbacks(ApproxCountDistinctGetStateType,
                               ApproxCountDistinctExportState,
                               ApproxCountDistinctImportState);

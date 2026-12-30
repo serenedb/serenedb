@@ -331,27 +331,26 @@ static void DeserializeField(const LogicalType& type,
       const bool may_have_nulls =
         field.reject_null_elements && elements_validity.CanHaveNull();
       for (idx_t i = 0; i < count; i++) {
-        LinkedList linked_list;
         const auto entry = values[i];
-        if (entry.IsValid()) {
-          const auto elements = entry.GetValue();
-          for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
-            if (!elements_validity.IsValid(elements.offset + at)) {
-              throw InvalidInputException(
-                "Invalid aggregate state - the list cannot contain NULL "
-                "values");
-            }
-          }
-          // NULL inputs keep an empty linked list
-          const auto repeats = list_repeats ? list_repeats[i] : 1;
-          for (idx_t repeat = 0; repeat < repeats && elements.length != 0;
-               repeat++) {
-            field.list_functions.AppendListEntry(allocator, linked_list,
-                                                 child_data, elements);
+        if (!entry.IsValid()) {
+          continue;
+        }
+        const auto elements = entry.GetValue();
+        for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
+          if (!elements_validity.IsValid(elements.offset + at)) {
+            throw InvalidInputException(
+              "Invalid aggregate state - the list cannot contain NULL "
+              "values");
           }
         }
-        Store<LinkedList>(linked_list,
-                          dest_buffer + i * stride + base + field.field_offset);
+        auto& linked_list = *reinterpret_cast<LinkedList*>(
+          dest_buffer + i * stride + base + field.field_offset);
+        const auto repeats = list_repeats ? list_repeats[i] : 1;
+        for (idx_t repeat = 0; repeat < repeats && elements.length != 0;
+             repeat++) {
+          field.list_functions.AppendListEntry(allocator, linked_list,
+                                               child_data, elements);
+        }
       }
       break;
     }

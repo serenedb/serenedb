@@ -24,6 +24,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "t_digest.hpp"
 
@@ -182,22 +183,41 @@ struct ApproxQuantileOperation {
     }
   }
 
+  static void MergeDigest(const ApproxQuantileState& source,
+                          ApproxQuantileState& target,
+                          ArenaAllocator& allocator, idx_t copies) {
+    D_ASSERT(source.h);
+    if (target.h && &target.h->Arena() != &allocator) {
+      // Copied states can share a sink arena across partitions being combined
+      // in parallel.
+      target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
+    }
+    Digest(target, allocator).Merge(*source.h, copies);
+  }
+
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
     if (source.pos == 0) {
       return;
     }
-    D_ASSERT(source.h);
-    auto& allocator = aggr_input_data.allocator;
-    if (target.h && &target.h->Arena() != &allocator) {
-      // Copied states can share a sink arena across partitions being combined
-      // in parallel.
-      target.h = allocator.Make<duckdb_tdigest::TDigest>(allocator, *target.h);
-    }
-    Digest(target, allocator).Merge(*source.h);
+    MergeDigest(source, target, aggr_input_data.allocator, 1);
     target.pos += source.pos;
-    CheckCombinedCount(source.pos, target.pos);
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& aggr_input_data,
+                              idx_t copies) {
+    if (source.pos == 0) {
+      return;
+    }
+    MergeDigest(source, target, aggr_input_data.allocator, copies);
+    RepeatedStateValue::Add(target.pos,
+                            RepeatedStateValue::Multiply(source.pos, copies));
+    if (!std::isfinite(target.h->Weight())) {
+      ThrowCombineOverflow();
+    }
   }
 
   static bool IgnoreNull() { return true; }

@@ -15,6 +15,7 @@
 #include <limits>
 #include <numeric>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -67,8 +68,7 @@ struct ProductState {
     mantissa = std::frexp(mantissa, &mantissa_exponent) *
                std::frexp(factor, &factor_exponent);
     if (std::isfinite(mantissa)) {
-      exponent = std::saturating_add(
-        exponent, int64_t{mantissa_exponent + factor_exponent});
+      exponent += mantissa_exponent + factor_exponent;
     }
   }
 };
@@ -100,8 +100,39 @@ struct ProductFunction : public ClusteredStateCopy {
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     target.Multiply(source.mantissa);
-    target.exponent = std::saturating_add(target.exponent, source.exponent);
+    target.exponent += source.exponent;
     target.is_set = target.is_set || source.is_set;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    SDB_ASSERT(count != 0);
+    auto power = source;
+    for (; count % 2 == 0; count /= 2) {
+      power = ExportedProduct(power, power);
+    }
+    auto product = power;
+    while ((count /= 2) != 0) {
+      power = ExportedProduct(power, power);
+      if (count % 2 != 0) {
+        product = ExportedProduct(product, power);
+      }
+    }
+    target = ExportedProduct(target, product);
+  }
+
+  static ProductState ExportedProduct(const ProductState& lhs,
+                                      const ProductState& rhs) {
+    ProductState product{
+      .mantissa = lhs.mantissa,
+      .exponent = 0,
+      .is_set = lhs.is_set || rhs.is_set,
+    };
+    product.Multiply(rhs.mantissa);
+    product.exponent = std::saturating_add(
+      product.exponent, std::saturating_add(lhs.exponent, rhs.exponent));
+    return product;
   }
 
   template<typename T, typename STATE>

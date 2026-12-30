@@ -452,6 +452,12 @@ bind_aggregate_function_t GetBindFunction(
   }
 }
 
+void SetOneValueProperties(AggregateFunction& function) {
+  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+  function.SetDistinctDependent(
+    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+}
+
 template<typename OP>
 AggregateFunction GetGenericArgMinMaxFunction(
   const ArgMinMaxNullHandling null_handling) {
@@ -466,7 +472,7 @@ AggregateFunction GetGenericArgMinMaxFunction(
     .AddParameter("arg", LogicalType::ANY)
     .AddParameter("val", LogicalType::ANY);
   AggregateFunction::WireStructStateType<STATE>(function);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+  SetOneValueProperties(function);
   return function;
 }
 
@@ -485,7 +491,7 @@ AggregateFunction GetVectorArgMinMaxFunctionInternal(
     .AddParameter("arg", type)
     .AddParameter("val", by_type);
   AggregateFunction::WireStructStateType<STATE>(function);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+  SetOneValueProperties(function);
   return function;
 }
 
@@ -544,7 +550,7 @@ AggregateFunction GetArgMinMaxFunctionInternal(
   function.GetSignature().GetParameter(0).SetName("arg");
   function.GetSignature().GetParameter(1).SetName("val");
   function.SetBindCallback(GetBindFunction<OP>(null_handling));
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
+  SetOneValueProperties(function);
   return function;
 }
 

@@ -55,30 +55,41 @@ TEMPORAL = {
     "time_ns": "(TIME '01:02:03' + i * INTERVAL 1 MINUTE)::TIME_NS",
     "interval": "(i - 4) * INTERVAL 1 DAY",
 }
-TYPED = {**NUMERIC, **TEMPORAL, "boolean": "i % 2 = 0", "text": "'text number ' || i", "short": "chr(65 + i)",
-         "list": "CASE WHEN i IS NOT NULL THEN [i, i + 1] END"}
+TYPED = {**NUMERIC, **TEMPORAL, "money": "(i - 4)::MONEY", "boolean": "i % 2 = 0", "text": "'text number ' || i",
+         "short": "chr(65 + i)", "list": "CASE WHEN i IS NOT NULL THEN [i, i + 1] END"}
 TIMES = ("NULL", 0, 1, 2, 3, 4, 7, 17)
 PIECES = 1000
 GROUPS = 30
 
-SUMMED = [*NUMERIC, "boolean", "interval", "time"]
+SUMMED = [*NUMERIC, "boolean", "interval", "time", "money"]
 AVERAGED = [*NUMERIC, *TEMPORAL]
 MULTIPLIED = [f"sum(t_{name})" for name in SUMMED] + [f"avg(t_{name})" for name in AVERAGED]
 MULTIPLIED += [f"decimal_average(t_{name})" for name in DECIMAL]
-MULTIPLIED += ["sum_no_overflow(t_integer)", "sum_no_overflow(t_bigint)", "sum_no_overflow(t_dec9)", "count(t_text)",
-               "count(*)", "count_if(t_boolean)", "fsum(t_double)", "favg(t_double)", "product(-(2 ^ t_double))"]
-ROUNDED = [f"{name}(t_double)" for name in ("stddev_pop", "stddev_samp", "var_pop", "var_samp", "sem", "skewness",
-                                            "kurtosis", "kurtosis_pop")]
+MULTIPLIED += ["sum_no_overflow(t_integer)", "sum_no_overflow(t_bigint)", "sum_no_overflow(t_dec9)", "mean(t_integer)",
+               "count(t_text)", "count(*)", "count_star()", "count_if(t_boolean)", "countif(t_boolean)", "fsum(t_double)",
+               "kahan_sum(t_double)", "sumkahan(t_double)", "favg(t_double)", "product(-(2 ^ t_double))",
+               "product(2 ^ (200 * t_double))"]
+ROUNDED = [f"{name}(t_double)" for name in ("stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp",
+                                            "sem", "skewness", "kurtosis", "kurtosis_pop")]
 ROUNDED += [f"{name}(t_double, t_smallint)" for name in PAIRS]
-REPEATED = ["first(t_integer)", "last(t_text)", "any_value(t_text)", "min(t_integer)", "max(t_text)", "min(t_list)",
-            "bit_and(t_uinteger)", "bit_or(t_hugeint)", "bit_xor(t_bigint)", "bool_and(t_boolean)", "bool_or(t_boolean)",
-            "arg_min(t_text, t_integer)", "arg_max_null(t_list, t_text)", "arg_min_nulls_last(t_integer, t_double)",
-            "approx_count_distinct(t_text)", "string_agg(t_text, '|')", "string_agg(t_short, '')", "list(t_integer)",
-            "list(t_text)", "list(t_list)", "median(t_dec9)", "mad(t_double)", "quantile_disc(t_text, 0.3)",
+REPEATED = ["first(t_integer)", "last(t_text)", "any_value(t_text)", "arbitrary(t_text)", "min(t_integer)",
+            "max(t_text)", "min(t_list)", "bit_and(t_uinteger)", "bit_or(t_hugeint)", "bit_xor(t_bigint)",
+            "bit_and(t_uinteger::BIT)", "bit_or(t_uinteger::BIT)", "bit_xor(t_uinteger::BIT)",
+            "bit_xor((t_text || t_text)::BLOB::BIT)", "bool_and(t_boolean)", "bool_or(t_boolean)", "every(t_boolean)",
+            "arg_max_null(t_list, t_text)", "arg_min_nulls_last(t_integer, t_double)", "approx_count_distinct(t_text)",
+            "approx_quantile(t_integer, [0.0, 0.5, 1.0])", "string_agg(t_text, '|')", "string_agg(t_short, '')",
+            "string_agg(left(t_text, 0), '')", "string_agg(left(t_text, 0), '|')", "group_concat(t_text, '|')",
+            "listagg(t_text, '|')", "list(t_integer)", "list(t_text)", "list(t_list)", "array_agg(t_text)",
+            "median(t_dec9)", "mad(t_double)", "quantile(t_integer, 0.5)", "quantile_disc(t_text, 0.3)",
             "quantile_cont(t_integer, [0.2, 0.7])", "list(t_text ORDER BY t_integer, id)",
-            "string_agg(t_short, '' ORDER BY t_integer DESC, id)", "first(t_short ORDER BY id DESC)"]
+            "string_agg(t_short, '' ORDER BY t_integer DESC, id)", "first(t_short ORDER BY id DESC)",
+            "lttb(t_double, t_double, 3 ORDER BY t_double)"]
+REPEATED += [f"{name}(t_text, t_integer)" for name in (*BY_KEY, "argmin", "argmax", "min_by", "max_by")]
 REPEATED += [f"arg_{name}(t_{value}, t_{key})" for name in ("min", "max") for value in DECIMAL
              for key in ("integer", "bigint", "hugeint", "double", "text")]
+STATELESS = ("ai_agg", "ai_summarize_agg", "bitstring_agg", "combine_aggr", "entropy", "histogram", "histogram_exact",
+             "mode", "range_agg", "range_intersect_agg", "reservoir_quantile", "xmlagg")
+STATELESS_PREFIXES = ("otel_", "st_", "ts_dict_")
 
 t = Test("Merging the partial results of two halves gives what one pass over all rows gives, for every aggregate whose "
          "state can be exported: rows with equal keys, NULL keys and NULL values in either half, and an empty half. "
@@ -172,6 +183,23 @@ for call in MULTIPLIED + REPEATED:
 for call in ROUNDED:
     check_times(call, "round({}, 6)")
 check_times("approx_top_k(t_text, 10)", "list_sort({})")
+t.section("Joins merge states several times without being asked to, so every aggregate has a repeated merge above or no "
+          "state that can be exported. A new aggregate goes into one of the two lists.")
+objects = ("SELECT finalize(combine_aggr(s{})) = {{'a': 1}} AS same "
+           "FROM (SELECT variant_group_object('a', 1::VARIANT) EXPORT_STATE AS s) q")
+t.expect(objects.format(""), ["same"], [["t"]])
+t.error(objects.format(", 2"), 'variant_group_object contains duplicate key "a"')
+tested = sorted({"approx_top_k", "variant_group_object",
+                 *(call.partition("(")[0] for call in MULTIPLIED + REPEATED + ROUNDED)})
+t.expect("SELECT DISTINCT function_name AS missing FROM sdb_functions() WHERE function_type = 'aggregate' "
+         f"AND function_name NOT IN ({', '.join(repr(name) for name in (*tested, *STATELESS))}) "
+         + " ".join(f"AND NOT starts_with(lower(function_name), '{prefix}')" for prefix in STATELESS_PREFIXES)
+         + " ORDER BY missing", ["missing"], [])
+t.section("A state can't be counted a negative number of times, given as a constant, as a column or as a column with NULLs.")
+for call in ("sum(t_integer)", "min(t_integer)", "list(t_integer)"):
+    for times in ("-1", "piece - 20", "n - 20"):
+        t.error(f"SELECT finalize(combine_aggr(s, {times})) FROM (SELECT piece, any_value(n) AS n, {call} EXPORT_STATE AS s "
+                "FROM typed GROUP BY piece) q", "combine_aggr multiplicity must be non-negative")
 t.section("A list without elements stays empty, however many times it is counted.")
 for call in ("'list', ['INTEGER']", "'median', ['INTEGER']", "'quantile_disc', ['INTEGER', 'DOUBLE'], [NULL, 0.5]"):
     t.expect(f"SELECT count(merged) AS found, count(*) AS total FROM (SELECT n, "

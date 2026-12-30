@@ -227,7 +227,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownRecursiveCTE(
     auto& expr = *filter->filter;
     bool can_push = !filter->bindings.empty() && !filter->has_barrier &&
                     !expr.CanThrow() &&
-                    !ExpressionFilter::IsOptionalExpression(expr);
+                    !ExpressionFilter::IsOptionalExpression(expr) &&
+                    (cte.union_all || AgreesOnEqualValues(expr));
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       expr, [&](const BoundColumnRefExpression& colref) {
         can_push = can_push && seed_columns.Find(colref.Binding());

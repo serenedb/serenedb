@@ -27,11 +27,12 @@
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/unified_format.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/execution/run_starts.hpp"
 
 namespace duckdb {
@@ -66,7 +67,7 @@ IRS_NO_INLINE void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   }
 }
 
-using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
+using RunKeyAxis = IntegralTypes::With<bool, string_t>;
 constexpr idx_t kMostSkipped = 64;
 constexpr idx_t kRowsPerRepeat = 8;
 
@@ -125,10 +126,6 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   }
   groups.Slice(chunk, starts, count);
   return groups;
-}
-
-void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
-  Reduce(chunk).Hash(hashes);
 }
 
 bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {

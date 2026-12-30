@@ -90,7 +90,7 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
   idx_t GetEstimatedCacheMemory() const override;
   idx_t UnaccountedMemory() const override;
 
-  bool IsEncrypted() const;
+  bool IsEncrypted() const { return crypto_metadata != nullptr; }
   bool CanUseMetadataStatistics(
     const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
     optional_ptr<const EncryptionKeyHash> encryption_key_hash = nullptr) const;

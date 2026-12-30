@@ -28,9 +28,10 @@ class LogicalComparisonJoin : public LogicalJoin {
     LogicalOperatorType::LOGICAL_INVALID;
 
  public:
-  explicit LogicalComparisonJoin(
-    JoinType type, LogicalOperatorType logical_type =
-                     LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
+  explicit LogicalComparisonJoin(JoinType join_type,
+                                 LogicalOperatorType logical_type =
+                                   LogicalOperatorType::LOGICAL_COMPARISON_JOIN)
+    : LogicalJoin(join_type, logical_type) {}
 
   //! The conditions of the join
   std::vector<JoinCondition> conditions;

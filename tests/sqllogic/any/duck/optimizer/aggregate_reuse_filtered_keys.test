@@ -1,0 +1,60 @@
+statement ok
+CREATE TEMP TABLE owners(k INT, label VARCHAR);
+
+statement ok
+INSERT INTO owners VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e'), (NULL, 'missing');
+
+statement ok
+CREATE TEMP TABLE sales(k SMALLINT, amount INT, active BOOLEAN);
+
+statement ok
+INSERT INTO sales VALUES (1, 10, true), (1, 20, false), (2, 5, true), (2, 5, true),
+                         (3, 80, false), (3, NULL, true), (4, NULL, true), (NULL, 70, true);
+
+query
+SELECT o.k, o.label, sum(s.amount) AS total, count(s.amount) AS present
+FROM owners o JOIN sales s ON s.k::INT = o.k
+WHERE o.k IN (SELECT k::INT FROM sales WHERE active GROUP BY k HAVING sum(amount) >= 10)
+GROUP BY o.k, o.label ORDER BY o.k;
+----
+k	label	total	present
+1	a	30	2
+2	b	10	2
+
+query
+SELECT o.k, sum(s.amount) FILTER (WHERE s.active) AS subtotal, count(*) AS rows_seen
+FROM owners o JOIN sales s ON o.k = s.k
+WHERE o.k IN (SELECT k FROM sales GROUP BY k HAVING sum(amount) FILTER (WHERE active) IS NULL)
+GROUP BY o.k ORDER BY o.k;
+----
+k	subtotal	rows_seen
+3	NULL	2
+4	NULL	1
+
+query
+WITH per_key AS MATERIALIZED (
+    SELECT k::BIGINT AS key_id, sum(amount) AS total, count(amount) AS nn
+    FROM sales WHERE active GROUP BY k
+)
+SELECT o.label, p.total, q.nn, sum(s.amount) AS all_sales
+FROM owners o JOIN per_key p ON o.k IS NOT DISTINCT FROM p.key_id
+JOIN per_key q ON o.k IS NOT DISTINCT FROM q.key_id
+JOIN sales s ON s.k IS NOT DISTINCT FROM o.k
+GROUP BY o.label, p.total, q.nn ORDER BY o.label;
+----
+label	total	nn	all_sales
+a	10	1	30
+b	10	2	10
+c	NULL	0	80
+d	NULL	0	NULL
+missing	70	1	70
+
+query
+SELECT o.k, sum(s.amount) AS amount, count(s.amount) AS n
+FROM (SELECT k FROM owners UNION ALL SELECT 1) o JOIN sales s ON s.k = o.k
+WHERE o.k IN (SELECT k FROM sales GROUP BY k HAVING count(amount) = 2)
+GROUP BY o.k ORDER BY o.k;
+----
+k	amount	n
+1	60	4
+2	10	2

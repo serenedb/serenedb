@@ -133,7 +133,7 @@ struct DatePart {
   struct AsTime {
     template<typename SRC, typename DST>
     static DST Operation(SRC src) {
-      if (SRC::PRECISION > DST::PRECISION) {
+      if constexpr (SRC::PRECISION > DST::PRECISION) {
         const int64_t scaling = SRC::PRECISION / DST::PRECISION;
         return DST(src.value / scaling);
       } else {
@@ -361,10 +361,10 @@ struct DatePart {
     return OP::template PropagateStatistics<timestamp_t>(context, local_input);
   }
 
-  static inline int32_t AstronomicalYear(date_t input) {
+  static int32_t AstronomicalYear(date_t input) {
     return Date::ExtractYear(input);
   }
-  static inline int32_t AstronomicalYear(timestamp_t input) {
+  static int32_t AstronomicalYear(timestamp_t input) {
     return Date::ExtractYear(Timestamp::GetDate(input));
   }
   static int32_t AstronomicalYear(dtime_ns_t) {
@@ -387,7 +387,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return PeriodOfYear<1>(AstronomicalYear(input));
     }
 
@@ -404,7 +404,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractMonth(input);
     }
 
@@ -434,7 +434,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractDay(input);
     }
 
@@ -462,7 +462,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return DecadeOfYear(AstronomicalYear(input));
     }
 
@@ -487,7 +487,7 @@ struct DatePart {
     // had nothing to do with this - it was the lack of zero in the counting
     // systems of the time...)
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return PeriodOfYear<100>(AstronomicalYear(input));
     }
 
@@ -505,7 +505,7 @@ struct DatePart {
 
     // See the century comment
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return PeriodOfYear<1000>(AstronomicalYear(input));
     }
 
@@ -523,7 +523,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return (Date::ExtractMonth(input) - 1) / Interval::MONTHS_PER_QUARTER + 1;
     }
 
@@ -543,7 +543,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractISODayOfTheWeek(input) % 7;
     }
 
@@ -560,7 +560,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       // isodow (Monday = 1, Sunday = 7)
       return Date::ExtractISODayOfTheWeek(input);
     }
@@ -578,7 +578,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractDayOfTheYear(input);
     }
 
@@ -598,7 +598,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractISOWeekNumber(input);
     }
 
@@ -617,7 +617,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::FromAstronomicalYear(Date::ExtractISOYearNumber(input));
     }
 
@@ -637,12 +637,12 @@ struct DatePart {
     }
 
     template<typename TR>
-    static inline TR YearWeekFromParts(TR yyyy, TR ww) {
+    static TR YearWeekFromParts(TR yyyy, TR ww) {
       return yyyy * 100 + ((yyyy > 0) ? ww : -ww);
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       int32_t yyyy, ww;
       Date::ExtractISOYearWeek(input, yyyy, ww);
       return YearWeekFromParts(Date::FromAstronomicalYear(yyyy), ww);
@@ -661,7 +661,7 @@ struct DatePart {
 
   struct EpochNanosecondsOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Timestamp::GetEpochNanoSeconds(input);
     }
 
@@ -683,7 +683,7 @@ struct DatePart {
 
   struct EpochMicrosecondsOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Timestamp::GetEpochMicroSeconds(input);
     }
 
@@ -745,7 +745,7 @@ struct DatePart {
 
   struct MicrosecondsOperator : TimePart<Interval::MICROS_PER_MINUTE, 1> {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return 0;
     }
 
@@ -761,7 +761,7 @@ struct DatePart {
   struct MillisecondsOperator
     : TimePart<Interval::MICROS_PER_MINUTE, Interval::MICROS_PER_MSEC> {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return 0;
     }
 
@@ -777,7 +777,7 @@ struct DatePart {
   struct SecondsOperator
     : TimePart<Interval::MICROS_PER_MINUTE, Interval::MICROS_PER_SEC> {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return 0;
     }
 
@@ -793,7 +793,7 @@ struct DatePart {
   struct MinutesOperator
     : TimePart<Interval::MICROS_PER_HOUR, Interval::MICROS_PER_MINUTE> {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return 0;
     }
 
@@ -809,7 +809,7 @@ struct DatePart {
   struct HoursOperator
     : TimePart<Interval::MICROS_PER_DAY, Interval::MICROS_PER_HOUR> {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return 0;
     }
 
@@ -869,7 +869,7 @@ struct DatePart {
     }
 
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return TR(Date::Epoch(input));
     }
 
@@ -883,7 +883,7 @@ struct DatePart {
 
   struct EraOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Date::ExtractYear(input) > 0 ? 1 : 0;
     }
 
@@ -896,7 +896,7 @@ struct DatePart {
 
   struct TimezoneOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       // Regular timestamps are UTC.
       return 0;
     }
@@ -921,8 +921,10 @@ struct DatePart {
       const auto& offset = input.data[0];
       const auto& timetz = input.data[1];
 
-      auto func = DatePart::TimezoneOperator::Operation<TA, TB, TR>;
-      BinaryExecutor::Execute<TA, TB, TR>(offset, timetz, result, func);
+      BinaryExecutor::Execute<TA, TB, TR>(
+        offset, timetz, result, [](TA interval, TB time) {
+          return TimezoneOperator::Operation<TA, TB, TR>(interval, time);
+        });
     }
 
     template<typename T>
@@ -934,7 +936,7 @@ struct DatePart {
 
   struct TimezoneHourOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       // Regular timestamps are UTC.
       return 0;
     }
@@ -948,7 +950,7 @@ struct DatePart {
 
   struct TimezoneMinuteOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       // Regular timestamps are UTC.
       return 0;
     }
@@ -962,7 +964,7 @@ struct DatePart {
 
   struct JulianDayOperator {
     template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
+    static TR Operation(TA input) {
       return Timestamp::GetJulianDay(input);
     }
 
@@ -1430,7 +1432,7 @@ int64_t DatePart::NanosecondsOperator::Operation(dtime_ns_t input) {
 }
 
 template<int64_t UNIT>
-static inline int64_t FloorRemainder(int64_t value) {
+inline int64_t FloorRemainder(int64_t value) {
   const auto remainder = value % UNIT;
   return remainder < 0 ? remainder + UNIT : remainder;
 }
@@ -2012,7 +2014,7 @@ void DatePartFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 template<typename RESULT_TYPE, typename OP>
-static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
+scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
   scalar_function_t result = nullptr;
   switch (type) {
     case LogicalType::TIMESTAMP:
@@ -2041,7 +2043,7 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
 }
 
 template<typename RESULT_TYPE, typename OP>
-static scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
+scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
   switch (type) {
     case LogicalType::TIME:
       return DatePart::UnaryFunction<dtime_t, RESULT_TYPE, OP>;
@@ -2054,8 +2056,8 @@ static scalar_function_t TimePartUnaryCallback(LogicalTypeId type) {
   }
 }
 
-static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
-                                               LogicalTypeId type) {
+scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
+                                        LogicalTypeId type) {
   switch (part_code) {
     case DatePartSpecifier::YEAR:
       return DatePartUnaryCallback<int64_t, DatePart::YearOperator>(type);
@@ -2119,7 +2121,7 @@ static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
 }
 
 template<typename OP>
-static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
+function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
   switch (type) {
     case LogicalType::TIMESTAMP:
     case LogicalType::TIMESTAMP_S:
@@ -2143,7 +2145,7 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
 }
 
 template<typename OP>
-static function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
+function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
   switch (type) {
     case LogicalType::TIME:
       return OP::template PropagateStatistics<dtime_t>;
@@ -2156,8 +2158,8 @@ static function_statistics_t TimePartUnaryStatistics(LogicalTypeId type) {
   }
 }
 
-static function_statistics_t DatePartUnaryStatistics(
-  DatePartSpecifier part_code, LogicalTypeId type) {
+function_statistics_t DatePartUnaryStatistics(DatePartSpecifier part_code,
+                                              LogicalTypeId type) {
   switch (part_code) {
     case DatePartSpecifier::YEAR:
       return DatePartUnaryStatistics<DatePart::YearOperator>(type);
@@ -2458,12 +2460,7 @@ void StructDateParts::Execute(
     ConstantVector::SetNull(result, ConstantVector::IsNull(input));
   } else {
     result.SetVectorType(VectorType::FLAT_VECTOR);
-    UnifiedVectorFormat format;
-    input.ToUnifiedFormat(format);
-    if (format.validity.CanHaveNull()) {
-      FlatVector::ValidityMutable(result).CopySel(format.validity, *format.sel,
-                                                  0, 0, input.size());
-    }
+    FlatVector::ValidityMutable(result).Combine(input, input.size());
   }
   auto& parts = StructVector::GetEntries(result);
   for (idx_t part = 0; part < parts.size(); part++) {
@@ -2528,7 +2525,7 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
       part_codes.emplace_back(part_code);
       const auto part_type =
         IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
-      struct_children.emplace_back(std::make_pair(part_name, part_type));
+      struct_children.emplace_back(part_name, part_type);
     }
   } else {
     throw BinderException("%s can only take constant lists of part names",

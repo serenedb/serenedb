@@ -43,13 +43,7 @@ QueryBuilder::ptr ByRadius::PrepareSegment(const SegmentView& segment,
   return PrepareExactVectors(segment, ctx, field_id(), opts.query, opts.ann_id,
                              opts.metric, opts.inner, opts.index_part,
                              opts.has_column_part, opts.radius, opts.inclusive,
-                             GetBoost());
-}
-
-PrepareCollector::ptr ByRadius::MakeCollectorImpl(const Scorer* scorer,
-                                                  StatsArena& stats,
-                                                  uint32_t) const {
-  return std::make_unique<AllCollector>(scorer, stats);
+                             GetBoost(), opts.maxsim);
 }
 
 }  // namespace irs

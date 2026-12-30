@@ -54,12 +54,14 @@ class ZoneLUT {
   static constexpr int64_t MULTIPLE_TRANSITIONS =
     std::numeric_limits<int64_t>::min();
   static inline const int64_t FIRST_ANNO_DOMINI =
-    DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
+    DateTrunc::FromDays(CivilToDays(1, 1)).value;
 
   explicit ZoneLUT(const datetime::TimeZone& tz);
 
   static std::shared_ptr<const ZoneLUT> Get(const datetime::TimeZone& tz);
   static std::shared_ptr<const ZoneLUT> Get(std::string& tz_name);
+  //! The table that has no answer for any time
+  static const ZoneLUT& Empty();
 
   bool IsValid() const { return valid; }
 
@@ -84,8 +86,11 @@ class ZoneLUT {
   [[gnu::always_inline]] inline bool TryResolve(int64_t wall,
                                                 int64_t& instant) const {
     if (fixed) {
+      if (wall < resolve_min_wall || wall > resolve_max_wall) {
+        return false;
+      }
       instant = wall - fixed_offset;
-      return wall >= resolve_min_wall && wall <= resolve_max_wall;
+      return true;
     }
     const auto day = WallDay(wall);
     if (!day) {
@@ -143,11 +148,11 @@ class ZoneLUT {
   int64_t HourBucketFirstDay() const { return hour_bucket_first_day; }
   int64_t MinuteBucketFirstDay() const { return minute_bucket_first_day; }
   int64_t DayBucketFirstDay() const { return day_bucket_first_day; }
-  [[gnu::always_inline]] inline const ZoneDay& InstantEntry(int64_t day) const {
+  [[gnu::always_inline]] const ZoneDay& InstantEntry(int64_t day) const {
     return instants[UnsafeNumericCast<idx_t>(day)];
   }
 
-  [[gnu::always_inline]] inline const ZoneDay& WallEntry(int64_t day) const {
+  [[gnu::always_inline]] const ZoneDay& WallEntry(int64_t day) const {
     return walls[UnsafeNumericCast<idx_t>(day)];
   }
 
@@ -158,17 +163,16 @@ class ZoneLUT {
   bool OriginDaysSupported(int64_t origin_day, int64_t lo_day,
                            int64_t hi_day) const;
 
-  [[gnu::always_inline]] inline const ZoneDay* InstantDay(
-    int64_t micros) const {
+  [[gnu::always_inline]] const ZoneDay* InstantDay(int64_t micros) const {
     return Find(instants, micros);
   }
 
-  [[gnu::always_inline]] inline const ZoneDay* WallDay(int64_t wall) const {
+  [[gnu::always_inline]] const ZoneDay* WallDay(int64_t wall) const {
     return Find(walls, wall);
   }
 
-  [[gnu::always_inline]] static inline int64_t Offset(const ZoneDay& day,
-                                                      int64_t micros) {
+  [[gnu::always_inline]] static int64_t Offset(const ZoneDay& day,
+                                               int64_t micros) {
     return int64_t(micros >= day.transition ? day.after : day.before) *
            Interval::MICROS_PER_SEC;
   }
@@ -182,7 +186,9 @@ class ZoneLUT {
   }
 
  private:
-  [[gnu::always_inline]] static inline int64_t DayIndex(int64_t micros) {
+  ZoneLUT() = default;
+
+  [[gnu::always_inline]] static int64_t DayIndex(int64_t micros) {
     return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) -
            DateTruncTable::FIRST_DAY;
   }
@@ -196,7 +202,7 @@ class ZoneLUT {
     return entry.transition == MULTIPLE_TRANSITIONS ? nullptr : &entry;
   }
 
-  [[gnu::always_inline]] static inline const ZoneDay* Find(
+  [[gnu::always_inline]] static const ZoneDay* Find(
     std::span<const ZoneDay> days, int64_t micros) {
     return Entry(days, DayIndex(micros));
   }

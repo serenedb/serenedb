@@ -17,6 +17,10 @@
 namespace duckdb {
 
 struct MarkJoinRowComparison {
+  static bool CanBeUnknown(const LogicalType& type) {
+    return type.id() == LogicalTypeId::TUPLE ||
+           type.id() == LogicalTypeId::UNION;
+  }
   static void Compare(const Vector& left, const Vector& right,
                       ExpressionType comparison_type, Vector& result);
   static void CompareEquality(const Vector& left, idx_t left_row,

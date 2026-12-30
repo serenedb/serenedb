@@ -38,6 +38,7 @@ struct ByVectorExactOptions {
   float radius = std::numeric_limits<float>::max();
   VectorMetric metric = VectorMetric::L2Sqr;
   bool inclusive = false;
+  bool maxsim = false;
   bool has_column_part = false;
   std::shared_ptr<const Filter> inner;
   std::shared_ptr<const Filter> index_part;
@@ -50,7 +51,7 @@ QueryBuilder::ptr PrepareExactVectors(
   std::span<const float> query, field_id ann_id, VectorMetric metric,
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
-  float radius, bool inclusive, score_t boost);
+  float radius, bool inclusive, score_t boost, bool maxsim);
 
 class ByVectorExact final : public FilterWithField<ByVectorExactOptions> {
  public:
@@ -59,7 +60,9 @@ class ByVectorExact final : public FilterWithField<ByVectorExactOptions> {
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
-                                          uint32_t threads) const final;
+                                          uint32_t) const final {
+    return std::make_unique<AllCollector>(scorer, stats);
+  }
 };
 
 }  // namespace irs

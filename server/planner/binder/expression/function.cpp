@@ -16,11 +16,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -349,7 +351,7 @@ IRS_NO_INLINE bool TakesLambdaSource(const FunctionExpression& function,
   for (auto& arg : args) {
     types.push_back({.name = arg.GetName(), .type = &unknown});
   }
-  const auto source_type = FunctionSignature::LambdaSourceType();
+  const auto& source_type = FunctionSignature::LambdaSourceType();
   bool source = false;
   for (idx_t i = 0; i < args.size(); i++) {
     if (!IsLambdaArgument(args[i])) {
@@ -620,8 +622,7 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
   }
   ErrorData error;
   auto is_there = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
+    ExpressionType::OPERATOR_IS_NOT_NULL, BindChild(presence, depth, error));
   if (error.HasError()) {
     row = BindResult(std::move(error));
     return;
@@ -793,20 +794,8 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
   // if any) into the full argument list. The positional/named split (and, for
   // capturing functions, the alias capture) is resolved later per candidate
   // overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(function.GetArguments().size());
-  for (idx_t i = 0; i < function.GetArgumentsMutable().size(); i++) {
-    auto& arg = function.GetArgumentsMutable()[i];
-    auto bound_arg = std::move(bound_children[i]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments = FunctionBinder::WithNames(function.GetArguments(),
+                                             std::move(bound_children));
   return BindCall(func, std::move(arguments), function.IsOperator(),
                   function.GetQueryLocation());
 }
@@ -846,7 +835,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
 
   for (idx_t i = 0; i < function.GetArguments().size(); i++) {
     if (i == lambda_expr_idx) {
-      function_child_types.push_back(LogicalType::LAMBDA);
+      function_child_types.emplace_back(LogicalType::LAMBDA);
       continue;
     }
 
@@ -882,7 +871,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   const FunctionExpression& function, const Object& func,
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
   std::vector<std::unique_ptr<Expression>> bound_children,
-  std::vector<LogicalType> function_child_types, idx_t depth) {
+  const std::vector<LogicalType>& function_child_types, idx_t depth) {
   const auto& overload = *ScalarsOf(func).functions.front();
   auto bind_lambda_function = overload.GetBindLambdaCallback();
   ErrorData error;
@@ -1050,9 +1039,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
 
   // push back the captures into the children vector
-  for (auto& capture : bound_lambda.CapturesMutable()) {
-    bound_function_expr.GetChildrenMutable().push_back(std::move(capture));
-  }
+  bound_function_expr.GetChildrenMutable().append_range(
+    std::views::as_rvalue(bound_lambda.CapturesMutable()));
   // the lambda stays in the children, so it must not hold on to the moved-from
   // capture slots
   bound_lambda.CapturesMutable().clear();
@@ -1072,34 +1060,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
   return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
 }
 
-BindResult ExpressionBinder::BindUnnest(FunctionExpression& expr, idx_t depth,
-                                        bool root_expression) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
-}
-
-BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
-  return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
-}
-
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
   return BindResult(BinderException::Unsupported(
     expr, "STAR expression is not supported here"));
-}
-
-void ExpressionBinder::ThrowIfUnnestInLambda(
-  const ColumnBinding& column_binding) {}
-
-std::string ExpressionBinder::UnsupportedAggregateMessage() {
-  return "Aggregate functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedWindowMessage() {
-  return "Window functions are not supported here";
-}
-
-std::string ExpressionBinder::UnsupportedUnnestMessage() {
-  return "UNNEST not supported here";
 }
 
 }  // namespace duckdb

@@ -38,6 +38,7 @@
 #include "iresearch/analysis/tokenizers/delimited.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "tests/iresearch/typed_terms.hpp"
 #include "tests/iresearch/utils/write_helpers.hpp"
 
@@ -517,7 +518,7 @@ StringField::StringField(std::string_view name, std::string_view value,
 constexpr size_t kLegacyTermCap = 32768;
 
 void StringField::value(std::string_view str) {
-  const auto size_len = irs::bytes_io<uint32_t>::vsize(kLegacyTermCap);
+  const auto size_len = duckdb::EncodingUtil::LEB128Size(kLegacyTermCap);
   const auto max_len = std::min<size_t>(str.size(), kLegacyTermCap - size_len);
   auto begin = str.begin();
   auto end = str.begin() + max_len;
@@ -546,7 +547,7 @@ StringViewField::StringViewField(const std::string& name,
 }
 
 void StringViewField::value(std::string_view str) {
-  const auto size_len = irs::bytes_io<uint32_t>::vsize(kLegacyTermCap);
+  const auto size_len = duckdb::EncodingUtil::LEB128Size(kLegacyTermCap);
   const auto max_len = std::min<size_t>(str.size(), kLegacyTermCap - size_len);
 
   _value = std::string_view(str.data(), max_len);

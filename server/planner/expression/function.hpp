@@ -74,7 +74,9 @@ class BoundFunctionExpression : public Expression {
 
  protected:
   bool IsNodeVolatile() const override;
-  hash_t NodeHash() const override;
+  hash_t NodeHash() const override {
+    return CombineHash(Expression::NodeHash(), function.Hash());
+  }
 
  private:
   static ExpressionType GetFunctionExpressionType(

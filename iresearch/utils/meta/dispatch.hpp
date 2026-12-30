@@ -54,7 +54,7 @@ struct ArrayAxis;
 
 template<auto Values, size_t... I>
 struct ArrayAxis<Values, std::index_sequence<I...>> : Axis<Values[I]...> {
-  using Key = typename Axis<Values[I]...>::Key;
+  using Key = Axis<Values[I]...>::Key;
 
   static constexpr Key Of(Key value) noexcept { return value; }
 };
@@ -87,6 +87,66 @@ struct ArityAxis : ArrayAxis<ArityKeys<Max, Min>()> {
 template<typename Enum>
 using EnumAxis = ArrayAxis<magic_enum::enum_values<Enum>()>;
 
+template<auto Id, typename T>
+struct TypeEntry {
+  static constexpr auto kId = Id;
+  using Type = T;
+};
+
+template<typename... Entries>
+struct TypeAxis : Axis<Entries::kId...> {
+  using Key = Axis<Entries::kId...>::Key;
+
+  template<typename... More>
+  using With = TypeAxis<Entries..., More...>;
+  template<typename Other>
+  using Join = Other::template With<Entries...>;
+
+  static constexpr Key Of(Key key) noexcept { return key; }
+
+  static constexpr bool Contains(Key key) noexcept {
+    return ((key == Entries::kId) || ...);
+  }
+
+  template<Key K>
+  static constexpr size_t kIndexOf = [] {
+    size_t at = 0;
+    while (TypeAxis::kKeys[at] != K) {
+      ++at;
+    }
+    return at;
+  }();
+  template<Key K>
+  using TypeOf = Entries...[kIndexOf<K>] ::Type;
+
+  template<Key K, typename F>
+  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
+    if constexpr (requires { f.template operator()<TypeOf<K>, K>(); }) {
+      return std::forward<F>(f).template operator()<TypeOf<K>, K>();
+    } else {
+      return std::forward<F>(f).template operator()<TypeOf<K>>();
+    }
+  }
+
+  template<typename F>
+  static constexpr void ForEach(F&& f) {
+    (f.template operator()<typename Entries::Type, Entries::kId>(), ...);
+  }
+
+  template<size_t I = 0, typename F, typename Otherwise>
+  IRS_FORCE_INLINE static auto Dispatch(Key key, F&& f, Otherwise&& otherwise) {
+    if constexpr (I == sizeof...(Entries)) {
+      return otherwise();
+    } else {
+      constexpr auto kKey = TypeAxis::kKeys[I];
+      if (key == kKey) {
+        return f.template operator()<kKey>();
+      }
+      return Dispatch<I + 1>(key, f, otherwise);
+    }
+  }
+};
+
 template<typename T>
 struct AxisFor;
 
@@ -107,7 +167,7 @@ struct AxisFor<E> {
 };
 
 template<typename T>
-using AxisOf = typename AxisFor<std::remove_cvref_t<T>>::Type;
+using AxisOf = AxisFor<std::remove_cvref_t<T>>::Type;
 
 template<typename A>
 concept DispatchAxis = requires { A::kKeys; };
@@ -115,7 +175,7 @@ concept DispatchAxis = requires { A::kKeys; };
 template<typename A, auto K>
 struct Pin {
   using Axis = A;
-  static constexpr typename A::Key kKey = K;
+  static constexpr A::Key kKey = K;
 };
 
 template<typename... Ps>
@@ -124,13 +184,13 @@ struct Pins {
   static constexpr bool kHas = (std::is_same_v<A, typename Ps::Axis> || ...);
 
   template<typename A>
-  static consteval typename A::Key KeyOf() {
+  static consteval A::Key KeyOf() {
     static_assert(kHas<A>);
     return Find<A, Ps...>();
   }
 
   template<typename A>
-  static consteval bool Pinned(typename A::Key key) {
+  static consteval bool Pinned(A::Key key) {
     if constexpr (kHas<A>) {
       return KeyOf<A>() == key;
     } else {
@@ -140,7 +200,7 @@ struct Pins {
 
  private:
   template<typename A, typename P, typename... Rest>
-  static consteval typename A::Key Find() {
+  static consteval A::Key Find() {
     if constexpr (std::is_same_v<A, typename P::Axis>) {
       return P::kKey;
     } else {
@@ -214,10 +274,19 @@ IRS_FORCE_INLINE decltype(auto) ResolveKey(
 
 template<DispatchAxis A, typename P = NoPins, typename Selector, typename F>
 IRS_FORCE_INLINE decltype(auto) Resolve(const Selector& selector, F&& f) {
-  return ResolveKey<A, P>(
-    selector, [&]<typename A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
-      return A::template Call<K>(f);
-    });
+  return ResolveKey<A, P>(selector,
+                          [&]<A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
+                            return A::template Call<K>(f);
+                          });
+}
+
+template<DispatchAxis A, typename Selector, typename F, typename Otherwise>
+IRS_FORCE_INLINE auto ResolveOr(const Selector& selector, F&& f,
+                                Otherwise&& otherwise) {
+  auto call = [&]<A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
+    return A::template Call<K>(f);
+  };
+  return A::Dispatch(A::Of(selector), call, otherwise);
 }
 
 template<typename P = NoPins, typename Selector, typename F>
@@ -233,8 +302,7 @@ struct PinsOf<Pins<Ps...>, A, As...> {
   template<size_t I, typename Tuple, typename F>
   IRS_FORCE_INLINE static decltype(auto) Run(const Tuple& selectors, F& f) {
     return ResolveKey<A>(
-      std::get<I>(selectors),
-      [&]<typename A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
+      std::get<I>(selectors), [&]<A::Key K> IRS_FORCE_INLINE -> decltype(auto) {
         return PinsOf<Pins<Ps..., Pin<A, K>>, As...>::template Run<I + 1>(
           selectors, f);
       });
@@ -254,6 +322,25 @@ template<typename... As, typename... Selectors, typename F>
 IRS_FORCE_INLINE decltype(auto) ResolvePins(
   const std::tuple<Selectors...>& selectors, F&& f) {
   return ResolvePinsFrom<NoPins, As...>(selectors, std::forward<F>(f));
+}
+
+namespace dispatch {
+
+template<size_t I, bool... Known, size_t N, typename F>
+IRS_FORCE_INLINE decltype(auto) FlagsFrom(const bool (&flags)[N], F& f) {
+  if constexpr (I == N) {
+    return f.template operator()<Known...>();
+  } else {
+    return flags[I] ? FlagsFrom<I + 1, Known..., true>(flags, f)
+                    : FlagsFrom<I + 1, Known..., false>(flags, f);
+  }
+}
+
+}  // namespace dispatch
+
+template<size_t N, typename F>
+IRS_FORCE_INLINE decltype(auto) ResolveFlags(const bool (&flags)[N], F&& f) {
+  return dispatch::FlagsFrom<0>(flags, f);
 }
 
 #define IRS_DISPATCH_CASE(V)                                      \

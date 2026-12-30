@@ -39,8 +39,8 @@ bool TryParseConstantPattern(std::optional<Value> pattern_value,
 
 void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
                        bool* global_replace, bool* no_match_returns_input) {
-  for (idx_t i = 0; i < options.size(); i++) {
-    switch (options[i]) {
+  for (const char option : options) {
+    switch (option) {
       case 'c':
         // case-sensitive matching
         result.set_case_sensitive(true);
@@ -89,7 +89,7 @@ void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
         // ignore whitespace
         break;
       default:
-        throw InvalidInputException("Unrecognized Regex option %c", options[i]);
+        throw InvalidInputException("Unrecognized Regex option %c", option);
     }
   }
 }
@@ -130,8 +130,7 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
     }
     name_set.insert(Identifier(name));
     out_names.push_back(name);
-    out_struct_children.emplace_back(
-      std::make_pair(name, LogicalType::VARCHAR));
+    out_struct_children.emplace_back(name, LogicalType::VARCHAR);
   }
   if (require_constant_pattern) {
     re2::StringPiece const_piece(pattern_string.c_str(), pattern_string.size());
@@ -187,7 +186,7 @@ void ThrowPatternError(const re2::RE2& pattern) {
 }  // namespace regexp_util
 
 RegexPatternCache::RegexPatternCache(re2::RE2::Options options_p)
-  : options(std::move(options_p)) {
+  : options(options_p) {
   entries.reserve(CAPACITY);
 }
 
@@ -216,7 +215,7 @@ re2::RE2& RegexPatternCache::Get(re2::StringPiece pattern) {
   } else {
     last_used = next_replaced;
     next_replaced = (next_replaced + 1) % CAPACITY;
-    entries[last_used] = std::make_pair(std::move(key), std::move(re));
+    entries[last_used] = {std::move(key), std::move(re)};
   }
   return *entries[last_used].second;
 }
@@ -238,8 +237,7 @@ std::optional<RegexLiteral> RegexLiteral::FromPattern(const re2::RE2& pattern) {
   }
   std::string text;
   const auto append = [&](re2::Rune rune) {
-    char bytes[re2::UTFmax];
-    text.append(bytes, re2::runetochar(bytes, &rune));
+    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
   };
   if (parts[0]->op() == re2::kRegexpLiteral) {
     append(parts[0]->rune());

@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -37,7 +38,14 @@
 #include "server/catalog/plan_uses.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/parser/common_table_expression_info.hpp"
-#include "server/parser/query_node/list.hpp"
+#include "server/parser/query_node/copy.hpp"
+#include "server/parser/query_node/delete.hpp"
+#include "server/parser/query_node/insert.hpp"
+#include "server/parser/query_node/merge.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/query_node/update.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/definition_recorder.hpp"
@@ -93,15 +101,11 @@ void CollectReferences(const LogicalOperator& plan,
 }
 
 bool HasParameter(const LogicalOperator& plan) {
-  StackDepth::Check();
-  bool found = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      found |= (*expression)->HasParameter();
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expr) { return expr.HasParameter(); });
     });
-  return found || absl::c_any_of(plan.children, [](const auto& child) {
-           return HasParameter(*child);
-         });
 }
 
 bool ReadsKnownData(const LogicalOperator& plan,
@@ -202,8 +206,6 @@ CTEBindState::CTEBindState(Binder& parent_binder,
   : parent_binder{parent_binder},
     cte{cte},
     active_binder_count{parent_binder.GetEnclosingScopes().size()} {}
-
-CTEBindState::~CTEBindState() = default;
 
 void CTEBindState::Bind(CTEBinding& binding) {
   query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
@@ -309,15 +311,14 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
 }
 
 static bool ReadsSource(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(op);
-    if (!get.GetTable() &&
-        get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY) {
-      return true;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    if (op.type != LogicalOperatorType::LOGICAL_GET) {
+      return false;
     }
-  }
-  return absl::c_any_of(op.children,
-                        [](const auto& child) { return ReadsSource(*child); });
+    const auto& get = downCast<LogicalGet>(op);
+    return !get.GetTable() &&
+           get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY;
+  });
 }
 
 void Binder::DependOnRows(LogicalOperator& source) {

@@ -52,17 +52,7 @@ static void StructValuesFunction(DataChunk& args, ExpressionState& state,
     result.BufferMutable().SetVectorTypeOnly(VectorType::FLAT_VECTOR);
 
     // Make result validity to mirror input's nulls
-    auto validity_entries = input.Validity();
-
-    if (validity_entries.CanHaveNull()) {
-      auto& validity = FlatVector::ValidityMutable(result);
-
-      for (idx_t i = 0; i < count; i++) {
-        if (!validity_entries.IsValid(i)) {
-          validity.SetInvalid(i);
-        }
-      }
-    }
+    FlatVector::ValidityMutable(result).Combine(input, count);
   }
 }
 
@@ -75,6 +65,11 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   const auto arg_type = arguments[0]->GetReturnType();
   if (arg_type == LogicalTypeId::UNKNOWN) {
     throw ParameterNotResolvedException();
+  }
+  if (!StructType::IsStruct(arg_type)) {
+    throw BinderException(
+      "struct_values can only be used on a STRUCT, not on %s",
+      arg_type.ToString());
   }
 
   // Since the type of the argument we declared of in `GetFunction` doesn't

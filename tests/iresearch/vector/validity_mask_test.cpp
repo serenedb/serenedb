@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <memory>
@@ -28,7 +29,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
-#include "iresearch/vector/validity_range.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -224,9 +224,8 @@ TEST(validity_mask_test, counts_every_prefix_and_range) {
   constexpr auto kRows = 3 * kWord + 17;
   const duckdb::ValidityMask unallocated{kRows};
   EXPECT_EQ(unallocated.CountValid(kRows), kRows);
-  EXPECT_EQ(duckdb::CountValid(unallocated, 5, kRows), kRows - 5);
+  EXPECT_EQ(unallocated.CountValid(5, kRows), kRows - 5);
 
-  // Both APIs must agree on the same masks, including partial words.
   const auto check = [](bool (*invalid)(duckdb::idx_t)) {
     duckdb::ValidityMask mask{kRows};
     mask.Initialize(kRows);
@@ -242,7 +241,7 @@ TEST(validity_mask_test, counts_every_prefix_and_range) {
       ASSERT_EQ(mask.CheckAllValid(to), prefix[to] == to);
       ASSERT_EQ(mask.CheckAllInvalid(to), prefix[to] == 0);
       for (duckdb::idx_t from = 0; from <= to; ++from) {
-        ASSERT_EQ(duckdb::CountValid(mask, from, to), prefix[to] - prefix[from])
+        ASSERT_EQ(mask.CountValid(from, to), prefix[to] - prefix[from])
           << "from=" << from << " to=" << to;
         ASSERT_EQ(mask.CheckAllValid(to, from),
                   prefix[to] - prefix[from] == to - from)
@@ -259,6 +258,51 @@ TEST(validity_mask_test, counts_every_prefix_and_range) {
   check([](duckdb::idx_t row) { return row + 1 == kRows; });
   check([](duckdb::idx_t row) { return row % kWord == kWord - 1; });
   check([](duckdb::idx_t row) { return row == 0 || row % kWord == kWord - 1; });
+}
+
+TEST(validity_mask_test, invalid_range_leaves_the_rest) {
+  std::mt19937 rng(3);
+  for (const bool allocated : {false, true}) {
+    for (duckdb::idx_t from = 0; from <= kOffsets; ++from) {
+      for (const auto count : kCounts) {
+        duckdb::ValidityMask mask(kBits);
+        if (allocated) {
+          Randomize(mask, rng);
+        }
+        auto expected = Snapshot(mask);
+        std::fill_n(expected.begin() + from, count, false);
+        mask.SetInvalidRange(from, from + count);
+        ASSERT_EQ(Snapshot(mask), expected) << from << " " << count;
+        ASSERT_EQ(mask.IsMaskSet(), allocated || count != 0);
+      }
+    }
+  }
+}
+
+TEST(validity_mask_test, intersection_does_not_share_words) {
+  std::mt19937 rng(5);
+  for (const bool allocated : {false, true}) {
+    for (const auto count : kCounts) {
+      duckdb::ValidityMask other(kBits);
+      Randomize(other, rng);
+      duckdb::ValidityMask mask(kBits);
+      if (allocated) {
+        Randomize(mask, rng);
+      }
+      const auto others = Snapshot(other);
+      auto expected = Snapshot(mask);
+      for (duckdb::idx_t row = 0; row < count; ++row) {
+        expected[row] = expected[row] && others[row];
+      }
+      mask.IntersectWith(other, count);
+      ASSERT_EQ(Snapshot(mask), expected) << count;
+      mask.SetInvalidRange(0, kBits);
+      ASSERT_EQ(Snapshot(other), others);
+    }
+  }
+  duckdb::ValidityMask mask(kBits);
+  mask.IntersectWith(duckdb::ValidityMask(kBits), kBits);
+  EXPECT_FALSE(mask.IsMaskSet());
 }
 
 TEST(validity_mask_test, all_valid_slice_spans_more_than_one_vector) {

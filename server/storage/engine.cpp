@@ -31,6 +31,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "server/app/metrics.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
@@ -60,7 +61,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  if (gInstance == nullptr) {
+  if (!gInstance) {
     gInstance = this;
   }
 }
@@ -76,6 +77,11 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
         ? threads
         : std::max<size_t>(1, _build_workers.scheduler.NumberOfThreads() / 2),
   };
+}
+
+size_t SearchEngine::CompactionMaxMerges() const {
+  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+    _runtime.Config());
 }
 
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
@@ -105,9 +111,11 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
   context.config.threads = workers.threads;
+  metrics::Add(metrics::Gauge::CompactionActive);
 }
 
 MergeContexts::Lease::~Lease() {
+  metrics::Sub(metrics::Gauge::CompactionActive);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
   context.config.threads.SetInvalid();
@@ -156,15 +164,13 @@ void SearchEngine::Start() {
   }
 }
 
-bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
-
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
   {
     absl::MutexLock lock{&_merging_mutex};
     _merging_closed = true;
-    const auto idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
+    const auto idle = [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
       return _merging == 0;
     };
     _merging_mutex.Await(absl::Condition(&idle));

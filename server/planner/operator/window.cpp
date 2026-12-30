@@ -17,14 +17,6 @@
 
 namespace duckdb {
 
-std::vector<ColumnBinding> LogicalWindow::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
-optional_ptr<LogicalOperator> LogicalWindow::GetBindingChild() {
-  return children[0].get();
-}
-
 void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
   for (auto window_col_idx : ProjectionIndex::GetIndexes(expressions.size())) {
     bindings.emplace_back(window_index, window_col_idx);
@@ -32,8 +24,7 @@ void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
 }
 
 void LogicalWindow::ResolveTypes() {
-  types.insert(types.end(), children[0]->types.begin(),
-               children[0]->types.end());
+  types.append_range(children[0]->types);
   for (auto& expr : expressions) {
     types.push_back(expr->GetReturnType());
   }

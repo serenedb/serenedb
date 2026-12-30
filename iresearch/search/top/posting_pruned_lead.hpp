@@ -23,6 +23,7 @@
 #include <limits>
 
 #include "iresearch/search/top/pruned_leaf.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::top {
 

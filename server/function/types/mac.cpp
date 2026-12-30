@@ -233,8 +233,8 @@ bool MacToText(duckdb::Vector& source, duckdb::Vector& result,
 template<auto Convert>
 bool MacConvert(duckdb::Vector& source, duckdb::Vector& result,
                 duckdb::idx_t count, duckdb::CastParameters&) {
-  duckdb::UnaryExecutor::Execute<uint64_t, uint64_t>(source, result, count,
-                                                     Convert);
+  duckdb::UnaryExecutor::Execute<uint64_t, uint64_t>(
+    source, result, count, [](uint64_t mac) { return Convert(mac); });
   return true;
 }
 

@@ -47,7 +47,7 @@ class LogicalSpatialJoin final : public LogicalExtensionOperator {
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
 
  public:
-  explicit LogicalSpatialJoin(JoinType join_type_p);
+  explicit LogicalSpatialJoin(JoinType join_type_p) : join_type(join_type_p) {}
 
   std::vector<ColumnBinding> GetColumnBindings() override;
 

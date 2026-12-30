@@ -1,4 +1,7 @@
 statement ok
+CREATE TEMP TABLE timer AS SELECT clock_timestamp() AS started_at;
+
+statement ok
 SET statement_timeout = '1s'
 
 statement error
@@ -9,3 +12,9 @@ db error: ERROR: canceling statement due to statement timeout
 
 statement ok
 RESET statement_timeout
+
+query
+SELECT clock_timestamp() - started_at < interval '20 seconds' AS stopped_promptly FROM timer;
+----
+stopped_promptly
+t

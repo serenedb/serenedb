@@ -405,8 +405,8 @@ struct ZonedCount {
 
   template<typename Counter, DatePartSpecifier PART, typename T>
   int64_t Operation(T start_p, T end_p) const {
-    const auto start = ZonedTimestamp::Instant(start_p);
-    const auto end = ZonedTimestamp::Instant(end_p);
+    const auto start = DateTrunc::ToMicros(start_p);
+    const auto end = DateTrunc::ToMicros(end_p);
     if constexpr (Counter::template CountsInstants<PART>()) {
       return Counter::template Count<PART>(timestamp_t(start.value),
                                            timestamp_t(end.value));
@@ -514,10 +514,10 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
 template<typename T>
 std::unique_ptr<BaseStatistics> CompleteMonthsStatistics(
   ClientContext&, FunctionStatisticsInput& input) {
-  const auto& part = *input.expr.GetChildren()[0];
+  DatePartSpecifier part;
   const auto& starts = input.child_stats[1];
   const auto& ends = input.child_stats[2];
-  if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
+  if (!TryGetConstantPart(*input.expr.GetChildren()[0], part) ||
       !NumericStats::HasMinMax(starts) || !NumericStats::HasMinMax(ends)) {
     return nullptr;
   }
@@ -529,8 +529,7 @@ std::unique_ptr<BaseStatistics> CompleteMonthsStatistics(
       !first_end.IsFinite() || !last_end.IsFinite()) {
     return nullptr;
   }
-  const auto months = MonthsPerPart(GetDatePartSpecifier(
-    StringValue::Get(downCast<BoundConstantExpression>(part).GetValue())));
+  const auto months = MonthsPerPart(part);
   int64_t min;
   int64_t max;
   CompletePartsRange(MonthNumber(first_end) - MonthNumber(last_start),

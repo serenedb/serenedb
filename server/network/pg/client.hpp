@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
@@ -128,7 +129,7 @@ using Deadline = std::chrono::steady_clock::time_point;
 inline constexpr Deadline kNoWait = Deadline::min();
 inline constexpr Deadline kForever = Deadline::max();
 
-class Connection {
+class Connection final : public duckdb::InterruptListener {
  public:
   Connection();
   ~Connection();
@@ -139,11 +140,15 @@ class Connection {
   bool Connect(const ConnInfo& conninfo, const StartupOptions& options);
   bool Reset();
   void Close() noexcept;
-  bool IsOpen() const noexcept;
+  bool IsOpen() const noexcept { return _stream.IsOpen() && !_broken; }
   void Interrupt() noexcept;
-  void Wake() noexcept;
+  void Interrupted() noexcept final { Interrupt(); }
+  void Wake() noexcept { _stream.Wake(); }
   void WatchInterrupts(const duckdb::ClientContext* context) noexcept {
     _watched = context;
+  }
+  void SetDeadline(Deadline until) noexcept {
+    _stream.SetTimeouts(network::Clock::duration::max(), until);
   }
   bool Cancel();
   bool Alive();
@@ -216,10 +221,10 @@ class Connection {
   bool Collect(std::string_view query, Result* result,
                std::vector<Result>* results, char* copy);
   bool Lost(bool sending);
-  void ConnectFailed(std::string_view identity, std::string message,
+  void ConnectFailed(std::string_view identity, std::string_view message,
                      int errcode);
   void ServerError(std::string_view body, std::string_view query);
-  void ClientError(int errcode, std::string message);
+  void ClientError(int errcode, std::string_view message);
   void ResetError() noexcept;
 
   network::Stream _stream;

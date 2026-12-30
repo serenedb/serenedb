@@ -35,6 +35,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/destroy_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -138,8 +139,8 @@ RowMerge::~RowMerge() {
   };
   if (_pieces.size() > kFewPieces || (_pieces.size() > 1 && is_large())) {
     duckdb::ParallelDestroyTask<SortedPieces>::Schedule(
-      duckdb::TaskScheduler::GetScheduler(_context), _pieces.begin(),
-      _pieces.end(), _threads);
+      irs::Runtime::Get().Scheduler(), _pieces.begin(), _pieces.end(),
+      _threads);
   }
 }
 
@@ -202,10 +203,6 @@ void RowMerge::LoadWords(Item* items, size_t count) const {
     _plan.PrefetchWords(items + begin, size, 0);
     _plan.SortKeys().Load(items + begin, size, 0);
   }
-}
-
-bool RowMerge::IsBefore(const Border& row, const Border& border) const {
-  return ordering::BorderOrder(_plan.SortKeys().LessFrom(0))(row, border);
 }
 
 RowMerge::Slices RowMerge::AllRows() const {
@@ -846,10 +843,6 @@ size_t RowMerge::PartSource::First() const {
   }
   SDB_ASSERT(_merge._exact_rows != 0 || _merge._runs.empty());
   return absl::c_accumulate(_from->rows, size_t{0});
-}
-
-size_t RowMerge::PartSource::RoundRows() const {
-  return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
 }
 
 bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {

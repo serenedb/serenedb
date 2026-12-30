@@ -52,9 +52,6 @@ static bool EmitsRowsAsRead(const LogicalOperator& op) {
   return true;
 }
 
-LogicalSecureView::LogicalSecureView()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW) {}
-
 LogicalSecureView::LogicalSecureView(std::string view_name_p,
                                      std::unique_ptr<LogicalOperator> child)
   : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW),
@@ -79,25 +76,17 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
   }
   output_bindings = child->GetColumnBindings();
   D_ASSERT(output_bindings.size() == source_types.size());
-  for (idx_t i = 0; i < source_types.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      source_types[i], ColumnBinding(TableIndex(0), ProjectionIndex(i))));
-  }
+  AppendColumnRefs(output_expressions, TableIndex(0), source_types);
   children.push_back(std::move(child));
 }
 
 void LogicalSecureView::AnalyzeStatistics(LogicalOperator& plan) {
-  if (plan.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    downCast<LogicalSecureView>(plan).propagate_statistics =
-      EmitsRowsAsRead(*plan.children[0]);
-  }
-  for (auto& child : plan.children) {
-    AnalyzeStatistics(*child);
-  }
-}
-
-std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
-  return GetDerivedColumnBindings();
+  LogicalOperatorVisitor::EnumerateOperators(plan, [](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
+      downCast<LogicalSecureView>(op).propagate_statistics =
+        EmitsRowsAsRead(*op.children[0]);
+    }
+  });
 }
 
 idx_t LogicalSecureView::EstimateCardinality(ClientContext& context) {
@@ -125,7 +114,5 @@ InsertionOrderPreservingMap<std::string> LogicalSecureView::ParamsToString()
   }
   return result;
 }
-
-void LogicalSecureView::ResolveTypes() { types = children[0]->types; }
 
 }  // namespace duckdb

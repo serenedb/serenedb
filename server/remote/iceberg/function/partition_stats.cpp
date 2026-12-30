@@ -69,7 +69,7 @@ class ListedFields {
   ListedField* Next(ClientContext&) {
     for (; _manifest != _manifests.size(); ++_manifest, _field = 0) {
       const auto& manifest = _manifests[_manifest].file;
-      const auto& summaries = manifest.partitions.field_summary;
+      const auto& summaries = manifest.partitions;
       if (_field == summaries.size()) {
         continue;
       }

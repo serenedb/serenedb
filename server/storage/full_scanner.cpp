@@ -47,7 +47,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
-  irs::ColFilterStateCache& states, bool share_payloads)
+  irs::ColFilterStateCache& states, bool share_payloads, double read_share)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -84,7 +84,7 @@ FullScanner::FullScanner(
     if (!projection.IsExtract() &&
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot)) {
+          projection.output_slot, projection.output)) {
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -102,6 +102,8 @@ FullScanner::FullScanner(
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? column_reader->InitScan(_ctx)
                      : column_reader->InitScan(*_ctx));
+    b.state->column = projection.output;
+    b.state->read_share = read_share;
   }
 
   _filters.FinishBind();
@@ -120,7 +122,7 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
 
-  if (live != nullptr) {
+  if (live) {
     if (live_count == 0) {
       return 0;
     }
@@ -130,12 +132,12 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   }
   if (_filters.Empty()) {
     _selection = live;
-    return live != nullptr ? live_count : count;
+    return live ? live_count : count;
   }
 
-  duckdb::idx_t survivors = live != nullptr ? live_count : count;
+  duckdb::idx_t survivors = live ? live_count : count;
   _sel.Initialize(_sel_data);
-  if (live != nullptr) {
+  if (live) {
     std::memcpy(_sel.data(), live->data(), survivors * sizeof(duckdb::sel_t));
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
@@ -150,7 +152,7 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
-  if (_selection == nullptr) {
+  if (!_selection) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];

@@ -429,12 +429,14 @@ void Register(duckdb::BuiltinFunctions& loader, const char* name,
               std::vector<duckdb::LogicalType> args, duckdb::LogicalType result,
               duckdb::scalar_function_t function, bool special_nulls = false) {
   duckdb::ScalarFunction scalar{name, std::move(args), std::move(result),
-                                function};
+                                std::move(function)};
   if (special_nulls) {
     scalar.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   }
   scalar.SetVolatile();
   scalar.SetFallible();
+  scalar.SetRequiresOrderedExecution(true);
+  scalar.SetParallelUnsafe(true);
   scalar.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(std::move(scalar));
 }

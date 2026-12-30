@@ -71,7 +71,9 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
 
  public:
   BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-              MemoryTag tag_p, idx_t block_alloc_size);
+              MemoryTag tag_p, idx_t block_alloc_size_p)
+    : BlockMemory(buffer_manager, block_id_p, tag_p, block_alloc_size_p,
+                  FileBufferType::BLOCK, DestroyBufferUpon::EVICTION) {}
   BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
               MemoryTag tag_p, idx_t block_alloc_size,
               FileBufferType buffer_type_p,
@@ -120,6 +122,8 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   //! Set once the block handle is gone while readers remain, which then own the
   //! memory.
   static constexpr int32_t ORPHANED = int32_t(1) << 30;
+  //! The most blocks a claim of a block's load can announce behind it
+  static constexpr uint32_t MAX_BEHIND = 1023;
   //! Returns the number of readers.
   int32_t GetReaders() const {
     return readers.load(std::memory_order_seq_cst) & READERS;
@@ -138,9 +142,6 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
     if (buffer_type == FileBufferType::TINY_BUFFER) {
       return true;
     }
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-    return false;
-#else
     if (DestroyedUponUnpin()) {
       return false;
     }
@@ -149,19 +150,26 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
       ReleaseOrphan();
     }
     return true;
-#endif
   }
   //! Frees an orphaned block whose last reader is gone.
   void ReleaseOrphan();
-  bool TryClaim() {
-    uint8_t free = 0;
-    return loading.compare_exchange_strong(free, CLAIMED,
+  //! Claims the block's load, for a caller that claims the loads of the
+  //! [behind] blocks behind it next
+  bool TryClaim(uint32_t behind = 0) {
+    D_ASSERT(behind <= MAX_BEHIND);
+    uint32_t free = 0;
+    return loading.compare_exchange_strong(free, CLAIMED + behind * BEHIND,
                                            std::memory_order_seq_cst);
+  }
+  //! How many blocks behind this one belong to the claim of its load; 0 when it
+  //! is not loading
+  uint32_t ClaimedBehind() const {
+    return loading.load(std::memory_order_acquire) % KICKED / BEHIND;
   }
   bool IsLoading() const {
     return loading.load(std::memory_order_acquire) != 0;
   }
-  void WaitForLoad();
+  void WaitForLoad() { std::ignore = WaitForLoad(nullptr); }
   //! Waits until the block is not loading: false when [interrupts] fire first
   bool WaitForLoad(InterruptListeners* interrupts);
   //! Wakes the waits on the block's load so that each checks its interrupt
@@ -328,12 +336,15 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   ABSL_CACHELINE_ALIGNED std::atomic<int32_t> readers;
   //! Whether the block was unpinned again since eviction last passed it.
   std::atomic<bool> referenced{false};
-  static constexpr uint8_t CLAIMED = 1;
-  static constexpr uint8_t AWAITED = 2;
-  //! Added to an awaited load word by each Kick, whose bits above AWAITED count
+  static constexpr uint32_t CLAIMED = 1;
+  static constexpr uint32_t AWAITED = 2;
+  //! The load word's bits from here up to KICKED count the blocks behind this
+  //! one that its claimer claims too
+  static constexpr uint32_t BEHIND = 4;
+  //! Added to an awaited load word by each Kick, whose bits from here on count
   //! kicks
-  static constexpr uint8_t KICKED = 4;
-  std::atomic<uint8_t> loading{0};
+  static constexpr uint32_t KICKED = BEHIND * (MAX_BEHIND + 1);
+  std::atomic<uint32_t> loading{0};
   //! The file buffer type.
   const FileBufferType buffer_type;
   //! When to destroy the data buffer.

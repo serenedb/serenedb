@@ -1,0 +1,21 @@
+statement ok
+PREPARE vector_pair AS
+SELECT array_distance($1, $2) AS distance, array_inner_product($1, $2) AS product;
+
+query
+EXECUTE vector_pair([0, 0]::FLOAT[2], [3, 4]::FLOAT[2]);
+----
+distance	product
+5	0
+
+query
+EXECUTE vector_pair([1, 0, 1]::DOUBLE[3], [1, 0, 3]::DOUBLE[3]);
+----
+distance	product
+2	4
+
+query
+EXECUTE vector_pair(NULL::FLOAT[2], [1, 0]::FLOAT[2]);
+----
+distance	product
+NULL	NULL

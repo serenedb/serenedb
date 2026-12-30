@@ -224,9 +224,13 @@ class ListRewriteRule final : public AggregateRewriteRule {
   bool Takes(const BoundAggregateExpression& aggregate) const final {
     const auto& order_bys = aggregate.GetOrderBys();
     const auto& arguments = aggregate.GetChildren();
-    return order_bys && order_bys->orders.size() == 1 &&
-           arguments.size() == 1 &&
-           order_bys->orders[0].expression->Equals(*arguments[0]);
+    if (!order_bys || order_bys->orders.size() != 1 || arguments.size() != 1) {
+      return false;
+    }
+    const auto& key = *order_bys->orders[0].expression;
+    return key.Equals(*arguments[0]) &&
+           key.GetReturnType().EqualsIncludingCollation(
+             arguments[0]->GetReturnType());
   }
 
   bool ShouldSkip(const LogicalAggregate& aggr) const final { return false; }
@@ -462,10 +466,7 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
 
     auto proj = std::make_unique<LogicalProjection>(
       proj_index, std::move(projection_expressions));
-    if (op->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(op->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(op));
+    proj->PutOnTopOf(std::move(op));
     op = std::move(proj);
   }
 

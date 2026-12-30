@@ -15,8 +15,7 @@
 
 #include "server/formats/arrow/schema_util.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   if (base_schema->release) {
@@ -25,10 +24,6 @@ const ArrowSchema* IPCStreamReader::GetBaseSchema() {
   ReadNextMessage({ArrowIpcMessageType::SCHEMA}, /*end_of_stream_ok*/ false);
   DecodeSchema();
   return base_schema.get();
-}
-
-void IPCStreamReader::DecodeSchema() {
-  SetSchema(ArrowIpcDecodeSchema(message.schema));
 }
 
 void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
@@ -41,12 +36,6 @@ void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
   big_endian = schema.big_endian;
   base_schema = std::move(schema.schema);
 }
-
-bool IPCStreamReader::HasProjection() const {
-  return !projected_columns.empty();
-}
-
-bool IPCStreamReader::NeedsEndianSwap() const { return big_endian; }
 
 const ArrowSchema* IPCStreamReader::GetOutputSchema() {
   if (HasProjection()) {
@@ -134,7 +123,7 @@ ArrowIpcMessageType IPCStreamReader::DecodeMessage() {
 }
 
 ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
-  std::vector<ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
+  std::span<const ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
   const auto actual_type = ReadNextMessage();
   if (end_of_stream_ok && actual_type == ArrowIpcMessageType::NONE) {
     return actual_type;
@@ -173,5 +162,4 @@ const char* IPCStreamReader::MessageTypeString(
   }
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

@@ -44,11 +44,8 @@ Root::ptr MakePrunedReqOpt(const irs::detail::PostingClause& required,
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
     const auto init = [&](auto& leaf, size_t i) {
-      const auto& posting = i == 0 ? required : optional[i - 1];
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, i == 0 ? required : optional[i - 1], doc, segment,
+                     ctx);
     };
     if (size == 2) {
       return MakeShape<PrunedReqOpt, Lead, PrunedLeaves<Clause, 1>>(

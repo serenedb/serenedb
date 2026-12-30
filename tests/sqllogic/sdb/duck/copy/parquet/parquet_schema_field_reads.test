@@ -1,0 +1,105 @@
+# A field of a declared struct is read from the field of the file with its name, wherever that one stands, and is NULL when the file has none.
+
+control substitution on
+
+statement ok
+COPY (SELECT i AS id, {'y': i + 10, 'o': {'q': i + 20, 'p': i + 30}, 'x': i} AS a FROM range(1, 4) r(i)) TO '${__TEST_DIR__}/field_reads_1.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT 9 AS id, {'x': 9} AS a) TO '${__TEST_DIR__}/field_reads_2.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE TEMPORARY VIEW field_reads AS SELECT * FROM read_parquet('${__TEST_DIR__}/field_reads_*.parquet', schema = MAP {
+  'id': {name: 'id', type: 'BIGINT', default_value: NULL},
+  'a': {name: 'a', type: 'STRUCT(x BIGINT, y VARCHAR, o STRUCT(p DOUBLE, q SMALLINT, r VARCHAR))', default_value: NULL}});
+
+
+query
+SELECT id, a.x, a.y, (a).o.p, (a).o.q, (a).o.r FROM field_reads ORDER BY id;
+----
+id	x	y	p	q	r
+1	1	11	31	21	NULL
+2	2	12	32	22	NULL
+3	3	13	33	23	NULL
+9	9	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, a::VARCHAR AS a FROM field_reads ORDER BY id;
+----
+id	a
+1	{'x': 1, 'y': 11, 'o': {'p': 31, 'q': 21, 'r': NULL}}
+2	{'x': 2, 'y': 12, 'o': {'p': 32, 'q': 22, 'r': NULL}}
+3	{'x': 3, 'y': 13, 'o': {'p': 33, 'q': 23, 'r': NULL}}
+9	{'x': 9, 'y': NULL, 'o': NULL}
+
+
+query
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) FILTER (WHERE a.y = '12') AS y, string_agg(id::VARCHAR, ',' ORDER BY id) FILTER (WHERE (a).o.p > 31) AS p FROM field_reads;
+----
+y	p
+2	2,3
+
+
+query
+SELECT id FROM field_reads WHERE a.y = '12';
+----
+id
+2
+
+
+query
+SELECT id FROM field_reads WHERE (a).o.q >= 22 ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM field_reads WHERE a.y IS NULL;
+----
+id
+9
+
+
+# The file has the column as a text or as a VARIANT, or the query wants a VARIANT.
+statement ok
+COPY (SELECT '{"x": 1, "y": 2}' AS a) TO '${__TEST_DIR__}/field_reads_text.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT {'y': 2, 'x': 1}::VARIANT AS a) TO '${__TEST_DIR__}/field_reads_variant.parquet' (FORMAT parquet);
+
+
+foreach kind text variant
+
+
+query
+SELECT a.y, a.x FROM read_parquet('${__TEST_DIR__}/field_reads_${kind}.parquet', schema = MAP {'a': {name: 'a', type: 'STRUCT(x BIGINT, y BIGINT)', default_value: NULL}}) WHERE a.y = 2;
+----
+y	x
+2	1
+
+
+query
+SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/field_reads_${kind}.parquet', schema = MAP {'a': {name: 'a', type: 'STRUCT(x BIGINT, y BIGINT)', default_value: NULL}}) WHERE a.y = 1;
+----
+n
+0
+
+
+endloop
+
+
+query
+SELECT id, a.y::INTEGER AS y, a.missing IS NULL AS missing FROM read_parquet('${__TEST_DIR__}/field_reads_1.parquet', schema = MAP {'id': {name: 'id', type: 'BIGINT', default_value: NULL}, 'a': {name: 'a', type: 'VARIANT', default_value: NULL}}) WHERE id = 3;
+----
+id	y	missing
+3	13	t
+
+
+statement ok
+DROP VIEW field_reads;

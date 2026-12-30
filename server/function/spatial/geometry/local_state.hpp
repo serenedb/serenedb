@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -30,10 +31,13 @@ class GeometryLocalState final : public FunctionLocalState {
   explicit GeometryLocalState(ClientContext& context);
 
   static std::unique_ptr<FunctionLocalState> Init(
-    ExpressionState& state, const BoundFunctionExpression& expr,
-    FunctionData* bind_data);
+    ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
+    return std::make_unique<GeometryLocalState>(state.GetContext());
+  }
   static std::unique_ptr<FunctionLocalState> InitCast(
-    CastLocalStateParameters& parameters);
+    CastLocalStateParameters& parameters) {
+    return std::make_unique<GeometryLocalState>(*parameters.context);
+  }
 
   static GeometryLocalState& ResetAndGet(ExpressionState& state);
   static GeometryLocalState& ResetAndGet(CastParameters& parameters);
@@ -57,10 +61,14 @@ class GeometryLocalState final : public FunctionLocalState {
 
   ArenaAllocator& GetArena() { return arena; }
   GeometryAllocator& GetAllocator() { return allocator; }
+  std::vector<sgl::prepared_geometry::index_pair>& GetIndexPairs() {
+    return index_pairs;
+  }
 
  private:
   ArenaAllocator arena;
   GeometryAllocator allocator;
+  std::vector<sgl::prepared_geometry::index_pair> index_pairs;
 };
 
 }  // namespace duckdb

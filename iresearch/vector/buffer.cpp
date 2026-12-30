@@ -174,11 +174,6 @@ void VectorBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
     "ToUnifiedFormat not supported for this buffer type - flatten first");
 }
 
-bool VectorBuffer::TrySerialize(Serializer& serializer, const LogicalType& type,
-                                bool compressed_serialization) const {
-  return false;
-}
-
 std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
   Deserializer& deserializer, VectorType vector_type, const LogicalType& type,
   idx_t count) {
@@ -278,12 +273,6 @@ std::shared_ptr<VectorBuffer> VectorBuffer::ConstantSliceInternal(
     "Constant slice not implemented for this vector buffer");
 }
 
-std::shared_ptr<VectorBuffer> VectorBuffer::SliceWithCache(
-  SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-  idx_t count) {
-  return Slice(type, sel, count);
-}
-
 std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
   // we can slice the data directly only for standard vectors
@@ -342,7 +331,7 @@ void VectorBuffer::Append(const Vector& source, const SelectionVector& sel,
   auto current_size = Size();
   auto new_size = current_size + append_size;
   Reserve(new_size, append_mode);
-  Copy(source, sel, append_size, 0, current_size, append_size);
+  Copy(source, sel, 0, current_size, append_size);
   SetVectorSize(new_size);
 }
 
@@ -352,9 +341,8 @@ void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
 }
 
 void VectorBuffer::Copy(const Vector& source_p,
-                        const SelectionVector& source_sel, idx_t source_count,
-                        idx_t source_offset, idx_t target_offset,
-                        idx_t copy_count) {
+                        const SelectionVector& source_sel, idx_t source_offset,
+                        idx_t target_offset, idx_t copy_count) {
   if (copy_count == 0) {
     return;
   }
@@ -373,9 +361,9 @@ void VectorBuffer::Copy(const Vector& source_p,
         auto& dict_sel = DictionaryVector::SelVector(source);
         // merge the selection vectors and verify the child
         if (sel.IsSet()) {
-          auto new_buffer = dict_sel.Slice(sel, source_offset + copy_count);
-          owned_sel.Initialize(new_buffer);
+          owned_sel.Initialize(dict_sel.Slice(sel, copy_count, source_offset));
           sel_ref = owned_sel;
+          source_offset = 0;
         } else {
           sel_ref = dict_sel;
         }
@@ -383,8 +371,8 @@ void VectorBuffer::Copy(const Vector& source_p,
         break;
       }
       case VectorType::CONSTANT_VECTOR:
-        sel_ref = *ConstantVector::ZeroSelectionVector(
-          source_offset + copy_count, owned_sel);
+        sel_ref = *ConstantVector::ZeroSelectionVector(copy_count, owned_sel);
+        source_offset = 0;
         finished = true;
         break;
       case VectorType::FLAT_VECTOR:
@@ -392,18 +380,16 @@ void VectorBuffer::Copy(const Vector& source_p,
         break;
       default: {
         // for exotic types we flatten followed by copying - only the copied
-        // range [source_offset, source_count) is flattened, as e.g. list
-        // functions copy the children of every list at a different offset
-        D_ASSERT(source_count >= source_offset);
-        const auto range_count = source_count - source_offset;
-        SelectionVector range_sel(range_count);
-        for (idx_t i = 0; i < range_count; i++) {
+        // rows are flattened, as e.g. list functions copy the children of every
+        // list at a different offset
+        SelectionVector range_sel(copy_count);
+        for (idx_t i = 0; i < copy_count; i++) {
           range_sel.set_index(i, sel.get_index(source_offset + i));
         }
         Vector flattened_vector(Vector::Ref(source));
-        flattened_vector.Flatten(range_sel, range_count);
-        Copy(flattened_vector, *FlatVector::IncrementalSelectionVector(),
-             range_count, 0, target_offset, copy_count);
+        flattened_vector.Flatten(range_sel, copy_count);
+        Copy(flattened_vector, *FlatVector::IncrementalSelectionVector(), 0,
+             target_offset, copy_count);
         return;
       }
     }
@@ -417,9 +403,11 @@ void VectorBuffer::Copy(const Vector& source_p,
            source_type == VectorType::FLAT_VECTOR);
   auto& validity = GetValidityMask();
   if (source_type == VectorType::CONSTANT_VECTOR) {
-    const bool valid = !ConstantVector::IsNull(source);
-    for (idx_t i = 0; i < copy_count; i++) {
-      validity.Set(target_offset + i, valid);
+    if (ConstantVector::IsNull(source)) {
+      validity.SetInvalidRange(target_offset, target_offset + copy_count);
+    } else {
+      validity.SliceInPlace(ValidityMask(copy_count), target_offset, 0,
+                            copy_count);
     }
   } else {
     auto& smask = FlatVector::Validity(source);
@@ -427,14 +415,13 @@ void VectorBuffer::Copy(const Vector& source_p,
   }
 
   // now call CopyInternal to perform the copy of the data
-  CopyInternal(source, sel, source_count, source_offset, target_offset,
-               copy_count);
+  CopyInternal(source, sel, source_offset, target_offset, copy_count);
 }
 
 void VectorBuffer::CopyInternal(const Vector& source,
                                 const SelectionVector& source_sel,
-                                idx_t source_count, idx_t source_offset,
-                                idx_t target_offset, idx_t copy_count) {
+                                idx_t source_offset, idx_t target_offset,
+                                idx_t copy_count) {
   throw InternalException(
     "Copying data into this buffer type is not supported");
 }

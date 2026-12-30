@@ -43,13 +43,9 @@ bool CollectColumnRefBindings(const Expression& expr,
     result.insert(downCast<BoundColumnRefExpression>(expr).Binding());
     return result.size() <= 1;
   }
-  bool ok = true;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (ok && !CollectColumnRefBindings(child, result)) {
-      ok = false;
-    }
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    return CollectColumnRefBindings(child, result);
   });
-  return ok;
 }
 
 // Derived groups must reference a single bare column-ref base; non-colref bases
@@ -261,9 +257,7 @@ void RemoveDuplicateGroups::VisitOperator(LogicalOperator& op) {
     }
     auto proj = std::move(pp->second);
     pending_projections.erase(pp);
-    if (child_slot->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(child_slot->estimated_cardinality);
-    }
+    proj->CopyEstimateFrom(*child_slot);
     proj->children.emplace_back(std::move(child_slot));
     proj->ResolveOperatorTypes();
     child_slot = std::move(proj);
@@ -290,9 +284,7 @@ void RemoveDuplicateGroups::VisitAggregate(LogicalAggregate& aggr) {
     return;
   }
 
-  // This optimizer should run before statistics propagation, so this should be
-  // empty If it runs after, then group_stats should be updated too
-  D_ASSERT(aggr.group_stats.empty());
+  aggr.group_stats.clear();
 
   const idx_t num_original_groups = aggr.groups.size();
   const idx_t num_aggregate_outputs = aggr.expressions.size();

@@ -89,6 +89,27 @@ as_int	ones	octets	hex_len	not_len	shift_len
 0	0	0	0	0	0
 
 
+# Strings of more than 88 bits are not stored inline.
+query
+SELECT n, (repeat('1', n)::varbit >> 1)::text = '0' || repeat('1', n - 1) AS right_one,
+       (repeat('10', n)::varbit >> 9)::text = repeat('0', 9) || left(repeat('10', n), 2 * n - 9) AS right_nine,
+       (repeat('1', n)::varbit << 1)::text = repeat('1', n - 1) || '0' AS left_one
+FROM generate_series(87, 97) AS t(n) ORDER BY n;
+----
+n	right_one	right_nine	left_one
+87	t	t	t
+88	t	t	t
+89	t	t	t
+90	t	t	t
+91	t	t	t
+92	t	t	t
+93	t	t	t
+94	t	t	t
+95	t	t	t
+96	t	t	t
+97	t	t	t
+
+
 statement error
 SELECT get_bit(B'', 0);
 ----

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
@@ -72,9 +73,7 @@ class ParquetArrayIterator;
 
 //! A lightweight cursor pointing at a single logical Parquet VARIANT value. A
 //! value is either SHREDDED (a position in a typed vector tree) or BINARY (a
-//! Spark variant-encoded value at a byte offset in a 'value' blob). Both expose
-//! the same node concept, so the shared EmitIterator traverses them uniformly
-//! and emits the correct VariantLogicalType.
+//! Spark variant-encoded value at a byte offset in a 'value' blob).
 class ParquetVariantNode {
  public:
   enum class Kind : uint8_t {
@@ -94,20 +93,12 @@ class ParquetVariantNode {
   static ParquetVariantNode MakeMissing() {
     return ParquetVariantNode(Kind::MISSING);
   }
-  //! A position in the shredded (typed) tree. 'overlay' is the binary OBJECT
-  //! holding the leftover fields of a partially-shredded object (or null when
-  //! fully shredded / not an object); 'overlay_end' is one past the end of the
-  //! overlay's 'value' blob (for bounds-checking the binary reads).
-  static ParquetVariantNode MakeShredded(
-    const ParquetVariantIterator& state, const ShreddedGroupView& view,
-    idx_t index, const_data_ptr_t overlay = nullptr,
-    const_data_ptr_t overlay_end = nullptr) {
+  //! A position in the shredded (typed) tree
+  static ParquetVariantNode MakeShredded(const ShreddedGroupView& view,
+                                         idx_t index) {
     ParquetVariantNode result(Kind::SHREDDED);
-    result.state = &state;
     result.view = &view;
     result.index = index;
-    result.binary = overlay;
-    result.binary_end = overlay_end;
     return result;
   }
   //! A Spark variant-encoded value starting at 'data' (its header byte); 'end'
@@ -145,8 +136,7 @@ class ParquetVariantNode {
   //! SHREDDED: the shredded position
   optional_ptr<const ShreddedGroupView> view;
   idx_t index = 0;
-  //! SHREDDED OBJECT: the (binary) overlay object holding leftover fields, or
-  //! null. BINARY: the value's start (header byte).
+  //! BINARY: the value's start (header byte)
   const_data_ptr_t binary = nullptr;
   //! One past the end of the 'value' blob 'binary' points into (for
   //! bounds-checking the binary reads)
@@ -159,68 +149,39 @@ struct ParquetObjectEntry {
   ParquetVariantNode value;
 };
 
-//! Iterates the (key, value) children of an OBJECT: for a shredded object, the
-//! typed struct fields merged with the leftover (binary overlay) fields -
-//! deduplicated (typed fields win) and sorted lexicographically; for a binary
-//! object, the encoded fields.
+//! Iterates the (key, value) children of a binary OBJECT, sorted
+//! lexicographically
 class ParquetObjectIterator {
  public:
-  //! Shredded object (typed fields + optional binary overlay)
   ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const ShreddedGroupView& view, idx_t index,
-                        const_data_ptr_t overlay, const_data_ptr_t overlay_end);
-  //! Binary object
-  ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const VariantMetadata& metadata, const_data_ptr_t data,
-                        const_data_ptr_t end);
+                        const_data_ptr_t data, const_data_ptr_t end);
 
  public:
-  const ParquetObjectEntry* begin() const {  // NOLINT: match stl API
-    return ordered_entries.data();
+  std::vector<ParquetObjectEntry> OrderedEntries() && {
+    return std::move(ordered_entries);
   }
-  const ParquetObjectEntry* end() const {  // NOLINT: match stl API
-    return ordered_entries.data() + ordered_entries.size();
-  }
-
- private:
-  void Finalize();
 
  private:
   std::vector<ParquetObjectEntry> ordered_entries;
 };
 
-//! Iterates the element values of an ARRAY (shredded list or binary array).
-//! Random-access.
+//! Iterates the element values of a binary ARRAY. Random-access.
 class ParquetArrayIterator {
  public:
-  //! Shredded array
   ParquetArrayIterator(const ParquetVariantIterator& state,
-                       const ShreddedGroupView& view, idx_t index);
-  //! Binary array
-  ParquetArrayIterator(const ParquetVariantIterator& state,
-                       const VariantMetadata& metadata, const_data_ptr_t data,
-                       const_data_ptr_t end);
+                       const_data_ptr_t data, const_data_ptr_t end)
+    : state(state), children(data, end), end(end) {}
 
  public:
-  idx_t size() const { return length; }
-  ParquetVariantNode operator[](idx_t i) const;
+  idx_t size() const { return children.Count(); }
+  ParquetVariantNode operator[](idx_t i) const {
+    return ParquetVariantNode::MakeBinary(state.get(), children.Child(i), end);
+  }
 
  private:
   std::reference_wrapper<const ParquetVariantIterator> state;
-  bool shredded;
-  uint32_t field_offset_size = 0;
-  idx_t length;
-
-  //! SHREDDED: the element (group) sub-view + the list offset of the elements
-  optional_ptr<const ShreddedGroupView> element;
-  idx_t base = 0;
-
-  //! BINARY: where to read each element's value offset, and the values base
-  const_data_ptr_t field_offsets = nullptr;
-  const_data_ptr_t values = nullptr;
-  //! BINARY: one past the end of the 'value' blob (for bounds-checking the
-  //! binary reads)
-  const_data_ptr_t binary_end = nullptr;
+  VariantChildren children;
+  const_data_ptr_t end;
 };
 
 //! Iterates a shredded Parquet VARIANT column (metadata + group), handing out
@@ -233,7 +194,8 @@ class ParquetVariantIterator {
   //! Binary-only: each row is a full Spark variant-encoded value (the metadata
   //! blob immediately followed by the value blob). There is no shredded group -
   //! the value is read right after the metadata.
-  explicit ParquetVariantIterator(Vector& metadata);
+  explicit ParquetVariantIterator(Vector& metadata_vec)
+    : metadata(metadata_vec) {}
 
  public:
   //! Reset the per-row state (lazily-decoded metadata) for a new row
@@ -264,7 +226,8 @@ class ParquetVariantIterator {
   VectorIterator<string_t> metadata;
 
   idx_t current_row = 0;
-  mutable std::unique_ptr<VariantMetadata> current_metadata;
+  mutable std::optional<VariantMetadata> current_metadata;
+  mutable bool metadata_is_current = false;
 };
 
 //! Convert a Parquet VARIANT (metadata + group) into DuckDB's SHREDDED VARIANT

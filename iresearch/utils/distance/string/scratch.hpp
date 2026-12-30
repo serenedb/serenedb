@@ -30,33 +30,13 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
+#include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
 namespace irs::string_distance {
-
-class InterruptBudget {
- public:
-  explicit InterruptBudget(duckdb::ClientContext* context) noexcept
-    : _context{context} {}
-
-  IRS_FORCE_INLINE void Spend(size_t words) {
-    _spent += words;
-    if (_spent >= kWordsPerCheck) [[unlikely]] {
-      _spent = 0;
-      if (_context) {
-        _context->InterruptCheck();
-      }
-    }
-  }
-
- private:
-  static constexpr size_t kWordsPerCheck = size_t{1} << 21;
-
-  duckdb::ClientContext* _context;
-  size_t _spent = 0;
-};
 
 template<typename T>
 constexpr size_t WordsFor(size_t count) noexcept {

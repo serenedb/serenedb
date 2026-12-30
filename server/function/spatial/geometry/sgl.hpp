@@ -24,6 +24,7 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <vector>
 
 #include "iresearch/utils/debug/d_assert.hpp"
 
@@ -473,7 +474,7 @@ class geometry {
     D_ASSERT(part);
 
     const auto tail = get_last_part();
-    if (tail == nullptr) {
+    if (!tail) {
       D_ASSERT(size == 0);
       part->next = part;
     } else {
@@ -583,12 +584,20 @@ class prepared_geometry : public geometry {
   // Check if the prepared geometry "contains" a vertex
   point_in_polygon_result contains(const vertex_xy& vertex) const;
 
-  // Get the distance to the nearest vertex in the prepared geometry
-  bool try_get_distance(const vertex_xy& vertex, double& distance) const;
+  double get_distance(const vertex_xy& vertex) const;
+
+  struct index_pair {
+    double distance;
+    uint32_t lhs_level;
+    uint32_t lhs_entry;
+    uint32_t rhs_level;
+    uint32_t rhs_entry;
+  };
 
   // Get the distance between the nearest segments of this prepared geometry and
   // another prepared geometry
-  bool try_get_distance(const prepared_geometry& other, double& distance) const;
+  bool try_get_distance(const prepared_geometry& other,
+                        std::vector<index_pair>& pairs, double& distance) const;
 
   // Construct from existing geometry
   static void make(allocator& allocator, const geometry& geom,
@@ -601,11 +610,6 @@ class prepared_geometry : public geometry {
     extent = index.level_array[0].entry_array[0];
     return true;
   }
-
- public:
-  bool try_get_distance_recursive(uint32_t depth, uint32_t entry,
-                                  const vertex_xy& vertex,
-                                  double& distance_sq) const;
 
   struct prepared_index {
     static constexpr uint32_t NODE_SIZE = 32;
@@ -653,6 +657,7 @@ int32_t get_max_surface_dimension(const geometry& geom, bool ignore_empty);
 bool get_centroid(const geometry& geom, vertex_xyzm& centroid);
 
 bool get_euclidean_distance(const geometry& lhs_geom, const geometry& rhs_geom,
+                            std::vector<prepared_geometry::index_pair>& pairs,
                             double& result);
 
 // Flips vertices, by replacing the vertex arrays in each geometry with a newly
@@ -744,8 +749,8 @@ class box_polygon : public geometry {
 //======================================================================================================================
 // Math
 //======================================================================================================================
-namespace sgl {
-namespace math {
+
+namespace sgl::math {
 
 inline double haversine_distance(const double lat1_p, const double lon1_p,
                                  const double lat2_p, const double lon2_p) {
@@ -844,5 +849,4 @@ T hilbert_scale(T min, T max) {
   return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : T(0);
 }
 
-}  // namespace math
-}  // namespace sgl
+}  // namespace sgl::math

@@ -14,7 +14,6 @@
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/formats/values/postgres_bool.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -29,15 +28,6 @@ ProfilerPrintFormat ParseProfilerPrintFormat(const Value& val) {
   // ClientContext); only normalize it here
   return ProfilerPrintFormat(
     absl::AsciiStrToLower(val.GetValue<std::string>()));
-}
-
-static bool ParseExplainBoolean(const GenericCopyOption& option) {
-  if (option.expression) {
-    return ParsePostgresBoolOption({Value(option.expression->ToString())},
-                                   option.name.GetIdentifierName());
-  }
-  return ParsePostgresBoolOption(option.children,
-                                 option.name.GetIdentifierName());
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
@@ -79,9 +69,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
         }
         sql_is_set = true;
       } else if (option_name == "analyze") {
-        explain_type = ParseExplainBoolean(option)
-                         ? ExplainType::EXPLAIN_ANALYZE
-                         : ExplainType::EXPLAIN_STANDARD;
+        explain_type = option.IsOn() ? ExplainType::EXPLAIN_ANALYZE
+                                     : ExplainType::EXPLAIN_STANDARD;
       } else {
         throw NotImplementedException("Unimplemented explain type: %s",
                                       option_name);
@@ -127,8 +116,8 @@ GenericCopyOption PEGTransformerFactory::TransformExplainOption(
     copy_option.children.push_back(
       downCast<ConstantExpression>(*expr).GetLiteral().ToValue());
   } else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    copy_option.children.push_back(
-      Value(downCast<ColumnRefExpression>(*expr).GetColumnName()));
+    copy_option.children.emplace_back(
+      downCast<ColumnRefExpression>(*expr).GetColumnName());
   } else {
     copy_option.expression = std::move(expr);
   }

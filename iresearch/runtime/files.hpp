@@ -54,7 +54,6 @@ class RuntimeFileSystem : public OpenerFileSystem {
 
   //! A file on an object store or a web server, which is read through the
   //! external file cache
-  static bool IsRemote(std::string_view path);
 
   //! A remote file opens in the external file cache, without asking the store
   //! for its metadata when the cache knows a fresh version of it or [written]
@@ -102,7 +101,7 @@ class RuntimeLocalFileSystem : public OpenerFileSystem {
  public:
   RuntimeLocalFileSystem();
 
-  FileSystem& GetFileSystem() const override;
+  FileSystem& GetFileSystem() const override { return local_fs; }
   optional_ptr<FileOpener> GetOpener() const override { return &opener; }
 
  private:

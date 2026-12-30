@@ -134,12 +134,12 @@ class TestMapping final : public duckdb::MemoryMappedFile {
 class MappedBlocks final : public duckdb::InMemoryBlockManager {
  public:
   explicit MappedBlocks(BufferManager& buffers)
-    : InMemoryBlockManager{buffers, DEFAULT_BLOCK_ALLOC_SIZE,
+    : InMemoryBlockManager{buffers, duckdb::DEFAULT_BLOCK_ALLOC_SIZE,
                            Storage::DEFAULT_BLOCK_HEADER_SIZE},
       _allocator{duckdb::BlockAllocator::Get()},
-      _bytes{
-        std::make_unique_for_overwrite<data_t[]>(DEFAULT_BLOCK_ALLOC_SIZE)},
-      _mapping{_bytes.get(), DEFAULT_BLOCK_ALLOC_SIZE} {}
+      _bytes{std::make_unique_for_overwrite<data_t[]>(
+        duckdb::DEFAULT_BLOCK_ALLOC_SIZE)},
+      _mapping{_bytes.get(), duckdb::DEFAULT_BLOCK_ALLOC_SIZE} {}
 
   std::unique_ptr<Block> CreateBlock(duckdb::block_id_t block_id,
                                      duckdb::FileBuffer*) final {
@@ -335,6 +335,44 @@ TEST_F(BufferManagerPinsTest,
   }
   temporary.reset();
   ASSERT_EQ(runtime.GetUsedMemory(), used);
+}
+
+TEST_F(BufferManagerPinsTest, ClaimAnnouncesTheBlocksBehindItUntilTheLoadEnds) {
+  auto& buffers = irs::Runtime::Get().Buffers();
+  const auto block = buffers.RegisterUnloadedMemory(
+    MemoryTag::EXTERNAL_FILE_CACHE, kBlockSize, DestroyBufferUpon::EVICTION);
+  auto& memory = block->GetMemory();
+  EXPECT_EQ(memory.ClaimedBehind(), 0);
+  ASSERT_TRUE(memory.TryClaim(BlockMemory::MAX_BEHIND));
+  EXPECT_FALSE(memory.TryClaim());
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  memory.Kick();
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  auto waiter = std::async(std::launch::async, [&] { memory.WaitForLoad(); });
+  for (int kick = 0; kick != 100; ++kick) {
+    EXPECT_EQ(waiter.wait_for(std::chrono::milliseconds{1}),
+              std::future_status::timeout);
+    memory.Kick();
+    EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  }
+  std::array<std::future<void>, 4> kickers;
+  for (auto& kicker : kickers) {
+    kicker = std::async(std::launch::async, [&] {
+      for (int kick = 0; kick != 10'000; ++kick) {
+        memory.Kick();
+      }
+    });
+  }
+  for (auto& kicker : kickers) {
+    kicker.get();
+  }
+  EXPECT_EQ(waiter.wait_for(std::chrono::milliseconds{1}),
+            std::future_status::timeout);
+  EXPECT_EQ(memory.ClaimedBehind(), BlockMemory::MAX_BEHIND);
+  memory.FinishLoad();
+  waiter.get();
+  EXPECT_FALSE(memory.IsLoading());
+  EXPECT_EQ(memory.ClaimedBehind(), 0);
 }
 
 TEST_F(BufferManagerPinsTest, ClaimOnAnAlreadyLoadedBlockPinsTheSameBuffer) {

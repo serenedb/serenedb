@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/compiler.hpp"
+
 namespace irs::utf8_utils {
 
 size_t CountGraphemes(const char* data, size_t size) noexcept {

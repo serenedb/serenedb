@@ -31,18 +31,9 @@
 
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "server/network/http/header.hpp"
+#include "server/network/http/method.hpp"
 
 namespace sdb::network {
-
-enum class HttpMethod : uint8_t {
-  Get,
-  Post,
-  Put,
-  Delete,
-  Head,
-  Options,
-  Other,
-};
 
 struct HttpParam {
   std::string_view name;
@@ -66,7 +57,7 @@ struct HttpRequest {
     std::string_view value;
   };
 
-  HttpMethod method = HttpMethod::Other;
+  irs::http::Method method = irs::http::Method::Other;
   bool keep_alive = true;
   std::string_view target;
   std::span<const Field> headers;

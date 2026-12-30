@@ -68,6 +68,42 @@ statement ok
 DROP TABLE list_dict;
 
 statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE list_dict_shifted (a INTEGER PRIMARY KEY, tags VARCHAR[], info STRUCT(tags VARCHAR[]))
+  WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO list_dict_shifted SELECT a, tags, {'tags': tags}
+FROM (SELECT a, CASE WHEN a % 17 = 0 THEN NULL WHEN a < 4096 THEN ['u' || a] ELSE ['r' || (a % 5), 'x'] END AS tags FROM range(65536) t(a)) lists
+WHERE a >= 3;
+
+statement ok
+VACUUM (FLUSH_TABLE) list_dict_shifted;
+
+query
+SELECT column_name, sum(count) < 40000 AS each_list_once FROM pragma_storage_info('list_dict_shifted')
+WHERE column_name IN ('tags', 'info') AND segment_type = 'VARCHAR'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	each_list_once
+info	t
+tags	t
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE
+     tags IS DISTINCT FROM CASE WHEN a % 17 = 0 THEN NULL WHEN a < 4096 THEN ['u' || a] ELSE ['r' || (a % 5), 'x'] END
+  OR info.tags IS DISTINCT FROM tags) AS wrong
+FROM list_dict_shifted;
+----
+total	wrong
+65533	0
+
+statement ok
+DROP TABLE list_dict_shifted;
+
+statement ok
 SET threads = 4;
 
 statement ok

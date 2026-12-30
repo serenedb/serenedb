@@ -32,6 +32,7 @@
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 
 namespace sdb::connector {
 
@@ -95,8 +96,7 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
     }
   }
   if (state.entries.size() > 1) {
-    absl::c_sort(hits);
-    hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
+    irs::containers::SortUnique(hits);
   }
   if (hits.size() > max_pairs) {
     hits.resize(max_pairs);

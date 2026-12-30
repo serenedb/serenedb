@@ -86,9 +86,4 @@ using parsed_expression_map_t =
                                T, ExpressionHashFunction<ParsedExpression>,
                                ExpressionEquality<ParsedExpression>>;
 
-using parsed_expression_set_t =
-  irs::containers::FlatHashSet<std::reference_wrapper<const ParsedExpression>,
-                               ExpressionHashFunction<ParsedExpression>,
-                               ExpressionEquality<ParsedExpression>>;
-
 }  // namespace duckdb

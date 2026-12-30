@@ -20,7 +20,6 @@
 
 #include <absl/strings/str_replace.h>
 
-#include <atomic>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -97,25 +96,24 @@ void RegisterShell(BuiltinFunctions& loader) {
     ListingFunction<kHistoryColumns, ListHistory>("shell_history"));
 }
 
-std::unique_ptr<TableRef> ShellScanLastResult(ClientContext&,
+std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
                                               std::string_view name) {
-  auto* state = ShellState::GetReference();
-  if (name != "_" || !state) {
+  if (name != "_" || !ShellState::IsShell(context)) {
     return nullptr;
   }
-  if (!state->last_result) {
+  auto& state = ShellState::Get();
+  if (!state.last_result) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("failed to query last result \"_\": no result available"));
   }
-  state->last_result_referenced = true;
-  return std::make_unique<ColumnDataRef>(state->last_result->Collection(),
-                                         state->last_result->GetNames());
+  state.last_result_referenced = true;
+  return std::make_unique<ColumnDataRef>(state.last_result->Collection(),
+                                         state.last_result->GetNames());
 }
 
 void ReleaseShellResult(ClientContext& context) {
-  if (ShellState::interrupt_context.load(std::memory_order_acquire) !=
-      &context) {
+  if (!ShellState::IsShell(context)) {
     return;
   }
   if (auto& state = ShellState::Get(); !state.last_result_referenced) {

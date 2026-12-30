@@ -130,6 +130,7 @@ void SimulatedObjectStore::Request(std::atomic<uint64_t>& counter) const {
       latency != 0) {
     std::this_thread::sleep_for(std::chrono::microseconds{latency});
   }
+  const absl::ReaderMutexLock open{&_gate};
 }
 
 std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Find(
@@ -387,7 +388,7 @@ void SimulatedObjectStore::RemoveDirectory(
 
 bool SimulatedObjectStore::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   Request(_list);

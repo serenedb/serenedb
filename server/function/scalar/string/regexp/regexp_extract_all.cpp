@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -84,20 +87,6 @@ idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
   return count;
 }
 
-int32_t GetGroupIndex(DataChunk& args, idx_t row, int32_t& result) {
-  if (args.ColumnCount() < 3) {
-    result = 0;
-    return true;
-  }
-  auto entries = args.data[2].Values<int32_t>();
-  auto entry = entries[row];
-  if (!entry.IsValid()) {
-    return false;
-  }
-  result = entry.GetValue();
-  return true;
-}
-
 re2::RE2& GetPattern(const RegexpBaseBindData& info, ExpressionState& state,
                      optional_ptr<re2::RE2> pattern_p) {
   if (info.constant_pattern) {
@@ -119,6 +108,10 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
 
   auto strings_entries = strings.Values<string_t>();
   auto pattern_entries = patterns.Values<string_t>();
+  std::optional<VectorIterator<int32_t>> group_entries;
+  if (args.ColumnCount() >= 3) {
+    group_entries.emplace(args.data[2]);
+  }
 
   // Reference the 'strings' StringBuffer, because we won't need to allocate new
   // data for the result, all returned strings are substrings of the originals
@@ -149,12 +142,13 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       }
     }
     auto string_entry = strings_entries[row];
-    int32_t group_index;
     if (!pattern_valid || !string_entry.IsValid() ||
-        !GetGroupIndex(args, row, group_index)) {
+        (group_entries && !(*group_entries)[row].IsValid())) {
       list_writer.WriteNull();
       continue;
     }
+    const int32_t group_index =
+      group_entries ? (*group_entries)[row].GetValue() : 0;
     auto& re = GetPattern(info, state, stored_re);
     auto& groups = info.constant_pattern
                      ? downCast<RegexLocalState>(
@@ -168,14 +162,15 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       [&](const re2::StringPiece& match_group) {
         auto& child_writer = list.WriteElement();
         if (match_group.empty()) {
-          if (match_group.data() == nullptr) {
+          if (!match_group.data()) {
             // Unmatched optional group -> NULL
             child_writer.WriteNull();
           } else {
             child_writer.WriteStringRef(string_t(string_val.GetData(), 0));
           }
         } else {
-          regexp_util::VerifyUTF8Result(match_group.data(), match_group.size());
+          regexp_util::VerifyUTF8Result(re, match_group.data(),
+                                        match_group.size());
           // Every group is a substring of the original, we can find the offset
           // via pointer
           D_ASSERT(match_group.data() >= string_val.GetData());
@@ -213,13 +208,13 @@ static list_entry_t ExtractStructAllSingleTuple(
       auto cdata = FlatVector::GetDataMutable<string_t>(child_vec);
       auto& span = group_spans[g + 1];
       if (span.empty()) {
-        if (span.data() == nullptr) {
+        if (!span.data()) {
           // Unmatched optional group -> always NULL
           FlatVector::ValidityMutable(child_vec).SetInvalid(current_list_size);
         }
         cdata[current_list_size] = string_t(string_val.GetData(), 0);
       } else {
-        regexp_util::VerifyUTF8Result(span.data(), span.size());
+        regexp_util::VerifyUTF8Result(re, span.data(), span.size());
         auto offset = span.data() - string_val.GetData();
         cdata[current_list_size] =
           string_t(string_val.GetData() + offset,
@@ -243,7 +238,7 @@ static list_entry_t ExtractStructAllSingleTuple(
 
 void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info =
     downCast<RegexpExtractAllStructBindData>(*func_expr.BindInfo());

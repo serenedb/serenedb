@@ -11,6 +11,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate/regression/functions.hpp"
 #include "server/function/set.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -26,8 +27,22 @@ struct RegrState {
   uint64_t count;
 };
 
-struct RegrAvgFunction {
-  static constexpr bool PLAIN_STATE = true;
+template<double PairMoments::* SUM>
+struct RegrAvgFunction : public PairAggregate<RegrAvgFunction<SUM>> {
+  static PairMoments Moments(const RegrState& state) {
+    PairMoments moments{.count = state.count};
+    moments.*SUM = state.sum;
+    return moments;
+  }
+
+  static void SetMoments(RegrState& state, const PairMoments& moments) {
+    state = {moments.*SUM, moments.count};
+  }
+
+  static PairMoments BatchMoments(const double* y, const double* x,
+                                  idx_t rows) {
+    return PairMoments::MeansOf(y, x, rows);
+  }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
@@ -44,44 +59,19 @@ struct RegrAvgFunction {
       target = state.sum / (double)state.count;
     }
   }
-  static bool IgnoreNull() { return true; }
-};
-struct RegrAvgXFunction : RegrAvgFunction {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.sum += x;
-    state.count++;
-  }
 };
 
-struct RegrAvgYFunction : RegrAvgFunction {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.sum += y;
-    state.count++;
-  }
-};
+using RegrAvgXFunction = RegrAvgFunction<&PairMoments::sum_x>;
+using RegrAvgYFunction = RegrAvgFunction<&PairMoments::sum_y>;
 
 }  // namespace
 
 AggregateFunction RegrAvgxFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrState, double, double,
-                                                double, RegrAvgXFunction>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrState, RegrAvgXFunction>();
 }
 
 AggregateFunction RegrAvgyFun::GetFunction() {
-  auto fun = AggregateFunction::BinaryAggregate<RegrState, double, double,
-                                                double, RegrAvgYFunction>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("y");
-  fun.GetSignature().GetParameter(1).SetName("x");
-  return fun;
+  return MakePairAggregate<RegrState, RegrAvgYFunction>();
 }
 
 }  // namespace duckdb

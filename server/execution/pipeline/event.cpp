@@ -12,19 +12,12 @@
 #include "server/execution/pipeline/event.hpp"
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
-
-Event::Event(Executor& executor_p)
-  : executor(executor_p),
-    finished_tasks(0),
-    total_tasks(0),
-    finished_dependencies(0),
-    total_dependencies(0),
-    finished(false) {}
 
 void Event::CompleteDependency() {
   idx_t current_finished = ++finished_dependencies;
@@ -60,7 +53,7 @@ void Event::AddDependency(Event& event) {
   total_dependencies++;
   event.parents.push_back(std::weak_ptr<Event>(shared_from_this()));
 #ifdef DEBUG
-  event.parents_raw.push_back(*this);
+  event.parents_raw.emplace_back(*this);
 #endif
 }
 
@@ -79,8 +72,6 @@ void Event::FinishTask() {
     Finish();
   }
 }
-
-ClientContext& Event::GetClientContext() { return executor.context; }
 
 void Event::InsertEvent(std::shared_ptr<Event> replacement_event) {
   replacement_event->parents = std::move(parents);
@@ -103,7 +94,7 @@ std::shared_ptr<Event> Event::LastInsertedEvent() const {
 }
 
 void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {
-  auto& ts = TaskScheduler::GetScheduler(executor.context);
+  auto& ts = irs::Runtime::Get().Scheduler();
   D_ASSERT(total_tasks == 0);
   D_ASSERT(!tasks.empty());
   this->total_tasks = tasks.size();

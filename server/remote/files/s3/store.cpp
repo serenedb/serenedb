@@ -36,6 +36,7 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/xml_reader.hpp"
@@ -125,76 +126,36 @@ bool Signed(std::string_view name) {
          absl::StartsWithIgnoreCase(name, "x-goog-");
 }
 
-struct S3Error {
-  std::string code;
-  std::string message;
-  std::string access_key;
-};
-
-std::optional<S3Error> ParseError(std::string_view body) {
-  if (body.empty()) {
-    return std::nullopt;
-  }
-  bool error = false;
-  S3Error result;
-  const bool parsed = cloud::ReadXml(
-    body,
-    [&](int depth, std::string_view name) {
-      if (depth == 0) {
-        error = name == "Error";
-      }
-    },
-    [&](int depth, std::string_view name, std::string_view text) {
-      if (depth != 1 || !error) {
-        return;
-      }
-      if (name == "Code") {
-        result.code = text;
-      } else if (name == "Message") {
-        result.message = text;
-      } else if (name == "AWSAccessKeyId") {
-        result.access_key = text;
-      }
-    });
-  if (!parsed || !error) {
-    return std::nullopt;
-  }
-  return result;
-}
-
-struct XmlRoot {
-  std::string name;
-  std::string code;
-  std::string message;
-  std::string value;
-};
-
-std::optional<XmlRoot> ParseRoot(std::string_view body,
-                                 std::string_view value) {
-  XmlRoot root;
-  const bool parsed = cloud::ReadXml(
-    body,
-    [&](int depth, std::string_view name) {
-      if (depth == 0) {
-        root.name = name;
-      }
-    },
-    [&](int depth, std::string_view name, std::string_view text) {
-      if (depth != 1) {
-        return;
-      }
-      if (name == "Code") {
-        root.code = text;
-      } else if (name == "Message") {
-        root.message = text;
-      } else if (name == value) {
-        root.value = text;
-      }
-    });
-  if (!parsed) {
+std::optional<cloud::XmlRoot> ParseError(std::string_view body) {
+  auto root = cloud::ParseXmlRoot(body, "AWSAccessKeyId");
+  if (!root || root->name != "Error") {
     return std::nullopt;
   }
   return root;
+}
+
+std::string CompletionXml(std::span<const UploadPart> parts, bool checksums) {
+  std::string xml =
+    "<CompleteMultipartUpload "
+    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
+  for (size_t i = 0; i != parts.size(); ++i) {
+    xml += "<Part>";
+    if (checksums) {
+      absl::StrAppend(&xml, "<ChecksumCRC32C>",
+                      Upload::EncodeChecksum(absl::crc32c_t{parts[i].crc}),
+                      "</ChecksumCRC32C>");
+    }
+    absl::StrAppend(&xml, "<ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+  }
+  xml += "</CompleteMultipartUpload>";
+  return xml;
+}
+
+bool WantsPartChecksums(std::string_view body) {
+  const auto error = ParseError(body);
+  return error && error->code == "InvalidPart";
 }
 
 bool AuthFailure(const Failure& failure) {
@@ -225,19 +186,16 @@ bool Retryable(const Failure& failure) {
          code == "TooManyRequests" || code == "RequestTimeout";
 }
 
-void AppendPath(std::string& out, std::string_view value) {
-  aws::AppendUriEncoded(out, value, false);
-}
-
-void AppendBasePath(std::string& out, std::string_view base) {
-  for (size_t i = 0; i < base.size(); ++i) {
-    if (base[i] == '%' && i + 2 < base.size()) {
-      out.append(base.substr(i, 3));
-      i += 2;
-    } else {
-      aws::AppendUriEncoded(out, base.substr(i, 1), false);
-    }
+Recovery WaitForRetry(const Failure& failure, Attempts& attempts) {
+  const bool throttled = failure.status == 429 || failure.status == 503;
+  if (!attempts.budget.Allows(throttled)) {
+    return Recovery::Fail;
   }
+  if (!attempts.budget.Wait(throttled,
+                            failure.Header("Retry-After").value_or(""))) {
+    throw duckdb::InterruptException();
+  }
+  return Recovery::Retry;
 }
 
 bool SameAuth(const Config& lhs, const Config& rhs) {
@@ -336,27 +294,27 @@ void S3Store::Prepare(const Call& call, std::string& url,
   attempts.options = transport ? &transport->options : nullptr;
   const auto& endpoint = config->endpoint;
   const bool bucket_level = call.op == Op::List || call.op == Op::DeleteMany;
-  const bool vhost =
-    config->style == Style::Virtual && !endpoint.Address() &&
-    !(endpoint.https && _bucket.find('.') != std::string::npos);
+  const bool vhost = config->style == Style::Virtual && !endpoint.Address() &&
+                     !(endpoint.https && _bucket.contains('.'));
   std::string host = vhost ? absl::StrCat(_bucket, ".", endpoint.Authority())
                            : endpoint.Authority();
   std::string path;
-  AppendBasePath(path, endpoint.base_path);
+  url::AppendEncoded(path, endpoint.base_path,
+                     url::kPathBytes | absl::CharSet::Char('%'));
   if (!vhost) {
     path += '/';
-    AppendPath(path, _bucket);
+    url::AppendEncoded(path, _bucket, url::kPathBytes);
   }
   path += '/';
   if (!bucket_level) {
-    AppendPath(path, call.key);
+    url::AppendEncoded(path, call.key, url::kPathBytes);
   }
   std::vector<std::pair<std::string, std::string>> query;
   query.reserve(call.query.size());
   for (const auto& [name, value] : call.query) {
     auto& entry = query.emplace_back();
-    aws::AppendUriEncoded(entry.first, name, true);
-    aws::AppendUriEncoded(entry.second, value, true);
+    url::AppendEncoded(entry.first, name);
+    url::AppendEncoded(entry.second, value);
   }
   absl::c_sort(query);
   std::string canonical_query;
@@ -428,13 +386,11 @@ void S3Store::Prepare(const Call& call, std::string& url,
                                       : std::string_view{config->region},
      .service = "s3"},
     absl::Now(), &_keys);
-  headers.Set("x-amz-date", signature.Datetime());
-  headers.Set("x-amz-content-sha256",
-              payload_hash.empty() ? aws::kEmptyPayloadHash : payload_hash);
-  if (!credentials->session_token.empty()) {
-    headers.Set("x-amz-security-token", credentials->session_token);
-  }
-  headers.Set("Authorization", signature.authorization);
+  signature.AddHeaders(
+    *credentials, payload_hash.empty() ? aws::kEmptyPayloadHash : payload_hash,
+    [&](std::string_view name, std::string_view value) {
+      headers.Set(name, value);
+    });
 }
 
 void S3Store::ApplyEncryption(const Config& config, Op op,
@@ -490,18 +446,7 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
     retry = error && error->code == "RequestTimeout";
   }
   retry = retry || (info.retry_received && Retryable(failure));
-  if (!retry) {
-    return Recovery::Fail;
-  }
-  const bool throttled = failure.status == 429 || failure.status == 503;
-  if (!attempts.budget.Allows(throttled)) {
-    return Recovery::Fail;
-  }
-  if (!attempts.budget.Wait(throttled,
-                            failure.Header("Retry-After").value_or(""))) {
-    throw duckdb::InterruptException();
-  }
-  return Recovery::Retry;
+  return retry ? WaitForRetry(failure, attempts) : Recovery::Fail;
 }
 
 std::string S3Store::Explain(const Call& call, const Failure& failure) const {
@@ -511,9 +456,8 @@ std::string S3Store::Explain(const Call& call, const Failure& failure) const {
     if (!error->message.empty()) {
       absl::StrAppend(&result, ": ", error->message);
     }
-    if (error->code == "InvalidAccessKeyId" && !error->access_key.empty()) {
-      absl::StrAppend(&result, "\nInvalid Access Key: \"", error->access_key,
-                      "\"");
+    if (error->code == "InvalidAccessKeyId" && !error->value.empty()) {
+      absl::StrAppend(&result, "\nInvalid Access Key: \"", error->value, "\"");
     }
   }
   const auto config = Settings();
@@ -679,10 +623,11 @@ void S3Store::List(std::string_view prefix, bool delimited,
   }
   call.query.emplace_back("prefix", prefix);
   std::string body;
+  http::StringSink sink{body};
   Failure failure;
   Attempts attempts{_options};
-  for (uint32_t parsed = 0;; ++parsed) {
-    if (!Execute(call, body, failure)) {
+  while (true) {
+    if (!Execute(call, sink, failure, attempts)) {
       Throw(call, failure);
     }
     enum class Entry {
@@ -772,7 +717,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
       page.throttled = attempts.budget.ThrottledRetries();
       return;
     }
-    if (parsed >= _options.retries) {
+    if (WaitForRetry(failure, attempts) == Recovery::Fail) {
       throw duckdb::IOException("Malformed S3 list response for \"%s\"",
                                 Display(prefix));
     }
@@ -780,12 +725,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
 }
 
 void S3Store::Delete(std::string_view key) {
-  Call call{.method = http::Method::Delete, .op = Op::Delete, .key = key};
-  std::string body;
-  Failure failure;
-  if (!Execute(call, body, failure)) {
-    Throw(call, failure);
-  }
+  Must({.method = http::Method::Delete, .op = Op::Delete, .key = key});
 }
 
 void S3Store::DeleteMany(std::span<const std::string> keys) {
@@ -865,22 +805,30 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
   }
 }
 
-std::string S3Store::PostXml(Call& call, std::string_view xml) {
+bool S3Store::TryPostXml(Call& call, std::string_view xml, std::string& body,
+                         Failure& failure) {
   const std::span<const char> piece{xml};
   call.body = {&piece, 1};
   const auto hash = aws::PayloadHash(call.body);
   call.payload_hash = std::string_view{hash};
+  if (Execute(call, body, failure)) {
+    return true;
+  }
+  if (!failure.Received() && !failure.unsent &&
+      (call.op == Op::Complete || call.op == Op::Begin)) {
+    throw AmbiguousUpload(absl::StrCat(
+      "S3 ", Verb(call.op), " \"", Display(call.key),
+      "\" has an unknown outcome because the response was not received; "
+      "the request was not retried: ",
+      failure.error));
+  }
+  return false;
+}
+
+std::string S3Store::PostXml(Call& call, std::string_view xml) {
   std::string body;
   Failure failure;
-  if (!Execute(call, body, failure)) {
-    if (!failure.Received() && !failure.unsent &&
-        (call.op == Op::Complete || call.op == Op::Begin)) {
-      throw AmbiguousUpload(absl::StrCat(
-        "S3 ", Verb(call.op), " \"", Display(call.key),
-        "\" has an unknown outcome because the response was not received; "
-        "the request was not retried: ",
-        failure.error));
-    }
+  if (!TryPostXml(call, xml, body, failure)) {
     Throw(call, failure);
   }
   return body;
@@ -890,7 +838,7 @@ void S3Store::Copy(std::string_view source, std::string_view target) {
   const auto config = Settings();
   Call call{.method = http::Method::Put, .op = Op::Copy, .key = target};
   std::string copy_source = "/";
-  AppendPath(copy_source, source);
+  url::AppendEncoded(copy_source, source, url::kPathBytes);
   call.headers.Set(config->route.kind == Kind::Gcs ? "x-goog-copy-source"
                                                    : "x-amz-copy-source",
                    copy_source);
@@ -904,60 +852,21 @@ void S3Store::Copy(std::string_view source, std::string_view target) {
       config->sse->md5);
   }
   call.payload_hash = aws::kEmptyPayloadHash;
-  std::string body;
-  Failure failure;
-  if (!Execute(call, body, failure)) {
-    Throw(call, failure);
-  }
-  if (auto error = ParseError(body)) {
-    failure.status = 200;
-    failure.body = std::move(body);
-    Throw(call, failure);
+  auto body = Must(call);
+  if (ParseError(body)) {
+    Throw(call, {.status = 200, .body = std::move(body)});
   }
 }
 
 bool S3Store::MakeDirectory(std::string_view key) {
-  constexpr std::string_view kCreateId = "x-amz-meta-duckdb-create-id";
-  const auto create_id =
-    duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
   Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
-  call.headers.Set("If-None-Match", "*");
-  call.headers.Set(kCreateId, create_id);
   if (Policy().checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
                      Upload::EncodeChecksum(absl::crc32c_t{0}));
   }
   call.payload_hash = aws::kEmptyPayloadHash;
-  std::string body;
-  Failure failure;
-  if (Execute(call, body, failure)) {
-    return true;
-  }
-  if (failure.status != 412) {
-    Throw(call, failure);
-  }
-  ObjectMeta meta;
-  struct Sink {
-    std::string id;
-    char scratch[64];
-    bool OnHead(const http::Head& head) {
-      id = head.headers.Find("x-amz-meta-duckdb-create-id").value_or("");
-      return true;
-    }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  } sink;
-  Call head{.method = http::Method::Head, .op = Op::Head, .key = key};
-  if (Execute(head, sink, failure)) {
-    return sink.id == create_id;
-  }
-  if (failure.status == 404) {
-    return false;
-  }
-  Throw(head, failure);
+  return CreateMarker(call, "x-amz-meta-duckdb-create-id");
 }
-
-UploadPolicy S3Store::Policy() const { return Settings()->Policy(); }
 
 std::string S3Store::UploadBegin(std::string_view key, bool checksum,
                                  bool exclusive) {
@@ -969,7 +878,7 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
     call.headers.Set("x-amz-checksum-type", "FULL_OBJECT");
   }
   const auto response = PostXml(call, {});
-  auto root = ParseRoot(response, "UploadId");
+  auto root = cloud::ParseXmlRoot(response, "UploadId");
   auto upload = root && root->name == "InitiateMultipartUploadResult"
                   ? std::optional<std::string>{std::move(root->value)}
                   : std::nullopt;
@@ -989,7 +898,6 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     .method = http::Method::Put, .op = Op::Part, .key = key, .body = body};
   call.query.emplace_back("partNumber", absl::StrCat(number));
   call.query.emplace_back("uploadId", upload);
-  UploadPart part;
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
     call.headers.Set("x-amz-checksum-crc32c",
@@ -999,20 +907,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     hash = aws::PayloadHash(body);
     call.payload_hash = std::string_view{hash};
   }
-  struct Sink {
-    std::string& etag;
-    char scratch[256];
-    bool OnHead(const http::Head& head) {
-      etag = head.headers.Find("ETag").value_or("");
-      return true;
-    }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  } sink{part.id};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    Throw(call, failure);
-  }
+  UploadPart part{.id = MustReturn(call, "ETag", false), .crc = crc};
   if (part.id.empty()) {
     throw duckdb::IOException("Unexpected response when uploading to S3");
   }
@@ -1024,15 +919,6 @@ std::string S3Store::UploadComplete(std::string_view key,
                                     std::span<const UploadPart> parts,
                                     uint32_t crc, uint64_t, bool checksum,
                                     bool exclusive, bool) {
-  std::string xml =
-    "<CompleteMultipartUpload "
-    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-  for (size_t i = 0; i != parts.size(); ++i) {
-    absl::StrAppend(&xml, "<Part><ETag>",
-                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
-                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
-  }
-  xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};
   call.query.emplace_back("uploadId", upload);
   call.headers.Set("Content-Type", "application/octet-stream");
@@ -1045,19 +931,18 @@ std::string S3Store::UploadComplete(std::string_view key,
     call.headers.Set("If-None-Match", "*");
   }
   std::string response;
-  try {
-    response = PostXml(call, xml);
-  } catch (const duckdb::HTTPException& ex) {
-    duckdb::ErrorData error{ex};
-    auto status = error.ExtraInfo().find("status_code");
-    if (exclusive && status != error.ExtraInfo().end() &&
-        status->second == "412") {
-      throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                                Display(key));
-    }
-    throw;
+  Failure failure;
+  bool completed =
+    TryPostXml(call, CompletionXml(parts, false), response, failure);
+  if (checksum && WantsPartChecksums(completed ? response : failure.body)) {
+    response.clear();
+    failure = {};
+    completed = TryPostXml(call, CompletionXml(parts, true), response, failure);
   }
-  auto root = ParseRoot(response, "ETag");
+  if (!completed) {
+    ThrowCreate(call, failure, exclusive);
+  }
+  auto root = cloud::ParseXmlRoot(response, "ETag");
   if (!root) {
     throw AmbiguousUpload(absl::StrCat(
       "S3 multipart upload completion for \"", Display(key),
@@ -1085,11 +970,7 @@ std::string S3Store::UploadComplete(std::string_view key,
 void S3Store::UploadAbort(std::string_view key, std::string_view upload) {
   Call call{.method = http::Method::Delete, .op = Op::Abort, .key = key};
   call.query.emplace_back("uploadId", upload);
-  std::string body;
-  Failure failure;
-  if (!Execute(call, body, failure)) {
-    Throw(call, failure);
-  }
+  Must(call);
 }
 
 std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
@@ -1109,27 +990,7 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");
   }
-  struct Sink {
-    std::string& etag;
-    char scratch[256];
-    bool OnHead(const http::Head& head) {
-      etag = head.headers.Find("ETag").value_or("");
-      return true;
-    }
-    std::span<char> Body(uint64_t) { return scratch; }
-    void Commit(size_t) {}
-  };
-  std::string etag;
-  Sink sink{etag};
-  Failure failure;
-  if (!Execute(call, sink, failure)) {
-    if (exclusive && failure.status == 412) {
-      throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                                Display(key));
-    }
-    Throw(call, failure);
-  }
-  return etag;
+  return MustReturn(call, "ETag", exclusive);
 }
 
 }  // namespace irs::httpfs::s3

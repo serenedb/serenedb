@@ -35,7 +35,6 @@ class ThriftFileTransport;
 class WriteStream;
 using duckdb_parquet::PageType;
 class Allocator;
-class BufferedFileWriter;
 
 class ParquetKeys {
  public:
@@ -56,12 +55,14 @@ struct CryptoMetaData {
   void Initialize(std::string_view unique_file_identifier_p,
                   int16_t row_group_ordinal = -1, int16_t column_ordinal = -1,
                   int8_t module = -1, int16_t page_ordinal = -1);
-  void ClearAdditionalAuthenticatedData();
-  void SetModule(int8_t module_p);
-  bool IsEmpty() const;
+  void ClearAdditionalAuthenticatedData() {
+    additional_authenticated_data = nullptr;
+  }
+  void SetModule(int8_t module_p) { module = module_p; }
+  bool IsEmpty() const { return unique_file_identifier.empty(); }
 
  public:
-  std::string unique_file_identifier = "";
+  std::string unique_file_identifier;
   int8_t module;
   int16_t row_group_ordinal;
   int16_t column_ordinal;
@@ -74,13 +75,16 @@ struct CryptoMetaData {
 
 class ParquetAdditionalAuthenticatedData {
  public:
-  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator);
+  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator)
+    : additional_authenticated_data(allocator, INITIAL_CAPACITY) {}
 
  public:
-  const_data_ptr_t data() const;
-  idx_t size() const;
+  const_data_ptr_t data() const {
+    return additional_authenticated_data.GetData();
+  }
+  idx_t size() const { return additional_authenticated_data.GetPosition(); }
   idx_t GetPrefixSize() const;
-  void Rewind();
+  void Rewind() { additional_authenticated_data.SetPosition(GetPrefixSize()); }
   void WriteParquetAAD(const CryptoMetaData& crypto_meta_data);
 
  private:
@@ -102,12 +106,15 @@ class ParquetAdditionalAuthenticatedData {
 class ParquetEncryptionConfig {
  public:
   ParquetEncryptionConfig(ClientContext& context, const Value& arg);
-  ParquetEncryptionConfig(std::string footer_key);
+  ParquetEncryptionConfig(std::string footer_key_p)
+    : footer_key(std::move(footer_key_p)) {}
 
  public:
   static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext& context,
-                                                         const Value& arg);
-  const std::string& GetFooterKey() const;
+                                                         const Value& arg) {
+    return std::make_shared<ParquetEncryptionConfig>(context, arg);
+  }
+  const std::string& GetFooterKey() const { return footer_key; }
 
  private:
   //! The encryption key used for the footer
@@ -120,6 +127,8 @@ class ParquetCrypto {
   static constexpr idx_t LENGTH_BYTES = 4;
   static constexpr idx_t NONCE_BYTES = 12;
   static constexpr idx_t TAG_BYTES = 16;
+  static constexpr uint32_t FRAMING_BYTES =
+    LENGTH_BYTES + NONCE_BYTES + TAG_BYTES;
 
   //! Block size we encrypt/decrypt
   static constexpr idx_t CRYPTO_BLOCK_SIZE = 4096;
@@ -127,7 +136,6 @@ class ParquetCrypto {
 
   // Module types for encryption
   static constexpr int8_t FOOTER = 0;
-  static constexpr int8_t COLUMN_METADATA = 1;
   static constexpr int8_t DATA_PAGE = 2;
   static constexpr int8_t DICTIONARY_PAGE = 3;
   static constexpr int8_t DATA_PAGE_HEADER = 4;
@@ -139,8 +147,6 @@ class ParquetCrypto {
 
   // Standard AAD length for file
   static constexpr int32_t UNIQUE_FILE_ID_LEN = 8;
-  // Maximum Parquet AAD suffix bytes
-  static constexpr int32_t AAD_MAX_SUFFIX_BYTES = 7;
 
  public:
   //! Decrypts the module at the transport's location
@@ -155,9 +161,13 @@ class ParquetCrypto {
   //! Encrypts [buffer_size] bytes into a module written to [out]
   static uint32_t WriteData(WriteStream& out, const const_data_ptr_t buffer,
                             const uint32_t buffer_size, const std::string& key);
-  //! The unique file identifier of the algorithm a file is encrypted with
-  static std::string_view UniqueFileIdentifier(
+  //! The AAD prefix that a file stores and its own identifier
+  static std::string UniqueFileIdentifier(
     const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm);
+  static bool EncryptsColumn(std::string_view unique_file_identifier,
+                             const duckdb_parquet::ColumnChunk& column) {
+    return column.__isset.crypto_metadata || unique_file_identifier.empty();
+  }
 
  public:
   static void AddKey(ClientContext& context,
@@ -168,7 +178,7 @@ class ParquetCrypto {
   static int8_t GetModuleHeader(const duckdb_parquet::ColumnChunk& chunk,
                                 uint16_t page_ordinal);
   static int8_t GetModule(const duckdb_parquet::ColumnChunk& chunk,
-                          PageType::type page_type, uint16_t page_ordinal);
+                          PageType::type page_type);
   static int16_t GetFinalPageOrdinal(const duckdb_parquet::ColumnChunk& chunk,
                                      uint8_t module, uint16_t page_ordinal);
   static void GenerateAdditionalAuthenticatedData(

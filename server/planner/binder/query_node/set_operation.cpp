@@ -16,8 +16,10 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/overloads.hpp"
 #include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -55,6 +57,53 @@ struct SetOpAliasGatherer {
 };
 
 namespace {
+
+const Value* TextConstant(const BoundStatement& child, idx_t column) {
+  const auto& plan = *child.plan;
+  if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION ||
+      plan.expressions.size() != child.types.size()) {
+    return nullptr;
+  }
+  const auto argument = ArgumentTypeOf({}, *plan.expressions[column]);
+  return argument.type->id() == LogicalTypeId::STRING_LITERAL ? argument.untyped
+                                                              : nullptr;
+}
+
+class SetOpColumn {
+ public:
+  explicit SetOpColumn(ClientContext& context) : _context(context) {}
+
+  void Add(const BoundStatement& child, idx_t column) {
+    if (const auto* constant = TextConstant(child, column)) {
+      _constants.push_back(constant);
+    } else {
+      Combine(child.types[column]);
+    }
+  }
+
+  LogicalType Type() {
+    const bool gives_type = _type.id() != LogicalTypeId::INVALID &&
+                            _type.id() != LogicalTypeId::SQLNULL;
+    if (!_constants.empty() &&
+        (!gives_type || !absl::c_all_of(_constants, [&](const Value* constant) {
+          return ReadsAs(_context, *constant, _type);
+        }))) {
+      Combine(LogicalType::VARCHAR);
+    }
+    return _type;
+  }
+
+ private:
+  void Combine(const LogicalType& type) {
+    _type = _type.id() == LogicalTypeId::INVALID
+              ? type
+              : LogicalType::ForceMaxLogicalType(_context, _type, type);
+  }
+
+  ClientContext& _context;
+  LogicalType _type;
+  std::vector<const Value*> _constants;
+};
 
 void NumberUnnamedColumns(std::vector<Identifier>& names) {
   idx_t count = 0;
@@ -136,8 +185,7 @@ void SetOpAliasGatherer::GatherSetOpAliases(
     for (auto& child : bound_children) {
       std::vector<idx_t> new_reorder_idx;
       auto& child_names = child.names;
-      for (idx_t col_idx = 0; col_idx < child_names.size(); col_idx++) {
-        auto& col_name = child_names[col_idx];
+      for (auto& col_name : child_names) {
         auto entry = reorder_map.find(col_name);
         if (entry == reorder_map.end()) {
           throw InternalException(
@@ -158,10 +206,7 @@ static void GatherAliases(BoundSetOperationNode& root,
                           std::vector<BoundStatement>& child_statements,
                           SelectBindState& bind_state) {
   SetOpAliasGatherer gatherer(bind_state);
-  std::vector<idx_t> reorder_idx;
-  for (idx_t i = 0; i < root.names.size(); i++) {
-    reorder_idx.push_back(i);
-  }
+  auto reorder_idx = irs::Indexes<idx_t>(root.names.size());
   gatherer.GatherSetOpAliases(root.setop_type, root.names, child_statements,
                               reorder_idx);
 }
@@ -207,10 +252,9 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
   // construct the return type of each of the columns
   for (idx_t i = 0; i < new_size; ++i) {
     auto& col_name = result.names[i];
-    LogicalType result_type(LogicalTypeId::INVALID);
+    SetOpColumn column(context);
     for (idx_t child_idx = 0; child_idx < result.bound_children.size();
          ++child_idx) {
-      auto& child_types = result.bound_children[child_idx].types;
       auto& child_name_map = node_name_maps[child_idx];
       // check if the column exists in this child node
       auto entry = child_name_map.find(col_name);
@@ -218,14 +262,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
         need_reorder = true;
       } else {
         auto col_idx_in_child = entry->second;
-        auto& child_col_type = child_types[col_idx_in_child];
-        // the child exists in this node - compute the type
-        if (result_type.id() == LogicalTypeId::INVALID) {
-          result_type = child_col_type;
-        } else {
-          result_type = LogicalType::ForceMaxLogicalType(context, result_type,
-                                                         child_col_type);
-        }
+        column.Add(result.bound_children[child_idx], col_idx_in_child);
         if (i != col_idx_in_child) {
           // the column exists - but the children are out-of-order, so we need
           // to re-order anyway
@@ -233,7 +270,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
         }
       }
     }
-    result.types.push_back(result_type);
+    result.types.push_back(column.Type());
   }
 
   if (!need_reorder) {
@@ -278,10 +315,9 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     for (auto& expr : child_reorder_expressions) {
       child_types.push_back(expr->GetReturnType());
     }
-    auto child_projection = std::make_unique<LogicalProjection>(
-      GenerateTableIndex(), std::move(child_reorder_expressions));
-    child_projection->children.push_back(std::move(child.plan));
-    child.plan = std::move(child_projection);
+    child.plan = std::make_unique<LogicalProjection>(
+      GenerateTableIndex(), std::move(child_reorder_expressions),
+      std::move(child.plan));
     child.types = std::move(child_types);
   }
 }
@@ -325,7 +361,7 @@ static void GatherSetOpBinders(
   std::vector<std::shared_ptr<Binder>>& binders,
   std::vector<std::reference_wrapper<Binder>>& result) {
   for (auto& child_binder : binders) {
-    result.push_back(*child_binder);
+    result.emplace_back(*child_binder);
   }
   for (auto& child_node : children) {
     GatherSetOpBinders(child_node.extra_info.bound_children,
@@ -482,16 +518,12 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
       }
     }
 
-    // figure out the types of the setop result by picking the max of both
     for (idx_t i = 0; i < result_columns; i++) {
-      auto result_type = result.bound_children[0].types[i];
-      for (idx_t child_idx = 1; child_idx < result.bound_children.size();
-           ++child_idx) {
-        auto& child_types = result.bound_children[child_idx].types;
-        result_type = LogicalType::ForceMaxLogicalType(context, result_type,
-                                                       child_types[i]);
+      SetOpColumn column(context);
+      for (auto& child : result.bound_children) {
+        column.Add(child, i);
       }
-      result.types.push_back(result_type);
+      result.types.push_back(column.Type());
     }
   }
 
@@ -511,7 +543,7 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
       GatherSetOpBinders(result.bound_children, result.child_binders, binders);
       GatherAliases(result, result.bound_children, bind_state);
     } else {
-      binders.push_back(*result.child_binders[0]);
+      binders.emplace_back(*result.child_binders[0]);
     }
 
     // now we perform the actual resolution of the ORDER BY/DISTINCT expressions

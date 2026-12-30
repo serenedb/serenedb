@@ -51,8 +51,6 @@ void ScanBarrier::Release(duckdb::TableFunctionInput& input) {
   }
 }
 
-void ScanBarrier::Abandon() noexcept { Finish(State::Failed); }
-
 bool ScanBarrier::Park(duckdb::TableFunctionInput& input) {
   if (!input.blockable || !input.interrupt_state ||
       input.results_execution_mode !=

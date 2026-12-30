@@ -1,0 +1,69 @@
+statement ok
+CREATE TEMP TABLE candidates AS
+SELECT i AS id, CASE WHEN i % 4 = 3 THEN NULL ELSE i % 4 END AS g,
+       CASE WHEN i % 7 = 0 THEN NULL ELSE i % 5 END AS score,
+       'payload-' || i AS label FROM range(32) t(i);
+
+query
+SELECT g, id, label FROM candidates
+QUALIFY row_number() OVER (PARTITION BY g ORDER BY score DESC NULLS LAST, id) <= 2
+ORDER BY g NULLS LAST, id;
+----
+g	id	label
+0	4	payload-4
+0	24	payload-24
+1	9	payload-9
+1	29	payload-29
+2	2	payload-2
+2	18	payload-18
+NULL	3	payload-3
+NULL	19	payload-19
+
+query
+WITH ranked AS (
+    SELECT g AS bucket, label AS item, score AS weight,
+           row_number() OVER (PARTITION BY g ORDER BY score NULLS FIRST, id DESC) AS position
+    FROM candidates WHERE id > 3
+)
+SELECT bucket, weight, item
+FROM (SELECT item, position AS rank_id, weight, bucket FROM ranked) q
+WHERE rank_id = 1
+ORDER BY bucket NULLS LAST;
+----
+bucket	weight	item
+0	NULL	payload-28
+1	NULL	payload-21
+2	NULL	payload-14
+NULL	NULL	payload-7
+
+query
+WITH ranked AS (
+    SELECT g, score, label,
+           row_number() OVER (PARTITION BY g ORDER BY score DESC NULLS FIRST, id) AS r
+    FROM candidates
+)
+SELECT a.g, a.label AS first_item, b.label AS second_item
+FROM ranked a JOIN ranked b ON a.g IS NOT DISTINCT FROM b.g
+WHERE a.r = 1 AND b.r = 2
+ORDER BY a.g NULLS LAST;
+----
+g	first_item	second_item
+0	payload-0	payload-28
+1	payload-21	payload-9
+2	payload-14	payload-18
+NULL	payload-7	payload-19
+
+query
+SELECT g, min(id) AS winner FROM (
+    SELECT id, g FROM candidates
+    QUALIFY row_number() OVER (PARTITION BY g ORDER BY id DESC) = 1
+    UNION ALL
+    SELECT id, g FROM candidates WHERE score > 2
+    QUALIFY row_number() OVER (PARTITION BY g ORDER BY id) = 1
+) r GROUP BY g ORDER BY g NULLS LAST;
+----
+g	winner
+0	4
+1	9
+2	18
+NULL	3

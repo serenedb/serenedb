@@ -30,9 +30,6 @@ class PhysicalStreamingSample : public PhysicalOperator {
                           idx_t estimated_cardinality);
 
   std::unique_ptr<SampleOptions> sample_options;
-  double percentage;
-  double system_sample_phase;
-  idx_t rows;
 
  public:
   // Operator interface

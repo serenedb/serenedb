@@ -20,8 +20,8 @@
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
 #include "server/function/window/collection.hpp"
+#include "server/function/window/order_index.hpp"
 #include "server/function/window/shared_expressions.hpp"
-#include "server/function/window/token_tree.hpp"
 #include "server/planner/expression/window.hpp"
 
 namespace duckdb {
@@ -37,8 +37,6 @@ WindowNaiveAggregator::WindowNaiveAggregator(
   }
 }
 
-WindowNaiveAggregator::~WindowNaiveAggregator() = default;
-
 class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
  public:
   WindowNaiveGlobalState(ClientContext& client,
@@ -46,13 +44,13 @@ class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
                          const idx_t group_count)
     : WindowAggregatorGlobalState(client, aggregator, group_count) {
     if (!aggregator.arg_order_idx.empty()) {
-      arg_order = std::make_unique<WindowTokenTree>(
+      arg_order = std::make_unique<WindowOrderIndex>(
         client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
-        group_count);
+        group_count, WindowOrderIndex::Use::COMPARE_PEERS);
     }
   }
 
-  std::unique_ptr<WindowTokenTree> arg_order;
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 class WindowNaiveLocalState : public WindowAggregatorLocalState {
@@ -63,13 +61,13 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   };
 
   struct HashRow {
-    inline size_t operator()(const HashedRow& key) const { return key.hash; }
+    size_t operator()(const HashedRow& key) const { return key.hash; }
   };
 
   struct EqualRow {
     explicit EqualRow(WindowNaiveLocalState& state) : state(state) {}
 
-    inline bool operator()(const HashedRow& lhs, const HashedRow& rhs) const {
+    bool operator()(const HashedRow& lhs, const HashedRow& rhs) const {
       return lhs.hash == rhs.hash && state.KeyEqual(lhs.row, rhs.row);
     }
 
@@ -117,7 +115,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! The rows beginning updated.
   SelectionVector update_sel;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
   //! The optional hash table used for DISTINCT
@@ -137,7 +135,6 @@ WindowNaiveLocalState::WindowNaiveLocalState(
     state(aggregator.state_size * STANDARD_VECTOR_SIZE),
     statef(LogicalType::POINTER),
     statep((LogicalType::POINTER)),
-    flush_count(0),
     hashes(LogicalType::HASH) {
   if (gstate.arg_order) {
     arg_order.emplace(context, *gstate.arg_order);
@@ -257,7 +254,7 @@ void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink) {
     });
     for (auto f = ordered_frame.end; f < frame.end; ++f) {
       if (filter_mask.RowIsValid(f)) {
-        const OrderedRow row(arg_order.Token(f), f);
+        const OrderedRow row(arg_order.Place(f), f);
         ordered_rows.insert(absl::c_upper_bound(ordered_rows, row), row);
       }
     }
@@ -266,7 +263,7 @@ void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState& gsink) {
     for (const auto& part : frames) {
       for (auto f = part.start; f < part.end; ++f) {
         if (filter_mask.RowIsValid(f)) {
-          ordered_rows.emplace_back(arg_order.Token(f), f);
+          ordered_rows.emplace_back(arg_order.Place(f), f);
         }
       }
     }

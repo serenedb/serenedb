@@ -17,6 +17,7 @@ CHECKS = (
     ("scripts/icu/generate_text_data.py", "--check"),
     ("scripts/icu/generate_property_data.py", "--check"),
     ("scripts/icu/update_tz_data.py", "--check"),
+    ("third_party/parquet/generate.py", "--check"),
 )
 
 

@@ -27,7 +27,9 @@ class LogicalDependentJoin : public LogicalComparisonJoin {
     LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
 
  public:
-  explicit LogicalDependentJoin(JoinType type);
+  explicit LogicalDependentJoin(JoinType join_type)
+    : LogicalComparisonJoin(join_type,
+                            LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {}
 
   //! The condition of the dependent join, if any
   std::unique_ptr<Expression> condition;
@@ -39,6 +41,7 @@ class LogicalDependentJoin : public LogicalComparisonJoin {
   bool any_join = false;
   bool reads_unkeyed_columns = false;
   bool left_per_outer_row = false;
+  bool exact_nearest = false;
   bool right_per_outer_row = false;
 
   TableIndex domain_index;

@@ -34,6 +34,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/key_bits.hpp"
@@ -61,7 +62,7 @@ class KeyArrays {
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    VisitOrderedWord(source.word_bytes, [&]<typename Word>() {
+    VisitOrderedWord(source.word_bytes, [&]<typename Word> {
       use([words = static_cast<const Word*>(source.words)](uint64_t row) {
         return uint64_t{words[row]};
       });
@@ -141,7 +142,9 @@ struct KeyFootprint {
 
   void AddColumn(const duckdb::LogicalType& type, uint64_t bytes);
   void AddRows(const KeyFootprint& other);
-  uint64_t ArrayBytes(uint64_t rows) const;
+  uint64_t ArrayBytes(uint64_t rows) const {
+    return rows * row_bytes + text_bytes;
+  }
   uint64_t SortBytes(uint64_t rows) const;
 };
 
@@ -202,7 +205,14 @@ class KeyColumns {
   }
   void Append(const duckdb::DataChunk& keys);
   void Reorder(size_t begin, std::span<const uint32_t> order);
-  void DropRows();
+  void DropRows() {
+    ShareTexts();
+    for (Column& column : _columns) {
+      column.shared_rows = 0;
+    }
+    _rows = 0;
+    _heap.Reset();
+  }
   void Clear();
 
   size_t Rows() const { return _rows; }

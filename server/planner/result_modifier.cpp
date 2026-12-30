@@ -17,22 +17,6 @@
 
 namespace duckdb {
 
-BoundResultModifier::BoundResultModifier(ResultModifierType type)
-  : type(type) {}
-
-BoundResultModifier::~BoundResultModifier() = default;
-
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order,
-                                   std::unique_ptr<Expression> expression)
-  : type(type), null_order(null_order), expression(std::move(expression)) {}
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order,
-                                   std::unique_ptr<Expression> expression,
-                                   std::unique_ptr<BaseStatistics> stats)
-  : type(type),
-    null_order(null_order),
-    expression(std::move(expression)),
-    stats(std::move(stats)) {}
-
 BoundOrderByNode BoundOrderByNode::Copy() const {
   if (stats) {
     return BoundOrderByNode(type, null_order, expression->Copy(),
@@ -60,7 +44,7 @@ std::string BoundOrderByNode::GetOrderModifier() const {
 }
 
 std::string BoundOrderByNode::ToString() const {
-  const auto order = [&]() -> std::string_view {
+  const auto order = [&] -> std::string_view {
     switch (type) {
       case OrderType::ASCENDING:
         return " ASC";
@@ -70,7 +54,7 @@ std::string BoundOrderByNode::ToString() const {
         return {};
     }
   }();
-  const auto nulls = [&]() -> std::string_view {
+  const auto nulls = [&] -> std::string_view {
     switch (null_order) {
       case OrderByNullType::NULLS_FIRST:
         return " NULLS FIRST";
@@ -142,7 +126,7 @@ bool BoundOrderModifier::Simplify(
     if (!add_to_new_order && grouping_sets) {
       auto group_idx = it->second;
       for (auto& grouping_set : *grouping_sets) {
-        if (grouping_set.find(group_idx) == grouping_set.end()) {
+        if (!grouping_set.contains(group_idx)) {
           add_to_new_order = true;
           break;
         }
@@ -158,53 +142,9 @@ bool BoundOrderModifier::Simplify(
   return orders.empty();  // NOLINT
 }
 
-bool BoundOrderModifier::Simplify(
-  std::span<const std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
-  return Simplify(orders, groups, grouping_sets);
-}
-
-BoundLimitNode::BoundLimitNode(LimitNodeType type, idx_t constant_integer,
-                               double constant_percentage,
-                               std::unique_ptr<Expression> expression_p)
-  : type(type),
-    constant_integer(constant_integer),
-    constant_percentage(constant_percentage),
-    expression(std::move(expression_p)) {}
-
-BoundLimitNode::BoundLimitNode() : type(LimitNodeType::UNSET) {}
-
 BoundLimitNode::BoundLimitNode(int64_t constant_value)
   : type(LimitNodeType::CONSTANT_VALUE),
     constant_integer(NumericCast<idx_t>(constant_value)) {}
-
-BoundLimitNode::BoundLimitNode(double percentage_value)
-  : type(LimitNodeType::CONSTANT_PERCENTAGE),
-    constant_percentage(percentage_value) {}
-
-BoundLimitNode::BoundLimitNode(std::unique_ptr<Expression> expression_p,
-                               bool is_percentage)
-  : type(is_percentage ? LimitNodeType::EXPRESSION_PERCENTAGE
-                       : LimitNodeType::EXPRESSION_VALUE),
-    expression(std::move(expression_p)) {}
-
-BoundLimitNode BoundLimitNode::ConstantValue(int64_t value) {
-  return BoundLimitNode(value);
-}
-
-BoundLimitNode BoundLimitNode::ConstantPercentage(double percentage) {
-  return BoundLimitNode(percentage);
-}
-
-BoundLimitNode BoundLimitNode::ExpressionValue(
-  std::unique_ptr<Expression> expression) {
-  return BoundLimitNode(std::move(expression), false);
-}
-
-BoundLimitNode BoundLimitNode::ExpressionPercentage(
-  std::unique_ptr<Expression> expression) {
-  return BoundLimitNode(std::move(expression), true);
-}
 
 idx_t BoundLimitNode::GetConstantValue() const {
   if (Type() != LimitNodeType::CONSTANT_VALUE) {
@@ -241,14 +181,5 @@ const Expression& BoundLimitNode::GetPercentageExpression() const {
   }
   return *expression;
 }
-
-BoundLimitModifier::BoundLimitModifier()
-  : BoundResultModifier(ResultModifierType::LIMIT_MODIFIER) {}
-
-BoundOrderModifier::BoundOrderModifier()
-  : BoundResultModifier(ResultModifierType::ORDER_MODIFIER) {}
-
-BoundDistinctModifier::BoundDistinctModifier()
-  : BoundResultModifier(ResultModifierType::DISTINCT_MODIFIER) {}
 
 }  // namespace duckdb

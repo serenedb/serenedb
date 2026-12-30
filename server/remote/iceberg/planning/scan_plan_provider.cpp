@@ -69,7 +69,7 @@ rest_api_objects::PlanTableScanRequest BuildRequest(
                                 context.metadata.current_snapshot_id;
   for (auto& filter : table_filters) {
     auto primary_index = filter.first.GetPrimaryIndex();
-    if (primary_index < columns.size()) {
+    if (primary_index < columns.size() && !filter.first.HasChildren()) {
       request.filter = IcebergExpression::JoinExpressions(
         "and", std::move(request.filter),
         IcebergExpression::TryConvertFilter(*filter.second->expr,

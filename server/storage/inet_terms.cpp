@@ -82,7 +82,7 @@ std::string Format(Family family, const uint8_t* address, uint32_t mask) {
   }
   inet.mask = static_cast<uint16_t>(mask);
   char buf[kMaxTextSize];
-  const auto size = ipaddress_to_string(&inet, buf, sizeof(buf));
+  const auto size = ipaddress_to_string(inet, buf);
   return std::string{buf, size};
 }
 

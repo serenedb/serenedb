@@ -25,8 +25,8 @@ namespace duckdb {
 
 std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(
   std::unique_ptr<LogicalOperator> op) {
-  for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
-    op->children[child_idx] = Rewrite(std::move(op->children[child_idx]));
+  for (auto& child : op->children) {
+    child = Rewrite(std::move(child));
   }
 
   if (op->type != LogicalOperatorType::LOGICAL_FILTER) {
@@ -43,7 +43,8 @@ std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(
         continue;
       }
       auto& info = downCast<RegexpMatchesBindData>(*func.BindInfo());
-      if (!info.range_success) {
+      if (!info.range_success || func.GetChildren()[0]->GetExpressionClass() !=
+                                   ExpressionClass::BOUND_COLUMN_REF) {
         continue;
       }
       auto filter_left = BoundComparisonExpression::Create(

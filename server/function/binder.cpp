@@ -214,21 +214,23 @@ bool TakesMember(const Call& call) {
   if ((whole.id() != LogicalTypeId::STRUCT &&
        whole.id() != LogicalTypeId::TUPLE &&
        whole.id() != LogicalTypeId::UNION) ||
-      call.positional.size() != 2 || !IsConstant(*call.positional[1])) {
+      call.positional.size() != 2) {
     return false;
   }
-  const auto& member =
-    downCast<BoundConstantExpression>(*call.positional[1]).GetValue();
+  const auto* member =
+    BoundConstantExpression::TryGetNotNull(*call.positional[1]);
+  if (!member) {
+    return false;
+  }
   const auto& members = StructType::GetChildTypes(whole);
-  if (!member.IsNull() && member.type().IsIntegral()) {
-    const auto place = member.GetValue<int64_t>();
+  if (member->type().IsIntegral()) {
+    const auto place = member->GetValue<int64_t>();
     return place > 0 && static_cast<size_t>(place) <= members.size();
   }
-  if (member.IsNull() ||
-      member.type().InternalType() != PhysicalType::VARCHAR) {
+  if (member->type().InternalType() != PhysicalType::VARCHAR) {
     return false;
   }
-  const Identifier name{StringValue::Get(member)};
+  const Identifier name{StringValue::Get(*member)};
   return !name.empty() && absl::c_any_of(members, [&](const auto& each) {
     return each.first == name;
   });

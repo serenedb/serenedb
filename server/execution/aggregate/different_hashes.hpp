@@ -44,31 +44,36 @@ namespace duckdb {
 
 class HashSet {
  public:
+  static idx_t SlotsFor(const idx_t most) {
+    return std::bit_ceil(most + most / 2 + BUCKET);
+  }
+
   explicit HashSet(const std::span<hash_t> slots)
     : slots(slots), shift(64 - std::countr_zero(slots.size())) {
     D_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= BUCKET);
     absl::c_fill(slots, FREE);
   }
 
-  void Add(const hash_t hash) {
+  bool Add(const hash_t hash) {
     if (hash == FREE) {
-      count += !std::exchange(has_free, true);
-      return;
+      return !std::exchange(has_free, true);
     }
     for (auto at = hash * SPREAD >> shift;; at += BUCKET) {
       auto* bucket = slots.data() + (at & (slots.size() - BUCKET));
       const auto held = irs::simd::Load<irs::simd::U64x4>(bucket);
       const uint32_t same = irs::simd::MoveMask(held == hash);
-      const uint32_t usable = same | irs::simd::MoveMask(held == FREE);
+      const uint32_t free = irs::simd::MoveMask(held == FREE);
+      const auto usable = same != 0 ? same : free;
       if (usable != 0) [[likely]] {
         bucket[std::countr_zero(usable)] = hash;
-        count += same == 0;
-        return;
+        return same == 0;
       }
     }
   }
 
-  idx_t Count() const { return count; }
+  idx_t Count() const {
+    return slots.size() - absl::c_count(slots, FREE) + has_free;
+  }
 
   const hash_t* Take() {
     std::ranges::remove(slots, FREE).front() = FREE;
@@ -82,7 +87,6 @@ class HashSet {
 
   const std::span<hash_t> slots;
   const int shift;
-  idx_t count = 0;
   bool has_free = false;
 };
 
@@ -119,10 +123,11 @@ class DifferentHashes {
       auto seen = EmptySet(rows.Count());
       visit(TupleDataPinProperties::DESTROY_AFTER_DONE,
             [&](const hash_t hash) IRS_FORCE_INLINE { seen.Add(hash); });
+      const auto groups = seen.Count();
       if (keeps) {
         kept = seen.Take();
       }
-      return seen.Count();
+      return groups;
     }
     const auto slice_of =
       [shift = RadixPartitioning::Shift(radix_bits + slice_bits),
@@ -147,11 +152,15 @@ class DifferentHashes {
         for (auto i = begin; i < end; i++) {
           const auto hash = hashes[i];
           if constexpr (KEEPS) {
-            hashes[groups + seen.Count()] = hash;
+            hashes[groups] = hash;
+            groups += seen.Add(hash);
+          } else {
+            seen.Add(hash);
           }
-          seen.Add(hash);
         }
-        groups += seen.Count();
+        if constexpr (!KEEPS) {
+          groups += seen.Count();
+        }
         begin = end;
       }
       return groups;
@@ -172,7 +181,7 @@ class DifferentHashes {
   }
 
   HashSet EmptySet(const idx_t most) {
-    const auto slots = GroupedAggregateHashTable::GetCapacityForCount(most);
+    const auto slots = HashSet::SlotsFor(most);
     return HashSet{{Reserve(table, slots), slots}};
   }
 

@@ -538,6 +538,65 @@ ConstraintCheckMode PEGTransformerFactory::TransformDeferredConstraint(
   return ConstraintCheckMode::DEFERRED;
 }
 
+ConstraintCheckMode PEGTransformerFactory::TransformConstraintAttributes(
+  PEGTransformer&, const std::vector<ConstraintAttribute>& attributes) {
+  std::optional<bool> deferrable;
+  std::optional<bool> deferred;
+  const auto set = [](std::optional<bool>& known, bool value) {
+    if (known.value_or(value) != value) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("conflicting constraint properties"));
+    }
+    known = value;
+  };
+  for (const auto attribute : attributes) {
+    switch (attribute) {
+      case ConstraintAttribute::Deferrable:
+        set(deferrable, true);
+        break;
+      case ConstraintAttribute::NotDeferrable:
+        set(deferrable, false);
+        break;
+      case ConstraintAttribute::InitiallyDeferred:
+        set(deferred, true);
+        break;
+      case ConstraintAttribute::InitiallyImmediate:
+        set(deferred, false);
+        break;
+    }
+  }
+  if (deferred.value_or(false)) {
+    if (!deferrable.value_or(true)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("constraint declared INITIALLY DEFERRED must be "
+                              "DEFERRABLE"));
+    }
+    return ConstraintCheckMode::DEFERRED;
+  }
+  return deferrable.value_or(false) ? ConstraintCheckMode::DEFERRABLE
+                                    : ConstraintCheckMode::DEFAULT;
+}
+
+ConstraintAttribute PEGTransformerFactory::TransformDeferrableAttribute(
+  PEGTransformer&) {
+  return ConstraintAttribute::Deferrable;
+}
+
+ConstraintAttribute PEGTransformerFactory::TransformNotDeferrableAttribute(
+  PEGTransformer&) {
+  return ConstraintAttribute::NotDeferrable;
+}
+
+ConstraintAttribute PEGTransformerFactory::TransformInitiallyDeferred(
+  PEGTransformer&) {
+  return ConstraintAttribute::InitiallyDeferred;
+}
+
+ConstraintAttribute PEGTransformerFactory::TransformInitiallyImmediate(
+  PEGTransformer&) {
+  return ConstraintAttribute::InitiallyImmediate;
+}
+
 ColumnClause PEGTransformerFactory::TransformDefaultValue(
   PEGTransformer&, std::unique_ptr<ParsedExpression> value) {
   return DefaultClause{.value = std::move(value)};
@@ -553,8 +612,12 @@ ColumnClause PEGTransformerFactory::TransformCheckConstraint(
 ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
   PEGTransformer&, std::unique_ptr<BaseTableRef> table,
   const std::optional<std::vector<std::string>>& columns,
-  const std::optional<bool>& key_actions) {
-  ParsedConstraint constraint{.type = ConstraintType::Foreign};
+  const std::optional<bool>& key_actions,
+  const std::optional<ConstraintCheckMode>& check_mode) {
+  ParsedConstraint constraint{
+    .type = ConstraintType::Foreign,
+    .check_mode = check_mode.value_or(ConstraintCheckMode::DEFAULT),
+  };
   constraint.referenced_table = table->GetQualifiedName();
   if (columns) {
     constraint.referenced_columns = StringsToIdentifiers(*columns);

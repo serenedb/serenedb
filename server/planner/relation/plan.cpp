@@ -156,7 +156,7 @@ RelationKey KeyOf(const catalog::TableDefinition& table,
   RelationKey key{
     .constraint = constraint.oid,
     .primary = constraint.type == catalog::Constraint::Type::Primary,
-    .deferred = constraint.IsDeferred(),
+    .deferrable = constraint.IsDeferrable(),
   };
   key.columns.reserve(constraint.columns.size());
   for (const auto column : constraint.columns) {

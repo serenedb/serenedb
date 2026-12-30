@@ -252,6 +252,14 @@ The rows already in the table are checked against the new constraint: a duplicat
 
 <SqlLogicTest id="reference/sql/statements/alter-table/not_valid" />
 
+## `ALTER CONSTRAINT`
+
+The `ALTER CONSTRAINT` clause changes when a foreign key is [checked](../constraints.md#deferred-checking):
+
+<SqlLogicTest id="reference/sql/statements/alter-table/alter_constraint" />
+
+It takes `DEFERRABLE`, `NOT DEFERRABLE`, `INITIALLY DEFERRED` and `INITIALLY IMMEDIATE`. As in PostgreSQL, other constraints can't be changed: drop them and add them again.
+
 ## `ALTER COLUMN ... SET COMPRESSION`
 
 `SET COMPRESSION codec`, optionally with `(compression_level = N)`, changes the codec a column is written with, as `USING COMPRESSION` sets it in `CREATE TABLE`; `SET COMPRESSION DEFAULT` returns the column to automatic selection. The same codecs and levels are accepted as at creation (see [Columnstore Storage & Compression](../../../data/compression.md#choosing-a-codec)): the codec has to store the column's type, and only a codec that has levels takes one. A generated column takes a codec only when it is `STORED`.

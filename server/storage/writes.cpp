@@ -649,6 +649,7 @@ void ForgetRows(StoreWrites& w) {
   ForgetRemovedKeys(w);
   w.removed_rows = false;
   w.missing_references.clear();
+  w.postponed.clear();
   w.changes = {};
   w.manifest.reset();
   ++w.rows_generation;
@@ -1803,14 +1804,19 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
       }
       const auto& store = child.table->RunningAs<Store>();
       const auto field = child.constraint->oid;
-      size_t begin = removed.checked;
-      if (commit) {
-        const auto it = w.referencing_checked.find(field);
-        if (it == w.referencing_checked.end()) {
-          begin = 0;
-        } else if (it->second != store.State()) {
+      if (!commit && Defers(field, child.constraint->check_mode)) {
+        if (removed.checked != removed.keys.size()) {
+          w.referencing_checked.erase(field);
+        }
+        continue;
+      }
+      size_t begin = 0;
+      if (const auto it = w.referencing_checked.find(field);
+          it != w.referencing_checked.end()) {
+        if (commit && it->second != store.State()) {
           w.referencing_checked.erase(it);
-          begin = 0;
+        } else {
+          begin = removed.checked;
         }
       }
       if (begin == removed.keys.size()) {
@@ -1931,11 +1937,15 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   }
   for (size_t spec = 0; spec != w.keys.size(); ++spec) {
     const auto& key_spec = w.keys[spec];
-    if (key_spec.kind != KeyKind::Unique || key_spec.deferred) {
-      continue;
-    }
     auto& keys = fresh[spec];
     if (keys.empty() && segments.empty()) {
+      continue;
+    }
+    if (Defers(key_spec.oid, key_spec.check_mode)) {
+      w.postponed.insert(key_spec.key.field);
+      continue;
+    }
+    if (key_spec.kind != KeyKind::Unique) {
       continue;
     }
     const auto add_own = [&](KeyProbe& probe) {
@@ -1990,13 +2000,14 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
     return;
   }
-  bool deferred = !w.removed_keys.empty();
+  bool checks_at_end = !w.removed_keys.empty() || !w.kept_references.empty();
   if (w.statement_references.size() < w.keys.size()) {
     w.statement_references.resize(w.keys.size());
   }
   for (size_t spec = 0; spec != w.keys.size(); ++spec) {
     const auto& key_spec = w.keys[spec];
-    if (key_spec.kind != KeyKind::Reference) {
+    if (key_spec.kind != KeyKind::Reference ||
+        Defers(key_spec.oid, key_spec.check_mode)) {
       continue;
     }
     auto& keys = w.statement_references[spec];
@@ -2007,9 +2018,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                     w.statement_heap.AddBlob(key.data(), key.size()));
         return true;
       });
-    deferred = deferred || !keys.empty();
+    checks_at_end = checks_at_end || !keys.empty();
   }
-  if (deferred) {
+  if (checks_at_end) {
     _statement_checks.store(true, std::memory_order_relaxed);
   }
   if (checks_all) {
@@ -2049,6 +2060,14 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
                         return true;
                       });
       keys.clear();
+    }
+    for (const auto& [field, kept] : w.kept_references) {
+      if (w.postponed.contains(field)) {
+        auto& missing = w.missing_references[field];
+        for (const auto& key : kept) {
+          missing.emplace(key.AsView());
+        }
+      }
     }
     w.kept_references.clear();
     w.statement_heap.Destroy();
@@ -2536,6 +2555,102 @@ void Writes::CheckTruncated(const catalog::RoleAccess& role, StoreWrites& w) {
   }
 }
 
+void Writes::CheckOwnUnique(duckdb::ClientContext& context,
+                            const catalog::RoleAccess& role, StoreWrites& w,
+                            const KeySpec& spec,
+                            std::span<const KeyProbe::Segment> segments,
+                            const LiveSegments& live) {
+  KeyProbe fresh{spec.key.field};
+  const bool known = w.checked && !w.postponed.contains(spec.key.field);
+  fresh.AddLive(live, known ? &*w.checked : nullptr);
+  if (fresh.Empty() && known) {
+    return;
+  }
+  if (auto duplicate = FindDuplicate(context, spec, segments, {}, fresh)) {
+    ThrowDuplicateOrConflict(context, role, w, spec, duplicate->key,
+                             w.merge_inserted);
+  }
+  w.postponed.erase(spec.key.field);
+}
+
+void Writes::CheckOwnReferences(duckdb::ClientContext& context,
+                                const catalog::RoleAccess& role, StoreWrites& w,
+                                const KeySpec& spec, const LiveSegments& live) {
+  duckdb::StringHeap heap;
+  if (const auto keys = OwnKeys(w, spec.key.field, live, heap); !keys.empty()) {
+    w.referenced_checked.erase(spec.key.field);
+    const auto missing = w.missing_references.find(spec.key.field);
+    CheckReferences(context, role, w, spec, keys,
+                    [&](const duckdb::string_t& key, size_t) {
+                      return missing != w.missing_references.end() &&
+                             missing->second.contains(key.AsView());
+                    });
+  }
+  w.postponed.erase(spec.key.field);
+}
+
+bool Writes::Defers(catalog::Oid constraint,
+                    duckdb::ConstraintCheckMode mode) const noexcept {
+  if (!duckdb::IsDeferrable(mode)) {
+    return false;
+  }
+  const auto it = _own_deferred.find(constraint);
+  return it != _own_deferred.end()
+           ? it->second
+           : _all_deferred.value_or(mode ==
+                                    duckdb::ConstraintCheckMode::DEFERRED);
+}
+
+void Writes::SetConstraints(duckdb::ClientContext& context,
+                            std::span<const catalog::Oid> constraints,
+                            bool deferred) {
+  for (const auto constraint : constraints) {
+    _own_deferred.insert_or_assign(constraint, deferred);
+  }
+  if (!deferred) {
+    CheckPostponed(context);
+  }
+}
+
+void Writes::SetAllConstraints(duckdb::ClientContext& context, bool deferred) {
+  _all_deferred = deferred;
+  _own_deferred.clear();
+  if (!deferred) {
+    CheckPostponed(context);
+  }
+}
+
+void Writes::CheckPostponed(duckdb::ClientContext& context) {
+  absl::MutexLock all{&_mutex};
+  for (auto& [store_id, w] : _writes) {
+    const LockedWrites locked{_writes, w};
+    const auto& role = WriterAccess(context, w.writer);
+    const auto is_due = [&](const KeySpec& spec) {
+      return w.postponed.contains(spec.key.field) &&
+             !Defers(spec.oid, spec.check_mode);
+    };
+    if (absl::c_any_of(w.keys, is_due)) {
+      if (w.changes.HasBufferedRows()) {
+        FlushRows(context, w, *LayoutToPack(w));
+        ++w.revision;
+      }
+      const LiveSegments live{w.store->State(), w.changes.removals};
+      const auto segments = OwnSegments(w, live);
+      for (const auto& spec : w.keys) {
+        if (!is_due(spec)) {
+          continue;
+        }
+        if (spec.kind == KeyKind::Unique) {
+          CheckOwnUnique(context, role, w, spec, segments, live);
+        } else {
+          CheckOwnReferences(context, role, w, spec, live);
+        }
+      }
+    }
+    CheckRemovedKeys(context, role, w, false);
+  }
+}
+
 void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   if (w.keys.empty() && !w.removed_rows && !w.changes.truncate) {
     return;
@@ -2555,16 +2670,7 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       if (spec.kind != KeyKind::Unique) {
         continue;
       }
-      KeyProbe fresh{spec.key.field};
-      const bool known = w.checked && !spec.deferred;
-      fresh.AddLive(now(), known ? &*w.checked : nullptr);
-      if (fresh.Empty() && known) {
-        continue;
-      }
-      if (auto duplicate = FindDuplicate(context, spec, segments, {}, fresh)) {
-        ThrowDuplicateOrConflict(context, role, w, spec, duplicate->key,
-                                 w.merge_inserted);
-      }
+      CheckOwnUnique(context, role, w, spec, segments, now());
     }
   }
   const bool replica =
@@ -2574,25 +2680,14 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       continue;
     }
     const auto* parent = _transaction.Newest(spec.referenced_table);
-    if (parent) {
+    if (parent && !w.postponed.contains(spec.key.field)) {
       const auto it = w.referenced_checked.find(spec.key.field);
       if (it != w.referenced_checked.end() &&
           it->second == parent->RunningAs<Store>().State()) {
         continue;
       }
     }
-    duckdb::StringHeap heap;
-    const auto keys = OwnKeys(w, spec.key.field, now(), heap);
-    if (keys.empty()) {
-      continue;
-    }
-    w.referenced_checked.erase(spec.key.field);
-    const auto missing = w.missing_references.find(spec.key.field);
-    CheckReferences(context, role, w, spec, keys,
-                    [&](const duckdb::string_t& key, size_t) {
-                      return missing != w.missing_references.end() &&
-                             missing->second.contains(key.AsView());
-                    });
+    CheckOwnReferences(context, role, w, spec, now());
   }
   if (w.changes.truncate) {
     CheckTruncated(role, w);

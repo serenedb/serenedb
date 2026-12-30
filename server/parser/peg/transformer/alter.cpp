@@ -493,6 +493,13 @@ TableActionClause PEGTransformerFactory::TransformDropConstraint(
                                         .cascade = cascade.value_or(false)};
 }
 
+TableActionClause PEGTransformerFactory::TransformAlterConstraint(
+  PEGTransformer& transformer, const Identifier& name,
+  const ConstraintCheckMode& check_mode) {
+  return AlterTableInfo::AlterConstraint{.name = name,
+                                         .check_mode = check_mode};
+}
+
 TableActionClause PEGTransformerFactory::TransformRenameConstraint(
   PEGTransformer& transformer, const Identifier& name,
   const Identifier& new_name) {

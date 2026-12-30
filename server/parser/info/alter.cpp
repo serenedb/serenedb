@@ -176,6 +176,13 @@ std::string AlterTableInfo::ToString(const Action& action) {
           "DROP CONSTRAINT ", drop.if_exists ? "IF EXISTS " : "",
           SQLIdentifier::ToString(drop.name), drop.cascade ? " CASCADE" : "");
       },
+      [&](const AlterConstraint& alter) {
+        return absl::StrCat("ALTER CONSTRAINT ",
+                            SQLIdentifier::ToString(alter.name),
+                            alter.check_mode == ConstraintCheckMode::DEFAULT
+                              ? " NOT DEFERRABLE"
+                              : AttributesOf(alter.check_mode));
+      },
       [&](const RenameConstraint& rename) {
         return absl::StrCat("RENAME CONSTRAINT ",
                             SQLIdentifier::ToString(rename.name), " TO ",

@@ -233,6 +233,9 @@ struct Constraint {
   bool IsDeferred() const noexcept {
     return check_mode == duckdb::ConstraintCheckMode::DEFERRED;
   }
+  bool IsDeferrable() const noexcept {
+    return duckdb::IsDeferrable(check_mode);
+  }
 
   Oid oid = 0;
   Oid index = 0;

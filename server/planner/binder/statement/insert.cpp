@@ -98,16 +98,19 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
                                     const OnConflictInfo& conflict,
                                     const WriteTarget& target,
                                     const BoundConflictTarget& named) {
+  const auto throw_deferrable = [] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("ON CONFLICT does not support deferrable unique "
+              "constraints/exclusion constraints as arbiters"),
+      ERR_HINT("Name the columns of a constraint that is not deferrable."));
+  };
   auto keys = sdb::connector::KeysOf(target.relation);
   const auto* local = std::get_if<LocalRelation>(&target.relation);
   if (conflict.target.empty()) {
     if (absl::c_any_of(keys,
-                       [](const RelationKey& key) { return key.deferred; })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-        ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON "
-                "CONFLICT targets, specify the ON CONFLICT columns of a "
-                "constraint that is not DEFERRED"));
+                       [](const RelationKey& key) { return key.deferrable; })) {
+      throw_deferrable();
     }
     return local && conflict.action_type == OnConflictAction::NOTHING
              ? sdb::connector::ArbitersOf(view, *local->object, named.form)
@@ -119,8 +122,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto wanted = SetOf(named.columns);
   std::erase_if(
     keys, [&](const RelationKey& key) { return SetOf(key.columns) != wanted; });
-  const auto deferred =
-    std::erase_if(keys, [](const RelationKey& key) { return key.deferred; });
+  const auto deferrable =
+    std::erase_if(keys, [](const RelationKey& key) { return key.deferrable; });
   auto arbiters =
     local ? sdb::connector::ArbitersOf(view, *local->object, named.form)
           : std::move(keys);
@@ -133,10 +136,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   if (!arbiters.empty()) {
     return arbiters;
   }
-  if (deferred != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
-                            "be ON CONFLICT targets"));
+  if (deferrable != 0) {
+    throw_deferrable();
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),

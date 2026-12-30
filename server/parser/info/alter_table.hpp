@@ -84,6 +84,10 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
     bool if_exists = false;
     bool cascade = false;
   };
+  struct AlterConstraint {
+    Identifier name;
+    ConstraintCheckMode check_mode = ConstraintCheckMode::DEFAULT;
+  };
   struct RenameConstraint {
     Identifier name;
     Identifier new_name;
@@ -108,8 +112,9 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   using Action =
     std::variant<AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault,
                  SetNotNull, SetCompression, AddConstraint, ValidateConstraint,
-                 DropConstraint, RenameConstraint, SetTriggerFiring, SetSort,
-                 SetPartition, SetOptions, ResetOptions>;
+                 DropConstraint, AlterConstraint, RenameConstraint,
+                 SetTriggerFiring, SetSort, SetPartition, SetOptions,
+                 ResetOptions>;
 
   static std::string ToString(const Action& action);
   std::string ToString() const final;

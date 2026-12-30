@@ -59,7 +59,7 @@ struct RelationKey {
   const duckdb::ParsedExpression* predicate = nullptr;
   catalog::Oid constraint = 0;
   bool primary = false;
-  bool deferred = false;
+  bool deferrable = false;
 };
 
 struct RelationScan {

@@ -179,6 +179,8 @@ A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the r
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
 
+Each statement checks the foreign keys of the rows it changes. With `DEFERRABLE INITIALLY DEFERRED` after it, a foreign key is checked when the transaction commits: see [Deferred Checking](../constraints.md#deferred-checking).
+
 The referenced table can be the table itself or a table in another schema of the same database. A temporary table references only temporary tables, and any other table only tables that aren't temporary.
 
 

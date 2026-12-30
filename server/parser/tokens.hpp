@@ -43,6 +43,7 @@ class PrepareStatement;
 class ReindexStatement;
 class ResetVariableStatement;
 class SelectStatement;
+class SetConstraintsStatement;
 class SetStatement;
 class SetTransactionStatement;
 class SetVariableStatement;

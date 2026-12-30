@@ -59,6 +59,13 @@ struct OptionClause {
   SharedExpression value;
 };
 
+enum class ConstraintAttribute : uint8_t {
+  Deferrable,
+  NotDeferrable,
+  InitiallyDeferred,
+  InitiallyImmediate,
+};
+
 struct NullClause {};
 
 struct DefaultClause {

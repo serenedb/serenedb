@@ -191,7 +191,9 @@ std::string ParsedConstraint::ToString(Place place) const {
       if (place != Place::Column) {
         absl::StrAppend(&sql, space, "(", Names(columns), ")");
       }
-      if (check_mode != ConstraintCheckMode::DEFAULT) {
+      if (place == Place::Alone) {
+        absl::StrAppend(&sql, AttributesOf(check_mode));
+      } else if (check_mode != ConstraintCheckMode::DEFAULT) {
         absl::StrAppend(&sql, " ", magic_enum::enum_name(check_mode));
       }
       break;
@@ -203,6 +205,7 @@ std::string ParsedConstraint::ToString(Place place) const {
       if (!referenced_columns.empty()) {
         absl::StrAppend(&sql, "(", Names(referenced_columns), ")");
       }
+      absl::StrAppend(&sql, AttributesOf(check_mode));
       break;
   }
   return absl::StrCat(sql, validated ? "" : " NOT VALID");

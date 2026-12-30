@@ -15,7 +15,6 @@
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 #include "server/formats/arrow/scan.hpp"
-#include "server/formats/arrow/scanner/ipc_function_data.hpp"
 #include "server/formats/arrow/table_schema.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/function.hpp"
@@ -39,20 +38,10 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
 
     auto stream_factory =
       std::make_shared<BufferIPCStreamFactory>(context, buffers);
+    stream_factory->InitReader();
     auto res =
-      std::make_unique<ArrowIPCFunctionData>(std::move(stream_factory));
-    res->IPCFactory().InitReader();
-    res->IPCFactory().GetFileSchema(res->schema_root);
-
-    PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
-    names = StringsToIdentifiers(res->arrow_table.GetNames());
-    return_types = res->arrow_table.GetTypes();
-    res->all_types = return_types;
-    if (return_types.empty()) {
-      throw InvalidInputException(
-        "Provided table/dataframe must have at least one column");
-    }
-
+      std::make_unique<ArrowScanFunctionData>(std::move(stream_factory));
+    BindSchema(*res, return_types, names);
     return std::move(res);
   }
 

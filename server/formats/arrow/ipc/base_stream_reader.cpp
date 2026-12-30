@@ -63,7 +63,7 @@ bool IPCStreamReader::GetNextBatch(ArrowArray* out) {
 }
 
 void IPCStreamReader::SetColumnProjection(
-  const std::vector<idx_t>& column_indexes) {
+  std::span<const idx_t> column_indexes) {
   if (column_indexes.empty()) {
     throw InternalException(
       "Can't request zero fields projected from IpcStreamReader");
@@ -77,7 +77,7 @@ void IPCStreamReader::SetColumnProjection(
     ArrowSchemaCopy(*base_schema->children[column_indexes[i]],
                     *schema->children[i]);
   }
-  projected_columns = column_indexes;
+  projected_columns.assign_range(column_indexes);
   projected_schema = std::move(schema);
 }
 

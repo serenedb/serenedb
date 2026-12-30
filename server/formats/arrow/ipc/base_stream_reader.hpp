@@ -63,7 +63,7 @@ class IPCStreamReader {
   }
 
   //! Sets the projection pushdown for this reader, by top level column index
-  void SetColumnProjection(const std::vector<idx_t>& column_indexes);
+  void SetColumnProjection(std::span<const idx_t> column_indexes);
   //! Gets the base schema with no projection pushdown
   const ArrowSchema* GetBaseSchema();
 

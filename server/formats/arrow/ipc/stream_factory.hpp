@@ -38,14 +38,7 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
   //! Called once when initializing Scan States, moves the reader into the
   //! stream
   std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters& parameters) override;
-  //! The projected top level columns in output order, empty when nothing is
-  //! projected
-  static std::vector<idx_t> ProjectedColumnIndexes(
-    const ArrowStreamParameters& parameters);
-
-  //! Get the schema of the arrow object
-  void GetFileSchema(ArrowSchemaWrapper& schema) const;
+    std::span<const idx_t> columns) override;
 
   //! Opens the file, wraps it in the ArrowIpcInputStream, and wraps it in
   //! the ArrowArrayStream reader.

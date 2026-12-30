@@ -11,27 +11,25 @@
 
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 
-#include <map>
 #include <utility>
 
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/rows/stream.hpp"
 
 namespace duckdb::ext_arrow {
 
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
-  ArrowStreamParameters& parameters) {
+  std::span<const idx_t> columns) {
   if (!reader) {
     throw InternalException(
       "IpcStreamReader was not initialized or was already moved");
   }
 
-  const auto column_indexes = ProjectedColumnIndexes(parameters);
-  if (!column_indexes.empty()) {
-    reader->SetColumnProjection(column_indexes);
+  if (!columns.empty()) {
+    reader->SetColumnProjection(columns);
   }
 
   auto out = std::make_unique<ArrowArrayStreamWrapper>();
@@ -40,37 +38,10 @@ std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
 }
 
 void ArrowIPCStreamFactory::GetSchema(ArrowSchema& schema) {
-  ArrowSchemaWrapper wrapper;
-  GetFileSchema(wrapper);
-  // Hand the copy over to the caller
-  schema = wrapper.arrow_schema;
-  wrapper.arrow_schema.release = nullptr;
-}
-
-std::vector<idx_t> ArrowIPCStreamFactory::ProjectedColumnIndexes(
-  const ArrowStreamParameters& parameters) {
-  std::vector<idx_t> column_indexes;
-  if (parameters.projected_columns.columns.empty()) {
-    return column_indexes;
-  }
-  // Arrow field names may repeat, so take the bound indexes in output position
-  // order
-  const auto& filter_to_col = parameters.projected_columns.filter_to_col;
-  const std::map<idx_t, idx_t> ordered(filter_to_col.begin(),
-                                       filter_to_col.end());
-  irs::containers::ReserveMore(column_indexes, ordered.size());
-  for (const auto& entry : ordered) {
-    column_indexes.push_back(entry.second);
-  }
-  return column_indexes;
-}
-
-void ArrowIPCStreamFactory::GetFileSchema(ArrowSchemaWrapper& schema) const {
   if (!reader) {
     throw InternalException("IpcStreamReader is no longer valid");
   }
-
-  ArrowSchemaCopy(*(reader->GetBaseSchema()), *(&schema.arrow_schema));
+  ArrowSchemaCopy(*reader->GetBaseSchema(), schema);
 }
 
 BufferIPCStreamFactory::BufferIPCStreamFactory(

@@ -13,6 +13,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -36,24 +37,14 @@ struct ArrowInterval {
   bool operator==(const ArrowInterval& rhs) const = default;
 };
 
-struct ArrowProjectedColumns {
-  irs::containers::FlatHashMap<idx_t, std::string> projection_map;
-  std::vector<std::string> columns;
-  // Map from filter index to column index
-  irs::containers::FlatHashMap<idx_t, idx_t> filter_to_col;
-};
-
-struct ArrowStreamParameters {
-  ArrowProjectedColumns projected_columns;
-  TableFilterSet* filters;
-};
-
 //! Produces Arrow schemas and streams for a single scan invocation.
 //! Implementations retain any external objects needed by the produced streams.
 struct ArrowScanFactory : public TableFunctionInfo {
   virtual void GetSchema(ArrowSchema& schema) = 0;
+  //! 'columns' are those of the file that are read, in the order of the output.
+  //! All of them if there are none
   virtual std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters& parameters) = 0;
+    std::span<const idx_t> columns) = 0;
 };
 
 struct ArrowScanFunctionData : public TableFunctionData {
@@ -264,6 +255,11 @@ struct ArrowTableFunction {
                                 TableFunctionInput& data, DataChunk& output);
   static void PopulateArrowTableSchema(ArrowTableSchema& arrow_table,
                                        const ArrowSchema& arrow_schema);
+  static void BindSchema(ArrowScanFunctionData& data,
+                         std::vector<LogicalType>& return_types,
+                         std::vector<Identifier>& names);
+  //! The columns that a file stores
+  static std::vector<idx_t> StoredColumns(std::span<const column_t> column_ids);
 
  protected:
   //! Defines Maximum Number of Threads

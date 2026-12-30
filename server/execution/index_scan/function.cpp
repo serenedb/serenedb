@@ -114,12 +114,12 @@ void ClassifySegments(ScanGlobalState& g) {
                              g.total_segments);
     }
   };
-  g.segment_order.clear();
-  g.segment_order.reserve(g.total_segments);
   if (g.col_filters.empty()) {
     g.segment_order = irs::Indexes<uint32_t>(g.total_segments);
     return;
   }
+  g.segment_order.clear();
+  g.segment_order.reserve(g.total_segments);
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
   for (uint32_t si = 0; si < g.total_segments; ++si) {

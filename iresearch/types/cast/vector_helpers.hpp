@@ -22,6 +22,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
@@ -470,10 +471,17 @@ struct VectorStringToArray {
     idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
+struct StructFieldNames {
+  optional_idx FindInAnyCase(const string_t& key);
+
+  string_map_t<idx_t> exact;
+  case_insensitive_map_t<idx_t> in_any_case;
+};
+
 struct VectorStringToStruct {
   static bool SplitStruct(
     const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names, Vector& key_strings,
+    StructFieldNames& child_names, Vector& key_strings,
     std::span<const std::reference_wrapper<ValidityMask>> child_masks);
   static bool StringToNestedTypeCastLoop(
     const Vector& source, const string_t* source_data,

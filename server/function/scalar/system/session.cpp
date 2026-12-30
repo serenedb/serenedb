@@ -56,9 +56,10 @@ Value NameValue(std::string_view name) {
 }
 
 void CurrentQuery(DataChunk& input, ExpressionState& state, Vector& result) {
-  result.Reference(
-    Value{sdb::ConnectionContext::Get(state.GetContext()).GetCurrentQuery()},
-    count_t(input.size()));
+  const auto& context = sdb::ConnectionContext::Get(state.GetContext());
+  result.Reference(context.HasActiveQuery() ? Value{context.GetCurrentQuery()}
+                                            : Value{LogicalType::VARCHAR},
+                   count_t(input.size()));
 }
 
 void CurrentDatabase(DataChunk& input, ExpressionState& state, Vector& result) {

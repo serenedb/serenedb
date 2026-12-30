@@ -2007,7 +2007,10 @@ void PgWireSession::DescribePortal(Portal& portal) {
   Session().OpenImplicitBlock();
   const auto plan =
     ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  const auto shape = plan->Describe(portal.bind_info.param_values);
+  const auto shape = [&] {
+    const auto internal = _connection_ctx->InternalStatements();
+    return plan->Describe(portal.bind_info.param_values);
+  }();
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);

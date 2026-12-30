@@ -15,6 +15,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -44,7 +45,9 @@
 namespace duckdb {
 
 Planner::Planner(ClientContext& context)
-  : context(context), binder(Binder::CreateBinder(context)) {}
+  : context(context), binder(Binder::CreateBinder(context)) {
+  SDB_ASSERT(sdb::ConnectionContext::Get(context).HasActiveQuery());
+}
 
 static void RenderSQLExplain(std::unique_ptr<LogicalOperator>& op,
                              ClientContext& context, Binder& binder) {
@@ -275,9 +278,13 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   if (keep) {
     prepared->uses = std::make_shared<sdb::catalog::PlanUses>(context);
   }
-  sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
+  auto& session = sdb::ConnectionContext::Get(context);
+  session.SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
+  if (plan) {
+    session.OnShownPlan(*binder, *plan, *prepared);
+  }
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);

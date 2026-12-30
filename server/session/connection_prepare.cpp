@@ -31,13 +31,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/execution/command/execute.hpp"
-#include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/execution/plan/generator.hpp"
-#include "server/optimizer/optimizer.hpp"
 #include "server/parser/statement/prepare.hpp"
-#include "server/planner/binder.hpp"
-#include "server/planner/plan_verifier.hpp"
-#include "server/planner/planner.hpp"
 #include "server/session/active_query_context.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/parse_iterator.hpp"
@@ -65,39 +60,6 @@ std::unique_ptr<duckdb::SQLStatement> ConnectionContext::ParseStatement(
     ThrowSeveralStatements();
   }
   return statement;
-}
-
-std::unique_ptr<duckdb::LogicalOperator> ConnectionContext::ExtractPlan(
-  std::string_view query) {
-  auto statement = ParseStatement(query);
-  std::unique_ptr<duckdb::LogicalOperator> plan;
-  RunFunctionInTransaction([&] {
-    duckdb::Planner planner{*this};
-    planner.CreatePlan(std::move(statement));
-    duckdb::Optimizer optimizer{*planner.binder, *this};
-    plan = optimizer.Optimize(std::move(planner.plan));
-    duckdb::LogicalPlanVerifier::Verify(*plan);
-    duckdb::ColumnBindingResolver{}.VisitOperator(*plan);
-    plan->ResolveOperatorTypes();
-  });
-  return plan;
-}
-
-std::shared_ptr<const duckdb::PreparedStatementData>
-ConnectionContext::BindStatement(
-  std::unique_ptr<duckdb::SQLStatement> statement) {
-  auto bound = std::make_shared<duckdb::PreparedStatementData>(statement->type);
-  RunFunctionInTransaction([&] {
-    duckdb::Planner planner{*this};
-    planner.CreatePlan(std::move(statement));
-    if (planner.plan) {
-      OnShownPlan(*planner.binder, *planner.plan, *bound);
-    }
-    bound->names = std::move(planner.names);
-    bound->types = std::move(planner.types);
-    bound->properties = planner.properties;
-  });
-  return bound;
 }
 
 bool ConnectionContext::IsPreparedStatementHandle(std::string_view name) {

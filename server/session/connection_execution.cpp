@@ -486,6 +486,12 @@ bool ConnectionContext::IsExecuting() const noexcept {
   return !planned_properties && _active_query && _active_query->prepared;
 }
 
+duckdb::optional_ptr<const duckdb::PhysicalOperator>
+ConnectionContext::ActivePlan() const {
+  return IsExecuting() ? &_active_query->prepared->physical_plan->Root()
+                       : nullptr;
+}
+
 duckdb::optional_ptr<const duckdb::StatementProperties>
 ConnectionContext::ActiveStatementProperties() const {
   return IsExecuting() ? &_active_query->prepared->properties

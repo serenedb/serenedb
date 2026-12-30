@@ -4668,6 +4668,35 @@ def test_pivot_reads_again_when_something_ran_in_between(conn):
     conn.run_ok("DROP TABLE pivot_between")
 
 
+@pytest.mark.parametrize("values", ["", " IN (SELECT DISTINCT q FROM pivot_beside ORDER BY q)"])
+def test_pivot_beside_a_function_whose_columns_need_a_value(conn, values):
+    _pivot_setup(conn, "pivot_beside")
+    query = f"SELECT * FROM (PIVOT pivot_beside ON q{values} USING sum(a)), range($1::int)"
+    assert _run_pivot(conn, query, params=(b"1",)) == (
+        ["Q1", "Q2", "Q3", "range"], ["15", "20", "30", "0"])
+    conn.run_ok("DROP TABLE pivot_beside")
+
+
+def test_describe_reads_with_the_text_of_its_statement(conn):
+    query = "SELECT * FROM (PIVOT (SELECT current_query() AS q) ON q USING count(*)), range($1::int)"
+    assert _run_pivot(conn, query, params=(b"1",)) == ([query, "range"], ["1", "0"])
+
+
+def test_describe_reads_no_longer_than_the_time_limit(conn):
+    conn.parse("nap", "SELECT * FROM (PIVOT (SELECT pg_sleep(0.5) IS NULL AS q) ON q USING count(*)), "
+                      "range($1::int)")
+    conn.describe("S", "nap")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    conn.run_ok("SET statement_timeout = '100ms'")
+    conn.bind("", "nap", params=(b"1",))
+    conn.describe("P", "")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert types(msgs) == ["2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+
+
 # ---------------------------------------------------------------------------
 # DDL under the extended protocol.
 #
@@ -6500,6 +6529,28 @@ def test_columns_name_the_relation_they_come_from(conn):
     assert _origins(conn, "SELECT ctid FROM rd_origin") == [("ctid", table, -1)]
     assert _origins(conn, "SELECT relname FROM pg_class") == [("relname", 1259, 2)]
     conn.run_ok("DROP TABLE rd_origin CASCADE")
+
+
+def test_columns_of_a_portal_name_the_relation_they_come_from(conn):
+    conn.run_ok("DROP TABLE IF EXISTS rd_portal")
+    conn.run_ok("CREATE TABLE rd_portal (id int4, n text)")
+    conn.run_ok("INSERT INTO rd_portal VALUES (1, 'a')")
+    table = int(first_field(conn.run_ok("SELECT 'rd_portal'::regclass::oid")))
+    pivot = "(PIVOT rd_portal ON n USING count(*) GROUP BY id)"
+    for query, columns in (
+        ("SELECT t.n, t.id, r.range FROM rd_portal t, range($1::int) r",
+         [("n", table, 2), ("id", table, 1), ("range", 0, 0)]),
+        (f"SELECT t.n, p.*, r.range FROM rd_portal t, {pivot} p, range($1::int) r",
+         [("n", table, 2), ("id", table, 1), ("a", 0, 0), ("range", 0, 0)]),
+    ):
+        conn.parse("", query)
+        conn.bind("", "", params=(b"1",))
+        conn.describe("P", "")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert not errors(m), (query, errors(m))
+        assert [column[:3] for column in described_columns(m)] == columns, query
+    conn.run_ok("DROP TABLE rd_portal")
 
 
 def test_distinct_columns_name_the_table_they_come_from(conn):

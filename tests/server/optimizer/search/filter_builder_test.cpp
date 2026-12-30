@@ -68,10 +68,12 @@
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/parser/parser.hpp"
+#include "server/parser/statement/logical_plan.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/command.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -97,17 +99,38 @@ using sdb::connector::SearchColumnInfo;
 constexpr connector::ColumnId kTestTokenizerColumnId =
   connector::ColumnId{connector::kMaxRealColumnIdValue + 4};
 
-std::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
-  ConnectionContext& context, std::string_view sql) {
-  duckdb::Parser parser{context};
-  parser.ParseQuery(sql);
-  std::unique_ptr<duckdb::LogicalOperator> plan;
-  context.RunFunctionInTransaction([&] {
+class PlanCommand final : public duckdb::Command {
+ public:
+  PlanCommand(std::string_view sql,
+              std::unique_ptr<duckdb::LogicalOperator>& plan)
+    : _sql{sql}, _plan{plan} {}
+
+  std::string_view Name() const noexcept final { return "PLAN"; }
+  void Run(duckdb::ClientContext& context,
+           duckdb::GlobalSinkState*) const final {
+    duckdb::Parser parser{context};
+    parser.ParseQuery(_sql);
     duckdb::Planner planner{context};
     planner.CreatePlan(std::move(parser.statements[0]));
     duckdb::Optimizer optimizer{*planner.binder, context};
-    plan = optimizer.Optimize(std::move(planner.plan));
-  });
+    _plan = optimizer.Optimize(std::move(planner.plan));
+  }
+
+ private:
+  const std::string_view _sql;
+  std::unique_ptr<duckdb::LogicalOperator>& _plan;
+};
+
+std::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
+  ConnectionContext& context, std::string_view sql) {
+  std::unique_ptr<duckdb::LogicalOperator> plan;
+  auto command = std::make_unique<duckdb::LogicalCommand>(
+    std::make_unique<PlanCommand>(sql, plan));
+  command->ResolveOperatorTypes();
+  context
+    .Query(std::make_unique<duckdb::LogicalPlanStatement>(std::move(command)),
+           duckdb::QueryParameters{})
+    ->ThrowIfError();
   return plan;
 }
 

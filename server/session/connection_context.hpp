@@ -273,6 +273,7 @@ class ConnectionContext final
   };
 
   bool IsExecuting() const noexcept;
+  duckdb::optional_ptr<const duckdb::PhysicalOperator> ActivePlan() const;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,
@@ -312,9 +313,6 @@ class ConnectionContext final
   void CommitImplicitBlock();
   void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
-  std::unique_ptr<duckdb::LogicalOperator> ExtractPlan(std::string_view query);
-  std::shared_ptr<const duckdb::PreparedStatementData> BindStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement);
   void Destroy();
 
   std::unique_ptr<duckdb::PreparedStatement> Prepare(
@@ -347,6 +345,8 @@ class ConnectionContext final
   std::shared_ptr<catalog::PlanUses> SwapUses(
     std::shared_ptr<catalog::PlanUses> uses) noexcept;
   void OutdatePlan() noexcept;
+  void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
+                   duckdb::PreparedStatementData& prepared);
 
   duckdb::SettingLookupResult TryGetCurrentSetting(
     const catalog::RunScope* scope, std::string_view name,
@@ -537,8 +537,6 @@ class ConnectionContext final
   void InitialCleanup(ConnectionLock& lock);
   void OnQueryBegin();
   void OnQueryEnd();
-  void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
-                   duckdb::PreparedStatementData& prepared);
 
   std::unique_ptr<duckdb::SQLStatement> ParseStatement(std::string_view query);
   std::unique_ptr<duckdb::SQLStatement> VerifyPrepared(

@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/execution/operator.hpp"
 #include "server/execution/operator_states.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
@@ -68,6 +71,7 @@ class PhysicalTableScan : public PhysicalOperator {
   //! a join up in the tree)
   std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
+  std::optional<sdb::catalog::Relation> relation;
   optional_idx row_limit;
   //! Virtual columns
   virtual_column_map_t virtual_columns;

@@ -417,6 +417,11 @@ SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND __in
 ----
 {apple,pear}
 
+query
+SELECT count(*) FROM double_keyed WHERE s <> 'hidden' AND ((__internal_barrier(s::INT > 0) AND a > 1) OR (__internal_barrier(s::INT > 0) AND a < 2))
+----
+2
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

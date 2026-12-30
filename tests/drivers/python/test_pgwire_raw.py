@@ -4753,6 +4753,7 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_b
         assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
         assert first_field(other.run_ok(reads)) == b"2"
     finally:
+        other.run("DROP SEQUENCE IF EXISTS pivot_reads")
         other.close()
 
 

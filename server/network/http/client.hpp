@@ -248,7 +248,7 @@ class Exchange final : public duckdb::InterruptListener {
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
   std::vector<std::pair<std::string, std::string>> _head_headers;
-  Result _result;
+  Result _result{.unsent = true};
   Clock::time_point _attempt_started;
   int64_t _attempt_started_us = 0;
   size_t _accounted_sent = 0;

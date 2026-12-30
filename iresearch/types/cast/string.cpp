@@ -375,12 +375,12 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   D_ASSERT(cast_data.child_cast_info.size() == result_children.size());
 
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
-    if (!CastParts(cast_data.child_cast_info[child_idx],
-                   lstate.local_states[child_idx], child_vectors[child_idx],
-                   result_children[child_idx], count, result, count,
-                   parameters.nullify_parent, parameters,
-                   [](idx_t row) { return list_entry_t{row, 1}; },
-                   [&](idx_t row) { return result_mask.RowIsValid(row); })) {
+    if (!CastParts(
+          cast_data.child_cast_info[child_idx], lstate.local_states[child_idx],
+          child_vectors[child_idx], result_children[child_idx], count, result,
+          count, parameters.nullify_parent, parameters,
+          [](idx_t row) { return list_entry_t{row, 1}; },
+          [&](idx_t row) { return result_mask.RowIsValid(row); })) {
       vector_cast_data.all_converted = false;
     }
   }

@@ -611,6 +611,22 @@ static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
     });
 }
 
+static void RefuseAggregatesAndWindows(const Expression& group,
+                                       const BoundSelectNode& node) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    group, [&](const BoundColumnRefExpression& column) {
+      const auto& binding = column.Binding();
+      if (binding.table_index == node.aggregate_index) {
+        throw BinderException(
+          "Cannot mix aggregates with non-aggregated columns!");
+      }
+      if (binding.table_index == node.window_index) {
+        RefuseAggregatesAndWindows(*node.windows[binding.column_index], node);
+        throw BinderException("Cannot group on a window clause");
+      }
+    });
+}
+
 IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
   SelectNode& statement, BoundSelectNode& result) {
   // visit the select list and expand any "*" statements
@@ -836,7 +852,6 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
      }));
 
   for (idx_t i = 0; i < statement.select_list.size(); i++) {
-    bool is_window = statement.select_list[i]->IsWindow();
     idx_t unnest_count = result.unnests.SelectList().size();
     LogicalType result_type;
     auto expr =
@@ -895,12 +910,10 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
         throw BinderException(
           "Cannot mix aggregates with non-aggregated columns!");
       }
-      if (is_window) {
-        throw BinderException("Cannot group on a window clause");
-      }
       // we are forcing aggregates, and the node has columns bound
       // this entry becomes a group
       InlineLateralAliases(expr, result);
+      RefuseAggregatesAndWindows(*expr, result);
       group_by_all_indexes.push_back(i);
     }
 

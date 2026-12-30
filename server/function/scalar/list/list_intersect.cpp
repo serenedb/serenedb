@@ -25,8 +25,8 @@ namespace duckdb {
 
 template<typename T>
 using ElementPositions =
-  irs::containers::FlatHashMap<T, idx_t, SQLValueHashFunction<T>,
-                               SQLValueEquality<T>>;
+  irs::TrackedFlatHashMap<T, idx_t, SQLValueHashFunction<T>,
+                          SQLValueEquality<T>>;
 
 template<typename T, typename Emit>
 static void VisitFewCommonElements(std::span<const T> few,

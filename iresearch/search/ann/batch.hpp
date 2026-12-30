@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <span>
 #include <vector>
 
@@ -59,7 +58,7 @@ struct QueryBatch {
 };
 
 struct BatchCollectors {
-  std::deque<SharedFloor> floors;
+  TrackedDeque<SharedFloor> floors;
   TrackedVector<Collector> collectors;
 
   std::span<Collector> Reset(uint32_t count, uint32_t k, score_t seed);

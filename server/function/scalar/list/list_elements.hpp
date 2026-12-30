@@ -28,7 +28,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -74,7 +74,7 @@ decltype(auto) VisitElementType(const LogicalType& type, Visit&& visit) {
 
 template<typename T>
 using ElementSet =
-  irs::containers::FlatHashSet<T, SQLValueHashFunction<T>, SQLValueEquality<T>>;
+  irs::TrackedFlatHashSet<T, SQLValueHashFunction<T>, SQLValueEquality<T>>;
 
 template<typename Table>
 void EmptyFor(Table& table, size_t elements) {

@@ -25,6 +25,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -2796,10 +2797,10 @@ static void TableFunctionMultiFileSetScanOrder(
 }
 
 static void TableFunctionMultiFileSetPartitionsToScan(
-  std::vector<idx_t> partition_indices, optional_ptr<FunctionData> bind_data) {
+  irs::TrackedVector<idx_t> partition_indices,
+  optional_ptr<FunctionData> bind_data) {
   downCast<MultiFileBindData>(*bind_data).partitions_to_scan =
-    std::make_shared<irs::TrackedVector<idx_t>>(partition_indices.begin(),
-                                                partition_indices.end());
+    std::make_shared<irs::TrackedVector<idx_t>>(std::move(partition_indices));
 }
 
 TableFunction TableFunctionMultiFileWrapper::CreateFunction(

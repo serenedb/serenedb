@@ -17,6 +17,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -259,8 +260,8 @@ class OpenerFileSystem : public FileSystem {
     return GetFileSystem().PathSeparator(path);
   }
 
-  std::vector<OpenFileInfo> Glob(const std::string& path,
-                                 FileOpener* opener = nullptr) override {
+  irs::TrackedVector<OpenFileInfo> Glob(const std::string& path,
+                                        FileOpener* opener = nullptr) override {
     VerifyNoOpener(opener);
     VerifyCanAccessFile(path, FileUse::Read);
     return GetFileSystem().Glob(path, GetOpener().get());

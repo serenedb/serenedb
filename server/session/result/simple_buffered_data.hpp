@@ -13,7 +13,6 @@
 
 #include <absl/base/thread_annotations.h>
 
-#include <deque>
 #include <queue>
 #include <span>
 #include <vector>
@@ -79,8 +78,7 @@ class SimpleBufferedData : public BufferedData {
   //! The unread units, in arrival order. The buffer owns each unit until its
   //! pop
   std::queue<std::unique_ptr<ResultUnit>,
-             std::deque<std::unique_ptr<ResultUnit>,
-                        irs::TrackedAllocator<std::unique_ptr<ResultUnit>>>>
+             irs::TrackedDeque<std::unique_ptr<ResultUnit>>>
     unread_units ABSL_GUARDED_BY(glock);
   //! The bytes currently buffered
   std::atomic<idx_t> buffered_count;

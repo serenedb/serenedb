@@ -23,7 +23,6 @@
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"

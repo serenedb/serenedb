@@ -22,13 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <list>
-#include <vector>
+#include <utility>
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/file_buffer.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
 
@@ -90,14 +88,16 @@ class BlockCopyStore {
     idx_t holds;
     //! Identifies the write that creates the file until it is written
     idx_t write;
-    //! The place in the copies no block holds
-    std::list<BlockCopyName, irs::TrackedAllocator<BlockCopyName>>::iterator
-      unheld;
+    using Node = std::pair<const BlockCopyName, Entry>;
+    Node* older = nullptr;
+    Node* newer = nullptr;
   };
   using Entries =
-    irs::TrackedFlatHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+    irs::TrackedNodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
 
   std::string PathOf(const BlockCopyName& name) const;
+  void AppendUnheld(Entry::Node& node);
+  void UnlinkUnheld(Entry& entry);
   //! Makes the block that called a holder of [entry]
   void HoldLocked(Entries::iterator entry);
   //! Forgets [entry], whose file the caller removes
@@ -116,7 +116,8 @@ class BlockCopyStore {
   mutable absl::Mutex lock;
   Entries entries;
   //! The copies no block holds, least recently used first
-  std::list<BlockCopyName, irs::TrackedAllocator<BlockCopyName>> unheld;
+  Entry::Node* oldest = nullptr;
+  Entry::Node* newest = nullptr;
   idx_t bytes = 0;
   idx_t writes = 0;
   bool has_directory = false;

@@ -50,6 +50,8 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     return {traits.ascii, _generic};
   }
 
+  size_t UnaccountedMemory() const noexcept final { return 0; }
+
   size_t MemoryUsage() const noexcept final {
     return _stack.capacity() * sizeof(HashAndPos) +
            _pending.capacity() * sizeof(EmitKSlot) +

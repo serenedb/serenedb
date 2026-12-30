@@ -26,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/term_dict/format.hpp"
@@ -75,7 +76,7 @@ IRS_FORCE_INLINE size_t Mismatch(bytes_view lhs, bytes_view rhs) noexcept {
   return at;
 }
 
-void SetBit(TrackedVector<uint64_t>& bits, uint32_t at) noexcept {
+void SetTrieBit(std::span<uint64_t> bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
@@ -238,7 +239,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     const uint32_t node = dense + at;
     _labels[at] = nodes[order[node]].label;
     if (first[node + 1] != first[node]) {
-      SetBit(bits.inner, at);
+      SetTrieBit(bits.inner, at);
       _first.push_back(first[node]);
     }
   }
@@ -259,7 +260,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     below[node] = sum;
     SDB_ASSERT(sum != 0 || n.edge_size == 0);
     if (sum != 0) {
-      SetBit(bits.routes, node);
+      SetTrieBit(bits.routes, node);
       ++routes;
     }
   }
@@ -282,10 +283,10 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   for (uint32_t node = 0; node != count; ++node) {
     const auto& n = nodes[order[node]];
     if ((n.flags & kTrieTerminal) != 0) {
-      SetBit(bits.terminal, node);
+      SetTrieBit(bits.terminal, node);
     }
     if ((n.flags & kTrieOpen) != 0) {
-      SetBit(bits.open, node);
+      SetTrieBit(bits.open, node);
     }
     if (below[node] == 0) {
       continue;
@@ -295,14 +296,14 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
       _ends.push_back(static_cast<byte_type>(ends[node]));
     } else {
       _ends.push_back(kWide);
-      SetBit(bits.wide, route);
+      SetTrieBit(bits.wide, route);
       _wide_ends.push_back(ends[node]);
     }
     if ((n.flags & kTrieSeparator) != 0) {
-      SetBit(bits.separator, route);
+      SetTrieBit(bits.separator, route);
     }
     if (n.edge_size != 0) {
-      SetBit(bits.edged, route);
+      SetTrieBit(bits.edged, route);
       _edge_bytes.append(bytes_view{draft.edges}.substr(n.edge, n.edge_size));
       _edge_offsets.push_back(static_cast<uint32_t>(_edge_bytes.size()));
     }

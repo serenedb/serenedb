@@ -22,7 +22,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/json/document.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
 

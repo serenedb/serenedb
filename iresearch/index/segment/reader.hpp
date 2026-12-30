@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -134,8 +133,8 @@ class SegmentReader final {
   PostingsReader _postings;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
-  std::deque<PieceTermReader> _pieces;
+  TrackedDeque<term_dict::SingleTermReader> _singles;
+  TrackedDeque<PieceTermReader> _pieces;
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_field;
   std::vector<field_id> _ids;

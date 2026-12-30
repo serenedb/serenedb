@@ -23,7 +23,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -48,7 +47,7 @@ struct CopyBatch {
   uint64_t seq = 0;
   uint64_t offset = 0;
   TrackedVector<std::string_view> segments;
-  std::deque<TrackedString, TrackedAllocator<TrackedString>> owned;
+  TrackedDeque<TrackedString> owned;
   std::shared_ptr<void> owner;
   size_t bytes = 0;
 
@@ -125,9 +124,9 @@ class CopyInBatches {
 
   duckdb::StateWithBlockableTasks _waiters;
   const uint64_t _capacity;
-  std::deque<std::unique_ptr<CopyBatch>> _window;
-  std::deque<uint8_t> _done;
-  std::deque<Released> _released;
+  TrackedDeque<std::unique_ptr<CopyBatch>> _window;
+  TrackedDeque<uint8_t> _done;
+  TrackedDeque<Released> _released;
   uint64_t _pushed = 0;
   uint64_t _taken = 0;
   uint64_t _watermark = 0;

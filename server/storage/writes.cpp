@@ -27,7 +27,6 @@
 #include <absl/hash/hash.h>
 
 #include <bitset>
-#include <deque>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -1619,7 +1618,7 @@ struct NewRows {
   irs::TrackedVector<KeyProbe::Segment> parts;
   irs::TrackedFlatHashSet<uint64_t> whole;
   irs::TrackedFlatHashMap<uint64_t, const irs::DocumentMask*> older;
-  std::deque<irs::DocumentMask, irs::TrackedAllocator<irs::DocumentMask>> masks;
+  irs::TrackedDeque<irs::DocumentMask> masks;
 };
 
 template<typename Check>

@@ -261,8 +261,7 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
   transactions.Publish(placed.commit, false, false);
 }
 
-absl::Status MergeFailed(catalog::Oid table, const std::exception& e) {
-  const duckdb::ErrorData error{e};
+absl::Status MergeFailed(catalog::Oid table, const duckdb::ErrorData& error) {
   return absl::Status{error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY
                         ? absl::StatusCode::kResourceExhausted
                         : absl::StatusCode::kInternal,
@@ -1110,11 +1109,10 @@ MergeOutcome Store::Merge::Commit() {
         end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
-      auto message = duckdb::ErrorData{e}.RawMessage();
-      _error = absl::InternalError(
-        absl::StrCat("compaction of table ", store._id, " failed: ", message));
+      const duckdb::ErrorData failure{e};
+      _error = MergeFailed(store._id, failure);
       end = MergeEnd::Failed;
-      error = std::move(message);
+      error = failure.RawMessage();
     }
   }
   if (_entry) {

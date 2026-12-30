@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/join/comparison_join.hpp"
@@ -38,7 +39,7 @@ struct OuterJoinLocalScanState {
   ColumnDataLocalScanState local_scan;
 };
 
-class OuterJoinMarker {
+class OuterJoinMarker : private irs::util::Noncopyable {
  public:
   explicit OuterJoinMarker(bool enabled);
 

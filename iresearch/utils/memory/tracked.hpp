@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -75,6 +76,9 @@ class TrackedAllocator {
 
 template<typename T>
 using TrackedVector = std::vector<T, TrackedAllocator<T>>;
+
+template<typename T>
+using TrackedDeque = std::deque<T, TrackedAllocator<T>>;
 
 using TrackedString =
   std::basic_string<char, std::char_traits<char>, TrackedAllocator<char>>;

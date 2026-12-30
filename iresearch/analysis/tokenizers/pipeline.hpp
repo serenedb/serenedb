@@ -99,11 +99,24 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     DiscardLinks();
   }
 
-  size_t MemoryUsage() const noexcept final {
+  size_t UnaccountedMemory() const noexcept final {
+    size_t size = ScratchBytes();
+    for (const auto& sub : _pipeline) {
+      size += sub->UnaccountedMemory();
+    }
+    return size;
+  }
+
+  size_t ScratchBytes() const noexcept {
     size_t size = _links.size() * sizeof(ChainSink);
     for (const auto& link : _links) {
       size += link->ScratchBytes();
     }
+    return size;
+  }
+
+  size_t MemoryUsage() const noexcept final {
+    size_t size = ScratchBytes();
     for (const auto& sub : _pipeline) {
       size += sub->MemoryUsage();
     }

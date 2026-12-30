@@ -34,6 +34,7 @@
 #include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/utils/system/windows.hpp"
@@ -920,13 +921,11 @@ bool FileSystem::HasGlob(std::string_view path) {
   return path.find_first_of("*?[") != std::string_view::npos;
 }
 
-std::vector<OpenFileInfo> FileSystem::Glob(const std::string& path,
-                                           FileOpener* opener) {
+irs::TrackedVector<OpenFileInfo> FileSystem::Glob(const std::string& path,
+                                                  FileOpener* opener) {
   if (SupportsGlobExtended()) {
     auto result = GlobFilesExtended(path, FileGlobOptions::ALLOW_EMPTY, opener);
-    auto files = result->GetAllFiles();
-    return {std::make_move_iterator(files.begin()),
-            std::make_move_iterator(files.end())};
+    return result->GetAllFiles();
   }
   throw NotImplementedException("%s: Glob is not implemented!", GetName());
 }
@@ -935,10 +934,7 @@ std::unique_ptr<MultiFileList> FileSystem::Glob(
   const std::string& path, const FileGlobInput& input,
   optional_ptr<FileOpener> opener) {
   if (!SupportsGlobExtended()) {
-    auto result = Glob(path, opener.get());
-    return std::make_unique<SimpleMultiFileList>(
-      irs::TrackedVector<OpenFileInfo>{std::make_move_iterator(result.begin()),
-                                       std::make_move_iterator(result.end())});
+    return std::make_unique<SimpleMultiFileList>(Glob(path, opener.get()));
   } else {
     return GlobFilesExtended(path, input, opener);
   }

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/map.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"

@@ -39,7 +39,11 @@ struct TokenizerPool::IdleEntry final : duckdb::ObjectCacheEntry {
 
   duckdb::idx_t GetEstimatedCacheMemory() const final {
     absl::MutexLock lock{&pool->_mutex};
-    return sizeof(*this) + pool->_reservation.Size();
+    size_t size = sizeof(*this);
+    for (const auto& idle : pool->_idle) {
+      size += idle.tokenizer->MemoryUsage();
+    }
+    return size;
   }
 
   duckdb::idx_t UnaccountedMemory() const final { return 0; }
@@ -100,7 +104,7 @@ void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
   if (!runtime) {
     return;
   }
-  const auto bytes = tokenizer->MemoryUsage();
+  const auto bytes = tokenizer->UnaccountedMemory();
   {
     absl::MutexLock lock{&pool->_mutex};
     if (pool->_idle.size() >= pool->_max_idle ||

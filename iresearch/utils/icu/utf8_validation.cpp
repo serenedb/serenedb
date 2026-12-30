@@ -24,7 +24,6 @@
 
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -59,19 +58,6 @@ const ByteSet& NonAsciiBytes() {
 std::string_view Utf8Replacement(Utf8Validation mode) {
   return mode == Utf8Validation::REPLACE_UTF8 ? "?" : "";
 }
-
-template<typename Out>
-void RepairUtf8(const char* data, idx_t size, std::string_view replacement,
-                Out& out) {
-  out.reserve(out.size() + size);
-  irs::utf8_utils::ForEachValidRun(
-    data, size, [&](const char* run, idx_t length) { out.append(run, length); },
-    [&] { out.append(replacement.data(), replacement.size()); });
-}
-
-template void RepairUtf8(const char*, idx_t, std::string_view, std::string&);
-template void RepairUtf8(const char*, idx_t, std::string_view,
-                         irs::TrackedString&);
 
 Utf8Checked RepairInvalidUtf8(Utf8Validation mode, Vector* result,
                               const char* data, idx_t size,

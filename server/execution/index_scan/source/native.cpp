@@ -31,7 +31,6 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"

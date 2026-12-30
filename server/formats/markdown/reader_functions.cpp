@@ -119,7 +119,7 @@ static void HandleUnreadableFile(
   ClientContext& context, const MarkdownReader::MarkdownReadOptions& options,
   const std::string& file_path, const std::exception& e) {
   const ErrorData error(e);
-  if (!options.ignore_errors) {
+  if (!options.ignore_errors || error.Type() == ExceptionType::OUT_OF_MEMORY) {
     error.Throw(absl::StrCat("Error reading Markdown file ", file_path, ": "));
   }
   context.WarnUser(absl::StrCat(

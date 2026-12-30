@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <deque>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -223,8 +222,7 @@ void PackBlobs(std::span<LoggedRows* const> runs,
   if (blobs == 0) {
     return;
   }
-  std::deque<message::FrameStream, irs::TrackedAllocator<message::FrameStream>>
-    raws;
+  irs::TrackedDeque<message::FrameStream> raws;
   for (size_t i = 0; i != blobs; ++i) {
     auto& raw = raws.emplace_back(frame_bytes);
     duckdb::BinarySerializer serializer{raw};

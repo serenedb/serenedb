@@ -182,10 +182,11 @@ class KeyColumns {
     Columns,
   };
 
-  KeyColumns(std::span<const duckdb::LogicalType> types,
-             std::span<const duckdb::OrderModifiers> modifiers, size_t capacity,
-             TextOwner owner,
-             duckdb::Allocator& allocator = duckdb::BufferAllocator::Get());
+  KeyColumns(
+    std::span<const duckdb::LogicalType> types,
+    std::span<const duckdb::OrderModifiers> modifiers, size_t capacity,
+    TextOwner owner,
+    duckdb::Allocator& allocator = duckdb::Allocator::DefaultAllocator());
 
   KeyColumns(const KeyColumns&) = delete;
   KeyColumns& operator=(const KeyColumns&) = delete;

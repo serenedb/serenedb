@@ -153,8 +153,7 @@ struct MergeSortTree {
 
   inline const Elements& LowestLevel() const { return tree[0].first; }
 
-  Elements& Allocate(idx_t count, idx_t threads,
-                     const Allocator& allocator = BufferAllocator::Get());
+  Elements& Allocate(idx_t count, idx_t threads, const Allocator& allocator);
 
   void Build(ClientContext& context);
 

@@ -133,19 +133,31 @@ SELECT ntile(0) OVER () FROM range(2);
 statement error Referenced column "missing_column" not found
 SELECT 1 FROM (SELECT sum(missing_column) OVER () FROM window_input) t;
 
-# Volatile ordering is rejected before the unused window could be pruned.
 statement ok
 CREATE SEQUENCE window_order_sequence;
 
+onlyif duckdb
 statement error ORDER BY window expressions cannot be volatile
 SELECT count(*) FROM (SELECT row_number() OVER (ORDER BY nextval('window_order_sequence')) AS unused_w FROM range(3) t(i)) t;
 
-# Volatile partitioning is rejected as well.
+skipif duckdb
+query
+SELECT count(*) FROM (SELECT row_number() OVER (ORDER BY nextval('window_order_sequence')) AS unused_w FROM range(3) t(i)) t;
+----
+3
+
 statement ok
 CREATE SEQUENCE window_partition_sequence;
 
+onlyif duckdb
 statement error PARTITION BY window expressions cannot be volatile
 SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY nextval('window_partition_sequence')) AS unused_w FROM range(3) t(i)) t;
+
+skipif duckdb
+query
+SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY nextval('window_partition_sequence')) AS unused_w FROM range(3) t(i)) t;
+----
+3
 
 # Volatility in filter must keep the unused window and its inputs alive.
 statement ok

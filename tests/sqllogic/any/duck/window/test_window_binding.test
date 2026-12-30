@@ -26,10 +26,11 @@ query
 SELECT MIN(i) OVER (PARTITION BY i ORDER BY i) FROM integers
 ----
 
-# Reject volatile expressions for partitioning and ordering
+# Volatile expressions for partitioning and ordering, which DuckDB rejects
 statement ok
 CREATE SEQUENCE w2nw_val024_seq START 1;
 
+onlyif duckdb
 statement error PARTITION BY window expressions cannot be volatile
 SELECT SUM(x) OVER (
   PARTITION BY (nextval('w2nw_val024_seq') % 2 = 0), x
@@ -38,6 +39,22 @@ SELECT SUM(x) OVER (
 FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
 LIMIT 1;
 
+skipif duckdb
+query
+SELECT x, SUM(x) OVER (
+  PARTITION BY (nextval('w2nw_val024_seq') % 2 = 0)
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+) AS actual
+FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
+ORDER BY x;
+----
+1	9
+2	6
+3	9
+4	6
+5	9
+
+onlyif duckdb
 statement error ORDER BY window expressions cannot be volatile
 SELECT LIST(x) OVER (
   ORDER BY (nextval('w2nw_val024_seq') % 2 = 0), x
@@ -45,3 +62,14 @@ SELECT LIST(x) OVER (
 ) AS actual
 FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
 LIMIT 1;
+
+skipif duckdb
+query
+SELECT LIST(x) OVER (
+  ORDER BY (nextval('w2nw_val024_seq') % 2 = 1), x
+  ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+) AS actual
+FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
+LIMIT 1;
+----
+{1,3,5,2,4}

@@ -102,6 +102,32 @@ bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   return uses_frame && wfunc.window_enum != ExpressionType::WINDOW_FILL;
 }
 
+std::vector<std::unique_ptr<Expression>> TakeVolatileKeys(LogicalWindow& op,
+                                                          idx_t input_width) {
+  std::vector<std::unique_ptr<Expression>> keys;
+  const auto take = [&](std::unique_ptr<Expression>& key) {
+    if (!key->IsVolatile()) {
+      return;
+    }
+    const auto same = absl::c_find_if(
+      keys, [&](const auto& other) { return other->Equals(*key); });
+    auto column = std::make_unique<BoundReferenceExpression>(
+      key->GetReturnType(), input_width + (same - keys.begin()));
+    if (same == keys.end()) {
+      keys.push_back(std::move(key));
+    }
+    key = std::move(column);
+  };
+  for (const auto& expression : op.expressions) {
+    auto& window = downCast<BoundWindowExpression>(*expression);
+    absl::c_for_each(window.PartitionsMutable(), take);
+    for (auto& order : window.OrderByMutable()) {
+      take(order.expression);
+    }
+  }
+  return keys;
+}
+
 };  // namespace
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
@@ -121,6 +147,23 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   auto types = op.types;
   const auto input_width = types.size() - op.expressions.size();
   types.resize(input_width);
+  auto keys = TakeVolatileKeys(op, input_width);
+  if (!keys.empty()) {
+    std::vector<std::unique_ptr<Expression>> select_list;
+    select_list.reserve(input_width + keys.size());
+    for (idx_t i = 0; i < input_width; ++i) {
+      select_list.push_back(
+        std::make_unique<BoundReferenceExpression>(types[i], i));
+    }
+    for (auto& key : keys) {
+      types.push_back(key->GetReturnType());
+      select_list.push_back(std::move(key));
+    }
+    auto& projection = Make<PhysicalProjection>(types, std::move(select_list),
+                                                op.estimated_cardinality);
+    projection.children.push_back(plan);
+    plan = projection;
+  }
 
   // Identify streaming windows, partitioned windows and degenerate frames (0,1)
   using Columns = std::vector<column_t>;
@@ -183,7 +226,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   irs::containers::FlatHashMap<idx_t, idx_t> projection_map;
   std::vector<std::vector<idx_t>> window_expressions;
   idx_t special_count = 0;
-  auto output_pos = input_width;
+  auto output_pos = types.size();
   auto& special_windows =
     streaming_windows.empty() ? partitioned_windows : streaming_windows;
   while (!blocking_windows.empty() || !special_windows.empty()) {

@@ -205,6 +205,39 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
          value.IsNull();
 }
 
+bool TakesMember(const Call& call) {
+  if (call.positional.empty() || !call.named.empty()) {
+    return false;
+  }
+  const auto& whole = call.positional[0]->GetReturnType();
+  if (call.positional.size() == 1) {
+    return whole.id() == LogicalTypeId::UNION;
+  }
+  if ((whole.id() != LogicalTypeId::STRUCT &&
+       whole.id() != LogicalTypeId::TUPLE &&
+       whole.id() != LogicalTypeId::UNION) ||
+      call.positional.size() != 2 || !IsConstant(*call.positional[1])) {
+    return false;
+  }
+  const auto& member =
+    downCast<BoundConstantExpression>(*call.positional[1]).GetValue();
+  if (member.IsNull()) {
+    return false;
+  }
+  const auto& members = StructType::GetChildTypes(whole);
+  if (member.type().IsIntegral()) {
+    const auto place = member.GetValue<int64_t>();
+    return place > 0 && static_cast<size_t>(place) <= members.size();
+  }
+  if (member.type().InternalType() != PhysicalType::VARCHAR) {
+    return false;
+  }
+  const Identifier name{StringValue::Get(member)};
+  return !name.empty() && absl::c_any_of(members, [&](const auto& each) {
+    return each.first == name;
+  });
+}
+
 std::unique_ptr<Expression> NullOf(const LogicalType& type) {
   return std::make_unique<BoundConstantExpression>(
     Value{type.IsComplete() ? type : LogicalType{LogicalTypeId::SQLNULL}});
@@ -1073,17 +1106,24 @@ std::unique_ptr<Expression> BindScalar(
 }
 
 std::unique_ptr<Expression> NullResult(
-  ClientContext& context, const std::shared_ptr<const ScalarFunction>& function,
-  Call call) {
-  if (!function->GetReturnType().IsTemplated()) {
-    return NullOf(function->GetReturnType());
+  ClientContext& context, optional_ptr<Binder> binder,
+  const std::shared_ptr<const ScalarFunction>& function, Call call) {
+  const auto& type = function->GetReturnType();
+  if (type.IsComplete()) {
+    return NullOf(type);
+  }
+  if (!type.IsTemplated()) {
+    return NullOf(TakesMember(call) ? BindScalar(context, binder, function,
+                                                 std::move(call), false)
+                                        ->GetReturnType()
+                                    : LogicalType{LogicalTypeId::SQLNULL});
   }
   BoundScalarFunction bound{function};
   Prepare(context, *function, bound, call);
-  const auto& type = bound.GetReturnType();
-  return NullOf(TypeVisitor::Contains(type, LogicalTypeId::SQLNULL)
+  const auto& resolved = bound.GetReturnType();
+  return NullOf(TypeVisitor::Contains(resolved, LogicalTypeId::SQLNULL)
                   ? LogicalType{LogicalTypeId::SQLNULL}
-                  : type);
+                  : resolved);
 }
 
 std::unique_ptr<Expression> BindChosen(
@@ -1101,7 +1141,7 @@ std::unique_ptr<Expression> BindChosen(
                           absl::c_any_of(call.named, [&](const auto& argument) {
                             return FoldsToNull(context, *argument.second, keep);
                           }))) {
-    return NullResult(context, function, std::move(call));
+    return NullResult(context, binder, function, std::move(call));
   }
   std::unique_ptr<Expression> bound;
   try {

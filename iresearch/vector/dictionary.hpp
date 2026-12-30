@@ -33,7 +33,7 @@ class TextHashes final : public ObjectCacheEntry {
                     const SelectionVector* rows, idx_t count);
 
  private:
-  bool GoesFirst() const final { return true; }
+  CacheRank Rank() const final { return CacheRank::DerivedData; }
 
   Vector hashes;
   std::atomic<bool> complete{false};

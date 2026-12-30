@@ -36,6 +36,7 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/cache_rank.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -77,7 +78,7 @@ class ObjectCacheEntry {
 
  private:
   virtual idx_t UnaccountedMemory() const { return GetEstimatedCacheMemory(); }
-  virtual bool GoesFirst() const { return false; }
+  virtual CacheRank Rank() const { return CacheRank::Object; }
   SharedBudget::Failure TryReserve();
   std::atomic<idx_t> reserved{0};
 };
@@ -157,6 +158,8 @@ class GlobalObjectCache final {
   bool HoldsTooMuch(const SessionMemory& session) const;
 
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
+  idx_t EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
+                         const Handle& requester = {});
   size_t GetEntryCount(const Handle& target) const;
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
@@ -171,7 +174,9 @@ class GlobalObjectCache final {
   }
 
   idx_t GetMaxMemory() const { return max_memory.load(); }
-  idx_t GetCurrentMemory() const { return current_memory.load(); }
+  idx_t GetCurrentMemory() const {
+    return object_memory.load() + decoded_memory.load();
+  }
   std::optional<idx_t> ExplicitMaxMemory() const;
   void SetMaxMemory(idx_t max_memory);
   void SetMaxMemory(std::optional<idx_t> max_memory);
@@ -201,7 +206,8 @@ class GlobalObjectCache final {
   void DeleteObject(const Handle& target, object_cache::KeyView key);
   idx_t ShareOfMemory() const;
   idx_t Excess() const;
-  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes);
+  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes,
+              CacheRank down_to = CacheRank::Object);
 
   using Caches = std::vector<std::shared_ptr<ObjectCache>>;
   mutable absl::Mutex mutex;
@@ -210,7 +216,8 @@ class GlobalObjectCache final {
   size_t next = 0;
   bool explicit_max_memory = false;
   std::atomic<idx_t> max_memory;
-  std::atomic<idx_t> current_memory{0};
+  std::atomic<idx_t> object_memory{0};
+  std::atomic<idx_t> decoded_memory{0};
   std::atomic<idx_t> held_memory{0};
 };
 

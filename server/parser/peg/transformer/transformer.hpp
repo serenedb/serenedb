@@ -69,7 +69,6 @@ namespace duckdb {
 struct QualifiedName;
 struct CompiledGrammar;
 struct MatcherToken;
-struct GroupingExpressionMap;
 class Matcher;
 class TokenIterator;
 
@@ -347,13 +346,6 @@ class PEGTransformerFactory {
   static FunctionClause Merge(std::vector<FunctionClause> clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
 
-  static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
-                                   GroupingExpressionMap& map,
-                                   GroupByNode& result,
-                                   std::vector<ProjectionIndex>& result_set);
-  static std::vector<GroupingSet> GroupByExpressionUnfolding(
-    GroupByExpressionInfo& group_by_expr, GroupingExpressionMap& map,
-    GroupByNode& result);
   static std::unique_ptr<ResultModifier> VerifyLimitOffset(
     LimitPercentResult& limit, LimitPercentResult& offset);
   static std::unique_ptr<QueryNode> ToRecursiveCTE(

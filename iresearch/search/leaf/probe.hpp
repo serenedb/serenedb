@@ -46,6 +46,17 @@ enum class ProbeOrder : uint8_t {
   Densest,
 };
 
+inline constexpr uint64_t kNotesDocsPerRow = 4;
+
+template<typename Term>
+bool KeepsNotes(std::span<const Term> terms,
+                std::span<const QueryBuilder::ptr> filters,
+                uint64_t rows) noexcept {
+  const auto most = rows * kNotesDocsPerRow;
+  return (!terms.empty() && CookieOf(terms.back()).docs_count <= most) ||
+         (!filters.empty() && filters.back()->EstimateMax() <= most);
+}
+
 template<typename Term, typename Visit>
 bool VisitClauses(std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
@@ -144,9 +155,12 @@ Result BuildProbeLeaves(std::span<const Term> terms,
                     ask)) {
     return {};
   }
-  return make.template operator()<probe::Erased>(
-    leaves.size(),
-    [&](probe::Erased& leaf, size_t i) { leaf = std::move(leaves[i]); });
+  return Resolve<BoolAxis>(
+    KeepsNotes(terms, filters, interrogations), [&]<bool Notes> -> Result {
+      return make.template operator()<probe::Erased, Notes>(
+        leaves.size(),
+        [&](probe::Erased& leaf, size_t i) { leaf = std::move(leaves[i]); });
+    });
 }
 
 }  // namespace irs::detail

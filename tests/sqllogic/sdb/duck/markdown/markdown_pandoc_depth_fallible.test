@@ -1,41 +1,13 @@
 show-column-names false
 control comparemode duckdb
 
-# description: The md_block -> Markdown converters' Pandoc depth cap stays an Invalid Input Error on DuckDB v2.0
+# description: The md_block -> Markdown converters' Pandoc depth cap is an error of the input
 
 onlyif duckdb
 statement ok
 LOAD markdown
 
 # =============================================================================
-# md_block_to_md, md_blocks_to_md and md_blocks_to_sections all reach
-# ExtractPandocTextFromVal (src/md_block_functions.cpp), which throws
-# InvalidInputException past MAX_PANDOC_DEPTH. All three declare SetFallible().
-#
-# WHY THE CLASS PREFIX IS PINNED, and not just the message:
-#
-# On v1.5 the mark makes no difference to the error text. On v2.0 it does.
-# ThrowNonFallibleFunctionError rewrites an unmarked scalar function's
-# execution-error throw into an INTERNAL Error that QUOTES the original message:
-#
-#   INTERNAL Error: Scalar function "x" threw an execution error, but the
-#   function is not marked as fallible ... Error: <the original message>
-#
-# So an expectation matching only "Pandoc inline nesting exceeds ..." matches the
-# rewritten form too, and passes whether or not the function is marked. It cannot
-# detect a lost SetFallible(). Only the "Invalid Input Error: " prefix does.
-# Measured on md_block_utils' throwaway run 34860157025 (2026-09-14): with the
-# mark removed, the 2.0 leg produced the INTERNAL form and the class-prefixed
-# expectation rejected it. Same technique as
-# test/sql/markdown/markdown_table_extraction_fallible.test, which covers the other
-# reachable guard (the inline depth cap, via the table extractors).
-#
-# The technique has a limit worth recording: ThrowNonFallibleFunctionError is
-# gated on Exception::IsExecutionError, which is true only for InvalidInput,
-# OutOfRange and Conversion. An IOException or BinderException is never
-# rewritten, so no expectation can guard an IO- or bind-throwing function's
-# declaration, however it is written.
-#
 # HOW THE GUARD IS REACHED (both facts are load-bearing for these inputs):
 #
 #  1. The Pandoc walker is entered from the BLOCK renderer only, and ALL FOUR of

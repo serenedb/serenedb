@@ -25,6 +25,7 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -85,7 +86,7 @@ std::unique_ptr<duckdb::FunctionData> BindThresholds(
   const auto thresholds =
     duckdb::ArrayType::ConvertToList(input.GetArguments()[1]->GetReturnType());
   if (thresholds.IsUnknown()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   if (thresholds.id() != duckdb::LogicalTypeId::LIST) {
     return nullptr;

@@ -16,6 +16,8 @@
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -125,7 +127,8 @@ void ExpressionExecutor::Execute(const BoundConjunctionExpression& expr,
         VectorOperations::Or(chunk.data[i], result, intermediate);
         break;
       default:
-        throw InternalException("Unknown conjunction type!");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unknown conjunction type!"));
     }
     result.Reference(intermediate);
   }

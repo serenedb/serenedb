@@ -13,7 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -41,8 +42,9 @@ std::span<MatcherToken> TokenIterator::TokensFor(
 }
 
 void TokenIterator::ThrowOutOfRange(idx_t index) const {
-  throw InternalException("Token index %llu is out of range (size %llu)", index,
-                          tokens.size());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Token index ", index, " is out of range (size ",
+                          tokens.size(), ")"));
 }
 
 std::string TokenIterator::ToString() const {

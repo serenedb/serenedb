@@ -37,7 +37,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   if (HoldsLambda(expr.Child())) {
     auto target_type = binder.BindLogicalType(expr.TargetType(), true);
     if (TakesLambdaSource(target_type)) {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto child = BindLambdaSource(expr.ChildMutable(), depth, error);
       if (!child) {
         return BindResult(std::move(error));

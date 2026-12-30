@@ -42,7 +42,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -50,10 +51,11 @@
 
 namespace duckdb {
 
-ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source,
-                                                       PhysicalType target) {
-  return ConversionException("Unimplemented type for cast (%s -> %s)", source,
-                             target);
+void TryCast::ThrowUnimplemented(PhysicalType source, PhysicalType target) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CANNOT_COERCE),
+    ERR_MSG("Unimplemented type for cast (", magic_enum::enum_name(source),
+            " -> ", magic_enum::enum_name(target), ")"));
 }
 
 std::string TryCast::UnimplementedCastMessage(const LogicalType& source,
@@ -104,22 +106,6 @@ IRS_FORCE_INLINE static TextFailure ReadTemporal(string_t input, T& result,
 }
 
 template<typename T>
-static std::string TemporalTextError(TextFailure failure,
-                                     std::string_view input) {
-  if constexpr (TemporalCast::IS_TIME<T>) {
-    return Time::ConversionError(input);
-  } else {
-    using KIND = std::conditional_t<std::is_same_v<T, date_t>, Date, Timestamp>;
-    if (failure == TextFailure::RANGE || failure == TextFailure::MONTH) {
-      return KIND::RangeError(input);
-    }
-    return failure == TextFailure::OFFSET && TemporalCast::IS_TIMESTAMP<T>
-             ? Timestamp::UnsupportedTimezoneError(input)
-             : KIND::FormatError(input);
-  }
-}
-
-template<typename T>
 IRS_NO_INLINE static bool TemporalTextFails(TextFailure failure, string_t input,
                                             CastParameters& parameters) {
   if constexpr (TemporalCast::IS_TIMESTAMP<T> &&
@@ -128,14 +114,27 @@ IRS_NO_INLINE static bool TemporalTextFails(TextFailure failure, string_t input,
     timestamp_t micros;
     if (failure == TextFailure::RANGE &&
         TextToTemporal<timestamp_t>::Try(input, micros, false)) {
-      HandleCastError::AssignError(
-        CoarsenTimestamp::kOutOfRange, parameters,
-        HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+      HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange, parameters,
+                                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
       return false;
     }
   }
-  HandleCastError::AssignError(TemporalTextError<T>(failure, input.AsView()),
-                               parameters);
+  if constexpr (TemporalCast::IS_TIME<T>) {
+    HandleCastError::AssignStringToTimeError(input, parameters);
+  } else {
+    using KIND = std::conditional_t<std::is_same_v<T, date_t>, Date, Timestamp>;
+    const auto text = input.AsView();
+    if (failure == TextFailure::RANGE || failure == TextFailure::MONTH) {
+      HandleCastError::AssignError(KIND::RangeError(text), parameters,
+                                   ERRCODE_DATETIME_FIELD_OVERFLOW);
+    } else {
+      HandleCastError::AssignError(
+        failure == TextFailure::OFFSET && TemporalCast::IS_TIMESTAMP<T>
+          ? Timestamp::UnsupportedTimezoneError(text)
+          : KIND::FormatError(text),
+        parameters, ERRCODE_INVALID_DATETIME_FORMAT);
+    }
+  }
   return false;
 }
 

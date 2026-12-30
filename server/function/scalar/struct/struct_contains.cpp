@@ -11,6 +11,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -174,9 +176,10 @@ static void StructSearchOp(const Vector& input_vector,
           return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
                                                          target, count, result);
         default:
-          throw NotImplementedException(
-            "This function has not been implemented for logical type %s",
-            magic_enum::enum_name(target_type));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("This function has not been implemented for logical type ",
+                    magic_enum::enum_name(target_type)));
       }
     });
 }
@@ -206,7 +209,7 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   D_ASSERT(bound_function.GetArguments().size() == 2);
   auto& child_type = arguments[0]->GetReturnType();
   if (child_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   if (child_type.id() == LogicalTypeId::SQLNULL) {
@@ -225,8 +228,10 @@ static std::unique_ptr<FunctionData> StructContainsBind(
     return nullptr;
   }
   if (child_type.id() != LogicalTypeId::TUPLE) {
-    throw BinderException("%s can only be used on unnamed structs",
-                          bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+              " can only be used on unnamed structs"));
   }
   bound_function.GetArguments()[0] = child_type;
 

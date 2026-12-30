@@ -11,9 +11,10 @@
 
 #pragma once
 
+#include <exception>
+
 #include "iresearch/runtime/query_counters.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/system/profiler.hpp"
 #include "server/session/profiler/gathered_metrics.hpp"
 #include "server/session/profiler/metric_type.hpp"
@@ -87,7 +88,7 @@ struct MetricsTimer {
     profiler.Start();
   }
   ~MetricsTimer() {
-    if (is_active && !Exception::UncaughtException()) {
+    if (is_active && std::uncaught_exceptions() == 0) {
       EndTimer();
     }
   }

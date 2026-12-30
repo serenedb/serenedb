@@ -21,7 +21,7 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -50,7 +50,8 @@ class BaseQueryResult {
                   std::vector<LogicalType> types,
                   std::vector<Identifier> names);
   //! Creates an unsuccessful query result with error condition
-  explicit BaseQueryResult(ErrorData error);
+  explicit BaseQueryResult(irs::pg::SqlErrorData error,
+                           std::string_view failed_query = {});
   virtual ~BaseQueryResult() = default;
 
  public:
@@ -67,19 +68,17 @@ class BaseQueryResult {
   //! Returns the number of columns in the result
   idx_t ColumnCount() const { return types.size(); }
 
-  [[noreturn]] void ThrowError(const std::string& prepended_message = "") const;
-  void ThrowIfError(const std::string& prepended_message = "") const;
-  void SetError(ErrorData error);
-  bool HasError() const;
-  const ExceptionType& GetErrorType() const { return error.Type(); }
-  const std::string& GetError() const;
-  ErrorData& GetErrorObject() { return error; }
+  void ThrowIfError(std::string_view prepended_message = {}) const;
+  void SetError(irs::pg::SqlErrorData error,
+                std::string_view failed_query = {});
+  bool HasError() const { return error.errcode != 0; }
+  std::string GetError() const;
+  const irs::pg::SqlErrorData& GetErrorObject() const { return error; }
+  std::string_view FailedQuery() const { return failed_query; }
 
  private:
   //! The type of the statement that created this result
   StatementType statement_type;
-  //! Whether or not execution was successful
-  bool success;
   //! Properties of the statement
   StatementProperties properties;
   //! The SQL types of the result
@@ -87,14 +86,15 @@ class BaseQueryResult {
   //! The names of the result
   std::vector<Identifier> names;
   //! The error (in case execution was not successful)
-  ErrorData error;
+  irs::pg::SqlErrorData error;
+  std::string failed_query;
 };
 
 //! A query result. The format is fixed at submission; calling Materialize,
 //! Collection, TakeCollection, Fetch or RowCount will materialize the result's
 //! data into that format's collection. If instead the caller wants a streaming
 //! interface, it can be moved into a QueryResultStream<FORMAT>. An accessor
-//! taking FORMAT throws InvalidInputException when FORMAT is not the result's
+//! taking FORMAT throws irs::InternalError when FORMAT is not the result's
 //! format
 class QueryResult : public BaseQueryResult {
   friend class BufferedData;
@@ -118,7 +118,8 @@ class QueryResult : public BaseQueryResult {
               std::shared_ptr<ResultFormat> format,
               std::shared_ptr<ResultFormatGlobalState> format_state);
   //! Creates an unsuccessful query result with error condition
-  explicit QueryResult(ErrorData error);
+  explicit QueryResult(irs::pg::SqlErrorData error,
+                       std::string_view failed_query = {});
   ~QueryResult() override;
 
   //! The next result (if any)
@@ -247,7 +248,8 @@ class QueryResult : public BaseQueryResult {
   //! way an interrupt is recorded, and reports it as an error state
   QueryResultState Cancelled();
   void CompleteInternal(sdb::ConnectionLock& lock);
-  void HandleFetchFailure(sdb::ConnectionLock& lock, ErrorData error);
+  void HandleFetchFailure(sdb::ConnectionLock& lock,
+                          irs::pg::SqlErrorData error);
   //! Ends the query and records a commit failure on this result without
   //! throwing
   void EndQuery(sdb::ConnectionLock& lock);

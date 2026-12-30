@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/system/windows.hpp"
 

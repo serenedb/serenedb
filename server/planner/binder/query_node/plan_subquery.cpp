@@ -615,8 +615,8 @@ static std::unique_ptr<Expression> CheckSingleRow(
           "return a single row.")));
   auto error =
     BindBuiltinScalarFunction(context, ErrorFun::Name, std::move(message));
-  ErrorFun::SetSubtype(downCast<BoundFunctionExpression>(*error),
-                       "CARDINALITY_VIOLATION");
+  ErrorFun::SetErrcode(downCast<BoundFunctionExpression>(*error),
+                       ERRCODE_CARDINALITY_VIOLATION);
   error->SetReturnType(value->GetReturnType());
   return std::make_unique<BoundCaseExpression>(
     std::move(several_rows), std::move(error), std::move(value));
@@ -1201,8 +1201,11 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
         // PhysicalHashJoin::InitializeHashTable this contains code that is
         // hard-coded for a single comparison this needs to be generalized to
         // get this to work
-        throw NotImplementedException(
-          "Correlated IN/ANY/ALL with multiple columns not yet supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "Correlated IN/ANY/ALL with multiple columns not yet supported"),
+          CURSOR_POS(expr));
       }
 
       auto plan_columns = plan->GetColumnBindings();
@@ -1252,10 +1255,9 @@ static std::unique_ptr<LogicalOperator>& GetJoinSideRoot(
   if (side == JoinSide::RIGHT) {
     return join.children[1];
   }
-  throw NotImplementedException(
-    "Correlated subquery in a non-inner join condition cannot reference both "
-    "sides of "
-    "the join");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Correlated subquery in a non-inner join condition "
+                          "cannot reference both sides of the join"));
 }
 
 namespace {
@@ -1955,9 +1957,9 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   std::unique_ptr<Expression> result_expression;
@@ -2095,14 +2097,16 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   // correlated LATERAL JOIN
   if (condition) {
     if (condition->HasSubquery()) {
-      throw BinderException(
-        *condition, "Subqueries are not supported in LATERAL join conditions");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Subqueries are not supported in LATERAL join conditions"),
+        CURSOR_POS(*condition));
     }
   }
   if (ModifiesData(*right)) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   auto deduplicate =

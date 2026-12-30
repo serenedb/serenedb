@@ -13,7 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 
 namespace duckdb {
 

@@ -35,7 +35,7 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/file_opener.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
@@ -124,7 +124,7 @@ TEST_F(FileOpenerTest, RecursiveCreationChecksEveryAncestor) {
   const auto target = FileSystem::JoinPath(allowed, "child");
   EXPECT_THROW(guarded.CreateDirectoryExtended(
                  target, {.mode = CreateDirectoryMode::RECURSIVE}),
-               duckdb::PermissionException);
+               irs::InsufficientPrivilege);
   EXPECT_FALSE(fs->DirectoryExists(base));
 }
 

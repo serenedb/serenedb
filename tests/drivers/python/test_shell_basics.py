@@ -137,7 +137,7 @@ def test_bail_off_continues_after_error(shell):
     )
 
     result = test.run()
-    result.check_stderr("Parser Error: syntax error at or near")
+    result.check_stderr("Error: syntax error at or near")
     assert "reached here" in str(result.stdout)
 
 def test_bail_on_missing_init(shell):
@@ -315,7 +315,7 @@ def test_invalid_sql(shell):
     test = ShellTest(shell).statement("invalid command;")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr("Parser Error: syntax error at or near")
+    result.check_stderr("Error: syntax error at or near")
 
 @pytest.mark.parametrize("alias", ["exit", "quit"])
 def test_exit(shell, alias):
@@ -1193,6 +1193,21 @@ def test_an_error_shows_its_place_and_its_hint(shell):
     result.check_stderr("LINE 1: SELECT * FROM event;")
     result.check_stderr("^")
     result.check_stderr('HINT: Did you mean "events"?')
+
+@pytest.mark.parametrize(("statement", "marked"), [
+    ("SELECT * FROM missing", "missing"),
+    ("SELECT missing(1)", "missing(1)"),
+    ("SELECT 1::missing", "missing"),
+    ("SELECT 1 = ANY(2)", "1 = ANY(2)"),
+    ("SELECT CASE WHEN true THEN 1 ELSE DATE '2020-01-01' END", "CASE WHEN true THEN 1 ELSE DATE '2020-01-01' END"),
+    ("SELECT 1 IN (SELECT DATE '2020-01-01')", "(SELECT DATE '2020-01-01')"),
+    ("SELECT named, count(*) FROM (VALUES (1)) t(named)", "named"),
+])
+def test_an_error_marks_all_of_what_it_is_about(shell, statement, marked):
+    result = ShellTest(shell).statement(statement).run()
+    assert result.status_code == 1
+    place = " " * (len("LINE 1: ") + statement.index(marked))
+    result.check_stderr(f"LINE 1: {statement};\n{place}{'^' * len(marked)}\n")
 
 def test_what_the_shell_creates_is_temporary(shell):
     test = (

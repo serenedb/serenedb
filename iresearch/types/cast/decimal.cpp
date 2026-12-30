@@ -20,6 +20,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -74,7 +76,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>
                  : std::string();
   return HandleVectorCastError::Operation<RESULT_TYPE>(
     std::move(error), mask, idx, data.vector_cast_data,
-    HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct DecimalScaleUpOperator {
@@ -226,8 +228,8 @@ static bool DecimalDecimalCastSwitch(Vector& source, Vector& result,
                                                   parameters);
       },
       [&] {
-        throw NotImplementedException(
-          "Unimplemented internal type for decimal");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented internal type for decimal"));
       });
   } else {
     // divide
@@ -238,8 +240,8 @@ static bool DecimalDecimalCastSwitch(Vector& source, Vector& result,
                                                     parameters);
       },
       [&] {
-        throw NotImplementedException(
-          "Unimplemented internal type for decimal");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented internal type for decimal"));
       });
   }
 }

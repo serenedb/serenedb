@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -89,9 +91,9 @@ struct SetSelectionVectorWhere {
     for (idx_t child_idx = 0; child_idx < selection_list.length; child_idx++) {
       auto child_val = child_data[selection_list.offset + child_idx];
       if (!child_val.IsValid()) {
-        throw InvalidInputException(
-          "NULLs are not allowed as list elements in the second input "
-          "parameter.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("NULLs are not allowed as list elements in the "
+                                "second input parameter."));
       }
       if (child_val.GetValue()) {
         result_length++;
@@ -193,9 +195,9 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
     // Set all selected values in the result
     for (idx_t child_idx = 0; child_idx < selection_len; child_idx++) {
       if (!selection_entry_data[selection_offset + child_idx].IsValid()) {
-        throw InvalidInputException(
-          "NULLs are not allowed as list elements in the second input "
-          "parameter.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("NULLs are not allowed as list elements in the "
+                                "second input parameter."));
       }
       OP::SetSelectionVector(result_selection_vec, entry_validity_mask,
                              selection_entry_data, child_idx, offset,

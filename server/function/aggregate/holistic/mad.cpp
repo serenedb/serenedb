@@ -21,7 +21,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -273,8 +274,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
   static void CheckDeviation(const MEDIAN_TYPE& median, const T& deviation) {
     if constexpr (std::is_same_v<MEDIAN_TYPE, timestamp_t>) {
       if (!median.IsFinite() && Interval::GetMicro(deviation) != 0) {
-        throw ConversionException(
-          "Cannot compute the deviation of finite values from infinity");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG(
+            "Cannot compute the deviation of finite values from infinity"));
       }
     }
   }
@@ -439,8 +442,10 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
             type, type);
         },
         [&] {
-          throw NotImplementedException(
-            "Unimplemented Median Absolute Deviation DECIMAL aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
         });
 
     case LogicalTypeId::DATE:
@@ -459,8 +464,9 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
         dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
 
     default:
-      throw NotImplementedException(
-        "Unimplemented Median Absolute Deviation aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
   }
 }
 

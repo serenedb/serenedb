@@ -17,6 +17,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -100,7 +102,8 @@ QuantileBindData::QuantileBindData(ClientContext& context,
     order.push_back(i);
   }
   if (pos && neg) {
-    throw BinderException("QUANTILE parameters must have consistent signs");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("QUANTILE parameters must have consistent signs"));
   }
   desc = (neg > 0);
 
@@ -607,8 +610,9 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
         type.InternalType(),
         [&]<typename T> { return OP::template GetFunction<T, T>(type, type); },
         [&] {
-          throw NotImplementedException(
-            "Unimplemented continuous quantile DECIMAL aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unimplemented continuous quantile DECIMAL aggregate"));
         });
     case LogicalTypeId::DATE: {
       auto function = OP::template GetFunction<date_t, timestamp_t>(
@@ -634,8 +638,8 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
     case LogicalTypeId::INTERVAL:
       return OP::template GetFunction<interval_t, interval_t>(type, type);
     default:
-      throw NotImplementedException(
-        "Unimplemented continuous quantile aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented continuous quantile aggregate"));
   }
 }
 
@@ -690,15 +694,18 @@ AggregateFunction GetContinuousQuantileList(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 static Value CheckQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
-    throw BinderException("QUANTILE parameter cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<double>();
   if (quantile < -1 || quantile > 1) {
-    throw BinderException(
-      "QUANTILE can only take parameters in the range [-1, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("QUANTILE can only take parameters in the range [-1, 1]"));
   }
   if (Value::IsNan(quantile)) {
-    throw BinderException("QUANTILE parameter cannot be NaN");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("QUANTILE parameter cannot be NaN"));
   }
 
   return quantile_val;
@@ -710,7 +717,9 @@ static Value CheckQuantile(const Value& quantile_val) {
 std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.size() < 2) {
-    throw BinderException("QUANTILE requires a range argument between [0, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("QUANTILE requires a range argument between [0, 1]"));
   }
   auto quantile_val = input.GetNonNullConstant(1);
   std::vector<Value> quantiles;

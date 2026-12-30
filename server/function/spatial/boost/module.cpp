@@ -12,6 +12,8 @@
 #include "server/function/spatial/boost/module.hpp"
 
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -161,8 +163,9 @@ void RequireValidAreas(const BoostGeometry& geom) {
         if constexpr (std::is_same_v<G, BoostPolygon> ||
                       std::is_same_v<G, BoostMultiPolygon>) {
           if (!bg::is_empty(g) && !bg::is_valid(g)) {
-            throw InvalidInputException(
-              "Input polygon is not valid (ST_IsValid returns false)");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_MSG("Input polygon is not valid (ST_IsValid returns false)"));
           }
         }
       },

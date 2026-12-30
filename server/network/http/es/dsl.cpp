@@ -701,8 +701,9 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }
@@ -787,7 +788,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
         }
       }
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   return true;
@@ -889,8 +890,9 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
     return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
+  } catch (const irs::SqlError& e) {
+    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+               e.Message());
     return false;
   }
 }

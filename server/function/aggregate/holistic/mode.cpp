@@ -13,7 +13,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate/arena_value.hpp"

@@ -147,8 +147,9 @@ struct ST_ReadSHP {
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
     if (input.inputs[0].IsNull()) {
-      throw BinderException(
-        "ST_ReadSHP cannot take NULL as a file path parameter");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("ST_ReadSHP cannot take NULL as a file path parameter"));
     }
     auto result = std::make_unique<ShapefileBindData>();
     result->file_name = StringValue::Get(input.inputs[0]);

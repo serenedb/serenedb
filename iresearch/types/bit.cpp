@@ -22,7 +22,8 @@
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -56,7 +57,8 @@ void AssignInvalidCharacterError(char c, std::string* error_message) {
   auto error =
     absl::StrCat("Invalid character encountered in string -> bit conversion: '",
                  std::string_view(&c, 1), "'");
-  HandleCastError::AssignError(error, error_message);
+  HandleCastError::AssignError(error, error_message,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
 }
 
 }  // namespace
@@ -406,7 +408,8 @@ void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
 }
 
 void Bit::ThrowDifferentSizes(std::string_view verb) {
-  throw InvalidInputException("Cannot %s bit strings of different sizes", verb);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+                  ERR_MSG("Cannot ", verb, " bit strings of different sizes"));
 }
 
 void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {

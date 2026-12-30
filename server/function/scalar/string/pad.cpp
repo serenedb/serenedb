@@ -13,7 +13,8 @@
 #include <array>
 
 #include "iresearch/types/string_copy.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -121,10 +122,11 @@ void PadFunction(DataChunk& args, ExpressionState& state, Vector& result) {
       return LEFT ? ConcatInlined(inlined, text) : ConcatInlined(text, inlined);
     }
     if (total > string_t::MAX_STRING_SIZE) {
-      throw ObjectSizeException(
-        "Cannot create a string of size: '%d' in %s, the maximum supported "
-        "string size is: '%d'",
-        total, LEFT ? "LPAD" : "RPAD", string_t::MAX_STRING_SIZE);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("Cannot create a string of size: '", total,
+                              "' in ", LEFT ? "LPAD" : "RPAD",
+                              ", the maximum supported string size is: '",
+                              string_t::MAX_STRING_SIZE, "'"));
     }
     return WriteBoundedString(
       StringVector::GetStringHeap(result), total, total + STRING_COPY_SLACK,

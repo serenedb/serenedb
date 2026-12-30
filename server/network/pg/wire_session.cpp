@@ -42,8 +42,6 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/app/lifecycle.hpp"
@@ -194,14 +192,14 @@ bool DeclaredNumericRetyped(const duckdb::PreparedStatement& prepared,
 }
 
 // Rethrow a driven pending query's error iff the drive failed -- the executor
-// signaled EXECUTION_ERROR, or the result captured one. Same typed rethrow as
-// ThrowIfError; the single post-DriveQuery error boundary shared by the simple,
-// extended, and COPY handlers.
+// signaled EXECUTION_ERROR, or the result captured one. The single
+// post-DriveQuery error boundary shared by the simple, extended, and COPY
+// handlers.
 inline void ThrowIfDriveFailed(duckdb::QueryResult& pending,
                                duckdb::QueryResultState status) {
   if (status == duckdb::QueryResultState::EXECUTION_ERROR ||
       pending.HasError()) {
-    pending.GetErrorObject().Throw();
+    irs::ThrowSqlError(pending.GetErrorObject());
   }
 }
 
@@ -808,6 +806,7 @@ std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
     _conn->context->CommitImplicitBlock();
   } catch (const std::exception& exception) {
     auto error = irs::pg::ToSqlError(exception);
+    _conn->context->ProcessError(error, "COMMIT");
     _conn->context->FailBlock();
     return error;
   }
@@ -1211,8 +1210,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
         not_held = co_await HoldCursors();
       }
       if (auto err = CommitImplicitBlock()) {
-        throw irs::SqlException{std::move(*err),
-                                std::source_location::current()};
+        irs::ThrowSqlError(std::move(*err));
       }
     }
     DrainNotices();
@@ -1489,8 +1487,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
   bool closed = false;
   const auto fail = [&](int code, auto&&... msg) {
     closed = true;
-    batches.Fail(irs::pg::SqlError(
-      code, absl::StrCat(std::forward<decltype(msg)>(msg)...)));
+    batches.Fail(irs::MakeSqlError(SQL_ERROR_DATA(
+      ERR_CODE(code), ERR_MSG(std::forward<decltype(msg)>(msg)...))));
   };
   absl::Cleanup close_guard = [&] {
     if (!closed) {
@@ -1848,10 +1846,10 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
     if (!decoded && !error) {
       error =
         format == irs::pg::VarFormat::Binary
-          ? irs::pg::SqlError(
-              ERRCODE_INVALID_BINARY_REPRESENTATION,
-              absl::StrCat("incorrect binary data format in bind parameter ",
-                           i + 1))
+          ? irs::MakeSqlError(SQL_ERROR_DATA(
+              ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+              ERR_MSG("incorrect binary data format in bind parameter ",
+                      i + 1)))
           : irs::pg::InputError(*_connection_ctx, type, field, dctx.failure);
     }
     if (error) {
@@ -2111,9 +2109,8 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                              &hints);
   }();
   if (resolved->HasError()) {
-    auto& error = resolved->GetErrorObject();
-    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-      error.Throw();
+    if (resolved->GetErrorObject().errcode == ERRCODE_QUERY_CANCELED) {
+      resolved->ThrowIfError();
     }
     return plan;
   }
@@ -2460,7 +2457,7 @@ yaclib::Task<> PgWireSession::KeepRest(Portal& portal) {
     ThrowIfDriveFailed(*exec.pending, status);
     FinishDrive(exec.pending);
     exec.pending.Reset();
-  } else if (exec.pending->GetErrorType() == duckdb::ExceptionType::INTERRUPT) {
+  } else if (exec.pending->GetErrorObject().errcode == ERRCODE_QUERY_CANCELED) {
     exec.pending->ThrowIfError();
   }
   exec.kept = std::make_unique<KeptRows>(*_conn->context, *exec.wire);

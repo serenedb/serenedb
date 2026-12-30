@@ -14,6 +14,8 @@
 #include <absl/functional/function_ref.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -49,7 +51,8 @@ ReplacementBinding BindingReplacementGraph::ResolveReplacement(
       result.new_type = replacement->new_type;
     }
   }
-  throw InternalException("Cyclic column binding replacements");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Cyclic column binding replacements"));
 }
 
 bool BindingReplacementGraph::TryAdd(const ReplacementBinding& replacement) {
@@ -87,9 +90,10 @@ bool BindingReplacementGraph::TryAdd(const ReplacementBinding& replacement) {
 
 void BindingReplacementGraph::Add(const ReplacementBinding& replacement) {
   if (!TryAdd(replacement)) {
-    throw InternalException(
-      "Conflicting or cyclic column binding replacement for %s",
-      replacement.old_binding.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Conflicting or cyclic column binding replacement for ",
+              replacement.old_binding.ToString()));
   }
 }
 
@@ -117,8 +121,9 @@ void ColumnBindingReplacer::AddReplacements(
   const std::vector<ColumnBinding>& old_bindings,
   const std::vector<ColumnBinding>& new_bindings) {
   if (old_bindings.size() != new_bindings.size()) {
-    throw InternalException(
-      "Column binding replacement lists must have the same size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Column binding replacement lists must have the same size"));
   }
   irs::containers::ReserveMore(replacement_bindings, old_bindings.size());
   for (idx_t i = 0; i < old_bindings.size(); i++) {
@@ -309,9 +314,11 @@ void ColumnBindingRewrite::RemapProjectionMapStrict(
     selected_origins.reserve(projection_map.size());
     for (auto projection_index : projection_map) {
       if (projection_index.GetIndex() >= child_bindings_before.size()) {
-        throw InternalException(
-          "Projection map references column %llu in a child with %llu columns",
-          projection_index.GetIndex(), child_bindings_before.size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Projection map references column ",
+                  projection_index.GetIndex(), " in a child with ",
+                  child_bindings_before.size(), " columns"));
       }
       select_binding(projection_index.GetIndex());
     }
@@ -326,12 +333,14 @@ void ColumnBindingRewrite::RemapProjectionMapStrict(
   for (auto& binding : selected_bindings) {
     const auto position = layout_after.TryGetPosition(binding);
     if (!position.IsValid()) {
-      throw InternalException(
-        "Binding rewrite lost projected child binding %s (selected %s, child "
-        "output %s)",
-        binding.ToString(),
-        LogicalOperator::ColumnBindingsToString(selected_bindings),
-        LogicalOperator::ColumnBindingsToString(child_bindings_after));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Binding rewrite lost projected child binding ",
+                binding.ToString(), " (selected ",
+                LogicalOperator::ColumnBindingsToString(selected_bindings),
+                ", child output ",
+                LogicalOperator::ColumnBindingsToString(child_bindings_after),
+                ")"));
     }
     new_projection_map.emplace_back(position.GetIndex());
   }
@@ -399,7 +408,8 @@ class OutputBindingResolver {
         break;
       }
       if (path.size() == replacement_count) {
-        throw InternalException("Cyclic column binding replacements");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Cyclic column binding replacements"));
       }
       path.push_back(current);
       steps.emplace_back(*next);
@@ -479,10 +489,11 @@ void ColumnBindingRewrite::ValidateOutput(
   for (auto& binding : old_output) {
     ReplacementBinding resolved(binding, binding);
     if (!resolver.TryResolve(binding, resolved)) {
-      throw InternalException(
-        "Binding rewrite lost output binding %s (resolved to %s, output %s)",
-        binding.ToString(), resolved.new_binding.ToString(),
-        LogicalOperator::ColumnBindingsToString(new_output));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Binding rewrite lost output binding ", binding.ToString(),
+                " (resolved to ", resolved.new_binding.ToString(), ", output ",
+                LogicalOperator::ColumnBindingsToString(new_output), ")"));
     }
   }
 }
@@ -493,8 +504,9 @@ void ColumnBindingRewrite::RewriteChild(
                          BindingReplacementGraph&)>
     rewrite) {
   if (child_index >= op->children.size()) {
-    throw InternalException("Binding rewrite child index %llu out of range",
-                            child_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Binding rewrite child index ", child_index, " out of range"));
   }
   auto projection_map =
     LogicalOperatorVisitor::GetProjectionMap(*op, child_index);
@@ -511,12 +523,14 @@ void ColumnBindingRewrite::RewriteChild(
   BindingReplacementGraph replacements;
   rewrite(op->children[child_index], replacements);
   if (!op->children[child_index]) {
-    throw InternalException("Child rewrite requires a non-null child");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Child rewrite requires a non-null child"));
   }
   if (projection_map && old_child_bindings.empty() &&
       !op->children[child_index]->GetColumnBindings().empty()) {
-    throw InternalException(
-      "Child rewrite cannot preserve an empty implicit projection");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Child rewrite cannot preserve an empty implicit projection"));
   }
   ApplyToChild(op, child_index, std::move(old_child_bindings), replacements);
 }
@@ -536,8 +550,9 @@ void ColumnBindingRewrite::ApplyToChild(
   std::vector<ColumnBinding> old_child_bindings,
   const BindingReplacementGraph& replacements) {
   if (child_index >= op->children.size()) {
-    throw InternalException("Binding rewrite child index %llu out of range",
-                            child_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Binding rewrite child index ", child_index, " out of range"));
   }
   if (replacements.Empty() && !op->HasProjectionMap()) {
     return;
@@ -556,11 +571,11 @@ void ColumnBindingRewrite::ApplyToChild(
     }
     ReplacementBinding resolved(binding, binding);
     if (!resolver.TryResolve(binding, resolved)) {
-      throw InternalException(
-        "Binding rewrite moved child binding %s outside rewritten child output "
-        "%s",
-        binding.ToString(),
-        LogicalOperator::ColumnBindingsToString(new_child_bindings));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Binding rewrite moved child binding ", binding.ToString(),
+                " outside rewritten child output ",
+                LogicalOperator::ColumnBindingsToString(new_child_bindings)));
     }
     binding = resolved.new_binding;
   }

@@ -339,7 +339,7 @@ struct Response {
   }
 };
 
-//! Throws InterruptException when the running query is cancelled meanwhile
+//! Throws irs::QueryCanceled when the running query is cancelled meanwhile
 Response Fetch(const Request& request, const Options& options);
 Response Fetch(Request request, std::string_view body, const Options& options);
 

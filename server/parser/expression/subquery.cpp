@@ -18,7 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/parser/expression/case.hpp"
@@ -57,7 +58,8 @@ std::string SubqueryExpression::ToString() const {
     case SubqueryType::ARRAY:
       return absl::StrCat("ARRAY(", subquery->ToString(), ")");
     default:
-      throw InternalException("Unrecognized type for subquery");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized type for subquery"));
   }
 }
 
@@ -82,8 +84,10 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::ArrayAsScalar() const {
   if (rows->node->type == QueryNodeType::SELECT_NODE) {
     select = downCast<SelectNode>(*rows->node);
     if (select->select_list.size() != 1) {
-      throw BinderException(*this, "Subquery returns %zu columns - expected 1",
-                            select->select_list.size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Subquery returns ", select->select_list.size(),
+                              " columns - expected 1"),
+                      CURSOR_POS(*this));
     }
     value = std::make_unique<PositionalReferenceExpression>(1ULL);
   } else {

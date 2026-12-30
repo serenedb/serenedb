@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -193,7 +194,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Replan(
     handle = entry;
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -211,7 +213,7 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareCustomPlan(
     }
     return prepared;
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(duckdb::ErrorData{ex});
+    return std::make_unique<duckdb::PreparedStatement>(irs::pg::ToSqlError(ex));
   }
 }
 
@@ -223,7 +225,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
   try {
     return PrepareInternal(lock, std::move(statement), types, name);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 
@@ -234,7 +237,8 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::Prepare(
     InitialCleanup(lock);
     return PrepareInternal(lock, ParseStatement(query), types, nullptr);
   } catch (const std::exception& ex) {
-    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query));
+    return std::make_unique<duckdb::PreparedStatement>(Failed(ex, query),
+                                                       query);
   }
 }
 

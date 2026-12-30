@@ -232,8 +232,8 @@ class BulkHandler final : public HttpHandler {
       " SELECT * FROM es_bulk_source(", duckdb::SQLString::ToString(index),
       connector::EsBulkIsParallel(body.size()) ? ", true)" : ")");
     auto prepared = PrepareCached(ctx, PreparedSlotId::EsBulk, sql);
-    if (prepared.error) {
-      WriteSqlError(writer, *prepared.error, index);
+    if (!prepared.statement) {
+      WriteSqlError(writer, prepared.error, index);
       co_return {};
     }
     std::vector<std::vector<connector::EsBulkItem>> items;
@@ -581,12 +581,10 @@ std::string ScrollPageSql(const std::string& relation,
 // Appends `"name":{...}` to the aggregations fragment; each aggregation is
 // one GROUP-BY/aggregate statement over the query's relation and WHERE.
 // false = the error response is already written.
-yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
-                                  const std::string& relation,
-                                  const std::string& where,
-                                  std::string_view index,
-                                  sdb::utils::JsonBuilder& sb,
-                                  http::HttpResponseWriter& writer) {
+yaclib::Task<bool> RunAggregation(
+  RequestContext& ctx, const Aggregation& agg, const std::string& relation,
+  const std::string& where, const FieldTypes& fields, std::string_view index,
+  sdb::utils::JsonBuilder& sb, http::HttpResponseWriter& writer) {
   const auto field = duckdb::SQLQuotedIdentifier::ToString(agg.field);
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
@@ -632,7 +630,12 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
           fn = "approx_count_distinct";
           break;
       }
-      sql = absl::StrCat("SELECT ", fn, "(", field, ") FROM ", relation,
+      const auto type = fields.find(agg.field);
+      const bool adds_dates = (agg.kind == Aggregation::Kind::kAvg ||
+                               agg.kind == Aggregation::Kind::kSum) &&
+                              type != fields.end() && type->second == "date";
+      sql = absl::StrCat("SELECT ", fn, adds_dates ? "(epoch_ms(" : "(", field,
+                         adds_dates ? ")) FROM " : ") FROM ", relation,
                          " WHERE ", filter);
       break;
     }
@@ -957,7 +960,7 @@ class SearchHandler final : public HttpHandler {
           sb.AppendRaw(",");
         }
         if (!co_await RunAggregation(ctx, spec.aggs[i], relation, spec.where,
-                                     index, sb, writer)) {
+                                     fields, index, sb, writer)) {
           co_return {};
         }
       }

@@ -24,6 +24,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/timestamptz/strptime.hpp"
 
@@ -239,7 +241,8 @@ bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
                      FN&& fn) {
   return VisitValueParser<FORM>(
     type, context, std::forward<FN>(fn), [&] -> bool {
-      throw InternalException("No value parser for %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No value parser for ", type.ToString()));
     });
 }
 

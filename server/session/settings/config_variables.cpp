@@ -379,7 +379,7 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
     bytes = duckdb::RuntimeConfig::ParseMemoryLimit(text);
-  } catch (const duckdb::Exception&) {
+  } catch (const irs::SqlError&) {
   }
   if (bytes == 0) {
     duckdb::Settings::ThrowInvalidValue(kMaxWalSizeSetting, text);

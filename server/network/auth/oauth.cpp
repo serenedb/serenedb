@@ -361,7 +361,7 @@ bool ReadJson(utils::JsonParser& json, std::string_view text, T& out) {
     utils::JsonSource source{json.Document()};
     irs::utils::ReadObject(source, out);
     return true;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 }

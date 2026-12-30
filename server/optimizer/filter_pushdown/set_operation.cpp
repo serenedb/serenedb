@@ -120,7 +120,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   } else if (right_empty && setop.setop_all) {
     // right child is empty result
@@ -137,7 +138,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
         // intersect: if any child is empty, return empty result itself
         return std::make_unique<LogicalEmptyResult>(std::move(op));
       default:
-        throw InternalException("Unsupported set operation");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation"));
     }
   }
   return op;

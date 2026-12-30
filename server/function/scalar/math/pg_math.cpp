@@ -47,6 +47,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -414,7 +415,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("interval out of range"));
       }
       if (stride_us <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("stride must be greater than zero"));
       }
       int64_t diff = 0;
@@ -1014,7 +1015,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   }
   switch (type.id()) {
     case duckdb::LogicalTypeId::UNKNOWN:
-      throw duckdb::ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case duckdb::LogicalTypeId::INTEGER_LITERAL:
       type = duckdb::IntegerLiteral::GetType(type);
       break;
@@ -1155,6 +1156,7 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
       if (type == duckdb::LogicalType::TIMESTAMP) {
         func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
       }
+      func.SetFallible();
       set.AddFunction(std::move(func));
     }
     loader.AddFunction(std::move(set));

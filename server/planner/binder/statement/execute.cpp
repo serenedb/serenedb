@@ -32,9 +32,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -63,7 +62,7 @@ using Arguments = identifier_map_t<BoundParameterData>;
 struct RefusedArgument {
   Identifier name;
   LogicalType wanted;
-  ErrorData error;
+  std::exception_ptr error;
   bool has_cast;
 };
 
@@ -113,7 +112,8 @@ BoundParameterData Evaluate(Binder& binder,
                             std::unique_ptr<ParsedExpression>& argument) {
   const bool is_literal =
     argument->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  ConstantBinder constant{binder, binder.context, "EXECUTE statement"};
+  ConstantBinder constant{binder, binder.context, "EXECUTE statement",
+                          ERRCODE_UNDEFINED_COLUMN};
   const auto bound = constant.Bind(argument);
   if (!is_literal) {
     auto value =
@@ -189,7 +189,7 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
               " cannot be coerced to the expected type ",
               sdb::catalog::TypeName(names, type)),
       ERR_HINT("You will need to rewrite or cast the expression."),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   const auto cast = BoundCastExpression::AddCastToType(
     binder, std::make_unique<BoundConstantExpression>(value), type);
@@ -252,8 +252,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     }
     try {
       Convert(*this, name, WithoutModifiers(type), false, location, argument);
-    } catch (const std::exception& ex) {
-      refused.emplace_back(name, type, ErrorData{ex},
+    } catch (const irs::SqlError&) {
+      refused.emplace_back(name, type, std::current_exception(),
                            CastFunctionSet::Get().HasCast(
                              context, argument.GetValue().type(), type));
     }
@@ -319,22 +319,26 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       refused,
       [](const RefusedArgument& argument) { return !argument.has_cast; });
     auto failing_casts = std::numeric_limits<size_t>::max();
+    bool is_planned = false;
     try {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
         failing_casts = CountFailingCasts(*plan);
       }
-      if (!plan_again(&arguments, false)) {
-        throw ParameterNotResolvedException();
+      is_planned = plan_again(&arguments, false);
+    } catch (const irs::SqlError&) {
+      if (refused.empty()) {
+        throw;
       }
-    } catch (const std::exception&) {
-      if (!refused.empty()) {
-        refused.front().error.Throw();
+    }
+    if (!is_planned) {
+      if (refused.empty()) {
+        throw irs::ParameterNotResolved();
       }
-      throw;
+      std::rethrow_exception(refused.front().error);
     }
     if (lacks_cast != refused.end() &&
         CountFailingCasts(*plan) > failing_casts) {
-      lacks_cast->error.Throw();
+      std::rethrow_exception(lacks_cast->error);
     }
     for (const auto& argument : refused) {
       const auto parameter = prepared->value_map.find(argument.name);
@@ -343,7 +347,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         parameter->second->return_type == argument.wanted;
       if (is_wanted_still ||
           (stored->properties.bound_all_parameters && has_other_columns())) {
-        argument.error.Throw();
+        std::rethrow_exception(argument.error);
       }
     }
     if (changes_result()) {

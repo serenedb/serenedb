@@ -21,6 +21,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -397,17 +399,20 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
     const auto centroid_list = entry.template GetChildValue<3>();
     if (!count_entry.IsValid() || !min_entry.IsValid() ||
         !max_entry.IsValid() || !centroid_list.IsValid()) {
-      throw InvalidInputException(
-        "Invalid approx_quantile state - the state fields cannot be NULL");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG(
+          "Invalid approx_quantile state - the state fields cannot be NULL"));
     }
     if (std::isnan(min_entry.GetValue()) || std::isnan(max_entry.GetValue())) {
-      throw InvalidInputException(
-        "Invalid approx_quantile state - min and max cannot be NaN");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid approx_quantile state - min and max cannot be NaN"));
     }
     if (count_entry.GetValue() != 0 && centroid_list.GetListLength() == 0) {
-      throw InvalidInputException(
-        "Invalid approx_quantile state - non-zero count requires at least one "
-        "centroid");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_quantile state - non-zero count "
+                              "requires at least one centroid"));
     }
     std::vector<duckdb_tdigest::Centroid> centroids;
     centroids.reserve(centroid_list.GetListLength());
@@ -417,28 +422,31 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
       const auto weight_entry = centroid_entry.template GetChildValue<1>();
       if (!centroid_entry.IsValid() || !mean_entry.IsValid() ||
           !weight_entry.IsValid()) {
-        throw InvalidInputException(
-          "Invalid approx_quantile state - the centroids cannot be NULL");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG(
+            "Invalid approx_quantile state - the centroids cannot be NULL"));
       }
       const auto mean = mean_entry.GetValue();
       const auto weight = weight_entry.GetValue();
       if (std::isnan(mean) || !(weight > 0) || !std::isfinite(weight)) {
-        throw InvalidInputException(
-          "Invalid approx_quantile state - centroids must have a mean and a "
-          "positive finite weight");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid approx_quantile state - centroids must have a mean "
+                  "and a positive finite weight"));
       }
       if (!centroids.empty() && mean < centroids.back().mean) {
-        throw InvalidInputException(
-          "Invalid approx_quantile state - centroids must be sorted by their "
-          "mean");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid approx_quantile state - centroids "
+                                "must be sorted by their mean"));
       }
       total_weight += weight;
       centroids.emplace_back(mean, weight);
     }
     if (!std::isfinite(total_weight)) {
-      throw InvalidInputException(
-        "Invalid approx_quantile state - the total centroid weight must be "
-        "finite");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid approx_quantile state - the total "
+                              "centroid weight must be finite"));
     }
     state.pos = count_entry.GetValue();
     state.h = input.allocator.Make<duckdb_tdigest::TDigest>(
@@ -483,15 +491,18 @@ AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
 
 float CheckApproxQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
-    throw BinderException("APPROXIMATE QUANTILE parameter cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<float>();
   if (Value::IsNan(quantile)) {
-    throw BinderException("APPROXIMATE QUANTILE parameter cannot be NaN");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NaN"));
   }
   if (quantile < 0 || quantile > 1) {
-    throw BinderException(
-      "APPROXIMATE QUANTILE can only take parameters in range [0, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("APPROXIMATE QUANTILE can only take parameters in range [0, 1]"));
   }
 
   return quantile;

@@ -59,10 +59,12 @@ BoundStatement Binder::Bind(SetVariableStatement& stmt) {
   std::unique_ptr<LogicalOperator> op;
   if (stmt.scope != SetScope::VARIABLE) {
     CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "SET LOCAL");
-    ConstantBinder default_binder(*this, context, "SET value");
+    ConstantBinder default_binder(*this, context, "SET value",
+                                  ERRCODE_SYNTAX_ERROR, ERRCODE_SYNTAX_ERROR);
     auto bound_value = default_binder.Bind(stmt.value);
     if (bound_value->HasParameter()) {
-      throw NotImplementedException("SET statements cannot have parameters");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("SET statements cannot have parameters"));
     }
     value = ExpressionExecutor::EvaluateScalar(context, *bound_value, true);
   } else {
@@ -71,7 +73,8 @@ BoundStatement Binder::Bind(SetVariableStatement& stmt) {
     select_node->from_table = std::make_unique<EmptyTableRef>();
     auto bound_select = Bind(*select_node);
     if (bound_select.types.size() > 1) {
-      throw BinderException("SET variable expected a single input");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("SET variable expected a single input"));
     }
     op = std::move(bound_select.plan);
   }
@@ -150,7 +153,8 @@ BoundStatement Binder::Bind(SetStatement& stmt) {
       return Bind(set_stmt);
     }
     default:
-      throw NotImplementedException("Type not implemented for SetType");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Type not implemented for SetType"));
   }
 }
 

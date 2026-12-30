@@ -26,7 +26,7 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/s3/store.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/file_opener.hpp"
@@ -114,20 +114,20 @@ TEST(S3RequestTest, owns_transport_and_authentication_headers) {
     http::Options options{.extra_headers = {{header, "override"}}};
     EXPECT_THROW(
       S3Store(SignedConfig(), "bucket", options, nullptr, "s3://bucket/"),
-      duckdb::InvalidInputException)
+      irs::InvalidParameterValue)
       << header;
   }
   http::Options duplicate{
     .extra_headers = {{"x-amz-meta-key", "one"}, {"X-Amz-Meta-Key", "two"}}};
   EXPECT_THROW(
     S3Store(SignedConfig(), "bucket", duplicate, nullptr, "s3://bucket/"),
-    duckdb::InvalidInputException);
+    irs::InvalidParameterValue);
   for (auto header : {"X-Goog-User-Project", "x-goog-if-generation-match",
                       "x-goog-copy-source"}) {
     http::Options options{.extra_headers = {{header, "override"}}};
     EXPECT_THROW(S3Store(SignedConfig(Kind::Gcs), "bucket", options, nullptr,
                          "gs://bucket/"),
-                 duckdb::InvalidInputException);
+                 irs::InvalidParameterValue);
     S3Store store{SignedConfig(), "bucket", options, nullptr, "s3://bucket/"};
     EXPECT_EQ(Prepare(store, {}).headers.Find(header), "override");
   }
@@ -233,10 +233,10 @@ TEST(S3RequestTest, generation_conditions_are_signed_and_provider_specific) {
   EXPECT_TRUE(request.url.ends_with("/key?generation=115"));
   EXPECT_FALSE(request.headers.Contains("x-goog-if-generation-match"));
   EXPECT_THROW(s3.Select(explicit_version, {.version = &generation}),
-               duckdb::InvalidInputException);
+               irs::FeatureNotSupported);
   EXPECT_THROW(s3.Select(check, {.condition = Condition::Generation,
                                  .condition_value = "115"}),
-               duckdb::InvalidInputException);
+               irs::FeatureNotSupported);
 }
 
 TEST(S3RequestTest, encryption_headers_depend_on_operation) {

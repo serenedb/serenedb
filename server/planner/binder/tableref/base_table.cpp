@@ -35,6 +35,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -380,6 +381,9 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   }
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
+  if (expression->HasParameter()) {
+    throw irs::ParameterNotResolved{};
+  }
   return std::make_unique<BoundAtClause>(
     at_clause->Unit(),
     ExpressionExecutor::EvaluateScalar(context, *expression));
@@ -394,7 +398,7 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
       ERR_HINT("If this file is a supported file format you can explicitly use "
                "the reader functions, such as read_csv, read_json or "
                "read_parquet"),
-      CURSOR_POS(file.query_location.CursorPosition()));
+      CURSOR_POS(file.query_location));
   }
   if (!file.alias.empty()) {
     reader->alias = file.alias;
@@ -799,11 +803,19 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
     });
   }();
   if (!found && cte) {
+    if (cte->IsOutsideRecursiveTerm()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_RECURSION),
+        ERR_MSG("recursive query \"", ref.Table().GetIdentifierName(),
+                "\" does not have the form non-recursive-term UNION [ALL] "
+                "recursive-term"),
+        CURSOR_POS(ref.query_location));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("Circular reference to CTE \"", ref.Table().GetIdentifierName(),
               "\", use WITH RECURSIVE to use recursive CTEs."),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (!found && !ref.reference && use == TableRefUse::READ &&
       !name.IsQualified() && !GetRecorder()) {

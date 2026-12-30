@@ -98,6 +98,12 @@ def test_a_fixer_rewrites_the_file(check, name, path, text, fixed):
      "struct A {\n  bool a;\n  class B {\n   private:\n    int x;\n  };\n  void* p;\n  bool b;\n};\n", 2, "order: a, b"),
     ("check-small-members", "server/a.hpp",
      "#if X\nstruct A {\n#else\nstruct A : B {\n#endif\n  bool a;\n  void* p;\n  bool b;\n};\n", 6, "order: a, b"),
+    ("check-no-raw-throw", "server/a.cpp", 'namespace duckdb {\nthrow IOException("x");\n', 2, "THROW_SQL_ERROR"),
+    ("check-no-raw-throw", "iresearch/a.cpp", 'namespace irs {\nthrow std::invalid_argument{"x"};\n', 2,
+     "THROW_SQL_ERROR"),
+    ("check-no-raw-throw", "iresearch/a.l", "%{\n#define YY_FATAL_ERROR(msg) throw std::runtime_error(msg)\n%}\n", 2,
+     "THROW_SQL_ERROR"),
+    ("check-no-raw-throw", "iresearch/a.y", "%%\nquery: { throw std::logic_error{$1}; }\n", 2, "THROW_SQL_ERROR"),
     ("check-snake-case-filenames", "server/icu-casts.cpp", "", None, "not snake_case"),
     ("check-cpp-extensions", "server/a.h", "", None, "use .hpp"),
     ("check-cpp-extensions", "server/a.tpp", "", None, "use .hpp"),
@@ -119,7 +125,7 @@ def test_a_check_names_the_place(check, name, path, text, line, words):
 @pytest.mark.parametrize("path, text", [
     ("server/a.hpp", LICENSE + "\n#pragma once\n\n// std::stoi(s) throw X{}\nauto s = R\"(throw std::ranges::sort(v))\";\n"),
     ("server/a.cpp", LICENSE + "\nvoid f() {\n  try {\n  } catch (...) {\n    throw;\n  }\n"
-                               "  throw irs::SqlException{1};\n}\n"),
+                               "  throw irs::ParameterNotResolved{};\n  throw std::bad_alloc{};\n}\n"),
     ("server/a.cpp", LICENSE + "\nint a = 10'000;\nauto f = [&] mutable { return 'x'; };\nenum class E { X, };\n"),
     ("tests/drivers/c/client.h", LICENSE + "\n#pragma once\n\nint x;\n"),
     ("tests/sqllogic/a.test", "query I\nSELECT $${a}$$, $${'a'=1}$$\n----\n"),

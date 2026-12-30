@@ -16,6 +16,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/binder.hpp"
@@ -38,7 +41,8 @@
 namespace duckdb {
 
 std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
-  const ParsedExpression& input, idx_t depth, ErrorData& error) {
+  const ParsedExpression& input, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   const bool aggregate = inside_aggregate;
   const auto bound_columns = GetBoundColumns().size();
   inside_aggregate = true;
@@ -66,8 +70,9 @@ BindResult BaseSelectBinder::BindExpression(
       }
       return BindColumnRef(expr_ptr, depth, root_expression);
     case ExpressionClass::DEFAULT:
-      return BindResult(BinderException::Unsupported(
-        expr, "SELECT clause cannot contain DEFAULT clause"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("SELECT clause cannot contain DEFAULT clause"),
+                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BindWindowExpression(downCast<WindowExpression>(expr), depth);
     default:
@@ -206,8 +211,10 @@ bool BaseSelectBinder::IsDeterminedByGroups(const Expression& value) {
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
                                                   idx_t depth) {
   if (node.groups.group_expressions.empty()) {
-    return BindResult(
-      BinderException(op, "GROUPING statement cannot be used without groups"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
+      ERR_MSG("GROUPING statement cannot be used without groups"),
+      CURSOR_POS(op));
   }
   std::vector<ProjectionIndex> group_indexes;
   if (op.GetChildren().empty()) {
@@ -220,15 +227,21 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
       ExpressionBinder::QualifyColumnNames(binder, child);
       auto idx = TryBindGroup(*child);
       if (!idx.IsValid()) {
-        return BindResult(BinderException(
-          op, "GROUPING child %s must be a grouping column", child->GetName()));
+        return BIND_ERROR(
+          ERR_CODE(ERRCODE_GROUPING_ERROR),
+          ERR_MSG("GROUPING child ",
+                  SQLQuotedIdentifier::ToString(child->GetName()),
+                  " must be a grouping column"),
+          CURSOR_POS(op));
       }
       group_indexes.push_back(idx);
     }
   }
   if (group_indexes.size() >= 64) {
-    return BindResult(BinderException(
-      op, "GROUPING statement cannot have more than 64 groups"));
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
+      ERR_MSG("GROUPING statement cannot have more than 64 groups"),
+      CURSOR_POS(op));
   }
   auto name = op.HasAlias()
                 ? op.GetAlias()

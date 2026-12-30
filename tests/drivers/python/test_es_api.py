@@ -1399,6 +1399,42 @@ def test_metric_values_render_per_type(conn, typed):
     assert '"min_t":{"value":null}' in raw
 
 
+def test_date_metrics_are_epoch_milliseconds(conn, typed):
+    payload = '{"index":{"_id":"3"}}\n{"t": 1577836800126}\n'
+    status, body = _bulk(conn, typed, payload.encode(), refresh=True)
+    assert status == 200 and not body["errors"], body
+    status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
+        "avg_t": {"avg": {"field": "t"}},
+        "sum_t": {"sum": {"field": "t"}},
+        "max_t": {"max": {"field": "t"}},
+    }})
+    assert status == 200, raw
+    aggs = json.loads(raw)["aggregations"]
+    assert aggs["avg_t"]["value"] == 1577836800124.5
+    assert aggs["sum_t"]["value"] == 1577836800123 + 1577836800126
+    assert aggs["max_t"]["value"] == 1577836800126
+
+
+@pytest.mark.parametrize("body, error", [
+    ({"query": {"range": {"t": {"gte": "soon"}}}}, "parsing_exception"),
+    ({"query": {"range": {"t": {"gte": "2026-02-30"}}}}, "parsing_exception"),
+    ({"query": {"term": {"t": "soon"}}}, "parsing_exception"),
+    ({"query": {"term": {"i": "x"}}}, "mapper_parsing_exception"),
+    ({"query": {"range": {"b": {"gte": "x"}}}}, "mapper_parsing_exception"),
+    ({"aggs": {"a": {"sum": {"field": "k"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"avg": {"field": "b"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"date_histogram": {
+        "field": "i", "calendar_interval": "day"}}}}, "query_shard_exception"),
+    ({"aggs": {"a": {"max": {"field": "absent"}}}}, "query_shard_exception"),
+])
+def test_a_search_that_does_not_fit_the_field_is_a_bad_request(conn, typed, body, error):
+    status, raw = _raw_search(conn, typed, {"size": 0, **body})
+    assert status == 400, raw
+    answer = json.loads(raw)
+    assert (answer["status"], answer["error"]["type"]) == (400, error)
+    assert "LINE 1" not in answer["error"]["reason"]
+
+
 # --- aggregations + scroll ---------------------------------------------------
 
 

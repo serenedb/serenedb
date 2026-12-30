@@ -36,12 +36,14 @@ std::string FormatName(const GenericCopyOption& option) {
                                ExpressionType::VALUE_DEFAULT) {
       return ProfilerPrintFormat::Default().format;
     }
-    throw InvalidInputException(
-      "FORMAT requires a single format name, e.g. FORMAT json");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("FORMAT requires a single format name, e.g. FORMAT json"));
   }
   const auto& name = option.children[0];
   if (name.type().id() != LogicalTypeId::VARCHAR) {
-    throw InvalidInputException("Expected a string as argument to FORMAT");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Expected a string as argument to FORMAT"));
   }
   return absl::AsciiStrToLower(name.GetValue<std::string>());
 }
@@ -89,14 +91,14 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
     const auto name = absl::AsciiStrToLower(option.name.GetIdentifierName());
     if (name == "format") {
       if (format) {
-        throw InvalidInputException(
-          "FORMAT can not be provided more than once");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("FORMAT can not be provided more than once"));
       }
       format = FormatName(option);
     } else if (name == "sql") {
       if (sql || !option.children.empty() || option.expression) {
-        throw InvalidInputException(
-          "SQL must be provided once without arguments");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("SQL must be provided once without arguments"));
       }
       sql = true;
     } else if (name == "analyze") {
@@ -142,8 +144,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
     analyze ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
   if (sql) {
     if (format || analyze) {
-      throw InvalidInputException(
-        "EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT"));
     }
     transformer.PivotEntryCheck("EXPLAIN (SQL) statement");
     type = ExplainType::EXPLAIN_SQL;

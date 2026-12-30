@@ -107,7 +107,7 @@ OutText ShortestName(const Session& session, Oid schema, NameSet set,
 std::nullopt_t Miss(irs::pg::SqlErrorData* soft_error,
                     irs::pg::SqlErrorData error) {
   if (!soft_error) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
+    irs::ThrowSqlError(std::move(error));
   }
   *soft_error = std::move(error);
   return std::nullopt;
@@ -1296,6 +1296,11 @@ std::optional<uint64_t> NamespaceIn(const Session& session,
   auto parts = ParseParts(text, soft_error);
   if (!parts) {
     return std::nullopt;
+  }
+  if (parts->size() > 3 ||
+      (parts->size() == 3 && parts->front() != catalog::kTemporarySchema)) {
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_NAME),
+                                           ERR_MSG("invalid name syntax")));
   }
   const auto name = duckdb::QualifiedName::SchemaFromParts(std::move(*parts));
   const auto* found =

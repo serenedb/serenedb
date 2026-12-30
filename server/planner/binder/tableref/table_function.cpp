@@ -34,6 +34,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -462,7 +463,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("function ", function.GetName(), "() is for internal use only"),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -478,7 +479,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(option, " is not allowed in a stored definition"),
                       ERR_DETAIL("It creates tables in pg_temp."),
-                      CURSOR_POS(ref.query_location.CursorPosition()));
+                      CURSOR_POS(ref.query_location));
     }
   }
   std::unique_ptr<FileScan> file_scan;
@@ -623,7 +624,7 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input_types = result.input.types;
     if (waits_for_values) {
       if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw ParameterNotResolvedException{};
+        throw irs::ParameterNotResolved{};
       }
       parameters->rebind |= reads_no_columns;
     }
@@ -637,7 +638,7 @@ CallArguments Binder::BindArguments(const Object& function,
   }
   for (auto& argument : arguments) {
     auto& expression = argument.GetExpressionMutable();
-    const auto location = expression->GetQueryLocation().CursorPosition();
+    const auto location = expression->GetQueryLocation();
     auto name = argument.GetName();
     if (expression->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
       auto& comparison = downCast<ComparisonExpression>(*expression);
@@ -665,7 +666,7 @@ CallArguments Binder::BindArguments(const Object& function,
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
     if (bound->HasParameter()) {
-      throw ParameterNotResolvedException{};
+      throw irs::ParameterNotResolved{};
     }
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
@@ -708,7 +709,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   FunctionBinder binder{*this};
   std::vector<Value> parameters;
   named_argument_map_t named_parameters;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
       ? binder.BindFunction(name, functions, arguments.input_types, error)
@@ -716,8 +717,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                             arguments.named, parameters, named_parameters,
                             error);
   if (!chosen.IsValid()) {
-    error.AddQueryLocation(ref);
-    error.Throw();
+    SetLocation(*error, ref);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
 

@@ -14,8 +14,11 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/speculate.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -231,12 +234,13 @@ static void VerifyNullHandling(const BoundFunctionExpression& expr,
   auto result_validity = result.Validity();
   for (idx_t i = 0; i < count; i++) {
     if (!combined_mask.RowIsValid(i) && result_validity.IsValid(i)) {
-      throw InternalException(
-        "VerifyNullHandling failed for scalar function %s: row %d has a NULL "
-        "argument but the result is "
-        "not NULL - functions with default NULL handling should return NULL "
-        "for any NULL input",
-        expr.Function().GetName(), i);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "VerifyNullHandling failed for scalar function ",
+          SQLQuotedIdentifier::ToString(expr.Function().GetName()), ": row ", i,
+          " has a NULL argument but the result is not NULL - functions with "
+          "default NULL handling should return NULL for any NULL input"));
     }
   }
 }
@@ -344,8 +348,11 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression& expr,
     } else if (all_constant && expr.Function().HasSelectCallback()) {
       ExecuteConstantSelectFunction(expr, arguments, *state, result);
     } else {
-      throw InternalException("Scalar function %s has no execution callback",
-                              expr.Function().GetName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Scalar function ",
+                SQLQuotedIdentifier::ToString(expr.Function().GetName()),
+                " has no execution callback"));
     }
   }
   if (all_constant) {

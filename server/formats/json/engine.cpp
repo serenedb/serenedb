@@ -38,6 +38,8 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -199,8 +201,7 @@ bool ParseJsonPath(const Value& key, std::vector<std::string>& path) {
       len == 0 || text[0] != '$') {
     return false;
   }
-  for (auto& element :
-       JSONCommon::ParsePathElements(text.c_str(), len, false)) {
+  for (auto& element : JSONCommon::ParsePathElements(text.c_str(), len)) {
     if (element.type != JSONPathElementType::KEY || element.key.empty()) {
       return false;
     }
@@ -800,8 +801,9 @@ bool JsonScanGlobal::Claim(idx_t& unit, idx_t& begin) {
 }
 
 static void ThrowJsonError(const std::string& message, idx_t line) {
-  throw InvalidInputException(
-    absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}}));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}})));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {
@@ -814,11 +816,11 @@ void JsonScanGlobal::AddError(idx_t unit, idx_t record, std::string message) {
 }
 
 void JsonScanGlobal::ThrowObjectSizeError(idx_t object_size) const {
-  throw InvalidInputException(
-    "\"maximum_object_size\" of %llu bytes exceeded while reading file \"%s\" "
-    "(>%llu bytes)."
-    "\n Try increasing \"maximum_object_size\".",
-    options.maximum_object_size, source->Path(), object_size);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("\"maximum_object_size\" of ", options.maximum_object_size,
+            " bytes exceeded while reading file \"", source->Path(), "\" (>",
+            object_size, " bytes).\n Try increasing \"maximum_object_size\"."));
 }
 
 JsonScan::JsonScan(JsonScanGlobal& global_p)
@@ -1109,35 +1111,38 @@ void JsonScan::SkipArrayStart() {
     idx_t features_offset;
     if (!FindFeatureCollectionArray(data + cursor, size - cursor,
                                     features_offset)) {
-      throw InvalidInputException(
-        "Expected a GeoJSON FeatureCollection in file \"%s\"",
-        global.source->Path());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Expected a GeoJSON FeatureCollection in file \"",
+                              global.source->Path(), "\""));
     }
     cursor += features_offset;
   }
   if (data[cursor] != '[') {
-    throw InvalidInputException(
-      "Expected top-level JSON array with format='array', but first character "
-      "is '%c' in file \"%s\"."
-      "\n Try setting format='auto' or format='newline_delimited'.",
-      data[cursor], global.source->Path());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Expected top-level JSON array with format='array', but first "
+        "character is '",
+        std::string_view(data + cursor, 1), "' in file \"",
+        global.source->Path(),
+        "\".\n Try setting format='auto' or format='newline_delimited'."));
   }
   cursor++;
   SkipBlank();
   if (cursor >= size) {
-    throw InvalidInputException(
-      "Missing closing brace ']' in JSON array with format='array' in file "
-      "\"%s\"",
-      global.source->Path());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Missing closing brace ']' in JSON array with "
+                            "format='array' in file \"",
+                            global.source->Path(), "\""));
   }
   if (data[cursor] == ']') {
     cursor++;
     SkipBlank();
     if (cursor != size && !global.features_prefix) {
-      throw InvalidInputException(
-        "Empty array with trailing data when parsing JSON array with "
-        "format='array' in file \"%s\"",
-        global.source->Path());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Empty array with trailing data when parsing "
+                              "JSON array with format='array' in file \"",
+                              global.source->Path(), "\""));
     }
     cursor = size;
     done = true;
@@ -2038,9 +2043,10 @@ JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row,
                : JsonRecordResult::SYNTAX;
     }
     if (result == JsonRecordResult::SYNTAX) {
-      throw InternalException(
-        "JSON that parses does not decode: %s",
-        std::string_view(data + starts[record], lengths[record]));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON that parses does not decode: ",
+                std::string_view(data + starts[record], lengths[record])));
     }
   }
   if (result == JsonRecordResult::CONVERSION) {
@@ -2420,8 +2426,9 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
         result = Rewrite(start, len, found, JsonDirectPass::ALL, vectors, error,
                          parsed);
         if (parsed && result == JsonRecordResult::SYNTAX) {
-          throw InternalException("JSON that parses does not decode: %s",
-                                  std::string_view(start, len));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("JSON that parses does not decode: ",
+                                  std::string_view(start, len)));
         }
       }
     } else {
@@ -2435,11 +2442,12 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
           global.format == JSONFormat::NEWLINE_DELIMITED) {
         continue;
       }
-      throw InvalidInputException(
-        "Malformed JSON in file \"%s\", at byte %llu in %s at file offset "
-        "%llu: %s",
-        global.source->Path(), error.position + 1, UnitName(global.format),
-        offset, error.message);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Malformed JSON in file \"", global.source->Path(),
+                "\", at byte ", error.position + 1, " in ",
+                UnitName(global.format), " at file offset ", offset, ": ",
+                error.message));
     }
     if (result == JsonRecordResult::CONVERSION) {
       failed = true;
@@ -2452,8 +2460,9 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
     found++;
   }
   if (failed) {
-    throw InvalidInputException("JSON transform error in file \"%s\": %s",
-                                global.source->Path(), failure);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("JSON transform error in file \"",
+                            global.source->Path(), "\": ", failure));
   }
   if (columns.file_row_number != DConstants::INVALID_INDEX) {
     auto numbers =
@@ -2483,9 +2492,10 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
         success = decoder.Finish(global.column_nodes[column], found) && success;
       }
       if (!success) {
-        throw InvalidInputException("JSON transform error in file \"%s\": %s",
-                                    global.source->Path(),
-                                    transform_options.error_message);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("JSON transform error in file \"", global.source->Path(),
+                  "\": ", transform_options.error_message));
       }
     }
   }

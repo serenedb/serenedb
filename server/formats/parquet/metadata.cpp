@@ -36,7 +36,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -203,8 +204,9 @@ static Value ConvertParquetGeoStatsTypes(
   GeometryTypeSet type_set = GeometryTypeSet::Empty();
   for (const auto type : stats.geospatial_types) {
     if (!type_set.TryAddWKBType(type)) {
-      throw InvalidInputException(
-        "Unsupported geometry type in Parquet geo metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Unsupported geometry type in Parquet geo metadata"));
     }
   }
   std::vector<Value> types;
@@ -412,11 +414,11 @@ class ParquetRowGroupMetadataProcessor {
     const auto row_group_idx = row_idx / column_schemas.size();
     auto& row_group = reader.GetFileMetadata()->row_groups[row_group_idx];
     if (row_group.columns.size() != column_schemas.size()) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Row group %llu has "
-        "%llu columns instead of %llu",
-        reader.file.path, row_group_idx, row_group.columns.size(),
-        column_schemas.size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Failed to read file \"", reader.file.path,
+                              "\": metadata is corrupt. Row group ",
+                              row_group_idx, " has ", row_group.columns.size(),
+                              " columns instead of ", column_schemas.size()));
     }
     auto& chunk = row_group.columns[column_idx];
     return {
@@ -731,8 +733,9 @@ void ParquetBloomProbeProcessor::Initialize(ClientContext& context,
     return entry.name == probe_column_name;
   });
   if (column == reader.columns.end()) {
-    throw InvalidInputException("Column %s not found in %s", probe_column_name,
-                                reader.file.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Column ", probe_column_name, " not found in ",
+                            reader.file.path));
   }
   probe_column_idx = static_cast<idx_t>(column - reader.columns.begin());
 
@@ -796,8 +799,9 @@ struct ParquetMetadataScan {
       auto probe_bind_data = std::make_unique<ParquetBloomProbeBindData>();
       D_ASSERT(input.inputs.size() == 3);
       if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
-        throw InvalidInputException(
-          "Can't have NULL parameters for parquet_bloom_probe");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("Can't have NULL parameters for parquet_bloom_probe"));
       }
       probe_bind_data->probe_column_name =
         input.inputs[1]

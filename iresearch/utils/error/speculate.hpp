@@ -11,10 +11,9 @@
 
 #pragma once
 
-#include <exception>
+#include <new>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace duckdb {
 
@@ -22,10 +21,11 @@ bool Speculate(auto&& evaluate) {
   try {
     evaluate();
     return true;
-  } catch (const std::exception& ex) {
-    if (Exception::IsSystemError(ErrorData(ex).Type())) {
-      throw;
-    }
+  } catch (const irs::StatementAborted&) {
+    throw;
+  } catch (const std::bad_alloc&) {
+    throw;
+  } catch (...) {
     return false;
   }
 }

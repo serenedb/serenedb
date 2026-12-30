@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
 #include <span>
@@ -163,7 +164,7 @@ static std::unique_ptr<RenderTreeNode> CreateNode(const ProfilingNode& op) {
   result->extra_text[RenderTreeNode::CARDINALITY] =
     absl::StrCat(info.elements_returned);
   result->extra_text[RenderTreeNode::TIMING] =
-    StringUtil::Format("%.6fs", info.time);
+    absl::StrFormat("%.6fs", info.time);
   return result;
 }
 

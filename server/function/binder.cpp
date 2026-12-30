@@ -203,34 +203,32 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
          value.IsNull();
 }
 
-bool TakesMember(const Call& call) {
-  if (call.positional.empty() || !call.named.empty()) {
-    return false;
-  }
-  const auto& whole = call.positional[0]->GetReturnType();
-  if (call.positional.size() == 1) {
+bool TakesMember(ClientContext& context, const BoundScalarFunction& function,
+                 std::span<const std::unique_ptr<Expression>> arguments) {
+  const auto& whole = arguments[0]->GetReturnType();
+  if (arguments.size() == 1) {
     return whole.id() == LogicalTypeId::UNION;
   }
+  Value member;
   if ((whole.id() != LogicalTypeId::STRUCT &&
        whole.id() != LogicalTypeId::TUPLE &&
        whole.id() != LogicalTypeId::UNION) ||
-      call.positional.size() != 2) {
-    return false;
-  }
-  const auto* member =
-    BoundConstantExpression::TryGetNotNull(*call.positional[1]);
-  if (!member) {
+      arguments.size() != 2 || !arguments[1]->IsFoldable() ||
+      !ExpressionExecutor::TryEvaluateFoldable(context, *arguments[1],
+                                               member) ||
+      member.IsNull()) {
     return false;
   }
   const auto& members = StructType::GetChildTypes(whole);
-  if (member->type().IsIntegral()) {
-    const auto place = member->GetValue<int64_t>();
-    return place > 0 && static_cast<size_t>(place) <= members.size();
+  if (member.type().IsIntegral()) {
+    const bool has_places =
+      whole.id() == LogicalTypeId::TUPLE ||
+      function.GetArguments()[0].id() != LogicalTypeId::TUPLE;
+    const auto place = member.GetValue<int64_t>();
+    return has_places && place > 0 &&
+           static_cast<size_t>(place) <= members.size();
   }
-  if (member->type().InternalType() != PhysicalType::VARCHAR) {
-    return false;
-  }
-  const Identifier name{StringValue::Get(*member)};
+  const Identifier name{member.ToString()};
   return !name.empty() && absl::c_any_of(members, [&](const auto& each) {
     return each.first == name;
   });
@@ -1128,13 +1126,15 @@ std::unique_ptr<Expression> NullResult(
   if (declared.id() == LogicalTypeId::DECIMAL) {
     return NullOf(NumericOf(context, *function, call));
   }
-  if (!declared.IsTemplated()) {
-    return NullOf(TakesMember(call) ? BindScalar(context, binder, function,
-                                                 std::move(call), false)
-                                        ->GetReturnType()
-                                    : LogicalType{LogicalTypeId::SQLNULL});
-  }
   BoundScalarFunction bound{function};
+  if (!declared.IsTemplated()) {
+    Arrange(*function, bound, call);
+    return NullOf(
+      TakesMember(context, bound, call.positional)
+        ? BindScalar(context, binder, function, std::move(call), false)
+            ->GetReturnType()
+        : LogicalType{LogicalTypeId::SQLNULL});
+  }
   Prepare(context, *function, bound, call);
   const auto& resolved = bound.GetReturnType();
   return NullOf(TypeVisitor::Contains(resolved, LogicalTypeId::SQLNULL)

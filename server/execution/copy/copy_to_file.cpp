@@ -2332,7 +2332,7 @@ PartitionedCopyHashGroup::TryNextBatchTask() {
                                 row_index);
     }
 
-    if (found_next_partition || batch_analyzer.MeetsFlushCriteria()) {
+    if (found_next_partition || partitioned_copy.op.EndsBatch(batch_analyzer)) {
       break;  // Move to the next partition or batch
     }
   }
@@ -3675,7 +3675,7 @@ void PartitionedCopy::FlushDelayedPartitionRun(
         batch->Append(append_state, slice);
         const CopyFunctionBatchAnalyzer batch_analyzer(*batch, op.batch_size,
                                                        op.batch_size_bytes);
-        if (batch_analyzer.MeetsFlushCriteria()) {
+        if (op.EndsBatch(batch_analyzer)) {
           flush_batch();
         }
       }
@@ -4327,6 +4327,16 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
                                   std::move(extra_values)));
 }
 
+bool PhysicalCopyToFile::EndsBatch(
+  const CopyFunctionBatchAnalyzer& batch) const {
+  static constexpr idx_t kBatchesPerFile = 16;
+  return batch.MeetsFlushCriteria() ||
+         (function.batch_content == CopyBatchContent::ROWS &&
+          file_size_bytes.IsValid() &&
+          batch.current_batch_size_bytes >=
+            file_size_bytes.GetIndex() / kBatchesPerFile);
+}
+
 bool PhysicalCopyToFile::DirectSink() const {
   return function.parallel_sink && !partition_output && !per_thread_output &&
          !Rotate();
@@ -4465,7 +4475,7 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext& context,
     lstate.batch->Append(lstate.batch_append_state, slice);
     const CopyFunctionBatchAnalyzer batch_analyzer(*lstate.batch, batch_size,
                                                    batch_size_bytes);
-    if (batch_analyzer.MeetsFlushCriteria()) {
+    if (EndsBatch(batch_analyzer)) {
       lstate.batch_append_state.current_chunk_state.handles.clear();
       PrepareAndFlushBatch(context.client, gstate, file_state,
                            gstate.create_file_state_fun,
@@ -4490,8 +4500,7 @@ static std::unique_ptr<ColumnDataCollection> TopUpBatch(
   while (source.Scan(scan_state, chunk)) {
     idx_t offset = 0;
     while (offset < chunk.size()) {
-      if (!CopyFunctionBatchAnalyzer(batch, op.batch_size, op.batch_size_bytes)
-             .MeetsFlushCriteria()) {
+      if (!op.EndsBatch({batch, op.batch_size, op.batch_size_bytes})) {
         batch.Append(batch_append, slicer.Slice(chunk, offset, batch));
         continue;
       }
@@ -4557,7 +4566,7 @@ SinkCombineResultType PhysicalCopyToFile::Combine(
         gstate.last_batch->SizeInBytes() + lstate.batch->SizeInBytes();
       const CopyFunctionBatchAnalyzer batch_analyzer(
         count, size_in_bytes, batch_size, batch_size_bytes);
-      if (batch_analyzer.MeetsFlushCriteria()) {
+      if (EndsBatch(batch_analyzer)) {
         auto& small = lstate.batch->Count() < gstate.last_batch->Count()
                         ? lstate.batch
                         : gstate.last_batch;

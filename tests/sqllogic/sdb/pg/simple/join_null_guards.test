@@ -1,0 +1,47 @@
+statement ok
+CREATE TEMP VIEW draft AS
+SELECT * FROM (VALUES
+    ('Pudge', NULL, true), ('Chinchopa', NULL, false), ('Invoker', 2, true), ('Techies', 5, false)
+) AS picks(hero, lane, ready);
+
+statement ok
+CREATE TEMP VIEW wards AS
+SELECT * FROM (VALUES ('pord weather', NULL), ('mid', 2), ('rosh', 7)) AS spots(spot, lane);
+
+query
+SELECT d.hero, w.spot
+FROM draft d LEFT JOIN wards w
+  ON d.lane = w.lane OR (d.lane IS NULL AND w.lane IS NULL AND d.ready)
+ORDER BY d.hero;
+----
+hero	spot
+Chinchopa	NULL
+Invoker	mid
+Pudge	pord weather
+Techies	NULL
+
+query
+SELECT d.hero, w.spot
+FROM draft d LEFT JOIN wards w
+  ON d.lane = w.lane OR (d.lane IS NULL AND w.lane IS NULL) OR (d.ready AND w.lane = 7)
+ORDER BY d.hero, w.spot;
+----
+hero	spot
+Chinchopa	pord weather
+Invoker	mid
+Invoker	rosh
+Pudge	pord weather
+Pudge	rosh
+Techies	NULL
+
+query
+SELECT d.hero, count(*) AS unknown_spots
+FROM draft d CROSS JOIN wards w
+WHERE (d.lane = w.lane OR (d.lane IS NULL AND w.lane IS NULL)) IS NULL
+GROUP BY d.hero ORDER BY d.hero;
+----
+hero	unknown_spots
+Chinchopa	2
+Invoker	1
+Pudge	2
+Techies	1

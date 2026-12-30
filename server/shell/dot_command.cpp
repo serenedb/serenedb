@@ -564,9 +564,15 @@ MetadataResult SetStartupText(ShellState& state,
 
 MetadataResult ShowVersion(ShellState& state,
                            std::span<const std::string> args) {
+#ifdef __FTLC__
+  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\nftlc-",
+                           __FTLC_MAJOR__, ".", __FTLC_MINOR__, ".",
+                           __FTLC_PATCHLEVEL__, "\n"));
+#else
   state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\nclang-",
                            __clang_major__, ".", __clang_minor__, ".",
                            __clang_patchlevel__, "\n"));
+#endif
   return MetadataResult::SUCCESS;
 }
 

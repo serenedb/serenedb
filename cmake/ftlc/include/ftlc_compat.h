@@ -205,6 +205,9 @@ constexpr V Fshr(V high, V low, V shift) noexcept {
 #define __builtin_elementwise_maximum(...) ::ftlc_compat::Maximum(__VA_ARGS__)
 #define __builtin_elementwise_abs(...) ::ftlc_compat::Abs(__VA_ARGS__)
 #define __builtin_elementwise_fma(...) ::ftlc_compat::Fma(__VA_ARGS__)
+#define __builtin_elementwise_nearbyint(value) \
+  ::ftlc_compat::Each((value), [](auto x, size_t) { return std::nearbyint(x); })
+#define __builtin_nontemporal_store(value, ptr) (*(ptr) = (value))
 #define __builtin_elementwise_popcount(...) ::ftlc_compat::Popcount(__VA_ARGS__)
 #define __builtin_elementwise_sub_sat(...) ::ftlc_compat::SubSat(__VA_ARGS__)
 #define __builtin_elementwise_fshr(...) ::ftlc_compat::Fshr(__VA_ARGS__)

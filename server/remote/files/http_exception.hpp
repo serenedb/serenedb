@@ -22,31 +22,19 @@ namespace duckdb {
 
 class HTTPException : public Exception {
  public:
-  template<typename>
-  struct ResponseShape {
-    typedef int status;  // NOLINT
-  };
-
   explicit HTTPException(const std::string& message)
     : Exception(ExceptionType::HTTP, message) {}
 
-  template<typename RESPONSE,
-           ResponseShape<decltype(RESPONSE::status)>::status = 0,
-           typename... ARGS>
+  template<typename RESPONSE, typename... ARGS>
+    requires requires(RESPONSE& r) { r.status; }
   explicit HTTPException(RESPONSE& response, const std::string& msg,
                          ARGS&&... params)
     : HTTPException(static_cast<int>(response.status), response.body,
                     response.headers, response.reason, msg,
                     std::forward<ARGS>(params)...) {}
 
-  template<typename>
-  struct ResponseWrapperShape {
-    typedef int code;  // NOLINT
-  };
-
-  template<typename RESPONSE,
-           ResponseWrapperShape<decltype(RESPONSE::code)>::code = 0,
-           typename... ARGS>
+  template<typename RESPONSE, typename... ARGS>
+    requires requires(RESPONSE& r) { r.code; }
   explicit HTTPException(RESPONSE& response, const std::string& msg,
                          ARGS&&... params)
     : HTTPException(static_cast<int>(response.code), response.body,

@@ -1076,6 +1076,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                             std::vector<ColumnIndex>& columns);
   BoundStatement BindReturning(ReturningClause returning,
                                const ReturnedRows& rows);
+  void ReturnFrom(std::unique_ptr<LogicalOperator> write,
+                  BoundStatement& result);
   static std::vector<std::unique_ptr<Expression>> PassColumns(
     LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,

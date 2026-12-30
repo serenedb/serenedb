@@ -536,7 +536,7 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   if (!result.plan) {
     return CountOf(std::move(merge));
   }
-  result.plan->AddChild(std::move(merge));
+  ReturnFrom(std::move(merge), result);
   return result;
 }
 

@@ -14,12 +14,9 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/default.hpp"
 #include "server/planner/table_binding.hpp"
 
 namespace duckdb {
@@ -27,26 +24,12 @@ namespace duckdb {
 BindResult ReturningBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
-  auto& expr = *expr_ptr;
-  switch (expr.GetExpressionClass()) {
-    case ExpressionClass::SUBQUERY:
-      return BIND_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("SUBQUERY is not supported in returning statements"),
-        CURSOR_POS(expr));
-    case ExpressionClass::BOUND_SUBQUERY:
-      return BIND_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("BOUND SUBQUERY is not supported in returning statements"),
-        CURSOR_POS(expr));
-    case ExpressionClass::FUNCTION:
-      if (auto action = MergeAction(downCast<FunctionExpression>(expr))) {
-        return BindResult(std::move(action));
-      }
-      return ExpressionBinder::BindExpression(expr_ptr, depth);
-    default:
-      return ExpressionBinder::BindExpression(expr_ptr, depth);
+  if (expr_ptr->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    if (auto action = MergeAction(downCast<FunctionExpression>(*expr_ptr))) {
+      return BindResult(std::move(action));
+    }
   }
+  return ExpressionBinder::BindExpression(expr_ptr, depth);
 }
 
 std::unique_ptr<Expression> ReturningBinder::MergeAction(

@@ -1222,7 +1222,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       .index = insert->table_index,
       .columns = returned,
     });
-  result.plan->AddChild(std::move(insert));
+  ReturnFrom(std::move(insert), result);
   return result;
 }
 

@@ -272,7 +272,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
                    {index, ProjectionIndex(target.rows.size() + i)});
     }
   }
-  result.plan->AddChild(std::move(update));
+  ReturnFrom(std::move(update), result);
   return result;
 }
 

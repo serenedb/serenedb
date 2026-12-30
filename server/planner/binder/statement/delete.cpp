@@ -104,7 +104,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   }
   absl::c_move(PassColumns(*remove, result),
                std::back_inserter(remove->expressions));
-  result.plan->AddChild(std::move(remove));
+  ReturnFrom(std::move(remove), result);
   return result;
 }
 

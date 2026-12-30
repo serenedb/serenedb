@@ -56,6 +56,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/expression_binder/returning.hpp"
 #include "server/planner/operator/get.hpp"
@@ -761,7 +762,21 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
     values.push_back(values_binder.Bind(items[i], &type));
     result.types.push_back(std::move(type));
   }
+  const auto reads_other_rows = [&](const CorrelatedColumnInfo& column) {
+    return column.depth == 1 && column.binding.table_index != returned.index;
+  };
   for (auto& value : values) {
+    ExpressionIterator::VisitExpression<BoundSubqueryExpression>(
+      *value, [&](const BoundSubqueryExpression& subquery) {
+        if (absl::c_any_of(subquery.GetBinder()->correlated_columns,
+                           reads_other_rows)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("a subquery in RETURNING can read the returned row, but no "
+                    "column of a joined table or of the other version of the "
+                    "row"));
+        }
+      });
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       value, [&](BoundColumnRefExpression& reference,
                  std::unique_ptr<Expression>& used) {
@@ -793,6 +808,14 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
   properties.result_eagerness = ResultEagerness::FORCED;
   properties.return_type = StatementReturnType::QUERY_RESULT;
   return result;
+}
+
+void Binder::ReturnFrom(std::unique_ptr<LogicalOperator> write,
+                        BoundStatement& result) {
+  for (auto& value : result.plan->expressions) {
+    PlanSubqueries(value, write);
+  }
+  result.plan->AddChild(std::move(write));
 }
 
 std::vector<std::unique_ptr<Expression>> Binder::PassColumns(

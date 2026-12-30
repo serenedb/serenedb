@@ -46,10 +46,7 @@ size_t VisibleWidth(std::string_view text) {
   return RenderWidth(visible);
 }
 
-std::string_view CutToWidth(std::string_view text, size_t width) {
-  if (VisibleWidth(text) <= width) {
-    return text;
-  }
+static std::string_view PrefixOfWidth(std::string_view text, size_t width) {
   size_t end = 0;
   for (size_t used = 0; end < text.size();) {
     auto next = end + 1;
@@ -65,11 +62,16 @@ std::string_view CutToWidth(std::string_view text, size_t width) {
   return text.substr(0, end);
 }
 
+std::string_view CutToWidth(std::string_view text, size_t width) {
+  return VisibleWidth(text) <= width ? text : PrefixOfWidth(text, width);
+}
+
 std::string TruncateToWidth(std::string_view text, size_t width) {
   if (VisibleWidth(text) <= width) {
     return std::string{text};
   }
-  return absl::StrCat(CutToWidth(text, std::max<size_t>(width, 1) - 1), "...");
+  return absl::StrCat(PrefixOfWidth(text, std::max<size_t>(width, 1) - 1),
+                      "...");
 }
 
 std::vector<std::string> WordWrap(std::string_view text, size_t width) {
@@ -79,12 +81,18 @@ std::vector<std::string> WordWrap(std::string_view text, size_t width) {
   size_t line_width = 0;
   while (!text.empty()) {
     const auto end = std::min(text.find(' '), text.size());
-    const auto word = TruncateToWidth(text.substr(0, end), width);
+    auto word = text.substr(0, end);
     text.remove_prefix(std::min(end + 1, text.size()));
     if (word.empty()) {
       continue;
     }
-    const auto word_width = VisibleWidth(word);
+    auto word_width = VisibleWidth(word);
+    std::string truncated;
+    if (word_width > width) {
+      truncated = TruncateToWidth(word, width);
+      word = truncated;
+      word_width = VisibleWidth(word);
+    }
     if (!line.empty() && line_width + 1 + word_width > width) {
       lines.push_back(std::move(line));
       line.clear();

@@ -323,6 +323,14 @@ n
 4097
 
 query
+SELECT ST_AsText(ST_Union_Agg('POINT(2 3)'::GEOMETRY)) AS same_point,
+       ST_NumGeometries(ST_MemUnion_Agg(ST_Point(i % 4, 0))) AS unique_points
+FROM range(4097) r(i);
+----
+same_point	unique_points
+POINT (2 3)	4
+
+query
 SELECT count(*) AS wrong
 FROM (
     SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER (ORDER BY i ROWS 36 PRECEDING) AS g

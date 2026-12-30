@@ -354,6 +354,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
 void IvfTermReader::Finish(duckdb::WriteStream& out) {
   SDB_ASSERT(_qw);
   _qw->Finish(out);
+  _encoder.reset();
 }
 
 void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {

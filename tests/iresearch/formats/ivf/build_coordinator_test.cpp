@@ -30,7 +30,10 @@
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/build_coordinator.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/formats/ivf/writer.hpp"
+#include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 using namespace irs;
@@ -249,6 +252,44 @@ TEST(ivf_build_coordinator_test, frees_the_failed_backend_at_once) {
   EXPECT_FALSE(trace.destroyed);
   trainer->Train(rows, kClusters, /*niter=*/5, /*seed=*/11);
   EXPECT_TRUE(trace.destroyed);
+}
+
+TEST(ivf_build_coordinator_test, frees_the_encoder_when_its_field_ends) {
+  constexpr size_t kBatch = 1024;
+  const auto rows = MakeRows(kBatch + 1, 5);
+  const AnnInfo::Quantizer none{.kind = VectorQuantization::None};
+  for (const size_t pending : {size_t{0}, size_t{1}}) {
+    SCOPED_TRACE(pending);
+    auto qw = MakeQuantizerWriter(none, kDim, VectorMetric::InnerProduct);
+    qw->Train(rows.data(), kBatch);
+    Trace trace;
+    IvfBuildCoordinator coordinator{
+      std::make_unique<FailingBackend<IvfBackendException>>(kSteps, trace)};
+    auto encoder = coordinator.MakeEncoder({.d = kDim, .qw = qw.get()});
+    duckdb::MemoryStream file;
+    encoder->Encode(file, rows.data(), kBatch + pending);
+    ASSERT_EQ(qw->PendingLanes(), pending);
+    ASSERT_EQ(trace.strategies, 1);
+
+    const IvfTermReader field{std::move(encoder),
+                              /*postings_id=*/1,
+                              /*cluster_docs=*/{},
+                              /*cluster_offsets=*/{},
+                              qw.get(),
+                              /*vectors=*/nullptr,
+                              /*ctx=*/nullptr,
+                              kDim,
+                              /*cluster_centroids=*/nullptr,
+                              /*normalize=*/false};
+    const tests::IndexDir dir{TestEnv::MemoryRoot()};
+    PostingsWriter postings;
+    postings.Prepare({.tracker = dir.Tracker("segment"), .doc_count = 1});
+    postings.SetTermPayloadWriter(field.PayloadWriter());
+    postings.BeginField(field.properties());
+    postings.EndField();
+    EXPECT_EQ(trace.strategies, 0);
+    postings.End();
+  }
 }
 
 TEST(ivf_build_coordinator_test,

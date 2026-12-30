@@ -568,8 +568,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
     if (type.IsTimestamp()) {
       return !timestamp_format.Empty();
     }
-    return type.IsNumeric() &&
-           (options.thousands_separator != '\0' || decimal_separator != '.');
+    return CsvStripsThousands(type, options.thousands_separator) ||
+           (type.IsNumeric() && decimal_separator != '.');
   };
   const auto listed = [](const std::vector<bool>& flags, idx_t column) {
     return column < flags.size() && flags[column];

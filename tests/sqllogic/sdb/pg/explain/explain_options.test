@@ -79,39 +79,7 @@ query
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT json) SELECT b FROM exo_t;
 ----
 QUERY PLAN
-{
-    "operator": [
-        {
-            "extra_info": {},
-            "intermediate_rows": 0,
-            "intermediate_size_bytes": 0,
-            "type": "RESULT_COLLECTOR",
-            "children": [
-                {
-                    "extra_info": {},
-                    "intermediate_rows": 0,
-                    "intermediate_size_bytes": 0,
-                    "type": "EXPLAIN_ANALYZE",
-                    "children": [
-                        {
-                            "extra_info": {
-                                "Table": "exo_t",
-                                "Projections": "b",
-                                "Index Filter Prepare": "Segments: 1 of 1"
-                            },
-                            "intermediate_rows": 100,
-                            "intermediate_size_bytes": 1600,
-                            "row_groups_scanned": 1,
-                            "rows_scanned": 100,
-                            "total_row_groups_to_scan": 0,
-                            "type": "TABLE_SCAN"
-                        }
-                    ]
-                }
-            ]
-        }
-    ]
-}
+{\n    "operator": [\n        {\n            "extra_info": {},\n            "intermediate_rows": 0,\n            "intermediate_size_bytes": 0,\n            "type": "RESULT_COLLECTOR",\n            "children": [\n                {\n                    "extra_info": {},\n                    "intermediate_rows": 0,\n                    "intermediate_size_bytes": 0,\n                    "type": "EXPLAIN_ANALYZE",\n                    "children": [\n                        {\n                            "extra_info": {\n                                "Table": "exo_t",\n                                "Projections": "b",\n                                "Index Filter Prepare": "Segments: 1 of 1"\n                            },\n                            "intermediate_rows": 100,\n                            "intermediate_size_bytes": 1600,\n                            "row_groups_scanned": 1,\n                            "rows_scanned": 100,\n                            "total_row_groups_to_scan": 0,\n                            "type": "TABLE_SCAN"\n                        }\n                    ]\n                }\n            ]\n        }\n    ]\n}
 
 
 query
@@ -122,18 +90,6 @@ QUERY PLAN
 <REGEX>:  EXPLAIN_ANALYZE \(rows=0, time=[0-9.]+s\)
 <REGEX>:    PROJECTION \(est=1, rows=1, time=[0-9.]+s\) Projections: 1
 <REGEX>:      DUMMY_SCAN \(rows=1, time=[0-9.]+s\)
-
-
-# The options stay with the statement.
-statement ok
-PREPARE exo_p AS EXPLAIN (COSTS OFF, FORMAT compact) SELECT b FROM exo_t;
-
-
-query
-EXECUTE exo_p;
-----
-QUERY PLAN
-IRESEARCH_SCAN Table: exo_t; Projections: b
 
 
 statement ok

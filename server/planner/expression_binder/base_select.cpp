@@ -196,7 +196,7 @@ bool BaseSelectBinder::IsDeterminedByGroups(const Expression& value) {
   };
   return absl::c_any_of(sdb::connector::KeysOf(*table.relation),
                         [&](const sdb::connector::RelationKey& key) {
-                          if (!key.primary || key.deferred ||
+                          if (!key.primary || key.deferrable ||
                               !absl::c_all_of(key.columns, is_grouped)) {
                             return false;
                           }

@@ -5423,6 +5423,7 @@ def test_kept_pages_match_an_unpaged_read(conn, result_format, rendering):
 @pytest.mark.parametrize("query, count", [
     ("SELECT t.a, r.range FROM sp_pivoted t, range($1::int) r", b"1"),
     ("SELECT * FROM (PIVOT sp_pivoted ON q USING sum(a)), range($1::int)", b"4"),
+    ("SELECT t.a, $1::int FROM sp_pivoted t", b"1"),
 ])
 def test_a_started_portal_is_described_without_losing_its_rest(conn, query, count, portal):
     _pivot_setup(conn, "sp_pivoted")
@@ -5439,17 +5440,21 @@ def test_a_started_portal_is_described_without_losing_its_rest(conn, query, coun
     conn.run_ok("DROP TABLE sp_pivoted")
 
 
-def test_describing_a_finished_portal_keeps_the_rest_of_another(conn):
+@pytest.mark.parametrize("query", [
+    "SELECT 10 / (3000 - range) FROM range($1::int)",
+    "SELECT 10 / (3000 - i) FROM generate_series(1, 5000) g(i) WHERE i <= $1::int",
+])
+def test_a_portal_that_failed_is_not_described(conn, query):
     try:
         assert statuses(_simple(conn, "BEGIN")) == ["T"]
-        conn.parse("sp_finished", "SELECT * FROM range($1::int)")
-        conn.bind("sp_finished", "sp_finished", params=(b"1",))
-        assert _numbers(_page(conn, "sp_finished")) == [0]
-        _suspend(conn, "", "SELECT i FROM generate_series(1, 5000) g(i)")
-        conn.describe("P", "sp_finished")
+        conn.parse("sp_failed", query)
+        conn.bind("sp_failed", "sp_failed", params=(b"5000",))
+        assert types(_page(conn, "sp_failed", 2)).count("s") == 1
+        assert sqlstates(_page(conn, "sp_failed")) == ["22012"]
+        conn.describe("P", "sp_failed")
         conn.sync()
-        assert types(conn.drain_to_ready()) == ["T", "Z"]
-        assert _numbers(_page(conn, "")) == list(range(3, 5001))
+        m = conn.drain_to_ready()
+        assert sqlstates(m) == ["25P02"] and statuses(m) == ["E"], (types(m), errors(m))
     finally:
         _simple(conn, "ROLLBACK")
 

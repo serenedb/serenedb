@@ -2006,11 +2006,13 @@ void PgWireSession::DescribePortal(Portal& portal) {
     return;
   }
   Session().OpenImplicitBlock();
-  const auto shape =
-    portal.started
-      ? portal.started
-      : ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
-          ->Describe(portal.bind_info.param_values);
+  auto shape =
+    IsSuspended(portal.exec) ? _connection_ctx->ActiveStatement() : nullptr;
+  if (!shape) {
+    shape =
+      ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
+        ->Describe(portal.bind_info.param_values);
+  }
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
@@ -2217,9 +2219,6 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
         ReleaseForgotten();
       }
       co_return {};
-    }
-    if (!prepared.GetStatementProperties().bound_all_parameters) {
-      portal.started = _connection_ctx->ActiveStatement();
     }
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the

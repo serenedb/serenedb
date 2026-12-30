@@ -48,6 +48,7 @@
 #include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/selection_cache.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
 #include "server/execution/sort/key_boundary.hpp"
@@ -517,6 +518,8 @@ class SelectedGroups {
   duckdb::Vector* _taken_hashes = nullptr;
   duckdb::DataChunk _groups;
   duckdb::DataChunk _payload;
+  duckdb::MergedSelections _merged_groups;
+  duckdb::MergedSelections _merged_payload;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::Vector _selected_hashes{duckdb::LogicalType::HASH};
   duckdb::GroupRuns _runs;

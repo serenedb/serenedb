@@ -998,8 +998,8 @@ void SelectedGroups::Slice(duckdb::DataChunk& groups,
     _groups.InitializeEmpty(groups.GetTypes());
     _payload.InitializeEmpty(payload.GetTypes());
   }
-  _groups.Slice(groups, sel, count);
-  _payload.Slice(payload, sel, count);
+  _groups.Slice(groups, sel, count, _merged_groups);
+  _payload.Slice(payload, sel, count, _merged_payload);
   _taken_groups = &_groups;
   _taken_payload = &_payload;
 }

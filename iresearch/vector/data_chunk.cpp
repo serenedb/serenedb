@@ -11,10 +11,12 @@
 
 #include "iresearch/vector/data_chunk.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <array>
+#include <span>
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
@@ -29,6 +31,7 @@
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection_cache.hpp"
@@ -436,6 +439,60 @@ void DataChunk::Slice(const DataChunk& other, const SelectionVector& sel,
       data[col_offset + c].Slice(sel, count_p, merge_cache);
     } else {
       data[col_offset + c].Slice(other.data[c], sel, count_p);
+    }
+  }
+  count = count_p;
+}
+
+const SelectionVector& MergedSelections::Merge(const SelectionVector& rows,
+                                               const SelectionVector& sel,
+                                               idx_t sel_count) {
+  const auto known = std::span{merged}.first(count);
+  const auto same = absl::c_find_if(
+    known, [&](const Merged& other) { return other.from == rows.data(); });
+  if (same != known.end()) {
+    return same->rows;
+  }
+  if (count == merged.size()) {
+    merged.emplace_back().rows.Initialize(STANDARD_VECTOR_SIZE);
+  }
+  auto& next = merged[count++];
+  next.from = rows.data();
+  auto* const to = next.rows.data();
+  for (idx_t i = 0; i < sel_count; i++) {
+    to[i] = next.from[sel.data()[i]];
+  }
+  return next.rows;
+}
+
+static bool SlicesRows(const Vector& slice, const SelectionVector& rows) {
+  return slice.GetBufferRef() &&
+         slice.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+         DictionaryVector::SelVector(slice).data() == rows.data();
+}
+
+void DataChunk::Slice(DataChunk& other, const SelectionVector& sel,
+                      idx_t count_p, MergedSelections& merged) {
+  merged.Restart();
+  for (idx_t c = 0; c < other.ColumnCount(); c++) {
+    auto& column = other.data[c];
+    auto& slice = data[c];
+    if (column.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+      auto& dictionary = downCast<DictionaryBuffer>(column.BufferMutable());
+      const auto& rows = merged.Merge(dictionary.GetSelVector(), sel, count_p);
+      if (SlicesRows(slice, rows) &&
+          &DictionaryVector::Child(slice) == &dictionary.GetEntry().data) {
+        slice.BufferMutable().SetVectorSizeOnly(count_p);
+      } else {
+        slice.Dictionary(dictionary.GetEntryPtr(), rows, count_p);
+      }
+    } else if (column.GetVectorType() == VectorType::FLAT_VECTOR &&
+               SlicesRows(slice, sel) &&
+               DictionaryVector::Child(slice).GetBufferRef() ==
+                 column.GetBufferRef()) {
+      slice.BufferMutable().SetVectorSizeOnly(count_p);
+    } else {
+      slice.Slice(column, sel, count_p);
     }
   }
   count = count_p;

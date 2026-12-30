@@ -21,12 +21,12 @@
 #pragma once
 
 #include <algorithm>
-#include <vector>
 
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/selection_cache.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
@@ -53,17 +53,9 @@ class GroupRuns {
   DataChunk groups;
 
  private:
-  struct MergedRows {
-    const sel_t* from = nullptr;
-    SelectionVector at_starts;
-  };
-
   bool Mark(DataChunk& chunk, idx_t most);
-  void Slice(DataChunk& chunk);
-  const SelectionVector& AtStarts(const SelectionVector& rows);
 
-  std::vector<MergedRows> merged;
-  idx_t merged_count = 0;
+  MergedSelections merged;
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
   idx_t backoff = 1;

@@ -490,7 +490,7 @@ void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
 
   res_buf[0] = buf[0];
   auto padding = GetBitPadding(result);
-  for (idx_t i = 0; i < Bit::BitLength(result); i++) {
+  for (idx_t i = 0; i < Bit::BitLength(bit_string); i++) {
     if (i < shift) {
       Bit::SetBitInternal(result, i + padding, 0);
     } else {

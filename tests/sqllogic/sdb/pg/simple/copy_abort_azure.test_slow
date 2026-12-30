@@ -26,6 +26,25 @@ n
 0
 
 
+# A blob that was there before keeps its content
+statement ok
+COPY (SELECT repeat('y', 1000) AS v FROM range(40) t(i)) TO 'az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_kept.csv' (FORMAT csv, HEADER false);
+
+
+statement error
+COPY (SELECT CASE WHEN i = 30000 THEN error('boom') ELSE repeat('x', 1000) END AS v FROM range(40000) t(i))
+TO 'az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_kept.csv' (FORMAT csv);
+----
+db error: ERROR: boom
+
+
+query
+SELECT size, content[1:3] = 'yyy'::blob AS "same" FROM read_blob('az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_kept.csv');
+----
+size	same
+40040	t
+
+
 statement count 0
 COPY (SELECT 1 AS v WHERE false) TO 'az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_empty.csv' (FORMAT csv, HEADER false);
 

@@ -17,6 +17,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -44,7 +45,7 @@ using SubFrames = std::vector<FrameBounds>;
 class AggregateExecutor {
  private:
   template<typename STATE_TYPE, typename OP>
-  static inline void NullaryFlatLoop(STATE_TYPE** __restrict states,
+  static inline void NullaryFlatLoop(STATE_TYPE** IRS_RESTRICT states,
                                      AggregateInputData& aggr_input_data,
                                      idx_t count) {
     for (idx_t i = 0; i < count; i++) {
@@ -54,7 +55,7 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename OP>
   static inline void NullaryScatterLoop(
-    STATE_TYPE* __restrict const* __restrict const states,
+    STATE_TYPE* IRS_RESTRICT const* IRS_RESTRICT const states,
     AggregateInputData& aggr_input_data, const SelectionVector& ssel,
     const idx_t count) {
     if (ssel.IsSet()) {
@@ -71,9 +72,9 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                    AggregateInputData& aggr_input_data,
-                                   STATE_TYPE** __restrict states,
+                                   STATE_TYPE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
       AggregateUnaryInput input(aggr_input_data, mask);
@@ -117,9 +118,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP, bool HAS_ISEL,
            bool HAS_SSEL>
-  static inline void UnaryScatterLoop(const INPUT_TYPE* __restrict idata,
+  static inline void UnaryScatterLoop(const INPUT_TYPE* IRS_RESTRICT idata,
                                       AggregateInputData& aggr_input_data,
-                                      STATE_TYPE** __restrict states,
+                                      STATE_TYPE** IRS_RESTRICT states,
                                       const SelectionVector& isel,
                                       const SelectionVector& ssel,
                                       const ValidityMask& mask, idx_t count) {
@@ -148,9 +149,9 @@ class AggregateExecutor {
 
   template<typename STATE_TYPE, typename A_TYPE, typename B_TYPE, typename OP>
   static inline void BinaryScatterLoop(
-    const A_TYPE* __restrict adata, AggregateInputData& aggr_input_data,
-    const B_TYPE* __restrict bdata, STATE_TYPE** __restrict states, idx_t count,
-    const SelectionVector& asel, const SelectionVector& bsel,
+    const A_TYPE* IRS_RESTRICT adata, AggregateInputData& aggr_input_data,
+    const B_TYPE* IRS_RESTRICT bdata, STATE_TYPE** IRS_RESTRICT states,
+    idx_t count, const SelectionVector& asel, const SelectionVector& bsel,
     const SelectionVector& ssel, const ValidityMask& avalidity,
     const ValidityMask& bvalidity) {
     AggregateBinaryInput input(aggr_input_data, avalidity, bvalidity);

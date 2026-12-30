@@ -23,16 +23,6 @@
 #if defined(_WIN32) || defined(_WIN64)
 #define DUCKDB_WINDOWS
 #endif
-// On macOS, sys/cdefs.h doesn't contain c++:
-// #if __STDC_VERSION__ < 199901
-// #define __restrict
-// #else
-// #define __restrict      restrict
-// #endif
-#ifdef __APPLE__
-#undef __restrict
-#define __restrict __restrict__
-#endif
 
 namespace duckdb {
 

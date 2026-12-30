@@ -283,6 +283,10 @@ size_t RowSorter::RowsInside(const std::optional<std::string>& bound,
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   SDB_ASSERT(rows.size() != 0);
   if (local.unit->Size() == 0) {
+    const bool is_first = local.unit_size.bytes == 0;
+    if (is_first && _used.load(std::memory_order_relaxed) != 0) {
+      AddPieces(local);
+    }
     local.unit_size = NextUnit();
     _unit_rows.store(local.unit_size.rows, std::memory_order_relaxed);
   }
@@ -340,7 +344,7 @@ size_t RowSorter::CountUnit(Local& local) const {
     local.points.push_back(
       {_format.SortKeyOf(row_of(begin + count - 1)), count});
   }
-  _known->Add(local.points);
+  _known->TryAdd(local.points);
   return RowsInside(Bound(), rows, row_of);
 }
 

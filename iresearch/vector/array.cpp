@@ -12,6 +12,7 @@
 #include "iresearch/vector/array.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -272,6 +273,7 @@ Value VectorArrayBuffer::GetValue(const LogicalType& type, idx_t index) const {
 
 template<typename T>
 T& ArrayVector::GetEntryInternal(T& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::ARRAY);
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
     auto& child = DictionaryVector::Child(vector);

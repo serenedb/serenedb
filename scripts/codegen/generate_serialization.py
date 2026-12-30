@@ -164,6 +164,8 @@ class Member:
         code = f"\t{self.read(f', {result}{self.property}')}"
         if self.is_filled:
             code += f'\tdeserializer.RequirePart("{self.name}", !{result}{self.property}.empty());\n'
+        if self.type == "std::vector<Identifier>":
+            code += f'\tdeserializer.RequireNames("{self.name}", {result}{self.property});\n'
         return code
 
     def taken(self):

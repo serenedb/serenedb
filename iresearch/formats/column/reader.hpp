@@ -122,7 +122,6 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
 struct VariantScanState;
 struct ListScanState;
-class ColumnPatch;
 
 class ColumnReader {
  public:
@@ -473,7 +472,6 @@ class ColumnReader {
   std::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
   const ColumnReader* _patch_base = nullptr;
-  std::shared_ptr<const ColumnPatch> _patch;
 
  private:
   void SkipRows(ScanState& s, duckdb::idx_t count) const;

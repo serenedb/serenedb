@@ -271,7 +271,8 @@ bool ColumnReader::CountsTexts(size_t block) const noexcept {
   const auto codec = _segments[block].codec->type;
   return codecs::IsText(codec) &&
          codecs::ShapeOf(codec) == codecs::Shape::Dictionary &&
-         !(_patch && _patch->Overlaps(_offsets[block], _offsets[block + 1]));
+         !(Patched() && utils::downCast<PatchedColumnReader>(*this).Overlaps(
+                          _offsets[block], _offsets[block + 1]));
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {

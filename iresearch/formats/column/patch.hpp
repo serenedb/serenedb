@@ -188,6 +188,9 @@ class PatchedColumnReader final : public ColumnReader {
   PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
                       std::shared_ptr<const ColumnPatch> patch);
 
+  bool Overlaps(uint64_t first, uint64_t end) const noexcept {
+    return _patch->Overlaps(first, end);
+  }
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
   }
@@ -235,6 +238,7 @@ class PatchedColumnReader final : public ColumnReader {
 
   std::vector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;
+  std::shared_ptr<const ColumnPatch> _patch;
 };
 
 }  // namespace irs

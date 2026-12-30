@@ -738,9 +738,9 @@ PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::vector<ColumnBlockMeta> blocks,
   std::shared_ptr<const ColumnPatch> patch)
   : ColumnReader{base.Id(), base.Type(), blocks, nullptr, {}},
-    _blocks{std::move(blocks)} {
+    _blocks{std::move(blocks)},
+    _patch{std::move(patch)} {
   _patch_base = &base;
-  _patch = std::move(patch);
   _validity_view = base.Validity();
   _row_count = base.RowCount();
   if (_patch->Count() == _row_count) {

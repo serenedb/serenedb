@@ -1,0 +1,66 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+
+query
+SELECT unit, date_sub(unit, a, b) AS complete_units, date_sub(unit, b, a) AS backwards,
+       date_diff(unit, a, b) AS boundaries
+FROM (VALUES ('quarter'), ('isoyear'), ('decade'), ('century'), ('millennium'), (NULL)) AS u(unit)
+CROSS JOIN (VALUES (TIMESTAMPTZ '1900-03-01 10:30:00+00', TIMESTAMPTZ '2901-02-28 10:30:00+00')) AS t(a, b)
+ORDER BY unit NULLS LAST;
+----
+unit	complete_units	backwards	boundaries
+century	10	-10	10
+decade	100	-100	100
+isoyear	1000	-1000	1001
+millennium	1	-1	1
+quarter	4003	-4003	4004
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, date_part(part, ts)::BIGINT AS calendar_value
+FROM (VALUES (1, 'year', TIMESTAMPTZ '2000-02-29 12:34:56+00'),
+             (2, 'month', TIMESTAMPTZ '2000-02-29 12:34:56+00'),
+             (3, 'day', TIMESTAMPTZ '2000-02-29 12:34:56+00'),
+             (4, 'quarter', TIMESTAMPTZ '2000-02-29 12:34:56+00'),
+             (5, 'year', TIMESTAMPTZ 'infinity'),
+             (6, 'day', NULL)) AS t(id, part, ts)
+ORDER BY id;
+----
+id	calendar_value
+1	2543
+2	2
+3	29
+4	1
+5	NULL
+6	NULL
+
+
+query
+SELECT id, date_part(['year', 'month', 'day'], ts).year AS calendar_year,
+       date_part(['year', 'month', 'day'], ts).month AS calendar_month,
+       date_part(['year', 'month', 'day'], ts).day AS calendar_day,
+       date_part(['year', 'hour'], ts).hour AS utc_hour
+FROM (VALUES (1, TIMESTAMPTZ '1999-12-31 23:00:00+00'),
+             (2, TIMESTAMPTZ '2000-02-29 05:00:00+00'),
+             (3, TIMESTAMPTZ 'infinity'), (4, NULL)) AS t(id, ts)
+ORDER BY id;
+----
+id	calendar_year	calendar_month	calendar_day	utc_hour
+1	2542	12	31	23
+2	2543	2	29	5
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+
+
+statement ok
+RESET Calendar;
+
+
+statement ok
+RESET TimeZone;

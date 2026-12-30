@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE calendar_entries(id int, on_day date, label text, code text COLLATE "C");
+
+statement ok
+INSERT INTO calendar_entries VALUES (1, DATE '2024-02-29', 'Leap day', 'L'), (2, NULL, 'Later', 'U');
+
+statement ok
+CREATE VIEW calendar_days AS SELECT id, on_day, label FROM calendar_entries;
+
+statement error
+ALTER TABLE calendar_days ALTER COLUMN on_day TYPE timestamp;
+----
+db error: ERROR: ALTER action ALTER COLUMN ... SET DATA TYPE cannot be performed on relation "calendar_days"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+ALTER TABLE calendar_days ALTER COLUMN on_day SET NOT NULL;
+----
+db error: ERROR: ALTER action ALTER COLUMN ... SET NOT NULL cannot be performed on relation "calendar_days"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+ALTER TABLE calendar_days ALTER COLUMN on_day DROP NOT NULL;
+----
+db error: ERROR: ALTER action ALTER COLUMN ... DROP NOT NULL cannot be performed on relation "calendar_days"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+ALTER TABLE calendar_days ALTER COLUMN on_day SET COMPRESSION DEFAULT;
+----
+db error: ERROR: ALTER action ALTER COLUMN ... SET COMPRESSION cannot be performed on relation "calendar_days"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+ALTER TABLE calendar_days VALIDATE CONSTRAINT positive_id;
+----
+db error: ERROR: ALTER action VALIDATE CONSTRAINT cannot be performed on relation "calendar_days"
+DETAIL: This operation is not supported for views.
+
+
+statement error
+CREATE OR REPLACE VIEW calendar_days AS
+WITH expired AS (DELETE FROM calendar_entries WHERE on_day IS NULL RETURNING id, on_day, label)
+SELECT id, on_day, label FROM expired;
+----
+db error: ERROR: views must not contain data-modifying statements in WITH
+
+
+statement error
+CREATE OR REPLACE VIEW calendar_days AS
+SELECT id, on_day, code AS label FROM calendar_entries;
+----
+db error: ERROR: cannot change collation of view column "label" from "default" to "C"
+
+
+query
+SELECT id, on_day, label FROM calendar_days ORDER BY id;
+----
+id	on_day	label
+1	2024-02-29	Leap day
+2	NULL	Later
+
+statement ok
+CREATE OR REPLACE VIEW calendar_days AS
+SELECT id, on_day, label, on_day + 1 AS next_day FROM calendar_entries;
+
+query
+SELECT id, on_day, next_day FROM calendar_days ORDER BY id;
+----
+id	on_day	next_day
+1	2024-02-29	2024-03-01
+2	NULL	NULL

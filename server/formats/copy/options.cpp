@@ -240,12 +240,15 @@ void CheckUse(const CsvOption& option, CopyFormat format, bool from) {
       case DELIMITER:
       case NULL_STR:
       case DEFAULT_STR:
-      case HEADER:
+      case HEADER: {
+        const auto* const known = absl::c_find_if(
+          OPTIONS, [&](const CsvOption& each) { return each.id == option.id; });
         ThrowCopyError(
           option.id == HEADER ? SQLSTATE_FEATURE_NOT_SUPPORTED
                               : SQLSTATE_SYNTAX_ERROR,
-          absl::StrCat("cannot specify ", absl::AsciiStrToUpper(option.name),
+          absl::StrCat("cannot specify ", absl::AsciiStrToUpper(known->name),
                        " in BINARY mode"));
+      }
       case QUOTE:
       case ESCAPE:
       case FORCE_QUOTE:

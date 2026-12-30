@@ -36,7 +36,7 @@
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/gzip_file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -50,8 +50,8 @@ using duckdb::GZIP_FOOTER_SIZE;
 using duckdb::GZIP_HEADER_MINSIZE;
 using duckdb::GZipFileSystem;
 using duckdb::idx_t;
-using duckdb::IOException;
 using duckdb::QueryContext;
+using irs::BadCopyFileFormat;
 
 class ShortReadFileSystem final : public FileSystem {
  public:
@@ -186,15 +186,15 @@ TEST(GzipFileSystemTest,
   constexpr auto kPayload = kNext + kConcat.header_size;
   constexpr auto kFooter = kNext - GZIP_FOOTER_SIZE;
   for (size_t i = 1; i < GZIP_FOOTER_SIZE; ++i) {
-    EXPECT_THROW(ReadGzip(data.substr(0, kFooter + i)), IOException) << i;
+    EXPECT_THROW(ReadGzip(data.substr(0, kFooter + i)), BadCopyFileFormat) << i;
   }
   for (size_t i = 1; i < GZIP_HEADER_MINSIZE; ++i) {
-    EXPECT_THROW(ReadGzip(data.substr(0, kNext + i)), IOException) << i;
+    EXPECT_THROW(ReadGzip(data.substr(0, kNext + i)), BadCopyFileFormat) << i;
   }
   for (const auto end :
        {kConcat.header_size, kFooter - 1, kFooter, kPayload, kPayload + 1,
         data.size() - GZIP_FOOTER_SIZE, data.size() - 1}) {
-    EXPECT_THROW(ReadGzip(data.substr(0, end)), IOException) << end;
+    EXPECT_THROW(ReadGzip(data.substr(0, end)), BadCopyFileFormat) << end;
   }
   EXPECT_NO_THROW(ReadGzip(data.substr(0, kNext)));
 }
@@ -205,7 +205,7 @@ TEST(GzipFileSystemTest, TruncatedExtraField) {
        {size_t{GZIP_HEADER_MINSIZE + 1}, kBgzf.header_size - 1}) {
     const auto truncated = std::string_view{data}.substr(0, end);
     for (const auto size : {size_t{1}, end}) {
-      EXPECT_THROW(ReadGzip(truncated, size), IOException)
+      EXPECT_THROW(ReadGzip(truncated, size), BadCopyFileFormat)
         << end << " " << size;
     }
   }
@@ -214,7 +214,7 @@ TEST(GzipFileSystemTest, TruncatedExtraField) {
 TEST(GzipFileSystemTest, FilenameFlagWithoutFilename) {
   const char header[] = {'\x1f', '\x8b', '\x08', '\x08', 0, 0, 0, 0, 0, 0};
   EXPECT_THROW(GZipFileSystem::UncompressGZIPString(header, sizeof(header)),
-               IOException);
+               BadCopyFileFormat);
 }
 
 void AppendMember(std::string& data, std::string_view input, int level,
@@ -264,7 +264,7 @@ TEST(GzipFileSystemTest, ChecksTheCrcOfEveryMember) {
   try {
     GZipFileSystem::UncompressGZIPString(data);
     FAIL() << "corrupt second member accepted";
-  } catch (const IOException& error) {
+  } catch (const BadCopyFileFormat& error) {
     EXPECT_TRUE(std::string_view{error.what()}.contains("incorrect data check"))
       << error.what();
   }

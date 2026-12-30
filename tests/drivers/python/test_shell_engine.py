@@ -171,9 +171,12 @@ def test_show_prints_a_setting() -> None:
 def test_errors_as_json() -> None:
     result = _shell("SET errors_as_json = true;\nSELECT * FROM missing;\nSELEC 1;\n")
     missing, syntax = map(json.loads, result.stderr.splitlines())
-    assert missing["exception_message"] == 'relation "missing" does not exist'
     assert missing["sqlstate"] == "42P01"
-    assert "syntax error" in syntax["exception_message"]
+    assert missing["message"] == 'relation "missing" does not exist'
+    assert missing["position"] == 14
+    assert missing["length"] == 7
+    assert syntax["sqlstate"] == "42601"
+    assert "syntax error" in syntax["message"]
 
 
 def test_explain_prints_the_plan() -> None:

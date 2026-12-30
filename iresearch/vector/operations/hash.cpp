@@ -13,6 +13,7 @@
 
 #include "iresearch/types/hash.hpp"
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
@@ -574,6 +575,16 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
   }
 }
 
+bool HashesDictionary(const Vector& input, idx_t count) {
+  static constexpr idx_t kVectorsPerDictionary =
+    DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
+  return input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+         DictionaryVector::CanCacheHashes(input) &&
+         (DictionaryVector::DictionarySize(input).GetIndex() <=
+            count * kVectorsPerDictionary ||
+          DictionaryVector::IsGlobalDictionary(input));
+}
+
 }  // namespace
 
 void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
@@ -581,8 +592,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
     FlatVector::SetSize(result, count_t(0));
     return;
   }
-  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-      DictionaryVector::CanCacheHashes(input)) {
+  if (HashesDictionary(input, count)) {
     Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr,
@@ -594,8 +604,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
 
 void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
-  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-      DictionaryVector::CanCacheHashes(input)) {
+  if (HashesDictionary(input, count)) {
     Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
@@ -610,8 +619,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result) {
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
-  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-      DictionaryVector::CanCacheHashes(input)) {
+  if (HashesDictionary(input, count)) {
     Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr,
@@ -623,8 +631,7 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    const SelectionVector& rsel, idx_t count) {
-  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-      DictionaryVector::CanCacheHashes(input)) {
+  if (HashesDictionary(input, count)) {
     Vector input_hashes(DictionaryVector::GetCachedHashes(input),
                         DictionaryVector::SelVector(input), count);
     TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel,

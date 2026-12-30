@@ -39,7 +39,13 @@ KeyLook::KeyLook(duckdb::ClientContext& context, const GroupKeys& keys,
   : _top{top}, _keys{context, keys} {}
 
 size_t KeyLook::Add(duckdb::DataChunk& chunk) {
-  _runs.Hash(_keys.Read(chunk), _hashes);
+  auto& keys = _runs.Reduce(_keys.Read(chunk));
+  for (auto& column : keys.data) {
+    if (column.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR) {
+      column.Flatten();
+    }
+  }
+  keys.Hash(_hashes);
   const bool is_constant =
     _hashes.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
   const auto* const hashes =

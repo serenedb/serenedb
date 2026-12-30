@@ -48,6 +48,7 @@ enum class AlterType : uint8_t {
   Sequence,
   Function,
   Domain,
+  Enum,
   Job,
   Schema,
   Database,

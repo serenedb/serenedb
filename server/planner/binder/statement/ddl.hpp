@@ -92,6 +92,7 @@ BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info);
 
 BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info);
 BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info);
+BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info);
 BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info);
 BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info);
 BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info);

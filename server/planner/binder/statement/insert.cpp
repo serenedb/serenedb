@@ -38,6 +38,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
+#include "server/catalog/definition/tree.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/collate.hpp"
@@ -48,6 +49,7 @@
 #include "server/parser/expression/default.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -405,9 +407,9 @@ class ConflictExpressions final {
       case ExpressionClass::COLUMN_REF:
         return Rewrite(expression, downCast<ColumnRefExpression>(*expression));
       case ExpressionClass::SUBQUERY:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("DO UPDATE SET clause cannot contain a subquery"));
+        Rewrite(
+          *downCast<SubqueryExpression>(*expression).SubqueryMutable()->node);
+        break;
       case ExpressionClass::FUNCTION:
         if (auto& call = downCast<FunctionExpression>(*expression);
             call.IsLambdaFunction()) {
@@ -432,7 +434,37 @@ class ConflictExpressions final {
       parts.insert(parts.begin(), _table);
       return;
     }
-    if (parts.front() != kExcluded) {
+    RewriteExcluded(expression, column);
+  }
+
+  void Rewrite(QueryNode& subquery) {
+    const auto pass = [](const auto&) {};
+    bool has_own = false;
+    const auto relation = [&](const TableRef& relation) {
+      const auto* table = relation.type == TableReferenceType::BASE_TABLE
+                            ? &downCast<BaseTableRef>(relation)
+                            : nullptr;
+      has_own |= relation.alias.empty() && table ? table->Table() == kExcluded
+                                                 : relation.alias == kExcluded;
+    };
+    sdb::catalog::VisitTree(std::as_const(subquery),
+                            sdb::catalog::TreeReader{pass, relation, pass});
+    if (has_own) {
+      return;
+    }
+    const auto replace = [&](std::unique_ptr<ParsedExpression>& expression) {
+      if (expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+        RewriteExcluded(expression, downCast<ColumnRefExpression>(*expression));
+      }
+    };
+    sdb::catalog::VisitTree(subquery, sdb::catalog::ReplacingTreeVisitor{
+                                        {pass, pass, pass}, replace});
+  }
+
+  void RewriteExcluded(std::unique_ptr<ParsedExpression>& expression,
+                       ColumnRefExpression& column) {
+    const auto& parts = column.ColumnNames();
+    if (parts.size() == 1 || parts.front() != kExcluded) {
       return;
     }
     auto value = _excluded(column);

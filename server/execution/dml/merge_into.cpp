@@ -176,8 +176,8 @@ PhysicalMergeInto::PhysicalMergeInto(
     table(table),
     parallel(parallel_p),
     return_chunk(return_chunk_p),
-    passed_columns(passed_columns_p),
     serialize_actions(serialize_actions_p),
+    passed_columns(passed_columns_p),
     row_id_index(row_id_index),
     source_marker(source_marker) {
   children.push_back(child);

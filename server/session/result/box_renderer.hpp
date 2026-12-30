@@ -122,7 +122,7 @@ struct BoxRendererConfig {
   static constexpr const char* VERTICAL = "│";
   static constexpr const char* HORIZONTAL = "─";
 
-  static constexpr const char* DOTDOTDOT = "...";
+  static constexpr const char* DOTDOTDOT = "\u2026";
   static constexpr const char* DOT = "·";
   static constexpr idx_t DOTDOTDOT_LENGTH = 1;
 };

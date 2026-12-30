@@ -139,13 +139,13 @@ id	r
 13	NULL
 14	NULL
 15	NULL
-16	{}
+16	[]
 17	NULL
 18	NULL
 19	NULL
 20	NULL
-21	{{1,2},{3}}
-22	{{4},NULL,{}}
+21	[[1, 2], [3]]
+22	[[4], NULL, []]
 23	NULL
 24	NULL
 25	NULL
@@ -288,9 +288,9 @@ query
 SELECT id, v::INTEGER[][]::VARCHAR AS r FROM (SELECT * FROM variant_documents ORDER BY id DESC) WHERE id IN (16, 21, 22);
 ----
 id	r
-22	{{4},NULL,{}}
-21	{{1,2},{3}}
-16	{}
+22	[[4], NULL, []]
+21	[[1, 2], [3]]
+16	[]
 
 query
 SELECT ([NULL, {'a': 1}]::VARIANT)::STRUCT(a JSON)[] AS r;

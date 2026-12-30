@@ -436,7 +436,7 @@ struct ICUStrptime : public ICUDateFunc {
     if (!Timestamp::TryFromTimestampNanos(timestamp_t(us->value), nanos,
                                           result)) {
       HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
-                                   parameters);
+                                   parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
       return std::nullopt;
     }
     return timestamp_tz_ns_t(result);

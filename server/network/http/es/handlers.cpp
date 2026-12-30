@@ -41,7 +41,6 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/builder.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
@@ -1438,7 +1437,7 @@ class MgetHandler final : public HttpHandler {
         continue;
       }
       const auto& error = documents.result->GetErrorObject();
-      if (irs::pg::ToSqlError(error).errcode != ERRCODE_UNDEFINED_TABLE) {
+      if (error.errcode != ERRCODE_UNDEFINED_TABLE) {
         WriteSqlError(writer, error, documents.index);
         co_return {};
       }

@@ -551,7 +551,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan& physical_plan,
   counted = filter_of(conditions.counted);
 
   if (PropagatesBuildSide(join_type)) {
-    stored.push_back(LogicalType::BOOLEAN);
+    stored.emplace_back(LogicalType::BOOLEAN);
   }
   layout = std::make_shared<TupleDataLayout>();
   layout->Initialize(std::move(stored),

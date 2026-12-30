@@ -40,6 +40,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/cell_coverer.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -74,66 +75,12 @@ double CoordinateOf(int scale, int64_t index) noexcept {
          PowerOf2(kScales[scale] - (kDepth - 1));
 }
 
-struct IndexRange {
-  uint64_t CountAt(int shift) const noexcept {
-    return static_cast<uint64_t>((i_high >> shift) - (i_low >> shift) + 1) *
-           static_cast<uint64_t>((j_high >> shift) - (j_low >> shift) + 1);
-  }
-
-  void AddTo(std::vector<S2CellId>& cells, int level) const {
-    const auto shift = kDepth - level;
-    for (auto i = i_low >> shift; i <= i_high >> shift; ++i) {
-      for (auto j = j_low >> shift; j <= j_high >> shift; ++j) {
-        cells.push_back(
-          S2CellId::FromFaceIJ(scale, i << shift, j << shift).parent(level));
-      }
-    }
-  }
-
-  int scale;
-  int i_low;
-  int j_low;
-  int i_high;
-  int j_high;
-};
-
-int LevelFor(const IndexRange& range, const CellOptions& options) noexcept {
-  const auto most = static_cast<uint64_t>(options.max_cells());
-  int level = options.true_max_level();
-  while (level - options.level_mod() >= options.min_level() &&
-         range.CountAt(kDepth - level) > most) {
-    level -= options.level_mod();
-  }
-  return level;
-}
-
-IndexRange RangeOf(int scale, const Box& box) noexcept {
-  return {.scale = scale,
+CellRange RangeOf(int scale, const Box& box) noexcept {
+  return {.face = scale,
           .i_low = IndexOf(scale, box.low.x),
           .j_low = IndexOf(scale, box.low.y),
           .i_high = IndexOf(scale, box.high.x),
           .j_high = IndexOf(scale, box.high.y)};
-}
-
-std::optional<IndexRange> RangeOnFace(
-  std::span<const S2Point> points) noexcept {
-  constexpr double kRounding = 1e-15;
-  const auto face = S2::GetFace(points.front());
-  auto box = Box::Nothing();
-  for (const auto& point : points) {
-    if (S2::GetFace(point) != face) {
-      return std::nullopt;
-    }
-    Point at;
-    S2::ValidFaceXYZtoUV(face, point, &at.x, &at.y);
-    box.Add(at);
-  }
-  const auto index = [](double at) { return S2::STtoIJ(S2::UVtoST(at)); };
-  return IndexRange{.scale = face,
-                    .i_low = index(box.low.x - kRounding),
-                    .j_low = index(box.low.y - kRounding),
-                    .i_high = index(box.high.x + kRounding),
-                    .j_high = index(box.high.y + kRounding)};
 }
 
 std::optional<Box> FiniteBoxOf(const RangesSink<2>& sink) noexcept {
@@ -308,7 +255,7 @@ std::vector<S2CellId> CellsAround(const Boxes& bounds) {
       const auto range = RangeOf(scale, box);
       constexpr uint64_t kMost = 4;
       int level = kDepth;
-      while (range.CountAt(kDepth - level) > kMost) {
+      while (range.CountAt(level) > kMost) {
         --level;
       }
       range.AddTo(cells, level);
@@ -706,8 +653,8 @@ StoredCells::Kind StoredCells::ReadOnPlane(const GeometryRow& row) {
     return Kind::Point;
   }
   const auto range = RangeOf(scale, *box);
-  const auto level = LevelFor(range, _options);
-  if (range.CountAt(kDepth - level) > MostCells()) {
+  const auto level = range.LevelFor(_options);
+  if (range.CountAt(level) > MostCells()) {
     return Kind::Anywhere;
   }
   _cells.clear();
@@ -740,16 +687,19 @@ StoredCells::Kind StoredCells::ReadOnGlobe(const GeometryRow& row) {
     const auto point = PointAt(*centroid);
     _point = _shape.Contains(point) ? S2CellId::None() : S2CellId{point};
   }
-  constexpr int kSmallLevel = 10;
-  if (const auto range = RangeOnFace(_shape.Points())) {
-    const auto level = LevelFor(*range, _options);
-    if (level >= std::max(kSmallLevel, _options.min_level()) &&
-        range->CountAt(kDepth - level) <= MostCells()) {
+  if (const auto range = _face.Read(_shape.Points())) {
+    constexpr int kSmallLevel = 10;
+    if (const auto level = range->LevelFor(_options);
+        level >= std::max(kSmallLevel, _options.min_level()) &&
+        range->CountAt(level) <= MostCells()) {
       _cells.clear();
       range->AddTo(_cells, level);
-      ordering::UnstableSort(std::span{_cells});
-      return Kind::Cells;
+    } else if (!_face.Cover(*range, _shape.Runs(), _options, MostCells(),
+                            _cells)) {
+      return Kind::Anywhere;
     }
+    ordering::UnstableSort(std::span{_cells});
+    return Kind::Cells;
   }
   _coverer.GetCovering(MakeS2ShapeIndexRegion(&_shape.Index()), &_cells);
   return _cells.size() > MostCells() ? Kind::Anywhere : Kind::Cells;

@@ -22,9 +22,12 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
@@ -163,16 +166,23 @@ bool FindInside(const PlaneShape& areas, const PlaneShape& other,
   return false;
 }
 
+double SquaredLimit(double farthest) noexcept {
+  if (!(farthest > 0)) {
+    return kInfinity;
+  }
+  const auto wide = farthest * (1 + 1e-12);
+  return wide * wide;
+}
+
 class Closest {
  public:
   Closest(const PlaneShape& left, const PlaneShape& right, double enough,
           double farthest, Nearest& nearest) noexcept
-    : _left{left}, _right{right}, _nearest{nearest}, _enough{enough} {
-    if (farthest > 0) {
-      const auto wide = farthest * (1 + 1e-12);
-      _limit = wide * wide;
-    }
-  }
+    : _left{left},
+      _right{right},
+      _nearest{nearest},
+      _enough{enough},
+      _limit{SquaredLimit(farthest)} {}
 
   double Limit() const noexcept { return _limit; }
 
@@ -216,7 +226,7 @@ class Closest {
   const PlaneShape& _right;
   Nearest& _nearest;
   double _enough;
-  double _limit = kInfinity;
+  double _limit;
 };
 
 template<typename OnLeaf>
@@ -300,6 +310,157 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
     }
   }
   return nearest;
+}
+
+DistanceToPoint::DistanceToPoint(const Point& point, double enough,
+                                 double farthest) noexcept
+  : _point{point},
+    _enough{enough * enough * (1 - 1e-12)},
+    _farthest{SquaredLimit(farthest)},
+    _limit{_farthest} {}
+
+void DistanceToPoint::Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+  using enum duckdb::GeometryType;
+  EndPolygon();
+  switch (shape.type) {
+    case LINESTRING:
+    case MULTILINESTRING:
+      _role = Role::Line;
+      return;
+    case POLYGON:
+      _role = Role::Shell;
+      return;
+    default:
+      _role = Role::Point;
+  }
+}
+
+void DistanceToPoint::EndPolygon() noexcept {
+  _is_met |= std::exchange(_is_inside, false);
+}
+
+void DistanceToPoint::Part(const Vertices& vertices) noexcept {
+  const auto role = _role;
+  const bool empty = vertices.size() == 0;
+  if (role == Role::Shell) {
+    _role = Role::Hole;
+    _skips_holes = empty;
+  }
+  if (empty || (role == Role::Hole && _skips_holes) || !_is_plain || _is_met ||
+      _limit < _enough) {
+    return;
+  }
+  switch (role) {
+    case Role::Point:
+      return AddPoints(vertices);
+    case Role::Line:
+      return AddPath(vertices, /*is_ring=*/false);
+    default:
+      AddPath(vertices, /*is_ring=*/true);
+  }
+  const auto [odd, on_edge] = CrossRing(vertices, _point);
+  _is_inside ^= odd;
+  _is_met |= on_edge;
+}
+
+void DistanceToPoint::Add(const Point& from, const Point& to,
+                          double squared) noexcept {
+  if (squared < _limit) {
+    _limit = squared;
+    _from = from;
+    _to = to;
+  }
+}
+
+void DistanceToPoint::AddPoints(const Vertices& points) noexcept {
+  for (duckdb::idx_t at = 0; at != points.size(); ++at) {
+    if (!points.IsEmpty(at)) {
+      const Point point{points.X(at), points.Y(at)};
+      _is_plain &= point.IsFinite();
+      Add(point, point, SquaredGap(point, _point));
+    }
+  }
+}
+
+void DistanceToPoint::AddPath(const Vertices& path, bool is_ring) noexcept {
+  constexpr size_t kLanes = 4;
+  using Lanes = simd::Vec<double, kLanes>;
+  const auto last = path.size() - 1;
+  const auto at = [&](duckdb::idx_t vertex) {
+    return Point{path.X(vertex), path.Y(vertex)};
+  };
+  if (last == 0 || (is_ring && at(0) != at(last))) {
+    _is_plain &= at(0).IsFinite() && at(last).IsFinite();
+    Add(at(last), at(0), SquaredGap(_point, at(last), at(0)));
+  }
+  const bool is_packed = path.Stride() == sizeof(double);
+  const auto lanes = [&](size_t axis, duckdb::idx_t first) -> Lanes {
+    if (is_packed && first + kLanes <= path.size()) {
+      return simd::Load<Lanes>(path.DataAt(axis, first));
+    }
+    return [&]<size_t... I>(std::index_sequence<I...>) {
+      return Lanes{path.At(axis, std::min(first + I, last))...};
+    }(std::make_index_sequence<kLanes>{});
+  };
+  const auto [x, y] = _point;
+  for (duckdb::idx_t first = 0; first < last && !(_limit < _enough);
+       first += kLanes) {
+    const auto xs = lanes(0, first);
+    const auto ys = lanes(1, first);
+    const auto next_xs = lanes(0, first + 1);
+    const auto next_ys = lanes(1, first + 1);
+    const auto px = x - xs;
+    const auto py = y - ys;
+    const auto qx = x - next_xs;
+    const auto qy = y - next_ys;
+    const auto from_start = px * px + py * py;
+    const auto from_end = qx * qx + qy * qy;
+    _is_plain &= simd::AllLanes(from_start + from_end < kInfinity);
+    const auto is_nearer = (from_start < _limit) | (from_end < _limit);
+    if (simd::AnyLane(is_nearer)) {
+      for (size_t lane = 0; lane != kLanes; ++lane) {
+        const Point from{xs[lane], ys[lane]};
+        const Point to{next_xs[lane], next_ys[lane]};
+        Add(from, from, from_start[lane]);
+        Add(to, to, from_end[lane]);
+      }
+    }
+    const auto dx = next_xs - xs;
+    const auto dy = next_ys - ys;
+    const auto along = px * dx + py * dy;
+    const auto across = px * dy - py * dx;
+    const auto length = dx * dx + dy * dy;
+    const auto is_near =
+      (along > 0.0) & (along < length) & (across * across < _limit * length);
+    if (simd::AnyLane(is_near)) {
+      for (size_t lane = 0; lane != kLanes; ++lane) {
+        if (is_near[lane]) {
+          Add({xs[lane], ys[lane]}, {next_xs[lane], next_ys[lane]},
+              across[lane] * across[lane] / length[lane]);
+        }
+      }
+    }
+  }
+}
+
+std::optional<double> DistanceToPoint::Found() noexcept {
+  EndPolygon();
+  if (!_is_plain) {
+    return std::nullopt;
+  }
+  if (_is_met || _limit == 0) {
+    return 0;
+  }
+  if (!(_limit < _farthest)) {
+    return kInfinity;
+  }
+  constexpr double kUnsure = 1e-14;
+  const auto unsure = kUnsure * (Box::Of(_from, _to).Magnitude() +
+                                 std::abs(_point.x) + std::abs(_point.y));
+  if (_limit < unsure * unsure) {
+    return std::nullopt;
+  }
+  return FootOf(_point, _from, _to).distance;
 }
 
 Nearest PlaneDistance::Farthest(const PlaneShape& left,

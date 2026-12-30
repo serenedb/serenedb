@@ -311,3 +311,41 @@ distance	area
 20	154250.80
 50	380271.46
 200	1570686.47
+
+
+# The circle around a point is the one around a multipoint of it.
+query
+SELECT d AS distance, style, count(*) AS points, count(*) FILTER (WHERE NOT ST_Equals(ST_Buffer(p, d, style), ST_Buffer(ST_Multi(p), d, style)) OR ST_NPoints(ST_Buffer(p, d, style)) <> ST_NPoints(ST_Buffer(ST_Multi(p), d, style))) AS different,
+       max(ST_NPoints(ST_Buffer(p, d, style))) AS corners, round(max(ST_Area(ST_Buffer(p, d, style)))::numeric, 6) AS area
+FROM (SELECT ST_Point(x * 37.125, y * 21.75) AS p FROM generate_series(-4, 4) AS x, generate_series(-3, 3) AS y) AS points,
+     (VALUES (0.001::float8), (2.5), (1000)) AS a (d), (VALUES ('quad_segs=1'), ('quad_segs=8'), ('quad_segs=37'), ('endcap=square')) AS b (style)
+GROUP BY d, style ORDER BY d, style;
+----
+distance	style	points	different	corners	area
+0.001	endcap=square	63	0	5	0.000004
+0.001	quad_segs=1	63	0	5	0.000002
+0.001	quad_segs=37	63	0	149	0.000003
+0.001	quad_segs=8	63	0	33	0.000003
+2.5	endcap=square	63	0	5	25.000000
+2.5	quad_segs=1	63	0	5	12.500000
+2.5	quad_segs=37	63	0	149	19.629056
+2.5	quad_segs=8	63	0	33	19.509032
+1000	endcap=square	63	0	5	4000000.000000
+1000	quad_segs=1	63	0	5	2000000.000000
+1000	quad_segs=37	63	0	149	3140649.036515
+1000	quad_segs=8	63	0	33	3121445.152258
+
+
+query
+SELECT id, ST_AsText(ST_Buffer(g, d, style), 3) AS circle
+FROM (VALUES (1, 'POINT(1 2)'::geometry, 1, 'quad_segs=1'), (2, 'POINT(1 2)', 2, 'quad_segs=1'), (3, 'POINT(5 5)', 2, 'quad_segs=2'), (4, 'POINT(5 5)', 2, 'endcap=square'), (5, 'POINT(5 5)', 2, 'endcap=flat'), (6, 'POINT EMPTY', 2, 'quad_segs=1'), (7, 'POINT(5 5)', -2, 'quad_segs=1'), (8, 'POINT(1 2)', 1, 'quad_segs=1')) AS t (id, g, d, style) ORDER BY id;
+----
+id	circle
+1	POLYGON((2 2,1 1,0 2,1 3,2 2))
+2	POLYGON((3 2,1 0,-1 2,1 4,3 2))
+3	POLYGON((7 5,6.414 3.586,5 3,3.586 3.586,3 5,3.586 6.414,5 7,6.414 6.414,7 5))
+4	POLYGON((7 7,7 3,3 3,3 7,7 7))
+5	POLYGON EMPTY
+6	POLYGON EMPTY
+7	POLYGON EMPTY
+8	POLYGON((2 2,1 1,0 2,1 3,2 2))

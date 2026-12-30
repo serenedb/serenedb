@@ -155,10 +155,8 @@ bool IsNeverNull(const Expression& expression) {
 }
 
 std::unique_ptr<Expression> IsNotNull(std::unique_ptr<Expression> expression) {
-  auto result = std::make_unique<duckdb::BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, duckdb::LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(expression));
-  return result;
+  return std::make_unique<duckdb::BoundOperatorExpression>(
+    ExpressionType::OPERATOR_IS_NOT_NULL, std::move(expression));
 }
 
 std::optional<NearestRows> WantedBy(const duckdb::LogicalAggregate& aggregate,

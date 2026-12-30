@@ -50,6 +50,30 @@ using irs::geo::ShapeWriter;
 using irs::geo::ThrowNegativeDistance;
 
 struct PlaneState final : FunctionLocalState {
+  double Between(const GeometryRow& left_row, const GeometryRow& right_row,
+                 double enough, double farthest) {
+    const bool from_left = left_row.IsPoint();
+    if (from_left || right_row.IsPoint()) {
+      const auto point =
+        from_left ? left.PointOf(left_row) : right.PointOf(right_row);
+      if (point.empty) {
+        return std::numeric_limits<double>::infinity();
+      }
+      const irs::geo::Point at{point.at[0], point.at[1]};
+      const auto& other = from_left ? right_row : left_row;
+      if (at.IsFinite() && !(from_left ? right : left).IsRepeated(other)) {
+        irs::geo::DistanceToPoint found{at, enough, farthest};
+        other.Read(found);
+        if (const auto distance = found.Found()) {
+          return *distance;
+        }
+      }
+    }
+    return distance
+      .Between(left.Of(left_row), right.Of(right_row), enough, farthest)
+      .distance;
+  }
+
   ShapeArgument<PlaneShape> left;
   ShapeArgument<PlaneShape> right;
   irs::geo::PlaneDistance distance;
@@ -104,11 +128,13 @@ void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& own = BeginChunk<PlaneState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
-      const auto& left = own.left.Of(left_row);
-      const auto& right = own.right.Of(right_row);
-      return DistanceOf(own.distance.Between(left, right));
-    });
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      const auto distance =
+        own.Between(left, right, /*enough=*/0,
+                    /*farthest=*/std::numeric_limits<double>::infinity());
+      return std::isinf(distance) ? std::nullopt : std::optional{distance};
+    },
+    irs::geo::kByShape);
 }
 
 void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -129,16 +155,14 @@ void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& own = BeginChunk<PlaneState>(args, state);
   Evaluate<bool, GeometryRow, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& left_row, const GeometryRow& right_row,
-        double limit) {
+    [&](const GeometryRow& left, const GeometryRow& right, double limit) {
       if (limit < 0) {
         ThrowNegativeDistance();
       }
-      const auto& left = own.left.Of(left_row);
-      const auto& right = own.right.Of(right_row);
-      return !left.IsEmpty() && !right.IsEmpty() &&
-             own.distance.Within(left, right, limit);
-    });
+      const auto distance = own.Between(left, right, limit, limit);
+      return distance <= limit && !std::isinf(distance);
+    },
+    irs::geo::kByShape);
 }
 
 void PlaneFarthest(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -181,7 +205,8 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
         return std::nullopt;
       }
       return Write(writer, E, nearest.left, nearest.right);
-    });
+    },
+    irs::geo::kByShape);
 }
 
 template<typename Measure>
@@ -305,7 +330,8 @@ void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left, const GeometryRow& right, double limit,
         bool use_spheroid) {
       return own.AreWithin(globe, left, right, limit, use_spheroid);
-    });
+    },
+    irs::geo::kByShape);
 }
 
 template<Ends E>

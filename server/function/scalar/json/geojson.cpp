@@ -39,22 +39,40 @@
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
+namespace {
 
-bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
-                 Vector& target, string_t& result, std::string& error) {
-  const auto& type = target.GetType();
-  auto& heap = StringVector::GetStringHeap(target);
-  if (!reader.Read(value, heap, result, error) ||
-      (type.id() == LogicalTypeId::GEOGRAPHY &&
-       !irs::geo::TryOntoGlobe(result, heap, error))) {
+bool Fits(const LogicalType& type, uint32_t srid, StringHeap& heap,
+          string_t& shape, std::string& error) {
+  if (type.id() == LogicalTypeId::GEOGRAPHY &&
+      !irs::geo::TryOntoGlobe(shape, heap, error)) {
     return false;
   }
-  if (auto mismatch = MismatchOf(
-        type, irs::geo::GeoJsonReader::SridOf(value).value_or(0), result)) {
+  if (auto mismatch = MismatchOf(type, srid, shape)) {
     error = std::move(*mismatch);
     return false;
   }
   return true;
+}
+
+}  // namespace
+
+bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
+                 Vector& target, string_t& result, std::string& error) {
+  auto& heap = StringVector::GetStringHeap(target);
+  return reader.Read(value, heap, result, error) &&
+         Fits(target.GetType(),
+              irs::geo::GeoJsonReader::SridOf(value).value_or(0), heap, result,
+              error);
+}
+
+bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, JSONTreeParser& parser,
+                 const string_t& text, Vector& target, string_t& result,
+                 std::string& error) {
+  auto& heap = StringVector::GetStringHeap(target);
+  return reader.ReadPlain(text.AsView(), heap, result)
+           ? Fits(target.GetType(), /*srid=*/0, heap, result, error)
+           : ReadGeoJSON(reader, JSONCommon::ReadBorrowedDocument(parser, text),
+                         target, result, error);
 }
 
 namespace {
@@ -115,9 +133,8 @@ void GeometryFromGeoJSON(DataChunk& args, ExpressionState& state,
   std::string error;
   Evaluate<string_t, string_t>(
     ArgumentsOf(args), args.size(), result, [&](const string_t& input) {
-      const auto& root = JSONCommon::ReadBorrowedDocument(lstate.parser, input);
       string_t geometry;
-      if (!ReadGeoJSON(reader, root, result, geometry, error)) {
+      if (!ReadGeoJSON(reader, lstate.parser, input, result, geometry, error)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG(error));
       }

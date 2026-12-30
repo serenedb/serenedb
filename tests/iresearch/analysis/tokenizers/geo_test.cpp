@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 #include <s2/s2cell_union.h>
@@ -37,6 +38,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/analysis/token_sinks.hpp"
@@ -45,6 +47,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/cell_coverer.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
@@ -310,15 +313,27 @@ TEST(GeoTokenizerTest, ShapesHaveTheCellsOfTheirCovering) {
       const auto blob = Blob(wkt);
       irs::geo::GlobeShape shape;
       shape.Read(irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)});
+      const auto cells = options.Cells(false);
+      const auto covering = [&] {
+        irs::geo::FaceCoverer coverer;
+        std::vector<S2CellId> found;
+        if (const auto range = coverer.Read(shape.Points())) {
+          EXPECT_TRUE(coverer.Cover(*range, shape.Runs(), cells, 1000, found));
+          absl::c_sort(found);
+          return S2CellUnion::FromVerbatim(std::move(found));
+        }
+        return S2RegionCoverer{cells}.GetCovering(
+          MakeS2ShapeIndexRegion(&shape.Index()));
+      }();
       auto expected =
-        InBytes(S2RegionTermIndexer{options.Cells(false)}.GetIndexTerms(
-          MakeS2ShapeIndexRegion(&shape.Index()), {}));
+        InBytes(S2RegionTermIndexer{cells}.GetIndexTermsForCanonicalCovering(
+          covering, {}));
       const auto terms = Analyze(*tokenizer, blob).terms;
       ASSERT_GE(terms.size(), expected.size());
-      const Terms covering{
+      const Terms of_covering{
         terms.begin(),
         terms.begin() + static_cast<std::ptrdiff_t>(expected.size())};
-      EXPECT_EQ(expected, covering);
+      EXPECT_EQ(expected, of_covering);
       const size_t levels =
         (options.max_level - options.min_level) / options.level_mod + 1;
       EXPECT_EQ(terms.size() - expected.size(), holds_centroid ? 0 : levels);

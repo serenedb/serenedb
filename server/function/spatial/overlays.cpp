@@ -82,7 +82,8 @@ void OverlayShapes(DataChunk& args, ExpressionState& state, Vector& result) {
       return own.overlay.Compute(Kind, {left, own.left.Of(left)},
                                  {right, own.right.Of(right)}, grid_size,
                                  writer);
-    });
+    },
+    irs::geo::kByShape);
 }
 
 GeoParameter GridSize() {

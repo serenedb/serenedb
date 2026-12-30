@@ -21,9 +21,16 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <vector>
 
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/geo/area_locator.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
 namespace irs::geo {
@@ -61,6 +68,35 @@ class PlaneDistance {
   };
 
   std::vector<Pair> _pairs;
+};
+
+class DistanceToPoint {
+ public:
+  DistanceToPoint(const Point& point, double enough, double farthest) noexcept;
+
+  void Begin(duckdb::GeometryShape shape, uint32_t parts) noexcept;
+  void Part(const Vertices& vertices) noexcept;
+  void End() noexcept {}
+
+  std::optional<double> Found() noexcept;
+
+ private:
+  void EndPolygon() noexcept;
+  void Add(const Point& from, const Point& to, double squared) noexcept;
+  void AddPoints(const Vertices& points) noexcept;
+  void AddPath(const Vertices& path, bool is_ring) noexcept;
+
+  Point _point;
+  double _enough;
+  double _farthest;
+  double _limit;
+  Point _from{};
+  Point _to{};
+  Role _role = Role::Point;
+  bool _skips_holes = false;
+  bool _is_inside = false;
+  bool _is_met = false;
+  bool _is_plain = true;
 };
 
 }  // namespace irs::geo

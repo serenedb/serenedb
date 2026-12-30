@@ -24,9 +24,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -242,19 +244,16 @@ class GeometryRows {
                                          : std::nullopt;
   }
 
-  bool AreSame(duckdb::idx_t left, duckdb::idx_t right) const {
-    const bool in_lists = _rows && _rows->HasShape(left);
-    if (in_lists != (_rows && _rows->HasShape(right))) {
-      return false;
+  uint64_t PlaceOf(duckdb::idx_t row) const {
+    if (_rows && _rows->HasShape(row)) {
+      return _rows->PlaceOf(row) << 1 | 1;
     }
-    if (in_lists) {
-      return _rows->PlaceOf(left) == _rows->PlaceOf(right);
-    }
-    const auto one = _blobs[left].GetValueUnsafe();
-    const auto other = _blobs[right].GetValueUnsafe();
-    return !one.IsInlined() && !other.IsInlined() &&
-           one.GetPointer() == other.GetPointer();
+    const auto blob = _blobs[row].GetValueUnsafe();
+    return blob.IsInlined() ? 0
+                            : std::bit_cast<uint64_t>(blob.GetPointer()) << 1;
   }
+
+  uint64_t CountVertices(duckdb::idx_t count) const;
 
   std::optional<duckdb::GeometryShape> OnlyShape() const;
 
@@ -399,6 +398,23 @@ class GeometryRows {
 
   std::optional<Shapes> _rows;
   duckdb::VectorIterator<duckdb::string_t> _blobs;
+};
+
+class RowsByShape {
+ public:
+  RowsByShape() = default;
+  RowsByShape(const GeometryRows& left, const GeometryRows& right,
+              duckdb::idx_t count);
+
+  duckdb::idx_t operator[](duckdb::idx_t at) const noexcept {
+    return _places.empty() ? at : _places[at] & kRow;
+  }
+
+ private:
+  static constexpr int kRowBits = 12;
+  static constexpr uint64_t kRow = (uint64_t{1} << kRowBits) - 1;
+
+  std::vector<uint64_t> _places;
 };
 
 }  // namespace irs::geo

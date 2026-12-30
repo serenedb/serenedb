@@ -173,18 +173,13 @@ class KeyFinder {
         AsDouble(distance);
       return true;
     }
-    const auto* sum = &distance;
-    while (BoundCastExpression::IsCast(*sum)) {
-      sum =
-        &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*sum));
-    }
-    const auto* const call = AsCall(*sum);
+    const auto* const call = AsCall(BoundCastExpression::BelowCasts(distance));
     if (!call || call->Function().GetPrimaryName() != "+" ||
         call->GetChildren().size() != 2 ||
         !AreApart(*call->GetChildren()[0], *call->GetChildren()[1])) {
       return false;
     }
-    const bool is_exact = sum->GetReturnType().id() == LogicalTypeId::DOUBLE;
+    const bool is_exact = call->GetReturnType().id() == LogicalTypeId::DOUBLE;
     key.rule.decides &= is_exact;
     for (const auto& part : call->GetChildren()) {
       auto& side = SideOf(*part) == JoinSide::LEFT ? key.left : key.right;
@@ -239,21 +234,18 @@ std::vector<duckdb::SpatialFilterTarget> FilterTargets(
       join.join_type == JoinType::ANTI) {
     return targets;
   }
-  const auto* shape = conditions.left.shape.get();
-  while (BoundCastExpression::IsCast(*shape)) {
-    shape =
-      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*shape));
-    if (shape->GetReturnType().id() != LogicalTypeId::GEOMETRY) {
-      return targets;
-    }
-  }
-  if (shape->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+  const Expression& own = *conditions.left.shape;
+  const auto& shape =
+    BoundCastExpression::BelowCasts(own, [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == LogicalTypeId::GEOMETRY;
+    });
+  if (shape.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return targets;
   }
   for (const auto& [get, columns] :
        duckdb::JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
          *join.children[0],
-         downCast<duckdb::BoundColumnRefExpression>(*shape).Binding())) {
+         downCast<duckdb::BoundColumnRefExpression>(shape).Binding())) {
     for (const auto& column : columns) {
       if (column.storage_type.id() != LogicalTypeId::GEOMETRY) {
         continue;

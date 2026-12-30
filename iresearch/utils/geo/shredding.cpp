@@ -893,6 +893,28 @@ void ShapeCensus::Add(const duckdb::Vector& blobs, idx_t count) {
   codes |= seen & ~uint32_t{1};
 }
 
+uint64_t VerticesIn(const duckdb::string_t& wkb) {
+  constexpr size_t kHeader = sizeof(uint8_t) + sizeof(uint32_t);
+  const auto axes = GetDimensions(duckdb::Geometry::GetType(wkb).second);
+  return (wkb.GetSize() - kHeader) / (axes * sizeof(double));
+}
+
+uint64_t CountVertices(const duckdb::Vector& blobs) {
+  uint64_t vertices = 0;
+  for (const auto blob : blobs.Values<duckdb::string_t>()) {
+    vertices += blob.IsValid() ? VerticesIn(blob.GetValueUnsafe()) : 0;
+  }
+  return vertices;
+}
+
+uint64_t CountVertices(const ShreddedRows& rows) {
+  const auto* vertices = &rows.shapes;
+  while (vertices->GetType().id() == duckdb::LogicalTypeId::LIST) {
+    vertices = &duckdb::ListVector::GetChild(*vertices);
+  }
+  return vertices->size();
+}
+
 void ShapeCensus::Add(const ShreddedRows& rows, idx_t count) {
   uint32_t seen = 0;
   duckdb::UnifiedVectorFormat kinds;

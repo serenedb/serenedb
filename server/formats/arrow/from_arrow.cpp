@@ -1159,7 +1159,6 @@ static void ArrowToDuckDBUnion(Vector& vector, ArrowArray& array,
   }
 }
 
-//! The storage behind a vector of shapes
 static const GeoArrowStorage* StoredShapes(const Vector& vector,
                                            const ArrowType& arrow_type) {
   return GeoType::IsGeo(vector.GetType()) ? arrow_type.GetShapes() : nullptr;
@@ -1358,7 +1357,6 @@ static bool IsStoredNested(const Vector& vector, const ArrowType& arrow_type) {
   return (shapes ? shapes->type : vector.GetType()).IsNested();
 }
 
-//! Reads only some rows of values that aren't stored nested
 static bool GatherRows(Vector& vector, ArrowArray& array, idx_t chunk_offset,
                        int64_t parent_offset,
                        const ArrowArrayScanState& array_state,

@@ -112,9 +112,9 @@ duckdb::CompressionType ForcedBySetting(const duckdb::RuntimeConfig& config) {
 }
 
 template<typename MinimumSize>
-bool ShredsFrom(uint64_t rows) {
-  return rows >= static_cast<uint64_t>(
-                   duckdb::Settings::Get<MinimumSize>(Runtime::Get().Config()));
+uint64_t LeastToShred() {
+  return static_cast<uint64_t>(
+    duckdb::Settings::Get<MinimumSize>(Runtime::Get().Config()));
 }
 
 struct SharedBlock {
@@ -260,6 +260,17 @@ std::vector<RowGroupZone> ShapeZones(
 
 bool HoldsShapes(const WriteChunk& chunk) {
   return chunk.data.GetType().InternalType() == duckdb::PhysicalType::STRUCT;
+}
+
+bool HasVertices(const WriteRows& rows, uint64_t least) {
+  uint64_t vertices = 0;
+  return rows.count >= least ||
+         absl::c_any_of(rows.chunks, [&](const WriteChunk& chunk) {
+           vertices += HoldsShapes(chunk)
+                         ? geo::CountVertices(geo::ShreddedRows{chunk.data})
+                         : geo::CountVertices(chunk.data);
+           return vertices >= least;
+         });
 }
 
 bool RepeatsShapes(const WriteRows& rows) {
@@ -537,7 +548,8 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   }
   duckdb::LogicalType shredded_type;
   if (_type.id() == duckdb::LogicalTypeId::VARIANT &&
-      ShredsFrom<duckdb::VariantMinimumShreddingSizeSetting>(rows.count)) {
+      rows.count >=
+        LeastToShred<duckdb::VariantMinimumShreddingSizeSetting>()) {
     if (_force_variant_shredding.id() != duckdb::LogicalTypeId::INVALID) {
       shredded_type = _force_variant_shredding;
     } else {
@@ -682,7 +694,8 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
     return;
   }
   std::vector<geo::ShreddedRows> shapes;
-  if (ShredsFrom<duckdb::GeometryMinimumShreddingSizeSetting>(rows.count)) {
+  if (HasVertices(
+        rows, LeastToShred<duckdb::GeometryMinimumShreddingSizeSetting>())) {
     shapes = ShredChunks(rows);
   }
   geo::ShapeCensus census;

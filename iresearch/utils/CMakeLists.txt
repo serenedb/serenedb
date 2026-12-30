@@ -273,6 +273,7 @@ target_sources(
     iresearch
     PRIVATE
         geo/box_order.cpp
+        geo/cell_coverer.cpp
         geo/cells.cpp
         geo/centroid.cpp
         geo/globe_box.cpp

@@ -22,11 +22,13 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -205,6 +207,48 @@ const duckdb::Vector* GeometryRows::PointAxis(size_t axis) const {
     entry += points->axes[before] != nullptr;
   }
   return &duckdb::StructVector::GetEntries(_rows->parts.shapes)[entry];
+}
+
+uint64_t GeometryRows::CountVertices(duckdb::idx_t count) const {
+  uint64_t vertices = 0;
+  for (duckdb::idx_t row = 0; row != count; ++row) {
+    if (!_rows || !_rows->HasShape(row)) {
+      const auto blob = _blobs[row];
+      vertices += blob.IsValid() ? VerticesIn(blob.GetValueUnsafe()) : 0;
+      continue;
+    }
+    const auto& arrays = _rows->arrays;
+    const auto place = _rows->PlaceOf(row);
+    Span span{place, place + 1};
+    for (uint8_t level = 0;
+         level != arrays.layout.lists && span.first != span.last; ++level) {
+      const auto& first = arrays.lists[level][span.first];
+      const auto& last = arrays.lists[level][span.last - 1];
+      span = {first.offset, last.offset + last.length};
+    }
+    vertices += span.last - span.first;
+  }
+  return vertices;
+}
+
+RowsByShape::RowsByShape(const GeometryRows& left, const GeometryRows& right,
+                         duckdb::idx_t count) {
+  constexpr uint64_t kFewVertices = 16;
+  if (count < 2 || count > kRow) {
+    return;
+  }
+  const auto of_left = left.CountVertices(count);
+  const auto of_right = right.CountVertices(count);
+  if (std::max(of_left, of_right) < kFewVertices * count) {
+    return;
+  }
+  const auto& larger = of_left > of_right ? left : right;
+  _places.resize(count);
+  for (duckdb::idx_t row = 0; row != count; ++row) {
+    const auto place = larger.IsValid(row) ? larger.PlaceOf(row) : 0;
+    _places[row] = place << kRowBits | row;
+  }
+  ordering::UnstableSort(std::span{_places});
 }
 
 }  // namespace irs::geo

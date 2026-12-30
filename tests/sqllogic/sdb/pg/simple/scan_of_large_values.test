@@ -227,3 +227,65 @@ SELECT id FROM indexed_shapes WHERE ST_Covers(shape, 'POINT(150 50)')
 ----
 id
 15150
+
+
+# Fewer rows than one vector are divided too when each of them is large.
+statement ok
+SET preserve_insertion_order = true
+
+
+statement ok
+CREATE TABLE few_values (id INT PRIMARY KEY, value TEXT) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO few_values SELECT i, string_agg(md5(concat(i, ':', k)), '' ORDER BY k) FROM generate_series(1, 90) AS a(i), generate_series(1, 4000) AS b(k) GROUP BY i ORDER BY i
+
+
+statement ok
+VACUUM (FLUSH_TABLE) few_values
+
+
+statement ok
+DELETE FROM few_values WHERE id % 10 = 3
+
+
+query
+SELECT count(*) AS rows_out_of_order FROM (SELECT id, lag(id) OVER () AS before FROM (SELECT id, value FROM few_values)) WHERE id < before
+----
+rows_out_of_order
+0
+
+
+statement ok
+RESET preserve_insertion_order
+
+
+query
+SELECT count(*), count(DISTINCT id), sum(id), min(length(value)), count(*) FILTER (WHERE left(value, 32) = md5(concat(id, ':1')) AND right(value, 32) = md5(concat(id, ':4000'))) AS right_values FROM few_values
+----
+count	count	sum	min	right_values
+81	81	3708	128000	81
+
+
+query
+SELECT id FROM few_values WHERE value LIKE concat('%', md5('77:2000'), '%') OR (value LIKE '%0123456%' AND id = 5)
+----
+id
+77
+
+
+query
+SELECT id, left(value, 6) FROM few_values ORDER BY reverse(value) LIMIT 3
+----
+id	left
+47	b7be39
+62	9c5ee7
+64	b46309
+
+
+query
+SELECT count(*), sum(length(value)) FROM (SELECT value FROM few_values LIMIT 50) AS x
+----
+count	sum
+50	6400000

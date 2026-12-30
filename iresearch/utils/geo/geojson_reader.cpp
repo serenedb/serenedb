@@ -22,8 +22,13 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <limits>
+#include <system_error>
+#include <utility>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
@@ -84,6 +89,194 @@ bool HasZ(const duckdb::JSONNode& shape) {
 }
 
 }  // namespace
+
+void PlainGeoJson::SkipSpace() noexcept {
+  while (_at != _end &&
+         (*_at == ' ' || *_at == '\n' || *_at == '\t' || *_at == '\r')) {
+    ++_at;
+  }
+}
+
+bool PlainGeoJson::Take(char wanted) noexcept {
+  SkipSpace();
+  if (_at == _end || *_at != wanted) {
+    return false;
+  }
+  ++_at;
+  return true;
+}
+
+bool PlainGeoJson::Take(std::string_view wanted) noexcept {
+  SkipSpace();
+  if (!std::string_view{_at, _end}.starts_with(wanted)) {
+    return false;
+  }
+  _at += wanted.size();
+  return true;
+}
+
+bool PlainGeoJson::TakeType() noexcept {
+  if (!Take('"')) {
+    return false;
+  }
+  for (_type = POINT; _type != GEOMETRYCOLLECTION;
+       _type = duckdb::GeometryType{
+         static_cast<uint8_t>(std::to_underlying(_type) + 1)}) {
+    const auto name = kGeoJsonNames[std::to_underlying(_type)];
+    const std::string_view rest{_at, _end};
+    if (rest.starts_with(name) && rest.size() > name.size() &&
+        rest[name.size()] == '"') {
+      _at += name.size() + 1;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool PlainGeoJson::TakeNumber() {
+  constexpr ptrdiff_t kSureDigits = 18;
+  SkipSpace();
+  double number;
+  const auto [end, error] =
+    fast_float::from_chars(_at, _end, number, fast_float::chars_format::json);
+  if (error != std::errc{}) {
+    return false;
+  }
+  if (number == 0 || end - _at > kSureDigits) {
+    const std::string_view text{_at, end};
+    if (text.find_first_of(".eE") == std::string_view::npos && text != "0") {
+      return false;
+    }
+  }
+  _numbers.push_back(number);
+  _at = end;
+  return true;
+}
+
+bool PlainGeoJson::TakePosition() {
+  constexpr uint32_t kMostAxes = 3;
+  const auto axes = TakeList([&] { return TakeNumber(); });
+  if (axes < 2 || axes > kMostAxes || (_axes != 0 && _axes != axes)) {
+    return false;
+  }
+  _axes = axes;
+  return true;
+}
+
+template<typename Item>
+uint32_t PlainGeoJson::TakeList(Item&& item) {
+  if (!Take('[')) {
+    return 0;
+  }
+  uint32_t items = 0;
+  do {
+    if (!item()) {
+      return 0;
+    }
+    ++items;
+  } while (Take(','));
+  return Take(']') ? items : 0;
+}
+
+bool PlainGeoJson::TakePositions(uint32_t least, bool is_ring) {
+  const auto first = _numbers.size();
+  const auto positions = TakeList([&] { return TakePosition(); });
+  if (positions < least) {
+    return false;
+  }
+  _lines.push_back(positions);
+  const auto* start = _numbers.data() + first;
+  const auto* last = _numbers.data() + _numbers.size() - _axes;
+  return !is_ring || (start[0] == last[0] && start[1] == last[1]);
+}
+
+bool PlainGeoJson::TakeLines(uint32_t least, bool is_ring) {
+  const auto lines = TakeList([&] { return TakePositions(least, is_ring); });
+  _polygons.push_back(lines);
+  return lines != 0;
+}
+
+bool PlainGeoJson::Scan(std::string_view text) {
+  constexpr uint32_t kLeastOfLine = 2;
+  constexpr uint32_t kLeastOfRing = 4;
+  _at = text.data();
+  _end = _at + text.size();
+  _numbers.clear();
+  _lines.clear();
+  _polygons.clear();
+  _axes = 0;
+  const auto take_coordinates = [&] {
+    switch (_type) {
+      case POINT:
+        return TakePosition();
+      case MULTIPOINT:
+        return TakePositions(1, /*is_ring=*/false);
+      case LINESTRING:
+        return TakePositions(kLeastOfLine, /*is_ring=*/false);
+      case MULTILINESTRING:
+        return TakeLines(kLeastOfLine, /*is_ring=*/false);
+      case POLYGON:
+        return TakeLines(kLeastOfRing, /*is_ring=*/true);
+      default:
+        return TakeList([&] {
+                 return TakeLines(kLeastOfRing, /*is_ring=*/true);
+               }) != 0;
+    }
+  };
+  if (!Take('{') || !Take(R"("type")") || !Take(':') || !TakeType() ||
+      !Take(',') || !Take(R"("coordinates")") || !Take(':') ||
+      !take_coordinates() || !Take('}')) {
+    return false;
+  }
+  SkipSpace();
+  return _at == _end;
+}
+
+void PlainGeoJson::Write(ShapeWriter& writer) const {
+  const auto axes =
+    _axes == 3 ? duckdb::VertexType::XYZ : duckdb::VertexType::XY;
+  const auto* at = _numbers.data();
+  const auto part = [&](uint32_t vertices) {
+    const auto axis = [&](uint32_t index) {
+      return duckdb::const_data_ptr_cast(at + index);
+    };
+    writer.Part(Vertices{{axis(0), axis(1), _axes == 3 ? axis(2) : nullptr},
+                         static_cast<uint32_t>(_axes * sizeof(double)),
+                         vertices});
+    at += size_t{vertices} * _axes;
+  };
+  const auto lines = static_cast<uint32_t>(_lines.size());
+  switch (_type) {
+    case POINT:
+      writer.Begin({POINT, axes}, 1);
+      part(1);
+      break;
+    case MULTIPOINT:
+      writer.Begin({MULTIPOINT, axes}, _lines[0]);
+      part(_lines[0]);
+      break;
+    case LINESTRING:
+      writer.Begin({LINESTRING, axes}, 1);
+      part(_lines[0]);
+      break;
+    case MULTIPOLYGON: {
+      writer.Begin({MULTIPOLYGON, axes},
+                   static_cast<uint32_t>(_polygons.size()));
+      const auto* ring = _lines.data();
+      for (const auto rings : _polygons) {
+        writer.Begin({POLYGON, axes}, rings);
+        std::for_each_n(ring, rings, part);
+        writer.End();
+        ring += rings;
+      }
+      break;
+    }
+    default:
+      writer.Begin({_type, axes}, lines);
+      absl::c_for_each(_lines, part);
+  }
+  writer.End();
+}
 
 bool GeoJsonReader::IsShape(const duckdb::JSONNode& value) {
   const auto* type = Member(value, "type", duckdb::JSONValueType::STRING);
@@ -291,8 +484,23 @@ bool GeoJsonReader::Read(const duckdb::JSONNode& value,
   return true;
 }
 
+bool GeoJsonReader::ReadPlain(std::string_view text, duckdb::StringHeap& heap,
+                              duckdb::string_t& result) {
+  if (!_plain.Scan(text)) {
+    return false;
+  }
+  _writer.Clear();
+  _plain.Write(_writer);
+  const auto shape = _writer.View();
+  result = heap.AddBlob(shape.data(), shape.size());
+  return true;
+}
+
 bool GeoJsonReader::ReadText(std::string_view text, duckdb::StringHeap& heap,
                              duckdb::string_t& result, std::string& error) {
+  if (ReadPlain(text, heap, result)) {
+    return true;
+  }
   duckdb::JSONParseError parse_error;
   const auto* value =
     _parser.ParseBorrowed(text.data(), text.size(), parse_error);

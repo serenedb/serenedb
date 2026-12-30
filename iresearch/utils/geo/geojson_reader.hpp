@@ -24,13 +24,41 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/json/document.hpp"
 
 namespace irs::geo {
+
+class PlainGeoJson {
+ public:
+  bool Scan(std::string_view text);
+  void Write(ShapeWriter& writer) const;
+
+ private:
+  void SkipSpace() noexcept;
+  bool Take(char wanted) noexcept;
+  bool Take(std::string_view wanted) noexcept;
+  bool TakeType() noexcept;
+  bool TakeNumber();
+  bool TakePosition();
+  bool TakePositions(uint32_t least, bool is_ring);
+  bool TakeLines(uint32_t least, bool is_ring);
+  template<typename Item>
+  uint32_t TakeList(Item&& item);
+
+  const char* _at = nullptr;
+  const char* _end = nullptr;
+  std::vector<double> _numbers;
+  std::vector<uint32_t> _lines;
+  std::vector<uint32_t> _polygons;
+  uint32_t _axes = 0;
+  duckdb::GeometryType _type = duckdb::GeometryType::INVALID;
+};
 
 class GeoJsonReader {
  public:
@@ -42,6 +70,8 @@ class GeoJsonReader {
             duckdb::string_t& result, std::string& error);
   bool ReadText(std::string_view text, duckdb::StringHeap& heap,
                 duckdb::string_t& result, std::string& error);
+  bool ReadPlain(std::string_view text, duckdb::StringHeap& heap,
+                 duckdb::string_t& result);
 
  private:
   bool Shape(const duckdb::JSONNode& value);
@@ -53,6 +83,7 @@ class GeoJsonReader {
   bool Position(const duckdb::JSONNode& position, std::string_view name);
   bool Fail(std::string_view message);
 
+  PlainGeoJson _plain;
   duckdb::JSONTreeParser _parser;
   duckdb::StringHeap _heap;
   ShapeWriter _writer{_heap};

@@ -55,7 +55,11 @@ class GeometryRow {
   bool IsPoint() const { return Shape().type == duckdb::GeometryType::POINT; }
 
   bool IsSame(const GeometryRow& other) const {
-    return _rows && _rows == other._rows && _rows->AreSame(_row, other._row);
+    if (!_rows || _rows != other._rows) {
+      return false;
+    }
+    const auto place = _rows->PlaceOf(_row);
+    return place != 0 && place == _rows->PlaceOf(other._row);
   }
 
   std::optional<uint32_t> LineVertices() const {
@@ -152,9 +156,27 @@ inline bool AreConstant(std::span<const duckdb::Vector> args) {
   });
 }
 
-template<typename Result, typename... Arguments, typename Function>
+struct InOrder {
+  duckdb::idx_t operator[](duckdb::idx_t at) const noexcept { return at; }
+};
+
+constexpr auto kInOrder = [](std::span<const duckdb::Vector>, duckdb::idx_t,
+                             const auto&...) { return InOrder{}; };
+
+constexpr auto kByShape =
+  [](std::span<const duckdb::Vector> args, duckdb::idx_t count,
+     const Argument<GeometryRow>& left, const Argument<GeometryRow>& right,
+     const auto&...) {
+    return AreConstant(args.first(1)) || AreConstant(args.subspan(1, 1))
+             ? RowsByShape{}
+             : RowsByShape{left.Rows(), right.Rows(), count};
+  };
+
+template<typename Result, typename... Arguments, typename Function,
+         typename Order = decltype(kInOrder)>
 void Evaluate(std::span<const duckdb::Vector> args, duckdb::idx_t count,
-              duckdb::Vector& result, Function&& function) {
+              duckdb::Vector& result, Function&& function,
+              const Order& order = kInOrder) {
   SDB_ASSERT(args.size() >= sizeof...(Arguments));
   args = args.first(sizeof...(Arguments));
   const bool constant = AreConstant(args);
@@ -164,7 +186,9 @@ void Evaluate(std::span<const duckdb::Vector> args, duckdb::idx_t count,
   const auto rows = constant ? duckdb::idx_t{1} : count;
   [&]<size_t... I>(std::index_sequence<I...>) {
     const std::tuple<Argument<Arguments>...> arguments{args[I]...};
-    for (duckdb::idx_t row = 0; row != rows; ++row) {
+    const auto ordered = order(args, rows, std::get<I>(arguments)...);
+    for (duckdb::idx_t at = 0; at != rows; ++at) {
+      const auto row = ordered[at];
       if (!(std::get<I>(arguments).IsValid(row) && ...)) {
         out.SetNull(row);
         continue;

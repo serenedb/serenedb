@@ -117,6 +117,10 @@ struct ShapeCensus {
   bool others = false;
 };
 
+uint64_t VerticesIn(const duckdb::string_t& wkb);
+uint64_t CountVertices(const duckdb::Vector& blobs);
+uint64_t CountVertices(const ShreddedRows& rows);
+
 ShreddedRows Shred(const duckdb::Vector& blobs, duckdb::idx_t count,
                    duckdb::GeometryLayout layout);
 

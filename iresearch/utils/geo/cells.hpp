@@ -36,13 +36,12 @@
 #include <vector>
 
 #include "iresearch/search/terms/geo.hpp"
+#include "iresearch/utils/geo/cell_coverer.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 
 namespace irs::geo {
-
-using CellOptions = S2RegionTermIndexer::Options;
 
 struct GeoOptions {
   void Validate(std::string_view analyzer) const;
@@ -117,6 +116,7 @@ class StoredCells {
   size_t MostCells() const noexcept;
 
   CellOptions _options;
+  FaceCoverer _face;
   S2RegionCoverer _coverer;
   GlobeShape _shape;
   std::vector<S2CellId> _cells;

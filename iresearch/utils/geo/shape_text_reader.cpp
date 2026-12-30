@@ -80,9 +80,11 @@ std::optional<duckdb::string_t> ShapeTextReader::Read(
   if (_options.format == ShapeTextOptions::Format::Coordinates ||
       absl::StartsWith(absl::StripLeadingAsciiWhitespace(text), "[")) {
     shape = ReadCoordinates(text, heap);
-  } else if (!absl::StrContains(text, "\"crs\"") || !HasProjectedSrid(text)) {
+  } else {
     duckdb::string_t read;
-    if (_geojson.ReadText(text, heap, read, _error)) {
+    if (_geojson.ReadPlain(text, heap, read) ||
+        ((!absl::StrContains(text, "\"crs\"") || !HasProjectedSrid(text)) &&
+         _geojson.ReadText(text, heap, read, _error))) {
       shape = read;
     }
   }

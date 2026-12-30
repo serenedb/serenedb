@@ -979,7 +979,7 @@ VACUUM (FLUSH_TABLE) gs_kinds;
 
 
 statement ok
-INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id BETWEEN 3000 AND 3499 ORDER BY id;
+INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id BETWEEN 3000 AND 3199 ORDER BY id;
 
 
 statement ok
@@ -987,7 +987,7 @@ VACUUM (FLUSH_TABLE) gs_kinds;
 
 
 statement ok
-INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id >= 3500 ORDER BY id;
+INSERT INTO gs_kinds SELECT * FROM gs_kinds_expected WHERE id >= 3200 ORDER BY id;
 
 
 statement ok
@@ -1002,8 +1002,8 @@ GROUP BY ALL
 ORDER BY ALL;
 ----
 segment_type	rows
-DOUBLE	22192
-GEOMETRY	1452
+DOUBLE	23392
+GEOMETRY	1152
 
 
 statement ok
@@ -1022,11 +1022,6 @@ GROUP BY ALL
 ORDER BY ALL;
 ----
 column_name	blobs
-ln	716
-ml	716
-mp	716
-mpg	716
-pg	716
 pt	716
 
 
@@ -1397,3 +1392,39 @@ WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],
 ----
 rows
 1160
+
+
+# Few rows are shredded too when their shapes have many corners.
+statement ok
+RESET geometry_minimum_shredding_size;
+
+
+statement ok
+CREATE TABLE gs_few (id INT PRIMARY KEY, few GEOMETRY, many GEOMETRY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_few SELECT i, ST_Point(i, 1), ST_MakeLine(list(ST_Point(k, sin(k + i)) ORDER BY k)) FROM range(40) a(i), range(1000) b(k) GROUP BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_few;
+
+
+query
+SELECT column_name, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_few')
+WHERE column_name IN ('few', 'many') AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_name	segment_type	rows
+few	GEOMETRY	40
+many	DOUBLE	80000
+
+
+query
+SELECT count(*), sum(ST_NPoints(many)), count(*) FILTER (WHERE ST_Y(ST_PointN(many, 11)) = sin(10 + id)) AS right_values FROM gs_few;
+----
+count	sum	right_values
+40	40000	40

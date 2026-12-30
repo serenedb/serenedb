@@ -21,6 +21,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <s2/s2cell.h>
+#include <s2/s2cell_union.h>
+#include <s2/s2edge_distances.h>
+#include <s2/s2region_coverer.h>
+#include <s2/s2shape_index_region.h>
 
 #include <algorithm>
 #include <cmath>
@@ -35,10 +40,12 @@
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/cell_coverer.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
+#include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/relate.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
@@ -97,6 +104,9 @@ class Shapes {
   }
 
   GeometryRow At(size_t row) const { return {*_rows, row}; }
+  std::string Text(size_t row) const {
+    return _vector.GetValue(row).ToString();
+  }
 
  private:
   duckdb::Vector _vector;
@@ -433,6 +443,103 @@ TEST(CellsTest, NothingOnTheGlobeIsMissed) {
       },
       centroids_are_near);
   }
+}
+
+std::string RandomLargeShape(Random& random, const Point& middle, double size) {
+  const auto ring = [&](const Point& center, double reach) {
+    std::vector<Point> points;
+    const auto corners = Between(random, 3, 40);
+    for (int at = 0; at != corners; ++at) {
+      const auto angle = 2 * std::numbers::pi * at / corners;
+      const auto own = Uniform(random, reach / 2, reach);
+      points.push_back(
+        {center.x + own * std::cos(angle), center.y + own * std::sin(angle)});
+    }
+    points.push_back(points.front());
+    return absl::StrCat("(", Coordinates(points), ")");
+  };
+  const auto near = [&] {
+    return Point{middle.x + Uniform(random, -size, size),
+                 middle.y + Uniform(random, -size, size)};
+  };
+  switch (Between(random, 0, 3)) {
+    case 0: {
+      std::vector<Point> points{near()};
+      while (Between(random, 0, 20) != 0) {
+        const auto last = points.back();
+        points.push_back({last.x + Uniform(random, -size, size) / 5,
+                          last.y + Uniform(random, -size, size) / 5});
+      }
+      points.push_back(near());
+      return absl::StrCat("LINESTRING(", Coordinates(points), ")");
+    }
+    case 1:
+      return absl::StrCat("MULTIPOINT(", Coordinates({near(), near(), near()}),
+                          ")");
+    case 2:
+      return absl::StrCat("POLYGON(", ring(middle, size), ",",
+                          ring(middle, size / 3), ")");
+    default:
+      return absl::StrCat("MULTIPOLYGON((", ring(middle, size / 3), "),(",
+                          ring({middle.x + size, middle.y}, size / 3), "))");
+  }
+}
+
+TEST(CellsTest, FewCellsHoldAShapeOnOneFace) {
+  Random random{17};
+  double own_area = 0;
+  double area_of_s2 = 0;
+  size_t compared = 0;
+  for (int round = 0; round != 400; ++round) {
+    const auto size = std::pow(10, Uniform(random, -3, 1.3));
+    const Point middle{Uniform(random, -180, 180), Uniform(random, -80, 80)};
+    const Shapes shapes{{RandomLargeShape(random, middle, size)}};
+    irs::geo::GlobeShape shape;
+    shape.Read(shapes.At(0));
+    irs::geo::FaceCoverer coverer;
+    const auto range = coverer.Read(shape.Points());
+    if (!range) {
+      continue;
+    }
+    const auto options = Options(Between(random, 4, 20), Between(random, 1, 3));
+    constexpr size_t kMost = 1000;
+    std::vector<S2CellId> cells;
+    ASSERT_TRUE(coverer.Cover(*range, shape.Runs(), options, kMost, cells));
+    const auto region = MakeS2ShapeIndexRegion(&shape.Index());
+    for (const auto cell : cells) {
+      ASSERT_GE(cell.level(), options.min_level());
+      ASSERT_LE(cell.level(), options.true_max_level());
+      ASSERT_EQ((cell.level() - options.min_level()) % options.level_mod(), 0);
+      ASSERT_TRUE(region.MayIntersect(S2Cell{cell}))
+        << cell << " " << shapes.Text(0);
+    }
+    S2RegionCoverer finer;
+    finer.mutable_options()->set_max_cells(30);
+    finer.mutable_options()->set_max_level(range->LevelFor(options) + 6);
+    const S2CellUnion own{cells};
+    for (const auto cell : finer.GetInteriorCovering(region)) {
+      ASSERT_TRUE(own.Contains(cell)) << cell << " " << shapes.Text(0);
+    }
+    for (const auto& point : shape.Points()) {
+      ASSERT_TRUE(own.Contains(point)) << shapes.Text(0);
+    }
+    for (const auto& layer : shape.Layers()) {
+      for (int at = 0; at != layer.num_edges(); ++at) {
+        const auto edge = layer.edge(at);
+        for (const auto part : {0.1, 0.25, 0.5, 0.75, 0.9}) {
+          ASSERT_TRUE(own.Contains(S2::Interpolate(edge.v0, edge.v1, part)))
+            << shapes.Text(0);
+        }
+      }
+    }
+    S2RegionCoverer of_s2{options};
+    own_area += own.ExactArea() / own.GetCapBound().GetArea();
+    area_of_s2 +=
+      of_s2.GetCovering(region).ExactArea() / own.GetCapBound().GetArea();
+    ++compared;
+  }
+  EXPECT_GT(compared, 200);
+  EXPECT_LT(own_area, 1.05 * area_of_s2);
 }
 
 TEST(CellsTest, ShapesWithoutCells) {

@@ -140,7 +140,8 @@ void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       return own.relate.Holds(R, own.left.Of(left_row),
                               own.right.Of(right_row));
-    });
+    },
+    irs::geo::kByShape);
 }
 
 template<typename IsNear>
@@ -161,7 +162,8 @@ void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
       return own.MayMeet(globe, left, right, kFarthest,
                          /*use_spheroid=*/false) &&
              is_near(left, right);
-    });
+    },
+    irs::geo::kByShape);
 }
 
 void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -209,7 +211,8 @@ void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left, const GeometryRow& right) {
       return heap.AddString(
         own.relate.MatrixOf(own.left.Of(left), own.right.Of(right)).ToString());
-    });
+    },
+    irs::geo::kByShape);
 }
 
 void RelateMatrixByRule(DataChunk& args, ExpressionState& state,
@@ -234,7 +237,8 @@ void RelateMatrixByRule(DataChunk& args, ExpressionState& state,
       first.SetBoundary(*rule);
       second.SetBoundary(*rule);
       return heap.AddString(own.relate.MatrixOf(first, second).ToString());
-    });
+    },
+    irs::geo::kByShape);
 }
 
 IntersectionMatrix ParseMatrix(const string_t& text) {
@@ -255,7 +259,8 @@ void RelatePattern(DataChunk& args, ExpressionState& state, Vector& result) {
         const string_t& pattern) {
       return own.relate.Matches(ParseMatrix(pattern), own.left.Of(left),
                                 own.right.Of(right));
-    });
+    },
+    irs::geo::kByShape);
 }
 
 void MatchMatrix(DataChunk& args, ExpressionState&, Vector& result) {

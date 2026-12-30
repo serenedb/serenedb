@@ -49,6 +49,8 @@ enum class BufferSide : uint8_t {
 };
 
 struct BufferStyle {
+  bool operator==(const BufferStyle&) const = default;
+
   int32_t quadrant_segments = 8;
   EndCap cap = EndCap::Round;
   LineJoin join = LineJoin::Round;

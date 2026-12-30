@@ -156,18 +156,34 @@ class ShapeArgument {
   void Begin(const Vector& rows) {
     _constant = rows.GetVectorType() == VectorType::CONSTANT_VECTOR;
     _row.reset();
+    _seen.reset();
     if (!_constant || ConstantVector::IsNull(rows)) {
       return;
     }
     const auto blob = ConstantVector::GetData<string_t>(rows)->AsView();
     if (blob != _blob) {
       _blob = blob;
+      _point.reset();
       _read = false;
       ++_changes;
     }
   }
 
   bool IsConstant() const noexcept { return _constant; }
+  irs::geo::Vertex PointOf(const irs::geo::GeometryRow& row) {
+    if (!_constant) {
+      return irs::geo::PointOf(row);
+    }
+    if (!_point) {
+      _point = irs::geo::PointOf(row);
+    }
+    return *_point;
+  }
+  bool IsRepeated(const irs::geo::GeometryRow& row) {
+    const bool is_repeated = _constant || (_seen && row.IsSame(*_seen));
+    _seen = row;
+    return is_repeated;
+  }
   uint64_t Changes() const noexcept { return _changes; }
 
   Shape& Of(const irs::geo::GeometryRow& row) {
@@ -187,6 +203,8 @@ class ShapeArgument {
   Shape _shape;
   std::string _blob;
   std::optional<irs::geo::GeometryRow> _row;
+  std::optional<irs::geo::GeometryRow> _seen;
+  std::optional<irs::geo::Vertex> _point;
   uint64_t _changes = 0;
   bool _constant = false;
   bool _read = false;

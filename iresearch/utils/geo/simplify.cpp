@@ -17,6 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+
+#include "iresearch/utils/bits/simd.hpp"
 
 namespace irs::geo {
 namespace {
@@ -27,25 +30,33 @@ struct Farthest {
 };
 
 struct SquaredGaps {
-  static double Of(double x, double y, double dx, double dy,
-                   double length) noexcept {
-    const auto across = x * dy - y * dx;
+  template<typename T>
+  static T Of(const T& across, double length) noexcept {
     return across * across / length;
   }
-  static double ToEnd(double squared) noexcept { return squared; }
+  template<typename T>
+  static T ToEnd(const T& squared) noexcept {
+    return squared;
+  }
 };
 
 struct Gaps {
-  static double Of(double x, double y, double dx, double dy,
-                   double length) noexcept {
-    return std::abs((x * dy - y * dx) / length) * std::sqrt(length);
+  template<typename T>
+  static T Of(const T& across, double length) noexcept {
+    return __builtin_elementwise_abs(across / length) * std::sqrt(length);
   }
-  static double ToEnd(double squared) noexcept { return std::sqrt(squared); }
+  template<typename T>
+  static T ToEnd(const T& squared) noexcept {
+    return __builtin_elementwise_sqrt(squared);
+  }
 };
 
 template<typename Measure>
 Farthest FarthestOf(const double* __restrict xs, const double* __restrict ys,
                     uint32_t from, uint32_t to) noexcept {
+  constexpr size_t kLanes = 4;
+  using Lanes = simd::Vec<double, kLanes>;
+  using Places = simd::Vec<int64_t, kLanes>;
   const auto from_x = xs[from];
   const auto from_y = ys[from];
   const auto to_x = xs[to];
@@ -53,28 +64,47 @@ Farthest FarthestOf(const double* __restrict xs, const double* __restrict ys,
   const auto dx = to_x - from_x;
   const auto dy = to_y - from_y;
   const auto length = dx * dx + dy * dy;
-  const auto gap_of = [&](uint32_t at) {
-    const auto x = xs[at] - from_x;
-    const auto y = ys[at] - from_y;
-    const auto end_x = xs[at] - to_x;
-    const auto end_y = ys[at] - to_y;
-    const auto along = x * dx + y * dy;
-    const auto beyond = along >= length
-                          ? Measure::ToEnd(end_x * end_x + end_y * end_y)
-                          : Measure::Of(x, y, dx, dy, length);
-    return along > 0 ? beyond : Measure::ToEnd(x * x + y * y);
+  const auto gap_of = [&]<typename T>(const T& at_x, const T& at_y) -> T {
+    const T x = at_x - from_x;
+    const T y = at_y - from_y;
+    const T end_x = at_x - to_x;
+    const T end_y = at_y - to_y;
+    const T along = x * dx + y * dy;
+    const T beyond = along >= length
+                       ? Measure::ToEnd(T{end_x * end_x + end_y * end_y})
+                       : Measure::Of(T{x * dy - y * dx}, length);
+    return along > 0.0 ? beyond : Measure::ToEnd(T{x * x + y * y});
   };
-  double most = -1;
-  for (auto at = from + 1; at != to; ++at) {
-    const auto gap = gap_of(at);
-    most = gap > most ? gap : most;
-  }
-  for (auto at = from + 1; at != to; ++at) {
-    if (gap_of(at) == most) {
-      return {at, most};
+  Farthest farthest{.vertex = from + 1, .gap = -1};
+  auto at = from + 1;
+  if (to - at >= kLanes) {
+    auto most = Lanes{} - 1.0;
+    Places places{};
+    auto place = simd::Iota<Places>() + int64_t{at};
+    for (; to - at >= kLanes; at += kLanes, place += int64_t{kLanes}) {
+      const auto gap =
+        gap_of(simd::Load<Lanes>(xs + at), simd::Load<Lanes>(ys + at));
+      const auto is_farther = gap > most;
+      most = is_farther ? gap : most;
+      places = is_farther ? place : places;
+    }
+    for (size_t lane = 0; lane != kLanes; ++lane) {
+      const auto vertex = static_cast<uint32_t>(places[lane]);
+      if (most[lane] > farthest.gap ||
+          (most[lane] == farthest.gap && vertex < farthest.vertex)) {
+        farthest = {vertex, most[lane]};
+      }
+    }
+    if (farthest.gap < 0) {
+      farthest.vertex = from + 1;
     }
   }
-  return {from + 1, most};
+  for (; at != to; ++at) {
+    if (const auto gap = gap_of(xs[at], ys[at]); gap > farthest.gap) {
+      farthest = {at, gap};
+    }
+  }
+  return farthest;
 }
 
 }  // namespace

@@ -121,7 +121,7 @@
     },
     {
         "name": "geometry_minimum_shredding_size",
-        "description": "Minimum size of a row group to have GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
+        "description": "How many corners the shapes of a row group have in all, about, for its GEOMETRY columns to be shredded. Set to -1 to disable shredding entirely.",
         "type": "BIGINT",
         "scope": "global",
         "default_value": "30000"

@@ -691,9 +691,10 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                             (kPartsPerThread * threads));
   for (const auto seg : large) {
     if (is_large(seg, part)) {
-      const auto vectors =
-        part * g.reader[seg].Docs() / bytes[seg] / STANDARD_VECTOR_SIZE;
-      g.segments[seg].groups.Divide((vectors + 1) * STANDARD_VECTOR_SIZE);
+      const auto rows = part * g.reader[seg].Docs() / bytes[seg];
+      const auto vectors = rows / STANDARD_VECTOR_SIZE;
+      g.segments[seg].groups.Divide(
+        vectors == 0 ? rows + 1 : (vectors + 1) * STANDARD_VECTOR_SIZE);
     }
   }
 }

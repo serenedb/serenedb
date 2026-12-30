@@ -344,3 +344,30 @@ area
 
 statement ok
 DROP TABLE cut_shapes, cut_region;
+
+
+# Shapes that a join repeats in many rows.
+statement ok
+CREATE TABLE large_circles AS SELECT i AS id, ST_Buffer(ST_Point(i * 3, 0), 2 + i % 3, 50) AS g FROM generate_series(0, 11) AS s (i);
+
+
+statement ok
+CREATE TABLE small_squares AS SELECT i AS id, ST_MakeEnvelope(x, y, x + 0.4, y + 0.3) AS g FROM (SELECT i, (i * 7919 % 4000) / 100.0 - 2 AS x, (i * 104729 % 800) / 100.0 - 4 AS y FROM generate_series(1, 3000) AS s (i)) AS places;
+
+
+query
+SELECT count(*) AS pairs, round(sum(ST_Area(ST_Intersection(s.g, c.g)))::numeric, 6) AS shared, round(sum(ST_Area(ST_Intersection(c.g, s.g)))::numeric, 6) AS mirrored,
+       round(sum(ST_Area(ST_Difference(s.g, c.g)))::numeric, 6) AS outside, count(*) FILTER (WHERE ST_Relate(s.g, c.g, 'T*F**F***')) AS within, round(sum(ST_Distance(ST_Translate(s.g, 0, 9), c.g))::numeric, 6) AS apart
+FROM small_squares AS s JOIN large_circles AS c ON ST_Intersects(s.g, c.g);
+----
+pairs	shared	mirrored	outside	within	apart
+3894	408.785147	408.785147	58.494853	2948	22012.651934
+
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE abs(shared - alone) > 1e-9) AS different
+FROM (SELECT ST_Area(ST_Intersection(s.g, c.g)) AS shared, (SELECT ST_Area(ST_Intersection(a.g, b.g)) FROM small_squares AS a, large_circles AS b WHERE a.id = s.id AND b.id = c.id) AS alone
+      FROM small_squares AS s JOIN large_circles AS c ON ST_Intersects(s.g, c.g) WHERE s.id % 50 = 0) AS compared;
+----
+pairs	different
+80	0

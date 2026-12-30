@@ -22,6 +22,7 @@
 
 #include <string>
 
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -30,5 +31,8 @@ namespace duckdb {
 
 bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
                  Vector& target, string_t& result, std::string& error);
+bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, JSONTreeParser& parser,
+                 const string_t& text, Vector& target, string_t& result,
+                 std::string& error);
 
 }  // namespace duckdb

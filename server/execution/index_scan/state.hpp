@@ -118,6 +118,7 @@ class ScanUnits {
   struct Range {
     uint32_t next = 0;
     uint32_t end = 0;
+    bool was_left = false;
   };
   using Slot = std::atomic_uint64_t;
 
@@ -139,6 +140,7 @@ class ScanUnits {
   }
   void Seal(size_t segments, uint32_t workers);
   void Slice();
+  void AllowLeaving();
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
   template<typename KeysOf>
   void OrderFewRuns(KeysOf&& keys_of) {
@@ -194,7 +196,7 @@ class ScanUnits {
            (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
   }
   uint32_t Claimed() const noexcept {
-    const auto next = _next.load(std::memory_order_relaxed);
+    const auto next = _first_round.next.load(std::memory_order_relaxed);
     return _slices.empty()
              ? std::min(next, _size)
              : _slices[std::min<size_t>(next, _slices.size() - 1)];
@@ -205,13 +207,22 @@ class ScanUnits {
              : Range{};
   }
   Slot* SlotOf(uint32_t worker) const noexcept {
-    return _slots && worker < _workers ? &_slots[worker].range : nullptr;
+    return _first_round.slots && worker < _workers
+             ? &_first_round.slots[worker].range
+             : nullptr;
   }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
+  bool Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
+  bool AllowsLeaving(uint32_t worker) const noexcept {
+    return _marks && worker < _workers;
+  }
+  bool Leave(uint32_t unit) noexcept {
+    _has_left.store(true, std::memory_order_relaxed);
+    return _marks[unit].exchange(kLeft, std::memory_order_relaxed) != kPassed;
+  }
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
-    const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
+    const auto unit = _first_round.next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
       return false;
     }
@@ -298,6 +309,10 @@ class ScanUnits {
   struct ABSL_CACHELINE_ALIGNED SlotCell {
     Slot range{0};
   };
+  struct Round {
+    std::unique_ptr<SlotCell[]> slots;
+    ABSL_CACHELINE_ALIGNED std::atomic_uint32_t next{0};
+  };
   struct Run {
     uint32_t seg = 0;
     uint32_t first = 0;
@@ -339,7 +354,12 @@ class ScanUnits {
                .end = std::min(run.rows.end, run.groups->End(rg))},
     };
   }
-  bool Steal(Slot& own, uint32_t& run) noexcept;
+  static constexpr uint8_t kLeft = 1;
+  static constexpr uint8_t kPassed = 2;
+
+  bool Claim(Round& round, Slot& own, Range& range, uint32_t& run,
+             uint32_t& finished) noexcept;
+  bool Steal(Round& round, Slot& own, uint32_t& run) noexcept;
   bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
   template<typename KeysOf>
   void SortRun(const OrderEntry& entry, KeysOf&& keys_of) {
@@ -365,12 +385,14 @@ class ScanUnits {
   uint32_t _size = 0;
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
-  std::unique_ptr<SlotCell[]> _slots;
   std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
+  std::unique_ptr<std::atomic_uint8_t[]> _marks;
+  std::atomic_bool _has_left{false};
   uint32_t _workers = 1;
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
+  Round _first_round;
+  Round _second_round;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
@@ -587,8 +609,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
-  std::vector<irs::field_id> ahead_fields;
-  std::vector<irs::field_id> ahead_projections;
+  std::vector<irs::field_id> read_fields;
+  std::span<const irs::field_id> ahead_fields;
+  std::span<const irs::field_id> ahead_projections;
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
@@ -717,6 +740,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;
+  bool one_reader = false;
   bool has_unit = false;
   bool units_exhausted = false;
   bool sample_seeded = false;
@@ -871,6 +895,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
+size_t ListReadFields(ScanGlobalState& g);
+bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

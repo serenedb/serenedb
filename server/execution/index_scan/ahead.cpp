@@ -242,22 +242,49 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 }  // namespace
 
-void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
-  const bool searched = g.shape == ScanShape::Stream;
+size_t ListReadFields(ScanGlobalState& g) {
+  const auto add = [&](irs::field_id field) {
+    if (!absl::c_linear_search(g.read_fields, field)) {
+      g.read_fields.push_back(field);
+    }
+  };
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
+      add(filter.field);
     }
   }
+  const auto filter_fields = g.read_fields.size();
   for (const auto& projection : g.cs_projections) {
-    const auto field = static_cast<irs::field_id>(projection.column_id);
-    if (g.col_filters.empty() && !searched) {
-      g.ahead_fields.push_back(field);
-    } else if (!absl::c_linear_search(g.ahead_fields, field) &&
-               !absl::c_linear_search(g.ahead_projections, field)) {
-      g.ahead_projections.push_back(field);
-    }
+    add(static_cast<irs::field_id>(projection.column_id));
   }
+  return filter_fields;
+}
+
+bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
+  const auto* const file = columns.File();
+  if (!file || !file->IsPaged()) {
+    return true;
+  }
+  auto& blocks = l.ahead_extents;
+  blocks.clear();
+  const auto bytes =
+    CollectRowGroup(columns, g.read_fields, l.unit.rows, blocks);
+  uint64_t in_memory = 0;
+  for (const auto& block : blocks) {
+    in_memory += file->IsResident(block.offset, 1) ? block.size : 0;
+  }
+  return 2 * in_memory >= bytes;
+}
+
+void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
+  const auto filter_fields = ListReadFields(g);
+  const std::span<const irs::field_id> fields{g.read_fields};
+  const auto first = g.shape == ScanShape::Stream ? 0
+                     : g.col_filters.empty()      ? fields.size()
+                                                  : filter_fields;
+  g.ahead_fields = fields.first(first);
+  g.ahead_projections = fields.subspan(first);
   g.ahead_projected =
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
       return filter.is_dynamic;

@@ -765,3 +765,82 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def _keep_in_page_cache(path: Path, begin: int) -> None:
+    """Leaves of the file only its bytes from [begin] on in the page cache."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_RANDOM)
+        while piece := os.pread(fd, 1 << 20, begin):
+            begin += len(piece)
+    finally:
+        os.close(fd)
+
+
+def _write_row_groups(server: _Server, row_groups: int) -> int:
+    rows = row_groups * 122880
+    with server.connect() as conn:
+        conn.execute("SET threads = 1")
+        conn.execute("CREATE TABLE t(i BIGINT, v BIGINT) WITH (compaction_interval = 0)")
+        conn.execute("INSERT INTO t SELECT i, (hash(i) >> 2)::BIGINT "
+                     f"FROM range({rows}) r(i)")
+        conn.execute("VACUUM (FLUSH_TABLE) t")
+    return rows
+
+
+def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
+    row_groups = 80
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _write_row_groups(server, row_groups)
+        with server.connect() as conn:
+            expected = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
+    finally:
+        server.stop()
+    [path] = (tmp_path / "data").rglob("*.col")
+    size = path.stat().st_size
+    missing = size * 3 // 4
+    _keep_in_page_cache(path, missing)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 2")
+            before = _faults_and_reads(server.proc.pid)[1]
+            conn.execute("SELECT bit_xor(v) FROM "
+                         f"(SELECT v FROM t LIMIT {4 * rows // row_groups})").fetchone()
+            after_few = _faults_and_reads(server.proc.pid)[1]
+            result = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
+            after_all = _faults_and_reads(server.proc.pid)[1]
+    finally:
+        server.stop()
+    assert size > rows * 7, size
+    assert (after_few - before) * row_groups < size, (after_few - before, size)
+    assert result == expected
+    assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)
+
+
+def test_a_numbering_keeps_its_order_whatever_is_in_the_page_cache(tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _write_row_groups(server, 8)
+    finally:
+        server.stop()
+    [path] = (tmp_path / "data").rglob("*.col")
+    _keep_in_page_cache(path, path.stat().st_size * 3 // 4)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 2")
+            numbered = conn.execute(
+                "SELECT count(*), count(*) FILTER (WHERE n = i + 1) FROM "
+                "(SELECT i, count(*) OVER (ROWS UNBOUNDED PRECEDING) AS n FROM t)").fetchone()
+    finally:
+        server.stop()
+    assert numbered == (rows, rows)

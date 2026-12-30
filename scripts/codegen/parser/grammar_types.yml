@@ -575,7 +575,6 @@ Expression:
     - ExpressionOptIdentifier
     - HavingClause
     - QualifyClause
-    - WindowDefinition
     - SampleValue
     - PivotHeader
     - ZoneValue
@@ -752,7 +751,6 @@ ExpressionList:
     - OverlayParameters
     - OverlayExpressionList
     - PivotUsing
-    - WindowClause
     - SetAssignment
     - VariableList
     - UsingKey
@@ -1889,6 +1887,7 @@ OtherOperatorTail:
 overrides:
   DeleteUsingClause: "std::vector<std::unique_ptr<TableRef>>"
   ResultModifiers: "std::vector<std::unique_ptr<ResultModifier>>"
+  WindowDefinition: "WindowDefinition"
   MacroParameters: "std::vector<ParameterClause>"
   PartitionOptions: "std::vector<SharedExpression>"
   SortedOptions: "std::vector<ParsedSortKey>"
@@ -2074,6 +2073,7 @@ packrat_memoized_rules:
   - JoinedTableRef
 
 excluded_rules:
+  - WindowClause
   - IndexConcurrently
   - ShowSpecialForm
   - GrantOptionFor

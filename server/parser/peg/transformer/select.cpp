@@ -250,13 +250,12 @@ bool PEGTransformerFactory::TransformWithOrdinality(
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSimpleSelect(
   PEGTransformer& transformer, ParseResult& parse_result) {
   auto& list_pr = downCast<ListParseResult>(parse_result);
-  identifier_map_t<NamedWindow> named_windows;
+  NamedWindows named_windows;
   const auto outer_windows =
     std::exchange(transformer.named_windows, &named_windows);
   auto& window_clause_opt = list_pr.Child<OptionalParseResult>(4);
   if (window_clause_opt.HasResult()) {
-    transformer.Transform<std::vector<std::unique_ptr<ParsedExpression>>>(
-      window_clause_opt.GetResult());
+    transformer.RegisterWindowClause(window_clause_opt.GetResult());
   }
   auto select_node =
     transformer.Transform<std::unique_ptr<SelectNode>>(list_pr.GetChild(0));
@@ -1119,18 +1118,16 @@ bool PEGTransformerFactory::TransformMaterialized(PEGTransformer& transformer,
   return has_result;
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformWindowDefinition(PEGTransformer& transformer,
-                                                 ParseResult& parse_result) {
+WindowDefinition PEGTransformerFactory::TransformWindowDefinition(
+  PEGTransformer& transformer, ParseResult& parse_result) {
   auto& list_pr = downCast<ListParseResult>(parse_result);
   transformer.in_window_definition = true;
   auto window_function =
     transformer.Transform<std::unique_ptr<WindowExpression>>(
       list_pr.GetChild(2));
   transformer.in_window_definition = false;
-  transformer.RegisterWindowClause(
-    list_pr.Child<IdentifierParseResult>(0).identifier, *window_function);
-  return window_function;
+  return {list_pr.Child<IdentifierParseResult>(0).identifier,
+          {std::move(window_function), transformer.StatementHeight()}};
 }
 
 static void SetSampleSize(SampleOptions& options, const Value& value,
@@ -1736,13 +1733,6 @@ std::unique_ptr<SampleOptions>
 PEGTransformerFactory::TransformSelectSampleClause(
   PEGTransformer& transformer, std::unique_ptr<SampleOptions> sample_entry) {
   return sample_entry;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformWindowClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> window_definition) {
-  return window_definition;
 }
 
 SampleMethod PEGTransformerFactory::TransformSampleFunction(

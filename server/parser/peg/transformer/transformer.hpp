@@ -13,8 +13,10 @@
 
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/kind.hpp"
@@ -98,6 +100,14 @@ struct NamedWindow {
   std::unique_ptr<WindowExpression> window;
   idx_t height;
 };
+
+struct WindowDefinition {
+  std::string_view name;
+  NamedWindow frame;
+};
+
+using NamedWindows =
+  irs::containers::FlatHashMap<std::string_view, NamedWindow>;
 
 class PEGTransformer {
  public:
@@ -196,8 +206,7 @@ class PEGTransformer {
   std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
-  void RegisterWindowClause(const Identifier& window_name,
-                            const WindowExpression& window);
+  void RegisterWindowClause(ParseResult& clause);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
@@ -273,7 +282,7 @@ class PEGTransformer {
   identifier_map_t<idx_t> named_parameter_map;
   idx_t prepared_statement_parameter_index = 0;
 
-  identifier_map_t<NamedWindow>* named_windows = nullptr;
+  NamedWindows* named_windows = nullptr;
 
   std::string pivot_on_data;
 

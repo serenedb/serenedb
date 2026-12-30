@@ -201,3 +201,49 @@ id	part
 10	a long final field
 11	whole
 12	(empty)
+
+query
+SELECT id, split_part(s, delimiter, pos) AS part
+FROM (VALUES
+    (1, 'a/b/c/d', '/', 3),
+    (2, 'a//b', '/', 2),
+    (3, 'a/b', '/', 3),
+    (4, 'first::second::third', '::', -3),
+    (5, 'one::two::three::four', '::', -3),
+    (6, 'one::two::three::four::five', '::', -3),
+    (7, 'one::two::three::four::five::six', '::', -3),
+    (8, repeat('x::', 4096) || 'target::next::last', '::', -3),
+    (9, 'aabaaaaaab', 'aa', -2),
+    (10, 'first::target::' || repeat('x::', 15) || 'last', '::', -17),
+    (11, 'first::second', '::', -3),
+    (12, 'x🙂y🙂z🙂', '🙂', -2),
+    (13, repeat('x/', 64) || 'target/last', '/', 65),
+    (14, repeat('x/', 65) || 'target/last', '/', 66),
+    (15, 'first/target' || repeat('/x', 65), '/', -66),
+    (16, repeat('x/', 256) || 'last', '/', -256),
+    (17, repeat('x', 150), '/', 66),
+    (18, repeat('x', 150), '::', -17),
+    (19, 'head' || repeat('::x', 16), '::', -17)
+) AS parts(id, s, delimiter, pos)
+ORDER BY id;
+----
+id	part
+1	c
+2	(empty)
+3	(empty)
+4	first
+5	two
+6	three
+7	four
+8	target
+9	(empty)
+10	target
+11	(empty)
+12	z
+13	target
+14	target
+15	target
+16	x
+17	(empty)
+18	(empty)
+19	head

@@ -187,6 +187,8 @@ A local file can also be named with a `file:` URL. These forms work:
 
 <SqlLogicTest id="data/index/file_url" />
 
+SereneDB infers the format and compression from the full local path of a `file:` URL, including any text after `?` or `#`.
+
 These forms fail:
 
 - `file:some/relative/path` is read as a plain relative path named `file:some/relative/path`, so no file matches it.

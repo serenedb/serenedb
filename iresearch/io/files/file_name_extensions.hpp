@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/io/files/compression_type.hpp"
-#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/runtime/query_context.hpp"
 
@@ -32,8 +32,6 @@ struct FileNameExtensions {
   FileCompressionType compression;
 };
 
-std::string JoinObjectPath(FileSystem& fs, std::string_view path,
-                           std::string_view child);
 std::string_view FilePathWithoutCompression(std::string_view path);
 std::string_view FileNameForRead(const std::string& path, QueryContext context);
 FileNameExtensions ParseFileNameExtensions(std::string_view path);

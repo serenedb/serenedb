@@ -561,11 +561,10 @@ class FileSystem {
   virtual bool IsPathAbsolute(const std::string& path);
   //! Join two paths together. A name joined onto a path that is normalized
   //! already is not parsed
-  static std::string JoinPath(std::string_view a, std::string_view path);
+  std::string JoinPath(std::string_view a, std::string_view path);
   // Join N paths together
   template<typename... ARGS>
-  static std::string JoinPath(std::string_view a, std::string_view b,
-                              ARGS... args) {
+  std::string JoinPath(std::string_view a, std::string_view b, ARGS... args) {
     return JoinPath(JoinPath(a, b), args...);
   }
   //! Convert separators in a path to the local separators (e.g. convert "/"

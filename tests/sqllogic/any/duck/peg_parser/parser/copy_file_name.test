@@ -60,8 +60,15 @@ SELECT * FROM copy_file_name_compressed ORDER BY a;
 1
 2
 
+onlyif duckdb
 query
 SELECT starts_with(hex(content), '1F8B') FROM read_blob('${__TEST_DIR__}/copy_file_name_auto.csv.gz');
+----
+t
+
+skipif duckdb
+query
+SELECT starts_with(hex(content), '1F8B') FROM read_blob('${__TEST_DIR__}/copy_file_name_auto.csv.gz', file_compression='none');
 ----
 t
 

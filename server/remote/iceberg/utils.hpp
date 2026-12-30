@@ -35,7 +35,7 @@ class IcebergUtils {
   //! Somewhat hacky function that allows relative paths in iceberg tables to be
   //! resolved, used for the allow_moved_paths debug option which allows us to
   //! test with iceberg tables that were moved without their paths updated
-  static std::string GetFullPath(std::string_view iceberg_path,
+  static std::string GetFullPath(FileSystem& fs, std::string_view iceberg_path,
                                  std::string_view recorded_location,
                                  std::string_view recorded_path);
   static int64_t ParseBytes(std::string_view name, std::string_view text);

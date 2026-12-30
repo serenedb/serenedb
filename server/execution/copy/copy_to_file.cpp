@@ -29,7 +29,6 @@
 #include <type_traits>
 
 #include "fmt/format.h"
-#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/io/files/path.hpp"
@@ -1738,7 +1737,7 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
   fs.ListFiles(
     file_path,
     [&](OpenFileInfo& info) {
-      file_list.push_back(JoinObjectPath(fs, file_path, info.path));
+      file_list.push_back(fs.JoinPath(file_path, info.path));
     },
     nullptr, recursive);
   if (file_list.empty()) {
@@ -3578,7 +3577,7 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(
         "PARTITION_PATH cannot contain \"..\", but got \"%s\"", partition_path);
     }
     components.push_back(component);
-    result.path = JoinObjectPath(fs, result.path, component);
+    result.path = fs.JoinPath(result.path, component);
     result.directories.push_back(result.path);
   }
   if (components.empty()) {
@@ -4296,7 +4295,7 @@ std::string PhysicalCopyToFile::GetNonTmpFile(
     base = base.substr(4);
   }
 
-  return JoinObjectPath(fs, path, base);
+  return fs.JoinPath(path, base);
 }
 
 void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,

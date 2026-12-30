@@ -287,32 +287,20 @@ std::string FileSystem::GetWorkingDirectory() {
 
 #endif
 
-static std::string JoinPathParts(std::string_view a, std::string_view b,
-                                 std::string_view directory) {
-  if (directory.size() == a.size() && Path::IsSegment(b) &&
-      Path::IsNormalized(a)) {
+std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
+  if (Path::IsSegment(b) && Path::IsNormalized(a)) {
     return absl::StrCat(a, a.back() != '/' ? "/" : "", b);
   }
   // A remote URL may carry a "?query" suffix (object version, requester-pays,
   // an SSE-C key, ...). Appending a path segment after it would bury the query
   // mid-path and corrupt both the query and the object path, so join onto the
   // path without the query and keep the query at the very end.
+  const auto directory = a.find_first_of("?#") == std::string_view::npos
+                           ? a
+                           : a.substr(0, ObjectName(std::string(a)).size());
   return absl::StrCat(
     Path::FromString(directory).Join(Path::FromString(b)).ToString(),
     a.substr(directory.size()));
-}
-
-std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
-  return JoinPathParts(a, b, Path::WithoutQuery(a, Path::IsRemote(a)));
-}
-
-std::string JoinObjectPath(FileSystem& fs, std::string_view path,
-                           std::string_view child) {
-  if (path.find_first_of("?#") == std::string::npos) {
-    return FileSystem::JoinPath(path, child);
-  }
-  const auto length = fs.ObjectName(std::string(path)).size();
-  return JoinPathParts(path, child, path.substr(0, length));
 }
 
 std::string FileSystem::ConvertSeparators(const std::string& path) {
@@ -1011,10 +999,9 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
         throw InternalException(
           "FALLBACK_GLOB requires an extension to be specified");
       }
-      auto glob = JoinObjectPath(*this, pattern,
-                                 input.accepts_streams
-                                   ? "**/*"
-                                   : absl::StrCat("**/*.", input.extension));
+      auto glob = JoinPath(pattern, input.accepts_streams
+                                      ? "**/*"
+                                      : absl::StrCat("**/*.", input.extension));
       auto files = GlobFilesExtended(glob, FileGlobOptions::ALLOW_EMPTY);
       if (input.accepts_streams) {
         files =

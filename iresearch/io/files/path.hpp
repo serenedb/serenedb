@@ -80,8 +80,7 @@ class Path {
   static std::string_view WithoutQuery(std::string_view path,
                                        bool url_parameters = false) {
     if (path.starts_with("http://") || path.starts_with("https://") ||
-        path.starts_with("hf://") || path.starts_with("file:/") ||
-        path.starts_with("git://")) {
+        path.starts_with("hf://") || path.starts_with("git://")) {
       return path.substr(0, path.find_first_of("?#"));
     }
     return url_parameters ? path.substr(0, path.find('?')) : path;

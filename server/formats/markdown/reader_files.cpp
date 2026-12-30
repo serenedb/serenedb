@@ -60,9 +60,9 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
 
   // Helper lambda to handle individual file paths
   auto addDirectory = [&](const std::string& directory) {
-    auto files = GetGlobFiles(context, JoinObjectPath(fs, directory, "*.md"));
+    auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
     auto markdown_files =
-      GetGlobFiles(context, JoinObjectPath(fs, directory, "*.markdown"));
+      GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
     files.append_range(markdown_files);
     absl::c_sort(files);
     result.append_range(files);

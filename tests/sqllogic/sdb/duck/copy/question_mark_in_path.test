@@ -26,7 +26,7 @@ COPY qmp TO '${__TEST_DIR__}/qmp?2.csv.gz' (FORMAT csv, HEADER);
 
 
 query
-SELECT encode(substr(content, 1, 2), 'hex') AS magic FROM read_blob('${__TEST_DIR__}/qmp?2.csv.gz');
+SELECT encode(substr(content, 1, 2), 'hex') AS magic FROM read_blob('${__TEST_DIR__}/qmp?2.csv.gz', file_compression='none');
 ----
 magic
 1f8b

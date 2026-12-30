@@ -6,7 +6,7 @@ TO ('${__TEST_DIR__}/markers' || '.csv.gz') (HEADER 't'::BOOLEAN, NULL ['NA'], F
 
 
 query
-SELECT starts_with(hex(content), '1F8B08') AS gzip FROM read_blob('${__TEST_DIR__}/markers.csv.gz');
+SELECT starts_with(hex(content), '1F8B08') AS gzip FROM read_blob('${__TEST_DIR__}/markers.csv.gz', file_compression='none');
 ----
 gzip
 t
@@ -35,7 +35,7 @@ COPY (SELECT * FROM dst ORDER BY id) TO ('${__TEST_DIR__}/nulls.csv' || '.zst') 
 
 
 query
-SELECT starts_with(hex(content), '28B52FFD') AS zstd FROM read_blob('${__TEST_DIR__}/nulls.csv.zst');
+SELECT starts_with(hex(content), '28B52FFD') AS zstd FROM read_blob('${__TEST_DIR__}/nulls.csv.zst', file_compression='none');
 ----
 zstd
 t

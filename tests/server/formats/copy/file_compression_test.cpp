@@ -47,7 +47,8 @@ TEST(FileCompression, LastPathComponent) {
     EXPECT_EQ(parsed.format, "csv");
     EXPECT_EQ(parsed.compression, FileCompressionType::GZIP);
   }
-  for (auto path : {"s3://b/report#2.csv", "gs://b/report?2.csv.gz",
+  for (auto path : {"file:///tmp/report?2.csv.gz", "file:/tmp/report#2.csv",
+                    "s3://b/report#2.csv", "gs://b/report?2.csv.gz",
                     "r2://b/report#2.CSV.ZST"}) {
     EXPECT_EQ(ParseFileNameExtensions(path).format, "csv");
   }
@@ -69,11 +70,15 @@ TEST_F(FileCompressionTest, ObjectNameUsesS3Settings) {
     sdb::ConnectionContext::Get(*connection.context)
       .RunFunctionInTransaction([&] {
         auto name = FileNameForRead(path, *connection.context);
-        EXPECT_EQ(JoinObjectPath(FileSystem::GetFileSystem(*connection.context),
-                                 path, "child"),
+        auto& fs = FileSystem::GetFileSystem(*connection.context);
+        EXPECT_EQ(fs.JoinPath(path, "child"),
                   parameters
                     ? "s3://bucket/data.csv.gz/child?s3_region=us-east-1"
                     : path + "/child");
+        EXPECT_EQ(fs.JoinPath(path, "part", "file"),
+                  parameters
+                    ? "s3://bucket/data.csv.gz/part/file?s3_region=us-east-1"
+                    : path + "/part/file");
         EXPECT_EQ(name, parameters ? "s3://bucket/data.csv.gz" : path);
         EXPECT_EQ(ParseFileNameExtensions(name).compression.IsCompressed(),
                   parameters);

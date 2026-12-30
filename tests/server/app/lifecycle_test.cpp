@@ -23,21 +23,18 @@
 #include <filesystem>
 #include <string>
 
-#include "iresearch/io/files/file_system.hpp"
 #include "server/app/lifecycle.hpp"
 
 namespace sdb::lifecycle {
 namespace {
 
 TEST(Lifecycle, TheServerDirectoryIsAbsoluteAndNormalized) {
-  const auto cwd = std::filesystem::current_path().string();
+  const auto data = (std::filesystem::current_path() / "data").string();
   EXPECT_EQ(ResolveServerDir("/x/y"), "/x/y");
   EXPECT_EQ(ResolveServerDir("/x/y///"), "/x/y");
   EXPECT_EQ(ResolveServerDir("/x/./y//z/../"), "/x/y");
-  EXPECT_EQ(ResolveServerDir("data"),
-            duckdb::FileSystem::JoinPath(cwd, "data"));
-  EXPECT_EQ(ResolveServerDir("./a/../data"),
-            duckdb::FileSystem::JoinPath(cwd, "data"));
+  EXPECT_EQ(ResolveServerDir("data"), data);
+  EXPECT_EQ(ResolveServerDir("./a/../data"), data);
 }
 
 }  // namespace

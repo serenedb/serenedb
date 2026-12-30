@@ -429,12 +429,12 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
                                  manifest_files_scan.manifest_indexes.size());
     for (auto manifest_idx : manifest_files_scan.manifest_indexes) {
       auto& manifest = manifest_files[manifest_idx];
-      auto full_path =
-        options.allow_moved_paths
-          ? IcebergUtils::GetFullPath(iceberg_path,
-                                      manifest_files_scan.metadata.location,
-                                      manifest.file.manifest_path)
-          : manifest.file.manifest_path;
+      auto full_path = options.allow_moved_paths
+                         ? IcebergUtils::GetFullPath(
+                             FileSystem::GetFileSystem(context), iceberg_path,
+                             manifest_files_scan.metadata.location,
+                             manifest.file.manifest_path)
+                         : manifest.file.manifest_path;
       open_files.emplace_back(full_path);
       auto& file_info = open_files.back();
       file_info.extended_info = std::make_unique<ExtendedOpenFileInfo>();

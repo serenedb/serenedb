@@ -402,12 +402,12 @@ TEST_F(FilePathTest, WindowsLongPaths) {
   auto fs = FileSystem::CreateLocal();
   // TestBase already supplies an absolute path. It must leave space for
   // the generated suffix within the 240-byte working directory.
-  const auto root = FileSystem::JoinPath(test_dir().string(), "test_long_path");
+  const auto root = fs->JoinPath(test_dir().string(), "test_long_path");
   ASSERT_LT(root.size(), kMaxDirectoryLength - 1);
   ASSERT_LT(root.size(), kWorkingDirectoryLength);
   fs->CreateDirectory(root);
 
-  const auto work = FileSystem::JoinPath(
+  const auto work = fs->JoinPath(
     root, GeneratedName(kWorkingDirectoryLength - root.size() - 1, true));
   ASSERT_EQ(work.size(), kWorkingDirectoryLength);
   fs->CreateDirectoriesRecursive(work);
@@ -423,8 +423,7 @@ TEST_F(FilePathTest, WindowsLongPaths) {
 
   for (size_t i = 1; i < 32; ++i) {
     SCOPED_TRACE(i);
-    const auto path =
-      FileSystem::JoinPath(work, absl::StrCat("f_", GeneratedName(i)));
+    const auto path = fs->JoinPath(work, absl::StrCat("f_", GeneratedName(i)));
     write_foo(path);
     ASSERT_TRUE(fs->FileExists(path));
     fs->RemoveFile(path);
@@ -432,8 +431,7 @@ TEST_F(FilePathTest, WindowsLongPaths) {
   }
   for (size_t i = 1; i < 32; ++i) {
     SCOPED_TRACE(i);
-    const auto path =
-      FileSystem::JoinPath(work, absl::StrCat("d_", GeneratedName(i)));
+    const auto path = fs->JoinPath(work, absl::StrCat("d_", GeneratedName(i)));
     fs->CreateDirectory(path);
     ASSERT_TRUE(fs->DirectoryExists(path));
     fs->RemoveDirectory(path);
@@ -441,11 +439,11 @@ TEST_F(FilePathTest, WindowsLongPaths) {
   }
 
   const auto source =
-    FileSystem::JoinPath(work, absl::StrCat("move_src_", GeneratedName(32)));
+    fs->JoinPath(work, absl::StrCat("move_src_", GeneratedName(32)));
   write_foo(source);
   ASSERT_TRUE(fs->FileExists(source));
   const auto destination =
-    FileSystem::JoinPath(work, absl::StrCat("move_dest_", GeneratedName(32)));
+    fs->JoinPath(work, absl::StrCat("move_dest_", GeneratedName(32)));
   fs->MoveFile(source, destination);
   ASSERT_FALSE(fs->FileExists(source));
   ASSERT_TRUE(fs->FileExists(destination));
@@ -459,12 +457,12 @@ TEST_F(FilePathTest, WindowsLongPaths) {
   }
 
   const auto long_dir =
-    FileSystem::JoinPath(work, absl::StrCat("long_dir_", GeneratedName(32)));
+    fs->JoinPath(work, absl::StrCat("long_dir_", GeneratedName(32)));
   fs->CreateDirectory(long_dir);
   ASSERT_TRUE(fs->DirectoryExists(long_dir));
   const auto dir1 = absl::StrCat(long_dir, "/dir1");
   const auto dir2 = absl::StrCat(long_dir, "/dir1/.//..\\dir2");
-  const auto clean = FileSystem::JoinPath(long_dir, "dir2");
+  const auto clean = fs->JoinPath(long_dir, "dir2");
   const auto file1 = absl::StrCat(dir2, "/file1");
   fs->CreateDirectory(dir1);
   ASSERT_TRUE(fs->DirectoryExists(dir1));
@@ -475,7 +473,7 @@ TEST_F(FilePathTest, WindowsLongPaths) {
   ASSERT_TRUE(fs->FileExists(file1));
 
   const auto path =
-    FileSystem::JoinPath(work, absl::StrCat("prefix_dir_", GeneratedName(32)));
+    fs->JoinPath(work, absl::StrCat("prefix_dir_", GeneratedName(32)));
   const auto prefixed = absl::StrCat("\\\\?\\", path);
   fs->CreateDirectory(prefixed);
   ASSERT_TRUE(fs->DirectoryExists(prefixed));
@@ -485,21 +483,21 @@ TEST_F(FilePathTest, WindowsLongPaths) {
 #endif
 
 TEST_F(FilePathTest, JoinPathKeepsRemoteQueryAtTheEnd) {
-  ASSERT_EQ(
-    FileSystem::JoinPath("s3://bucket/dir?s3_sse_c_key=abc", "file.parquet"),
-    "s3://bucket/dir/file.parquet?s3_sse_c_key=abc");
-  const auto hive_dir =
-    FileSystem::JoinPath("s3://bucket/dir?s3_sse_c_key=abc", "part=7");
-  ASSERT_EQ(hive_dir, "s3://bucket/dir/part=7?s3_sse_c_key=abc");
-  ASSERT_EQ(FileSystem::JoinPath(hive_dir, "data_0.parquet"),
-            "s3://bucket/dir/part=7/data_0.parquet?s3_sse_c_key=abc");
-  ASSERT_EQ(FileSystem::JoinPath("s3://bucket/dir", "file.parquet"),
+  auto fs = FileSystem::CreateLocal();
+  ASSERT_EQ(fs->JoinPath("https://host/dir?key=abc", "file.parquet"),
+            "https://host/dir/file.parquet?key=abc");
+  ASSERT_EQ(fs->JoinPath("https://host/dir#anchor", "part=7", "data_0.parquet"),
+            "https://host/dir/part=7/data_0.parquet#anchor");
+  ASSERT_EQ(fs->JoinPath("s3://bucket/dir?x#y", "file.parquet"),
+            "s3://bucket/dir?x#y/file.parquet");
+  ASSERT_EQ(fs->JoinPath("s3://bucket/dir", "file.parquet"),
             "s3://bucket/dir/file.parquet");
-  ASSERT_EQ(FileSystem::JoinPath("/tmp/weird?name", "file.parquet"),
+  ASSERT_EQ(fs->JoinPath("/tmp/weird?name", "file.parquet"),
             "/tmp/weird?name/file.parquet");
 }
 
 TEST_F(FilePathTest, JoinPathMatchesParsingTheComponents) {
+  auto fs = FileSystem::CreateLocal();
   constexpr std::string_view kBases[]{
     "/",           "/a",         "/a/b",        "/a/b/",      "a",
     "a/b",         "a/b/",       "s3://b",      "s3://b/",    "s3://b/dir",
@@ -517,15 +515,15 @@ TEST_F(FilePathTest, JoinPathMatchesParsingTheComponents) {
     const auto parsed = Path::FromString(base);
     for (const auto& name : names) {
       SCOPED_TRACE(name);
-      ASSERT_EQ(FileSystem::JoinPath(base, name), parsed.Join(name).ToString());
+      ASSERT_EQ(fs->JoinPath(base, name), parsed.Join(name).ToString());
     }
   }
-  ASSERT_EQ(FileSystem::JoinPath("/a/b", "c"), "/a/b/c");
-  ASSERT_EQ(FileSystem::JoinPath("s3://bucket", "c"), "s3://bucket/c");
-  ASSERT_EQ(FileSystem::JoinPath("/a/b", "../c"), "/a/c");
-  ASSERT_EQ(FileSystem::JoinPath("/a/b", "./c/d"), "/a/b/c/d");
-  ASSERT_EQ(FileSystem::JoinPath("/a/b", ""), "/a/b");
-  ASSERT_EQ(FileSystem::JoinPath("/a/b", "c", "d", "e"), "/a/b/c/d/e");
+  ASSERT_EQ(fs->JoinPath("/a/b", "c"), "/a/b/c");
+  ASSERT_EQ(fs->JoinPath("s3://bucket", "c"), "s3://bucket/c");
+  ASSERT_EQ(fs->JoinPath("/a/b", "../c"), "/a/c");
+  ASSERT_EQ(fs->JoinPath("/a/b", "./c/d"), "/a/b/c/d");
+  ASSERT_EQ(fs->JoinPath("/a/b", ""), "/a/b");
+  ASSERT_EQ(fs->JoinPath("/a/b", "c", "d", "e"), "/a/b/c/d/e");
 }
 
 TEST_F(FilePathTest, RemotePathsMatchTheParserExceptInMemory) {

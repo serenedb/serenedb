@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
+#include <span>
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -35,6 +37,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -1652,23 +1655,117 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   return result_expression;
 }
 
+namespace {
+
+struct Guard {
+  const Expression& parent;
+  const idx_t child;
+  const Guard* outer;
+};
+
+std::unique_ptr<Expression> CompareWith(const Expression& condition,
+                                        ExpressionType comparison, bool value) {
+  return BoundComparisonExpression::Create(
+    comparison, condition.Copy(),
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(value)));
+}
+
+void AddOpenRows(const Guard& guard,
+                 std::vector<std::unique_ptr<Expression>>& conditions) {
+  if (guard.outer) {
+    AddOpenRows(*guard.outer, conditions);
+  }
+  const auto type = guard.parent.GetExpressionType();
+  switch (type) {
+    case ExpressionType::CONJUNCTION_AND:
+    case ExpressionType::CONJUNCTION_OR: {
+      const auto& children =
+        downCast<BoundConjunctionExpression>(guard.parent).GetChildren();
+      for (const auto& before : std::span{children}.first(guard.child)) {
+        conditions.push_back(
+          CompareWith(*before, ExpressionType::COMPARE_DISTINCT_FROM,
+                      type == ExpressionType::CONJUNCTION_OR));
+      }
+      return;
+    }
+    case ExpressionType::CASE_EXPR: {
+      const auto& checks =
+        downCast<BoundCaseExpression>(guard.parent).CaseChecks();
+      const auto check = guard.child / 2;
+      for (const auto& before : std::span{checks}.first(check)) {
+        conditions.push_back(CompareWith(
+          *before.when_expr, ExpressionType::COMPARE_DISTINCT_FROM, true));
+      }
+      if (guard.child % 2 != 0) {
+        conditions.push_back(
+          CompareWith(*checks[check].when_expr,
+                      ExpressionType::COMPARE_NOT_DISTINCT_FROM, true));
+      }
+      return;
+    }
+    case ExpressionType::OPERATOR_COALESCE: {
+      const auto& children =
+        downCast<BoundOperatorExpression>(guard.parent).GetChildren();
+      for (const auto& before : std::span{children}.first(guard.child)) {
+        auto is_null = std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+        is_null->GetChildrenMutable().push_back(before->Copy());
+        conditions.push_back(std::move(is_null));
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+void GuardOperands(BoundSubqueryExpression& subquery, const Guard& guard) {
+  auto& operands = subquery.GetChildrenMutable();
+  const auto is_observable = [](const std::unique_ptr<Expression>& operand) {
+    return operand->IsObservable();
+  };
+  if (absl::c_none_of(operands, is_observable)) {
+    return;
+  }
+  auto open = std::make_unique<BoundConjunctionExpression>(
+    ExpressionType::CONJUNCTION_AND);
+  AddOpenRows(guard, open->GetChildrenMutable());
+  if (open->GetChildren().empty() || open->IsVolatile()) {
+    return;
+  }
+  for (auto& operand : operands | std::views::filter(is_observable)) {
+    auto unknown = std::make_unique<BoundConstantExpression>(
+      Value{operand->GetReturnType()});
+    operand = std::make_unique<BoundCaseExpression>(
+      open->Copy(), std::move(operand), std::move(unknown));
+  }
+}
+
+}  // namespace
+
 void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr_ptr,
                             std::unique_ptr<LogicalOperator>& root) {
   if (!expr_ptr) {
     return;
   }
-  auto& expr = *expr_ptr;
-  // first visit the children of the node, if any
-  ExpressionIterator::EnumerateChildren(
-    expr,
-    [&](std::unique_ptr<Expression>& expr) { PlanSubqueries(expr, root); });
-
-  // check if this is a subquery node
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = downCast<BoundSubqueryExpression>(expr);
-    // subquery node! plan it
-    expr_ptr = PlanSubquery(subquery, root);
-  }
+  const auto plan = [&](this const auto& self, std::unique_ptr<Expression>& ptr,
+                        const Guard* outer) -> void {
+    auto& expr = *ptr;
+    idx_t child_no = 0;
+    ExpressionIterator::EnumerateChildren(
+      expr, [&](std::unique_ptr<Expression>& child) {
+        const Guard guard{expr, child_no++, outer};
+        self(child, &guard);
+      });
+    if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
+      auto& subquery = downCast<BoundSubqueryExpression>(expr);
+      if (outer) {
+        GuardOperands(subquery, *outer);
+      }
+      ptr = PlanSubquery(subquery, root);
+    }
+  };
+  plan(expr_ptr, nullptr);
 }
 
 std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(

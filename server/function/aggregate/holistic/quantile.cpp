@@ -652,16 +652,23 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
           throw NotImplementedException(
             "Unimplemented continuous quantile DECIMAL aggregate");
       }
-    case LogicalTypeId::DATE:
-      return OP::template GetFunction<date_t, timestamp_t>(
+    case LogicalTypeId::DATE: {
+      auto function = OP::template GetFunction<date_t, timestamp_t>(
         type, LogicalType::TIMESTAMP);
+      function.SetFallible();
+      return function;
+    }
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_SEC:
     case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return OP::template GetFunction<timestamp_t, timestamp_t>(type, type);
+    case LogicalTypeId::TIMESTAMP_NS: {
+      auto function =
+        OP::template GetFunction<timestamp_t, timestamp_t>(type, type);
+      function.SetFallible();
+      return function;
+    }
     case LogicalTypeId::TIME:
       return OP::template GetFunction<dtime_t, dtime_t>(type, type);
     case LogicalTypeId::TIME_TZ:

@@ -43,7 +43,6 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/log/log.hpp"
@@ -296,7 +295,7 @@ class Store final : public catalog::Running,
     std::vector<SegmentReplacement> replacements);
 
   StoreReplay& Replay() noexcept { return _replay; }
-  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
+  void CollectFiles(irs::UsedFiles& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();

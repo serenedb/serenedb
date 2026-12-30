@@ -42,7 +42,6 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -276,6 +275,13 @@ void MakeFirstObjects(LogContents& contents, bool default_database) {
                                std::make_shared<DatabaseDefinition>()));
 }
 
+bool IsTablespaceLocation(duckdb::FileSystem& fs,
+                          const std::string& directory) {
+  const auto owner = irs::TryReadWhole<std::string>(
+    duckdb::QueryContext{}, fs, fs.JoinPath(directory, kOwnerFile));
+  return owner && owner->size() == kLocationOwnerBytes;
+}
+
 Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const auto& layout = start.directory;
   if (start.require_existing) {
@@ -287,6 +293,11 @@ Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
     SDB_FATAL(STARTUP, "'", layout.directory,
               "' holds segments but no snapshot: refusing to start an "
               "empty server over them");
+  }
+  if (!layout.Remote() && IsTablespaceLocation(fs, layout.directory)) {
+    SDB_FATAL(STARTUP, "'", layout.directory,
+              "' is the location of a tablespace: refusing to create a server "
+              "in it");
   }
   const Log::Identity identity{.server_id = UniqueId::New(),
                                .mock_nonce = backup::NewMockNonce()};
@@ -498,20 +509,18 @@ void RequirePresent(const StoresByPath& stores) {
 }
 
 bool RemoveOrphans(std::span<const StoreListing> listings,
-                   const StoresByPath& stores) {
+                   std::span<const std::shared_ptr<search::Store>> stores) {
+  irs::UsedFiles used;
+  for (const auto& store : stores) {
+    store->CollectFiles(used);
+  }
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
-    irs::containers::FlatHashSet<std::string> keep;
-    if (const auto it = stores.find(listing.directory); it != stores.end()) {
-      for (const auto* relation : it->second) {
-        relation->RunningAs<search::Store>().CollectFiles(keep);
-      }
-    }
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
       uint64_t id = 0;
-      if (keep.contains(file) ||
+      if (irs::IsUsedFile(file, used) ||
           (irs::ParseSegmentId(file, id) &&
            pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
         continue;
@@ -644,8 +653,7 @@ void StartCatalog(const CatalogStart& start) {
     }
   };
   give_running(true);
-  const auto paths = PathsOf(*version);
-  RequirePresent(paths);
+  RequirePresent(PathsOf(*version));
   give_running(false);
   std::vector<std::string> directories{directory.StoreDir()};
   for (const auto& [_, object] : contents.objects) {
@@ -669,7 +677,7 @@ void StartCatalog(const CatalogStart& start) {
   context.RunFunctionInTransaction(
     [&] { tidy = search::RecoverSearchStorages(context, stores); });
   if (sweep) {
-    tidy = RemoveOrphans(listings, paths) && tidy;
+    tidy = RemoveOrphans(listings, stores) && tidy;
   }
   ReleaseDroppedLocations();
   EndStorageWork(tidy);

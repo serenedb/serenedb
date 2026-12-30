@@ -331,8 +331,9 @@ def test_a_tablespace_location_is_never_the_wal_or_temporary_directory(
             "directory of this server" in temp), temp
 
 
-def test_a_tablespace_is_refused_in_the_directory_of_a_server(
+def test_a_server_and_a_tablespace_never_share_a_directory(
         tmp_path: Path) -> None:
+    location = tmp_path / "location"
     (tmp_path / "link").symlink_to(tmp_path / "other")
     server = _Server(tmp_path / "data")
     other = _Server(tmp_path / "other")
@@ -345,9 +346,14 @@ def test_a_tablespace_is_refused_in_the_directory_of_a_server(
                                    match=f"{name}\" is the directory of a server"):
                     conn.execute(
                         f"CREATE TABLESPACE x LOCATION '{tmp_path / name}'")
+        _create_tablespace(server, str(location))
     finally:
         server.stop()
         other.stop()
+
+    refused = _refused(location)
+    assert (f"'{location}' is the location of a tablespace: refusing to create "
+            "a server in it" in refused), refused
 
 
 def _files(conn: psycopg.Connection, names: list[str]) -> int:

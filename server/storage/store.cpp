@@ -79,17 +79,6 @@ std::shared_ptr<const StoreVersion> EmptyVersion(LayoutPtr layout) {
   return version;
 }
 
-template<typename Visit>
-void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
-  for (const auto& entry : state.entries) {
-    if (!entry->piece) {
-      for (auto& file : irs::SegmentFileNames(entry->segment->Files())) {
-        visit(std::move(file));
-      }
-    }
-  }
-}
-
 std::vector<std::string> UnpinnedFiles(
   const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
@@ -1288,16 +1277,17 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
                        /*logged=*/true);
 }
 
-void Store::CollectFiles(
-  irs::containers::FlatHashSet<std::string>& files) const {
+void Store::CollectFiles(irs::UsedFiles& files) const {
   if (!IsDurable()) {
     return;
   }
-  VisitSegmentFiles(*HeadState(),
-                    [&](std::string file) { files.insert(std::move(file)); });
+  for (const auto& entry : HeadState()->entries) {
+    if (!entry->piece) {
+      irs::AddUsedFiles(entry->segment->Files(), files);
+    }
+  }
   for (const auto& [_, segment] : _replay.Segments()) {
-    absl::c_move(irs::SegmentFileNames(segment.logged.files),
-                 std::inserter(files, files.end()));
+    irs::AddUsedFiles(segment.logged.files, files);
   }
 }
 

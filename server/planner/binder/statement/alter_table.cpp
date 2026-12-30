@@ -50,6 +50,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/execution/dml/table_rewrite.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/tableref/base_table.hpp"
@@ -300,6 +301,12 @@ std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
   return RowBinder::BindOfRow(binder.context, binder.GetRunScope().get(), table,
                               *constraint.check, LogicalType::BOOLEAN,
                               RowBinder::kCheck);
+}
+
+bool TakesTypeOfColumn(const ParsedExpression& value) {
+  return value.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         downCast<ConstantExpression>(value).GetLiteral().kind ==
+           LiteralKind::STRING;
 }
 
 class TableAlteration final {
@@ -566,6 +573,11 @@ class TableAlteration final {
     }
     if (set.type) {
       RequireCast(column, type, set.expression.get());
+    }
+    if (column.value && column.type.id() != LogicalTypeId::VARCHAR &&
+        TakesTypeOfColumn(*column.value)) {
+      _table.SetValue(column,
+                      CastExpression{column.type, column.value->Copy()});
     }
     Convert(column, std::move(type), std::move(value));
     if (column.value) {

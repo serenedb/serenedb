@@ -50,6 +50,8 @@ class BinderException : public Exception {
   static BinderException ColumnNotFound(
     const Identifier& name, std::span<const Identifier> similar_bindings,
     QueryLocation location = {});
+  static BinderException MissingName(std::string_view sqlstate,
+                                     const std::string& message);
   static BinderException Unsupported(QueryLocation location,
                                      const std::string& message);
   static BinderException Unsupported(const Located auto& at,

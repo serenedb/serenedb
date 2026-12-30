@@ -162,8 +162,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
       context.NextRelationAlias(),
       LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
     replacements.emplace_back(names, std::move(resolved.GetValue()));
-    return ResolvedSQLColumnReference{
-      std::move(names), input.types[column], {}};
+    return ResolvedSQLColumnReference{std::move(names), input.types[column]};
   };
   auto result = BoundExpressionSQLExporter::ExportAtPath(
     expression, expression_context, expression_path);
@@ -272,12 +271,6 @@ LogicalPlanSQLExportResult LogicalLimit::ToSQL(
     sources);
   if (child.HasError()) {
     return LogicalPlanSQLExportResult::Failure(child);
-  }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
-  if (limit.unpruned_offset.IsValid()) {
-    modifier->offset = ConstantExpression::FromValue(
-      Value::BIGINT(NumericCast<int64_t>(limit.unpruned_offset.GetIndex())));
   }
   // Keep the ordering and its LIMIT consumer in the same query scope.
   bool has_limit = false;

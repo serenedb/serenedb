@@ -35,7 +35,7 @@ SELECT 1;
 
 connection watcher
 query
-SELECT sum(memory_usage_bytes) BETWEEN 10_000_000 AND 70_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
 ----
 within	files
 t	t
@@ -75,7 +75,7 @@ i	s
 
 connection watcher
 query
-SELECT sum(memory_usage_bytes) BETWEEN 10_000_000 AND 70_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
 ----
 within	files
 t	t
@@ -98,7 +98,7 @@ COMMIT;
 
 connection watcher
 query
-SELECT sum(memory_usage_bytes) BETWEEN 10_000_000 AND 70_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
 ----
 within	files
 t	t

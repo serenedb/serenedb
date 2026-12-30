@@ -533,9 +533,9 @@ std::unique_ptr<duckdb::Expression> MergePaths(
   std::vector<std::unique_ptr<duckdb::Expression>> arguments;
   arguments.push_back(std::move(calls.back()->GetChildrenMutable()[0]));
   for (auto* call : calls | std::views::reverse) {
-    absl::c_copy(ConstantPath(*call)->steps, std::back_inserter(steps));
-    absl::c_move(std::span{call->GetChildrenMutable()}.subspan(1),
-                 std::back_inserter(arguments));
+    steps.append_range(ConstantPath(*call)->steps);
+    arguments.append_range(
+      std::views::as_rvalue(std::span{call->GetChildrenMutable()}.subspan(1)));
   }
   std::vector<duckdb::LogicalType> types;
   absl::c_transform(
@@ -752,8 +752,7 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
     }
     state.items = state.values.item_count;
     return;
-  }
-  if constexpr (Function == JsonSetFunction::EachText) {
+  } else if constexpr (Function == JsonSetFunction::EachText) {
     state.values.named = true;
     MatchJson<JSONPathOutput::TEXT_RAW>(
       state.parser, json, WildcardTree(duckdb::JSONPathStepType::MEMBERS),
@@ -768,20 +767,22 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
     }
     state.items = state.values.item_count;
     return;
+  } else {
+    duckdb::ListVector::SetListSize(state.keys, 0);
+    state.names.key_rows = 0;
+    state.names.key_expected = 1;
+    MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(),
+                                    state.names);
+    if (state.names.root == duckdb::JSONValueType::ARRAY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot call json_object_keys on an array"));
+    }
+    if (state.names.root != duckdb::JSONValueType::OBJECT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot call json_object_keys on a scalar"));
+    }
+    state.items = state.names.values[0].length;
   }
-  duckdb::ListVector::SetListSize(state.keys, 0);
-  state.names.key_rows = 0;
-  state.names.key_expected = 1;
-  MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(), state.names);
-  if (state.names.root == duckdb::JSONValueType::ARRAY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot call json_object_keys on an array"));
-  }
-  if (state.names.root != duckdb::JSONValueType::OBJECT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot call json_object_keys on a scalar"));
-  }
-  state.items = state.names.values[0].length;
 }
 
 template<JsonSetFunction Function>
@@ -835,15 +836,15 @@ std::unique_ptr<duckdb::FunctionData> JsonSetBind(
     return_types.push_back(duckdb::LogicalType::JSON());
   } else if constexpr (Function == JsonSetFunction::ArrayElementsText) {
     names.emplace_back("value");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   } else if constexpr (Function == JsonSetFunction::EachText) {
     names.emplace_back("key");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
     names.emplace_back("value");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   } else {
     names.emplace_back("json_object_keys");
-    return_types.push_back(duckdb::LogicalType::VARCHAR);
+    return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   }
   return std::make_unique<JsonSetData>(ValidatedInput(input));
 }
@@ -1243,9 +1244,7 @@ class RecordWriter {
       const auto capacity = std::max(row + 1, 2 * node.stage_capacity);
       node.stage->Reserve(capacity);
       auto& validity = duckdb::FlatVector::ValidityMutable(*node.stage);
-      for (auto i = node.stage_capacity; i < capacity; ++i) {
-        validity.SetInvalid(i);
-      }
+      validity.SetInvalidRange(node.stage_capacity, capacity);
       node.stage_capacity = capacity;
     }
     node.size = std::max(node.size, row + 1);

@@ -11,10 +11,9 @@
 
 #pragma once
 
-#include <vector>
+#include <stdint.h>
 
-#include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/helper.hpp"
+#include <type_traits>
 
 namespace duckdb {
 
@@ -24,5 +23,12 @@ enum class FunctionErrors : uint8_t {
   CAN_THROW_RUNTIME_ERROR = 1,
   HIDES_ARGUMENT_ERRORS = 2,
 };
+
+//! A function given by its name would be called through a pointer for every row
+template<typename FUNC>
+consteval void RequireInlineCall() {
+  static_assert(!std::is_pointer_v<std::remove_cvref_t<FUNC>>,
+                "pass a lambda that calls the function");
+}
 
 }  // namespace duckdb

@@ -27,11 +27,6 @@ void YAMLTreeRenderer::Render(const ProfilingNode& op, BaseTreeRenderer& ss) {
   ToStream(*tree, ss);
 }
 
-void YAMLTreeRenderer::ToStreamInternal(RenderTree& root,
-                                        BaseTreeRenderer& ss) {
-  RenderRecursive(root, ss, 0, 0, 0);
-}
-
 void YAMLTreeRenderer::RenderRecursive(RenderTree& node, BaseTreeRenderer& ss,
                                        idx_t indent, idx_t x, idx_t y) {
   auto node_p = node.GetNode(x, y);

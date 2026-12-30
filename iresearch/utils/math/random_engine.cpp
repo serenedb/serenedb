@@ -100,8 +100,6 @@ double RandomEngine::NextRandom32(double min, double max) {
   return min + (NextRandom32() * (max - min));
 }
 
-double RandomEngine::NextRandom32() { return NextRandomInteger() * 0x1p-32; }
-
 uint32_t RandomEngine::NextRandomInteger() { return GetState().pcg(); }
 
 void RandomEngine::NextRandomIntegers(uint32_t* integers, idx_t count) {

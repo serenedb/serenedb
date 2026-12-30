@@ -37,8 +37,6 @@ SelectionData::SelectionData(idx_t count) {
 #endif
 }
 
-SelectionData::~SelectionData() = default;
-
 namespace {
 
 constexpr idx_t WORD_ROWS = 64;
@@ -207,7 +205,7 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(vector_size >= 1);
   for (idx_t i = 0; i < count; i++) {

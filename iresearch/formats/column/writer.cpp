@@ -38,6 +38,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -63,7 +64,7 @@ uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
     return out.AppendAligned({&part, 1});
   }
   const auto* file = source.File();
-  SDB_ASSERT(file != nullptr);
+  SDB_ASSERT(file);
   const auto& blocks = file->Blocks();
   std::vector<duckdb::FilePin> pins;
   std::vector<std::string_view> parts;
@@ -127,29 +128,6 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
     m.shared_size = shared.size;
   }
   sink.push_back(std::move(m));
-}
-
-void SetInvalidRows(duckdb::Vector& vec, duckdb::idx_t begin,
-                    duckdb::idx_t count) {
-  auto& validity = duckdb::FlatVector::ValidityMutable(vec);
-  validity.EnsureWritable();
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    validity.SetInvalidUnsafe(begin + i);
-  }
-  switch (vec.GetType().InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      for (auto& field : duckdb::StructVector::GetEntries(vec)) {
-        SetInvalidRows(field, begin, count);
-      }
-      break;
-    case duckdb::PhysicalType::ARRAY: {
-      const auto size = duckdb::ArrayType::GetSize(vec.GetType());
-      SetInvalidRows(duckdb::ArrayVector::GetChildMutable(vec), begin * size,
-                     count * size);
-    } break;
-    default:
-      break;
-  }
 }
 
 duckdb::CompressionType CodesCodec(const ListParts& parts,
@@ -781,15 +759,15 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
     return;
   }
   if (_type.IsNested()) {
-    Stage(target_row - current,
-          [&](WriteChunk& back, duckdb::idx_t, duckdb::idx_t take) {
-            SetInvalidRows(back.data, back.count, take);
-            for (auto& ingest : _ingest) {
-              if (ingest) {
-                ingest->AddNulls(take);
-              }
-            }
-          });
+    Stage(target_row - current, [&](WriteChunk& back, duckdb::idx_t,
+                                    duckdb::idx_t take) {
+      duckdb::FlatVector::SetNulls(back.data, back.count, back.count + take);
+      for (auto& ingest : _ingest) {
+        if (ingest) {
+          ingest->AddNulls(take);
+        }
+      }
+    });
     return;
   }
   if (!_null_pad) {
@@ -888,7 +866,7 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
 }
 
 void BlockReadAhead::At(size_t block) {
-  if (_file == nullptr || block < _next || _end == _blocks.size()) {
+  if (!_file || block < _next || _end == _blocks.size()) {
     return;
   }
   std::vector<duckdb::FileRange> ranges;

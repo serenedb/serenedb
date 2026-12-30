@@ -191,10 +191,6 @@ column_t Binding::GetBindingIndex(const Identifier& column_name) const {
   return known.position;
 }
 
-bool Binding::HasMatchingBinding(const Identifier& column_name) const {
-  return name_index.Contains(column_name);
-}
-
 const Identifier* Binding::NameOf(const SoughtColumn& sought) const {
   const auto& bound = names.bound;
   const auto& shown = names.shown;
@@ -272,11 +268,11 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression& colref,
 }
 
 ErrorData Binding::ColumnNotFoundError(const Identifier& column_name) const {
-  return ErrorData(
-    ExceptionType::BINDER,
+  return ErrorData(BinderException::MissingName(
+    "42703",
     absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
-                 SQLQuotedIdentifier::ToString(column_name)));
+                 SQLQuotedIdentifier::ToString(column_name))));
 }
 
 BindResult Binding::Bind(ColumnRefExpression& colref, idx_t depth) {
@@ -476,13 +472,13 @@ optional_idx TableBinding::RowIdColumn() const {
 
 ErrorData TableBinding::ColumnNotFoundError(
   const Identifier& column_name) const {
-  return ErrorData(
-    ExceptionType::BINDER,
+  return ErrorData(BinderException::MissingName(
+    "42703",
     absl::StrCat("Table ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
                  SQLQuotedIdentifier::ToString(column_name),
                  StringUtil::CandidatesErrorMessage(
-                   VisibleNames(*this), column_name, "Candidate bindings")));
+                   VisibleNames(*this), column_name, "Candidate bindings"))));
 }
 
 DummyBinding::DummyBinding(std::vector<LogicalType> types,
@@ -515,11 +511,6 @@ const Identifier* DummyBinding::FindParameter(const Identifier& name) const {
   return known ? &names.bound[known.position] : nullptr;
 }
 
-const Identifier* DummyBinding::FindParameter(
-  const ColumnRefExpression& written, size_t part) const {
-  return FindParameter(written.ColumnNames()[part]);
-}
-
 bool DummyBinding::IsQualifier(const ColumnRefExpression& written) const {
   return absl::EqualsIgnoreCase(written.ColumnNames().front(), dummy_name) ||
          (written.column != 0 && written.column == function);
@@ -532,18 +523,6 @@ std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(
   argument->SetAlias(colref.GetAlias());
   return argument;
 }
-
-CTEBinding::CTEBinding(QualifiedName alias, std::vector<LogicalType> types,
-                       ColumnNames names, TableIndex index, CTEType type)
-  : Binding{TYPE, std::move(alias), std::move(types), std::move(names), index},
-    cte_type{type} {}
-
-CTEBinding::CTEBinding(QualifiedName alias,
-                       std::shared_ptr<CTEBindState> bind_state,
-                       TableIndex index)
-  : Binding{TYPE, std::move(alias), {}, {}, index},
-    cte_type{CTEType::CAN_BE_REFERENCED},
-    bind_state{std::move(bind_state)} {}
 
 void CTEBinding::Reference() {
   SDB_ASSERT(CanBeReferenced());

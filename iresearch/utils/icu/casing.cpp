@@ -27,6 +27,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
@@ -34,8 +35,7 @@
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 namespace {
 
 constexpr uint32_t CASE_ARRAY_COUNT = 4;
@@ -414,11 +414,6 @@ void GreekToUpper(const CaseData& data, const uint32_t* input, size_t size,
 
 }  // namespace
 
-void CaseMap::ToLower(CaseLocale locale, const uint32_t* input, size_t size,
-                      std::vector<uint32_t>& output) {
-  ToLower(locale, input, size, 0, size, output);
-}
-
 void CaseMap::ToLower(CaseLocale locale, const uint32_t* text, size_t size,
                       size_t begin, size_t end, std::vector<uint32_t>& output) {
   auto& data = GetData();
@@ -720,5 +715,4 @@ bool CaseMap::IsInvariant(CaseMapping mapping, CaseLocale locale,
   return false;
 }
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

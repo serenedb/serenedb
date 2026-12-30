@@ -63,16 +63,17 @@ struct MultiFileOptions {
   std::string filename_column = DEFAULT_FILENAME_COLUMN;
 
   void AutoDetectHivePartitioning(MultiFileList& files, ClientContext& context);
-  static bool AutoDetectHivePartitioningInternal(MultiFileList& files,
-                                                 ClientContext& context);
-  void AutoDetectHiveTypesInternal(MultiFileList& files,
-                                   ClientContext& context);
+  //! Whether every file has the hive partitions of the first one. Finds out the
+  //! types of their values on the way
+  bool DetectHivePartitions(MultiFileList& files, ClientContext& context);
   void FindHiveTypes(
     const absl::btree_map<std::string, std::string>& partitions);
   LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;
   Value GetHivePartitionValue(std::string_view base, std::string_view entry,
                               ClientContext& context) const;
-  bool AnySet() const;
+  bool AnySet() const {
+    return filename || hive_partitioning || union_by_name || !schema.empty();
+  }
   //! Set "maximum_sample_files" from an option value - a positive count, or -1
   //! for all files
   void SetMaximumSampleFiles(const Identifier& key, const Value& val);

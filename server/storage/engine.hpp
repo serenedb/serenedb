@@ -35,9 +35,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "server/app/async_runtime.hpp"
+#include "server/storage/merge_registry.hpp"
 
-namespace sdb {
-namespace search {
+namespace sdb::search {
 
 class Store;
 
@@ -98,7 +98,7 @@ class SearchEngine final {
 
   void StartTasks(const std::shared_ptr<Store>& store);
 
-  bool IsStopping() const noexcept;
+  bool IsStopping() const noexcept { return _runtime.IsStopping(); }
 
   irs::Workers BackgroundWorkers(size_t width) const noexcept {
     return {
@@ -112,7 +112,9 @@ class SearchEngine final {
   void ParallelSnapshot(size_t count, absl::FunctionRef<void(size_t)> body);
 
   MergeWorkers BackgroundMerges() const;
+  size_t CompactionMaxMerges() const;
   MergeContexts& Merges() noexcept { return _merges; }
+  MergeRegistry& Registry() noexcept { return _registry; }
 
   [[nodiscard]] bool EnterMerge();
   void LeaveMerge() noexcept;
@@ -122,6 +124,7 @@ class SearchEngine final {
   irs::Workers _build_workers;
   std::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;
+  MergeRegistry _registry;
   absl::Mutex _merging_mutex;
   size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;
   bool _merging_closed ABSL_GUARDED_BY(_merging_mutex) = false;
@@ -130,5 +133,4 @@ class SearchEngine final {
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
-}  // namespace search
-}  // namespace sdb
+}  // namespace sdb::search

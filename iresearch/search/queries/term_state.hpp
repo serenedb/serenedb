@@ -44,12 +44,7 @@ namespace detail {
 
 struct PostingClause {
   ScoreArgs Args(ColumnArgsFetcher* fetcher) const noexcept {
-    return {
-      .scorer = stats.scorer,
-      .stats = stats.stats,
-      .fetcher = fetcher,
-      .boost = boost,
-    };
+    return ArgsOf(stats, fetcher, boost);
   }
 
   TermState state;

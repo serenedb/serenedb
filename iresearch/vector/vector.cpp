@@ -28,6 +28,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -46,9 +47,6 @@ namespace duckdb {
 enum class VectorConstructorAction {
   REFERENCE_VECTOR,
 };
-
-Vector::Vector(LogicalType type_p, std::shared_ptr<VectorBuffer> buffer_p)
-  : type(std::move(type_p)), buffer(std::move(buffer_p)) {}
 
 Vector::Vector(LogicalType type_p, idx_t capacity,
                VectorDataInitialization initialize)
@@ -99,8 +97,6 @@ Vector::Vector(const Vector& other, idx_t offset, idx_t end)
 Vector::Vector(const Value& value, count_t count) : type(value.type()) {
   Reference(value, count);
 }
-
-Vector::Vector(Vector&& other) noexcept = default;
 
 Vector Vector::Ref(const Vector& other) {
   return Vector(other, VectorConstructorAction::REFERENCE_VECTOR);
@@ -321,10 +317,6 @@ void Vector::Initialize(VectorDataInitialization data_initialize,
   }
 }
 
-void Vector::AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data) {
-  buffer->AddAuxiliaryData(std::move(data));
-}
-
 void Vector::AddHeapReference(const Vector& other) {
   if (other.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
     AddHeapReference(DictionaryVector::Child(other));
@@ -350,19 +342,10 @@ void Vector::Reserve(idx_t to_reserve_p) {
   buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
 }
 
-void Vector::Append(const Value& value, VectorAppendMode append_mode) {
-  buffer->AppendValue(GetType(), value, append_mode);
-}
-
 void Vector::Append(const Vector& source, idx_t count,
                     VectorAppendMode append_mode) {
   buffer->Append(source, *FlatVector::IncrementalSelectionVector(), count,
                  append_mode);
-}
-
-void Vector::Append(const Vector& source, const SelectionVector& sel,
-                    idx_t count, VectorAppendMode append_mode) {
-  buffer->Append(source, sel, count, append_mode);
 }
 
 void Vector::Copy(const Vector& source, const SelectionVector& source_sel,
@@ -372,10 +355,12 @@ void Vector::Copy(const Vector& source, const SelectionVector& source_sel,
 }
 
 void Vector::SetValue(idx_t index, const Value& val) {
+  StackDepth::Check();
   buffer->SetValue(GetType(), index, val);
 }
 
 Value Vector::GetValueInternal(const Vector& v_p, idx_t index_p) {
+  StackDepth::Check();
   return v_p.buffer->GetValue(v_p.GetType(), index_p);
 }
 
@@ -387,8 +372,6 @@ Value Vector::GetValue(const Vector& v_p, idx_t index_p) {
   D_ASSERT(v_p.GetType() == value.type());
   return value;
 }
-
-Value Vector::GetValue(idx_t index) const { return GetValue(*this, index); }
 
 // LCOV_EXCL_START
 std::string_view VectorTypeToString(VectorType type) {
@@ -421,6 +404,7 @@ std::string Vector::ToString() const {
 // LCOV_EXCL_STOP
 
 void Vector::Flatten() const {
+  StackDepth::Check();
   auto new_buffer = Buffer().Flatten(GetType());
   if (new_buffer) {
     buffer = std::move(new_buffer);
@@ -428,6 +412,7 @@ void Vector::Flatten() const {
 }
 
 void Vector::Flatten(const SelectionVector& sel, idx_t count) const {
+  StackDepth::Check();
   auto new_buffer = Buffer().FlattenSlice(GetType(), sel, count);
   if (new_buffer) {
     buffer = std::move(new_buffer);
@@ -779,7 +764,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
 class StringDeserializeHolder : public AuxiliaryDataHolder {
  public:
   explicit StringDeserializeHolder(idx_t size) {
-    data = std::unique_ptr<data_t[]>(new data_t[size]);
+    data = std::make_unique_for_overwrite<data_t[]>(size);
   }
   std::unique_ptr<data_t[]> data;
 };
@@ -947,7 +932,7 @@ void Vector::FlattenAndSetConstant() {
 }
 
 void Vector::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {
@@ -961,7 +946,7 @@ void Vector::Verify() const {
 }
 
 void Vector::Verify(const SelectionVector& sel, idx_t count) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {

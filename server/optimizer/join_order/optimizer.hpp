@@ -31,7 +31,9 @@ class JoinOrderOptimizer {
     optional_ptr<RelationStats> stats = nullptr);
   //! Adds/gets materialized CTE stats
   bool AddMaterializedCTEStats(TableIndex index, RelationStats&& stats);
-  void RemoveMaterializedCTEStats(TableIndex index);
+  void RemoveMaterializedCTEStats(TableIndex index) {
+    cte_scopes->materialized_cte_stats.erase(index);
+  }
   RelationStats GetMaterializedCTEStats(TableIndex index);
 
  private:
@@ -42,7 +44,11 @@ class JoinOrderOptimizer {
   };
 
   JoinOrderOptimizer(ClientContext& context,
-                     std::shared_ptr<CTEScopes> cte_scopes);
+                     std::shared_ptr<CTEScopes> cte_scopes_p)
+    : context(context),
+      cte_scopes(std::move(cte_scopes_p)),
+      query_graph_manager(context),
+      recursive_cte_indexes(cte_scopes->recursive_cte_indexes) {}
 
   ClientContext& context;
   std::shared_ptr<CTEScopes> cte_scopes;

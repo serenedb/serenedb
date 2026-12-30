@@ -34,6 +34,12 @@
 
 namespace sdb::pg {
 
+void ThrowInvalidOptionValue(const OptionInfo& option) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("invalid value in \"", option.name, "\" parameter"),
+                  ERR_HINT(option.description));
+}
+
 void CheckPositiveInt(std::string_view name, int value) {
   if (value <= 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

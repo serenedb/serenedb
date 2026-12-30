@@ -246,6 +246,89 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
   }
 }
 
+template<typename T>
+class FormatBatch {
+ public:
+  FormatBatch(FormatParser<T> parse, Vector& vector, std::vector<idx_t>& retry)
+    : parse(parse),
+      vector(vector),
+      out(FlatVector::GetDataMutable<T>(vector)),
+      retry(retry) {}
+
+  bool Add(const char* value, idx_t size, T& target) {
+    if (!plan || size != plan->layout.size) {
+      const auto* const other =
+        count == 0 ? parse.format.Plans().ForText(size) : nullptr;
+      if (!other) {
+        return parse(value, size, target);
+      }
+      plan = other;
+    }
+    values[count] = value;
+    rows[count++] = UnsafeNumericCast<uint32_t>(&target - out);
+    if (count == ROWS) {
+      Finish();
+    }
+    return true;
+  }
+
+  void Finish() {
+    if (count == 0) {
+      return;
+    }
+    reader.Read(*plan, std::span(values).first(count));
+    const bool dense = rows[count - 1] - rows[0] == count - 1;
+    T* const into = dense ? out + rows[0] : parsed.data();
+    if constexpr (std::is_same_v<T, date_t>) {
+      reader.Store(&into->days);
+    } else {
+      reader.Store(&into->value);
+    }
+    for (idx_t i = 0; !dense && i < count; i++) {
+      out[rows[i]] = parsed[i];
+    }
+    for (idx_t at = 0; at < count; at += reader.kMaskRows) {
+      for (auto rest = reader.Irregular()[at / reader.kMaskRows]; rest != 0;
+           rest &= rest - 1) {
+        const idx_t i = at + std::countr_zero(rest);
+        if (!parse(values[i], plan->layout.size, out[rows[i]])) {
+          retry.push_back(rows[i]);
+          FlatVector::SetNull(vector, rows[i], true);
+        }
+      }
+    }
+    count = 0;
+  }
+
+ private:
+  static constexpr idx_t ROWS = irs::civil::kMaxRows;
+
+  const FormatParser<T> parse;
+  Vector& vector;
+  T* const out;
+  std::vector<idx_t>& retry;
+  const irs::civil::ReadPlan* plan = nullptr;
+  idx_t count = 0;
+  std::array<const char*, ROWS> values;
+  std::array<uint32_t, ROWS> rows;
+  std::array<T, ROWS> parsed;
+  irs::civil::RowReader reader;
+};
+
+template<typename T>
+void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
+                Vector& vector, FormatParser<T> parse,
+                std::vector<idx_t>& retry) {
+  FormatBatch<T> batch(parse, vector, retry);
+  LeanValues<T>(
+    source, count, force_not_null, vector,
+    [&](const char* value, idx_t size, T& target) {
+      return batch.Add(value, size, target);
+    },
+    retry);
+  batch.Finish();
+}
+
 void LeanRawPredicates(const LeanSource& source, idx_t count,
                        std::span<const RawPredicate> predicates,
                        const RawContains* contains,
@@ -422,7 +505,7 @@ string_t CsvRemoveEscape(const char* value, idx_t size, char escape, char quote,
 }
 
 void CsvSanitize(std::string& text) {
-  text.resize(irs::utf8_utils::MakeValid(&text[0], text.size()));
+  text.resize(irs::utf8_utils::MakeValid(text.data(), text.size()));
 }
 
 static CsvScanSource FileSource(CSVFileScan& file) {
@@ -466,9 +549,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
       options.dialect_options.state_machine_options.delimiter.GetValue()[0];
     rules->options.null_str =
       options.null_str.empty() ? std::string() : options.null_str[0];
-    for (auto& name : source.names) {
-      rules->names.push_back(name);
-    }
+    rules->names.append_range(source.names);
     rules->protocol = false;
     text_rules = std::move(rules);
     copy = text_rules.get();
@@ -641,10 +722,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
 void CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
   if (skip_rows == 0) {
     char head[3];
-    start = 0;
-    if (skip_bom) {
-      StringUtil::SkipBOM(head, rows.ReadFully(head, sizeof(head), 0), start);
-    }
+    start = skip_bom ? StringUtil::ByteOrderMarkSize(
+                         {head, rows.ReadFully(head, sizeof(head), 0)})
+                     : 0;
     start_lines = 0;
     return;
   }
@@ -1257,7 +1337,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
         }
         copy_buffer.resize_and_overwrite(
           size, [](char*, size_t buffer_size) { return buffer_size; });
-        return &copy_buffer[0];
+        return copy_buffer.data();
       },
       value);
   } catch (const Exception& ex) {
@@ -1328,7 +1408,7 @@ bool CsvScan::ParseField(const CsvScanColumn& column, const char* value,
                                     global.decimal_separator};
     success = WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         return parse(value, size, FlatVector::GetDataMutable<T>(vector)[row]);
       });
   } else {
@@ -1481,7 +1561,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
           return {1, error.column};
       }
     };
-    auto chosen = &errors[0];
+    auto chosen = errors.data();
     for (auto& error : errors) {
       if (order(error) < order(*chosen)) {
         chosen = &error;
@@ -1862,7 +1942,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
       global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         const auto stripped = [&](const char* value, idx_t size, T& out) {
           if (size > NUMBER_BYTES) {
             return false;
@@ -1897,7 +1977,7 @@ void CsvScan::DecodeLeanColumn(idx_t column_idx, idx_t first, idx_t count,
                                     global.decimal_separator};
     WithValueParser<TextForm::DuckDB>(
       column.parse_type, context, [&](auto parsed, auto parse) {
-        using T = typename decltype(parsed)::type;
+        using T = decltype(parsed)::type;
         LeanValues<T>(source, count, force, vector, parse, retry);
         return true;
       });
@@ -2028,10 +2108,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
       if ((anomaly ? anomaly->fields : global.num_columns) == 1) {
         copy_ended = true;
         rows = row - first;
-        auto marker = global.copy_marker_range.load();
-        while (range < marker &&
-               !global.copy_marker_range.compare_exchange_weak(marker, range)) {
-        }
+        global.copy_marker_range.fetch_min(range);
         if (!global.copy_tail_fails) {
           break;
         }
@@ -2044,10 +2121,7 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
     }
     if (!published) {
       published = true;
-      auto latest = global.copy_data_range.load();
-      while (latest < range &&
-             !global.copy_data_range.compare_exchange_weak(latest, range)) {
-      }
+      global.copy_data_range.fetch_max(range);
       if (global.copy_marker_range.load() < range) {
         copy_ended = true;
         rows = 0;

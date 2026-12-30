@@ -36,3 +36,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 Column Filter:
                   Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
               TABLE_SCAN (est=1000, rows=1000, time=0.000000s) Function: RANGE
+
+
+statement ok
+RESET GLOBAL threads;

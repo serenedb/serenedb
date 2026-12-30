@@ -24,7 +24,6 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
@@ -43,21 +42,6 @@ LateMaterialization::LateMaterialization(Optimizer& optimizer)
     Settings::Get<LateMaterializationMaxRowsSetting>(optimizer.context);
   lookup_max_row_count =
     Settings::Get<LateMaterializationLookupMaxRowsSetting>(optimizer.context);
-}
-
-static void MapThroughProjectionMap(
-  std::vector<ProjectionIndex>& projection_map, LogicalOperator& child,
-  const std::vector<ColumnBinding>& bindings) {
-  auto child_bindings = child.GetColumnBindings();
-  for (auto& binding : bindings) {
-    auto entry = absl::c_find(child_bindings, binding);
-    D_ASSERT(entry != child_bindings.end());
-    ProjectionIndex child_index(
-      NumericCast<idx_t>(entry - child_bindings.begin()));
-    if (!absl::c_linear_search(projection_map, child_index)) {
-      projection_map.push_back(child_index);
-    }
-  }
 }
 
 std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
@@ -118,8 +102,8 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
         if (filter.HasProjectionMap()) {
           // if the filter has a projection map, we need to project the new
           // column
-          MapThroughProjectionMap(filter.projection_map, *filter.children[0],
-                                  bindings);
+          LogicalOperator::KeepBindings(filter.projection_map,
+                                        *filter.children[0], bindings);
         }
         break;
       }
@@ -135,8 +119,8 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
   if (op->type == LogicalOperatorType::LOGICAL_TOP_N) {
     auto& top_n = downCast<LogicalTopN>(*op);
     if (top_n.HasProjectionMap()) {
-      MapThroughProjectionMap(top_n.projection_map, *top_n.children[0],
-                              bindings);
+      LogicalOperator::KeepBindings(top_n.projection_map, *top_n.children[0],
+                                    bindings);
     }
   }
   return bindings;
@@ -417,10 +401,10 @@ bool LateMaterialization::TryLookupJoin(
   if (lookup_source && key_resolved) {
     auto key_indexes = LateMaterializationHelper::GetOrInsertRowIds(
       get, info.source_row_id_columns, key_columns);
-    indexes.insert(indexes.end(), key_indexes.begin(), key_indexes.end());
+    indexes.append_range(key_indexes);
   }
   const auto carried_offset = indexes.size();
-  indexes.insert(indexes.end(), carried.begin(), carried.end());
+  indexes.append_range(carried);
 
   auto rhs_bindings = ConstructRHS(op, indexes);
   auto final_index = rhs_bindings[0].table_index;
@@ -474,10 +458,7 @@ bool LateMaterialization::TryLookupJoin(
   }
   auto proj = std::make_unique<LogicalProjection>(final_index,
                                                   std::move(final_proj_list));
-  if (join->has_estimated_cardinality) {
-    proj->SetEstimatedCardinality(join->estimated_cardinality);
-  }
-  proj->children.push_back(std::move(join));
+  proj->PutOnTopOf(std::move(join));
   op = std::move(proj);
   final_projections.insert(final_index);
 
@@ -565,7 +546,7 @@ bool LateMaterialization::TryLateMaterialization(
       (lookup_info.row_storage && !lookup_info.remote)) {
     return false;
   }
-  if (lookups && supports_lookup && row_count <= lookup_max_row_count &&
+  if (supports_lookup && row_count <= lookup_max_row_count &&
       (unfiltered_lookup || filters_rows || lookup_info.filters_rows) &&
       TryLookupJoin(op, get, source_operators, required_columns, lookup_info)) {
     return true;
@@ -689,36 +670,24 @@ bool LateMaterialization::TryLateMaterialization(
     // final projection
     auto proj = std::make_unique<LogicalProjection>(proj_index,
                                                     std::move(final_proj_list));
-    if (join->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(join->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(join));
+    proj->PutOnTopOf(std::move(join));
 
     for (auto& order : final_orders) {
       ReplaceTableReferences(order.expression, proj_index);
     }
     auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
-    if (proj->has_estimated_cardinality) {
-      order->SetEstimatedCardinality(proj->estimated_cardinality);
-    }
-    order->children.push_back(std::move(proj));
+    order->PutOnTopOf(std::move(proj));
 
     op = std::move(order);
   } else {
     // for limit/sample we order on row-id, so we need to order BEFORE the final
     // projection because the final projection removes row-ids
     auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
-    if (join->has_estimated_cardinality) {
-      order->SetEstimatedCardinality(join->estimated_cardinality);
-    }
-    order->children.push_back(std::move(join));
+    order->PutOnTopOf(std::move(join));
 
     auto proj = std::make_unique<LogicalProjection>(proj_index,
                                                     std::move(final_proj_list));
-    if (order->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(order->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(order));
+    proj->PutOnTopOf(std::move(order));
 
     op = std::move(proj);
     final_projections.insert(proj_index);
@@ -811,10 +780,6 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
       }
       break;
     }
-    case LogicalOperatorType::LOGICAL_EXPLAIN:
-      lookups =
-        downCast<LogicalExplain>(*op).explain_type != ExplainType::EXPLAIN_SQL;
-      break;
     default:
       break;
   }

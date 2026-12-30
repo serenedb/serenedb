@@ -15,11 +15,13 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
 #include <vector>
 
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_scan_states.hpp"
+#include "server/session/result/batched_data_collection.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/query_result_memory_type.hpp"
 #include "server/session/result/unit.hpp"
@@ -30,7 +32,7 @@ namespace duckdb {
 //! lock
 class RetainedResultCollection {
  public:
-  virtual ~RetainedResultCollection();
+  virtual ~RetainedResultCollection() = default;
 
  public:
   virtual void Append(DataChunk& chunk, idx_t batch_index) = 0;
@@ -55,8 +57,8 @@ class ChunkRetainedCollection : public RetainedResultCollection {
   //! Adopts an already finalized collection, for a detached result built
   //! directly over one
   explicit ChunkRetainedCollection(
-    std::unique_ptr<ColumnDataCollection> collection);
-  ~ChunkRetainedCollection() override;
+    std::unique_ptr<ColumnDataCollection> collection_p)
+    : batch_ordered(false), collection(std::move(collection_p)) {}
 
  public:
   void Append(DataChunk& chunk, idx_t batch_index) override;
@@ -91,7 +93,7 @@ struct PayloadsOf {
 };
 template<typename FORMAT>
 struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
-  using type = typename FORMAT::C;
+  using type = FORMAT::C;
 };
 
 }  // namespace result_format_detail
@@ -102,8 +104,7 @@ struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
 //! typedefs, because FORMAT is still incomplete while its base classes are
 //! being instantiated
 template<typename FORMAT>
-using RetainedPayloadsOf =
-  typename result_format_detail::PayloadsOf<FORMAT>::type;
+using RetainedPayloadsOf = result_format_detail::PayloadsOf<FORMAT>::type;
 
 //! The retained store of a format without its own. Units are unpacked as they
 //! are stored
@@ -137,9 +138,7 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   void Combine(RetainedResultCollection& local_p) override {
     auto& local = downCast<DefaultRetainedCollection<FORMAT>>(local_p);
     local.FlushPartial();
-    for (auto& entry : local.entries) {
-      entries.push_back(std::move(entry));
-    }
+    entries.append_range(std::views::as_rvalue(local.entries));
     total_rows += local.total_rows;
     local.entries.clear();
     local.total_rows = 0;
@@ -227,7 +226,7 @@ struct CollectionOf {
 };
 template<typename FORMAT>
 struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
-  using type = typename FORMAT::Collection;
+  using type = FORMAT::Collection;
 };
 
 }  // namespace result_format_detail
@@ -235,8 +234,7 @@ struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
 //! The concrete RetainedResultCollection a format's retained data is stored in,
 //! reached from the handle by downCast<RetainedCollectionOf<FORMAT>>()
 template<typename FORMAT>
-using RetainedCollectionOf =
-  typename result_format_detail::CollectionOf<FORMAT>::type;
+using RetainedCollectionOf = result_format_detail::CollectionOf<FORMAT>::type;
 
 //! Supplies CreateCollection for a format with no custom retained store: derive
 //! from ResultFormatBase<F> instead of ResultFormat directly to get a

@@ -150,10 +150,6 @@ bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
   });
 }
 
-bool IsConstant(const Expression& expr) {
-  return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-}
-
 bool IsPlannerOnly(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
@@ -163,10 +159,10 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
   bool folded = true;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
-      if (IsConstant(*input) ||
+      if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
-           IsConstant(BoundCastExpression::Child(
+           BoundConstantExpression::TryGet(BoundCastExpression::Child(
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
@@ -191,8 +187,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   if (type.id() == LogicalTypeId::SQLNULL) {
     return true;
   }
-  if (IsConstant(argument)) {
-    return downCast<BoundConstantExpression>(argument).GetValue().IsNull();
+  if (const auto* value = BoundConstantExpression::TryGet(argument)) {
+    return value->IsNull();
   }
   if (type.id() == LogicalTypeId::LAMBDA || !argument.IsFoldable()) {
     return false;
@@ -203,6 +199,39 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
          ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
          value.IsNull();
+}
+
+bool TakesMember(const Call& call) {
+  if (call.positional.empty() || !call.named.empty()) {
+    return false;
+  }
+  const auto& whole = call.positional[0]->GetReturnType();
+  if (call.positional.size() == 1) {
+    return whole.id() == LogicalTypeId::UNION;
+  }
+  if ((whole.id() != LogicalTypeId::STRUCT &&
+       whole.id() != LogicalTypeId::TUPLE &&
+       whole.id() != LogicalTypeId::UNION) ||
+      call.positional.size() != 2) {
+    return false;
+  }
+  const auto* member =
+    BoundConstantExpression::TryGetNotNull(*call.positional[1]);
+  if (!member) {
+    return false;
+  }
+  const auto& members = StructType::GetChildTypes(whole);
+  if (member->type().IsIntegral()) {
+    const auto place = member->GetValue<int64_t>();
+    return place > 0 && static_cast<size_t>(place) <= members.size();
+  }
+  if (member->type().InternalType() != PhysicalType::VARCHAR) {
+    return false;
+  }
+  const Identifier name{StringValue::Get(*member)};
+  return !name.empty() && absl::c_any_of(members, [&](const auto& each) {
+    return each.first == name;
+  });
 }
 
 std::unique_ptr<Expression> NullOf(const LogicalType& type) {
@@ -245,9 +274,9 @@ LogicalType WithoutAny(const LogicalType& type) {
 }
 
 Value FoldArgument(ClientContext& context, const Expression& argument) {
-  return IsConstant(argument)
-           ? downCast<BoundConstantExpression>(argument).GetValue()
-           : ExpressionExecutor::EvaluateScalar(context, argument, true);
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? *value
+               : ExpressionExecutor::EvaluateScalar(context, argument, true);
 }
 
 Value PlaceArgument(ClientContext& context, const Expression& argument,
@@ -621,8 +650,10 @@ std::vector<LogicalType> LogicalTypes(
   types.reserve(arguments.size());
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto type = WithoutAny(declared[i]);
-    types.push_back(type.IsComplete() ? std::move(type)
-                                      : arguments[i]->GetReturnType());
+    if (!type.IsComplete()) {
+      type = arguments[i]->GetReturnType();
+    }
+    types.push_back(std::move(type));
   }
   return types;
 }
@@ -653,6 +684,30 @@ LogicalType DeclaredType(const LogicalType& type) {
   return generic.IsComplete() ? generic : LogicalType{LogicalTypeId::UNKNOWN};
 }
 
+LogicalType NumericOf(ClientContext& context, const ScalarFunction& function,
+                      const Call& call) {
+  const auto& parameters = function.GetSignature().GetParameters();
+  const auto count = std::min(parameters.size(), call.positional.size());
+  uint8_t whole = 0;
+  uint8_t scale = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    auto& argument = *call.positional[i];
+    uint8_t width = 0;
+    uint8_t digits = 0;
+    if (parameters[i].GetType().id() == LogicalTypeId::DECIMAL &&
+        argument.GetReturnType().GetDecimalProperties(width, digits) &&
+        !FoldsToNull(context, argument, true)) {
+      whole = std::max<uint8_t>(whole, width - digits);
+      scale = std::max(scale, digits);
+    }
+  }
+  if (whole + scale == 0) {
+    return DeclaredType(function.GetReturnType());
+  }
+  return LogicalType::DECIMAL(
+    std::min<uint8_t>(whole + scale, DecimalType::MaxWidth()), scale);
+}
+
 void ApplyDeclaredTypes(ClientContext& context,
                         const BoundSimpleFunction& function,
                         std::vector<std::unique_ptr<Expression>>& arguments) {
@@ -673,7 +728,7 @@ void ApplyDeclaredTypes(ClientContext& context,
 void VerifyDeclaredResult(const BindFunctionInput& input,
                           const BoundSimpleFunction& function,
                           const LogicalType& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (!input.RequiresConstant()) {
     return;
   }
@@ -684,24 +739,6 @@ void VerifyDeclaredResult(const BindFunctionInput& input,
     "function ", function.GetName(), " declares ", declared.ToString(),
     " and returns ", function.GetReturnType().ToString());
 #endif
-}
-
-bool TryAssumeResultType(optional_ptr<Binder> binder) {
-  if (!binder || binder->GetBindingMode() != BindingMode::PREPARE ||
-      !binder->GetParameters()) {
-    return false;
-  }
-  binder->GetParameters()->assumes_result_types = true;
-  return true;
-}
-
-std::unique_ptr<Expression> ResultParameter(const Identifier& function,
-                                            const LogicalType& type) {
-  auto result = std::make_unique<BoundParameterExpression>(function);
-  result->ParameterDataMutable() =
-    std::make_shared<BoundParameterData>(Value{}, type);
-  result->SetReturnType(type);
-  return result;
 }
 
 void Prepare(ClientContext& context, const SimpleFunction& function,
@@ -755,10 +792,8 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
         ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()), " takes ",
                 type.ToString(), ", not VARIANT: add an explicit cast"));
     }
-    argument = binder ? BoundCastExpression::AddCastToType(
-                          *binder, std::move(argument), type)
-                      : BoundCastExpression::AddCastToType(
-                          context, std::move(argument), type);
+    argument = BoundCastExpression::AddCastToType(context, binder,
+                                                  std::move(argument), type);
   }
 }
 
@@ -1073,17 +1108,27 @@ std::unique_ptr<Expression> BindScalar(
 }
 
 std::unique_ptr<Expression> NullResult(
-  ClientContext& context, const std::shared_ptr<const ScalarFunction>& function,
-  Call call) {
-  if (!function->GetReturnType().IsTemplated()) {
-    return NullOf(function->GetReturnType());
+  ClientContext& context, optional_ptr<Binder> binder,
+  const std::shared_ptr<const ScalarFunction>& function, Call call) {
+  const auto& declared = function->GetReturnType();
+  if (declared.IsComplete()) {
+    return NullOf(declared);
+  }
+  if (declared.id() == LogicalTypeId::DECIMAL) {
+    return NullOf(NumericOf(context, *function, call));
+  }
+  if (!declared.IsTemplated()) {
+    return NullOf(TakesMember(call) ? BindScalar(context, binder, function,
+                                                 std::move(call), false)
+                                        ->GetReturnType()
+                                    : LogicalType{LogicalTypeId::SQLNULL});
   }
   BoundScalarFunction bound{function};
   Prepare(context, *function, bound, call);
-  const auto& type = bound.GetReturnType();
-  return NullOf(TypeVisitor::Contains(type, LogicalTypeId::SQLNULL)
+  const auto& resolved = bound.GetReturnType();
+  return NullOf(TypeVisitor::Contains(resolved, LogicalTypeId::SQLNULL)
                   ? LogicalType{LogicalTypeId::SQLNULL}
-                  : type);
+                  : resolved);
 }
 
 std::unique_ptr<Expression> BindChosen(
@@ -1101,17 +1146,17 @@ std::unique_ptr<Expression> BindChosen(
                           absl::c_any_of(call.named, [&](const auto& argument) {
                             return FoldsToNull(context, *argument.second, keep);
                           }))) {
-    return NullResult(context, function, std::move(call));
+    return NullResult(context, binder, function, std::move(call));
   }
   std::unique_ptr<Expression> bound;
   try {
     bound = BindScalar(context, binder, function, std::move(call), is_operator);
   } catch (const ParameterNotResolvedException&) {
-    if (!TryAssumeResultType(binder)) {
+    if (!binder || !binder->TryAssumeResultType()) {
       throw;
     }
-    return ResultParameter(function->GetName(),
-                           DeclaredType(function->GetReturnType()));
+    return BoundParameterExpression::OfResult(
+      function->GetName(), DeclaredType(function->GetReturnType()));
   }
   if (null_gives_null) {
     if (keep) {
@@ -1161,7 +1206,27 @@ FunctionBinder::FunctionBinder(Binder& binder) noexcept
 
 Value FunctionBinder::CastToParameterType(ClientContext& context, Value value,
                                           const LogicalType& type) {
-  return NeedsCast(value.type(), type) ? value.CastAs(context, type) : value;
+  if (NeedsCast(value.type(), type)) {
+    return value.CastAs(context, type);
+  }
+  return value;
+}
+
+std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
+FunctionBinder::WithNames(std::span<const FunctionArgument> arguments,
+                          std::vector<std::unique_ptr<Expression>> bound) {
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named;
+  named.reserve(arguments.size());
+  for (const auto [argument, value] : std::views::zip(arguments, bound)) {
+    // Only override the alias when the argument actually carries a name,
+    // otherwise we would clobber the display alias the binding assigned (e.g.
+    // clearing a column reference's name to its raw binding).
+    if (!argument.GetName().empty()) {
+      value->SetAlias(argument.GetName());
+    }
+    named.emplace_back(argument.GetName(), std::move(value));
+  }
+  return named;
 }
 
 void FunctionBinder::DropDomain(ClientContext& context,
@@ -1343,7 +1408,7 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
     return BindAggregate(_context, _binder, overload,
                          Call{std::move(arguments)}, std::move(filter), type);
   } catch (const ParameterNotResolvedException&) {
-    if (!TryAssumeResultType(_binder)) {
+    if (!_binder || !_binder->TryAssumeResultType()) {
       throw;
     }
   }

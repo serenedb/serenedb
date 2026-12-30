@@ -16,29 +16,29 @@
 namespace duckdb {
 
 //! a saner size_t for loop indices etc
-typedef uint64_t idx_t;
+using idx_t = uint64_t;
 
 //! The type used for row identifiers
-typedef int64_t row_t;
+using row_t = int64_t;
 
 //! The type used for hashes
-typedef uint64_t hash_t;
+using hash_t = uint64_t;
 
 //! data pointers
-typedef uint8_t data_t;
-typedef data_t* data_ptr_t;
-typedef const data_t* const_data_ptr_t;
+using data_t = uint8_t;
+using data_ptr_t = data_t*;
+using const_data_ptr_t = const data_t*;
 
 //! Type used for the selection vector
-typedef uint32_t sel_t;
+using sel_t = uint32_t;
 
 //! Type used to identify connections
-typedef idx_t connection_t;
+using connection_t = idx_t;
 
 //! Type used for column identifiers
-typedef idx_t column_t;
+using column_t = idx_t;
 //! Type used for storage (column) identifiers
-typedef idx_t storage_t;
+using storage_t = idx_t;
 
 template<typename SRC>
 data_ptr_t data_ptr_cast(SRC* src) {  // NOLINT: naming

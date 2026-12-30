@@ -1,0 +1,37 @@
+query
+WITH source AS (
+    SELECT i, v::DECIMAL(22,20) AS amount, d::DECIMAL(20,0) AS divisor
+    FROM (VALUES (1, 9, 2), (2, 11, 2), (3, -9, 2), (4, 11, -2),
+                 (5, 0, 3), (6, NULL, 3), (7, 9, NULL)) AS vals(i, v, d)
+)
+SELECT i, decimal_division(amount, divisor, 0) AS rounded,
+       decimal_division(amount, divisor, 0) AS repeated
+FROM source
+ORDER BY i;
+----
+i	rounded	repeated
+1	4	4
+2	6	6
+3	-4	-4
+4	-6	-6
+5	0	0
+6	NULL	NULL
+7	NULL	NULL
+
+query
+SELECT decimal_division(1::DECIMAL(8,2), 3::DECIMAL(9,1), 12) AS fraction,
+       decimal_division(123.450::DECIMAL(18,3), 2.5::DECIMAL(18,1), 2) AS quotient;
+----
+fraction	quotient
+0.333333333333	49.38
+
+statement error
+SELECT decimal_division(1::DECIMAL(22,20), 9999999999999999999::DECIMAL(20,0), 0);
+----
+<REGEX>:^(db error: ERROR|Out of Range Error): decimal_division: scaled divisor overflowed DECIMAL range\n$
+
+
+statement error
+SELECT decimal_division(0.125::DECIMAL(4,4), 2::DECIMAL(4,0), 0);
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): decimal_division: scale 0 produces a zero-width result for these input types\n$

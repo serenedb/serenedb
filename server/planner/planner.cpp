@@ -16,9 +16,13 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/function/builtin/modules.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
 #include "server/planner/binder.hpp"
@@ -84,22 +88,20 @@ void Planner::Optimize() {
   RenderSQLExplain(plan, context, *binder);
 }
 
-// Pre-decorrelation pass: replace LogicalTrigger with LogicalDependentJoin so
-// the standard FlattenDependentJoins machinery can decorrelate the trigger
-// body.
-static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
+static void PrepareDependentJoins(Binder& binder,
+                                  std::unique_ptr<LogicalOperator>& plan) {
   StackDepth::Check();
+  auto& op = *plan;
   for (auto& child : op.children) {
     if (child) {
-      RewriteTriggersToDependent(binder, *child);
+      PrepareDependentJoins(binder, child);
     }
   }
-  for (idx_t i = 0; i < op.children.size(); i++) {
-    if (!op.children[i] ||
-        op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
+  for (auto& child : op.children) {
+    if (!child || child->type != LogicalOperatorType::LOGICAL_TRIGGER) {
       continue;
     }
-    auto& trig = downCast<LogicalTrigger>(*op.children[i]);
+    auto& trig = downCast<LogicalTrigger>(*child);
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
@@ -112,24 +114,16 @@ static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
     dep_join->deduplicate = false;
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
-    op.children[i] = std::move(dep_join);
+    child = std::move(dep_join);
   }
-}
-
-#ifdef D_ASSERT_IS_ENABLED
-static bool ContainsDependentJoin(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    return true;
+    PlanSearchJoin(binder.context, plan);
   }
-  for (auto& child : op.children) {
-    if (ContainsDependentJoin(*child)) {
-      return true;
-    }
-  }
-  return false;
 }
 
-static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
+#ifdef DEBUG
+
+static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
@@ -154,35 +148,21 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
       }
     }
   }
-  for (auto& child : plan.children) {
-    if (!VerifyCanonicalComparisonJoins(*child)) {
-      return false;
-    }
-  }
   return true;
 }
 
 static bool VerifyPlannedExpressions(const LogicalOperator& plan) {
-  bool valid = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      if ((*expression)->HasSubquery()) {
-        valid = false;
-      }
-      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-        **expression, [&](const BoundColumnRefExpression& column_ref) {
-          valid &= column_ref.Depth() == 0;
+  return !LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return expression.HasSubquery() ||
+                 ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+                   expression, [](const BoundColumnRefExpression& column_ref) {
+                     return column_ref.Depth() != 0;
+                   });
         });
     });
-  if (!valid) {
-    return false;
-  }
-  for (auto& child : plan.children) {
-    if (!VerifyPlannedExpressions(*child)) {
-      return false;
-    }
-  }
-  return true;
 }
 #endif
 
@@ -205,16 +185,35 @@ static void CheckParameterGaps(const SQLStatement& statement) {
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   Binder& binder, std::unique_ptr<LogicalOperator> bound) {
-  RewriteTriggersToDependent(binder, *bound);
+  PrepareDependentJoins(binder, bound);
   RecursiveDependentJoinPlanner::Plan(binder, bound);
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
   sdb::connector::FilterPartialIndexScans(binder.context, bound);
-  D_ASSERT_V(!ContainsDependentJoin(*bound));
+  D_ASSERT_V(!LogicalOperatorVisitor::Contains(
+    *bound, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
-  D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
+  D_ASSERT_V(
+    LogicalOperatorVisitor::AllOperators(*bound, IsCanonicalComparisonJoin));
   LogicalPlanVerifier::Verify(*bound);
   return bound;
+}
+
+static bool IsMissingName(const std::exception& exception) {
+  if (!dynamic_cast<const irs::SqlException*>(&exception) &&
+      !ErrorData{exception}.ExtraInfo().contains("sqlstate")) {
+    return false;
+  }
+  switch (irs::pg::ToSqlError(exception).errcode) {
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_UNDEFINED_FUNCTION:
+    case ERRCODE_UNDEFINED_OBJECT:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_TABLE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
@@ -241,7 +240,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   } catch (const std::exception& ex) {
     const auto type = ErrorData{ex}.Type();
     if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
+        (!parameters.assumes_result_types || Exception::IsSystemError(type) ||
+         IsMissingName(ex))) {
       throw;
     }
     names = {"unknown"};

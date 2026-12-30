@@ -26,17 +26,15 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   // now check the set of filters
-  for (idx_t i = 0; i < filters.size(); i++) {
-    auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings,
-                                      right_bindings);
-    if (side == JoinSide::LEFT) {
-      // bindings match left side: push into left
-      left_pushdown.filters.push_back(std::move(filters[i]));
-      // erase the filter from the list of filters
-      filters.erase(filters.begin() + i);
-      i--;
+  std::erase_if(filters, [&](std::unique_ptr<Filter>& filter) {
+    if (JoinSide::GetJoinSide(filter->bindings, left_bindings,
+                              right_bindings) != JoinSide::LEFT) {
+      return false;
     }
-  }
+    // bindings match left side: push into left
+    left_pushdown.filters.push_back(std::move(filter));
+    return true;
+  });
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
   return PushFinalFilters(std::move(op));

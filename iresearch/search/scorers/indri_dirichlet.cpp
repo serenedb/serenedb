@@ -148,10 +148,6 @@ void IndriDirichlet::Explain(const ScoreContext& ctx,
     out);
 }
 
-std::string IndriDirichlet::ToString() const {
-  return absl::StrCat("indri_dirichlet(mu=", _mu, ")");
-}
-
 bool IndriDirichlet::equals(const Scorer& other) const noexcept {
   if (!Scorer::equals(other)) {
     return false;

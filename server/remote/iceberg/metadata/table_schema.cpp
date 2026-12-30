@@ -19,24 +19,6 @@
 #include "server/remote/iceberg/rest/list.hpp"
 
 namespace duckdb {
-namespace {
-
-static Value GetFieldIdValue(const IcebergColumnDefinition& column) {
-  auto column_value = Value::BIGINT(column.id);
-  if (!column.GetChildCount()) {
-    return column_value;
-  }
-  child_list_t<Value> values;
-  values.reserve(column.GetChildCount() + 1);
-  values.emplace_back("__duckdb_field_id", std::move(column_value));
-  for (idx_t i = 0; i < column.GetChildCount(); i++) {
-    auto child = column.GetChild(i);
-    values.emplace_back(child->name, GetFieldIdValue(*child));
-  }
-  return Value::STRUCT(std::move(values));
-}
-
-}  // namespace
 
 std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(
   const rest_api_objects::Schema& schema) {
@@ -79,7 +61,7 @@ void IcebergTableSchema::PopulateSourceIdMap(
     if (parent) {
       auto primary = parent->GetPrimaryIndex();
       auto child_indexes = parent->GetChildIndexes();
-      child_indexes.push_back(ColumnIndex(i));
+      child_indexes.emplace_back(i);
       new_index = ColumnIndex(primary, child_indexes);
     } else {
       new_index = ColumnIndex(i);
@@ -161,8 +143,8 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
   D_ASSERT(!path.empty());
 
   optional_ptr<const IcebergColumnDefinition> result;
-  for (idx_t i = 0; i < columns.size(); i++) {
-    auto& column = *columns[i];
+  for (const auto& entry : columns) {
+    auto& column = *entry;
     if (column.name != path[0]) {
       continue;
     }
@@ -236,24 +218,6 @@ std::shared_ptr<IcebergTableSchema> IcebergTableSchema::RemoveColumn(
     res->columns.push_back(column->Copy());
   }
   return res;
-}
-
-const LogicalType& IcebergTableSchema::GetColumnTypeFromFieldId(
-  idx_t field_id) const {
-  return GetColumnByFieldId(field_id).type;
-}
-
-void IcebergTableSchema::GetFieldIdValues(child_list_t<Value>& values) const {
-  irs::containers::ReserveMore(values, columns.size());
-  for (auto& column : columns) {
-    values.emplace_back(column->name, GetFieldIdValue(*column));
-  }
-}
-
-Value IcebergTableSchema::GetFieldIds() const {
-  child_list_t<Value> values;
-  GetFieldIdValues(values);
-  return Value::STRUCT(std::move(values));
 }
 
 bool IcebergTableSchema::Equals(const IcebergTableSchema& other) const {

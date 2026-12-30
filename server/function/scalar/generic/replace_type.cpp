@@ -37,7 +37,7 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(
     input.children[0]->GetReturnType(),
     [&from, &to](const LogicalType& type) { return type == from ? to : type; });
   return BoundCastExpression::AddCastToType(
-    input.context, std::move(input.children[0]), return_type);
+    input.context, input.binder, std::move(input.children[0]), return_type);
 }
 
 ScalarFunction ReplaceTypeFun::GetFunction() {

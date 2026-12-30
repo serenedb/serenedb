@@ -166,7 +166,7 @@ class TermSetPredicate final : public TermPredicate {
   std::span<const TermClause> _terms;
 };
 
-bool CompileBucketInto(const Clauses& clauses,
+bool CompileBucketInto(const Clauses& clauses, const TermReader* reader,
                        std::vector<TermPredicate::ptr>& preds,
                        bool fuse_terms) {
   if (fuse_terms && clauses.terms.size() > 1 && SingleField(clauses.terms)) {
@@ -178,7 +178,8 @@ bool CompileBucketInto(const Clauses& clauses,
     }
   }
   return absl::c_all_of(clauses.filters, [&](const auto& filter) {
-    auto pred = filter->CompileTermPredicate();
+    auto pred = reader ? filter->CompileTermPredicateOver(*reader)
+                       : filter->CompileTermPredicate();
     if (!pred) {
       return false;
     }
@@ -231,6 +232,15 @@ void BooleanFilter::SetMinShouldMatch(uint32_t value) noexcept {
 }
 
 TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
+  return Compile(nullptr);
+}
+
+TermPredicate::ptr BooleanFilter::CompileTermPredicateOver(
+  const TermReader& reader) const {
+  return Compile(&reader);
+}
+
+TermPredicate::ptr BooleanFilter::Compile(const TermReader* reader) const {
   if (_must.empty() && _should.empty() && _must_not.empty()) {
     return nullptr;
   }
@@ -238,13 +248,13 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size() + 1);
 
-  if (!CompileBucketInto(_must, preds, false)) {
+  if (!CompileBucketInto(_must, reader, preds, false)) {
     return nullptr;
   }
 
   std::vector<TermPredicate::ptr> excluded;
   excluded.reserve(_must_not.size());
-  if (!CompileBucketInto(_must_not, excluded, true)) {
+  if (!CompileBucketInto(_must_not, reader, excluded, true)) {
     return nullptr;
   }
   for (auto& pred : excluded) {
@@ -257,7 +267,7 @@ TermPredicate::ptr BooleanFilter::CompileTermPredicate() const {
     }
     std::vector<TermPredicate::ptr> optional;
     optional.reserve(_should.size());
-    if (!CompileBucketInto(_should, optional, _min_should_match == 1)) {
+    if (!CompileBucketInto(_should, reader, optional, _min_should_match == 1)) {
       return nullptr;
     }
     if (optional.size() == 1) {
@@ -281,36 +291,45 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (_must.empty() || !_should.empty()) {
     return Filter::CompileTermIterator(reader);
   }
+  std::span<const TermClause> terms{_must.terms};
+  const Filter* walked = terms.empty() ? _must.filters.front().get() : nullptr;
   std::vector<TermPredicate::ptr> preds;
   preds.reserve(_must.size() + _must_not.size());
-  TermIterator::ptr lead;
-  std::span<const Filter::ptr> rest{_must.filters};
-  if (!_must.terms.empty()) {
-    const std::span terms{_must.terms};
-    lead = std::make_unique<TermsIterator>(reader, terms.first(1));
-    for (const auto& term : terms.subspan(1)) {
-      preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
+  for (const auto& child : _must.filters) {
+    if (child.get() == walked) {
+      continue;
     }
+    auto pred = child->CompileTermPredicate();
+    if (!pred) {
+      pred = walked ? walked->CompileTermPredicateOver(reader) : nullptr;
+      if (walked && !pred) {
+        return Filter::CompileTermIterator(reader);
+      }
+      walked = child.get();
+    }
+    if (pred) {
+      preds.push_back(std::move(pred));
+    }
+  }
+  TermIterator::ptr lead;
+  if (walked) {
+    lead = walked->CompileTermIterator(reader);
   } else {
-    lead = _must.filters.front()->CompileTermIterator(reader);
-    rest = rest.subspan(1);
+    lead = std::make_unique<TermsIterator>(reader, terms.first(1));
+    terms = terms.subspan(1);
   }
   if (!lead) {
     return Filter::CompileTermIterator(reader);
   }
-  for (const auto& child : rest) {
-    auto pred = child->CompileTermPredicate();
-    if (!pred) {
-      return Filter::CompileTermIterator(reader);
-    }
-    preds.push_back(std::move(pred));
+  for (const auto& term : terms) {
+    preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
   }
   for (const auto& term : _must_not.terms) {
     preds.push_back(std::make_unique<NegatedPredicate>(
       MakeTermPredicate(TermAcceptor{term.term})));
   }
   for (const auto& child : _must_not.filters) {
-    auto pred = child->CompileTermPredicate();
+    auto pred = child->CompileTermPredicateOver(reader);
     if (!pred) {
       return Filter::CompileTermIterator(reader);
     }

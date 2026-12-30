@@ -61,25 +61,9 @@ struct JSONTransformOptions {
   CastParameters parameters;
 };
 
-struct TryParseDate {
-  template<typename T>
-  static bool Operation(const StrpTimeFormat& format, const string_t& input,
-                        T& result, std::string& error_message) {
-    return format.TryParseDate(input, result, error_message);
-  }
-};
-
-struct TryParseTimeStamp {
-  template<typename T>
-  static bool Operation(const StrpTimeFormat& format, const string_t& input,
-                        T& result, std::string& error_message) {
-    return format.TryParseTimestamp(input, result, error_message);
-  }
-};
-
 struct JSONTransform {
   static bool TransformStrings(Vector& string_vector, Vector& result,
-                               const idx_t count,
+                               const idx_t count, uint32_t fitting_formats,
                                JSONTransformOptions& options);
   static bool CastValues(Vector& source, Vector& result, const idx_t count,
                          JSONTransformOptions& options, bool success);

@@ -54,23 +54,23 @@ SegmentSession::SegmentSession(
 SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
   SDB_ASSERT(Valid());
   if (!_writer) {
-    _writer = std::make_unique<SegmentWriter>(_directory, _options);
+    _writer = std::make_unique<WriterState>(_directory, _options);
   }
   if (_writer->Started()) {
     if (_hot || _kept) {
       return SegmentWriter::Batch{*_writer, batch};
     }
     auto& pool = duckdb::BufferPool::Get();
-    if (!_unwritten) {
-      _unwritten = std::make_unique<duckdb::ReleasableMemory>();
-      _to_flush = {&pool.Root(), duckdb::MemoryTag::ALLOCATOR};
+    if (!_writer->unwritten) {
+      _writer->unwritten.emplace();
+      _writer->to_flush = {&pool.Root(), duckdb::MemoryTag::ALLOCATOR};
     }
-    const auto held = _writer->MemoryHeld();
-    const auto needed = _writer->MemoryToFlush();
-    _unwritten->Hold(needed);
-    _to_flush.Resize(needed - held);
-    for (bool has_asked = false; !_unwritten->Asked() && !pool.MakeRoom();) {
-      if (_unwritten->AwaitFreed()) {
+    auto& unwritten = *_writer->unwritten;
+    const auto memory = _writer->Memory();
+    unwritten.Hold(memory.to_flush);
+    _writer->to_flush.Resize(memory.to_flush - memory.held);
+    for (bool has_asked = false; !unwritten.Asked() && !pool.MakeRoom();) {
+      if (unwritten.AwaitFreed()) {
         continue;
       }
       if (has_asked) {
@@ -79,10 +79,9 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
       pool.Charge(pool.Root(), duckdb::MemoryTag::ALLOCATOR, 0);
       has_asked = true;
     }
-    if (!_unwritten->Asked() &&
+    if (!unwritten.Asked() && !_writer->Full(_limits, batch, memory) &&
         CompatibleFieldOptions(_writer->ActiveFieldOptions(),
-                               _field_options.get()) &&
-        !_writer->Full(_limits, batch)) {
+                               _field_options.get())) {
       _writer->SetFieldOptions(_field_options);
       return SegmentWriter::Batch{*_writer, batch};
     }
@@ -98,7 +97,7 @@ void SegmentSession::Keep(const Segment& base, SegmentPart part) {
   SDB_ASSERT(Valid() && !_hot);
   FlushWriter();
   if (!_writer) {
-    _writer = std::make_unique<SegmentWriter>(_directory, _options);
+    _writer = std::make_unique<WriterState>(_directory, _options);
   }
   _writer->SetFieldOptions(_field_options);
   _writer->SetDeferredColumns(false);
@@ -119,13 +118,13 @@ void SegmentSession::FlushWriter() {
     return;
   }
   _kept = false;
-  if (_unwritten) {
-    _unwritten->Free();
+  if (_writer->unwritten) {
+    _writer->unwritten->Free();
   }
-  _to_flush.Resize(0);
+  _writer->to_flush.Resize(0);
   absl::Cleanup clear = [&]() noexcept {
     _writer->Clear();
-    _unwritten.reset();
+    _writer->unwritten.reset();
   };
   if (_writer->Docs() == 0) {
     return;
@@ -156,10 +155,10 @@ WrittenSegment SegmentSession::Seal() {
 void SegmentSession::Abort() noexcept {
   _flushed.clear();
   _kept = false;
-  _to_flush.Resize(0);
-  _unwritten.reset();
   if (_writer) {
+    _writer->to_flush.Resize(0);
     _writer->Clear();
+    _writer->unwritten.reset();
   }
 }
 

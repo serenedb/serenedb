@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/any_invocable.h>
-
 #include <atomic>
 
 #include "iresearch/utils/typedefs.hpp"
@@ -30,29 +28,38 @@ namespace duckdb {
 
 class ReleasableMemory {
  public:
-  explicit ReleasableMemory(absl::AnyInvocable<void()> release = {});
+  using Release = void (*)(ReleasableMemory&) noexcept;
+
+  explicit ReleasableMemory(Release release = nullptr) noexcept
+    : _release{release} {}
   ReleasableMemory(const ReleasableMemory&) = delete;
   ReleasableMemory& operator=(const ReleasableMemory&) = delete;
   ~ReleasableMemory();
 
   void Hold(idx_t bytes) noexcept {
-    _bytes.store(bytes, std::memory_order_relaxed);
+    const auto previous = _bytes.exchange(bytes, std::memory_order_relaxed);
+    if ((previous == 0) != (bytes == 0)) [[unlikely]] {
+      UpdateRegistration();
+    }
   }
   bool Asked() const noexcept { return _asked.load(std::memory_order_relaxed); }
   void Answer() noexcept { _asked.store(false, std::memory_order_relaxed); }
-  void Free() noexcept {
-    _asked.store(true, std::memory_order_relaxed);
-    _freeing.store(true, std::memory_order_relaxed);
-  }
+  void Free() noexcept;
   bool AwaitFreed() const;
 
   static idx_t AskFor(idx_t missing);
 
  private:
+  void UpdateRegistration() noexcept;
+  void Unlink() noexcept;
+  void Request() noexcept;
+
+  ReleasableMemory* _next = nullptr;
+  ReleasableMemory** _link = nullptr;
+  Release _release;
   std::atomic<idx_t> _bytes{0};
   std::atomic<bool> _asked{false};
   std::atomic<bool> _freeing{false};
-  absl::AnyInvocable<void()> _release;
 };
 
 }  // namespace duckdb

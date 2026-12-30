@@ -369,9 +369,10 @@ bool BufferPool::TryCross(SharedBudget::Failure failure, SharedBudget& account,
 }
 
 bool BufferPool::MakeRoom() {
-  const auto failure =
-    Reclaim([&] { return TryCharge(root, MemoryTag::ALLOCATOR, 0); });
-  return !failure;
+  if (root.Estimate() <= root.Limit()) {
+    return true;
+  }
+  return !Reclaim([&] { return root.TryCharge(0); });
 }
 
 void BufferPool::Free(SharedBudget& account, MemoryTag tag,

@@ -129,9 +129,6 @@ class SegmentWriter {
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
   uint32_t Docs() const noexcept { return _docs; }
-  bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
-    return limits.memory <= MemoryActive() || limits.docs - _docs < batch;
-  }
 
   template<typename Func>
   bool WithField(field_id id, DictRef dict, IndexFeatures index_features,
@@ -175,15 +172,19 @@ class SegmentWriter {
   std::string_view Error() const noexcept { return _error; }
   duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
   ColWriter* Columns() noexcept { return _col_writer.get(); }
-  size_t MemoryActive() const noexcept;
+  struct MemoryUsage {
+    size_t held;
+    size_t active;
+    size_t to_flush;
+  };
+  MemoryUsage Memory() const noexcept;
+  bool Full(const SegmentLimits& limits, doc_id_t batch,
+            const MemoryUsage& memory) const noexcept {
+    return limits.memory <= memory.active || limits.docs - _docs < batch;
+  }
+  size_t MemoryActive() const noexcept { return Memory().active; }
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
-  }
-  size_t MemoryHeld() const noexcept {
-    return _removed.ByteSize() + _fields.MemoryActive() + StagedColumnBytes();
-  }
-  size_t MemoryToFlush() const noexcept {
-    return std::max(MemoryHeld(), MemoryActive()) + _fields.ScatterBytes();
   }
   void SetDeferredColumns(bool deferred) noexcept { _deferred = deferred; }
   void SetFieldOptions(

@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <barrier>
 #include <chrono>
@@ -130,8 +131,13 @@ TEST_F(BufferPoolTest, TheServersOwnMemoryIsCountedAndNeverRefused) {
 TEST_F(BufferPoolTest, OnlyMemoryThatComesBackLetsOthersCrossTheLimit) {
   const MemoryLimit limit{32 * kMiB};
   auto& allocator = duckdb::BufferAllocator::Get();
-  int releases = 0;
-  ReleasableMemory most{[&] { ++releases; }};
+  struct Counted final : ReleasableMemory {
+    Counted()
+      : ReleasableMemory{[](ReleasableMemory& memory) noexcept {
+          ++static_cast<Counted&>(memory).releases;
+        }} {}
+    int releases = 0;
+  } most;
   ReleasableMemory few;
   auto data = allocator.Allocate(28 * kMiB);
   most.Hold(20 * kMiB);
@@ -144,7 +150,7 @@ TEST_F(BufferPoolTest, OnlyMemoryThatComesBackLetsOthersCrossTheLimit) {
   EXPECT_THROW(allocator.Allocate(32 * kMiB), duckdb::OutOfMemoryException);
   auto more = allocator.Allocate(8 * kMiB);
   EXPECT_FALSE(few.Asked());
-  EXPECT_EQ(1, releases);
+  EXPECT_EQ(1, most.releases);
   const auto last = allocator.Allocate(8 * kMiB);
   EXPECT_TRUE(few.Asked());
   EXPECT_THROW(allocator.Allocate(4 * kMiB), duckdb::OutOfMemoryException);
@@ -155,6 +161,83 @@ TEST_F(BufferPoolTest, OnlyMemoryThatComesBackLetsOthersCrossTheLimit) {
   most.Answer();
   EXPECT_EQ(8 * kMiB, allocator.Allocate(8 * kMiB).GetSize());
   EXPECT_FALSE(most.Asked());
+}
+
+TEST_F(BufferPoolTest, RequestsJustEnoughMemoryFromTheLargestHolders) {
+  std::array<ReleasableMemory, 128> holders;
+  uint64_t held = 0;
+  uint64_t needed = 0;
+  for (size_t i = 0; i < holders.size(); i += 2) {
+    const auto bytes = holders.size() - i;
+    holders[i].Hold(bytes);
+    held += bytes;
+    if (i < holders.size() / 2) {
+      needed += bytes;
+    }
+  }
+  EXPECT_EQ(held, ReleasableMemory::AskFor(held + 1));
+  for (const auto& holder : holders) {
+    EXPECT_FALSE(holder.Asked());
+  }
+  EXPECT_EQ(held, ReleasableMemory::AskFor(needed));
+  for (size_t i = 0; i < holders.size(); ++i) {
+    EXPECT_EQ(i % 2 == 0 && i < holders.size() / 2, holders[i].Asked());
+  }
+}
+
+TEST_F(BufferPoolTest, AHolderCanGiveBackItsMemoryAndGrowAgain) {
+  ReleasableMemory first;
+  ReleasableMemory second;
+  ReleasableMemory third;
+  first.Hold(2);
+  second.Hold(9);
+  third.Hold(7);
+  second.Hold(0);
+  EXPECT_EQ(9, ReleasableMemory::AskFor(7));
+  EXPECT_TRUE(third.Asked());
+  EXPECT_FALSE(second.Asked());
+  second.Hold(6);
+  second.Hold(8);
+  EXPECT_EQ(17, ReleasableMemory::AskFor(15));
+  EXPECT_TRUE(second.Asked());
+  EXPECT_FALSE(first.Asked());
+}
+
+TEST_F(BufferPoolTest, WorkersOfOneMergeReportItsMemoryOnlyOnce) {
+  constexpr size_t kThreads = 4;
+  ReleasableMemory merge;
+  std::barrier sync{static_cast<ptrdiff_t>(kThreads), [&]() noexcept {
+                      EXPECT_EQ(kMiB, ReleasableMemory::AskFor(2 * kMiB));
+                    }};
+  {
+    std::vector<std::jthread> workers;
+    while (workers.size() < kThreads) {
+      workers.emplace_back([&] {
+        for (size_t i = 0; i < 32; ++i) {
+          merge.Hold(0);
+          merge.Hold(kMiB);
+          sync.arrive_and_wait();
+        }
+      });
+    }
+  }
+  EXPECT_FALSE(merge.Asked());
+}
+
+TEST_F(BufferPoolTest, AFlushIsCountedOnlyOnceUntilItFinishes) {
+  ReleasableMemory waiting;
+  waiting.Hold(1);
+  EXPECT_EQ(1, ReleasableMemory::AskFor(1));
+  ASSERT_TRUE(waiting.Asked());
+  EXPECT_FALSE(waiting.AwaitFreed());
+  {
+    ReleasableMemory flushing;
+    flushing.Hold(1);
+    flushing.Free();
+    flushing.Free();
+    EXPECT_TRUE(flushing.AwaitFreed());
+  }
+  EXPECT_FALSE(waiting.AwaitFreed());
 }
 
 TEST_F(BufferPoolTest, AQueryLargerThanWhatComesBackStaysWithinTheLimit) {

@@ -317,6 +317,7 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
 }
 
 Store::~Store() {
+  _unwritten.Hold(0);
   const bool dropped = IsDropped() && IsDurable();
   const bool tidy =
     !IsDurable() || ((IsDropped() || CloseFiles()) && !IsBroken());

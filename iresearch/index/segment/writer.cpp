@@ -103,22 +103,25 @@ void SegmentWriter::Rollback() noexcept {
   _valid = false;
 }
 
-size_t SegmentWriter::MemoryActive() const noexcept {
-  const auto held = _removed.ByteSize() + _fields.MemoryActive();
-  if (!Sorts() || !_col_writer) {
-    return held;
+SegmentWriter::MemoryUsage SegmentWriter::Memory() const noexcept {
+  const auto fields = _removed.ByteSize() + _fields.MemoryActive();
+  const auto staged =
+    _col_writer ? _col_writer->Staged() : ColWriter::StagedSize{};
+  const auto held = fields + staged.total;
+  auto active = fields;
+  if (Sorts() && _col_writer) {
+    const auto norms = _norms_writer ? _norms_writer->StagedBytes() : 0;
+    const uint64_t rows = Docs();
+    const auto sort = FlushOrderBytes(*_options.sort, *_col_writer, rows);
+    active = held + norms;
+    if (sort) {
+      const auto order = rows * 2 * sizeof(doc_id_t);
+      const auto largest = std::max<uint64_t>(staged.largest, norms);
+      active = std::max(active + std::max(sort, largest + order),
+                        fields + order + _fields.ReorderBytes());
+    }
   }
-  const auto staged = _col_writer->Staged();
-  const auto norms = _norms_writer ? _norms_writer->StagedBytes() : 0;
-  const uint64_t rows = Docs();
-  const auto sort = FlushOrderBytes(*_options.sort, *_col_writer, rows);
-  if (sort == 0) {
-    return held + staged.total + norms;
-  }
-  const auto order = rows * 2 * sizeof(doc_id_t);
-  const auto largest = std::max<uint64_t>(staged.largest, norms);
-  const auto columns = staged.total + norms + std::max(sort, largest + order);
-  return held + std::max(columns, order + _fields.ReorderBytes());
+  return {held, active, std::max(held, active) + _fields.ScatterBytes()};
 }
 
 bool SegmentWriter::Remove(doc_id_t doc) noexcept {

@@ -96,9 +96,8 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
   }
   data.group_limit = std::move(group_limit);
   if (runs_once) {
-    aggregate->top_groups = irs::TopGroups::TryCreate(
-      data, aggregate->children[0],
-      aggregate->groupings[0].Table().GetLayout().GetRowWidth());
+    aggregate->top_groups =
+      irs::TopGroups::TryCreate(data, aggregate->children[0]);
   }
   const auto orders_all_groups =
     data.group_limit.columns.size() == data.groups.size();

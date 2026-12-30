@@ -281,7 +281,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | lpad                | Yes           |                                                            |
 | ltrim               | Yes           | Same as `btrim`                                            |
 | normalize           | Yes           |                                                            |
-| is_normalized       | Yes           | The syntax `x IS NORMALIZED` is not supported              |
+| is_normalized       | Yes           |                                                            |
 | octet_length        | Yes           |                                                            |
 | overlay             | Yes           |                                                            |
 | position            | Yes           |                                                            |
@@ -378,15 +378,15 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 |---------------------------|---------------|-----------------------------------------------------|
 | LIKE                      | Yes           |                                                     |
 | SIMILAR TO                | Yes           |                                                     |
-| regexp_count              | Partial       | The `flags` argument is not supported               |
-| regexp_instr              | Partial       | The `endoption`, `flags` and `subexpr` arguments are not supported |
+| regexp_count              | Yes           |                                                     |
+| regexp_instr              | Yes           |                                                     |
 | regexp_like               | Yes           |                                                     |
-| regexp_match              | Partial       | The `flags` argument is not supported               |
+| regexp_match              | Yes           |                                                     |
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
-| regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
+| regexp_replace            | Yes           |                                                     |
 | regexp_split_to_array     | Yes           |                                                     |
 | regexp_split_to_table     | Yes           |                          |
-| regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
+| regexp_substr             | Yes           |                                                     |
 
 #### Data Type Formatting
 | Feature       | Support State | Details                |
@@ -407,10 +407,10 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | clock_timestamp        | Yes           |                          |
 | pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |
-| current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
+| current_time           | Yes           |                          |
 | current_timestamp      | Yes           |                          |
-| date_add               | Partial       | possible with +. The form with a time zone, `date_add(timestamptz, interval, text)`, is missing |
-| date_bin               | Partial       | `timestamp` only: no `timestamptz` form |
+| date_add               | Yes           | Also possible with +     |
+| date_bin               | Yes           |                          |
 | date_part              | Yes           | Returns `bigint` for every part but `epoch` and `julian`, where PostgreSQL returns `double precision`: `second` is whole seconds, so `date_part('second', TIMESTAMP '2020-01-01 12:00:00.5')` is `0`, not `0.5` |
 | date_subtract          | Yes           |                          |
 | date_trunc             | Yes           |                          |
@@ -419,7 +419,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | justify_days           | Yes           |                          |
 | justify_hours          | Yes           |                          |
 | justify_interval       | Yes           |                          |
-| localtime              | Partial       | A precision is not accepted: `localtime(1)` fails |
+| localtime              | Yes           |                          |
 | localtimestamp         | Yes           |                          |
 | make_date              | Yes           | The year 0 is 1 BC, where PostgreSQL gives an error |
 | make_interval          | Yes           |                          |

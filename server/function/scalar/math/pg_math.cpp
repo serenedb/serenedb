@@ -334,6 +334,36 @@ bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
          duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
 }
 
+template<int64_t kSign>
+void ShiftByZoneFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                         duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<duckdb::interval_t, duckdb::timestamp_t,
+                                  duckdb::timestamp_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::interval_t zone,
+       duckdb::timestamp_t moment) -> duckdb::timestamp_t {
+      if (!moment.IsFinite()) {
+        return moment;
+      }
+      if (zone.months != 0 || zone.days != 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("interval time zone \"", duckdb::Interval::ToString(zone),
+                  "\" must not include months or days"));
+      }
+      const auto seconds = zone.micros / duckdb::Interval::MICROS_PER_SEC;
+      duckdb::timestamp_t shifted;
+      if (!duckdb::TryAddOperator::Operation(
+            moment.value, kSign * seconds * duckdb::Interval::MICROS_PER_SEC,
+            shifted.value) ||
+          !shifted.IsFinite()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("timestamp out of range"));
+      }
+      return shifted;
+    });
+}
+
 std::unique_ptr<duckdb::FunctionData> BindDateBin(
   duckdb::BindScalarFunctionInput& input) {
   const auto stride = input.TryGetConstant(0);
@@ -1150,15 +1180,31 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
 
   // date_bin(stride interval, source timestamp, origin timestamp) -> timestamp
   {
-    duckdb::ScalarFunction func{
-      "date_bin",
-      {duckdb::LogicalType::INTERVAL, duckdb::LogicalType::TIMESTAMP,
-       duckdb::LogicalType::TIMESTAMP},
-      duckdb::LogicalType::TIMESTAMP,
-      DateBinFunction,
-      BindDateBin};
-    func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
-    loader.AddFunction(func);
+    duckdb::ScalarFunctionSet set{"date_bin"};
+    for (const duckdb::LogicalType type :
+         {duckdb::LogicalType::TIMESTAMP, duckdb::LogicalType::TIMESTAMP_TZ}) {
+      duckdb::ScalarFunction func{"date_bin",
+                                  {duckdb::LogicalType::INTERVAL, type, type},
+                                  type,
+                                  DateBinFunction,
+                                  BindDateBin};
+      if (type == duckdb::LogicalType::TIMESTAMP) {
+        func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
+      }
+      set.AddFunction(std::move(func));
+    }
+    loader.AddFunction(std::move(set));
+  }
+
+  for (const auto& [from, to, function] :
+       {std::tuple{duckdb::LogicalType::TIMESTAMP,
+                   duckdb::LogicalType::TIMESTAMP_TZ, ShiftByZoneFunction<-1>},
+        std::tuple{duckdb::LogicalType::TIMESTAMP_TZ,
+                   duckdb::LogicalType::TIMESTAMP, ShiftByZoneFunction<1>}}) {
+    duckdb::ScalarFunction shift{
+      "timezone", {duckdb::LogicalType::INTERVAL, from}, to, function};
+    shift.SetFallible();
+    loader.AddFunction(std::move(shift));
   }
 
   struct Justify {

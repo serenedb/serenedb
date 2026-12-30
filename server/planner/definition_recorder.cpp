@@ -35,6 +35,7 @@
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/static_strings.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
@@ -108,6 +109,24 @@ void NumberTree(DefinitionRecorder& recorder, Tree& tree) {
     }
   };
   VisitTree(tree, TreeVisitor{expression, relation, query});
+}
+
+void WriteCast(std::unique_ptr<ParsedExpression>& node) {
+  if (node->GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return;
+  }
+  auto& call = downCast<FunctionExpression>(*node);
+  if (call.reference.builtin != sdb::catalog::Kind::Type) {
+    return;
+  }
+  auto type = std::make_unique<TypeExpression>(
+    call.GetQualifiedName(), std::vector<std::unique_ptr<ParsedExpression>>{});
+  type->reference = std::move(call.reference);
+  auto cast = std::make_unique<CastExpression>(
+    std::move(type),
+    std::move(call.GetArgumentsMutable().front().GetExpressionMutable()));
+  cast->SetAlias(call.GetAlias());
+  node = std::move(cast);
 }
 
 template<typename Tree>
@@ -859,10 +878,11 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
-  const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {
+  const auto replace = [&](std::unique_ptr<ParsedExpression>& node) {
     WriteFields(node);
+    WriteCast(node);
   };
-  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, fields});
+  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, replace});
 }
 
 void DefinitionRecorder::Write(ParsedExpression& tree) {

@@ -488,6 +488,7 @@ Expression:
     - IsTest
     - IsLiteral
     - IsDocument
+    - IsNormalized
     - NotNull
     - NotNullKeyword
     - NotNullOperator
@@ -1323,6 +1324,7 @@ String:
     - AlterGroupAction
     - MacroOrFunction
     - MemberOptionName
+    - NormalForm
     - PasswordEncryption
     - PrivilegeKeyword
     - PublicationChange

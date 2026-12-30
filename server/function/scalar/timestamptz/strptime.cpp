@@ -122,7 +122,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
     timestamp_t instant;
-    if (!parsed.TryToTimestamp(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;
@@ -131,7 +131,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
     timestamp_ns_t instant;
-    if (!parsed.TryToTimestampNS(instant)) {
+    if (!parsed.TryTo(instant)) {
       return false;
     }
     result.value = instant.value;

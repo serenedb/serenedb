@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 
 #include "iresearch/types/hugeint.hpp"
@@ -69,20 +70,26 @@ struct KahanAvgState {
   }
 };
 
-struct AverageDecimalBindData : public FunctionData {
-  explicit AverageDecimalBindData(long double scale) : scale(scale) {}
+struct AverageDecimalBindData final : FunctionData {
+  static constexpr uint8_t kExactPowers = 22;
 
-  long double scale;
+  explicit AverageDecimalBindData(uint8_t scale)
+    : scale{scale},
+      power{kPowersOfTen<double>[std::min(scale, kExactPowers)]},
+      rest{kPowersOfTen<double>[std::max(scale, kExactPowers) - kExactPowers]} {
+  }
 
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
+  std::unique_ptr<FunctionData> Copy() const final {
     return std::make_unique<AverageDecimalBindData>(scale);
   }
 
-  bool Equals(const FunctionData& other_p) const override {
-    auto& other = downCast<AverageDecimalBindData>(other_p);
-    return scale == other.scale;
+  bool Equals(const FunctionData& other) const final {
+    return scale == downCast<AverageDecimalBindData>(other).scale;
   }
+
+  uint8_t scale;
+  double power;
+  double rest;
 };
 
 struct AverageSetOperation {
@@ -98,10 +105,15 @@ struct AverageSetOperation {
 
 template<typename T>
 T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
-  T divident = T(count);
-  if (bind_data) {
-    auto& avg_bind_data = downCast<AverageDecimalBindData>(*bind_data);
-    divident *= avg_bind_data.scale;
+  auto divident = static_cast<T>(count);
+  if (!bind_data) {
+    return divident;
+  }
+  const auto& decimal = downCast<AverageDecimalBindData>(*bind_data);
+  if (decimal.scale > AverageDecimalBindData::kExactPowers) [[unlikely]] {
+    divident *= static_cast<T>(decimal.power) * decimal.rest;
+  } else {
+    divident *= decimal.power;
   }
   return divident;
 }
@@ -417,8 +429,7 @@ std::unique_ptr<FunctionData> BindDecimalAvg(
     GetAverageAggregate(decimal_type.InternalType()));
   function.SetName("avg");
   function.GetArguments()[0] = std::move(decimal_type);
-  return std::make_unique<AverageDecimalBindData>(
-    Hugeint::Cast<long double>(kPowersOfTen<hugeint_t>[scale]));
+  return std::make_unique<AverageDecimalBindData>(scale);
 }
 
 template<typename TIMESTAMP>

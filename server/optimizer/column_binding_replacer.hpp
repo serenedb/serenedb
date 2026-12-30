@@ -63,7 +63,7 @@ class BindingReplacementGraph {
   }
 
  private:
-  ReplacementBinding ResolveReplacement(ColumnBinding binding) const;
+  void ResolveReplacement(ReplacementBinding& result) const;
   std::vector<ReplacementBinding> replacement_bindings;
   column_binding_map_t<idx_t> replacement_positions;
 };

@@ -11,6 +11,10 @@
 
 #include "server/optimizer/column_binding_replacer.hpp"
 
+#include <absl/container/inlined_vector.h>
+
+#include <ranges>
+
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -40,26 +44,10 @@ optional_ptr<const ReplacementBinding> BindingReplacementGraph::Find(
   return replacement_bindings[entry->second];
 }
 
-ReplacementBinding BindingReplacementGraph::ResolveReplacement(
-  ColumnBinding binding) const {
-  ReplacementBinding result(binding, binding);
-  column_binding_set_t visited;
-  while (visited.insert(result.new_binding).second) {
-    auto replacement = Find(result.new_binding);
-    if (!replacement) {
-      return result;
-    }
-    result.new_binding = replacement->new_binding;
-    if (replacement->replace_type) {
-      result.replace_type = true;
-      result.new_type = replacement->new_type;
-    }
-  }
-  throw InternalException("Cyclic column binding replacements");
-}
-
 ColumnBinding BindingReplacementGraph::Resolve(ColumnBinding binding) const {
-  return ResolveReplacement(binding).new_binding;
+  ReplacementBinding result{binding, binding};
+  ResolveReplacement(result);
+  return result.new_binding;
 }
 
 void BindingReplacementGraph::Add(ColumnBinding old_binding,
@@ -68,8 +56,7 @@ void BindingReplacementGraph::Add(ColumnBinding old_binding,
 }
 
 bool BindingReplacementGraph::TryAdd(const ReplacementBinding& replacement) {
-  auto resolved_new = ResolveReplacement(replacement.new_binding);
-  if (replacement.old_binding == resolved_new.new_binding) {
+  if (replacement.old_binding == Resolve(replacement.new_binding)) {
     if (replacement.old_binding != replacement.new_binding) {
       return false;
     }
@@ -116,15 +103,10 @@ void BindingReplacementGraph::Merge(
 }
 
 void BindingReplacementGraph::AddTo(ColumnBindingReplacer& replacer) const {
+  auto& output = replacer.replacement_bindings;
+  irs::containers::ReserveMore(output, replacement_bindings.size());
   for (auto& replacement : replacement_bindings) {
-    auto resolved = ResolveReplacement(replacement.old_binding);
-    if (resolved.replace_type) {
-      replacer.replacement_bindings.emplace_back(
-        replacement.old_binding, resolved.new_binding, resolved.new_type);
-    } else {
-      replacer.replacement_bindings.emplace_back(replacement.old_binding,
-                                                 resolved.new_binding);
-    }
+    ResolveReplacement(output.emplace_back(replacement));
   }
 }
 
@@ -367,6 +349,15 @@ void ColumnBindingRewrite::ApplyToOperatorBindings(
 
 namespace {
 
+optional_ptr<const ReplacementBinding> NextReplacement(
+  const BindingReplacementGraph& graph, ColumnBinding binding, size_t depth) {
+  auto next = graph.Find(binding);
+  if (next && depth == std::ranges::size(graph)) {
+    throw InternalException("Cyclic column binding replacements");
+  }
+  return next;
+}
+
 class OutputBindingResolver {
  public:
   OutputBindingResolver(const column_binding_set_t& new_bindings,
@@ -374,29 +365,6 @@ class OutputBindingResolver {
     : new_bindings(new_bindings), replacements(replacements) {}
 
   bool TryResolve(ColumnBinding binding, ReplacementBinding& result) {
-    auto& resolution = Resolve(binding);
-    if (resolution.replace_type) {
-      result =
-        ReplacementBinding(binding, resolution.target, resolution.new_type);
-    } else {
-      result = ReplacementBinding(binding, resolution.target);
-    }
-    return resolution.resolved;
-  }
-
- private:
-  struct Resolution {
-    bool resolved = false;
-    bool replace_type = false;
-    ColumnBinding target;
-    LogicalType new_type;
-  };
-
-  const Resolution& Resolve(ColumnBinding binding) {
-    std::vector<ColumnBinding> path;
-    std::vector<std::reference_wrapper<const ReplacementBinding>> steps;
-    const auto replacement_count = static_cast<idx_t>(
-      std::distance(replacements.begin(), replacements.end()));
     Resolution tail;
     auto current = binding;
     while (true) {
@@ -410,38 +378,60 @@ class OutputBindingResolver {
         tail = memoized->second;
         break;
       }
-      auto next = replacements.Find(current);
+      auto next = NextReplacement(replacements, current, steps.size());
       if (!next) {
         tail.target = current;
         break;
       }
-      if (path.size() == replacement_count) {
-        throw InternalException("Cyclic column binding replacements");
-      }
-      path.push_back(current);
-      steps.push_back(*next);
+      steps.push_back(&*next);
       current = next->new_binding;
     }
-    if (path.empty()) {
-      return resolutions.emplace(binding, std::move(tail)).first->second;
-    }
-    for (idx_t i = path.size(); i > 0; i--) {
-      auto& step = steps[i - 1].get();
+    while (!steps.empty()) {
+      auto& step = *steps.back();
+      steps.pop_back();
       if (!tail.replace_type && step.replace_type) {
         tail.replace_type = true;
         tail.new_type = step.new_type;
       }
-      resolutions[path[i - 1]] = tail;
+      resolutions.emplace(step.old_binding, tail);
     }
-    return resolutions.find(binding)->second;
+    if (tail.replace_type) {
+      result =
+        ReplacementBinding(binding, tail.target, std::move(tail.new_type));
+    } else {
+      result = ReplacementBinding(binding, tail.target);
+    }
+    return tail.resolved;
   }
+
+ private:
+  struct Resolution {
+    bool resolved = false;
+    bool replace_type = false;
+    ColumnBinding target;
+    LogicalType new_type;
+  };
 
   const column_binding_set_t& new_bindings;
   const BindingReplacementGraph& replacements;
   column_binding_map_t<Resolution> resolutions;
+  absl::InlinedVector<const ReplacementBinding*, 4> steps;
 };
 
 }  // namespace
+
+void BindingReplacementGraph::ResolveReplacement(
+  ReplacementBinding& result) const {
+  size_t depth = 0;
+  while (auto replacement = NextReplacement(*this, result.new_binding, depth)) {
+    ++depth;
+    result.new_binding = replacement->new_binding;
+    if (replacement->replace_type) {
+      result.replace_type = true;
+      result.new_type = replacement->new_type;
+    }
+  }
+}
 
 BindingReplacementGraph BindingReplacementGraph::ScopedToBoundary(
   const std::vector<ColumnBinding>& boundary) const {

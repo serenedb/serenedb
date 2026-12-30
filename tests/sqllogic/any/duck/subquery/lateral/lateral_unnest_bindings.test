@@ -1,0 +1,53 @@
+statement ok
+CREATE VIEW lots AS
+SELECT * FROM (VALUES
+  (1, 'oak', [12, 16], 20, 5),
+  (2, NULL, [NULL], 30, 7),
+  (3, 'elm', [], 15, 4)
+) l(id, label, bids, reserve, minimum);
+
+query
+SELECT l.id, l.label, b.bid, q.listing, q.amount, f.original_bid, f.price
+FROM lots l
+CROSS JOIN LATERAL (SELECT unnest(l.bids) AS bid) b
+CROSS JOIN LATERAL (
+  SELECT l.label AS listing, unnest([b.bid, l.reserve]) AS amount
+) q
+CROSS JOIN LATERAL (
+  SELECT b.bid AS original_bid, unnest([q.amount, l.minimum]) AS price
+) f
+ORDER BY l.id, b.bid NULLS LAST, q.amount NULLS LAST, f.price NULLS LAST;
+----
+id	label	bid	listing	amount	original_bid	price
+1	oak	12	oak	12	12	5
+1	oak	12	oak	12	12	12
+1	oak	12	oak	20	12	5
+1	oak	12	oak	20	12	20
+1	oak	16	oak	16	16	5
+1	oak	16	oak	16	16	16
+1	oak	16	oak	20	16	5
+1	oak	16	oak	20	16	20
+2	NULL	NULL	NULL	30	NULL	7
+2	NULL	NULL	NULL	30	NULL	30
+2	NULL	NULL	NULL	NULL	NULL	7
+2	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT l.id, b.bid, m.item, m.amount, m.seller
+FROM lots l
+CROSS JOIN LATERAL (SELECT unnest(l.bids) AS bid) b
+LEFT JOIN LATERAL (
+  SELECT item, amount, seller
+  FROM (VALUES
+    (1, 12, 3, 'Ada'), (1, 12, 2, 'Ben'), (1, 12, 2, 'Cam'),
+    (2, 12, 1, 'Dan'), (2, NULL, 4, 'Eve')
+  ) offers(item, amount, fee, seller)
+  WHERE item = l.id AND amount IS NOT DISTINCT FROM b.bid
+  ORDER BY fee, seller LIMIT 1
+) m ON true
+ORDER BY l.id, b.bid NULLS LAST;
+----
+id	bid	item	amount	seller
+1	12	1	12	Ben
+1	16	NULL	NULL	NULL
+2	NULL	2	NULL	Eve

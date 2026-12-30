@@ -1901,10 +1901,10 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kSessionIdentitySetting,
       .type = LogicalTypeId::VARCHAR,
+      .only_when_set = true,
       .description = "Sets the current role.",
       .default_value = [] { return duckdb::Value{"none"}; },
       .set_callback = SetRoleCallback,
-      .only_when_set = true,
     },
   },
   {
@@ -1912,12 +1912,12 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kSessionIdentitySetting,
       .type = LogicalTypeId::VARCHAR,
+      .only_when_set = true,
       .description = "Sets the current session's user name.",
       .default_value =
         [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
       .set_callback = SetSessionAuthCallback,
       .reset_callback = ResetSessionAuthCallback,
-      .only_when_set = true,
     },
   },
   {
@@ -1939,13 +1939,13 @@ constexpr NamedVariable kSettings[] = {
     {
       .access = kUserSetting,
       .type = LogicalTypeId::VARCHAR,
+      .only_when_set = true,
       .description =
         "The tablespace tables and inverted indexes on views are created in "
         "when CREATE names none. Default: '' (the database's own "
         "tablespace).",
       .default_value = [] { return duckdb::Value{""}; },
       .set_callback = SetDefaultTablespace,
-      .only_when_set = true,
     },
   },
   {
@@ -2080,10 +2080,10 @@ std::vector<duckdb::ConfigurationOption> ServerSettings() {
       .name = name,
       .description = setting.description,
       .type = setting.type,
+      .access = setting.access,
       .scope = setting.scope == duckdb::SetScope::GLOBAL
                  ? duckdb::SettingScopeTarget::GLOBAL_ONLY
                  : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
-      .access = setting.access,
       .no_reset_all =
         setting.access.context == duckdb::SettingContext::INTERNAL ||
         setting.access.session_identity,

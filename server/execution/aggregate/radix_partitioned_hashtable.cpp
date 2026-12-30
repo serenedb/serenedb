@@ -2906,6 +2906,7 @@ void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState& sink,
                                       RadixHTGlobalSourceState& gstate,
                                       AggregatePartition& partition) {
   partition.data->Reset();
+  partition.alive = {};
   partition.allocator.reset();
   partition.import_allocator.reset();
   scan_status = RadixHTScanStatus::DONE;
@@ -3164,6 +3165,7 @@ void RadixPartitionedHashTable::Release(GlobalSinkState& sink_p) const {
   for (auto& partition : sink.partitions) {
     partition->DestroyStates();
     partition->data.reset();
+    partition->alive = {};
     partition->exported_data.reset();
     partition->allocator.reset();
     partition->import_allocator.reset();

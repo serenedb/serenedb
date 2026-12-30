@@ -14,6 +14,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/numeric/int128.h>
 
+#include <bit>
 #include <limits>
 #include <utility>
 
@@ -48,7 +49,9 @@ struct interval_t {  // NOLINT
   inline absl::int128 TotalMicros() const;
 
   bool operator==(const interval_t& right) const {
-    return TotalMicros() == right.TotalMicros();
+    return std::bit_cast<absl::uint128>(*this) ==
+             std::bit_cast<absl::uint128>(right) ||
+           TotalMicros() == right.TotalMicros();
   }
 
   bool operator>(const interval_t& right) const {

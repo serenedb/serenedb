@@ -53,7 +53,6 @@ class BoundFunctionExpression : public Expression {
   }
 
   bool IsConsistent() const override;
-  bool IsFoldable() const override;
   bool CanThrow() const override;
   //! Whether the function itself can throw, apart from its arguments
   bool NodeCanThrow() const;

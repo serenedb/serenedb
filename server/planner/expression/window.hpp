@@ -123,7 +123,6 @@ class BoundWindowExpression : public Expression {
   }
 
   bool IsWindow() const override { return true; }
-  bool IsFoldable() const override { return false; }
   std::string ToString() const override;
 
   //! The number of ordering clauses the functions share

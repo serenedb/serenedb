@@ -59,7 +59,6 @@ class BoundAggregateExpression : public Expression {
   }
 
   bool IsAggregate() const override { return true; }
-  bool IsFoldable() const override { return false; }
   bool PropagatesNullValues() const override;
   bool IsNullWithoutRows() const;
 

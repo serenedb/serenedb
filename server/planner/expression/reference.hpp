@@ -28,7 +28,6 @@ class BoundReferenceExpression : public Expression {
   idx_t Index() const { return index; }
   idx_t& IndexMutable() { return index; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override;
 

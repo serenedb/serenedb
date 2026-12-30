@@ -11,6 +11,8 @@
 
 #include "server/planner/expression/expression.hpp"
 
+#include <absl/container/inlined_vector.h>
+
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/parser/expression_util.hpp"
@@ -18,6 +20,26 @@
 #include "server/planner/expression/list.hpp"
 
 namespace duckdb {
+namespace {
+
+bool IsNeverFoldable(ExpressionClass expression_class) {
+  switch (expression_class) {
+    case ExpressionClass::BOUND_AGGREGATE:
+    case ExpressionClass::BOUND_COLUMN_REF:
+    case ExpressionClass::BOUND_DEFAULT:
+    case ExpressionClass::BOUND_LAMBDA_REF:
+    case ExpressionClass::BOUND_PARAMETER:
+    case ExpressionClass::BOUND_REF:
+    case ExpressionClass::BOUND_SUBQUERY:
+    case ExpressionClass::BOUND_UNNEST:
+    case ExpressionClass::BOUND_WINDOW:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 Expression::Expression(ExpressionType type, ExpressionClass expression_class,
                        LogicalType return_type)
@@ -96,35 +118,19 @@ bool Expression::PropagatesNullValues() const {
   });
 }
 
-bool Expression::IsNeverFoldable(ExpressionClass expression_class) {
-  switch (expression_class) {
-    case ExpressionClass::BOUND_AGGREGATE:
-    case ExpressionClass::BOUND_COLUMN_REF:
-    case ExpressionClass::BOUND_DEFAULT:
-    case ExpressionClass::BOUND_LAMBDA_REF:
-    case ExpressionClass::BOUND_PARAMETER:
-    case ExpressionClass::BOUND_REF:
-    case ExpressionClass::BOUND_SUBQUERY:
-    case ExpressionClass::BOUND_UNNEST:
-    case ExpressionClass::BOUND_WINDOW:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool Expression::IsFoldable() const {
-  if (ExpressionIterator::AnyChild(*this, [](const Expression& child) {
-        if (!IsNeverFoldable(child.GetExpressionClass())) {
-          return false;
-        }
-        D_ASSERT(!child.IsFoldable());
-        return true;
-      })) {
-    return false;
+  // level by level, because a column tends to be near the top of an expression
+  // however deep it is
+  absl::InlinedVector<const Expression*, 16> nodes{this};
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto& node = *nodes[i];
+    if (IsNeverFoldable(node.GetExpressionClass()) || node.IsNodeVolatile()) {
+      return false;
+    }
+    ExpressionIterator::EnumerateChildren(
+      node, [&](const Expression& child) { nodes.push_back(&child); });
   }
-  return ExpressionIterator::AllChild(
-    *this, [](const Expression& child) { return child.IsFoldable(); });
+  return true;
 }
 
 bool Expression::HasParameter() const {

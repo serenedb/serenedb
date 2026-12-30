@@ -34,7 +34,6 @@ class BoundColumnRefExpression : public Expression {
 
  public:
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   const ColumnBinding& Binding() const { return binding; }
   ColumnBinding& BindingMutable() { return binding; }

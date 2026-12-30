@@ -36,7 +36,6 @@ class BoundParameterExpression : public Expression {
 
   bool IsScalar() const override;
   bool HasParameter() const override;
-  bool IsFoldable() const override;
 
   std::string ToString() const override;
 

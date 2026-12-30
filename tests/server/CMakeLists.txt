@@ -139,6 +139,7 @@ add_library(
     parser/quoted_name_test.cpp
     parser/statement_test.cpp
     parser/value_roundtrip_test.cpp
+    planner/expression_test.cpp
     planner/filter/codec_filter_test.cpp
     planner/filter/optional_filter_test.cpp
     planner/filter/selection_test.cpp

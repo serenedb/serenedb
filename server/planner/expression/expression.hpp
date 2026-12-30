@@ -76,8 +76,9 @@ class Expression : public BaseExpression {
   virtual bool IsNodeVolatile() const { return false; }
   virtual bool IsConsistent() const;
   virtual bool PropagatesNullValues() const;
-  virtual bool IsFoldable() const;
-  static bool IsNeverFoldable(ExpressionClass expression_class);
+  //! Whether the expression can be replaced by a constant. A volatile function
+  //! can't, because it has to be executed for every row
+  bool IsFoldable() const;
   virtual bool CanThrow() const;
   bool IsObservable() const { return CanThrow() || IsVolatile(); }
   virtual bool RequiresOrderedExecution() const;

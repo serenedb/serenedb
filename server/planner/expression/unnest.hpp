@@ -26,7 +26,6 @@ class BoundUnnestExpression : public Expression {
  public:
   const std::unique_ptr<Expression>& Child() const { return child; }
   std::unique_ptr<Expression>& ChildMutable() { return child; }
-  bool IsFoldable() const override;
   std::string ToString() const override;
 
   bool Equals(const BaseExpression& other) const override;

@@ -29,7 +29,6 @@ BoundParameterExpression::BoundParameterExpression(
 
 bool BoundParameterExpression::IsScalar() const { return true; }
 bool BoundParameterExpression::HasParameter() const { return true; }
-bool BoundParameterExpression::IsFoldable() const { return false; }
 
 std::string BoundParameterExpression::ToString() const {
   return absl::StrCat("$", identifier.GetIdentifierName());

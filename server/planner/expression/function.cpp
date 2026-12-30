@@ -71,18 +71,6 @@ bool BoundFunctionExpression::IsConsistent() const {
          Expression::IsConsistent();
 }
 
-bool BoundFunctionExpression::IsFoldable() const {
-  // functions with side effects cannot be folded: they have to be executed once
-  // for every row
-  auto lambda_expr = GetLambdaExpression(*this);
-  if (lambda_expr && lambda_expr->IsVolatile()) {
-    return false;
-  }
-  return function.GetStability() == FunctionStability::VOLATILE
-           ? false
-           : Expression::IsFoldable();
-}
-
 bool BoundFunctionExpression::NodeCanThrow() const {
   auto lambda_expr = GetLambdaExpression(*this);
   return function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR ||

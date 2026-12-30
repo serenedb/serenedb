@@ -52,7 +52,6 @@ class BoundSubqueryExpression : public Expression {
   ExpressionType& ComparisonTypeMutable() { return comparison_type; }
   bool HasSubquery() const override { return true; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
   std::string ToString() const override;
 
   bool Equals(const BaseExpression& other) const override;

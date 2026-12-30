@@ -41,7 +41,6 @@ class BoundLambdaRefExpression : public Expression {
   idx_t Depth() const { return depth; }
   idx_t& DepthMutable() { return depth; }
   bool IsScalar() const override { return false; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override;
 

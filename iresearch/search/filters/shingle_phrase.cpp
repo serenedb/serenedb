@@ -103,7 +103,7 @@ std::optional<bstring> ShingleTerm(const analysis::ShingleTokenizer& tokenizer,
 std::optional<ByPhraseOptions> ShingleCover(
   const analysis::ShingleTokenizer& tokenizer, const ByPhraseOptions& phrase,
   bool positions) {
-  if (phrase.slop() != 0) {
+  if (phrase.slop() != 0 || (phrase.max_width() != 0 && !positions)) {
     return std::nullopt;
   }
   ByPhraseOptions cover;
@@ -192,6 +192,9 @@ std::optional<ByPhraseOptions> ShingleCover(
   }
   if (!flush() || !shingled) {
     return std::nullopt;
+  }
+  if (phrase.max_width() != 0) {
+    cover.LimitWidth(phrase.max_width() - lag);
   }
   cover.set_word_separator(tokenizer.Separator());
   return cover;

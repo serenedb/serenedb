@@ -53,16 +53,24 @@ std::span<const doc_id_t> SlotDocs(std::span<const doc_id_t> docs,
   return remapped;
 }
 
-}  // namespace
-
-uint64_t FieldsInverter::ReorderBytes() const noexcept {
+uint64_t MostBytes(const auto& members, auto bytes_of) noexcept {
   uint64_t bytes = 0;
-  for (const auto& member : _terms) {
+  for (const auto& member : members) {
     if (member.field) {
-      bytes = std::max(bytes, ReorderScratchBytes(*member.field));
+      bytes = std::max(bytes, bytes_of(*member.field));
     }
   }
   return bytes;
+}
+
+}  // namespace
+
+uint64_t FieldsInverter::ReorderBytes() const noexcept {
+  return MostBytes(_terms, ReorderScratchBytes);
+}
+
+uint64_t FieldsInverter::ScatterBytes() const noexcept {
+  return MostBytes(_terms, ScatterScratchBytes);
 }
 
 void FieldsInverter::Flush(FieldSink& fw, FlushState& state,

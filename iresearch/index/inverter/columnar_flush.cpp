@@ -200,6 +200,26 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
   SDB_UNREACHABLE();
 }
 
+uint64_t ScatterScratchBytes(const FieldInverter& field) noexcept {
+  const uint64_t columns = [&] {
+    switch (field.Layout()) {
+      case TokenLayout::Terms:
+        return 1;
+      case TokenLayout::TermsPos:
+        return 2;
+      case TokenLayout::TermsPosOffs:
+        return 4;
+    }
+    SDB_UNREACHABLE();
+  }();
+  const auto blocks = (field.Log().Size() + ScatterScratch::kBlockMask) >>
+                      ScatterScratch::kBlockShift;
+  const auto terms = field.Dictionary().Size();
+  return (columns * blocks * ScatterScratch::kBlockValues + 2 * terms + 1) *
+           sizeof(uint32_t) +
+         ordering::SortBuffer<ordering::WordRow>::BytesFor(terms);
+}
+
 void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {
   _field = &field;
   if (field.Log().Size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {

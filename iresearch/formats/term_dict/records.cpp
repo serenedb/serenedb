@@ -239,6 +239,24 @@ void RecordRun::Clear() noexcept {
   _extents.Clear();
 }
 
+uint64_t RecordRun::MemoryBytes() const noexcept {
+  uint64_t values = 0;
+  for (const auto* column :
+       {&_firsts, &_single_excess, &_best_freqs, &_best_norms, &_stream_docs,
+        &_stream_holes, &_stream_excess, &_starts, &_inline_spans,
+        &_inline_excess, &_freq_anchors, &_vec_starts, &_lanes}) {
+    values += column->capacity();
+  }
+  for (const auto* sparse : {&_big, &_pair_freqs, &_crossings, &_extents}) {
+    values += sparse->keys.capacity();
+    for (const auto& column : sparse->values) {
+      values += column.capacity();
+    }
+  }
+  return _multi_bits.capacity() + _stream_bits.capacity() +
+         values * sizeof(uint64_t);
+}
+
 RecordRun::Stats RecordRun::Stage(const PostingRecord& record) const {
   const auto& meta = record.meta;
   const auto& pos = record.pos;

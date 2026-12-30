@@ -51,6 +51,7 @@
 #include "iresearch/index/segment/directory.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/writer.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
@@ -189,6 +190,7 @@ class MergePlan {
   auto& Memory(this auto& self) noexcept { return self._memory; }
 
   auto& Parts(this auto& self) noexcept { return self._part_counter; }
+  duckdb::ReleasableMemory* Releasable() const noexcept { return _releasable; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
@@ -284,6 +286,7 @@ class MergePlan {
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;
   const irs::Workers* _workers;
+  duckdb::ReleasableMemory* _releasable;
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
   size_t _threads = 1;

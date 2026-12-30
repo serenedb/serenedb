@@ -128,10 +128,12 @@ void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
 }
 
 uint64_t DictPart::RetainedBytes() const noexcept {
-  return absl::c_accumulate(_blocks, _sizes.doc + _sizes.pos + _sizes.pay,
-                            [](uint64_t bytes, const Block& block) {
-                              return bytes + block.size + block.records_bytes;
-                            });
+  return absl::c_accumulate(
+    _blocks,
+    _sizes.doc + _sizes.pos + _sizes.pay + _blocks.capacity() * sizeof(Block),
+    [](uint64_t bytes, const Block& block) {
+      return bytes + block.keys.MemoryBytes() + block.records.MemoryBytes();
+    });
 }
 
 void DictPart::Cut() {

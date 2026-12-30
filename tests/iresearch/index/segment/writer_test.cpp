@@ -207,6 +207,9 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
       ASSERT_TRUE(writer->Valid());
     }
     ASSERT_LT(0u, writer->StagedColumnBytes());
+    const auto memory = writer->Memory();
+    EXPECT_EQ(memory.active + writer->StagedColumnBytes(), memory.held);
+    EXPECT_EQ(memory.held, memory.to_flush);
     ASSERT_EQ(100u, writer->Docs());
     writer->Clear();
     ASSERT_EQ(0u, writer->StagedColumnBytes());
@@ -335,7 +338,12 @@ TEST_F(SegmentWriterTests, memory_store_sorted_field) {
       ASSERT_TRUE(writer->Valid());
       single.reset();
       ASSERT_LT(0u, writer->Columns()->Staged().total);
-      ASSERT_LE(writer->Columns()->Staged().total, writer->MemoryActive());
+      const auto memory = writer->Memory();
+      EXPECT_LE(writer->Columns()->Staged().total, memory.held);
+      EXPECT_LE(memory.held, memory.active);
+      EXPECT_EQ(memory.active, memory.to_flush);
+      EXPECT_TRUE(writer->Full({.memory = memory.active}, 1, memory));
+      EXPECT_FALSE(writer->Full({.memory = memory.active + 1}, 1, memory));
     }
     batch.reset();
     ASSERT_EQ(kStagedDocs, writer->Docs());

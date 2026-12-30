@@ -81,8 +81,12 @@ class BufferPool {
   using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
   [[nodiscard]] SharedBudget::Failure Reclaim(
     TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
-  void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
-                      TryChargeFunction charge);
+  void ReclaimOrThrow(SharedBudget::Failure failure, SharedBudget& account,
+                      MemoryTag tag, idx_t bytes);
+  [[nodiscard]] bool TryCross(SharedBudget::Failure failure,
+                              SharedBudget& account, MemoryTag tag,
+                              idx_t bytes);
+  bool MakeRoom();
   idx_t MissingFor(QueryContext context, idx_t bytes);
   void Overdraw(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;

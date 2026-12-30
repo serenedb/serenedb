@@ -70,6 +70,13 @@ struct VarEntry {
 };
 
 struct BlockBuilder {
+  uint64_t MemoryBytes() const noexcept {
+    return keys.capacity() + columns.suffixes.capacity() +
+           (ends.capacity() + columns.lcps.capacity() +
+            columns.lens.capacity() + columns.restarts.capacity()) *
+             sizeof(uint32_t);
+  }
+
   TrackedBytes keys;
   TrackedVector<uint32_t> ends;
   VarColumns columns;

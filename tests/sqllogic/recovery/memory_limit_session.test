@@ -5,6 +5,10 @@ SET GLOBAL memory_limit = '4GiB';
 
 
 statement ok
+SET threads = 2;
+
+
+statement ok
 BEGIN;
 
 

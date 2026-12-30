@@ -43,6 +43,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -55,6 +56,7 @@ struct SegmentWriterOptions {
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
   const std::vector<SortKey>* sort = nullptr;
+  duckdb::ReleasableMemory* releasable = nullptr;
 };
 
 struct SegmentLimits {
@@ -127,9 +129,6 @@ class SegmentWriter {
   void Keep(const Segment& base, SegmentPart part);
   bool Started() const noexcept { return static_cast<bool>(_tracker); }
   uint32_t Docs() const noexcept { return _docs; }
-  bool Full(const SegmentLimits& limits, doc_id_t batch) const noexcept {
-    return limits.memory <= MemoryActive() || limits.docs - _docs < batch;
-  }
 
   template<typename Func>
   bool WithField(field_id id, DictRef dict, IndexFeatures index_features,
@@ -173,7 +172,17 @@ class SegmentWriter {
   std::string_view Error() const noexcept { return _error; }
   duckdb::Allocator& Allocator() const noexcept { return _fields.Allocator(); }
   ColWriter* Columns() noexcept { return _col_writer.get(); }
-  size_t MemoryActive() const noexcept;
+  struct MemoryUsage {
+    size_t held;
+    size_t active;
+    size_t to_flush;
+  };
+  MemoryUsage Memory() const noexcept;
+  bool Full(const SegmentLimits& limits, doc_id_t batch,
+            const MemoryUsage& memory) const noexcept {
+    return limits.memory <= memory.active || limits.docs - _docs < batch;
+  }
+  size_t MemoryActive() const noexcept { return Memory().active; }
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
   }

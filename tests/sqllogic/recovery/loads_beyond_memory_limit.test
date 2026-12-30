@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+CREATE VIEW source AS SELECT i AS id, 'word' || (i % 1000) AS tag, repeat(md5(i::TEXT), 10) AS body FROM range(1500000) r(i)
+
+statement ok
+SET GLOBAL memory_limit = '800MB'
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE indexed (id BIGINT, tag TEXT, body TEXT)
+
+statement ok
+CREATE INDEX indexed_idx ON indexed USING inverted (tag)
+
+statement count 1500000
+INSERT INTO indexed FROM source
+
+statement ok
+CREATE TABLE plain AS FROM source
+
+statement ok
+CREATE TABLE sorted (id BIGINT, tag TEXT, body TEXT) SORTED BY (body)
+
+statement count 1500000
+INSERT INTO sorted FROM source
+
+statement ok
+CREATE TABLE commits (id BIGINT, tag TEXT, body TEXT)
+
+statement ok
+CREATE INDEX commits_idx ON commits USING inverted (tag)
+
+loop i 0 15
+
+statement count 100000
+INSERT INTO commits FROM source WHERE id >= ${i} * 100000 AND id < (${i} + 1) * 100000
+
+endloop
+
+statement ok
+RESET GLOBAL memory_limit
+
+statement ok
+SET sdb_faults = 'crash_on_packet'
+
+statement error connection closed
+SELECT 1
+
+connection recovered
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1
+
+foreach table indexed plain sorted commits
+
+connection recovered
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, count(*) FILTER (WHERE body <> repeat(md5(id::TEXT), 10) OR tag <> 'word' || (id % 1000)) AS wrong FROM ${table}
+----
+n	ids	wrong
+1500000	1500000	0
+
+endloop
+
+foreach index indexed_idx commits_idx
+
+connection recovered
+query
+SELECT count(*) AS hits, sum(id) AS ids FROM ${index} WHERE tag = 'word7'
+----
+hits	ids
+1500	1124260500
+
+endloop

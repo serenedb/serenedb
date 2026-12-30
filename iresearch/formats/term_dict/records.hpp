@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
@@ -457,6 +458,7 @@ class RecordRun {
   void Clear() noexcept;
   bool Empty() const noexcept { return _stats.count == 0; }
   uint64_t Bytes() const noexcept { return SizeOf(_stats); }
+  uint64_t MemoryBytes() const noexcept;
   Stats Stage(const PostingRecord& record) const;
   uint64_t SizeOf(const Stats& stats) const noexcept;
   void Commit(const PostingRecord& record, const Stats& staged);
@@ -564,6 +566,12 @@ class BlockRecords {
   }
 
   uint64_t Bytes() const noexcept { return _bytes; }
+  uint64_t MemoryBytes() const noexcept {
+    return absl::c_accumulate(_runs, _runs.capacity() * sizeof(RecordRun),
+                              [](uint64_t bytes, const RecordRun& run) {
+                                return bytes + run.MemoryBytes();
+                              });
+  }
 
  private:
   TrackedVector<RecordRun> _runs;

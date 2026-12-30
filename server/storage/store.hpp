@@ -40,6 +40,7 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/merge/writer.hpp"
 #include "iresearch/index/segment/session.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -398,6 +399,14 @@ class Store final : public catalog::Running,
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
   StoreReplay _replay;
+  struct Unwritten final : duckdb::ReleasableMemory {
+    explicit Unwritten(Store& store) noexcept
+      : ReleasableMemory{[](ReleasableMemory& memory) noexcept {
+          static_cast<Unwritten&>(memory).store.PiecesAdded();
+        }},
+        store{store} {}
+    Store& store;
+  } _unwritten{*this};
 };
 
 class Store::Merge final {
@@ -463,6 +472,8 @@ class Store::Merge final {
   LayoutPtr _layout;
   irs::TrackedVector<std::shared_ptr<const StoreEntry>> _entries;
   irs::TrackedVector<irs::SegmentView> _views;
+  duckdb::ReleasableMemory _releasable{
+    [](auto& memory) noexcept { memory.Free(); }};
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;
   MergeOrigin _origin;

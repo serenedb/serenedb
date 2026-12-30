@@ -22,10 +22,13 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/segment/writer.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 
 namespace irs {
 
@@ -65,7 +68,12 @@ class SegmentSession {
   SegmentWriterOptions _options;
   std::atomic_uint64_t* _ids = nullptr;
   SegmentLimits _limits;
-  std::unique_ptr<SegmentWriter> _writer;
+  struct WriterState final : SegmentWriter {
+    using SegmentWriter::SegmentWriter;
+    std::optional<duckdb::ReleasableMemory> unwritten;
+    duckdb::BufferPoolReservation to_flush;
+  };
+  std::unique_ptr<WriterState> _writer;
   TrackedVector<WrittenSegment> _flushed;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   uint64_t _hot_id = 0;

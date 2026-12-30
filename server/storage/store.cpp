@@ -317,6 +317,7 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
 }
 
 Store::~Store() {
+  _unwritten.Hold(0);
   const bool dropped = IsDropped() && IsDurable();
   const bool tidy =
     !IsDurable() || ((IsDropped() || CloseFiles()) && !IsBroken());
@@ -372,6 +373,9 @@ void Store::Start() {
     }
   });
   GetSearchEngine().StartTasks(shared_from_this());
+  if (IsDurable()) {
+    _unwritten.Hold(PieceBytes());
+  }
 }
 
 void Store::Break(std::string error) {
@@ -607,7 +611,7 @@ Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
 }
 
 void Store::PiecesAdded() noexcept {
-  if (!OverBudget() && !HasMergeRun()) {
+  if (!OverBudget() && !HasMergeRun() && !_unwritten.Asked()) {
     return;
   }
   RunCoalesced(
@@ -653,6 +657,10 @@ void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
 void Store::MaintainPieces() {
   if (!_pieces || IsDropped()) {
     return;
+  }
+  if (_unwritten.Asked()) {
+    _unwritten.Answer();
+    WriteOut();
   }
   for (;;) {
     absl::MutexLock lock{&_write_out_mutex};
@@ -1029,8 +1037,9 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
       _views.push_back(entry->View());
     }
     _id = irs::NextSegmentId(catalog::SegmentIds());
-    _merger.emplace(store._writes,
-                    store.MergeOptions(*_layout, /*to_disk=*/true));
+    auto options = store.MergeOptions(*_layout, /*to_disk=*/true);
+    options.releasable = origin == MergeOrigin::Vacuum ? nullptr : &_releasable;
+    _merger.emplace(store._writes, options);
     _merger->Reset(_views);
   } catch (const std::exception& e) {
     _claim = {};

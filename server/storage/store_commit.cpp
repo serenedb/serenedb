@@ -852,6 +852,9 @@ void Store::Publish(std::shared_ptr<StoreVersion> state, Tick tick,
   state->arranged = arranged;
   state->layout = LockedLayout();
   CountPieces(*state);
+  if (IsDurable()) {
+    _unwritten.Hold(PieceBytes());
+  }
   state->Seal(Head().state.get());
   _versions->Publish(std::move(state), tick);
 }

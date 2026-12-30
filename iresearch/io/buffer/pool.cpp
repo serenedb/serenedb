@@ -31,6 +31,7 @@
 
 #include "iresearch/io/buffer/block_allocator.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -327,18 +328,18 @@ void BufferPool::Charge(SharedBudget& account, MemoryTag tag, idx_t bytes) {
     Overdraw(account, tag, bytes);
     return;
   }
-  const auto charge = [&] { return TryCharge(account, tag, bytes); };
-  if (const auto failure = charge()) [[unlikely]] {
-    ReclaimOrThrow(failure, bytes, charge);
+  if (const auto failure = TryCharge(account, tag, bytes)) [[unlikely]] {
+    ReclaimOrThrow(failure, account, tag, bytes);
   }
 }
 
-void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
-                                TryChargeFunction charge) {
+void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure,
+                                SharedBudget& account, MemoryTag tag,
+                                idx_t bytes) {
   if (bytes <= failure.full->Limit() && bytes <= root.Limit()) {
-    failure = Reclaim(charge);
+    failure = Reclaim([&] { return TryCharge(account, tag, bytes); });
   }
-  if (failure) {
+  if (failure && !TryCross(failure, account, tag, bytes)) {
     throw OutOfMemoryException("failed to allocate data of size %s (%s)",
                                StringUtil::BytesToHumanReadableString(bytes),
                                failure.full->Usage());
@@ -351,6 +352,27 @@ void BufferPool::Overdraw(SharedBudget& account, MemoryTag tag,
   account.Overdraw(bytes, slot);
   tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_add(
     bytes, std::memory_order_relaxed);
+}
+
+bool BufferPool::TryCross(SharedBudget::Failure failure, SharedBudget& account,
+                          MemoryTag tag, idx_t bytes) {
+  if (failure.full != &root) {
+    return false;
+  }
+  const auto held = ReleasableMemory::AskFor(failure.missing);
+  if (held < failure.missing ||
+      (&account != &root && account.Used() + bytes > held)) {
+    return false;
+  }
+  Overdraw(account, tag, bytes);
+  return true;
+}
+
+bool BufferPool::MakeRoom() {
+  if (root.Estimate() <= root.Limit()) {
+    return true;
+  }
+  return !Reclaim([&] { return root.TryCharge(0); });
 }
 
 void BufferPool::Free(SharedBudget& account, MemoryTag tag,
@@ -604,11 +626,14 @@ void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
     const auto missing = root.TrySetLimit(limit);
     return {missing ? &root : nullptr, missing};
   };
-  if (Reclaim(charge)) {
-    throw OutOfMemoryException(
-      "Failed to change memory limit to %lld: could not free up enough memory "
-      "for the new limit%s",
-      limit, exception_postscript);
+  if (const auto failure = Reclaim(charge)) {
+    if (ReleasableMemory::AskFor(failure.missing) < failure.missing) {
+      throw OutOfMemoryException(
+        "Failed to change memory limit to %lld: could not free up enough "
+        "memory for the new limit%s",
+        limit, exception_postscript);
+    }
+    root.SetLimit(limit);
   }
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }

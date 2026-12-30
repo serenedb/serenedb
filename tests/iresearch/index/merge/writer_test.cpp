@@ -45,6 +45,7 @@
 #include "iresearch/index/merge/writer.hpp"
 #include "iresearch/index/norm.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -461,6 +462,64 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     ASSERT_EQ(nullptr, FlushInto(writer, dir, progress).segment);
     ASSERT_EQ(0, call_count);
   }
+}
+
+TEST_P(MergeWriterTestCase, AMergeAskedForItsMemoryStops) {
+  const auto data_dir = MemoryDir();
+  {
+    JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                         &GenericJsonFieldFactory);
+    auto writer = data_dir.Session();
+    for (int i = 0; i != 2; ++i) {
+      const auto* doc = gen.next();
+      ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+      data_dir.Commit(writer);
+    }
+  }
+  const auto reader = data_dir.Read();
+  ASSERT_EQ(2, reader.size());
+
+  const auto dir = MemoryDir();
+  duckdb::ReleasableMemory releasable;
+  const auto merge = [&] {
+    irs::MergeWriter writer{dir.Directory(), {.releasable = &releasable}};
+    writer.Reset(reader);
+    return FlushInto(writer, dir);
+  };
+  releasable.Free();
+  EXPECT_THROW(merge(), duckdb::OutOfMemoryException);
+  releasable.Answer();
+  {
+    const tests::MemoryLimit limit{32 << 20};
+    const auto full = duckdb::Allocator::DefaultAllocator().Allocate(33 << 20);
+    duckdb::ReleasableMemory rows;
+    rows.Hold(64 << 20);
+    EXPECT_THROW(merge(), duckdb::OutOfMemoryException);
+    EXPECT_FALSE(releasable.Asked());
+  }
+  const auto merged = merge();
+  ASSERT_NE(nullptr, merged.segment);
+  EXPECT_EQ(2, merged.segment->Docs());
+}
+
+TEST_P(MergeWriterTestCase, ASessionAskedForItsMemoryWritesASegment) {
+  const auto dir = MemoryDir();
+  JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
+                       &GenericJsonFieldFactory);
+  auto writer = dir.Session();
+  const auto insert = [&] {
+    const auto* doc = gen.next();
+    return Insert(writer, doc->indexed.begin(), doc->indexed.end());
+  };
+  ASSERT_TRUE(insert());
+  ASSERT_TRUE(insert());
+  EXPECT_TRUE(duckdb::ReleasableMemory::AskFor(1));
+  ASSERT_TRUE(insert());
+  dir.Commit(writer);
+  const auto reader = dir.Read();
+  ASSERT_EQ(2, reader.size());
+  EXPECT_EQ(2, reader[0].Docs());
+  EXPECT_EQ(1, reader[1].Docs());
 }
 
 TEST_P(MergeWriterTestCase, test_merge_writer_field_features) {

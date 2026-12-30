@@ -13,6 +13,7 @@ sdb_unity_sources(
     buffer/memory_budget.cpp
     buffer/pool.cpp
     buffer/pool_reservation.cpp
+    buffer/releasable_memory.cpp
     buffer/standard_manager.cpp
     buffer/temporary_compression.cpp
     buffer/temporary_file_manager.cpp

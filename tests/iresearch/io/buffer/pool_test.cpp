@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <barrier>
 #include <chrono>
@@ -44,6 +45,7 @@
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/io/buffer/releasable_memory.hpp"
 #include "iresearch/io/buffer/session_memory.hpp"
 #include "iresearch/io/buffer/standard_manager.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
@@ -68,6 +70,7 @@ namespace {
 using duckdb::BufferPool;
 using duckdb::LocalBudget;
 using duckdb::MemoryTag;
+using duckdb::ReleasableMemory;
 using duckdb::SharedBudget;
 using duckdb::StandardBufferManager;
 using tests::EvictEverything;
@@ -113,13 +116,169 @@ TEST(SharedBudgetTest, ChildChargesItsParent) {
 
 TEST_F(BufferPoolTest, TheServersOwnMemoryIsCountedAndNeverRefused) {
   const MemoryLimit limit{8 * kMiB};
+  auto& pool = BufferPool::Get();
   auto own = duckdb::Allocator::DefaultAllocator().Allocate(16 * kMiB);
-  EXPECT_GE(BufferPool::Get().GetUsedMemory(), 16 * kMiB);
+  EXPECT_GE(pool.GetUsedMemory(), 16 * kMiB);
   EXPECT_THROW(duckdb::BufferAllocator::Get().Allocate(4 * kMiB),
                duckdb::OutOfMemoryException);
+  EXPECT_FALSE(pool.MakeRoom());
   own.Reset();
+  EXPECT_TRUE(pool.MakeRoom());
   EXPECT_EQ(4 * kMiB,
             duckdb::BufferAllocator::Get().Allocate(4 * kMiB).GetSize());
+}
+
+TEST_F(BufferPoolTest, OnlyMemoryThatComesBackLetsOthersCrossTheLimit) {
+  const MemoryLimit limit{32 * kMiB};
+  auto& allocator = duckdb::BufferAllocator::Get();
+  struct Counted final : ReleasableMemory {
+    Counted()
+      : ReleasableMemory{[](ReleasableMemory& memory) noexcept {
+          ++static_cast<Counted&>(memory).releases;
+        }} {}
+    int releases = 0;
+  } most;
+  ReleasableMemory few;
+  auto data = allocator.Allocate(28 * kMiB);
+  most.Hold(20 * kMiB);
+  few.Hold(8 * kMiB);
+  const auto small = allocator.Allocate(2 * kMiB);
+  EXPECT_FALSE(most.Asked());
+  auto crossing = allocator.Allocate(12 * kMiB);
+  EXPECT_TRUE(most.Asked());
+  EXPECT_FALSE(few.Asked());
+  EXPECT_THROW(allocator.Allocate(32 * kMiB), duckdb::OutOfMemoryException);
+  auto more = allocator.Allocate(8 * kMiB);
+  EXPECT_FALSE(few.Asked());
+  EXPECT_EQ(1, most.releases);
+  const auto last = allocator.Allocate(8 * kMiB);
+  EXPECT_TRUE(few.Asked());
+  EXPECT_THROW(allocator.Allocate(4 * kMiB), duckdb::OutOfMemoryException);
+  crossing.Reset();
+  more.Reset();
+  data.Reset();
+  most.Hold(0);
+  most.Answer();
+  EXPECT_EQ(8 * kMiB, allocator.Allocate(8 * kMiB).GetSize());
+  EXPECT_FALSE(most.Asked());
+}
+
+TEST_F(BufferPoolTest, RequestsJustEnoughMemoryFromTheLargestHolders) {
+  std::array<ReleasableMemory, 128> holders;
+  uint64_t held = 0;
+  uint64_t needed = 0;
+  for (size_t i = 0; i < holders.size(); i += 2) {
+    const auto bytes = holders.size() - i;
+    holders[i].Hold(bytes);
+    held += bytes;
+    if (i < holders.size() / 2) {
+      needed += bytes;
+    }
+  }
+  EXPECT_EQ(held, ReleasableMemory::AskFor(held + 1));
+  for (const auto& holder : holders) {
+    EXPECT_FALSE(holder.Asked());
+  }
+  EXPECT_EQ(held, ReleasableMemory::AskFor(needed));
+  for (size_t i = 0; i < holders.size(); ++i) {
+    EXPECT_EQ(i % 2 == 0 && i < holders.size() / 2, holders[i].Asked());
+  }
+}
+
+TEST_F(BufferPoolTest, AHolderCanGiveBackItsMemoryAndGrowAgain) {
+  ReleasableMemory first;
+  ReleasableMemory second;
+  ReleasableMemory third;
+  first.Hold(2);
+  second.Hold(9);
+  third.Hold(7);
+  second.Hold(0);
+  EXPECT_EQ(9, ReleasableMemory::AskFor(7));
+  EXPECT_TRUE(third.Asked());
+  EXPECT_FALSE(second.Asked());
+  second.Hold(6);
+  second.Hold(8);
+  EXPECT_EQ(17, ReleasableMemory::AskFor(15));
+  EXPECT_TRUE(second.Asked());
+  EXPECT_FALSE(first.Asked());
+}
+
+TEST_F(BufferPoolTest, WorkersOfOneMergeReportItsMemoryOnlyOnce) {
+  constexpr size_t kThreads = 4;
+  ReleasableMemory merge;
+  std::barrier sync{static_cast<ptrdiff_t>(kThreads), [&]() noexcept {
+                      EXPECT_EQ(kMiB, ReleasableMemory::AskFor(2 * kMiB));
+                    }};
+  {
+    std::vector<std::jthread> workers;
+    while (workers.size() < kThreads) {
+      workers.emplace_back([&] {
+        for (size_t i = 0; i < 32; ++i) {
+          merge.Hold(0);
+          merge.Hold(kMiB);
+          sync.arrive_and_wait();
+        }
+      });
+    }
+  }
+  EXPECT_FALSE(merge.Asked());
+}
+
+TEST_F(BufferPoolTest, AFlushIsCountedOnlyOnceUntilItFinishes) {
+  ReleasableMemory waiting;
+  waiting.Hold(1);
+  EXPECT_EQ(1, ReleasableMemory::AskFor(1));
+  ASSERT_TRUE(waiting.Asked());
+  EXPECT_FALSE(waiting.AwaitFreed());
+  {
+    ReleasableMemory flushing;
+    flushing.Hold(1);
+    flushing.Free();
+    flushing.Free();
+    EXPECT_TRUE(flushing.AwaitFreed());
+  }
+  EXPECT_FALSE(waiting.AwaitFreed());
+}
+
+TEST_F(BufferPoolTest, AQueryLargerThanWhatComesBackStaysWithinTheLimit) {
+  const MemoryLimit limit{32 * kMiB};
+  auto& root = BufferPool::Get().Root();
+  SharedBudget large_account{root, SharedBudget::kUnlimited};
+  SharedBudget small_account{root, SharedBudget::kUnlimited};
+  duckdb::Allocator large{&large_account};
+  duckdb::Allocator small{&small_account};
+  ReleasableMemory rows;
+  rows.Hold(16 * kMiB);
+  const auto data = large.Allocate(24 * kMiB);
+  const auto rest = small.Allocate(8 * kMiB);
+  EXPECT_THROW(large.Allocate(kMiB), duckdb::OutOfMemoryException);
+  EXPECT_TRUE(rows.Asked());
+  const auto crossing = small.Allocate(8 * kMiB);
+  EXPECT_THROW(small.Allocate(kMiB), duckdb::OutOfMemoryException);
+}
+
+TEST_F(BufferPoolTest, ALowerLimitAsksForMemoryThatComesBack) {
+  const MemoryLimit limit{32 * kMiB};
+  auto& pool = BufferPool::Get();
+  const auto data = duckdb::BufferAllocator::Get().Allocate(28 * kMiB);
+  const auto lower = pool.GetUsedMemory() - 20 * kMiB;
+  ReleasableMemory rows;
+  EXPECT_THROW(pool.SetLimit(lower, ""), duckdb::OutOfMemoryException);
+  EXPECT_FALSE(rows.Asked());
+  rows.Hold(24 * kMiB);
+  pool.SetLimit(lower, "");
+  EXPECT_TRUE(rows.Asked());
+  EXPECT_EQ(lower, pool.GetMaxMemory());
+}
+
+TEST_F(BufferPoolTest, TheLimitOfASessionIsNotCrossed) {
+  SharedBudget account{BufferPool::Get().Root(), 8 * kMiB};
+  duckdb::Allocator allocator{&account};
+  ReleasableMemory rows;
+  rows.Hold(64 * kMiB);
+  const auto data = allocator.Allocate(6 * kMiB);
+  EXPECT_THROW(allocator.Allocate(4 * kMiB), duckdb::OutOfMemoryException);
+  EXPECT_FALSE(rows.Asked());
 }
 
 TEST_F(BufferPoolTest, TagsSpanBudgetsWithoutChangingTheirLimits) {

@@ -27,10 +27,12 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs {
@@ -140,6 +142,13 @@ duckdb::SourceResultType MergeRun::Step(
     memory.Open(worker.memory);
   }
   absl::Cleanup failed = [&]() noexcept { Finish(worker, false); };
+  if (auto* releasable = _plan.Releasable()) {
+    releasable->Hold(_plan.Memory().Used());
+    if (!duckdb::BufferPool::Get().MakeRoom() || releasable->Asked()) {
+      throw duckdb::OutOfMemoryException(
+        "the server reached its memory_limit during the merge");
+    }
+  }
   if (!worker.item) {
     worker.item = StartStageUnit(_plan, worker.unit, _threads);
   }

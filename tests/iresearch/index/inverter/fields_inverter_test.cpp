@@ -925,6 +925,15 @@ size_t ReorderBytes(const ScatterScratch& scratch) {
          scratch.sorted_occurrences.Bytes();
 }
 
+size_t ScatterBytes(const ScatterScratch& scratch) {
+  return absl::c_accumulate(
+    scratch.blocks,
+    (scratch.cursors.capacity() + scratch.bounds.capacity()) *
+        sizeof(uint32_t) +
+      scratch.terms.Bytes(),
+    [](size_t bytes, const auto& block) { return bytes + block.GetSize(); });
+}
+
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
   constexpr uint32_t kDocs = 70000;
   TrackedVector<uint32_t> new2old(kDocs);
@@ -950,6 +959,8 @@ TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
     remapped.Reset(*field, order);
     EXPECT_LT(0, ReorderBytes(scratch));
     EXPECT_LE(ReorderBytes(scratch), ReorderScratchBytes(*field))
+      << static_cast<int>(field->Layout());
+    EXPECT_LE(ScatterBytes(scratch), ScatterScratchBytes(*field))
       << static_cast<int>(field->Layout());
   }
 }

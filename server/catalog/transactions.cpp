@@ -34,7 +34,6 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -96,8 +95,8 @@ void FailAfterPlace(Tick commit) noexcept {
   try {
     throw;
   } catch (const std::exception& e) {
-    SDB_FATAL(GENERAL, "commit ", commit, " failed after taking its place: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_FATAL(GENERAL, "commit ", commit,
+              " failed after taking its place: ", e.what());
   } catch (...) {
     SDB_FATAL(GENERAL, "commit ", commit, " failed after taking its place");
   }
@@ -640,8 +639,7 @@ void Transactions::RunCollector() noexcept {
     try {
       CollectGarbage();
     } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "collecting garbage failed: ",
-               duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(GENERAL, "collecting garbage failed: ", e.what());
     }
     auto state = CollectState::Running;
     if (_collect_state.compare_exchange_strong(state, CollectState::Idle,
@@ -720,8 +718,7 @@ void Transactions::MaintainLog(Lsn end) {
         try {
           _log->PrepareNext();
         } catch (const std::exception& e) {
-          SDB_WARN(GENERAL, "preparing the next WAL file failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(GENERAL, "preparing the next WAL file failed: ", e.what());
         }
       })
       .Detach();
@@ -763,8 +760,7 @@ void Transactions::TruncateInBackground() {
           SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
         }
       } catch (const std::exception& e) {
-        SDB_WARN(GENERAL,
-                 "WAL truncation failed: ", duckdb::ErrorData{e}.RawMessage());
+        SDB_WARN(GENERAL, "WAL truncation failed: ", e.what());
       }
     })
     .Detach();

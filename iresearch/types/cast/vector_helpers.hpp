@@ -23,6 +23,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -46,7 +48,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename RESULT_TYPE, typename INPUT_TYPE>
@@ -56,7 +58,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
     HandleVectorCastError::NeedsMessage(data)
       ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
       : std::string(),
-    mask, idx, data);
+    mask, idx, data, kCastErrcode<INPUT_TYPE, RESULT_TYPE>);
 }
 
 template<typename OP>
@@ -141,7 +143,8 @@ struct VectorDecimalCastOperator {
           input, result_value, data.vector_cast_data.parameters, data.width,
           data.scale)) {
       return HandleVectorCastError::Operation<RESULT_TYPE>(
-        "Failed to cast decimal value", mask, idx, data.vector_cast_data);
+        "Failed to cast decimal value", mask, idx, data.vector_cast_data,
+        ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     }
     return result_value;
   }
@@ -179,8 +182,9 @@ template<typename RESULT_TYPE, typename INPUT_TYPE>
                                                                   RESULT_TYPE>(
       input, mask, idx, data);
   }
-  return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx,
-                                                       data.vector_cast_data);
+  return HandleVectorCastError::Operation<RESULT_TYPE>(
+    std::string(), mask, idx, data.vector_cast_data,
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct IntegerToDecimalOperator {

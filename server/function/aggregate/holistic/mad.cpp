@@ -18,6 +18,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -422,8 +424,10 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
             type, type);
         },
         [&] {
-          throw NotImplementedException(
-            "Unimplemented Median Absolute Deviation DECIMAL aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
         });
 
     case LogicalTypeId::DATE:
@@ -442,8 +446,9 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
         dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
 
     default:
-      throw NotImplementedException(
-        "Unimplemented Median Absolute Deviation aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
   }
 }
 

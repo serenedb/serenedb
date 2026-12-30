@@ -21,7 +21,9 @@
 #include "server/function/spatial/boost/geometry.hpp"
 
 #include <cmath>
-#include <stdexcept>
+
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -74,7 +76,8 @@ bool EvalSingle(BoostPredicate pred, const BoostSingle& lhs,
     case BoostPredicate::WITHIN_PROPERLY:
       return bg::relate(rhs, lhs, bg::de9im::mask("T**FF*FF*"));
     default:
-      throw std::runtime_error("unknown spatial predicate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("unknown spatial predicate"));
   }
 }
 
@@ -114,8 +117,10 @@ bool EvalPredicate(BoostPredicate pred, const BoostGeometry& lhs,
       }
       return true;
     default:
-      throw std::runtime_error(
-        "this predicate does not support GEOMETRYCOLLECTION arguments");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("this predicate does not support GEOMETRYCOLLECTION "
+                "arguments"));
   }
 }
 

@@ -12,7 +12,8 @@
 #include <algorithm>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -45,10 +46,11 @@ static string_t PadString(ExpressionState& state, Vector& result,
   auto padding_size = PaddingByteCount(padding_chars, pad);
   auto result_size = written.first + padding_size;
   if (result_size > string_t::MAX_STRING_SIZE) {
-    throw ObjectSizeException(
-      "Cannot create a string of size: '%d' in %s, the maximum supported "
-      "string size is: '%d'",
-      result_size, name, string_t::MAX_STRING_SIZE);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Cannot create a string of size: '", result_size, "' in ", name,
+              ", the maximum supported string size is: '",
+              string_t::MAX_STRING_SIZE, "'"));
   }
   auto target = StringVector::EmptyString(result, result_size);
   auto target_data = target.GetDataWriteable();

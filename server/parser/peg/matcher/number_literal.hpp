@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"
 #include "server/parser/peg/tokenizer/tokenizer.hpp"
 
@@ -51,7 +53,8 @@ class NumberLiteralMatcher : public AtomicMatcher {
       return Tokenizer::PrefixedIntegerLength(text) == text.size();
     }
     if (absl::c_count_if(text, Tokenizer::CharacterIsScientific) > 1) {
-      throw ParserException("Already found scientific notation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Already found scientific notation"));
     }
     return true;
   }

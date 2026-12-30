@@ -19,6 +19,9 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -50,8 +53,9 @@ class VerificationExtensionOperator final : public LogicalExtensionOperator {
   std::vector<TableIndex> GetTableIndex() const final { return _table_indexes; }
 
   PhysicalOperator& CreatePlan(ClientContext&, PhysicalPlanGenerator&) final {
-    throw NotImplementedException(
-      "Synthetic verification operator cannot create a physical plan");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Synthetic verification operator cannot create a physical plan"));
   }
 
  protected:
@@ -123,7 +127,8 @@ static const Value& GetFact(const LogicalPlanVerificationIssue& issue,
       return fact.second;
     }
   }
-  throw InternalException("Missing logical plan verification issue fact");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Missing logical plan verification issue fact"));
 }
 
 static void RequireInvariant(const LogicalPlanVerificationIssue& issue,
@@ -579,7 +584,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndExtensionBindings) {
 
 #ifdef SDB_FAULT_INJECTION
   connection.Query("SET sdb_faults='verify_column_bindings'")->ThrowIfError();
-  ASSERT_THROW(LogicalPlanVerifier::Verify(*invalid_plan), InternalException);
+  ASSERT_THROW(LogicalPlanVerifier::Verify(*invalid_plan), irs::InternalError);
 #endif
 
   auto valid_plan = ReferenceProjection(
@@ -599,7 +604,8 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndExtensionBindings) {
   ASSERT_NO_THROW(LogicalPlanVerifier::Verify(*malformed_plan));
 #ifdef SDB_FAULT_INJECTION
   connection.Query("SET sdb_faults='verify_column_bindings'")->ThrowIfError();
-  ASSERT_THROW(LogicalPlanVerifier::Verify(*malformed_plan), InternalException);
+  ASSERT_THROW(LogicalPlanVerifier::Verify(*malformed_plan),
+               irs::InternalError);
 #endif
 
   auto legacy_index = TableIndex(90);
@@ -622,7 +628,7 @@ TEST(LogicalPlanVerificationTest, PreservesSettingAndExtensionBindings) {
   try {
     LogicalPlanVerifier::Verify(*mixed_failure);
     FAIL() << "Expected enabled verification to reject invalid bindings";
-  } catch (InternalException& exception) {
+  } catch (const irs::InternalError& exception) {
     ASSERT_TRUE(absl::StrContains(exception.what(), "legacy_child_first"));
     ASSERT_FALSE(absl::StrContains(exception.what(), "canonical_parent_first"));
   }

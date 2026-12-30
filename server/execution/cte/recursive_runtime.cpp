@@ -13,6 +13,8 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/cte/recursive_state.hpp"
 #include "server/execution/cte/recursive_union_state.hpp"
@@ -243,7 +245,8 @@ void PhysicalRecursiveCTE::FinishRecursiveEpoch() const {
 RecursiveEpochResult PhysicalRecursiveCTE::ExecuteRecursivePipelines(
   ExecutionContext& context, const InterruptState& interrupt_state) const {
   if (!recursive_meta_pipeline) {
-    throw InternalException("Missing meta pipeline for recursive CTE");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing meta pipeline for recursive CTE"));
   }
   D_ASSERT(recursive_meta_pipeline->HasRecursiveCTE());
 
@@ -269,7 +272,8 @@ RecursiveEpochResult PhysicalRecursiveCTE::ExecuteRecursivePipelines(
                                 ? invariant_recursive_schedule_plan
                                 : recursive_schedule_plan;
   if (!schedule_plan) {
-    throw InternalException("Missing recursive pipeline schedule");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing recursive pipeline schedule"));
   }
 
   if (!progress.active) {

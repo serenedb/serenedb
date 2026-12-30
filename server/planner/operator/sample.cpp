@@ -13,18 +13,11 @@
 
 namespace duckdb {
 
-LogicalSample::LogicalSample()
-  : LogicalOperator(LogicalOperatorType::LOGICAL_SAMPLE) {}
-
 LogicalSample::LogicalSample(std::unique_ptr<SampleOptions> sample_options_p,
                              std::unique_ptr<LogicalOperator> child)
   : LogicalOperator(LogicalOperatorType::LOGICAL_SAMPLE),
     sample_options(std::move(sample_options_p)) {
   children.push_back(std::move(child));
-}
-
-std::vector<ColumnBinding> LogicalSample::GetColumnBindings() {
-  return GetDerivedColumnBindings();
 }
 
 idx_t LogicalSample::EstimateCardinality(ClientContext& context) {
@@ -45,7 +38,5 @@ idx_t LogicalSample::EstimateCardinality(ClientContext& context) {
   }
   return child_cardinality;
 }
-
-void LogicalSample::ResolveTypes() { types = children[0]->types; }
 
 }  // namespace duckdb

@@ -91,8 +91,6 @@ sdb_unity_sources(
     optimizer_join_order
     join_order/cardinality_estimator.cpp
     join_order/cost_model.cpp
-    join_order/filter_info.cpp
-    join_order/join_node.cpp
     join_order/join_predicate.cpp
     join_order/join_relation_set.cpp
     join_order/operator.cpp

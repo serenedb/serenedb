@@ -133,7 +133,7 @@ class ScalarQueryHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     auto result = co_await context.RunQuery(_query, false);
     if (result->HasError()) {
-      writer.Error(HttpStatus::InternalError, "query_failed");
+      writer.Error(HttpStatus::InternalServerError, "query_failed");
     } else {
       writer.Text(HttpStatus::Ok,
                   result->Collection().GetValue(0, 0).ToString());

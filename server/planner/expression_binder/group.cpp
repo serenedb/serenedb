@@ -20,14 +20,11 @@
 #include "server/parser/marked_name.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression_binder/select.hpp"
 #include "server/planner/expression_binder/select_bind_state.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
-
-GroupBinder::GroupBinder(Binder& binder, ClientContext& context,
-                         BoundSelectNode& node, SelectBindState& bind_state)
-  : ExpressionBinder(binder, context), node(node), bind_state(bind_state) {}
 
 BindResult GroupBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -45,18 +42,8 @@ BindResult GroupBinder::BindExpression(
   }
 }
 
-std::string GroupBinder::UnsupportedAggregateMessage() {
-  return "GROUP BY clause cannot contain aggregates!";
-}
-
 void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {
-  for (auto& node_pair : node.unnests.GroupBy()) {
-    auto& unnest_node = node_pair.second;
-    if (unnest_node.index == column_binding.table_index &&
-        column_binding.column_index < unnest_node.expressions.size()) {
-      throw BinderException("UNNEST in lambda expressions is not supported");
-    }
-  }
+  duckdb::ThrowIfUnnestInLambda(node.unnests.GroupBy(), column_binding);
 }
 
 void GroupBinder::ReplaceSelectRef(

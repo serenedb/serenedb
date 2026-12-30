@@ -24,8 +24,7 @@
 #include <string>
 #include <string_view>
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class CaseLocale : uint8_t {
   ROOT,
@@ -49,21 +48,15 @@ class Locale {
   std::string_view GetLanguage() const {
     return std::string_view(name).substr(0, language_length);
   }
-  std::string_view GetScript() const {
-    return std::string_view(name).substr(script_offset, script_length);
-  }
   std::string_view GetRegion() const {
     return std::string_view(name).substr(region_offset, region_length);
-  }
-  std::string_view GetVariant() const {
-    return std::string_view(name).substr(variant_offset, variant_length);
   }
   std::string_view GetBaseName() const {
     return std::string_view(name).substr(0, base_length);
   }
   std::string GetKeyword(std::string_view key) const;
 
-  CaseLocale GetCaseLocale() const;
+  CaseLocale GetCaseLocale() const { return CaseLocaleOf(GetBaseName()); }
   static CaseLocale CaseLocaleOf(std::string_view id);
   bool GetCollation(std::string& collation) const;
 
@@ -86,5 +79,4 @@ class Locale {
   uint16_t base_length = 0;
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

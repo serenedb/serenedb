@@ -56,7 +56,6 @@ struct ExpressionFilterState final : TableFilterState {
     ClientContext& context, const TableFilter& filter);
 
   ExpressionFilterState(ClientContext& context, const Expression& expression);
-  ~ExpressionFilterState() final;
 
   ExpressionExecutor& Evaluator();
 

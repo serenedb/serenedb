@@ -18,6 +18,7 @@
 #include <limits>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -81,13 +82,9 @@ static_assert((1 << SLOT_GRP_BITS) >= STANDARD_VECTOR_SIZE,
 struct Slot {  // really just a 64-bits integer
   union {
     struct {
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-      uint64_t cursor : SLOT_CURSOR_BITS, idx : SLOT_GRP_BITS,
-                                                gid : SLOT_GID_BITS;
-#else  // reverse order
-      uint64_t gid : SLOT_GID_BITS, idx : SLOT_GRP_BITS,
-                                          cursor : SLOT_CURSOR_BITS;
-#endif
+      uint64_t cursor : SLOT_CURSOR_BITS;
+      uint64_t idx : SLOT_GRP_BITS;
+      uint64_t gid : SLOT_GID_BITS;
     } bitfields;
     uint64_t i64;  // allows to increment cursor without bit extraction logic
   } val;
@@ -108,10 +105,10 @@ const Slot Slot::UNINITIALIZED{};
 // non-restricted slice base for offset math, plus restricted pointers to the
 // two disjoint write regions.
 struct SlotTab {
-  Slot* const tab;                // [HASHTAB_SZ] hash table
-  sel_t* const slice;             // this cursor's full arena slice base
-  sel_t* __restrict const arena;  // hot region base inside this slice
-  sel_t* __restrict seq;  // bump pointer in the disjoint sequential region
+  Slot* const tab;                  // [HASHTAB_SZ] hash table
+  sel_t* const slice;               // this cursor's full arena slice base
+  sel_t* IRS_RESTRICT const arena;  // hot region base inside this slice
+  sel_t* IRS_RESTRICT seq;  // bump pointer in the disjoint sequential region
   const idx_t
     group_base;  // base index into group_runs[] for this cursor (0 or HALF_VEC)
   idx_t n_runs;  // total runs created so far in this cursor's slice
@@ -335,11 +332,11 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
     return nullptr;
   }
   const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
+  if (!dict_data) {
     return nullptr;
   }
   auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  if (run_range.size() == 1 && !run_range[0].sel) {
     return dict_data;
   }
   D_ASSERT(state);

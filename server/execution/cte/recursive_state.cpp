@@ -69,17 +69,6 @@ void RecursiveCTEPartialKeyIndex::AddGroups(
   }
 }
 
-idx_t RecursiveCTEPartialKeyIndex::GetHead(hash_t hash) const {
-  return heads[hash & (heads.size() - 1)];
-}
-
-const RecursiveCTEPartialKeyIndex::Entry& RecursiveCTEPartialKeyIndex::GetEntry(
-  idx_t entry_idx) const {
-  return entries[entry_idx];
-}
-
-idx_t RecursiveCTEPartialKeyIndex::Count() const { return entries.size(); }
-
 idx_t RecursiveCTEPartialKeyIndex::SizeInBytes() const {
   return heads.capacity() * sizeof(idx_t) + entries.capacity() * sizeof(Entry);
 }

@@ -30,8 +30,10 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -86,13 +88,14 @@ class RowWords {
       WithWords<0, StoredTextWord>(source, use);
       return;
     }
-    duckdb::VisitPhysicalType(source.type, [&]<typename T>() {
-      if (source.part == 0) {
-        WithWords<0, T>(source, use);
-      } else if constexpr (kOrderedWords<T> == 2) {
-        WithWords<1, T>(source, use);
-      }
-    });
+    irs::Resolve<duckdb::FixedWidthTypes>(
+      source.type, [&]<typename T> IRS_FORCE_INLINE {
+        if (source.part == 0) {
+          WithWords<0, T>(source, use);
+        } else if constexpr (kOrderedWords<T> == 2) {
+          WithWords<1, T>(source, use);
+        }
+      });
   }
 
   const void* Text(const Source& source, uint64_t row) const {
@@ -248,7 +251,9 @@ class RowGatherer {
   RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
 
   duckdb::data_ptr_t* Rows();
-  size_t RowsAhead() const;
+  size_t RowsAhead() const {
+    return _row_lines == 0 ? 0 : _format.RowsTogether() / 2;
+  }
   void Gather(size_t count, duckdb::DataChunk& to,
               std::span<const duckdb::data_ptr_t> next = {});
 

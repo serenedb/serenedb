@@ -20,7 +20,8 @@ class WindowSegmentTree : public WindowAggregator {
   static bool CanAggregate(const BoundWindowExpression& wexpr);
 
   WindowSegmentTree(const BoundWindowExpression& wexpr,
-                    WindowSharedExpressions& shared);
+                    WindowSharedExpressions& shared)
+    : WindowAggregator(wexpr, shared) {}
 
   std::unique_ptr<GlobalSinkState> GetGlobalState(
     ClientContext& context, idx_t group_count,

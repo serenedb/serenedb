@@ -30,6 +30,7 @@
 
 #include "iresearch/formats/term_dict/format.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::term_dict {
@@ -684,9 +685,10 @@ uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
     }
     if constexpr (kExact) {
       return kNoBlock;
+    } else {
+      const bool below = common == key.size() || key[common] < _chain[common];
+      return below ? 0 : _separators;
     }
-    const bool below = common == key.size() || key[common] < _chain[common];
-    return below ? 0 : _separators;
   }
   Step step{
     .node = 0,

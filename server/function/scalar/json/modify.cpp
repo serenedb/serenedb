@@ -414,13 +414,15 @@ class JSONModifier {
   std::vector<std::string> tokens;
 };
 
-//! Shared implementation of json_set, json_insert, and json_replace
-static void ModifyFunction(JSONModifyType type, DataChunk& args,
-                           ExpressionState& state, Vector& result) {
+//! json_set creates a missing value and overwrites an existing one,
+//! json_insert only creates and json_replace only overwrites
+template<JSONModifyType TYPE>
+static void ModifyFunction(DataChunk& args, ExpressionState& state,
+                           Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info = downCast<JSONModifyFunctionData>(*func_expr.BindInfo());
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
-  JSONModifier modifier(type, info);
+  JSONModifier modifier(TYPE, info);
 
   const auto& values = args.data[2];
   const auto* constant_val =
@@ -441,27 +443,6 @@ static void ModifyFunction(JSONModifyType type, DataChunk& args,
         result, doc_str.GetSize() + val_str.GetSize(), lstate.writer,
         [&] { modifier.Write(lstate.writer, root, path_str, new_val); });
     });
-}
-
-//! Set a value at a path in a JSON document (create if missing, overwrite if
-//! exists)
-static void JsonSetFunction(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  ModifyFunction(JSONModifyType::SET, args, state, result);
-}
-
-//! Insert a value at a path in a JSON document (no-op if a value already exists
-//! at the path)
-static void JsonInsertFunction(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
-  ModifyFunction(JSONModifyType::INSERT, args, state, result);
-}
-
-//! Replace the value at a path in a JSON document (no-op if the path does not
-//! exist)
-static void JsonReplaceFunction(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
-  ModifyFunction(JSONModifyType::REPLACE, args, state, result);
 }
 
 //! Remove the value at a path in a JSON document (no-op if the path does not
@@ -489,55 +470,39 @@ static void JsonRemoveFunction(DataChunk& args, ExpressionState& state,
     });
 }
 
-ScalarFunctionSet JSONFunctions::GetSetFunction() {
-  ScalarFunction fun("json_set", {}, LogicalType::JSON(), JsonSetFunction,
-                     JSONModifyFunctionData::Bind, nullptr,
-                     JSONFunctionLocalState::Init);
-  fun.GetSignature()
-    .AddParameter("json", LogicalType::JSON())
-    .AddParameter("path", LogicalType::VARCHAR)
-    .AddParameter("value", LogicalType::JSON());
-  // throws for invalid JSON paths
-  fun.SetFallible();
-  return ScalarFunctionSet(fun);
-}
-
-ScalarFunctionSet JSONFunctions::GetInsertFunction() {
-  ScalarFunction fun("json_insert", {}, LogicalType::JSON(), JsonInsertFunction,
-                     JSONModifyFunctionData::Bind, nullptr,
-                     JSONFunctionLocalState::Init);
-  fun.GetSignature()
-    .AddParameter("json", LogicalType::JSON())
-    .AddParameter("path", LogicalType::VARCHAR)
-    .AddParameter("value", LogicalType::JSON());
-  // throws for invalid JSON paths
-  fun.SetFallible();
-  return ScalarFunctionSet(fun);
-}
-
-ScalarFunctionSet JSONFunctions::GetReplaceFunction() {
-  ScalarFunction fun("json_replace", {}, LogicalType::JSON(),
-                     JsonReplaceFunction, JSONModifyFunctionData::Bind, nullptr,
-                     JSONFunctionLocalState::Init);
-  fun.GetSignature()
-    .AddParameter("json", LogicalType::JSON())
-    .AddParameter("path", LogicalType::VARCHAR)
-    .AddParameter("value", LogicalType::JSON());
-  // throws for invalid JSON paths
-  fun.SetFallible();
-  return ScalarFunctionSet(fun);
-}
-
-ScalarFunctionSet JSONFunctions::GetRemoveFunction() {
-  ScalarFunction fun("json_remove", {}, LogicalType::JSON(), JsonRemoveFunction,
+static ScalarFunctionSet JsonPathFunction(const char* name,
+                                          scalar_function_t function,
+                                          bool has_value = true) {
+  ScalarFunction fun(name, {}, LogicalType::JSON(), std::move(function),
                      JSONModifyFunctionData::Bind, nullptr,
                      JSONFunctionLocalState::Init);
   fun.GetSignature()
     .AddParameter("json", LogicalType::JSON())
     .AddParameter("path", LogicalType::VARCHAR);
+  if (has_value) {
+    fun.GetSignature().AddParameter("value", LogicalType::JSON());
+  }
   // throws for invalid JSON paths
   fun.SetFallible();
   return ScalarFunctionSet(fun);
+}
+
+ScalarFunctionSet JSONFunctions::GetSetFunction() {
+  return JsonPathFunction("json_set", ModifyFunction<JSONModifyType::SET>);
+}
+
+ScalarFunctionSet JSONFunctions::GetInsertFunction() {
+  return JsonPathFunction("json_insert",
+                          ModifyFunction<JSONModifyType::INSERT>);
+}
+
+ScalarFunctionSet JSONFunctions::GetReplaceFunction() {
+  return JsonPathFunction("json_replace",
+                          ModifyFunction<JSONModifyType::REPLACE>);
+}
+
+ScalarFunctionSet JSONFunctions::GetRemoveFunction() {
+  return JsonPathFunction("json_remove", JsonRemoveFunction, false);
 }
 
 }  // namespace duckdb

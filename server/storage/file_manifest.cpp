@@ -27,6 +27,7 @@
 #include "iresearch/io/cache/validation_mode.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -53,9 +54,8 @@ void FileManifest::Write(duckdb::BinarySerializer& out) const {
 
 const duckdb::MultiFileColumnDefinition* IcebergTableColumns::Find(
   std::string_view name) const {
-  const auto it = absl::c_find_if(
-    columns, [&](const auto& column) { return column.name == name; });
-  return it == columns.end() ? nullptr : &*it;
+  return irs::FindIf(columns,
+                     [&](const auto& column) { return column.name == name; });
 }
 
 std::shared_ptr<const FileManifest> FileManifest::Read(

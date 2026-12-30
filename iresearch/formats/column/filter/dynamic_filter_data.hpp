@@ -20,14 +20,15 @@ namespace duckdb {
 
 struct DynamicFilterData {
  public:
-  DynamicFilterData(ExpressionType comparison_type, LogicalType type);
+  DynamicFilterData(ExpressionType comparison_type_p, LogicalType type_p)
+    : comparison_type(comparison_type_p), type(std::move(type_p)) {}
 
   const ExpressionType comparison_type;
   const LogicalType type;
 
   const irs::Published<Value>& Constant() const { return constant; }
   void SetValue(Value val);
-  void Reset();
+  void Reset() { constant.Reset(); }
 
  private:
   irs::Published<Value> constant;

@@ -158,11 +158,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(
 
   auto lower_projection = std::make_unique<LogicalProjection>(
     lower_table_index, std::move(lower_expressions));
-  if (op->children[0]->has_estimated_cardinality) {
-    lower_projection->SetEstimatedCardinality(
-      op->children[0]->estimated_cardinality);
-  }
-  lower_projection->children.push_back(std::move(op->children[0]));
+  lower_projection->PutOnTopOf(std::move(op->children[0]));
   op->children[0] =
     AddLogicalFilter(std::move(lower_projection), std::move(split_expressions));
   return op;

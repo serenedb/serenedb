@@ -21,9 +21,6 @@
 
 namespace duckdb {
 
-OperatorExpression::OperatorExpression()
-  : ParsedExpression(ExpressionType::INVALID, ExpressionClass::OPERATOR) {}
-
 OperatorExpression::OperatorExpression(ExpressionType type,
                                        std::unique_ptr<ParsedExpression> left,
                                        std::unique_ptr<ParsedExpression> right)
@@ -35,11 +32,6 @@ OperatorExpression::OperatorExpression(ExpressionType type,
     children.push_back(std::move(right));
   }
 }
-
-OperatorExpression::OperatorExpression(
-  ExpressionType type, std::vector<std::unique_ptr<ParsedExpression>> children)
-  : ParsedExpression(type, ExpressionClass::OPERATOR),
-    children(std::move(children)) {}
 
 std::string OperatorExpression::ToString() const {
   if (GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {

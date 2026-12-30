@@ -76,7 +76,7 @@ struct Endpoint {
   static Endpoint Parse(std::string_view text, bool https);
 
   bool Empty() const noexcept { return host.empty(); }
-  bool Address() const noexcept;
+  bool Address() const;
   bool DefaultPort() const noexcept {
     return port == 0 || port == (https ? 443 : 80);
   }

@@ -25,8 +25,10 @@ class IcebergScanOrder {
 
   void Set(std::unique_ptr<RowGroupOrderOptions> options);
   std::unique_ptr<RowGroupOrderOptions> CopyOptions() const;
-  optional_ptr<const RowGroupOrderOptions> GetOptions() const;
-  bool IsPending() const;
+  optional_ptr<const RowGroupOrderOptions> GetOptions() const {
+    return options.get();
+  }
+  bool IsPending() const { return options && !applied; }
 
   void Apply(ClientContext& context, const IcebergTableSchema& schema,
              bool has_matching_delete_manifests,

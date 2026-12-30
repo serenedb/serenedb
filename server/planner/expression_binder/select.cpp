@@ -19,10 +19,6 @@
 
 namespace duckdb {
 
-SelectBinder::SelectBinder(Binder& binder, ClientContext& context,
-                           BoundSelectNode& node)
-  : BaseSelectBinder(binder, context, node) {}
-
 bool SelectBinder::KeepsUnknownType() const {
   const auto parameters = binder.GetParameters();
   return binder.IsRoot() && parameters && parameters->assumes_result_types;

@@ -609,7 +609,7 @@ TEST(PieceTest, AbortedPieceRemovesItsFiles) {
     const std::vector<ReplayToken> long_doc = {{"word", 1, 0, 4},
                                                {"more", 1, 5, 9}};
     ReplayStream text;
-    for (uint64_t d = 0; d <= DEFAULT_ROW_GROUP_SIZE; ++d) {
+    for (uint64_t d = 0; d <= duckdb::DEFAULT_ROW_GROUP_SIZE; ++d) {
       text.Reset(d % 2 == 0 ? &short_doc : &long_doc);
       auto doc = trx.Insert();
       ASSERT_TRUE(
@@ -640,7 +640,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::kMin));
     const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
-    EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
+    EXPECT_EQ(duckdb::DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }
 

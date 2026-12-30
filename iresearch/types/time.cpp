@@ -22,6 +22,8 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
+#include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -218,7 +220,7 @@ bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
         --missing;
       }
     }
-    micros *= static_cast<int32_t>(NumericHelper::POWERS_OF_TEN[missing]);
+    micros *= kPowersOfTen<int32_t>[missing];
     if (nanos) {
       *nanos = UnsafeNumericCast<int32_t>(micros % Interval::NANOS_PER_MICRO);
       micros /= Interval::NANOS_PER_MICRO;
@@ -364,49 +366,28 @@ std::string Time::ConversionError(std::string_view str) {
                       "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
-std::string Time::ConversionError(string_t str) {
-  return Time::ConversionError(str.AsView());
-}
-
-dtime_t Time::FromCString(const char* buf, idx_t len, bool strict,
-                          optional_ptr<int32_t> nanos) {
-  dtime_t result;
-  idx_t pos;
-  if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-    throw ConversionException(ConversionError(std::string_view(buf, len)));
-  }
-  return result;
-}
-
 idx_t Time::WriteUTCOffset(int32_t offset_secs, char* data) {
-  const bool negative = offset_secs < 0;
-  const int32_t magnitude = negative ? -offset_secs : offset_secs;
-  const int32_t minutes =
-    magnitude % Interval::SECS_PER_HOUR / Interval::SECS_PER_MINUTE;
-  const int32_t secs = magnitude % Interval::SECS_PER_MINUTE;
-  idx_t length = 0;
-  data[length++] = negative ? '-' : '+';
-  TimeToStringCast::FormatTwoDigits(data + length,
-                                    magnitude / Interval::SECS_PER_HOUR);
-  length += 2;
-  if (minutes || secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, minutes);
-    length += 2;
+  const auto magnitude = static_cast<uint32_t>(std::abs(offset_secs));
+  if (magnitude >= 100 * Interval::SECS_PER_HOUR) [[unlikely]] {
+    throw OutOfRangeException("UTC offset %d is out of range", offset_secs);
   }
-  if (secs) {
-    data[length++] = ':';
-    TimeToStringCast::FormatTwoDigits(data + length, secs);
-    length += 2;
+  char* out = data;
+  *out++ = offset_secs < 0 ? '-' : '+';
+  out = WriteDigitPair(out, magnitude / Interval::SECS_PER_HOUR);
+  const uint32_t rest = magnitude % Interval::SECS_PER_HOUR;
+  if (rest != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest / Interval::SECS_PER_MINUTE);
   }
-  return length;
+  if (rest % Interval::SECS_PER_MINUTE != 0) {
+    *out++ = ':';
+    out = WriteDigitPair(out, rest % Interval::SECS_PER_MINUTE);
+  }
+  return out - data;
 }
 
-std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
+std::string Time::UTCOffsetText(int32_t offset_secs) {
   char buffer[UTC_OFFSET_MAX_LENGTH];
-  const auto offset_secs =
-    (hour_offset * Interval::MINS_PER_HOUR + minute_offset) *
-    Interval::SECS_PER_MINUTE;
   return std::string(buffer, WriteUTCOffset(offset_secs, buffer));
 }
 

@@ -30,6 +30,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"

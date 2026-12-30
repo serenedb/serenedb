@@ -220,21 +220,12 @@ void NearestSeq(const float* x, size_t nx, const float* y, size_t ny, size_t d,
 #endif
         NearestQueryBlocksBase<L2, kDim>(x, nx, y, ny, dis, ids);
       } else {
-#if defined(__x86_64__)
-        if (HasAvx512()) {
-          NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr512
-                                : &vector_kernels::InnerProduct512>(
+        if (vector_kernels::HasWide()) {
+          NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrWide
+                                : &vector_kernels::InnerProductWide>(
             x, nx, y, ny, d, dis, ids);
           return;
         }
-#elif defined(__aarch64__)
-        if (HasSve()) {
-          NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrSve
-                                : &vector_kernels::InnerProductSve>(
-            x, nx, y, ny, d, dis, ids);
-          return;
-        }
-#endif
         NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr
                               : &vector_kernels::InnerProduct>(x, nx, y, ny, d,
                                                                dis, ids);

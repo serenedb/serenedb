@@ -17,7 +17,6 @@
 
 #include <span>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
@@ -454,13 +453,6 @@ std::vector<TableIndex> LogicalGet::GetTableIndex() const {
 }
 
 std::string LogicalGet::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(
-      absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #",
-      table_index.index);
-  }
-#endif
   return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 

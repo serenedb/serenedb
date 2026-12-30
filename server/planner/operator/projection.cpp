@@ -12,9 +12,7 @@
 #include "server/planner/operator/projection.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/operator/get.hpp"
@@ -80,15 +78,6 @@ void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
 std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
   return std::vector<TableIndex>{table_index};
-}
-
-std::string LogicalProjection::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 const Expression& LogicalProjection::GetExpression(

@@ -12,10 +12,8 @@
 #include "server/planner/operator/aggregate.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -125,17 +123,6 @@ std::vector<TableIndex> LogicalAggregate::GetTableIndex() const {
     result.push_back(groupings_index);
   }
   return result;
-}
-
-std::string LogicalAggregate::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", group_index.index,
-                        ", #", aggregate_index.index, ", #",
-                        groupings_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

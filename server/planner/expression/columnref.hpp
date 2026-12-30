@@ -42,7 +42,6 @@ class BoundColumnRefExpression : public Expression {
   idx_t& DepthMutable() { return depth; }
 
   std::string ToString() const override;
-  Identifier GetName() const override;
 
   bool Equals(const BaseExpression& other) const override;
   using Expression::Hash;

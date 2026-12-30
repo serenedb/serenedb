@@ -11,10 +11,6 @@
 
 #include "server/planner/operator/unnest.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
-
 namespace duckdb {
 
 void LogicalUnnest::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
@@ -30,15 +26,6 @@ void LogicalUnnest::ResolveTypes() {
 
 std::vector<TableIndex> LogicalUnnest::GetTableIndex() const {
   return std::vector<TableIndex>{unnest_index};
-}
-
-std::string LogicalUnnest::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", unnest_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

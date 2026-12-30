@@ -58,7 +58,6 @@ class LogicalSetOperation : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  protected:
   void ResolveTypes() override { types = children[0]->types; }

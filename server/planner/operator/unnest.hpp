@@ -39,7 +39,6 @@ class LogicalUnnest : public LogicalOperator {
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  protected:
   void ResolveTypes() override;

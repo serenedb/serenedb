@@ -64,7 +64,6 @@ class LogicalProjection : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
   const Expression& GetExpression(ColumnBinding binding) const;
   const Expression& GetExpression(ProjectionIndex proj_index) const {

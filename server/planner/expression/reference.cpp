@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -32,11 +31,6 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type,
   : BoundReferenceExpression(Identifier(), std::move(type), index) {}
 
 std::string BoundReferenceExpression::ToString() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat("#", index, " (", return_type.ToString(), ")");
-  }
-#endif
   if (!alias.empty()) {
     return alias.GetIdentifierName();
   }

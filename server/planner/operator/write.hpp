@@ -38,7 +38,6 @@ class LogicalWrite : public LogicalOperator {
     return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
   }
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
-  std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;
 
   bool return_chunk = false;

@@ -55,7 +55,6 @@ class LogicalExpressionGet : public LogicalOperator {
     return expressions.size();
   }
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  private:
   LogicalPlanVerificationResult<LogicalPlanSQLExportRelation> ExportSQLInput(

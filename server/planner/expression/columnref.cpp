@@ -11,9 +11,6 @@
 
 #include "server/planner/expression/columnref.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -59,22 +56,7 @@ bool BoundColumnRefExpression::Equals(const BaseExpression& other_p) const {
   return other.binding == binding && other.depth == depth;
 }
 
-Identifier BoundColumnRefExpression::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return Identifier(
-      absl::StrCat(binding.ToString(), " (", return_type.ToString(), ")"));
-  }
-#endif
-  return Expression::GetName();
-}
-
 std::string BoundColumnRefExpression::ToString() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return binding.ToString();
-  }
-#endif
   if (!alias.empty()) {
     return alias.GetIdentifierName();
   }

@@ -11,10 +11,6 @@
 
 #include "server/planner/operator/set_operation.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
-
 namespace duckdb {
 
 LogicalSetOperation::LogicalSetOperation(
@@ -50,15 +46,6 @@ LogicalSetOperation::LogicalSetOperation(
 
 std::vector<TableIndex> LogicalSetOperation::GetTableIndex() const {
   return std::vector<TableIndex>{table_index};
-}
-
-std::string LogicalSetOperation::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

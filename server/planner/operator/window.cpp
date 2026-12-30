@@ -11,10 +11,6 @@
 
 #include "server/planner/operator/window.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
-
 namespace duckdb {
 
 void LogicalWindow::DeriveColumnBindings(std::vector<ColumnBinding>& bindings) {
@@ -30,15 +26,6 @@ void LogicalWindow::ResolveTypes() {
 
 std::vector<TableIndex> LogicalWindow::GetTableIndex() const {
   return std::vector<TableIndex>{window_index};
-}
-
-std::string LogicalWindow::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", window_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

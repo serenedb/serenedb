@@ -11,10 +11,6 @@
 
 #include "server/planner/operator/pivot.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
-
 namespace duckdb {
 
 LogicalPivot::LogicalPivot(TableIndex pivot_idx,
@@ -38,15 +34,6 @@ std::vector<ColumnBinding> LogicalPivot::GetColumnBindings() {
 
 std::vector<TableIndex> LogicalPivot::GetTableIndex() const {
   return std::vector<TableIndex>{pivot_index};
-}
-
-std::string LogicalPivot::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", pivot_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 }  // namespace duckdb

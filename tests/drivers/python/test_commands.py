@@ -91,3 +91,39 @@ def test_serened_is_the_server_whatever_its_first_argument() -> None:
     out = r.stdout + r.stderr
     assert SERVER_HELP in out
     assert "PostgreSQL-compatible client" not in out
+
+
+@pytest.mark.parametrize("example,expected", [
+    ("basic", [
+        "After removal:\n"
+        "  Total documents: 5\n"
+        "  Live documents:  4\n",
+        "Before compaction: 1 segment(s)\n"
+        "After compaction:  1 segment(s)\n"
+        "  Total documents: 4\n"
+        "  Live documents:  4\n",
+    ]),
+    ("geo", [
+        "max=300m: 2 hit(s) -- {Q, R}\n",
+        "1km <= d <= 5km: 2 hit(s) -- {S, T}\n",
+        "central cluster: 16 hit(s) -- "
+        "{A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P}\n",
+    ]),
+    ("text_filters", [
+        "expect d0 only: 1 hit(s) -- {d0}\n",
+        "expect d0, d2: 2 hit(s) -- {d0, d2}\n",
+        "expect d0, d1, d2 (>= 1 of 2): 3 hit(s) -- {d0, d1, d2}\n",
+        "expect d0, d2 (matches 'fox'): 2 hit(s) -- {d0, d2}\n",
+        "expect d0, d2, d5 (fox, fox, fix): 3 hit(s) -- {d0, d2, d5}\n",
+        "expect d0, d2, d4, d5 (fox, fox, foxy, fix): "
+        "4 hit(s) -- {d0, d2, d4, d5}\n",
+    ]),
+])
+def test_iresearch_examples_find_what_they_describe(
+        example: str, expected: list[str]) -> None:
+    r = _run(SERENEDB_BIN, "iresearch-examples", example)
+    if "unknown command 'iresearch-examples'" in r.stderr:
+        pytest.skip("only a build with SDB_GTEST has the examples")
+    assert r.returncode == 0, r
+    for text in expected:
+        assert text in r.stdout, r.stdout

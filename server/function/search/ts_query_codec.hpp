@@ -66,7 +66,7 @@ enum class TSQueryMerge : uint8_t {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<sdb::connector::TSQueryMerge>(
   sdb::connector::TSQueryMerge value) noexcept {
   using Merge = sdb::connector::TSQueryMerge;

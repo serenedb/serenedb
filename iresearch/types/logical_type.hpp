@@ -814,7 +814,7 @@ bool ApproxEqual(double l, double r);
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::LogicalTypeId>(
+consteval customize::customize_t customize::enum_name<duckdb::LogicalTypeId>(
   duckdb::LogicalTypeId value) noexcept {
   switch (value) {
     case duckdb::LogicalTypeId::SQLNULL:

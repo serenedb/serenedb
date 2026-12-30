@@ -34,7 +34,7 @@
 namespace magic_enum {
 
 template<>
-[[maybe_unused]] constexpr customize::customize_t
+[[maybe_unused]] consteval customize::customize_t
 customize::enum_name<irs::RegexpSyntax>(irs::RegexpSyntax value) noexcept {
   switch (value) {
     using enum irs::RegexpSyntax;

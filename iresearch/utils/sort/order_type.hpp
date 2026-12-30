@@ -65,7 +65,7 @@ enum class DefaultOrderByNullType : uint8_t {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::OrderByNullType>(
+consteval customize::customize_t customize::enum_name<duckdb::OrderByNullType>(
   duckdb::OrderByNullType value) noexcept {
   switch (value) {
     case duckdb::OrderByNullType::NULLS_FIRST:

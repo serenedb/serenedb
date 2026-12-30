@@ -175,6 +175,7 @@ SegmentMerge::SegmentMerge(std::shared_ptr<const SegmentDirectory> directory,
 
 SegmentMerge::~SegmentMerge() {
   if (!_merged) {
+    _plan.TakeFiles();
     _tracker.Remove();
   }
 }
@@ -186,6 +187,7 @@ std::optional<WrittenSegment> SegmentMerge::Finish() {
   if (_plan.Docs() == 0) {
     return WrittenSegment{};
   }
+  _plan.TakeFiles();
   WrittenSegment written{
     .segment = OpenWritten(_directory, _tracker, _id, _plan.Docs(),
                            _plan.TakeColumns(), _plan.TakeInputs(), {}),

@@ -36,6 +36,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
@@ -136,10 +137,20 @@ SegmentFiles FileTracker::Written(uint64_t id) const {
   return files;
 }
 
+void FileTracker::Take(FileTracker&& other) noexcept {
+  SDB_ASSERT(_root == other._root && _name == other._name);
+  SDB_ASSERT((_kinds & other._kinds) == 0);
+  ForEachSetBit(other._kinds, [&](uint32_t bit) {
+    _files[bit] = std::exchange(other._files[bit], 0);
+    _tags[bit] = std::exchange(other._tags[bit], {});
+  });
+  _bytes += std::exchange(other._bytes, 0);
+  _kinds |= std::exchange(other._kinds, 0);
+}
+
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(
-    _fs, _root,
-    SegmentFileNames(_name, _kinds.exchange(0, std::memory_order_relaxed)));
+  RemoveIndexFiles(_fs, _root,
+                   SegmentFileNames(_name, std::exchange(_kinds, 0)));
 }
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

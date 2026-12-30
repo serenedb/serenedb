@@ -90,7 +90,7 @@ class PostgresSource final : public catalog::Source {
 }  // namespace sdb::remote
 
 template<>
-constexpr magic_enum::customize::customize_t
+consteval magic_enum::customize::customize_t
 magic_enum::customize::enum_name<sdb::remote::PostgresIsolation>(
   sdb::remote::PostgresIsolation isolation) noexcept {
   switch (isolation) {

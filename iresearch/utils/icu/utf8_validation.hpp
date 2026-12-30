@@ -78,7 +78,7 @@ inline Utf8Checked ValidateOrRepairUtf8(Utf8Validation mode, Vector* result,
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::Utf8Validation>(
+consteval customize::customize_t customize::enum_name<duckdb::Utf8Validation>(
   duckdb::Utf8Validation value) noexcept {
   switch (value) {
     case duckdb::Utf8Validation::STRICT_UTF8:

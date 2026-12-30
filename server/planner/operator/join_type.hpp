@@ -109,7 +109,7 @@ JoinType InverseJoinType(JoinType type);
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<duckdb::JoinType>(
+consteval customize::customize_t customize::enum_name<duckdb::JoinType>(
   duckdb::JoinType value) noexcept {
   if (value == duckdb::JoinType::OUTER) {
     return "FULL";

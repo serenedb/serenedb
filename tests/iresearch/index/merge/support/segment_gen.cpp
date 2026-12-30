@@ -407,6 +407,7 @@ PlannedMerge PlanMerge(const tests::IndexDir& out,
 
 SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
                       irs::MergePlan& plan) {
+  plan.TakeFiles();
   return Own({.segment = irs::OpenWritten(
                 out.Directory(), *planned.tracker, planned.id, plan.Docs(),
                 plan.TakeColumns(), plan.TakeInputs(), {})});

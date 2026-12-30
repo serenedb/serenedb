@@ -126,7 +126,7 @@ namespace magic_enum {
 // must see the same names, or the linker mixes the per-TU tables (ODR). The
 // names are the user surface -- the `mode` option of the ngram dictionary.
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<irs::analysis::NGramTokenizer::NGramMode>(
   irs::analysis::NGramTokenizer::NGramMode value) noexcept {
   using NGramMode = irs::analysis::NGramTokenizer::NGramMode;

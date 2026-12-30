@@ -130,7 +130,7 @@ class MergeRegistry {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t customize::enum_name<sdb::search::MergeOrigin>(
+consteval customize::customize_t customize::enum_name<sdb::search::MergeOrigin>(
   sdb::search::MergeOrigin value) noexcept {
   using sdb::search::MergeOrigin;
   switch (value) {
@@ -149,7 +149,7 @@ constexpr customize::customize_t customize::enum_name<sdb::search::MergeOrigin>(
 }
 
 template<>
-constexpr customize::customize_t customize::enum_name<sdb::search::MergeEnd>(
+consteval customize::customize_t customize::enum_name<sdb::search::MergeEnd>(
   sdb::search::MergeEnd value) noexcept {
   using sdb::search::MergeEnd;
   switch (value) {

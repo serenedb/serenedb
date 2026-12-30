@@ -329,7 +329,7 @@ class ParquetWriter {
 namespace magic_enum {
 
 template<>
-constexpr customize::customize_t
+consteval customize::customize_t
 customize::enum_name<duckdb::TimeStampIsAdjustedToUTC>(
   duckdb::TimeStampIsAdjustedToUTC value) noexcept {
   switch (value) {

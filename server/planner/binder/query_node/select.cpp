@@ -12,6 +12,7 @@
 #include "server/parser/query_node/select.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -1002,6 +1003,9 @@ BoundStatement Binder::BindSelectNode(SelectNode& statement,
   result.prune_index = GenerateTableIndex();
 
   result.from_table = std::move(from_table);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(result.from_table.plan));
+  };
   // bind the sample clause
   if (statement.sample) {
     result.from_table.plan = std::make_unique<LogicalSample>(

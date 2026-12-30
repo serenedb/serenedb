@@ -424,7 +424,7 @@ struct GlobalBinderState {
   size_t texts_of_call = 0;
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
-  std::shared_ptr<PlanningReads> reads;
+  PlanningReads reads;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -677,12 +677,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void SetAlwaysRequireRebind() {
     global_binder_state->prop.always_require_rebind = true;
   }
-  void UseReads(std::shared_ptr<PlanningReads> reads) {
-    global_binder_state->reads = std::move(reads);
-  }
-  std::shared_ptr<PlanningReads> TakeReads() {
-    return std::move(global_binder_state->reads);
-  }
+  PlanningReads& Reads() const { return global_binder_state->reads; }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
   bool IsRoot() const noexcept { return !parent; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
@@ -787,7 +782,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
     std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
 
-  void TakeTables(Binder& planned);
+  void TakeOver(Binder& planned);
+  void TakeReads(Binder& planned, std::unique_ptr<LogicalOperator> replaced);
 
   BoundStatement Bind(SelectStatement& stmt);
   BoundStatement Bind(InsertStatement& stmt);
@@ -860,12 +856,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>
-  PlanningRead ReadNow(Read&& read) {
-    auto& reads = global_binder_state->reads;
-    if (!reads) {
-      reads = std::make_shared<PlanningReads>();
-    }
-    return reads->Next(std::forward<Read>(read));
+  PlanningRead ReadNow(BoundStatement query, Read&& read) {
+    query.plan = WithOpenCTEs(std::move(query.plan));
+    return Reads().Next(query.types, [&] { return read(std::move(query)); });
   }
 
   std::vector<const sdb::catalog::Object*> FiringTriggers(

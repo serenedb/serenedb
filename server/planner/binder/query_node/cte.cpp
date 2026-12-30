@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/btree_set.h>
 
 #include <iterator>
@@ -163,6 +164,11 @@ BoundStatement Binder::BindMain(QueryNode& node) {
 IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
   std::reference_wrapper<Binder> current = *this;
   std::vector<BoundCTEData> ctes;
+  const absl::Cleanup keep_scans = [&] {
+    for (const auto& cte : ctes) {
+      Reads().Keep(std::move(cte.state->query.plan));
+    }
+  };
   idx_t writes = 0;
   for (auto& [name, cte] : node.cte_map.map) {
     const auto type = cte->query_node->type;
@@ -342,16 +348,19 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
     }
   }
   const auto index = rows.plan->GetRootIndex();
-  const auto found = ReadNow([&] -> PlanningRead {
-                       const auto result =
-                         sdb::ConnectionContext::Get(context).RunBound(
-                           *this, {
-                                    .plan = WithOpenCTEs(std::move(rows.plan)),
-                                    .types = rows.types,
-                                    .names = rows.names,
-                                  });
-                       return {.rows = result->TakeCollection()};
-                     }).rows;
+  const auto found = ReadNow(
+                       {
+                         .plan = std::move(rows.plan),
+                         .types = rows.types,
+                         .names = rows.names,
+                       },
+                       [&](BoundStatement query) -> PlanningRead {
+                         const auto result =
+                           sdb::ConnectionContext::Get(context).RunBound(
+                             *this, std::move(query));
+                         return {.rows = result->TakeCollection()};
+                       })
+                       .rows;
   rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
   return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
                                                 rows.types, found);

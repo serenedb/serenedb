@@ -89,6 +89,7 @@ class SQLStatement;
 struct ActiveQueryContext;
 struct BoundStatement;
 struct ParserOptions;
+struct PlannedAhead;
 
 }  // namespace duckdb
 namespace irs::httpfs {
@@ -313,8 +314,9 @@ class ConnectionContext final
   void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<duckdb::LogicalOperator> ExtractPlan(std::string_view query);
-  std::shared_ptr<const duckdb::PreparedStatementData> BindStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement);
+  std::shared_ptr<const duckdb::PreparedStatementData> DescribeExecution(
+    std::unique_ptr<duckdb::SQLStatement> execute,
+    std::shared_ptr<const duckdb::PreparedStatementData> statement);
   void Destroy();
 
   std::unique_ptr<duckdb::PreparedStatement> Prepare(
@@ -347,6 +349,10 @@ class ConnectionContext final
   std::shared_ptr<catalog::PlanUses> SwapUses(
     std::shared_ptr<catalog::PlanUses> uses) noexcept;
   void OutdatePlan() noexcept;
+
+  std::unique_ptr<duckdb::PlannedAhead> TakePlannedAhead(
+    std::string_view query);
+  void ForgetPlannedAhead() noexcept;
 
   duckdb::SettingLookupResult TryGetCurrentSetting(
     const catalog::RunScope* scope, std::string_view name,
@@ -482,6 +488,7 @@ class ConnectionContext final
   std::unique_ptr<duckdb::PhysicalOperator> (*get_result_collector)(
     duckdb::ClientContext& context,
     duckdb::PreparedStatementData& data) = nullptr;
+  bool plans_ahead = false;
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<duckdb::PreparedStatementEntry>>
     prepared_statements;
@@ -540,6 +547,9 @@ class ConnectionContext final
   void OnQueryEnd();
   void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
                    duckdb::PreparedStatementData& prepared);
+  void StartReads(std::string_view query);
+  void ForgetRemoteFiles() noexcept;
+  void PlanAhead(duckdb::PlannedAhead planned);
 
   std::unique_ptr<duckdb::SQLStatement> ParseStatement(std::string_view query);
   std::unique_ptr<duckdb::SQLStatement> VerifyPrepared(
@@ -617,6 +627,7 @@ class ConnectionContext final
   ConnectionFileSystem _files{*this};
   absl::Mutex _context_lock;
   std::unique_ptr<duckdb::ActiveQueryContext> _active_query;
+  std::unique_ptr<duckdb::PlannedAhead> _planned_ahead;
   std::shared_ptr<catalog::PlanUses> _uses;
   absl::Mutex _query_progress_lock;
   duckdb::QueryProgress _query_progress;

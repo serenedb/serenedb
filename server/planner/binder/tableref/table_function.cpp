@@ -56,6 +56,7 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/bind_helpers.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/bound_parameter_map.hpp"
@@ -70,6 +71,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/planner/relation/column.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/table_binding.hpp"
@@ -154,6 +156,75 @@ bool SupportsCache(const LogicalOperator& plan) {
   }
   return absl::c_all_of(
     plan.children, [](const auto& child) { return SupportsCache(*child); });
+}
+
+bool IsSame(const Value& a, const Value& b) {
+  return a.type() == b.type() && a.HasSameData(b);
+}
+
+bool IsSameCall(const LogicalGet& get, TableFunctionBindInput& input,
+                const sdb::ConnectionContext::AccessScope& access) {
+  if (get.function.GetDefinition() != input.table_function.GetDefinition() ||
+      get.file_scan->role != access.role ||
+      get.file_scan->secrets != access.secrets) {
+    return false;
+  }
+  BindTypeNames(input);
+  return absl::c_equal(get.parameters, input.inputs, IsSame) &&
+         absl::c_equal(get.named_parameters, input.named_parameters,
+                       [](const auto& a, const auto& b) {
+                         return a.first == b.first &&
+                                IsSame(a.second, b.second);
+                       });
+}
+
+std::unique_ptr<FunctionData> BindScan(
+  TableFunctionBindInput& input,
+  const sdb::ConnectionContext::AccessScope& access,
+  std::vector<LogicalType>& types, std::vector<Identifier>& names,
+  std::unique_ptr<FileScan>& file_scan) {
+  auto& binder = *input.binder;
+  auto& function = input.table_function;
+  if (binder.GetBindingMode() != BindingMode::PREPARE) {
+    return function.bind(binder.context, input, types, names);
+  }
+  auto& properties = binder.GetStatementProperties();
+  auto& scans = binder.Reads().scans;
+  const auto known = absl::c_find_if(scans, [&](const auto& scan) {
+    return IsSameCall(downCast<LogicalGet>(*scan), input, access);
+  });
+  if (known != scans.end()) {
+    const auto scan = std::move(*known);
+    scans.erase(known);
+    auto& get = downCast<LogicalGet>(*scan);
+    function = std::move(get.function);
+    file_scan = std::move(get.file_scan);
+    names = file_scan->names;
+    types.assign(get.returned_types.begin(),
+                 get.returned_types.begin() + names.size());
+    properties.AddFiles(file_scan->files);
+    if (auto* reads = binder.context.ReadsOfPlan()) {
+      reads->elsewhere = true;
+    }
+    return std::move(get.bind_data);
+  }
+  StatementProperties files;
+  const sdb::ConnectionContext::AccessScope own{
+    .role = access.role,
+    .secrets = access.secrets,
+    .properties = &files,
+  };
+  auto bind_data = [&] {
+    const sdb::ConnectionContext::AccessScopeGuard guard{binder.context, own};
+    return function.bind(binder.context, input, types, names);
+  }();
+  properties.AddFiles(files);
+  if (bind_data && !bind_data->SupportStatementCache()) {
+    files.storage_locations = std::move(own.storage_locations);
+    file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,
+                                           std::move(files));
+  }
+  return bind_data;
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -426,7 +497,9 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
                       CURSOR_POS(ref.query_location.CursorPosition()));
     }
   }
-  auto bind_data = function.bind(context, input, result.types, own_names);
+  std::unique_ptr<FileScan> file_scan;
+  auto bind_data =
+    BindScan(input, access_scope, result.types, own_names, file_scan);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
   if (bind_data && !bind_data->SupportStatementCache()) {
@@ -478,6 +551,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     own_index, std::move(function), std::move(bind_data),
     counts_itself ? result.types : own_types, std::move(names_in_plan),
     virtual_columns);
+  get->file_scan = std::move(file_scan);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);

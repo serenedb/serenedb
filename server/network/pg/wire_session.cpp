@@ -467,6 +467,7 @@ bool PgWireSession::SetupConnection() {
   Session().CheckLogin();
   sdb::pg::CheckConnectionLimits(login, user, DatabaseName());
   _connection_ctx->get_result_collector = MakeWireCollector;
+  _connection_ctx->plans_ahead = true;
   const auto start_with = [&](std::string_view name, bool on) {
     _connection_ctx->SetSetting(name, duckdb::Value::BOOLEAN(on));
     SessionSettings::KeepAsDefault(*_connection_ctx, name);
@@ -795,6 +796,7 @@ std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
 }
 
 void PgWireSession::CommitAndReportReady() {
+  _connection_ctx->ForgetPlannedAhead();
   if (auto err = CommitImplicitBlock()) {
     WriteErrorResponse(this->_send, *err);
   }
@@ -2739,6 +2741,7 @@ yaclib::Task<bool> PgWireSession::RunCommandLoop() {
 
     if (type == PQ_MSG_FLUSH) {
       _frames.Consume(frame);
+      _connection_ctx->ForgetPlannedAhead();
       this->KickSend();
       continue;
     }

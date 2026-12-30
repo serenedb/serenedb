@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <array>
 #include <bit>
@@ -25,6 +26,7 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
@@ -48,6 +50,7 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
+#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -1721,6 +1724,28 @@ static void KeepWithinLimit(ClientContext& context,
   }
 }
 
+static bool ExpectsManyRows(const RadixHTGlobalSinkState& gstate,
+                            const RadixHTLocalSinkState& lstate) {
+  static constexpr idx_t TABLES_PER_PARTITION = 3;
+  static constexpr idx_t TABLES_PER_THREAD = 2;
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (!knows_rows || gstate.Pruning() ||
+      gstate.radix_ht.op.group_limit.limit.IsValid()) {
+    return false;
+  }
+  const auto& config = gstate.config;
+  const auto kept_part = static_cast<double>(lstate.ht->Count()) /
+                         (lstate.OfferedRows() - lstate.offered_before);
+  const auto partitions =
+    RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
+  const auto many_rows = std::max(
+    TABLES_PER_PARTITION * partitions * config.sink_capacity,
+    TABLES_PER_THREAD * gstate.number_of_threads *
+      GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
+  return gstate.input_rows * std::min(1., kept_part) >
+         static_cast<double>(many_rows);
+}
+
 void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
                       RadixHTLocalSinkState& lstate, const bool combine) {
   auto& config = gstate.config;
@@ -1843,6 +1868,9 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
         ht.EnableHLL(false);
         lstate.adapted = true;
       }
+    }
+    if (is_full && ExpectsManyRows(gstate, lstate)) {
+      gstate.config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
     }
     // 'Reset' the HT without taking its data, we can just keep appending to the
     // same collection This only works because we never resize the HT We don't
@@ -2229,6 +2257,11 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   // Set size to 0 until the scan actually starts
   gstate.temporary_memory_state->SetZero();
   gstate.finalized = true;
+  DUCKDB_LOG(
+    context, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
+    {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
+    "RadixPartitionedHashTable", "Finalize",
+    {{"partitions", absl::StrCat(gstate.partitions.size())}});
 }
 
 //===--------------------------------------------------------------------===//

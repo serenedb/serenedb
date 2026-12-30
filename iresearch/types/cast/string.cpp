@@ -242,9 +242,8 @@ static bool StringToListCastLoop(const Vector& source,
     }
 
     list_data[i].offset = total;
-    if (!VectorStringToList::SplitStringList(source_data[idx], total,
-                                             varchar_vector, parameters,
-                                             delimiter)) {
+    if (!VectorStringToList::SplitStringList(
+          source_data[idx], total, varchar_vector, parameters, delimiter)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),

@@ -62,8 +62,8 @@ string_t HandleString(Vector& vec, std::string_view text) {
     const char c = text[at];
     idx_t next = at + 1;
     if (c == '\\') {
-      if (!quoted && (next == text.size() ||
-                      (text[next] != '\'' && text[next] != '"'))) {
+      if (!quoted &&
+          (next == text.size() || (text[next] != '\'' && text[next] != '"'))) {
         return next;
       }
       ++next;
@@ -113,7 +113,7 @@ void StorePart(Vector& child, string_t* data, idx_t entry,
   }
 }
 
-}
+}  // namespace
 
 bool VectorStringToList::SplitStringList(const string_t& input,
                                          idx_t& child_end, Vector& child,

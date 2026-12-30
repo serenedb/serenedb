@@ -69,7 +69,9 @@ bool HasDegenerateFrameCase1(ClientContext& client,
 }
 
 bool HasDegenerateFrameCase2(const BoundWindowExpression& wexpr) {
-  return wexpr.WindowExclude() == WindowExcludeMode::TIES &&
+  const auto exclude = wexpr.WindowExclude();
+  return (exclude == WindowExcludeMode::TIES ||
+          (exclude == WindowExcludeMode::GROUP && wexpr.AggregateFunction())) &&
          HasPeerBounds(wexpr);
 }
 

@@ -397,6 +397,8 @@ All rows of one day get the same value, because they are peers.
 
 <SqlLogicTest id="reference/sql/functions/window/exclude_options" />
 
+With `GROUPS CURRENT ROW` or `RANGE CURRENT ROW`, `EXCLUDE GROUP` leaves an empty frame. Every row gets zero for `count(*)` and `NULL` for `max(value, n)`.
+
 `EXCLUDE` applies to aggregate window functions and to `first_value`, `last_value` and `nth_value`, with the aggregates `first` and `last` among them.
 
 ### `WINDOW` Clauses

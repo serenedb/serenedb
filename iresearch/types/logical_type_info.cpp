@@ -111,7 +111,6 @@ void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo& target) const {
   target.array_oid = array_oid;
   target.server = server;
   target.is_domain = is_domain;
-  target.numbers_objects = numbers_objects;
   target.name = name;
   target.base = base ? std::make_unique<const LogicalType>(*base) : nullptr;
   target.extension_info =

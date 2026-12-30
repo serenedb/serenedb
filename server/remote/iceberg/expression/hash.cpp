@@ -16,13 +16,13 @@
 #include <bit>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
-#include "server/remote/iceberg/math.hpp"
 
 namespace duckdb {
 
@@ -85,12 +85,12 @@ int32_t IcebergHash::HashString(const string_t& value) {
 
 //! Hash timestamp_ns bucket values as microseconds from epoch.
 int32_t IcebergHash::HashTimestampNs(timestamp_ns_t t) {
-  return HashInt64(IcebergNanosToMicrosFloor(t.value));
+  return HashInt64(DateTrunc::ToMicros(t).value);
 }
 
 //! Hash timestamptz_ns bucket values as microseconds from epoch.
 int32_t IcebergHash::HashTimestampTzNs(timestamp_tz_ns_t t) {
-  return HashInt64(IcebergNanosToMicrosFloor(t.value));
+  return HashInt64(DateTrunc::ToMicros(t).value);
 }
 
 //! Hash UUID value (Iceberg spec: 16 big-endian bytes, MSB first)

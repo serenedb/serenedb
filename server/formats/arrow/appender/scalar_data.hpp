@@ -49,12 +49,9 @@ struct ArrowTimeTzConverter {
 struct ArrowUUIDBlobConverter {
   template<typename TGT, typename SRC>
   static TGT Operation(hugeint_t input) {
-    // Turn into big-end
-    auto upper = absl::big_endian::FromHost64(input.lower);
-    // flip Upper MSD
-    auto lower = absl::big_endian::FromHost64(
-      static_cast<uint64_t>(input.upper) ^ (static_cast<uint64_t>(1) << 63));
-    return {static_cast<int64_t>(upper), lower};
+    TGT bytes;
+    BaseUUID::ToBlob(input, data_ptr_cast(&bytes));
+    return bytes;
   }
 };
 

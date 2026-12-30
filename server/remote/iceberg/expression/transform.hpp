@@ -13,8 +13,8 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "server/parser/parsed_expression.hpp"
-#include "server/remote/iceberg/math.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 
 namespace duckdb {
@@ -149,13 +149,13 @@ struct YearTransform {
       }
       case LogicalTypeId::TIMESTAMP_NS: {
         auto val = constant.GetValue<timestamp_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
+        auto micros = DateTrunc::ToMicros(val).value;
         auto components = Timestamp::GetComponents(timestamp_t(micros));
         return Value::INTEGER(components.year - Date::EPOCH_YEAR);
       }
       case LogicalTypeId::TIMESTAMP_TZ_NS: {
         auto val = constant.GetValue<timestamp_tz_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
+        auto micros = DateTrunc::ToMicros(val).value;
         auto components = Timestamp::GetComponents(timestamp_t(micros));
         return Value::INTEGER(components.year - Date::EPOCH_YEAR);
       }
@@ -212,14 +212,14 @@ struct MonthTransform {
       }
       case LogicalTypeId::TIMESTAMP_NS: {
         auto val = constant.GetValue<timestamp_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
+        auto micros = DateTrunc::ToMicros(val).value;
         auto components = Timestamp::GetComponents(timestamp_t(micros));
         return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
                               (components.month - 1));
       }
       case LogicalTypeId::TIMESTAMP_TZ_NS: {
         auto val = constant.GetValue<timestamp_tz_ns_t>();
-        auto micros = IcebergNanosToMicrosFloor(val.value);
+        auto micros = DateTrunc::ToMicros(val).value;
         auto components = Timestamp::GetComponents(timestamp_t(micros));
         return Value::INTEGER((components.year - Date::EPOCH_YEAR) * 12 +
                               (components.month - 1));
@@ -264,22 +264,22 @@ struct DayTransform {
       case LogicalTypeId::TIMESTAMP: {
         auto val = constant.GetValue<timestamp_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_DAY)));
+          DateTrunc::FloorDiv(val.value, Interval::MICROS_PER_DAY)));
       }
       case LogicalTypeId::TIMESTAMP_TZ: {
         auto val = constant.GetValue<timestamp_tz_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_DAY)));
+          DateTrunc::FloorDiv(val.value, Interval::MICROS_PER_DAY)));
       }
       case LogicalTypeId::TIMESTAMP_NS: {
         auto val = constant.GetValue<timestamp_ns_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_DAY)));
+          DateTrunc::FloorDiv(val.value, Interval::NANOS_PER_DAY)));
       }
       case LogicalTypeId::TIMESTAMP_TZ_NS: {
         auto val = constant.GetValue<timestamp_tz_ns_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_DAY)));
+          DateTrunc::FloorDiv(val.value, Interval::NANOS_PER_DAY)));
       }
       case LogicalTypeId::DATE: {
         auto val = constant.GetValue<date_t>();
@@ -323,22 +323,22 @@ struct HourTransform {
           // Negative timestamps (time before epoch) must round towards negative
           // infinity, but C++ `/` truncates toward zero, so we use floor
           // division here to ensure the correct behavior.
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_HOUR)));
+          DateTrunc::FloorDiv(val.value, Interval::MICROS_PER_HOUR)));
       }
       case LogicalTypeId::TIMESTAMP_TZ: {
         auto val = constant.GetValue<timestamp_tz_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::MICROS_PER_HOUR)));
+          DateTrunc::FloorDiv(val.value, Interval::MICROS_PER_HOUR)));
       }
       case LogicalTypeId::TIMESTAMP_NS: {
         auto val = constant.GetValue<timestamp_ns_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_HOUR)));
+          DateTrunc::FloorDiv(val.value, Interval::NANOS_PER_HOUR)));
       }
       case LogicalTypeId::TIMESTAMP_TZ_NS: {
         auto val = constant.GetValue<timestamp_tz_ns_t>();
         return Value::INTEGER(static_cast<int32_t>(
-          IcebergFloorDiv(val.value, Interval::NANOS_PER_HOUR)));
+          DateTrunc::FloorDiv(val.value, Interval::NANOS_PER_HOUR)));
       }
       default:
         throw NotImplementedException("'hour' transform for type %s",

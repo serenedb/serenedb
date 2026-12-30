@@ -22,17 +22,17 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "catalog/instance_oids.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/version.hpp"
-#include "server/utils/lockfile.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/app/lockfile.hpp"
+#include "server/catalog/instance_oids.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 

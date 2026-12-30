@@ -18,11 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "hook_file_system.hpp"
+#include "tests/iresearch/hook_file_system.hpp"
 
-#include <iresearch/common/helper.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/utils/down_cast.hpp>
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 
 namespace tests {
 namespace {

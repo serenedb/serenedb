@@ -1,0 +1,5 @@
+comment = 'runs analytical queries on Postgres tables, files and lakes in SereneDB'
+default_version = '1.0'
+requires = 'postgres_fdw'
+relocatable = false
+schema = pg_catalog

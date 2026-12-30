@@ -56,6 +56,7 @@ The `serenedb` binary includes two command-line clients: [`serenedb psql`](../re
 SereneDB queries the tables of other databases and joins them with its own. [Query other databases](./databases/index.md) compares the ways to connect, and each database has its own page:
 
 - [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a table once.
+- [PostgreSQL extension](./databases/pg-serenedb.md): run PostgreSQL's analytical queries, text search and vector search in SereneDB.
 - [ClickHouse](./databases/clickhouse.md): query, join and write ClickHouse tables through a foreign server or `ATTACH`.
 
 <a id="apps"></a>

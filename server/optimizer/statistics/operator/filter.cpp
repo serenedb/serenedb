@@ -68,11 +68,8 @@ void StatisticsPropagator::UpdateFilterStatistics(
   if (!ComparisonAcceptsNulls(comparison_type)) {
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
-  if (!stats.GetType().IsNumeric()) {
-    // don't handle non-numeric columns here (yet)
-    return;
-  }
-  if (!NumericStats::HasMinMax(stats)) {
+  if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(stats)) {
     // no stats available: skip this
     return;
   }
@@ -109,11 +106,8 @@ void StatisticsPropagator::UpdateFilterStatistics(
     rstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
   D_ASSERT(lstats.GetType() == rstats.GetType());
-  if (!lstats.GetType().IsNumeric()) {
-    // don't handle non-numeric columns here (yet)
-    return;
-  }
-  if (!NumericStats::HasMinMax(lstats) || !NumericStats::HasMinMax(rstats)) {
+  if (lstats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(lstats) || !NumericStats::HasMinMax(rstats)) {
     // no stats available: skip this
     return;
   }

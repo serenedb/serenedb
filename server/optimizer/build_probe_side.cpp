@@ -355,7 +355,9 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     }
     if ((join.join_type == JoinType::SEMI ||
          join.join_type == JoinType::ANTI) &&
-        !join.looks_up_outer_rows) {
+        !join.looks_up_outer_rows &&
+        JoinFilterPushdownOptimizer::IsFiltering(*join.children[0],
+                                                 filtering)) {
       const auto bounded_rows = MaxDynamicFilterTargetCardinality(
         join, 1, JoinFilterPushdownUtil::IsRangeComparison);
       bounds_large_scan =

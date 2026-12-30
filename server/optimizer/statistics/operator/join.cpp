@@ -14,6 +14,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -514,17 +515,28 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
+static double StoredNumber(const Value& value) {
+  switch (value.type().InternalType()) {
+    case PhysicalType::INT32:
+      return value.GetValueUnsafe<int32_t>();
+    case PhysicalType::INT64:
+      return static_cast<double>(value.GetValueUnsafe<int64_t>());
+    default:
+      return value.GetValue<double>();
+  }
+}
+
 static double CountValues(const Value& min, const Value& max) {
-  return max.GetValue<double>() - min.GetValue<double>() + 1;
+  return StoredNumber(max) - StoredNumber(min) + 1;
 }
 
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
   const BaseStatistics& stats_before, const BaseStatistics& stats_after,
   double max_kept_share) {
-  // Only do this for integral colref's that have stats
+  // Only do this for colref's stored as integers that have stats
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      !expr->GetReturnType().IsIntegral() ||
+      !TypeIsIntegral(expr->GetReturnType().InternalType()) ||
       !NumericStats::HasMinMax(stats_before) ||
       !NumericStats::HasMinMax(stats_after)) {
     return;

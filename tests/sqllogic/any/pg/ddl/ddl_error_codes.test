@@ -322,6 +322,14 @@ COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, QUOTE ',');
 
 
 statement error (0A000)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, QUOTE 'ab');
+
+
+statement error (0A000)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, DELIMITER 'abcde');
+
+
+statement error (0A000)
 COPY dec_u FROM '${__TEST_DIR__}/dec.csv' (FORMAT csv, DEFAULT 'a,b');
 
 

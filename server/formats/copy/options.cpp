@@ -108,7 +108,8 @@ char SingleByte(std::string_view text, std::string_view what) {
 
 char OptionalByte(std::string_view text, std::string_view name) {
   if (text.size() > 1) {
-    ThrowInvalid(
+    ThrowCopyError(
+      ERRCODE_FEATURE_NOT_SUPPORTED,
       absl::StrCat("The ", name, " option cannot exceed a size of 1 byte."));
   }
   return text.empty() ? '\0' : text[0];
@@ -120,8 +121,9 @@ std::string ParseDelimiter(CopyFormat format, std::string text) {
     return std::string{SingleByte(text, "delimiter")};
   }
   if (text.size() > kMaxCsvDelimiterBytes) {
-    ThrowInvalid(absl::StrCat("The delimiter option cannot exceed a size of ",
-                              kMaxCsvDelimiterBytes, " bytes."));
+    ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                   absl::StrCat("The delimiter option cannot exceed a size of ",
+                                kMaxCsvDelimiterBytes, " bytes."));
   }
   return text;
 }
@@ -653,19 +655,22 @@ void CheckTextFormat(const CopyFormatOptions& options, bool from) {
   }
   if (options.has_default) {
     if (!from) {
-      ThrowInvalid("COPY DEFAULT cannot be used with COPY TO");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY DEFAULT cannot be used with COPY TO");
     }
     if (SplitsAt(options.default_str, options.delimiter)) {
-      ThrowInvalid(
-        "COPY delimiter character must not appear in the DEFAULT "
-        "specification");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY delimiter character must not appear in the DEFAULT "
+                     "specification");
     }
     if (!quote.empty() && options.default_str.contains(quote)) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "CSV quote character must not appear in the DEFAULT specification");
     }
     if (options.default_str == options.null_str) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "NULL specification and DEFAULT specification cannot be the same");
     }
   }

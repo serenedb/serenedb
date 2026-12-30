@@ -495,7 +495,8 @@ struct Robinson {
     while (kHeights[node].c0 > up) {
       --node;
     }
-    while (kHeights[node + 1].c0 <= up) {
+    constexpr double kAtNode = 1e-12;
+    while (kHeights[node + 1].c0 <= up + kAtNode) {
       ++node;
     }
     const auto& cubic = kHeights[node];
@@ -875,12 +876,16 @@ class EllipticSquare {
     return angle * (y * sum - before + kFirst / 2);
   }
 
-  static Place Of(double a, double b, bool flips_x, bool flips_y) noexcept {
-    const auto m =
-      Arcsine(std::sqrt(std::max(1 + std::min(0.0, std::cos(a + b)), 0.0)));
-    const auto n =
-      Arcsine(std::sqrt(std::abs(1 - std::max(0.0, std::cos(a - b)))));
-    return {Integral(flips_x ? -m : m), Integral(flips_y ? -n : n)};
+  static Place Of(double a, double b, double left) noexcept {
+    const auto product = a * b;
+    const auto root = std::sqrt(left + product * product);
+    const auto m = std::atan2(
+      (a + b) / std::sqrt(1 + root + product),
+      std::sqrt(product > 0 ? left / (root + product) : root - product));
+    const auto n = std::atan2(
+      (b - a) / std::sqrt(1 + root - product),
+      std::sqrt(product < 0 ? left / (root - product) : root + product));
+    return {Integral(m), Integral(n)};
   }
 
   static Place Turned(const Place& place) noexcept {
@@ -894,10 +899,10 @@ struct AdamsSquare {
 
   Place Forward(double turn, double latitude) const noexcept {
     const auto sin = std::tan(latitude / 2);
-    const auto across =
-      std::sqrt(std::max(1 - sin * sin, 0.0)) * std::sin(turn / 2);
+    const auto cos2 = std::max(1 - sin * sin, 0.0);
+    const auto along = std::cos(turn / 2);
     return EllipticSquare::Turned(EllipticSquare::Of(
-      Arccosine(across), Arccosine(sin), sin + across < 0, sin - across < 0));
+      std::sqrt(cos2) * std::sin(turn / 2), sin, cos2 * along * along));
   }
 
   Place Inverse(double x, double y) const noexcept {
@@ -975,9 +980,10 @@ class PeirceQuincuncial {
   Place Forward(double turn, double latitude) const noexcept {
     const Turn across{turn};
     const auto cos = std::cos(latitude) / std::numbers::sqrt2;
-    auto [x, y] = EllipticSquare::Of(Arccosine(cos * (across.sin + across.cos)),
-                                     Arccosine(cos * (across.sin - across.cos)),
-                                     across.sin < 0, across.cos > 0);
+    const auto sin = std::sin(latitude);
+    auto [x, y] =
+      EllipticSquare::Of(cos * (across.sin + across.cos),
+                         cos * (across.sin - across.cos), sin * sin);
     if (latitude < 0) {
       constexpr double kSide = 1.8540746773013719 * 2;
       const auto quarter = turn / kPi;

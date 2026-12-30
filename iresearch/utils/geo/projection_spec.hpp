@@ -79,7 +79,6 @@ struct Datum {
 
 enum class AxisOrder : uint8_t {
   EastNorth,
-  NorthEast,
   WestSouth,
   SouthWest,
   WestNorth,

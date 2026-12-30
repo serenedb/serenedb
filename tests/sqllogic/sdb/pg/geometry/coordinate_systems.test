@@ -158,3 +158,63 @@ DROP ROLE placed_reader;
 
 statement ok
 DROP TABLE placed;
+
+
+# Every system gives the same coordinates by its name and by its definition
+# without the name, but for the few that share a definition with another one.
+statement ok
+CREATE TABLE systems AS SELECT auth_name || ':' || auth_code AS id, kind, proj, regexp_replace(wkt1, ',AUTHORITY\["[A-Z]+","[0-9]+"\]\]$', ']') AS wkt1, regexp_replace(wkt2_2019, ',ID\["[A-Z]+",[0-9]+\]\]$', ']') AS wkt2, regexp_replace(projjson, ',"id":\{"authority":"[A-Z]+","code":"?[0-9]+"?\}\}$', '}') AS projjson, ST_SetSRID(ST_Point(CASE WHEN east < west THEN west + (east + 360 - west) * 0.4 ELSE west + (east - west) * 0.4 END, south + (north - south) * 0.4), 4326) AS p FROM sdb_coordinate_systems() WHERE auth_name <> 'OGC';
+
+
+query
+SELECT count(*) AS systems, count(id) = count(wkt1) AND count(id) = count(wkt2) AND count(id) = count(json) AND count(id) - count(proj) = 0 AS all_read, count(*) FILTER (WHERE ST_Distance(id, wkt2) > 0.001) < 60 AS few_share_wkt2, count(*) FILTER (WHERE ST_Distance(id, json) > 0.001) < 60 AS few_share_json, count(*) FILTER (WHERE ST_Distance(id, wkt1) > 0.001) < 90 AS few_share_wkt1, max(ST_Distance(id, wkt2)) < 100 AS near_by_wkt2, max(ST_Distance(id, json)) < 100 AS near_by_json FROM (SELECT TRY(ST_Transform(p, id)) AS id, TRY(ST_Transform(p, proj)) AS proj, TRY(ST_Transform(p, wkt1)) AS wkt1, TRY(ST_Transform(p, wkt2)) AS wkt2, TRY(ST_Transform(p, projjson)) AS json FROM systems) moved;
+----
+systems	all_read	few_share_wkt2	few_share_json	few_share_wkt1	near_by_wkt2	near_by_json
+10397	t	t	t	t	t	t
+
+
+statement ok
+DROP TABLE systems;
+
+
+# Projections back from the plane where PROJ has no way back, or loses digits.
+query
+SELECT definition, string_agg(ST_AsText(ST_Transform(ST_Transform(p, definition), definition, 4326), 5), ' ' ORDER BY x) AS back FROM (SELECT definition, x, ST_SetSRID(ST_Point(x, y), 4326) AS p FROM (VALUES ('+proj=wag7'), ('+proj=peirce_q +shape=square'), ('+proj=peirce_q +shape=diamond +lon_0=25'), ('+proj=robin'), ('+proj=adams_ws2'), ('+proj=spilhaus'), ('+proj=omerc +lat_0=45 +lonc=-150 +gamma=20')) d(definition), (VALUES (-150, 60), (-151, 35), (-149, 40)) c(x, y)) points GROUP BY definition ORDER BY definition;
+----
+definition	back
++proj=adams_ws2	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=omerc +lat_0=45 +lonc=-150 +gamma=20	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=peirce_q +shape=diamond +lon_0=25	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=peirce_q +shape=square	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=robin	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=spilhaus	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=wag7	POINT(-151 35) POINT(-150 60) POINT(-149 40)
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(-85 44)'::geometry, '+proj=omerc +lat_0=45 +lonc=-86 +gamma=20 +ellps=GRS80'), 2) = ST_AsText(ST_Transform('SRID=4326;POINT(-85 44)'::geometry, '+proj=omerc +lat_0=45 +lonc=-86 +lon_0=-86 +gamma=20 +ellps=GRS80'), 2) AS lon_0_adds_nothing;
+----
+lon_0_adds_nothing
+t
+
+
+statement error the shape horizontal is not supported
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=peirce_q +shape=horizontal');
+
+
+statement error \+axis=xyz is not supported
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=tmerc +axis=xyz');
+
+
+statement error the unit "ell" is not known
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=tmerc +units=ell');
+
+
+# A system that comes with the row is a value like any other to TRY.
+query
+SELECT system, TRY(ST_AsText(ST_Transform(ST_SetSRID(ST_Point(10, 35), 4326), system), 1)) AS moved FROM (VALUES ('EPSG:22300'), ('EPSG:3857'), ('nonsense')) v(system) ORDER BY system;
+----
+system	moved
+EPSG:22300	NULL
+EPSG:3857	POINT(1113194.9 4163881.1)
+nonsense	NULL

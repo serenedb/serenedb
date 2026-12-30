@@ -16,6 +16,7 @@
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/default.hpp"

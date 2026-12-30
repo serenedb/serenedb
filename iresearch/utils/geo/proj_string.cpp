@@ -262,7 +262,7 @@ struct NamedOrder {
 };
 
 constexpr NamedOrder kOrders[] = {
-  {"en", AxisOrder::EastNorth}, {"ne", AxisOrder::NorthEast},
+  {"en", AxisOrder::EastNorth}, {"ne", AxisOrder::EastNorth},
   {"ws", AxisOrder::WestSouth}, {"sw", AxisOrder::SouthWest},
   {"wn", AxisOrder::WestNorth}, {"nw", AxisOrder::NorthWest},
   {"es", AxisOrder::EastSouth}, {"se", AxisOrder::SouthEast},

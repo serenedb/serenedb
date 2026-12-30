@@ -279,7 +279,7 @@ ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function) {
   const auto spec = system ? system->Spec() : std::nullopt;
   if (!spec) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(function, " doesn't know the coordinate system ", srid),
       ERR_HINT("ST_Transform also takes PROJ strings such as '+proj=utm "
                "+zone=33 +datum=WGS84'."));

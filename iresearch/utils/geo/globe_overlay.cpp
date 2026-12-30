@@ -94,7 +94,7 @@ duckdb::string_t GlobeOverlay::Intersect(const GeometryRow& left,
   const auto& [center, radius] = first.radius <= second.radius ? first : second;
   if (radius > GlobeWindow::kReach) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(_function,
               " needs one of two geographies to lie on one half of "
               "the globe"));

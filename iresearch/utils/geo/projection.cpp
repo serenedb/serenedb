@@ -119,9 +119,6 @@ void Arrange(AxisOrder order, double* xs, double* ys, size_t count) noexcept {
   switch (order) {
     case AxisOrder::EastNorth:
       break;
-    case AxisOrder::NorthEast:
-      each([](double& x, double& y) { std::swap(x, y); });
-      break;
     case AxisOrder::WestSouth:
       each([](double& x, double& y) {
         x = -x;

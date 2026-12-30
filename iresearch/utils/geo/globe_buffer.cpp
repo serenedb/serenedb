@@ -352,7 +352,7 @@ duckdb::string_t GlobeBuffer::Compute(const GeometryRow& row, double radius,
       } else {
         if (_shape.Contains(-cap.center)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG(_function, " doesn't take a geography around the globe"));
         }
         Large(DegreesOf(cap.center), writer);

@@ -28,6 +28,7 @@
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/docs/root.hpp"
+#include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"

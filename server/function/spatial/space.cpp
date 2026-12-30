@@ -158,7 +158,7 @@ struct SpaceState final : FunctionLocalState {
     }
     if (!own.Faces().empty() || !other.Faces().empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("<<->> takes a polygon with Z or with M, but not with both"),
         ERR_HINT("ST_Force3DZ and ST_Force3DM leave only one of them."));
     }

@@ -17,21 +17,72 @@
 #include <bit>
 #include <compare>
 #include <string>
-
-#if defined(_MSC_VER)
-#define DUCKDB_UHUGEINT_OUT_OF_LINE __declspec(noinline)
-#elif defined(__GNUC__)
-#define DUCKDB_UHUGEINT_OUT_OF_LINE __attribute__((noinline, const))
-#else
-#define DUCKDB_UHUGEINT_OUT_OF_LINE
-#endif
+#include <type_traits>
 
 namespace duckdb {
 
 // Forward declaration to allow conversion between hugeint and uhugeint
 struct hugeint_t;  // NOLINT
 
-struct uhugeint_t {  // NOLINT
+//! The operators that don't depend on the sign of a 128-bit integer
+struct Int128Operators {
+  template<typename T>
+  T operator+(this const T& lhs, const std::type_identity_t<T>& rhs) {
+    unsigned long long carry;
+    const auto low = __builtin_addcll(lhs.lower, rhs.lower, 0, &carry);
+    const auto high =
+      __builtin_addcll(static_cast<uint64_t>(lhs.upper),
+                       static_cast<uint64_t>(rhs.upper), carry, &carry);
+    return T(static_cast<decltype(T::upper)>(high), low);
+  }
+  template<typename T>
+  T operator*(this const T& lhs, const std::type_identity_t<T>& rhs) {
+    return T::FromUint128(lhs.ToUint128() * rhs.ToUint128());
+  }
+  template<typename T>
+  T operator&(this const T& lhs, const std::type_identity_t<T>& rhs) {
+    return T(lhs.upper & rhs.upper, lhs.lower & rhs.lower);
+  }
+  template<typename T>
+  T operator|(this const T& lhs, const std::type_identity_t<T>& rhs) {
+    return T(lhs.upper | rhs.upper, lhs.lower | rhs.lower);
+  }
+  template<typename T>
+  T operator^(this const T& lhs, const std::type_identity_t<T>& rhs) {
+    return T(lhs.upper ^ rhs.upper, lhs.lower ^ rhs.lower);
+  }
+  template<typename T>
+  T operator~(this const T& value) {
+    return T(~value.upper, ~value.lower);
+  }
+
+  auto& operator+=(this auto& lhs, const auto& rhs) { return lhs = lhs + rhs; }
+  auto& operator-=(this auto& lhs, const auto& rhs) { return lhs = lhs - rhs; }
+  auto& operator*=(this auto& lhs, const auto& rhs) { return lhs = lhs * rhs; }
+  auto& operator/=(this auto& lhs, const auto& rhs) { return lhs = lhs / rhs; }
+  auto& operator%=(this auto& lhs, const auto& rhs) { return lhs = lhs % rhs; }
+  auto& operator>>=(this auto& lhs, const auto& rhs) {
+    return lhs = lhs >> rhs;
+  }
+  auto& operator<<=(this auto& lhs, const auto& rhs) {
+    return lhs = lhs << rhs;
+  }
+  auto& operator&=(this auto& lhs, const auto& rhs) { return lhs = lhs & rhs; }
+  auto& operator|=(this auto& lhs, const auto& rhs) { return lhs = lhs | rhs; }
+  auto& operator^=(this auto& lhs, const auto& rhs) { return lhs = lhs ^ rhs; }
+
+  //! Doesn't check for overflow
+  template<typename T>
+    requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  explicit operator T(this const auto& value) {
+    return static_cast<T>(value.lower);
+  }
+  explicit operator bool(this const auto& value) {
+    return (value.upper | value.lower) != 0;
+  }
+};
+
+struct uhugeint_t : Int128Operators {  // NOLINT
  public:
   uint64_t lower;
   uint64_t upper;
@@ -126,22 +177,9 @@ struct uhugeint_t {  // NOLINT
   }
 
   // arithmetic operators
-  uhugeint_t operator+(const uhugeint_t& rhs) const {
-#if defined(__clang__)
-    unsigned long long carry;
-    const auto low = __builtin_addcll(lower, rhs.lower, 0, &carry);
-    return uhugeint_t(__builtin_addcll(upper, rhs.upper, carry, &carry), low);
-#else
-    const auto low = lower + rhs.lower;
-    return uhugeint_t(upper + rhs.upper + (low < lower), low);
-#endif
-  }
   uhugeint_t operator-(const uhugeint_t& rhs) const {
     return uhugeint_t(upper - rhs.upper - (lower < rhs.lower),
                       lower - rhs.lower);
-  }
-  uhugeint_t operator*(const uhugeint_t& rhs) const {
-    return FromUint128(ToUint128() * rhs.ToUint128());
   }
   uhugeint_t operator/(const uhugeint_t& rhs) const {
     absl::uint128 remainder;
@@ -175,51 +213,11 @@ struct uhugeint_t {  // NOLINT
     const auto high = (upper << (shift & 63)) | (lower >> 1 >> (~shift & 63));
     return shift & 64 ? uhugeint_t(low, 0) : uhugeint_t(high, low);
   }
-  uhugeint_t operator&(const uhugeint_t& rhs) const {
-    return uhugeint_t(upper & rhs.upper, lower & rhs.lower);
-  }
-  uhugeint_t operator|(const uhugeint_t& rhs) const {
-    return uhugeint_t(upper | rhs.upper, lower | rhs.lower);
-  }
-  uhugeint_t operator^(const uhugeint_t& rhs) const {
-    return uhugeint_t(upper ^ rhs.upper, lower ^ rhs.lower);
-  }
-  uhugeint_t operator~() const { return uhugeint_t(~upper, ~lower); }
-
-  // in-place operators
-  uhugeint_t& operator+=(const uhugeint_t& rhs) { return *this = *this + rhs; }
-  uhugeint_t& operator-=(const uhugeint_t& rhs) { return *this = *this - rhs; }
-  uhugeint_t& operator*=(const uhugeint_t& rhs) { return *this = *this * rhs; }
-  uhugeint_t& operator/=(const uhugeint_t& rhs) { return *this = *this / rhs; }
-  uhugeint_t& operator%=(const uhugeint_t& rhs) { return *this = *this % rhs; }
-  uhugeint_t& operator>>=(const uhugeint_t& rhs) {
-    return *this = *this >> rhs;
-  }
-  uhugeint_t& operator<<=(const uhugeint_t& rhs) {
-    return *this = *this << rhs;
-  }
-  uhugeint_t& operator&=(const uhugeint_t& rhs) { return *this = *this & rhs; }
-  uhugeint_t& operator|=(const uhugeint_t& rhs) { return *this = *this | rhs; }
-  uhugeint_t& operator^=(const uhugeint_t& rhs) { return *this = *this ^ rhs; }
-
-  // boolean operators
-  explicit operator bool() const { return upper != 0 || lower != 0; }
-  bool operator!() const { return upper == 0 && lower == 0; }
-
-  // cast operators -- doesn't check bounds/overflow/underflow
-  explicit operator uint8_t() const { return static_cast<uint8_t>(lower); }
-  explicit operator uint16_t() const { return static_cast<uint16_t>(lower); }
-  explicit operator uint32_t() const { return static_cast<uint32_t>(lower); }
-  explicit operator uint64_t() const { return lower; }
-  explicit operator int8_t() const { return static_cast<int8_t>(lower); }
-  explicit operator int16_t() const { return static_cast<int16_t>(lower); }
-  explicit operator int32_t() const { return static_cast<int32_t>(lower); }
-  explicit operator int64_t() const { return static_cast<int64_t>(lower); }
   operator hugeint_t()
     const;  // NOLINT: Allow implicit conversion from `uhugeint_t`
 
  private:
-  DUCKDB_UHUGEINT_OUT_OF_LINE static uint64_t WideQuotient(
+  [[gnu::noinline, gnu::const]] static uint64_t WideQuotient(
     absl::uint128 dividend, absl::uint128 divisor) {
     if (divisor > dividend) {
       return 0;
@@ -274,9 +272,6 @@ struct uhugeint_t {  // NOLINT
 };
 
 }  // namespace duckdb
-
-#undef DUCKDB_UHUGEINT_OUT_OF_LINE
-
 namespace std {
 
 template<>

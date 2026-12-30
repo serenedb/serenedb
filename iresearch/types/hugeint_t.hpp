@@ -26,7 +26,7 @@ namespace duckdb {
 // Forward declaration to allow conversion between hugeint and uhugeint
 struct uhugeint_t;  // NOLINT: use numeric casing
 
-struct hugeint_t {  // NOLINT: use numeric casing
+struct hugeint_t : Int128Operators {  // NOLINT: use numeric casing
  public:
   uint64_t lower;
   int64_t upper;
@@ -86,28 +86,11 @@ struct hugeint_t {  // NOLINT: use numeric casing
   }
 
   // arithmetic operators
-  hugeint_t operator+(const hugeint_t& rhs) const {
-#if defined(__clang__)
-    unsigned long long carry;
-    const auto low = __builtin_addcll(lower, rhs.lower, 0, &carry);
-    const auto high =
-      __builtin_addcll(static_cast<uint64_t>(upper),
-                       static_cast<uint64_t>(rhs.upper), carry, &carry);
-#else
-    const auto low = lower + rhs.lower;
-    const auto high = static_cast<uint64_t>(upper) +
-                      static_cast<uint64_t>(rhs.upper) + (low < lower);
-#endif
-    return hugeint_t(static_cast<int64_t>(high), low);
-  }
   hugeint_t operator-(const hugeint_t& rhs) const {
     const auto low = lower - rhs.lower;
     const auto high = static_cast<uint64_t>(upper) -
                       static_cast<uint64_t>(rhs.upper) - (lower < rhs.lower);
     return hugeint_t(static_cast<int64_t>(high), low);
-  }
-  hugeint_t operator*(const hugeint_t& rhs) const {
-    return FromUint128(ToUint128() * rhs.ToUint128());
   }
   hugeint_t operator/(const hugeint_t& rhs) const {
     hugeint_t remainder;
@@ -151,42 +134,6 @@ struct hugeint_t {  // NOLINT: use numeric casing
     return hugeint_t(static_cast<int64_t>(top & keep),
                      shift & 64 ? 0 : low & keep);
   }
-  hugeint_t operator&(const hugeint_t& rhs) const {
-    return hugeint_t(upper & rhs.upper, lower & rhs.lower);
-  }
-  hugeint_t operator|(const hugeint_t& rhs) const {
-    return hugeint_t(upper | rhs.upper, lower | rhs.lower);
-  }
-  hugeint_t operator^(const hugeint_t& rhs) const {
-    return hugeint_t(upper ^ rhs.upper, lower ^ rhs.lower);
-  }
-  hugeint_t operator~() const { return hugeint_t(~upper, ~lower); }
-
-  // in-place operators
-  hugeint_t& operator+=(const hugeint_t& rhs) { return *this = *this + rhs; }
-  hugeint_t& operator-=(const hugeint_t& rhs) { return *this = *this - rhs; }
-  hugeint_t& operator*=(const hugeint_t& rhs) { return *this = *this * rhs; }
-  hugeint_t& operator/=(const hugeint_t& rhs) { return *this = *this / rhs; }
-  hugeint_t& operator%=(const hugeint_t& rhs) { return *this = *this % rhs; }
-  hugeint_t& operator>>=(const hugeint_t& rhs) { return *this = *this >> rhs; }
-  hugeint_t& operator<<=(const hugeint_t& rhs) { return *this = *this << rhs; }
-  hugeint_t& operator&=(const hugeint_t& rhs) { return *this = *this & rhs; }
-  hugeint_t& operator|=(const hugeint_t& rhs) { return *this = *this | rhs; }
-  hugeint_t& operator^=(const hugeint_t& rhs) { return *this = *this ^ rhs; }
-
-  // boolean operators
-  explicit operator bool() const { return upper != 0 || lower != 0; }
-  bool operator!() const { return upper == 0 && lower == 0; }
-
-  // cast operators -- doesn't check bounds/overflow/underflow
-  explicit operator uint8_t() const { return static_cast<uint8_t>(lower); }
-  explicit operator uint16_t() const { return static_cast<uint16_t>(lower); }
-  explicit operator uint32_t() const { return static_cast<uint32_t>(lower); }
-  explicit operator uint64_t() const { return lower; }
-  explicit operator int8_t() const { return static_cast<int8_t>(lower); }
-  explicit operator int16_t() const { return static_cast<int16_t>(lower); }
-  explicit operator int32_t() const { return static_cast<int32_t>(lower); }
-  explicit operator int64_t() const { return static_cast<int64_t>(lower); }
   explicit operator uhugeint_t() const;
 
   constexpr bool FitsInt64() const {

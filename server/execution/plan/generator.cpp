@@ -22,7 +22,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
-#include "server/execution/aggregate/partitioned_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -97,6 +96,9 @@ bool CanFail(const Expression& expression) {
 
 struct RowNeeds {
   void Add(const Expression& expression) {
+    if (repeats) {
+      return;
+    }
     const bool fails = CanFail(expression);
     can_fail |= fails;
     repeats |= expression.IsVolatile() || (may_lose_rows && fails);
@@ -133,6 +135,9 @@ RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
 }
 
 void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
+  if (needs.repeats) {
+    return;
+  }
   bool drops_rows = scan.dynamic_filters != nullptr;
   if (scan.table_filters) {
     for (const auto& entry : *scan.table_filters) {
@@ -199,9 +204,6 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
       needs = NeedsOf(aggregate.aggregates, aggregate.group_limit);
       break;
     }
-    case PhysicalOperatorType::PARTITIONED_AGGREGATE:
-      needs = NeedsOf(downCast<PhysicalPartitionedAggregate>(op).aggregates);
-      break;
     case PhysicalOperatorType::HASH_GROUP_BY: {
       auto& aggregate = downCast<PhysicalHashAggregate>(op);
       aggregate.DropKeys();

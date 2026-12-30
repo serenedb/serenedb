@@ -140,6 +140,21 @@ inline uint64_t CountBits(const uint64_t* IRS_RESTRICT words,
   return total;
 }
 
+inline IRS_FORCE_INLINE void SetBitRange(uint64_t* words, uint32_t begin,
+                                         uint32_t end) noexcept {
+  constexpr auto kBits = BitsRequired<uint64_t>();
+  SDB_ASSERT(begin < end);
+  const auto first = begin / kBits;
+  const auto last = (end - 1) / kBits;
+  if (first == last) {
+    words[first] |= HeadMask(begin) & TailMask(end);
+    return;
+  }
+  words[first] |= HeadMask(begin);
+  std::fill(words + first + 1, words + last, ~uint64_t{0});
+  words[last] |= TailMask(end);
+}
+
 inline IRS_FORCE_INLINE uint64_t CountBitRange(
   const uint64_t* IRS_RESTRICT words, uint32_t begin, uint32_t end) noexcept {
   constexpr auto kBits = BitsRequired<uint64_t>();

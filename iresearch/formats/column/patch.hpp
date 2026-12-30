@@ -84,10 +84,8 @@ class ColumnPatch final {
   Entries EntriesSince(const ColumnPatch* since) const;
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
+  bool Overlaps(uint64_t first, uint64_t last) const noexcept;
   uint64_t NextRow(uint64_t first, uint64_t last) const noexcept;
-  bool Overlaps(uint64_t first, uint64_t last) const noexcept {
-    return NextRow(first, last) < last;
-  }
   void MergeStats(uint64_t first, uint64_t last,
                   duckdb::BaseStatistics& stats) const;
 

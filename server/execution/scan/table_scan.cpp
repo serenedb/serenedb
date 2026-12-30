@@ -135,8 +135,10 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     input.distinct_limit = op.distinct_limit;
     global_state = op.function.init_global(context, input);
     max_threads = global_state ? global_state->MaxThreads() : 0;
-    DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalTableScan",
-               "Open", {{"threads", absl::StrCat(max_threads)}});
+    if (op.distinct_limit.IsValid()) {
+      DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalTableScan",
+                 "Open", {{"threads", absl::StrCat(max_threads)}});
+    }
   }
 };
 

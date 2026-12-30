@@ -86,14 +86,14 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         PROJECTION (est=63212, rows=2703, time=0.000000s) Projections: (low + CAST(every AS INTEGER))
           PROJECTION (est=63212, rows=2703, time=0.000000s) Projections: low, every
             HASH_GROUP_BY (est=63212, rows=2703, time=0.000000s) Groups: #0; Aggregates: min(#1), bool_and(#2); Unread Groups: #0
-              PROJECTION (est=100000, rows=4655, time=0.000000s) Projections: CAST(a AS UINTEGER), b, (b > 0)
-                TABLE_SCAN (est=100000, rows=4655, time=0.000000s) Table: rep_runs; Projections: a, b
+              PROJECTION (est=100000, rows=4654, time=0.000000s) Projections: CAST(a AS UINTEGER), b, (b > 0)
+                TABLE_SCAN (est=100000, rows=4654, time=0.000000s) Table: rep_runs; Projections: a, b
                   Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: sum(#0)
         PROJECTION (est=12, rows=12, time=0.000000s) Projections: ((CAST((in_all + in_any) AS BIGINT) + bit_count(bits)) + about)
           PROJECTION (est=12, rows=12, time=0.000000s) Projections: in_all, in_any, bits, about
             HASH_GROUP_BY (est=12, rows=12, time=0.000000s) Groups: #0; Aggregates: bit_and(#1), bit_or(#1), bitstring_agg(#0), approx_count_distinct(#1); Unread Groups: #0
-              TABLE_SCAN (est=100000, rows=2007, time=0.000000s) Table: rep_runs; Projections: c, b
+              TABLE_SCAN (est=100000, rows=2006, time=0.000000s) Table: rep_runs; Projections: c, b
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       PROJECTION (est=1, rows=1, time=0.000000s) Projections: max(n)
         UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: max(#0)

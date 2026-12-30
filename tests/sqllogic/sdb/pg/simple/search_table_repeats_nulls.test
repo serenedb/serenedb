@@ -122,14 +122,14 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=65116, rows=3279, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=65116, rows=3279, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=3284, time=0.000000s) Projections: CAST(one AS SMALLINT), CAST(r AS SMALLINT)
-              TABLE_SCAN (est=65536, rows=3284, time=0.000000s) Table: rep_null_runs; Projections: one, r
+            PROJECTION (est=65536, rows=3283, time=0.000000s) Projections: CAST(one AS SMALLINT), CAST(r AS SMALLINT)
+              TABLE_SCAN (est=65536, rows=3283, time=0.000000s) Table: rep_null_runs; Projections: one, r
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=65520, rows=3278, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=65520, rows=3278, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=6995, time=0.000000s) Projections: CAST(many AS SMALLINT), CAST(s AS INTEGER)
-              TABLE_SCAN (est=65536, rows=6995, time=0.000000s) Table: rep_null_runs; Projections: many, s
+            PROJECTION (est=65536, rows=6994, time=0.000000s) Projections: CAST(many AS SMALLINT), CAST(s AS INTEGER)
+              TABLE_SCAN (est=65536, rows=6994, time=0.000000s) Table: rep_null_runs; Projections: many, s
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=65483, rows=495, time=0.000000s) Projections: 42
@@ -140,8 +140,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=1557, rows=3278, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=1557, rows=3278, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=65536, rows=65536, time=0.000000s) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
-              TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: rep_null_runs; Projections: same, r
+            PROJECTION (est=65536, rows=49563, time=0.000000s) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
+              TABLE_SCAN (est=65536, rows=49563, time=0.000000s) Table: rep_null_runs; Projections: same, r
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 foreach columns one lead own many d wide k same none t one,r many,s lead,own,one none,t,s same,r k,own
@@ -302,8 +302,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=149999, rows=5500, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=149999, rows=5500, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
-            PROJECTION (est=150000, rows=5505, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
-              TABLE_SCAN (est=150000, rows=5505, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
+            PROJECTION (est=150000, rows=5502, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
+              TABLE_SCAN (est=150000, rows=5502, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 statement ok
@@ -351,16 +351,16 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=32, rows=33, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33, time=0.000000s) Groups: #0
-            PROJECTION (est=26214, rows=3072, time=0.000000s) Projections: CAST(late AS TINYINT)
-              TABLE_SCAN (est=26214, rows=3072, time=0.000000s) Table: rep_null_parts; Projections: late
+            PROJECTION (est=26214, rows=3071, time=0.000000s) Projections: CAST(late AS TINYINT)
+              TABLE_SCAN (est=26214, rows=3071, time=0.000000s) Table: rep_null_parts; Projections: late
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=32, rows=33, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33, time=0.000000s) Groups: #0
-            PROJECTION (est=26214, rows=3073, time=0.000000s) Projections: CAST(early AS TINYINT)
-              TABLE_SCAN (est=26214, rows=3073, time=0.000000s) Table: rep_null_parts; Projections: early
+            PROJECTION (est=26214, rows=3072, time=0.000000s) Projections: CAST(early AS TINYINT)
+              TABLE_SCAN (est=26214, rows=3072, time=0.000000s) Table: rep_null_parts; Projections: early
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}
@@ -372,3 +372,26 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: cut; Check: cut IS NOT NULL}
+
+statement ok
+CREATE TABLE rep_null_blocks (id INTEGER, d DATE, r INTEGER USING COMPRESSION rle, b BIGINT, t TEXT) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 40000
+INSERT INTO rep_null_blocks SELECT i, NULL, NULL, CASE WHEN i >= 16384 THEN i // 1000 END, 'a' FROM generate_series(0, 39999) s(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_null_blocks
+
+query
+SELECT 'd' AS returned, count(*) AS n, count(d) AS known FROM (SELECT DISTINCT d FROM rep_null_blocks ORDER BY 1 LIMIT 679) q
+UNION ALL SELECT 'r', count(*), count(r) FROM (SELECT DISTINCT r FROM rep_null_blocks ORDER BY 1 LIMIT 679) q
+UNION ALL SELECT 'd, t', count(*), count(d) FROM (SELECT DISTINCT d, t FROM rep_null_blocks ORDER BY 1, 2 LIMIT 679) q
+UNION ALL SELECT 'b', count(*), count(b) FROM (SELECT DISTINCT b FROM rep_null_blocks ORDER BY 1 LIMIT 679) q
+UNION ALL SELECT 'b, t', max(b), min(b) FROM (SELECT DISTINCT b, t FROM rep_null_blocks ORDER BY 1, 2 LIMIT 679) q
+----
+returned	n	known
+d	1	0
+r	1	0
+d, t	1	0
+b	25	24
+b, t	39	16

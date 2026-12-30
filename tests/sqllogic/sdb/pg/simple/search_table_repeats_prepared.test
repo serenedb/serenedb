@@ -129,7 +129,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     CTE (est=1, rows=0, time=0.000000s) CTE Name: r; Table Index: 0; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
-      TABLE_SCAN (est=8000, rows=6859, time=0.000000s) Table: rep_prep; Projections: k, v
+      TABLE_SCAN (est=8000, rows=6858, time=0.000000s) Table: rep_prep; Projections: k, v
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Column Filter:
           Column {Field: f; Check: f >= 10}
@@ -137,11 +137,11 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
           PROJECTION (est=4000, rows=40, time=0.000000s) Projections: 42
             PERFECT_HASH_GROUP_BY (est=4000, rows=40, time=0.000000s) Groups: #0
-              PROJECTION (est=8000, rows=6859, time=0.000000s) Projections: CAST(k AS TINYINT)
-                CTE_SCAN (est=8000, rows=6859, time=0.000000s) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+              PROJECTION (est=8000, rows=6858, time=0.000000s) Projections: CAST(k AS TINYINT)
+                CTE_SCAN (est=8000, rows=6858, time=0.000000s) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
         UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: max(#0)
-          PROJECTION (est=8000, rows=6859, time=0.000000s) Projections: v
-            CTE_SCAN (est=8000, rows=6859, time=0.000000s) CTE Index: 0; CTE Mode: DIRECT; Consumer: 1
+          PROJECTION (est=8000, rows=6858, time=0.000000s) Projections: v
+            CTE_SCAN (est=8000, rows=6858, time=0.000000s) CTE Index: 0; CTE Mode: DIRECT; Consumer: 1
 
 query
 EXECUTE rep_prep_cte(10)
@@ -180,17 +180,17 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     CTE (est=1, rows=0, time=0.000000s) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
-      TABLE_SCAN (est=40000, rows=803, time=0.000000s) Table: rep_prep; Projections: v, k
+      TABLE_SCAN (est=40000, rows=802, time=0.000000s) Table: rep_prep; Projections: v, k
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       CROSS_PRODUCT (rows=1, time=0.000000s)
         UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count(#0)
           PROJECTION (est=20000, rows=31, time=0.000000s) Projections: CAST(#0 AS INTEGER)
             PERFECT_HASH_GROUP_BY (est=20000, rows=31, time=0.000000s) Groups: #0
-              PROJECTION (est=40000, rows=803, time=0.000000s) Projections: CAST(v AS TINYINT)
-                CTE_SCAN (est=40000, rows=803, time=0.000000s) CTE Index: 7; CTE Mode: DIRECT; Consumer: 0
+              PROJECTION (est=40000, rows=802, time=0.000000s) Projections: CAST(v AS TINYINT)
+                CTE_SCAN (est=40000, rows=802, time=0.000000s) CTE Index: 7; CTE Mode: DIRECT; Consumer: 0
         UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: max(#0)
-          PROJECTION (est=40000, rows=803, time=0.000000s) Projections: k
-            CTE_SCAN (est=40000, rows=803, time=0.000000s) CTE Index: 7; CTE Mode: DIRECT; Consumer: 1
+          PROJECTION (est=40000, rows=802, time=0.000000s) Projections: k
+            CTE_SCAN (est=40000, rows=802, time=0.000000s) CTE Index: 7; CTE Mode: DIRECT; Consumer: 1
 
 query
 EXECUTE rep_prep_once

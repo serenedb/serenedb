@@ -77,8 +77,14 @@ class Path {
   static bool IsSegment(std::string_view name);
   //! Whether FromString(path).IsRemote(), parsing no URL
   static bool IsRemote(std::string_view path);
-  static std::string_view WithoutQuery(std::string_view path) {
-    return IsRemote(path) ? path.substr(0, path.find('?')) : path;
+  static std::string_view WithoutQuery(std::string_view path,
+                                       bool url_parameters = false) {
+    if (path.starts_with("http://") || path.starts_with("https://") ||
+        path.starts_with("hf://") || path.starts_with("file:/") ||
+        path.starts_with("git://")) {
+      return path.substr(0, path.find_first_of("?#"));
+    }
+    return url_parameters ? path.substr(0, path.find('?')) : path;
   }
 
   std::string ToString() const;

@@ -619,6 +619,8 @@ class FileSystem {
   virtual std::vector<std::string> ListSubSystems();
 
   //! Whether or not a sub-system can handle a specific file path
+  virtual std::string_view ObjectName(
+    const std::string& path, optional_ptr<FileOpener> opener = nullptr);
   virtual bool CanHandleFile(const std::string& fpath);
 
   //! Set the file pointer of a file handle to a specified location. Reads and

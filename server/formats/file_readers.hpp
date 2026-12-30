@@ -36,6 +36,8 @@ inline constexpr std::string_view kMarkdownExtensions[] = {"md", "markdown"};
 bool HasExtension(std::string_view path,
                   std::span<const std::string_view> extensions);
 
+std::string_view ReaderName(ClientContext& context, const std::string& path);
+
 std::unique_ptr<TableFunctionRef> ReaderOf(ClientContext& context,
                                            const std::string& path);
 

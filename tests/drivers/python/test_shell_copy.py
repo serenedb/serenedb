@@ -56,6 +56,18 @@ def _run_shell_with_data(sql: str, stdin_data: bytes, *,
     )
 
 
+def test_import_arrow_stream(tmp_path: Path) -> None:
+    path = tmp_path / "input.arrows"
+    result = _run_shell(
+        f"COPY (SELECT 42 AS id) TO '{path}' (FORMAT arrows);\n"
+        f".import {path} imported\n"
+        "SELECT id FROM imported;\n",
+        extra_args=["-X", "-A", "-t"],
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "42"
+
+
 def test_sniff_csv_compression_options(tmp_path: Path) -> None:
     path = tmp_path / "input.csv"
     path.write_bytes(gzip.compress(b"id,label\n1,one\n2,two\n"))

@@ -287,18 +287,32 @@ std::string FileSystem::GetWorkingDirectory() {
 
 #endif
 
-std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
-  if (Path::IsSegment(b) && Path::IsNormalized(a)) {
+static std::string JoinPathParts(std::string_view a, std::string_view b,
+                                 std::string_view directory) {
+  if (directory.size() == a.size() && Path::IsSegment(b) &&
+      Path::IsNormalized(a)) {
     return absl::StrCat(a, a.back() != '/' ? "/" : "", b);
   }
   // A remote URL may carry a "?query" suffix (object version, requester-pays,
   // an SSE-C key, ...). Appending a path segment after it would bury the query
   // mid-path and corrupt both the query and the object path, so join onto the
   // path without the query and keep the query at the very end.
-  const auto directory = Path::WithoutQuery(a);
   return absl::StrCat(
     Path::FromString(directory).Join(Path::FromString(b)).ToString(),
     a.substr(directory.size()));
+}
+
+std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
+  return JoinPathParts(a, b, Path::WithoutQuery(a, Path::IsRemote(a)));
+}
+
+std::string JoinObjectPath(FileSystem& fs, std::string_view path,
+                           std::string_view child) {
+  if (path.find_first_of("?#") == std::string::npos) {
+    return FileSystem::JoinPath(path, child);
+  }
+  const auto length = fs.ObjectName(std::string(path)).size();
+  return JoinPathParts(path, child, path.substr(0, length));
 }
 
 std::string FileSystem::ConvertSeparators(const std::string& path) {
@@ -947,10 +961,44 @@ std::vector<std::string> FileSystem::ListSubSystems() {
     "%s: Can't list sub systems on a non-virtual file system", GetName());
 }
 
+std::string_view FileSystem::ObjectName(const std::string& path,
+                                        optional_ptr<FileOpener>) {
+  return Path::WithoutQuery(path);
+}
+
 bool FileSystem::CanHandleFile(const std::string& fpath) {
   throw NotImplementedException("%s: CanHandleFile is not implemented!",
                                 GetName());
 }
+
+namespace {
+
+class FormatFileList final : public LazyMultiFileList {
+ public:
+  FormatFileList(std::unique_ptr<MultiFileList> source, std::string extension)
+    : LazyMultiFileList(nullptr),
+      source(std::move(source)),
+      extension(std::move(extension)) {
+    this->source->InitializeScan(scan);
+  }
+
+ private:
+  bool ExpandNextPath(std::vector<OpenFileInfo>& files) const override {
+    if (!source->TakeFiles(scan, files)) {
+      return false;
+    }
+    std::erase_if(files, [&](const OpenFileInfo& file) {
+      return ParseFileNameExtensions(file.path).format != extension;
+    });
+    return true;
+  }
+  double ListedShare() const override { return source->ListedShare(); }
+  std::unique_ptr<MultiFileList> source;
+  std::string extension;
+  mutable MultiFileListScanData scan;
+};
+
+}  // namespace
 
 std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
   const std::string& pattern, const FileGlobInput& input) {
@@ -963,15 +1011,17 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
         throw InternalException(
           "FALLBACK_GLOB requires an extension to be specified");
       }
-      auto files = GlobFiles(JoinPath(JoinPath(pattern, "**"), "*"),
-                             FileGlobOptions::ALLOW_EMPTY);
-      std::erase_if(files, [&](const OpenFileInfo& file) {
-        return ParseFileNameExtensions(file.path).format != input.extension;
-      });
-      if (!files.empty()) {
-        // we found files by globbing the target as if it was a directory -
-        // return them
-        return std::make_unique<SimpleMultiFileList>(std::move(files));
+      auto glob = JoinObjectPath(*this, pattern,
+                                 input.accepts_streams
+                                   ? "**/*"
+                                   : absl::StrCat("**/*.", input.extension));
+      auto files = GlobFilesExtended(glob, FileGlobOptions::ALLOW_EMPTY);
+      if (input.accepts_streams) {
+        files =
+          std::make_unique<FormatFileList>(std::move(files), input.extension);
+      }
+      if (!files->IsEmpty()) {
+        return files;
       }
     }
     if (!input.AllowsEmpty()) {

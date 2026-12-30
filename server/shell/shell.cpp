@@ -31,7 +31,6 @@
 #include <cmath>
 #include <span>
 
-#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/runtime/log/manager.hpp"
@@ -46,6 +45,7 @@
 #include "linenoise/highlighting.hpp"
 #include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/file_readers.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/alter.hpp"
@@ -1703,29 +1703,12 @@ bool ShellState::ImportData(std::span<const std::string> args) {
     return false;
   }
   if (function.empty()) {
-    // derive function to use from file extension
-    // FIXME: get this list from the system somehow
-    irs::containers::FlatHashMap<std::string, std::string> function_map;
-    function_map[".parquet"] = "read_parquet";
-    function_map[".csv"] = "read_csv";
-    function_map[".tsv"] = "read_csv";
-    function_map[".tbl"] = "read_csv";
-    function_map[".json"] = "read_json";
-    function_map[".jsonl"] = "read_json";
-    function_map[".ndjson"] = "read_json";
-    function_map[".avro"] = "read_avro";
-    function_map[".xlsx"] = "read_xlsx";
-
-    auto it = function_map.find(
-      "." + duckdb::ParseFileNameExtensions(file_name).format);
-    if (it != function_map.end()) {
-      function = it->second;
-    } else {
-      // fallback to read_csv
+    function = duckdb::ReaderName(*conn->context, file_name);
+    if (function.empty()) {
       function = "read_csv";
     }
   }
-  if (function == "read_csv" &&
+  if ((function == "read_csv" || function == "read_csv_auto") &&
       generic_parameters.find("ignore_errors") == generic_parameters.end()) {
     generic_parameters["ignore_errors"] = "true";
   }

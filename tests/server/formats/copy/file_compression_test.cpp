@@ -28,6 +28,7 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "server/formats/copy/bind_options.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -57,6 +58,34 @@ TEST(FileCompression, LastPathComponent) {
   EXPECT_TRUE(ParseFileNameExtensions("data.").format.empty());
   EXPECT_EQ(ParseFileNameExtensions(".zst").compression,
             FileCompressionType::ZSTD);
+}
+
+TEST_F(FileCompressionTest, ObjectNameUsesS3Settings) {
+  Connection connection;
+  const std::string path = "s3://bucket/data.csv.gz?s3_region=us-east-1";
+  auto check = [&](bool parameters) {
+    sdb::ConnectionContext::Get(*connection.context)
+      .RunFunctionInTransaction([&] {
+        auto name = FileNameForRead(path, *connection.context);
+        EXPECT_EQ(JoinObjectPath(FileSystem::GetFileSystem(*connection.context),
+                                 path, "child"),
+                  parameters
+                    ? "s3://bucket/data.csv.gz/child?s3_region=us-east-1"
+                    : path + "/child");
+        EXPECT_EQ(name, parameters ? "s3://bucket/data.csv.gz" : path);
+        EXPECT_EQ(ParseFileNameExtensions(name).compression.IsCompressed(),
+                  parameters);
+      });
+  };
+  check(false);
+  const tests::ScopedSetting enabled{"s3_enable_deprecated_url_parameters",
+                                     Value::BOOLEAN(true)};
+  check(true);
+  auto result = connection.Query(
+    "CREATE SECRET pr2977 (TYPE s3, SCOPE 's3://bucket/', "
+    "URL_COMPATIBILITY_MODE true)");
+  ASSERT_FALSE(result->HasError()) << result->GetError();
+  check(false);
 }
 
 TEST_F(FileCompressionTest, ShortSequentialReads) {

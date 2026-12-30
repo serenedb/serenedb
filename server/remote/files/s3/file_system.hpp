@@ -36,6 +36,9 @@ class S3FileSystem final : public RemoteFileSystem {
     : _buffers{buffers} {}
 
   std::string GetName() const final { return "S3FileSystem"; }
+  std::string_view ObjectName(
+    const std::string& path,
+    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool CanHandleFile(const std::string& path) final;
 
   void RemoveFile(const std::string& path,

@@ -669,7 +669,8 @@ TableFunction ReadCSVTableFunction::GetMultiFileFunction(Identifier name) {
   // the multi-file CSV reader is the single-file CSV reader wrapped into a
   // multi-file function
   TableFunctionMultiFileSettings settings;
-  settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "csv");
+  settings.glob_input =
+    FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "csv", true);
   settings.reader_type = "CSV";
   settings.compression_is_file_compression = true;
   // like read_csv, the schema is determined by combining the schemas of up to

@@ -15,7 +15,7 @@
 #include <absl/strings/match.h>
 
 #include "iresearch/io/files/file_name_extensions.hpp"
-#include "iresearch/io/files/opener_file_system.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/path.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -53,35 +53,13 @@ std::string CompressionExtensionFromType(const FileCompressionType& type) {
     "Compression Extension of file compression type is not implemented");
 }
 
-std::string_view FilePathWithoutQuery(std::string_view path) {
-  if (path.starts_with("http://") || path.starts_with("https://") ||
-      path.starts_with("hf://") || path.starts_with("file:/") ||
-      path.starts_with("git://")) {
-    return path.substr(0, path.find_first_of("?#"));
+std::string_view FileNameForRead(const std::string& path,
+                                 QueryContext context) {
+  if (context.Valid() && path.contains('?') && Path::IsRemote(path)) {
+    return FileSystem::GetFileSystem(*context.GetClientContext())
+      .ObjectName(path);
   }
-  return path;
-}
-
-std::string_view FileNameForRead(std::string_view path, QueryContext context) {
-  if (context.Valid() && path.contains('?') &&
-      (path.starts_with("s3://") || path.starts_with("gs://") ||
-       path.starts_with("gcs://") || path.starts_with("r2://"))) {
-    const auto* files = dynamic_cast<const OpenerFileSystem*>(
-      &context.GetClientContext()->file_system);
-    if (!files) {
-      return path;
-    }
-    const auto enabled = [opener = files->GetOpener()](const Identifier& key) {
-      Value value;
-      return FileOpener::TryGetCurrentSetting(opener, key, value) &&
-             !value.IsNull() && value.GetValue<bool>();
-    };
-    if (enabled("s3_enable_deprecated_url_parameters") &&
-        !enabled("s3_url_compatibility_mode")) {
-      return path.substr(0, path.find('?'));
-    }
-  }
-  return path;
+  return Path::WithoutQuery(path);
 }
 
 namespace {
@@ -93,7 +71,7 @@ struct FileNameParts {
 };
 
 FileNameParts SplitFileName(std::string_view path) {
-  path = FilePathWithoutQuery(path);
+  path = Path::WithoutQuery(path);
   auto authority = path.find("://");
   if (authority != std::string::npos &&
       (Path::IsRemote(path) || path.starts_with("file://")) &&

@@ -72,14 +72,8 @@ bool ConsumeSuffixIgnoreCase(std::string_view& name, std::string_view suffix) {
 
 struct PossibleNames {
   explicit PossibleNames(std::string_view path) {
-    path = FilePathWithoutQuery(path);
     Add(path);
-    auto query = path.find_first_of("?#");
-    const auto file = path.substr(0, query);
-    for (; query != std::string_view::npos;
-         query = path.find_first_of("?#", query + 1)) {
-      Add(path.substr(0, query));
-    }
+    const auto file = path;
     const auto revision = file.rfind('@');
     if (revision != std::string_view::npos &&
         file.find_first_of("/\\", revision) == std::string_view::npos) {
@@ -109,8 +103,7 @@ bool HasExtension(std::string_view path,
   return PossibleNames{path}.Have(extensions);
 }
 
-std::unique_ptr<TableFunctionRef> ReaderOf(ClientContext& context,
-                                           const std::string& path) {
+std::string_view ReaderName(ClientContext& context, const std::string& path) {
   const PossibleNames names{FileNameForRead(path, context)};
   const auto* reader = absl::c_find_if(kReaders, [&](const FileReader& each) {
     return names.Have(each.extensions);
@@ -118,13 +111,22 @@ std::unique_ptr<TableFunctionRef> ReaderOf(ClientContext& context,
   if (reader == std::end(kReaders) ||
       !sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::TableFunction,
                                           reader->function)) {
+    return {};
+  }
+  return reader->function;
+}
+
+std::unique_ptr<TableFunctionRef> ReaderOf(ClientContext& context,
+                                           const std::string& path) {
+  auto reader = ReaderName(context, path);
+  if (reader.empty()) {
     return nullptr;
   }
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   arguments.push_back(ConstantExpression::String(path));
   auto call = std::make_unique<TableFunctionRef>();
   call->function = FunctionExpression::Builtin(
-    reader->function, std::move(arguments), sdb::catalog::Kind::TableFunction);
+    reader, std::move(arguments), sdb::catalog::Kind::TableFunction);
   if (!FileSystem::HasGlob(path)) {
     call->alias = FileSystem::GetFileSystem(context).ExtractBaseName(path);
   }

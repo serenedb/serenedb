@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/io/files/compression_type.hpp"
-#include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/runtime/query_context.hpp"
 
@@ -32,9 +32,10 @@ struct FileNameExtensions {
   FileCompressionType compression;
 };
 
-std::string_view FilePathWithoutQuery(std::string_view path);
+std::string JoinObjectPath(FileSystem& fs, std::string_view path,
+                           std::string_view child);
 std::string_view FilePathWithoutCompression(std::string_view path);
-std::string_view FileNameForRead(std::string_view path, QueryContext context);
+std::string_view FileNameForRead(const std::string& path, QueryContext context);
 FileNameExtensions ParseFileNameExtensions(std::string_view path);
 
 inline const FileCompressionType& ReadCompression(const OpenFileInfo& file,
@@ -42,11 +43,5 @@ inline const FileCompressionType& ReadCompression(const OpenFileInfo& file,
   return flags.Compression().IsAutoDetect() ? file.ReadCompression()
                                             : flags.Compression();
 }
-
-class FileSystem;
-class CompressedFileSystem;
-optional_ptr<CompressedFileSystem> CompressionCandidate(
-  FileSystem& fs, const std::string& path, const FileCompressionType& mode,
-  QueryContext context);
 
 }  // namespace duckdb

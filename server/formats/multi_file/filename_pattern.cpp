@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -103,7 +104,7 @@ std::string FilenamePattern::CreateFilename(FileSystem& fs,
           throw InternalException("Unsupported type for Filename Pattern");
       }
     });
-  return fs.JoinPath(path, absl::StrCat(name, ".", extension));
+  return JoinObjectPath(fs, path, absl::StrCat(name, ".", extension));
 }
 
 bool FilenamePattern::HasUUID() const {

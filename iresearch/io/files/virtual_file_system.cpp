@@ -24,6 +24,7 @@
 #include "iresearch/io/files/gzip_file_system.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/io/files/pipe_file_system.hpp"
 #include "iresearch/io/files/zstd_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -98,7 +99,7 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
         continue;
       }
       if (!lower_path) {
-        lower_path = absl::AsciiStrToLower(FilePathWithoutQuery(filepath));
+        lower_path = absl::AsciiStrToLower(Path::WithoutQuery(filepath));
       }
       if (fs->CanHandleFile(*lower_path)) {
         return fs;

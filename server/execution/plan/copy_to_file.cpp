@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/copy/batch_copy_to_file.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -33,7 +34,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
     auto& fs = FileSystem::GetFileSystem(context);
     auto path = StringUtil::GetFilePath(op.file_path);
     auto base = StringUtil::GetFileName(op.file_path);
-    op.file_path = fs.JoinPath(path, absl::StrCat("tmp_", base));
+    op.file_path = JoinObjectPath(fs, path, absl::StrCat("tmp_", base));
   }
   bool preserve_insertion_order =
     PhysicalPlanGenerator::PreserveInsertionOrder(context, plan);

@@ -15,11 +15,12 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_list.hpp"
-#include "iresearch/io/files/file_name_extensions.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/formats/json/engine.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -467,7 +468,8 @@ TableFunction JSONFunctions::GetJSONTableFunction(
   auto single_file_function =
     GetReadSingleJSONFileTableFunction(std::move(function_info));
   TableFunctionMultiFileSettings settings;
-  settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "json");
+  settings.glob_input =
+    FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "json", true);
   settings.reader_type = "JSON";
   settings.compression_is_file_compression = true;
   // the schema is determined by combining the schemas of up to 32 files - the

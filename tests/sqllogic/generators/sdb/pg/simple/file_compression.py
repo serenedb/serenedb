@@ -20,6 +20,9 @@ for fmt, reader in (("csv", "read_csv"), ("json", "read_json"),
         for path in (packed, forced):
             t.statement(f"COPY (SELECT content FROM read_blob('{raw}')) TO '{path}' "
                         f"(FORMAT blob, COMPRESSION {codec})")
+        if codec == "gzip" and fmt in ("csv", "json", "parquet"):
+            t.expect(f"SELECT count(*) AS n FROM {reader}('${{__TEST_DIR__}}')",
+                     ["n"], [[1 if fmt == "parquet" else 2]])
         if fmt != "parquet":
             single = f"read_single_{reader.removeprefix('read_')}_file"
             t.expect(f"SELECT sum(id) AS total FROM {single}('{forced}', file_compression='{codec}') AS r(id)",
@@ -151,5 +154,11 @@ t.statement(f"PREPARE reread_pg AS SELECT count(*) AS n, sum(id) AS total FROM "
 t.expect("EXECUTE reread_pg", ["n", "total"], expected)
 t.error(f"SELECT * FROM read_binary('{raw}', {columns}, file_compression=NULL)", "non-NULL codec")
 t.error(f"COPY imported FROM '{raw}' (FORMAT binary, FILE_COMPRESSION 'bad_codec')", "file_compression")
+
+ambiguous = f"{root}.csv#v2.parquet"
+t.statement(f"COPY (SELECT 42 AS id) TO '{ambiguous}' (FORMAT parquet)")
+t.expect(f"SELECT id FROM '{ambiguous}'", ["id"], [[42]])
+t.statement(f"COPY imported FROM '{ambiguous}'")
+t.expect("SELECT id FROM imported", ["id"], [[42]])
 
 t.write()

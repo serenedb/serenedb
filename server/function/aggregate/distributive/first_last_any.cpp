@@ -13,7 +13,6 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -495,32 +494,7 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstFunction(const LogicalType& type);
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetDecimalFirstFunction(const LogicalType& type) {
-  D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-  switch (type.InternalType()) {
-    case PhysicalType::INT16:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::SMALLINT);
-    case PhysicalType::INT32:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::INTEGER);
-    case PhysicalType::INT64:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::BIGINT);
-    default:
-      return GetFirstFunction<LAST, SKIP_NULLS>(LogicalType::HUGEINT);
-  }
-}
-template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    type.Verify();
-    AggregateFunction function =
-      GetDecimalFirstFunction<LAST, SKIP_NULLS>(type);
-    function.GetSignature().GetParameter(0).SetType(type);
-    function.SetReturnType(type);
-    return function;
-  }
   switch (type.InternalType()) {
     case PhysicalType::BOOL:
     case PhysicalType::INT8:
@@ -569,42 +543,11 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-std::unique_ptr<FunctionData> BindDecimalFirst(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto decimal_type = arguments[0]->GetReturnType();
-  auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetFirstFunction<LAST, SKIP_NULLS>(decimal_type));
-  function.SetName(std::move(name));
-  function.SetDistinctDependent(
-    AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
-  function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);
-  function.SetSingleValueIdentity(true);
-  function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-  function.SetReturnType(decimal_type);
-  return nullptr;
-}
-
-template<bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstOperator(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    throw InternalException("FIXME: this shouldn't happen...");
-  }
-  return GetFirstFunction<LAST, SKIP_NULLS>(type);
-}
-
-template<bool LAST, bool SKIP_NULLS>
 std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  auto input_type = arguments[0]->GetReturnType();
   auto name = function.GetName();
-  function.ReplaceImplementation(
-    GetFirstOperator<LAST, SKIP_NULLS>(input_type));
+  function.ReplaceImplementation(GetFirstFunction<LAST, SKIP_NULLS>(
+    input.GetArguments()[0]->GetReturnType()));
   function.SetName(std::move(name));
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
@@ -615,40 +558,27 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
 }
 
 template<bool LAST, bool SKIP_NULLS>
-void AddFirstOperator(AggregateFunctionSet& set) {
-  AggregateFunction decimal_fun({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                nullptr, nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindDecimalFirst<LAST, SKIP_NULLS>);
-  decimal_fun.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
-  set.AddFunction(decimal_fun);
-
-  AggregateFunction any_fun({}, LogicalType::ANY, nullptr, nullptr, nullptr,
-                            nullptr, nullptr,
-                            FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                            nullptr, BindFirst<LAST, SKIP_NULLS>);
-  any_fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
-  set.AddFunction(any_fun);
+AggregateFunction FirstOfAnyType() {
+  AggregateFunction function({}, LogicalType::ANY, nullptr, nullptr, nullptr,
+                             nullptr, nullptr,
+                             FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                             nullptr, BindFirst<LAST, SKIP_NULLS>);
+  function.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
+  return function;
 }
 
 }  // namespace
 
-AggregateFunctionSet FirstFun::GetFunctions() {
-  AggregateFunctionSet first("first");
-  AddFirstOperator<false, false>(first);
-  return first;
+AggregateFunction FirstFun::GetFunction() {
+  return FirstOfAnyType<false, false>();
 }
 
-AggregateFunctionSet LastFun::GetFunctions() {
-  AggregateFunctionSet last("last");
-  AddFirstOperator<true, false>(last);
-  return last;
+AggregateFunction LastFun::GetFunction() {
+  return FirstOfAnyType<true, false>();
 }
 
-AggregateFunctionSet AnyValueFun::GetFunctions() {
-  AggregateFunctionSet any_value("any_value");
-  AddFirstOperator<false, true>(any_value);
-  return any_value;
+AggregateFunction AnyValueFun::GetFunction() {
+  return FirstOfAnyType<false, true>();
 }
 
 }  // namespace duckdb

@@ -4,7 +4,7 @@
         "parameters": "arg",
         "description": "Returns the first non-NULL value from arg. This function is affected by ordering.",
         "example": "",
-        "type": "aggregate_function_set"
+        "type": "aggregate_function"
     },
     {
         "name": "approx_count_distinct",
@@ -154,7 +154,7 @@
         "parameters": "arg",
         "description": "Returns the first value (NULL or non-NULL) from arg. This function is affected by ordering.",
         "example": "first(A)",
-        "type": "aggregate_function_set",
+        "type": "aggregate_function",
         "aliases": [
             "arbitrary"
         ]
@@ -175,7 +175,7 @@
         "parameters": "arg",
         "description": "Returns the last value of a column. This function is affected by ordering.",
         "example": "last(A)",
-        "type": "aggregate_function_set"
+        "type": "aggregate_function"
     },
     {
         "name": "max",

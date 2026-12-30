@@ -533,6 +533,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
   std::atomic<bool> initialized;
   const PhysicalCopyToFile& op;
   ClientContext& context;
+  const CopyOutputFile output_file;
   //! Destroy after file states so their handles close before cleanup.
   CopyOutputLifecycle output_lifecycle;
 
@@ -3864,6 +3865,7 @@ CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile& op_p,
   : initialized(false),
     op(op_p),
     context(context_p),
+    output_file(context_p, op.file_path, op.temp_file),
     output_lifecycle(context_p),
     prepare_global_state(nullptr),
     create_file_state_fun([&](FileStateHandle& file_state) ABSL_LOCKS_EXCLUDED(
@@ -3885,7 +3887,7 @@ void CopyToFileGlobalState::Initialize() {
   if (initialized) {
     return;
   }
-  RequestFileState(global_state, op.file_path);
+  RequestFileState(global_state, output_file.Path());
   initialized = true;
 }
 
@@ -4278,28 +4280,6 @@ std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext& context,
     0, file_path.find_last_not_of(fs.PathSeparator(file_path)) + 1);
 }
 
-void PhysicalCopyToFile::MoveTmpFile(ClientContext& context,
-                                     const std::string& tmp_file_path) {
-  auto& fs = FileSystem::GetFileSystem(context);
-  auto file_path = GetNonTmpFile(context, tmp_file_path);
-  fs.MoveFile(tmp_file_path, file_path);
-}
-
-std::string PhysicalCopyToFile::GetNonTmpFile(
-  ClientContext& context, const std::string& tmp_file_path) {
-  auto& fs = FileSystem::GetFileSystem(context);
-
-  auto path = StringUtil::GetFilePath(tmp_file_path);
-  auto base = StringUtil::GetFileName(tmp_file_path);
-
-  auto prefix = base.find("tmp_");
-  if (prefix == 0) {
-    base = base.substr(4);
-  }
-
-  return fs.JoinPath(path, base);
-}
-
 void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
                                           CopyToFileInfo& info) {
   auto& file_stats = *info.file_stats;
@@ -4386,8 +4366,8 @@ std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(
   }
 
   auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
-  state->output_gate =
-    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
+  state->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
+    state->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     state->Initialize();
@@ -4625,12 +4605,11 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(
   gstate.TryFinalizeOwnedFileState();
   gstate.WaitForLifecycleTasks();
 
-  if (use_tmp_file) {
-    D_ASSERT(!per_thread_output);
-    D_ASSERT(!partition_output);
-    D_ASSERT(!file_size_bytes.IsValid());
-    D_ASSERT(!Rotate());
-    MoveTmpFile(context, file_path);
+  if (gstate.initialized) {
+    gstate.output_file.MoveToTarget();
+    for (const auto& file : gstate.output_files.GetWrittenFiles()) {
+      file->file_path = file_path;
+    }
   }
   gstate.MarkSuccessful();
 
@@ -4762,10 +4741,6 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
     for (idx_t i = 0; i < count; i++) {
       auto& file_entry =
         gstate.output_files.GetWrittenFile(source_state.offset + i);
-      if (use_tmp_file) {
-        file_entry.file_path =
-          GetNonTmpFile(context.client, file_entry.file_path);
-      }
       ReturnStatistics(chunk, file_entry);
     }
     source_state.offset += count;
@@ -4784,12 +4759,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
         Value::BIGINT(NumericCast<int64_t>(gstate.rows_copied.load())));
       std::vector<Value> file_name_list;
       for (auto& file_info : gstate.output_files.GetWrittenFiles()) {
-        if (use_tmp_file) {
-          file_name_list.emplace_back(
-            GetNonTmpFile(context.client, file_info->file_path));
-        } else {
-          file_name_list.emplace_back(file_info->file_path);
-        }
+        file_name_list.emplace_back(file_info->file_path);
       }
       chunk.data[1].Append(
         Value::LIST(LogicalType::VARCHAR, std::move(file_name_list)));

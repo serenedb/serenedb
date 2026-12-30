@@ -461,9 +461,6 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
   if (!scan.location.empty()) {
     AllowLocation(scan.location);
   }
-  if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
   auto virtual_columns =
     scan.function.get_virtual_columns
       ? scan.function.get_virtual_columns(context, scan.bind_data.get())

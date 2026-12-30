@@ -3191,12 +3191,21 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   }
 
   const auto middle = blocks.size() / 2;
-  for (const irs::codecs::CodesPlace guess :
-       {irs::codecs::CodesPlace{}, codes_place, {.begin = 0.5, .end = 0.6}}) {
+  const std::array guesses{irs::codecs::CodesPlace{}, codes_place,
+                           irs::codecs::CodesPlace{.begin = 0.5, .end = 0.6}};
+  for (const auto& guess : guesses) {
     codes_place = guess;
     mapping.prefetched.clear();
     ASSERT_NO_FATAL_FAILURE(check_values_from(middle));
     EXPECT_EQ(asked().pages, 0);
+  }
+
+  const auto unread = unread_from(0);
+  for (const auto& guess : guesses) {
+    codes_place = guess;
+    duckdb::PageResidency::Invalidate();
+    ASSERT_NO_FATAL_FAILURE(check_values_from(middle, true));
+    EXPECT_EQ(unread_from(0), unread);
   }
 
   ASSERT_NO_FATAL_FAILURE(forget());

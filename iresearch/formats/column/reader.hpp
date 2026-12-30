@@ -511,12 +511,19 @@ class ColumnReader {
                  ScanState* s) const noexcept;
   void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
                       ScanState* s) const;
-  bool HasReadHeader(size_t block,
-                     const duckdb::InputFile& file) const noexcept;
+  struct BlockNote {
+    std::atomic<uint32_t> different_rows{0};
+    std::atomic<uint64_t> codes{0};
+  };
+
+  BlockNote& NoteOf(size_t block) const;
+  std::optional<duckdb::FileRange> KnownCodes(
+    size_t block, const ScanColumn& column) const noexcept;
   duckdb::FileRange CodesOf(size_t block, const duckdb::InputFile& file,
                             const ScanColumn& column) const;
-  duckdb::FileRange GuessCodes(size_t block, const duckdb::InputFile& file,
-                               const ScanState& s) const noexcept;
+  duckdb::FileRange LeaveOut(size_t block,
+                             const duckdb::FileRange& codes) const noexcept;
+  duckdb::FileRange GuessCodes(size_t block, const ScanState& s) const noexcept;
   bool ReadaheadValues(size_t block, const duckdb::InputFile& file,
                        ScanState& s) const noexcept;
   void PrefetchValues(size_t block, const ReadContext& ctx, ScanState& s) const;
@@ -584,7 +591,7 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  Lazy<std::unique_ptr<std::atomic<uint32_t>[]>> _different_rows;
+  Lazy<std::unique_ptr<BlockNote[]>> _notes;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

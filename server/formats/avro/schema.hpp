@@ -103,7 +103,7 @@ struct AvroType {
             duckdb_type = LogicalType::MAP(key_type, value_type);
             MultiFileColumnDefinition key_value("key_value", element.type);
             key_value.children = std::move(element.children);
-            children.push_back(key_value);
+            children.push_back(std::move(key_value));
           } else {
             duckdb_type = LogicalType::LIST(element.type);
             children.push_back(std::move(element));
@@ -121,7 +121,7 @@ struct AvroType {
           MultiFileColumnDefinition key_value("key_value", key_value_type);
           key_value.children.push_back(std::move(key));
           key_value.children.push_back(std::move(value));
-          children.push_back(key_value);
+          children.push_back(std::move(key_value));
         }
         break;
       }

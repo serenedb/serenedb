@@ -40,14 +40,6 @@ using catalog::Kind;
 using catalog::NameSet;
 using catalog::RemoteKind;
 
-template<NameSet kSet, Kind... kKinds>
-CatalogRows<ListedObject> ListLocal(ClientContext& context,
-                                    TableFunctionInitInput& input) {
-  auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, listed, kSet, {kKinds...});
-  return {std::move(listed), std::move(rows)};
-}
-
 const catalog::TableDefinition* TableOf(const ListedObject& row) {
   return row.object ? row.object->If<catalog::TableDefinition>() : nullptr;
 }
@@ -117,15 +109,6 @@ constexpr std::tuple kTableColumns{
   Col{"sql", listed::kSql},
 };
 
-CatalogRows<ListedObject> ListTables(ClientContext& context,
-                                     TableFunctionInitInput& input) {
-  auto listed = ListCatalog(context, input);
-  auto rows =
-    ListObjects(context, listed, NameSet::Relations,
-                {Kind::Table, Kind::SystemTable}, {RemoteKind::Table});
-  return {std::move(listed), std::move(rows)};
-}
-
 std::optional<size_t> CountViewColumns(ClientContext& context,
                                        const ListedObject& row) {
   return row.remote
@@ -150,14 +133,6 @@ constexpr std::tuple kViewColumns{
         return static_cast<bool>(CountViewColumns(context, row));
       }},
 };
-
-CatalogRows<ListedObject> ListViews(ClientContext& context,
-                                    TableFunctionInitInput& input) {
-  auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, listed, NameSet::Relations, {Kind::View},
-                          {RemoteKind::View});
-  return {std::move(listed), std::move(rows)};
-}
 
 const catalog::SequenceDefinition& SequenceOf(const ListedObject& row) {
   return row.object->As<catalog::SequenceDefinition>();
@@ -315,16 +290,24 @@ CatalogRows<ListedTrigger> ListTriggers(ClientContext& context,
 }  // namespace
 
 TableFunction SdbTables() {
-  return CatalogListing<kTableColumns, ListTables>("sdb_tables");
+  return CatalogListing<
+    kTableColumns,
+    ListCatalogObjects<NameSet::Relations,
+                       std::array{Kind::Table, Kind::SystemTable},
+                       std::array{RemoteKind::Table}>>("sdb_tables");
 }
 
 TableFunction SdbViews() {
-  return CatalogListing<kViewColumns, ListViews>("sdb_views");
+  return CatalogListing<
+    kViewColumns, ListCatalogObjects<NameSet::Relations, std::array{Kind::View},
+                                     std::array{RemoteKind::View}>>(
+    "sdb_views");
 }
 
 TableFunction SdbSequences() {
-  return CatalogListing<kSequenceColumns,
-                        ListLocal<NameSet::Relations, Kind::Sequence>>(
+  return CatalogListing<
+    kSequenceColumns,
+    ListCatalogObjects<NameSet::Relations, std::array{Kind::Sequence}>>(
     "sdb_sequences");
 }
 

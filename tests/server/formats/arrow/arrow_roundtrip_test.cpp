@@ -78,7 +78,7 @@ struct ArrowRoundtripTest : testing::Test {
     while (auto chunk = result->Fetch()) {
       input.push_back(std::move(chunk));
     }
-    ExportChunks(count, IdentifiersToStrings(result->GetNames()));
+    ExportChunks(count, result->GetNames());
   }
 
   template<typename MakeValue>
@@ -92,23 +92,20 @@ struct ArrowRoundtripTest : testing::Test {
     chunk->SetChildCardinality(count);
     input.clear();
     input.push_back(std::move(chunk));
-    ExportChunks(count, {"v"});
+    ExportChunks(count, {Identifier("v")});
     ASSERT_STREQ(schema->children[0]->format, "+s");
     ASSERT_EQ(schema->children[0]->n_children, 2);
   }
 
-  void ExportChunks(idx_t count, const std::vector<std::string>& names) {
+  void ExportChunks(idx_t count, const std::vector<Identifier>& names) {
     ASSERT_FALSE(input.empty());
     connection.context->RunFunctionInTransaction([&] {
       const auto types = input.front()->GetTypes();
       auto properties = connection.context->GetClientProperties();
-      schema.reset();
-      ArrowConverter::ToArrowSchema(schema.get(), types, names, properties);
-      ArrowAppender appender{
-        types, count, properties,
-        ArrowTypeExtensionData::GetExtensionTypes(*connection.context, types)};
+      schema = ToArrowSchema(types, names, properties);
+      ArrowAppender appender{types, count, properties};
       for (auto& chunk : input) {
-        appender.Append(*chunk, 0, chunk->size(), chunk->size());
+        appender.Append(*chunk, 0, chunk->size());
       }
       batch.reset();
       batch.arrow_array = appender.Finalize();
@@ -119,10 +116,8 @@ struct ArrowRoundtripTest : testing::Test {
 
   void Check(const ArrowSchema& fields, const ArrowArray& data) {
     ArrowTableSchema table;
-    ArrowTableFunction::PopulateArrowTableSchema(*connection.context, table,
-                                                 fields);
-    ArrowScanLocalState state{std::make_unique<ArrowArrayWrapper>(),
-                              *connection.context};
+    ArrowTableFunction::PopulateArrowTableSchema(table, fields);
+    ArrowScanLocalState state;
     state.chunk->arrow_array = data;
     state.chunk->arrow_array.release = nullptr;
     DataChunk output;
@@ -298,7 +293,7 @@ TEST_F(ArrowRoundtripTest, variant_rejects_unsupported_storage) {
   field.children = children;
   const auto expect_error = [&](std::string_view message) {
     try {
-      ArrowType::GetArrowLogicalType(*connection.context, field);
+      ArrowType::GetArrowLogicalType(field);
       FAIL() << "Expected " << message;
     } catch (const std::exception& e) {
       EXPECT_TRUE(std::string_view{e.what()}.contains(message)) << e.what();

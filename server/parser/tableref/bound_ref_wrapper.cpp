@@ -13,12 +13,6 @@
 
 namespace duckdb {
 
-BoundRefWrapper::BoundRefWrapper(BoundStatement bound_ref_p,
-                                 std::shared_ptr<Binder> binder_p)
-  : TableRef(TableReferenceType::BOUND_TABLE_REF),
-    bound_ref(std::move(bound_ref_p)),
-    binder(std::move(binder_p)) {}
-
 std::string BoundRefWrapper::ToString() const {
   throw InternalException("Method not implemented for BoundRefWrapper");
 }

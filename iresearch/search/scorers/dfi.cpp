@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <span>
 #include <string_view>
 
@@ -110,7 +111,7 @@ struct Measure<DFIMeasure::ChiSquared> {
 template<DFIMeasure M>
 struct DFIFormula {
   IRS_FORCE_INLINE score_t operator()(score_t tf, score_t dl) const noexcept {
-    constexpr score_t kInvLn2 = 1.4426950408889634f;
+    constexpr auto kInvLn2 = std::numbers::log2e_v<score_t>;
     const score_t expected = ratio * dl;
     score_t r = 0.f;
     if (tf > expected && expected > 0.f) {
@@ -126,7 +127,7 @@ struct DFIFormula {
 template<DFIMeasure M>
 struct DFITermsFormula {
   IRS_FORCE_INLINE score_t operator()(score_t tf, score_t dl) const noexcept {
-    constexpr double kInvLn2 = 1.4426950408889634;
+    constexpr auto kInvLn2 = std::numbers::log2e;
     if (tf <= min_ratio * dl) {
       return 0.f;
     }

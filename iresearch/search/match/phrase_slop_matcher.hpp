@@ -38,6 +38,7 @@
 #include "iresearch/search/match/phrase_scaled_matcher.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs {
@@ -88,7 +89,7 @@ MatchResult SweepOf(Cursors& cur, std::span<const int64_t> offsets,
   SDB_ASSERT(n == offsets.size());
 
   [[maybe_unused]] std::array<int64_t, kStatic ? N : 1> inplace;
-  auto& shift = [&]() -> auto& {
+  auto& shift = [&] -> auto& {
     if constexpr (kStatic) {
       return inplace;
     } else {

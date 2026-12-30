@@ -58,7 +58,7 @@ bool WorkerSlots::Ready(const std::atomic<bool>& cancelled) const {
 bool WorkerSlots::Acquire(const std::atomic<bool>& cancelled) {
   duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&_mutex};
-  const auto ready = [&]() ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  const auto ready = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
     return Ready(cancelled);
   };
   while (!cancelled.load(std::memory_order_acquire)) {

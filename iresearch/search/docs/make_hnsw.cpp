@@ -25,6 +25,7 @@
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/queries/hnsw.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs::docs {

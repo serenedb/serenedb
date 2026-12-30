@@ -93,7 +93,7 @@ inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 template<>
 struct BitsetNode<count::Root::ptr> {
   static count::Root::ptr Make(FoldPtr set, TableFilter* table) {
-    if (table != nullptr) {
+    if (table) {
       return std::make_unique<count::BooleanBitset<TableFilter*>>(
         std::move(set), table);
     }

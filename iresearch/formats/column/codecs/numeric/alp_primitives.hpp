@@ -75,7 +75,7 @@ inline constexpr uint32_t kWordReach = sizeof(uint64_t) - 1;
 inline constexpr uint32_t kRowGroupSamples = 8;
 inline constexpr uint16_t kSamplesPerVector = 32;
 inline constexpr uint32_t kRowGroupSamplesJump =
-  (DEFAULT_ROW_GROUP_SIZE / kRowGroupSamples) / STANDARD_VECTOR_SIZE;
+  (duckdb::DEFAULT_ROW_GROUP_SIZE / kRowGroupSamples) / STANDARD_VECTOR_SIZE;
 inline constexpr double kCompactBlockThreshold = 0.80;
 
 template<typename T>

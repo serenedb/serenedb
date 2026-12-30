@@ -87,9 +87,7 @@ struct LiveNorms {
     values.insert(values.end(), rows, value);
   }
 
-  void Write(std::span<const uint32_t> chunk) {
-    values.insert(values.end(), chunk.begin(), chunk.end());
-  }
+  void Write(std::span<const uint32_t> chunk) { values.append_range(chunk); }
 
   std::vector<uint32_t> values;
 };

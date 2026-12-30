@@ -44,7 +44,14 @@ class LogicalGet : public LogicalOperator {
              std::unique_ptr<FunctionData> bind_data,
              std::vector<LogicalType> returned_types,
              std::vector<Identifier> returned_names,
-             virtual_column_map_t virtual_columns = virtual_column_map_t());
+             virtual_column_map_t virtual_columns_p = virtual_column_map_t())
+    : LogicalOperator(LogicalOperatorType::LOGICAL_GET),
+      table_index(table_index),
+      function(std::move(function)),
+      bind_data(std::move(bind_data)),
+      returned_types(std::move(returned_types)),
+      names(std::move(returned_names)),
+      virtual_columns(std::move(virtual_columns_p)) {}
 
   //! Whether the source invocation requested an ordinality column
   OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
@@ -122,11 +129,13 @@ class LogicalGet : public LogicalOperator {
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;
 
  public:
-  void SetColumnIds(std::vector<ColumnIndex>&& column_ids);
+  void SetColumnIds(std::vector<ColumnIndex>&& column_ids) {
+    this->column_ids = std::move(column_ids);
+  }
   ProjectionIndex AddColumnId(column_t column_id);
   ProjectionIndex TryGetProjectionIndex(idx_t col_idx) const;
-  const std::vector<ColumnIndex>& GetColumnIds() const;
-  std::vector<ColumnIndex>& GetMutableColumnIds();
+  const std::vector<ColumnIndex>& GetColumnIds() const { return column_ids; }
+  std::vector<ColumnIndex>& GetMutableColumnIds() { return column_ids; }
   std::vector<ColumnBinding> GetColumnBindings() override;
   idx_t EstimateCardinality(ClientContext& context) override;
   //! Estimate cardinality from the source without using this operator's cached
@@ -153,7 +162,9 @@ class LogicalGet : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   const ColumnIndex& GetColumnIndex(ColumnBinding binding) const;
-  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const;
+  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const {
+    return GetColumnIndex(ColumnBinding(table_index, proj_index));
+  }
 
   static optional_ptr<LogicalGet> TopNConsumer(LogicalOperator& input,
                                                idx_t order_count,

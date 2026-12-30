@@ -118,8 +118,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
                                  conjuncted_expressions[child_idx]);
   }
 
-  auto derived_filter = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> derived;
   for (auto& entry : conjuncted_expressions[0]) {
     auto derived_entry_filter = std::make_unique<BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_OR);
@@ -146,29 +145,18 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
       continue;  // Expression must show up in every entry
     }
 
-    derived_filter->GetChildrenMutable().push_back(
-      std::move(derived_entry_filter));
+    derived.push_back(std::move(derived_entry_filter));
   }
 
-  if (derived_filter->GetChildrenMutable().empty()) {
+  if (derived.empty()) {
     return nullptr;  // Could not derive filters that can be pushed down
   }
 
   // Add the derived expression to the original expression with an AND
-  std::unique_ptr<Expression> result =
-    std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
-  auto& result_conjunction = downCast<BoundConjunctionExpression>(*result);
-  result_conjunction.GetChildrenMutable().push_back(conjunction.Copy());
-
-  if (derived_filter->GetChildrenMutable().size() == 1) {
-    result_conjunction.GetChildrenMutable().push_back(
-      std::move(derived_filter->GetChildrenMutable()[0]));
-  } else {
-    result_conjunction.GetChildrenMutable().push_back(
-      std::move(derived_filter));
-  }
-  return result;
+  return std::make_unique<BoundConjunctionExpression>(
+    ExpressionType::CONJUNCTION_AND, conjunction.Copy(),
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                       std::move(derived)));
 }
 
 }  // namespace duckdb

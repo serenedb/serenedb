@@ -26,6 +26,7 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

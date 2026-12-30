@@ -20,11 +20,7 @@
 namespace duckdb {
 
 class VectorCache;
-class DictionaryBuffer;
 class DictionaryEntry;
-class VectorStringBuffer;
-class VectorStructBuffer;
-class VectorListBuffer;
 struct SelCache;
 enum class VectorConstructorAction;
 
@@ -57,11 +53,12 @@ class Vector {
   //! Create a non-owning vector that references the specified data
   Vector(LogicalType type, data_ptr_t dataptr, idx_t count);
   //! Create a vector with an explicitly created vector buffer
-  Vector(LogicalType type, std::shared_ptr<VectorBuffer> buffer);
+  Vector(LogicalType type_p, std::shared_ptr<VectorBuffer> buffer_p)
+    : type(std::move(type_p)), buffer(std::move(buffer_p)) {}
   // Copying of vectors is not
   Vector(const Vector& other) = delete;
   // but moving of vectors is allowed
-  Vector(Vector&& other) noexcept;
+  Vector(Vector&& other) noexcept = default;
 
  public:
   idx_t size() const {  // NOLINT
@@ -148,21 +145,27 @@ class Vector {
   void Verify(const SelectionVector& sel, idx_t count) const;
 
   //! Returns the [index] element of the Vector as a Value.
-  Value GetValue(idx_t index) const;
+  Value GetValue(idx_t index) const { return GetValue(*this, index); }
   //! Sets the [index] element of the Vector to the specified Value.
   void SetValue(idx_t index, const Value& val);
 
-  void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data);
+  void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data) {
+    buffer->AddAuxiliaryData(std::move(data));
+  }
   void AddHeapReference(const Vector& other);
 
   void Append(const Value& value, VectorAppendMode append_mode =
-                                    VectorAppendMode::ERROR_ON_NO_SPACE);
+                                    VectorAppendMode::ERROR_ON_NO_SPACE) {
+    buffer->AppendValue(GetType(), value, append_mode);
+  }
   void Append(
     const Vector& source, idx_t count,
     VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
   void Append(
     const Vector& source, const SelectionVector& sel, idx_t count,
-    VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);
+    VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE) {
+    buffer->Append(source, sel, count, append_mode);
+  }
   void Copy(const Vector& source, const SelectionVector& source_sel,
             idx_t source_offset, idx_t target_offset, idx_t copy_count);
 
@@ -188,12 +191,10 @@ class Vector {
     }
     return buffer_ref->GetVectorType();
   }
-  inline const LogicalType& GetType() const { return type; }
-  inline VectorBuffer& BufferMutable() { return *buffer; }
-  inline const VectorBuffer& Buffer() const { return *buffer; }
-  inline const std::shared_ptr<VectorBuffer>& GetBufferRef() const {
-    return buffer;
-  }
+  const LogicalType& GetType() const { return type; }
+  VectorBuffer& BufferMutable() { return *buffer; }
+  const VectorBuffer& Buffer() const { return *buffer; }
+  const std::shared_ptr<VectorBuffer>& GetBufferRef() const { return buffer; }
   void SetBuffer(std::shared_ptr<VectorBuffer> buffer_p) {
     buffer = std::move(buffer_p);
   }

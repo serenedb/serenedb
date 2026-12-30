@@ -55,7 +55,7 @@ void JoinRef::VerifyKind(const Deserializer& deserializer) const {
 std::string JoinRef::ToString() const {
   const auto type_name = magic_enum::enum_name(type);
   const auto [join_prefix, join_type,
-              join_suffix] = [&]() -> std::array<std::string_view, 3> {
+              join_suffix] = [&] -> std::array<std::string_view, 3> {
     switch (ref_type) {
       case JoinRefType::REGULAR:
         if (JoinTypeUsesStandardSyntax(type)) {

@@ -39,7 +39,7 @@ class VariantStringWriter {
     const auto text =
       json_writer.WriteText(*node, string_writer.GetHeap(), error);
     if (!text) {
-      throw SerializationException(error.c_str());
+      throw SerializationException(error);
     }
 
     string_writer.WriteStringRef(*text);

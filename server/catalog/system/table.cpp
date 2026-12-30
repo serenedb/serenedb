@@ -149,8 +149,6 @@ bool SystemScan::Declared(uint64_t provided) const {
 }
 #endif
 
-SystemScan::~SystemScan() = default;
-
 catalog::Oid SystemScan::OwnerOf(const catalog::Object& object) const noexcept {
   if (_area->owner != 0) {
     return _area->owner;

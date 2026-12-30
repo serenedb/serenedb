@@ -156,15 +156,17 @@ void Binary(duckdb::DataChunk& args, duckdb::ExpressionState&,
 template<typename In, typename Out, auto Apply>
 void UnaryExecute(duckdb::DataChunk& args, duckdb::ExpressionState&,
                   duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<In, Out>(args.data[0], result, args.size(),
-                                          Apply);
+  duckdb::UnaryExecutor::Execute<In, Out>(
+    args.data[0], result, args.size(),
+    [](const In& input) { return Apply(input); });
 }
 
 template<typename Left, typename Right, typename Out, auto Apply>
 void BinaryExecute(duckdb::DataChunk& args, duckdb::ExpressionState&,
                    duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<Left, Right, Out>(args.data[0], args.data[1],
-                                                    result, args.size(), Apply);
+  duckdb::BinaryExecutor::Execute<Left, Right, Out>(
+    args.data[0], args.data[1], result, args.size(),
+    [](const Left& left, const Right& right) { return Apply(left, right); });
 }
 
 inline duckdb::ScalarFunction Fallible(duckdb::ScalarFunction function) {

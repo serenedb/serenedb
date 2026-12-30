@@ -360,7 +360,7 @@ class Builder {
     SDB_ASSERT(clause.state.reader);
     const auto& field = *clause.state.reader;
     const auto args = clause.Args(&_fetcher);
-    const bool scored = args.stats != nullptr;
+    const bool scored = args.stats;
     const auto* stats = StatsOf(_stats, args.stats);
     auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
@@ -370,7 +370,7 @@ class Builder {
       }
     }
     return LeafPart{[clause, segment = &_segment, scoring = Scoring(),
-                     scored]() -> probe::Node::ptr {
+                     scored] -> probe::Node::ptr {
                       if (scored) {
                         return probe::Family::MakePosting(
                           clause, *segment,
@@ -391,15 +391,9 @@ class Builder {
   }
 
   LeafPart MakeLeaf(const QueryBuilder& query) {
-    const auto record = query.Stats(Scoring());
-    const detail::ScoreArgs args{
-      .scorer = record.scorer,
-      .stats = record.stats,
-      .fetcher = &_fetcher,
-      .boost = query.Boost(),
-    };
-    const auto* stats = StatsOf(_stats, record.stats);
-    const bool scored = record.stats != nullptr;
+    const auto args = detail::ArgsOf(query, Scoring());
+    const auto* stats = StatsOf(_stats, args.stats);
+    const bool scored = args.stats;
     const TermReader* reader = nullptr;
     score_t scale = 1;
     Subject subject;

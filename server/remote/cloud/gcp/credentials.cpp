@@ -20,20 +20,15 @@
 
 #include "server/remote/cloud/gcp/credentials.hpp"
 
-#include <absl/base/no_destructor.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
-#include <absl/synchronization/mutex.h>
 #include <sys/stat.h>
 
-#include <tuple>
-
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/string/url.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::gcp {
@@ -70,14 +65,11 @@ class ServiceAccount final : public cloud::TokenSource {
       R"(,"scope":)", duckdb::JSONStringWriter::EscapedString(_scope),
       R"(,"aud":)", duckdb::JSONStringWriter::EscapedString(_key.token_uri),
       R"(,"iat":)", now, R"(,"exp":)", now + kAssertionLifetime, "}");
-    auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
-                                  absl::WebSafeBase64Escape(claims));
-    const auto signature = cloud::SignRs256(_key.private_key, assertion);
-    absl::StrAppend(&assertion, ".", absl::WebSafeBase64Escape(signature));
-    const auto body = absl::StrCat(
-      "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&"
-      "assertion=",
-      assertion);
+    std::string body;
+    url::AppendParameter(body, "grant_type",
+                         "urn:ietf:params:oauth:grant-type:jwt-bearer");
+    url::AppendParameter(body, "assertion",
+                         cloud::SignedJwt(header, claims, _key.private_key));
     return cloud::ParseToken(
       cloud::Post(_options, _key.token_uri, "application/x-www-form-urlencoded",
                   body, {}),
@@ -107,10 +99,11 @@ class AuthorizedUser final : public cloud::TokenSource {
 
  protected:
   std::optional<cloud::Token> Fetch() final {
-    const auto body = absl::StrCat(
-      "grant_type=refresh_token&client_id=", cloud::FormEncode(_client_id),
-      "&client_secret=", cloud::FormEncode(_client_secret),
-      "&refresh_token=", cloud::FormEncode(_refresh_token));
+    std::string body;
+    url::AppendParameter(body, "grant_type", "refresh_token");
+    url::AppendParameter(body, "client_id", _client_id);
+    url::AppendParameter(body, "client_secret", _client_secret);
+    url::AppendParameter(body, "refresh_token", _refresh_token);
     return cloud::ParseToken(
       cloud::Post(_options, _token_uri, "application/x-www-form-urlencoded",
                   body, {}),
@@ -124,6 +117,36 @@ class AuthorizedUser final : public cloud::TokenSource {
   std::string _refresh_token;
   std::string _token_uri;
   http::Options _options;
+};
+
+//! The key may be replaced while the server runs, so the file is read for every
+//! token
+class KeyFile final : public cloud::TokenSource {
+ public:
+  KeyFile(std::string path, std::string scope, http::Proxy proxy)
+    : _path{std::move(path)},
+      _scope{std::move(scope)},
+      _proxy{std::move(proxy)} {}
+
+  std::shared_ptr<cloud::TokenSource> Read() const {
+    auto content = ReadFile(_path);
+    if (!content) {
+      throw duckdb::IOException("Could not read Google credentials file '%s'",
+                                _path);
+    }
+    return FromJson(*content, _scope, _proxy);
+  }
+
+ protected:
+  std::optional<cloud::Token> Fetch() final {
+    const auto token = Read()->Current();
+    return token ? std::optional{*token} : std::nullopt;
+  }
+
+ private:
+  std::string _path;
+  std::string _scope;
+  http::Proxy _proxy;
 };
 
 class Metadata final : public cloud::TokenSource {
@@ -140,9 +163,8 @@ class Metadata final : public cloud::TokenSource {
       "http://", host,
       "/computeMetadata/v1/instance/service-accounts/default/token");
     if (_scope != kScope) {
-      absl::StrAppend(
-        &url, "?scopes=",
-        cloud::FormEncode(absl::StrReplaceAll(_scope, {{" ", ","}})));
+      url += "?scopes=";
+      url::AppendEncoded(url, absl::StrReplaceAll(_scope, {{" ", ","}}));
     }
     auto options = Defaults();
     options.connect_timeout = std::chrono::seconds{1};
@@ -214,30 +236,8 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
                                              std::string_view scope,
                                              const http::Proxy& proxy) {
-  using Key = std::tuple<std::string, std::string, http::Proxy>;
-  static absl::NoDestructor<absl::Mutex> mutex;
-  static absl::NoDestructor<
-    containers::NodeHashMap<Key, std::weak_ptr<cloud::TokenSource>>>
-    sources;
-  const Key key{scope, path, proxy};
-  {
-    absl::MutexLock lock{mutex.get()};
-    if (auto source = (*sources)[key].lock()) {
-      return source;
-    }
-  }
-  auto content = ReadFile(path);
-  if (!content) {
-    throw duckdb::IOException("Could not read Google credentials file '%s'",
-                              path);
-  }
-  auto source = FromJson(*content, scope, proxy);
-  absl::MutexLock lock{mutex.get()};
-  auto& slot = (*sources)[key];
-  if (auto existing = slot.lock()) {
-    return existing;
-  }
-  slot = source;
+  auto source = std::make_shared<KeyFile>(path, std::string{scope}, proxy);
+  source->Read();
   return source;
 }
 
@@ -254,19 +254,7 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
   if (!file.empty()) {
     return FromFile(file, scope, proxy);
   }
-  static absl::NoDestructor<absl::Mutex> mutex;
-  static absl::NoDestructor<
-    containers::FlatHashMap<std::string, std::shared_ptr<cloud::TokenSource>>>
-    servers;
-  absl::MutexLock lock{mutex.get()};
-  auto it = servers->find(scope);
-  if (it == servers->end()) {
-    it = servers
-           ->emplace(std::string{scope},
-                     std::make_shared<Metadata>(std::string{scope}))
-           .first;
-  }
-  return it->second;
+  return std::make_shared<Metadata>(std::string{scope});
 }
 
 std::string DefaultCredentialsFile() {

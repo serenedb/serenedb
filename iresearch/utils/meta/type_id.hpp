@@ -24,14 +24,13 @@
 
 #include <string_view>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_info.hpp"
 
 namespace irs {
 
 template<typename T>
 constexpr std::string_view ctti() noexcept {
-  return {IRS_FUNC_NAME};
+  return {__PRETTY_FUNCTION__};
 }
 
 /// @tparam T type for which one needs access meta information

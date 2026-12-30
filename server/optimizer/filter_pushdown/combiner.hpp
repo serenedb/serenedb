@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <map>
 
@@ -53,7 +55,7 @@ enum class FilterPushdownResult {
 //! i.e. [X = 5 AND X > 6] => FALSE, prune branch
 class FilterCombiner {
  public:
-  explicit FilterCombiner(ClientContext& context);
+  explicit FilterCombiner(ClientContext& context) : context(context) {}
   explicit FilterCombiner(Optimizer& optimizer);
 
   ClientContext& context;
@@ -71,14 +73,13 @@ class FilterCombiner {
   //! Returns whether or not a set of integral values is a dense range (i.e. 1,
   //! 2, 3, 4, 5) If this returns true - this sorts "in_list" as a side-effect
   static bool IsDenseRange(std::vector<Value>& in_list);
-  static bool ContainsNull(std::vector<Value>& in_list);
 
   void GenerateFilters(
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   bool HasFilters();
   void GenerateEquivalentFilters(
     const Expression& filter,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   void GenerateTableScanFilters(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
@@ -119,7 +120,7 @@ class FilterCombiner {
   void GenerateConstantFilters(
     Expression& node, const std::vector<ExpressionValueInformation>& constants,
     bool derived,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
 
   FilterPushdownResult TryPushdownConstantFilter(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,

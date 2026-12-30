@@ -213,7 +213,7 @@ class ConnectionContext final
 
   catalog::Session& Session() const noexcept { return *_session; }
   catalog::Transaction& Transaction() const;
-  const catalog::CatalogView& View() const;
+  const catalog::CatalogView& View() const { return Transaction().View(); }
   const catalog::RoleAccess& Role(catalog::Oid bound = 0,
                                   catalog::Oid database = 0) const;
 

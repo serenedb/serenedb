@@ -1653,36 +1653,42 @@ static std::optional<double> StatesAtEnd(const RadixHTGlobalSinkState& gstate,
          InputRowsPerSunkRow(gstate, *lstate.ht);
 }
 
-static bool SpillingLessOftenPays(const RadixHTGlobalSinkState& gstate,
-                                  const GroupedAggregateHashTable& ht) {
-  static constexpr double MOSTLY_NEW_KEYS = 0.95;
-  const bool rows_merge =
-    !gstate.spill_plan &&
-    static_cast<double>(ht.GetMaterializedCount()) <
-      MOSTLY_NEW_KEYS * static_cast<double>(ht.GetSinkCount());
-  const auto begun_blocks =
-    RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()) *
-    gstate.block_alloc_size;
-  return rows_merge ||
-         InputRowsPerSunkRow(gstate, ht) * static_cast<double>(begun_blocks) >=
-           static_cast<double>(gstate.fair_share);
-}
-
 static bool GoExternal(ClientContext& context, RadixHTGlobalSinkState& gstate,
                        const RadixHTLocalSinkState& lstate) {
   const bool begins = !gstate.external;
-  const bool external =
-    gstate.config.SetRadixBitsToExternal(StatesAtEnd(gstate, lstate));
-  auto& memory = *gstate.temporary_memory_state;
-  if (begins && external && memory.GetReservation() > gstate.fair_share &&
-      !SpillingLessOftenPays(gstate, *lstate.ht)) {
-    const absl::MutexLock guard{gstate.lock};
-    memory.SetRemainingSizeAndUpdateReservation(context, gstate.fair_share);
+  if (!gstate.config.SetRadixBitsToExternal(StatesAtEnd(gstate, lstate))) {
+    return false;
   }
-  return external;
+  auto& memory = *gstate.temporary_memory_state;
+  if (begins && gstate.spill_plan &&
+      memory.GetReservation() > gstate.fair_share) {
+    const auto begun_blocks =
+      InputRowsPerSunkRow(gstate, *lstate.ht) *
+      static_cast<double>(
+        RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()) *
+        gstate.block_alloc_size);
+    if (begun_blocks < static_cast<double>(gstate.fair_share)) {
+      const absl::MutexLock guard{gstate.lock};
+      memory.SetRemainingSizeAndUpdateReservation(context, gstate.fair_share);
+    }
+  }
+  return true;
+}
+
+static bool MoreMemoryOnlyDelaysSpilling(const RadixHTGlobalSinkState& gstate,
+                                         const GroupedAggregateHashTable& ht,
+                                         const idx_t thread_size,
+                                         const idx_t limit) {
+  static constexpr double MOSTLY_NEW_KEYS = 0.95;
+  const auto rows = static_cast<double>(ht.GetSinkCount());
+  const auto groups = static_cast<double>(ht.GetMaterializedCount());
+  return !gstate.spill_plan && groups >= MOSTLY_NEW_KEYS * rows &&
+         static_cast<double>(thread_size) * InputRowsPerSunkRow(gstate, ht) >
+           static_cast<double>(limit);
 }
 
 void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
+                     const GroupedAggregateHashTable& ht,
                      const idx_t aggregate_allocator_size,
                      const idx_t thread_size)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
@@ -1693,10 +1699,13 @@ void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto wanted =
     std::max<idx_t>(2 * gstate.number_of_threads * thread_size,
                     temporary_memory_state.GetRemainingSize());
+  const auto limit =
+    TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
   const auto share_before = temporary_memory_state.GetReservation();
-  if (!temporary_memory_state.AskFor(context, wanted)) {
-    const auto limit =
-      TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
+  if (MoreMemoryOnlyDelaysSpilling(gstate, ht, thread_size, limit)) {
+    temporary_memory_state.SetRemainingSizeAndUpdateReservation(context,
+                                                                wanted);
+  } else if (!temporary_memory_state.AskFor(context, wanted)) {
     gstate.fair_share =
       std::min(gstate.fair_share.load(), std::max(share_before, limit / 2));
   }
@@ -1738,7 +1747,7 @@ static bool MustLeaveMemory(ClientContext& context,
   {
     const absl::MutexLock guard{gstate.lock};
     if (bytes > gstate.GetThreadLimit()) {
-      GrowReservation(context, gstate,
+      GrowReservation(context, gstate, *lstate.ht,
                       lstate.ht->GetAggregateAllocator()->AllocationSize(),
                       bytes);
     }
@@ -1761,13 +1770,13 @@ static bool MustLeaveMemory(ClientContext& context,
 static bool NewGroupsFit(ClientContext& context,
                          const RadixHTGlobalSinkState& gstate,
                          const RadixHTLocalSinkState& lstate,
-                         const idx_t rows_size, const idx_t new_groups) {
+                         const idx_t rows_size, const idx_t table_growth,
+                         const idx_t new_groups) {
   const auto& ht = *lstate.ht;
   const auto new_rows_size =
     new_groups * (rows_size / std::max<idx_t>(ht.GetMaterializedCount(), 1));
   auto growth =
-    2 * std::max(gstate.block_alloc_size, new_rows_size) +
-    (ht.CapacityWith(new_groups) - ht.Capacity()) * sizeof(ht_entry_t);
+    table_growth + 2 * std::max(gstate.block_alloc_size, new_rows_size);
   if (lstate.bounded_groups) {
     growth += lstate.bounded_groups->GrowthWith(ht, new_groups);
   }
@@ -1789,10 +1798,10 @@ static void KeepWithinLimit(ClientContext& context,
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
   const auto rows_size = ht.GetPartitionedData().SizeInBytes();
-  const auto capacity =
-    gstate.external ? ht.Capacity() : ht.CapacityWith(new_groups);
-  const auto total_size =
-    aggregate_allocator_size + rows_size + capacity * sizeof(ht_entry_t);
+  const auto table_growth =
+    (ht.CapacityWith(new_groups) - ht.Capacity()) * sizeof(ht_entry_t);
+  const auto total_size = aggregate_allocator_size + rows_size +
+                          ht.Capacity() * sizeof(ht_entry_t) + 2 * table_growth;
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1802,14 +1811,15 @@ static void KeepWithinLimit(ClientContext& context,
       if (total_size > gstate.GetThreadLimit()) {
         // Out-of-core would be triggered below, update minimum reservation and
         // try to increase the reservation
-        GrowReservation(context, gstate, aggregate_allocator_size, total_size);
+        GrowReservation(context, gstate, ht, aggregate_allocator_size,
+                        total_size);
       }
     }
   }
 
   if (total_size > gstate.GetThreadLimit() ||
-      (new_groups != 0 &&
-       !NewGroupsFit(context, gstate, lstate, rows_size, new_groups))) {
+      (new_groups != 0 && !NewGroupsFit(context, gstate, lstate, rows_size,
+                                        table_growth, new_groups))) {
     if (GoExternal(context, gstate, lstate)) {
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();
@@ -1901,7 +1911,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     if (StatePressureExceeded(gstate, ht)) {
       const auto aggregate_allocator_size =
         ht.GetAggregateAllocator()->AllocationSize();
-      GrowReservation(context, gstate, aggregate_allocator_size,
+      GrowReservation(context, gstate, ht, aggregate_allocator_size,
                       RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR *
                         aggregate_allocator_size);
     }

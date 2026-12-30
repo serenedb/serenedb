@@ -15,6 +15,8 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
@@ -460,8 +462,9 @@ ColumnBinding ResolveBinding(
       return result;
     }
   }
-  throw InternalException(
-    "Projection placement encountered a cyclic binding replacement");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Projection placement encountered a cyclic binding replacement"));
 }
 
 void ReplaceRebuiltBindings(
@@ -511,8 +514,10 @@ ProjectionRewrite RebuildProjection(
   optional_ptr<LogicalOperator>& lowest_rebuilt) {
   auto projection_ptr = FindOperator(root, projection);
   if (!projection_ptr) {
-    throw InternalException(
-      "Projection placement lost a projection while lifting an expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Projection placement lost a projection while lifting an expression"));
   }
 
   auto old_bindings = projection.GetColumnBindings();
@@ -663,7 +668,8 @@ void ApplyLiftPlacement(
   auto& target_step = placement.path.back();
   auto target_ptr = FindOperator(root, target_step.op.get());
   if (!target_ptr) {
-    throw InternalException("Projection placement lost its target join");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Projection placement lost its target join"));
   }
   auto& target = **target_ptr;
   target.ResolveOperatorTypes();
@@ -1031,7 +1037,8 @@ void ApplyPlacementGroup(
     auto& step = group.path[path_idx - 1];
     auto step_ptr = FindOperator(upper_projection.children[0], step.op.get());
     if (!step_ptr) {
-      throw InternalException("Projection placement lost a path operator");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Projection placement lost a path operator"));
     }
     ColumnBindingRewrite::ApplyToChild(
       *step_ptr, step.child_index,

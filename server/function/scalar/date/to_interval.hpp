@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/set.hpp"
 
 namespace duckdb {
@@ -24,8 +26,9 @@ struct ToSecondsOperator {
     result.days = 0;
     if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
           input, Interval::MICROS_PER_SEC, result.micros)) {
-      throw OutOfRangeException("Interval value %s seconds out of range",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", NumericHelper::ToString(input),
+                              " seconds out of range"));
     }
     return result;
   }

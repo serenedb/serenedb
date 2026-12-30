@@ -1515,7 +1515,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    throw BinderException("FILL argument must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL argument must support subtraction"));
   }
 
   auto& order_types = input.GetOrderTypes();
@@ -1523,8 +1524,9 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
-    throw BinderException(
-      "FILL functions must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
   LogicalType order_type;
@@ -1535,7 +1537,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    throw BinderException("FILL ordering must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("FILL ordering must support subtraction"));
   }
 
   return nullptr;

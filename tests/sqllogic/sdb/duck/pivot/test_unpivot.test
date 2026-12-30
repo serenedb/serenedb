@@ -128,9 +128,15 @@ SELECT empid, dept, april, month, sales FROM monthly_sales
     ORDER BY empid;
 
 # mix of types in pivot
-statement error an explicit cast is required
+statement error
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN (empid, dept, jan, feb, mar, april))
+----
+db error: ERROR: Cannot unpivot columns of types INTEGER and VARCHAR - an explicit cast is required
+
+Full list: empid INTEGER, dept VARCHAR, jan INTEGER, feb INTEGER, mar INTEGER, april...
+                          ^
+
 
 # unpivot over subquery
 # serened's months are in lower case, as above

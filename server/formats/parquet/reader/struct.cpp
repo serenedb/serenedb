@@ -15,13 +15,13 @@
 
 #include <algorithm>
 #include <memory>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -75,7 +75,8 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   D_ASSERT(StructType::GetChildTypes(Type()).size() == struct_entries.size());
 
   if (pending_skips > 0) {
-    throw InternalException("StructColumnReader cannot have pending skips");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("StructColumnReader cannot have pending skips"));
   }
   auto& num_values = input.num_values;
   auto& define_out = input.define_out;
@@ -99,7 +100,8 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
     if (!read_count.IsValid()) {
       read_count = child_num_values;
     } else if (read_count.GetIndex() != child_num_values) {
-      throw std::runtime_error("Struct child row count mismatch");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Struct child row count mismatch"));
     }
   }
   if (!read_count.IsValid()) {
@@ -180,7 +182,8 @@ idx_t StructColumnReader::GroupRowsAvailable() {
     }
     return child->GroupRowsAvailable();
   }
-  throw InternalException("No projected columns in struct?");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("No projected columns in struct?"));
 }
 
 }  // namespace duckdb

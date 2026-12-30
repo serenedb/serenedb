@@ -22,6 +22,8 @@
 #include "iresearch/types/variant/comparison.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/sort_key_strings.hpp"
 #include "server/function/scalar/variant/functions.hpp"
@@ -141,9 +143,9 @@ bool EncodeVariantNode(const VariantNode& it, std::string& key,
                         VariantIterationOrder::LEXICOGRAPHIC)});
       return true;
     default:
-      throw NotImplementedException(
-        "Variant type %s is not supported in variant_comparator",
-        magic_enum::enum_name(type_id));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant type ", magic_enum::enum_name(type_id),
+                              " is not supported in variant_comparator"));
   }
   return false;
 }

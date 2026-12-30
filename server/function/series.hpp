@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/interval.hpp"
@@ -39,14 +40,17 @@ namespace duckdb {
 struct Series {
   static Series Of(int64_t start, int64_t end, int64_t step, bool inclusive) {
     Series result{.start = start, .step = step};
-    const auto distance =
-      step < 0 ? __int128{start} - end : __int128{end} - start;
-    const auto width = step < 0 ? -__int128{step} : __int128{step};
-    const auto past = distance - (inclusive ? 0 : 1);
-    if (step != 0 && past >= 0) {
-      result.count = static_cast<idx_t>(std::min<__int128>(
-        past / width + 1, std::numeric_limits<idx_t>::max()));
+    const auto [least, most] =
+      step < 0 ? std::pair{end, start} : std::pair{start, end};
+    if (step == 0 || most < least || (most == least && !inclusive)) {
+      return result;
     }
+    const auto distance =
+      static_cast<uint64_t>(most) - static_cast<uint64_t>(least);
+    const auto width =
+      step < 0 ? -static_cast<uint64_t>(step) : static_cast<uint64_t>(step);
+    const auto steps = (distance - (inclusive ? 0 : 1)) / width;
+    result.count = std::max(steps, steps + 1);
     return result;
   }
 
@@ -56,8 +60,11 @@ struct Series {
   }
 
   void Write(idx_t from, idx_t size, int64_t* values) const {
+    const auto width = static_cast<uint64_t>(step);
+    auto value = static_cast<uint64_t>(At(from));
     for (idx_t i = 0; i < size; ++i) {
-      values[i] = At(from + i);
+      values[i] = static_cast<int64_t>(value);
+      value += width;
     }
   }
 

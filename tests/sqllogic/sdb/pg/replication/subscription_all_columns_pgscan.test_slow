@@ -1,0 +1,56 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS sac_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('sac_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE sac_whole (id int PRIMARY KEY, dropped int, n int, twice int GENERATED ALWAYS AS (n * 2) STORED); ALTER TABLE sac_whole DROP COLUMN dropped; INSERT INTO sac_whole VALUES (1, 10), (2, 20); CREATE TABLE sac_listed (id int PRIMARY KEY, n int, hidden int); INSERT INTO sac_listed VALUES (1, 10, 100); CREATE PUBLICATION sac_pub FOR TABLE sac_whole, sac_listed (id, n); END $$');
+
+statement ok
+CALL postgres_execute('sac_${__DATABASE__}', 'CREATE SCHEMA postgres_15');
+
+statement ok
+CALL postgres_execute('sac_${__DATABASE__}', 'CREATE FUNCTION postgres_15.pg_get_publication_tables(pubname text, OUT relid oid, OUT attrs int2vector, OUT qual pg_node_tree) RETURNS SETOF record LANGUAGE sql AS $$ SELECT t.relid, r.prattrs, r.prqual FROM pg_catalog.pg_get_publication_tables(pubname) t JOIN pg_publication_rel r ON r.prrelid = t.relid $$');
+
+statement ok
+CREATE TABLE sac_whole (id INT PRIMARY KEY, n INT, twice INT);
+
+statement ok
+CREATE TABLE sac_listed (id INT PRIMARY KEY, n INT, hidden INT);
+
+statement ok
+CREATE SUBSCRIPTION sac_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c search_path=postgres_15,pg_catalog''' PUBLICATION sac_pub;
+
+
+query ok retry 120 backoff 250ms
+SELECT 'whole' AS name, id, n, twice AS other FROM sac_whole UNION ALL SELECT 'listed', id, n, hidden FROM sac_listed ORDER BY name, id;
+----
+name	id	n	other
+listed	1	10	NULL
+whole	1	10	NULL
+whole	2	20	NULL
+
+
+statement ok
+DROP SUBSCRIPTION sac_sub;
+
+statement ok
+DETACH sac_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

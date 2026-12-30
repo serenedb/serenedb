@@ -1138,6 +1138,39 @@ def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
     assert sqlstates(conn.drain_to_ready()) == [sqlstate]
 
 
+@pytest.mark.parametrize("levels", [6000, 9000, 12000, 16000, 25000])
+@pytest.mark.parametrize("query", [
+    "select $1 is null",
+    "select $1 = $1",
+    "select $1 < $1",
+    "select distinct $1",
+    "select $1 as a order by a",
+    "select count(*) from deep_arrays where x = $1",
+    "select count(*) from deep_arrays where x <> $1",
+    "explain select count(*) from deep_arrays where x = $1",
+])
+def test_a_deeply_nested_array_never_ends_the_server(conn, query, levels):
+    conn.send("Q", _cstr("CREATE TEMP TABLE deep_arrays (x numeric[]); "
+                         "INSERT INTO deep_arrays VALUES ('{1,2}')"))
+    conn.drain_to_ready()
+    param = (struct.pack("!iiI", levels, 0, 1700) + struct.pack("!ii", 1, 1) * levels
+             + struct.pack("!i", -1))
+    conn.parse("", query, oids=(1231,))
+    conn.bind("", "", params=(param,), formats=(1,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["22P02"])
+
+
+def test_the_text_of_a_deeply_nested_array_never_ends_the_server(conn):
+    levels = 25000
+    conn.parse("", "select $1 is null", oids=(1231,))
+    conn.bind("", "", params=(b"{" * levels + b"1" + b"}" * levels,))
+    conn.execute("")
+    conn.sync()
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"])
+
+
 @pytest.mark.parametrize(
     "sql, param, sqlstate, message",
     [

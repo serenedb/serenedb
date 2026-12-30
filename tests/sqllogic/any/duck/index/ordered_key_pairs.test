@@ -1,0 +1,47 @@
+statement ok
+CREATE TEMP TABLE words(n INTEGER, word VARCHAR PRIMARY KEY);
+
+statement ok
+INSERT INTO words VALUES (3,'hello'),(1,'abc'),(6,'torororororp'),(7,'z'),(5,'torororororo'),(2,'babababa'),(4,'hellow');
+
+query
+SELECT count(*) AS mismatches FROM words a CROSS JOIN words b
+WHERE (a.word = b.word) <> (a.n = b.n)
+   OR (a.word >= b.word) <> (a.n >= b.n)
+   OR (a.word > b.word) <> (a.n > b.n);
+----
+mismatches
+0
+
+query
+SELECT word FROM words WHERE word BETWEEN 'hello' AND 'torororororp' ORDER BY word;
+----
+word
+hello
+hellow
+torororororo
+torororororp
+
+statement ok
+CREATE TEMP TABLE pairs(n INTEGER, word VARCHAR, k INTEGER, PRIMARY KEY(word, k));
+
+statement ok
+INSERT INTO pairs VALUES (9,'z',30), (8,'hellow',-10000), (7,'hello',1), (6,'hello',0),
+                         (5,'hello',-1), (4,'hello',-100000), (3,'abcd',-100000), (2,'abc',1000), (1,'abc',-100);
+
+query
+SELECT count(*) AS mismatches FROM pairs a CROSS JOIN pairs b
+WHERE ((a.word, a.k) = (b.word, b.k)) <> (a.n = b.n)
+   OR ((a.word, a.k) >= (b.word, b.k)) <> (a.n >= b.n)
+   OR ((a.word, a.k) > (b.word, b.k)) <> (a.n > b.n);
+----
+mismatches
+0
+
+query
+SELECT n FROM pairs WHERE word = 'hello' AND k >= -1 ORDER BY word, k;
+----
+n
+5
+6
+7

@@ -41,13 +41,6 @@ struct LogicalExtensionOperator : public LogicalOperator {
   virtual PhysicalOperator& CreatePlan(ClientContext& context,
                                        PhysicalPlanGenerator& planner) = 0;
 
-  //! Return a non-empty stable identity to opt into standard traversal and
-  //! exact output binding/type verification
-  optional_ptr<const std::string> GetTypeBindingVerificationIdentifier()
-    const noexcept {
-    return nullptr;
-  }
-
   virtual void ResolveColumnBindings(ColumnBindingResolver& res,
                                      std::vector<ColumnBinding>& bindings);
   virtual std::string GetExtensionName() const { return GetName(); }

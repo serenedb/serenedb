@@ -1,0 +1,58 @@
+control substitution on
+
+statement ok
+CALL enable_logging(storage := 'memory');
+
+foreach mode,enabled,disabled,keep LEVEL_ONLY,'','',2 ENABLE_SELECTED,'custom_type+default','',2 ENABLE_SELECTED,'custom_type','',1 DISABLE_SELECTED,'','default',1 DISABLE_SELECTED,'','custom_type+default',0
+
+statement ok
+SET enabled_log_types = replace(${enabled}, '+', ',');
+
+statement ok
+SET disabled_log_types = replace(${disabled}, '+', ',');
+
+statement ok
+SET logging_mode = '${mode}';
+
+foreach minimum,rank TRACE,1 DEBUG,2 INFO,3 WARNING,4 ERROR,5 FATAL,6
+
+statement ok
+SET logging_level = '${minimum}';
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach level TRACE DEBUG INFO WARNING ERROR FATAL
+
+foreach scope database connection
+
+statement ok
+SELECT write_log('log-a-lot: ${scope} default ${level}', level := '${level}', scope := '${scope}', log_type := 'default'),
+       write_log('log-a-lot: ${scope} custom_type ${level}', level := '${level}', scope := '${scope}', log_type := 'custom_type');
+
+endloop
+endloop
+
+query
+WITH actual AS (
+    SELECT scope, type, log_level, message
+    FROM sdb_logs
+    WHERE starts_with(message, 'log-a-lot:')
+), expected AS (
+    SELECT upper(origin) AS scope, type, log_level,
+           'log-a-lot: ' || origin || ' ' || type || ' ' || log_level AS message
+    FROM (VALUES ('database'), ('connection')) AS sources(origin)
+    CROSS JOIN (VALUES ('custom_type', 1), ('default', 2)) AS types(type, ordinal)
+    CROSS JOIN (VALUES ('TRACE', 1), ('DEBUG', 2), ('INFO', 3),
+                       ('WARNING', 4), ('ERROR', 5), ('FATAL', 6)) AS levels(log_level, severity)
+    WHERE ordinal <= ${keep} AND severity >= ${rank}
+)
+(SELECT * FROM actual EXCEPT ALL SELECT * FROM expected)
+UNION ALL
+(SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
+ORDER BY 1, 2, 3, 4;
+----
+scope	type	log_level	message
+
+endloop
+endloop

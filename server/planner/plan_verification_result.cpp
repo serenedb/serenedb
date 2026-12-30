@@ -323,7 +323,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
         default:
@@ -337,7 +336,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -353,7 +351,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-        case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -450,9 +447,6 @@ bool LogicalPlanVerificationIssue::IsValid() const {
                LogicalPlanVerificationConstructType::SOURCE_FUNCTION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
       return path && construct &&
-             construct->type == LogicalPlanVerificationConstructType::EXTENSION;
-    case LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT:
-      return construct &&
              construct->type == LogicalPlanVerificationConstructType::EXTENSION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
       return path && construct &&

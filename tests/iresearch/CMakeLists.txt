@@ -136,12 +136,21 @@ add_library(
     io/buffer/buffer_pool_reservation_test.cpp
     io/buffer/memory_reservation_test.cpp
     io/buffer/pool_test.cpp
+    io/buffer/temporary_file_owner_test.cpp
     io/buffer/temporary_files_test.cpp
     io/buffer/temporary_memory_manager_test.cpp
+    io/buffer/variable_block_reuse_test.cpp
+    io/cache/cache_pinning_test.cpp
+    io/cache/cached_file_reader_test.cpp
     io/cache/cached_file_test.cpp
+    io/cache/external_cache_policy_test.cpp
+    io/cache/external_cache_spill_test.cpp
+    io/cache/external_file_cache_test.cpp
     io/cache/file_buffer_handle_group_test.cpp
     io/cache/input_file_test.cpp
+    io/cache/remote_file_cache_test.cpp
     io/cache/shared_object_cache_test.cpp
+    io/cache/versioned_cache_spill_test.cpp
     io/files/async_write_queue_test.cpp
     io/files/file_io_test.cpp
     io/files/file_system_test.cpp
@@ -151,7 +160,9 @@ add_library(
     io/files/page_residency_test.cpp
     io/files/path_test.cpp
     io/files/simulated_object_store_test.cpp
+    parallel/async_task_executor_test.cpp
     parallel/shared_steps_test.cpp
+    parallel/task_completion_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
     search/ann_batch_test.cpp
@@ -223,8 +234,10 @@ add_library(
     search/top/score_prune_norm_merge_test.cpp
     search/top/score_prune_scoring_test.cpp
     search/top/score_prune_test.cpp
+    types/bignum_encoding_test.cpp
     types/bignum_test.cpp
     types/blob_test.cpp
+    types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
     types/hugeint_test.cpp
     types/logical_type_test.cpp
@@ -265,6 +278,8 @@ add_library(
     utils/compression/fsst_test.cpp
     utils/containers/bit_tree_test.cpp
     utils/containers/bitset_test.cpp
+    utils/containers/insertion_order_preserving_map_test.cpp
+    utils/containers/lru_admission_test.cpp
     utils/containers/lru_cache_test.cpp
     utils/containers/ranked_multiset_test.cpp
     utils/containers/wavelet_matrix_test.cpp
@@ -286,15 +301,18 @@ add_library(
     utils/icu/utf8_grapheme_test.cpp
     utils/icu/utf8_utils_test.cpp
     utils/json/document_test.cpp
+    utils/json/document_values_test.cpp
     utils/json/leaf_test.cpp
     utils/json/ranges_test.cpp
     utils/math/arithmetic_test.cpp
     utils/math/lower_bound_test.cpp
     utils/math/numeric_cast_test.cpp
+    utils/memory/default_allocator_test.cpp
     utils/memory/huge_page_allocator_test.cpp
     utils/memory/pointer_union_test.cpp
     utils/meta/down_cast_test.cpp
     utils/meta/registry_test.cpp
+    utils/serializer/binary_serialization_test.cpp
     utils/serializer/json_serde_test.cpp
     utils/serializer/json_serde_types_test.cpp
     utils/serializer/memory_stream_test.cpp
@@ -304,11 +322,13 @@ add_library(
     utils/serializer/serializer_test.cpp
     utils/sort/key_columns_test.cpp
     utils/sort/loser_tree_test.cpp
+    utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
     utils/string/byte_escaper_test.cpp
     utils/string/parse_number_test.cpp
     utils/string/string_test.cpp
+    utils/string/string_util_test.cpp
     utils/string/url_test.cpp
     utils/sync/blocking_once_test.cpp
     utils/sync/group_commit_test.cpp
@@ -318,6 +338,7 @@ add_library(
     utils/system/cgroup_test.cpp
     utils/system/cpu_groups_test.cpp
     utils/system/number_of_cores_test.cpp
+    utils/system/process_util_test.cpp
     utils/system/remap_executable_test.cpp
     utils/system/stacktrace_test.cpp
     utils/system/static_init_features.cpp

@@ -17,10 +17,8 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 
 namespace duckdb {
 
@@ -35,7 +33,6 @@ struct LogicalPlanVerificationState {
 
   reference_map_t<LogicalOperator, LogicalPlanVerificationPath> operator_paths;
   reference_map_t<Expression, LogicalPlanVerificationPath> expression_paths;
-  reference_set_t<LogicalOperator> resolved_inputs;
   reference_set_t<LogicalOperator> resolved_outputs;
   std::vector<LogicalPlanVerificationIssue> issues;
 
@@ -103,68 +100,9 @@ struct LogicalPlanVerificationState {
                                   binding_count, " != ", type_count, ")"));
   }
 
-  void AddMalformedExtensionArity(LogicalExtensionOperator& op,
-                                  const std::string& identifier,
-                                  idx_t binding_count, idx_t type_count) {
-    AddMalformedExtension(
-      op, identifier,
-      {{"binding_count", Value::UBIGINT(binding_count)},
-       {"type_count", Value::UBIGINT(type_count)}},
-      absl::StrCat(binding_count, " bindings and ", type_count, " types"));
-  }
-
-  void AddMalformedExtensionType(LogicalExtensionOperator& op,
-                                 const std::string& identifier,
-                                 idx_t type_index) {
-    AddMalformedExtension(
-      op, identifier, {{"invalid_type_index", Value::UBIGINT(type_index)}},
-      absl::StrCat("an invalid type at index ", type_index));
-  }
-
-  void AddMalformedExtensionBinding(LogicalExtensionOperator& op,
-                                    const std::string& identifier,
-                                    idx_t binding_index,
-                                    const ColumnBinding& binding) {
-    AddMalformedExtension(
-      op, identifier,
-      {
-        {"invalid_binding_index", Value::UBIGINT(binding_index)},
-        {"table_index_valid", Value::BOOLEAN(binding.table_index.IsValid())},
-        {"column_index_valid", Value::BOOLEAN(binding.column_index.IsValid())},
-      },
-      absl::StrCat("an invalid binding at index ", binding_index));
-  }
-
-  void AddDuplicateExtensionBinding(LogicalExtensionOperator& op,
-                                    const std::string& identifier,
-                                    idx_t first_index, idx_t duplicate_index,
-                                    const ColumnBinding& binding,
-                                    bool types_available, bool types_equal) {
-    AddMalformedExtension(
-      op, identifier,
-      {
-        {"first_binding_index", Value::UBIGINT(first_index)},
-        {"duplicate_binding_index", Value::UBIGINT(duplicate_index)},
-        {"table_index", Value::UBIGINT(binding.table_index.index)},
-        {"column_index", Value::UBIGINT(binding.column_index.GetIndexUnsafe())},
-        {"types_available", Value::BOOLEAN(types_available)},
-        {"types_equal", Value::BOOLEAN(types_equal)},
-      },
-      absl::StrCat("duplicate binding ", BindingText(binding), " at indexes ",
-                   first_index, " and ", duplicate_index));
-  }
-
-  void AddMissingExtensionIdentifier(LogicalExtensionOperator& op) {
-    AddBrokenInvariant(
-      GetPath(op), Construct::LogicalOperator(op.type),
-      {{"invariant", Value("missing_type_binding_verification_identifier")}},
-      "An extension operator with type-binding verification enabled must "
-      "provide a verification identifier");
-  }
-
   void AddDuplicateTableIndex(LogicalOperator& op, TableIndex table_index) {
     AddBrokenInvariant(
-      GetPath(op), GetOperatorConstruct(op),
+      GetPath(op), Construct::LogicalOperator(op.type),
       {{"invariant", Value("duplicate_table_index")},
        {"table_index", Value::UBIGINT(table_index.index)}},
       absl::StrCat("Duplicate table index \"", table_index.index, "\" found"));
@@ -173,7 +111,7 @@ struct LogicalPlanVerificationState {
   void AddInvalidTableIndex(LogicalOperator& op, idx_t table_index_ordinal,
                             TableIndex table_index) {
     AddBrokenInvariant(
-      GetPath(op), GetOperatorConstruct(op),
+      GetPath(op), Construct::LogicalOperator(op.type),
       {
         {"invariant", Value("invalid_table_index")},
         {"table_index_ordinal", Value::UBIGINT(table_index_ordinal)},
@@ -187,14 +125,10 @@ struct LogicalPlanVerificationState {
   void AddNullSlot(LogicalOperator& op, const LogicalPlanVerificationPath& path,
                    std::string_view slot, idx_t index) {
     AddBrokenInvariant(
-      path, GetOperatorConstruct(op),
+      path, Construct::LogicalOperator(op.type),
       {{"invariant", Value(absl::StrCat("null_operator_", slot))},
        {absl::StrCat(slot, "_index"), Value::UBIGINT(index)}},
       absl::StrCat("Logical operator ", slot, " ", index, " is null"));
-  }
-
-  bool HasResolvedInputs(LogicalOperator& op) const {
-    return resolved_inputs.contains(op);
   }
 
   bool HasResolvedOutputs(LogicalOperator& op) const {
@@ -246,18 +180,6 @@ struct LogicalPlanVerificationState {
     });
   }
 
-  void AddMalformedExtension(LogicalExtensionOperator& op,
-                             const std::string& identifier, Facts facts,
-                             std::string_view returned) {
-    issues.push_back({
-      .code = LogicalPlanVerificationIssueCode::MALFORMED_EXTENSION_RESULT,
-      .path = GetPath(op),
-      .construct = Construct::Extension(identifier),
-      .facts = std::move(facts),
-      .message = absl::StrCat("Logical extension operator returned ", returned),
-    });
-  }
-
   void AddBrokenInvariant(const LogicalPlanVerificationPath& path,
                           Construct construct, Facts facts,
                           std::string message) {
@@ -268,17 +190,6 @@ struct LogicalPlanVerificationState {
       .facts = std::move(facts),
       .message = std::move(message),
     });
-  }
-
-  static Construct GetOperatorConstruct(LogicalOperator& op) {
-    if (op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR) {
-      auto identifier = downCast<LogicalExtensionOperator>(op)
-                          .GetTypeBindingVerificationIdentifier();
-      if (identifier && !identifier->empty()) {
-        return Construct::Extension(*identifier);
-      }
-    }
-    return Construct::LogicalOperator(op.type);
   }
 
   void IndexExpression(Expression& expr,
@@ -382,61 +293,8 @@ bool LogicalPlanVerifier::ResolveOperatorTypes(
   if (!children_resolved || verification_state.HasNullSlots(op)) {
     return false;
   }
-  verification_state.resolved_inputs.insert(
-    std::reference_wrapper<LogicalOperator>(op));
   op.ResolveTypes();
-  auto bindings = op.GetColumnBindings();
-  if (op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR) {
-    auto& extension_op = downCast<LogicalExtensionOperator>(op);
-    auto identifier = extension_op.GetTypeBindingVerificationIdentifier();
-    if (identifier) {
-      if (identifier->empty()) {
-        verification_state.AddMissingExtensionIdentifier(extension_op);
-        return false;
-      }
-      bool output_valid = true;
-      if (bindings.size() != op.types.size()) {
-        verification_state.AddMalformedExtensionArity(
-          extension_op, *identifier, bindings.size(), op.types.size());
-        output_valid = false;
-      }
-      column_binding_map_t<idx_t> binding_indexes;
-      for (idx_t binding_index = 0; binding_index < bindings.size();
-           binding_index++) {
-        auto& binding = bindings[binding_index];
-        if (!binding.table_index.IsValid() || !binding.column_index.IsValid()) {
-          verification_state.AddMalformedExtensionBinding(
-            extension_op, *identifier, binding_index, binding);
-          output_valid = false;
-          continue;
-        }
-        const auto [entry, first] =
-          binding_indexes.try_emplace(binding, binding_index);
-        if (!first) {
-          const auto first_index = entry->second;
-          auto types_available =
-            first_index < op.types.size() && binding_index < op.types.size();
-          auto types_equal =
-            types_available && op.types[first_index] == op.types[binding_index];
-          verification_state.AddDuplicateExtensionBinding(
-            extension_op, *identifier, first_index, binding_index, binding,
-            types_available, types_equal);
-          output_valid = false;
-        }
-      }
-      for (idx_t type_index = 0; type_index < op.types.size(); type_index++) {
-        if (!op.types[type_index].IsComplete()) {
-          verification_state.AddMalformedExtensionType(extension_op,
-                                                       *identifier, type_index);
-          output_valid = false;
-        }
-      }
-      if (!output_valid) {
-        return false;
-      }
-    }
-  }
-  D_ASSERT(op.types.size() == bindings.size());
+  D_ASSERT(op.types.size() == op.GetColumnBindings().size());
   verification_state.resolved_outputs.insert(
     std::reference_wrapper<LogicalOperator>(op));
   return true;
@@ -444,13 +302,7 @@ bool LogicalPlanVerifier::ResolveOperatorTypes(
 
 void LogicalPlanVerifier::VerifyColumnBindings(
   LogicalOperator& op, LogicalPlanVerificationState& verification_state) {
-  auto extension_identifier =
-    op.type == LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR
-      ? downCast<LogicalExtensionOperator>(op)
-          .GetTypeBindingVerificationIdentifier()
-      : optional_ptr<const std::string>();
-  if (verification_state.HasResolvedOutputs(op) ||
-      (verification_state.HasResolvedInputs(op) && extension_identifier)) {
+  if (verification_state.HasResolvedOutputs(op)) {
     LogicalPlanVerifier verifier(verification_state);
     verifier.VisitOperator(op);
     return;

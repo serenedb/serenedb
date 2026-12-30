@@ -131,13 +131,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
     }
     case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
       auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      if (ext_op.GetTypeBindingVerificationIdentifier()) {
-        SetBindings({}, {});
-        VisitOperatorChildren(op);
-        VisitOperatorExpressions(op);
-        SetBindings(op.GetColumnBindings(), op.types);
-        return;
-      }
       // Just to be very sure, we clear before and after resolving extension
       // operator column bindings This skips checks, but makes sure we don't
       // break any extension operators with type verification

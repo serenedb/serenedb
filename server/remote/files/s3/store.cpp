@@ -186,6 +186,18 @@ bool Retryable(const Failure& failure) {
          code == "TooManyRequests" || code == "RequestTimeout";
 }
 
+Recovery WaitForRetry(const Failure& failure, Attempts& attempts) {
+  const bool throttled = failure.status == 429 || failure.status == 503;
+  if (!attempts.budget.Allows(throttled)) {
+    return Recovery::Fail;
+  }
+  if (!attempts.budget.Wait(throttled,
+                            failure.Header("Retry-After").value_or(""))) {
+    throw duckdb::InterruptException();
+  }
+  return Recovery::Retry;
+}
+
 bool SameAuth(const Config& lhs, const Config& rhs) {
   return lhs.credentials == rhs.credentials && lhs.bearer == rhs.bearer &&
          lhs.provider == rhs.provider && lhs.tokens == rhs.tokens &&
@@ -434,18 +446,7 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
     retry = error && error->code == "RequestTimeout";
   }
   retry = retry || (info.retry_received && Retryable(failure));
-  if (!retry) {
-    return Recovery::Fail;
-  }
-  const bool throttled = failure.status == 429 || failure.status == 503;
-  if (!attempts.budget.Allows(throttled)) {
-    return Recovery::Fail;
-  }
-  if (!attempts.budget.Wait(throttled,
-                            failure.Header("Retry-After").value_or(""))) {
-    throw duckdb::InterruptException();
-  }
-  return Recovery::Retry;
+  return retry ? WaitForRetry(failure, attempts) : Recovery::Fail;
 }
 
 std::string S3Store::Explain(const Call& call, const Failure& failure) const {
@@ -622,10 +623,11 @@ void S3Store::List(std::string_view prefix, bool delimited,
   }
   call.query.emplace_back("prefix", prefix);
   std::string body;
+  http::StringSink sink{body};
   Failure failure;
   Attempts attempts{_options};
-  for (uint32_t parsed = 0;; ++parsed) {
-    if (!Execute(call, body, failure)) {
+  while (true) {
+    if (!Execute(call, sink, failure, attempts)) {
       Throw(call, failure);
     }
     enum class Entry {
@@ -715,7 +717,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
       page.throttled = attempts.budget.ThrottledRetries();
       return;
     }
-    if (parsed >= _options.retries) {
+    if (WaitForRetry(failure, attempts) == Recovery::Fail) {
       throw duckdb::IOException("Malformed S3 list response for \"%s\"",
                                 Display(prefix));
     }

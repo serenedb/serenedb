@@ -39,15 +39,6 @@ FileBufferHandleGroup OnePin(FilePin pin) {
 // CachingFileSystem
 //===----------------------------------------------------------------------===//
 
-CachingFileSystem::CachingFileSystem(FileSystem& file_system_p)
-  : file_system(file_system_p) {}
-
-CachingFileSystem::~CachingFileSystem() = default;
-
-CachingFileSystem CachingFileSystem::Get(ClientContext& context) {
-  return CachingFileSystem(FileSystem::GetFileSystem(context));
-}
-
 std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(
   const OpenFileInfo& path, const FileOpenFlags& flags,
   optional_ptr<FileOpener> opener) {
@@ -86,8 +77,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     opener(opener_p),
     validate(ExternalFileCacheUtil::GetCacheValidationMode(
       path_p, context.Valid() ? context.GetClientContext()
-                              : FileOpener::TryGetClientContext(opener_p))),
-    position(0) {
+                              : FileOpener::TryGetClientContext(opener_p))) {
   // If caching is disabled, or if we must validate cache entries, we always
   // have to open the file
   const auto& mode = ReadCompression(path, flags);
@@ -129,8 +119,6 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
   }
 }
 
-CachingFileHandle::~CachingFileHandle() = default;
-
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
   auto& extended_info_p = path.extended_info;
   if (!extended_info_p) {
@@ -150,7 +138,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
   if (!new_extended_info->file_size.IsValid()) {
     new_extended_info->file_size = GetFileSize();
   }
-  path.extended_info = new_extended_info;
+  path.extended_info = std::move(new_extended_info);
   return force_full_download;
 }
 
@@ -345,24 +333,6 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
   return true;
 }
 
-std::string CachingFileHandle::GetPath() const { return path.path; }
-
-idx_t CachingFileHandle::GetFileSize() {
-  return info.validation.file_size.GetIndex();
-}
-
-timestamp_t CachingFileHandle::GetLastModifiedTime() {
-  return info.validation.last_modified;
-}
-
-std::string CachingFileHandle::GetVersionTag() {
-  return info.validation.version_tag;
-}
-
-const CacheValidationInfo& CachingFileHandle::GetValidationInfo() const {
-  return info.validation;
-}
-
 bool CachingFileHandle::Validate() const {
   if (!CachingFileSystem::ShouldCacheFile(path.path)) {
     // uncached files have no stale state to serve, so their metadata must
@@ -380,14 +350,6 @@ bool CachingFileHandle::Validate() const {
       return true;
   }
 }
-
-bool CachingFileHandle::CanSeek() { return info.can_seek; }
-
-bool CachingFileHandle::IsRemoteFile() const {
-  return FileSystem::IsRemoteFile(path.path);
-}
-
-bool CachingFileHandle::OnDiskFile() { return info.on_disk; }
 
 void ReadThroughputEstimator::AddSample(double seconds, idx_t bytes) {
   const double b = static_cast<double>(bytes);
@@ -446,8 +408,6 @@ void CachingFileHandle::RecordReadThroughput(double total_seconds,
   }
   throughput_estimator.AddSample(total_seconds, bytes);
 }
-
-idx_t CachingFileHandle::SeekPosition() { return position; }
 
 void CachingFileHandle::Seek(idx_t location) {
   if (!CanSeek()) {

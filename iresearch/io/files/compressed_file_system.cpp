@@ -176,46 +176,16 @@ data_ptr_t CompressedPiece::Reserve(idx_t count) {
   return data.get() + size;
 }
 
-PieceCompressor::~PieceCompressor() = default;
-
 void PieceCompressor::Compress(const_data_ptr_t data, idx_t size,
                                CompressedPiece& piece, bool last) {
   const std::span<const data_t> input(data, size);
   Compress(std::span<const std::span<const data_t>>(&input, 1), last, piece);
 }
 
-PiecedFile::~PiecedFile() = default;
-
-std::string PiecedFile::Head() const { return std::string(); }
-
-void PiecedFile::Append(const CompressedPiece&) {}
-
-std::string PiecedFile::Tail() const { return std::string(); }
-
-bool CompressedFileSystem::CanHandleFile(const std::string& fpath) {
-  return false;
-}
-
 BlockCodec CompressedFileSystem::GetStreamCodec() const {
   throw NotImplementedException("%s does not support stream decompression",
                                 GetName());
 }
-
-std::unique_ptr<PiecedFile> CompressedFileSystem::CreatePieces(
-  std::optional<int64_t>) {
-  return nullptr;
-}
-
-bool CompressedFileSystem::FindPieces(const_data_ptr_t, idx_t,
-                                      std::vector<PieceSpan>&) {
-  return false;
-}
-
-std::unique_ptr<PieceDecompressor> CompressedFileSystem::CreateDecompressor() {
-  return nullptr;
-}
-
-PieceDecompressor::~PieceDecompressor() = default;
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(
   FileSystem& fs, const FileCompressionType& compression,
@@ -313,12 +283,6 @@ void CompressedFile::IgnoreChecksums() {
     reader->decoder.IgnoreChecksums();
   }
 }
-
-idx_t CompressedFile::GetProgress() {
-  return compressed_bytes_consumed.load(std::memory_order_relaxed);
-}
-
-bool CompressedFile::IsPipe() { return child_handle->IsPipe(); }
 
 void CompressedFile::Prime(std::string_view bytes) {
   D_ASSERT(bytes.size() <= reader->input_size);

@@ -32,7 +32,8 @@ class QueryGraphEdges;
 struct GenerateJoinRelation {
  public:
   GenerateJoinRelation(optional_ptr<JoinRelationSet> set,
-                       std::unique_ptr<LogicalOperator> op_p);
+                       std::unique_ptr<LogicalOperator> op_p)
+    : set(set), op(std::move(op_p)) {}
 
  public:
   optional_ptr<JoinRelationSet> set;
@@ -46,7 +47,8 @@ struct GenerateJoinRelation {
 //! plan.
 class QueryGraphManager {
  public:
-  explicit QueryGraphManager(ClientContext& context);
+  explicit QueryGraphManager(ClientContext& context)
+    : context(context), relation_manager(context) {}
 
  public:
   //! Extract the join relations, optimizing non-reoderable relations when
@@ -75,8 +77,10 @@ class QueryGraphManager {
 
   //! Get a reference to the QueryGraphEdges structure that stores edges between
   //! nodes and hypernodes.
-  const QueryGraphEdges& GetQueryGraphEdges() const;
-  const JoinPredicateModel& GetPredicateModel() const;
+  const QueryGraphEdges& GetQueryGraphEdges() const { return query_graph; }
+  const JoinPredicateModel& GetPredicateModel() const {
+    return predicate_model;
+  }
   JoinRelationSet& GetTotalRelation();
 
  private:

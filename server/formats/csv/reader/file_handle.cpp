@@ -63,14 +63,6 @@ std::unique_ptr<CSVFileHandle> CSVFileHandle::OpenFile(
                                          options);
 }
 
-double CSVFileHandle::GetProgress() const {
-  return static_cast<double>(file_handle->GetProgress());
-}
-
-bool CSVFileHandle::CanSeek() const { return can_seek; }
-
-bool CSVFileHandle::OnDiskFile() const { return on_disk_file; }
-
 void CSVFileHandle::Reset() {
   file_handle->Reset();
   encoder.Reset();
@@ -84,16 +76,10 @@ void CSVFileHandle::IgnoreChecksums() {
   }
 }
 
-bool CSVFileHandle::IsPipe() const { return is_pipe; }
-
-idx_t CSVFileHandle::FileSize() const { return file_size; }
-
 bool CSVFileHandle::HasKnownBufferRanges() const {
   return compression_type == FileCompressionType::UNCOMPRESSED && can_seek &&
          !is_pipe && encoder.encoding_name == "utf-8";
 }
-
-bool CSVFileHandle::FinishedReading() const { return finished; }
 
 idx_t CSVFileHandle::Read(void* buffer, idx_t nr_bytes) {
   // We avoid reading past the original size of the file for uncompressed files

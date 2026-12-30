@@ -22,10 +22,10 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -127,7 +127,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   bool seekable = false;
 
   std::unique_ptr<duckdb::ScanFile> TakeFile() const {
-    std::lock_guard guard{file_lock};
+    absl::MutexLock guard{file_lock};
     return std::move(file);
   }
 
@@ -149,7 +149,7 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
            info.ReadCompression() == o.info.ReadCompression();
   }
 
-  mutable std::mutex file_lock;
+  mutable absl::Mutex file_lock;
   mutable std::unique_ptr<duckdb::ScanFile> file;
 };
 

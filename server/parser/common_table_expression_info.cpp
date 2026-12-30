@@ -17,8 +17,6 @@
 
 namespace duckdb {
 
-CommonTableExpressionInfo::~CommonTableExpressionInfo() = default;
-
 std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy()
   const {
   auto result = std::make_unique<CommonTableExpressionInfo>();

@@ -40,7 +40,6 @@
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 namespace {
@@ -86,7 +85,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   query->_estimate_matches = query->_estimate_max;
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
+  if (terms.size() > 1 && !scorer && query->_state.Reader()) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }
 
@@ -106,10 +105,6 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   }
   query->SetStats(ctx.Record());
   return query;
-}
-
-void MultiTermQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
-  visitor.Visit(*this, _state, boost * _boost);
 }
 
 }  // namespace irs

@@ -28,7 +28,7 @@ namespace duckdb {
 
 class JsonSource : public ScanFile {
  public:
-  JsonSource(ClientContext& context, OpenFileInfo file);
+  JsonSource(ClientContext& context, const OpenFileInfo& file);
 };
 
 }  // namespace duckdb

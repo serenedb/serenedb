@@ -65,10 +65,6 @@ class GZipPiecedFile : public PiecedFile {
 
 }  // namespace
 
-std::string GZipFileSystem::UncompressGZIPString(const std::string& in) {
-  return UncompressGZIPString(in.data(), in.size());
-}
-
 std::string GZipFileSystem::UncompressGZIPString(const char* data, idx_t size) {
   BlockDecompressor decompressor;
   AllocatedData decompressed;
@@ -88,9 +84,5 @@ std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(
   return std::make_unique<GZipPiecedFile>(
     BlockCompressor::CheckLevel(BlockCodec::GZIP, level));
 }
-
-idx_t GZipFileSystem::InBufferSize() { return BUFFER_SIZE; }
-
-idx_t GZipFileSystem::OutBufferSize() { return BUFFER_SIZE; }
 
 }  // namespace duckdb

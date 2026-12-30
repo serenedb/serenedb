@@ -32,11 +32,13 @@ class GZipFileSystem : public CodecFileSystem<GZipFileSystem> {
   }
 
   //! Consumes a byte stream as a gzip string, returning the decompressed string
-  static std::string UncompressGZIPString(const std::string& in);
+  static std::string UncompressGZIPString(const std::string& in) {
+    return UncompressGZIPString(in.data(), in.size());
+  }
   static std::string UncompressGZIPString(const char* length, idx_t size);
 
-  idx_t InBufferSize() override;
-  idx_t OutBufferSize() override;
+  idx_t InBufferSize() override { return BUFFER_SIZE; }
+  idx_t OutBufferSize() override { return BUFFER_SIZE; }
   std::unique_ptr<PiecedFile> CreatePieces(
     std::optional<int64_t> level) override;
 };

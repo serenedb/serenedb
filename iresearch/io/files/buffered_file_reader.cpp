@@ -23,8 +23,7 @@ BufferedFileReader::BufferedFileReader(FileSystem& fs,
   : fs(fs),
     data(handle_p ? std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)
                   : nullptr),
-    handle(std::move(handle_p)),
-    total_read(0) {
+    handle(std::move(handle_p)) {
   SetReadWindow(data.get(), 0);
   file_size = handle ? NumericCast<idx_t>(fs.GetFileSize(*handle)) : 0;
 }
@@ -66,10 +65,6 @@ void BufferedFileReader::Seek(uint64_t location) {
   handle->Seek(location);
   total_read = location;
   SetReadWindow(data.get(), 0);
-}
-
-uint64_t BufferedFileReader::CurrentOffset() {
-  return total_read + UnsafeNumericCast<idx_t>(read_pos - data.get());
 }
 
 }  // namespace duckdb

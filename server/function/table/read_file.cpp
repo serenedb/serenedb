@@ -532,15 +532,12 @@ bool ReadFilePushdownExpression(ClientContext&, const LogicalGet& get,
   if (expr.IsVolatile() || expr.CanThrow()) {
     return false;
   }
-  bool cheap = true;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& ref) {
       const auto column = get.GetColumnIndex(ref.Binding()).GetPrimaryIndex();
-      cheap = cheap &&
-              column <= static_cast<idx_t>(FileColumn::LAST_MODIFIED) &&
-              column != static_cast<idx_t>(FileColumn::CONTENT);
+      return column <= static_cast<idx_t>(FileColumn::LAST_MODIFIED) &&
+             column != static_cast<idx_t>(FileColumn::CONTENT);
     });
-  return cheap;
 }
 
 std::unique_ptr<NodeStatistics> ReadFileCardinality(ClientContext&,

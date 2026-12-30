@@ -17,7 +17,6 @@
 namespace duckdb {
 
 class Serializer;
-class Deserializer;
 
 enum class FileNameSegmentType : uint8_t {
   LITERAL,
@@ -28,8 +27,9 @@ enum class FileNameSegmentType : uint8_t {
 
 struct FileNameSegment {
   FileNameSegment() = default;
-  explicit FileNameSegment(std::string data);
-  explicit FileNameSegment(FileNameSegmentType type);
+  explicit FileNameSegment(std::string data)
+    : type(FileNameSegmentType::LITERAL), data(std::move(data)) {}
+  explicit FileNameSegment(FileNameSegmentType type) : type(type) {}
 
   FileNameSegmentType type;
   std::string data;
@@ -41,7 +41,8 @@ struct FileNameSegment {
 class FilenamePattern {
  public:
   FilenamePattern();
-  explicit FilenamePattern(std::vector<FileNameSegment> segments);
+  explicit FilenamePattern(std::vector<FileNameSegment> segments_p)
+    : segments(std::move(segments_p)) {}
 
  public:
   void SetFilenamePattern(const std::string& pattern);

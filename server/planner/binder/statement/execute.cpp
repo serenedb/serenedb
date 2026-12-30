@@ -34,6 +34,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
@@ -148,19 +149,18 @@ bool IsAssigned(const LogicalType& from, const LogicalType& to) {
 
 size_t CountFailingCasts(LogicalOperator& plan) {
   size_t count = 0;
-  for (const auto& child : plan.children) {
-    count += CountFailingCasts(*child);
-  }
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](std::unique_ptr<Expression>* root) {
-      ExpressionIterator::EnumerateExpression(
-        *root, [&](std::unique_ptr<Expression>& expression) {
-          count += BoundCastExpression::IsCast(*expression) &&
-                   BoundCastExpression::GetBoundCast(
-                     downCast<BoundFunctionExpression>(*expression))
-                     .IsNullCast();
-        });
-    });
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    LogicalOperatorVisitor::EnumerateExpressions(
+      op, [&](std::unique_ptr<Expression>* root) {
+        ExpressionIterator::EnumerateExpression(
+          *root, [&](std::unique_ptr<Expression>& expression) {
+            count += BoundCastExpression::IsCast(*expression) &&
+                     BoundCastExpression::GetBoundCast(
+                       downCast<BoundFunctionExpression>(*expression))
+                       .IsNullCast();
+          });
+      });
+  });
   return count;
 }
 
@@ -284,7 +284,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
-    if (!given && !planned->properties.bound_all_parameters) {
+    if (!planned->properties.bound_all_parameters) {
       return false;
     }
     prepared = std::move(planned);
@@ -317,7 +317,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
         failing_casts = CountFailingCasts(*plan);
       }
-      plan_again(&arguments, false);
+      if (!plan_again(&arguments, false)) {
+        throw ParameterNotResolvedException();
+      }
     } catch (const std::exception&) {
       if (!refused.empty()) {
         refused.front().error.Throw();

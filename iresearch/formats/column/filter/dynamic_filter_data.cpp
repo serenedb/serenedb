@@ -16,10 +16,6 @@
 
 namespace duckdb {
 
-DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p,
-                                     LogicalType type_p)
-  : comparison_type(comparison_type_p), type(std::move(type_p)) {}
-
 void DynamicFilterData::SetValue(Value val) {
   if (val.IsNull()) {
     return;
@@ -33,7 +29,5 @@ void DynamicFilterData::SetValue(Value val) {
                          : ValueOperations::GreaterThan(value, current);
   });
 }
-
-void DynamicFilterData::Reset() { constant.Reset(); }
 
 }  // namespace duckdb

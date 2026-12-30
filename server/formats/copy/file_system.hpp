@@ -42,9 +42,13 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
  public:
   std::string GetName() const final { return "SereneDBCopyFileSystem"; }
 
-  bool CanHandleFile(const std::string& fpath) final;
+  bool CanHandleFile(const std::string& fpath) final {
+    return fpath == kDevStdin || fpath == kDevStdout;
+  }
   bool IsPipe(const std::string& filename,
-              duckdb::optional_ptr<duckdb::FileOpener> opener) final;
+              duckdb::optional_ptr<duckdb::FileOpener> opener) final {
+    return filename == kDevStdin || filename == kDevStdout;
+  }
 
   std::unique_ptr<duckdb::FileHandle> OpenFile(
     const std::string& path, duckdb::FileOpenFlags flags,
@@ -76,8 +80,10 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
   }
   void Seek(duckdb::FileHandle& handle, duckdb::idx_t location) final;
   void Reset(duckdb::FileHandle& handle) final;
-  duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final;
-  duckdb::FileType GetFileType(duckdb::FileHandle& handle) final;
+  duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final { return 0; }
+  duckdb::FileType GetFileType(duckdb::FileHandle& handle) final {
+    return duckdb::FileType::FILE_TYPE_FIFO;
+  }
 };
 
 }  // namespace sdb::connector

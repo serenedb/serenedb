@@ -28,14 +28,6 @@ BoundParameterExpression::BoundParameterExpression(
                LogicalType(LogicalTypeId::UNKNOWN)),
     identifier(identifier) {}
 
-bool BoundParameterExpression::IsScalar() const { return true; }
-bool BoundParameterExpression::HasParameter() const { return true; }
-bool BoundParameterExpression::IsFoldable() const { return false; }
-
-std::string BoundParameterExpression::ToString() const {
-  return absl::StrCat("$", identifier.GetIdentifierName());
-}
-
 bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;

@@ -393,7 +393,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
   // does - it tells the scan whether the files can be read ahead, and the first
   // file does not need to be opened again
   result->buffer_manager = first_file->buffer_manager;
-  result->csv_schema = best_schema;
+  result->csv_schema = std::move(best_schema);
   result->csv_names = names;
   result->csv_types = return_types;
   result->Finalize();

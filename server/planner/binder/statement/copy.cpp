@@ -229,8 +229,8 @@ static void ProjectCopySelect(
     select_list[i]->SetAlias(select_node.names[i]);
   }
   auto projection = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(select_list));
-  projection->children.push_back(std::move(select_node.plan));
+    binder.GenerateTableIndex(), std::move(select_list),
+    std::move(select_node.plan));
   projection->ResolveOperatorTypes();
   select_node.types = projection->types;
   select_node.plan = std::move(projection);
@@ -311,7 +311,7 @@ struct CopyToParsedOptions {
   }
 
   void SetReturnType(CopyFunctionReturnType return_type_p) {
-    if (return_type.has_value() && *return_type != return_type_p) {
+    if (return_type && *return_type != return_type_p) {
       throw BinderException(
         "Can only set one of RETURN_FILES or RETURN_STATS for COPY");
     }
@@ -365,7 +365,7 @@ static bool ResolveUseTmpFile(ClientContext& context,
   if (FileSystem::IsRemoteFile(file_path)) {
     return false;
   }
-  if (options.use_tmp_file.has_value()) {
+  if (options.use_tmp_file) {
     return *options.use_tmp_file;
   }
 
@@ -465,7 +465,7 @@ static void ValidateCopyToOptionCombinations(const CopyToParsedOptions& options,
     if (!options.Partitioned()) {
       throw BinderException("PARTITION_PATH requires PARTITION_BY");
     }
-    if (options.hive_file_pattern.has_value()) {
+    if (options.hive_file_pattern) {
       throw BinderException(
         "Can't combine HIVE_FILE_PATTERN and PARTITION_PATH for COPY");
     }
@@ -609,7 +609,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
         GetBooleanArg(context, option_name, option_values);
     } else if (option_name == "overwrite_or_ignore" ||
                option_name == "overwrite" || option_name == "append") {
-      if (parsed_options.overwrite_mode.has_value()) {
+      if (parsed_options.overwrite_mode) {
         throw BinderException(
           "Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND");
       }
@@ -622,7 +622,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
         } else if (option_name == "overwrite") {
           parsed_options.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE;
         } else if (option_name == "append") {
-          if (!parsed_options.filename_pattern.has_value()) {
+          if (!parsed_options.filename_pattern) {
             parsed_options.SetFilenamePattern("{uuid}");
           }
           parsed_options.overwrite_mode = CopyOverwriteMode::COPY_APPEND;
@@ -908,7 +908,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
     if (star.RelationName().empty() && star.ExcludeList().empty() &&
         star.ReplaceList().empty() && star.RenameList().empty() &&
         !star.Expression() && !star.IsColumns()) {
-      result.push_back("*");
+      result.emplace_back("*");
       return result;
     }
   }

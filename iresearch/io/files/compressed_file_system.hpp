@@ -41,7 +41,7 @@ class CompressedPiece : public AsyncWritePayload {
 
 class PieceCompressor {
  public:
-  virtual ~PieceCompressor();
+  virtual ~PieceCompressor() = default;
   virtual void Compress(std::span<const std::span<const data_t>> inputs,
                         bool last, CompressedPiece& piece) = 0;
   void Compress(const_data_ptr_t data, idx_t size, CompressedPiece& piece,
@@ -50,11 +50,11 @@ class PieceCompressor {
 
 class PiecedFile {
  public:
-  virtual ~PiecedFile();
+  virtual ~PiecedFile() = default;
   virtual std::unique_ptr<PieceCompressor> CreateCompressor() const = 0;
-  virtual std::string Head() const;
-  virtual void Append(const CompressedPiece& piece);
-  virtual std::string Tail() const;
+  virtual std::string Head() const { return std::string(); }
+  virtual void Append(const CompressedPiece&) {}
+  virtual std::string Tail() const { return std::string(); }
 };
 
 struct PieceSpan {
@@ -66,7 +66,7 @@ struct PieceSpan {
 
 class PieceDecompressor {
  public:
-  virtual ~PieceDecompressor();
+  virtual ~PieceDecompressor() = default;
   virtual void DecompressAll(const_data_ptr_t piece, const PieceSpan& span,
                              data_ptr_t out) = 0;
   virtual void Begin(const_data_ptr_t piece, const PieceSpan& span) = 0;
@@ -93,15 +93,19 @@ class CompressedFileSystem : public FileSystem {
   //! Whether this filesystem can decompress the given file - used to
   //! auto-detect compression from the file name. Filesystems that do not
   //! override this do not participate in compression auto-detection.
-  bool CanHandleFile(const std::string& fpath) override;
+  bool CanHandleFile(const std::string& fpath) override { return false; }
 
   virtual idx_t InBufferSize() = 0;
   virtual idx_t OutBufferSize() = 0;
-  virtual std::unique_ptr<PiecedFile> CreatePieces(
-    std::optional<int64_t> level);
-  virtual bool FindPieces(const_data_ptr_t data, idx_t size,
-                          std::vector<PieceSpan>& pieces);
-  virtual std::unique_ptr<PieceDecompressor> CreateDecompressor();
+  virtual std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t>) {
+    return nullptr;
+  }
+  virtual bool FindPieces(const_data_ptr_t, idx_t, std::vector<PieceSpan>&) {
+    return false;
+  }
+  virtual std::unique_ptr<PieceDecompressor> CreateDecompressor() {
+    return nullptr;
+  }
 };
 
 class FileStreamDecoder {
@@ -148,8 +152,10 @@ class CompressedFile : public FileHandle {
                  std::unique_ptr<FileHandle>&& child_handle_p);
   ~CompressedFile() override;
 
-  idx_t GetProgress() override;
-  bool IsPipe() override;
+  idx_t GetProgress() override {
+    return compressed_bytes_consumed.load(std::memory_order_relaxed);
+  }
+  bool IsPipe() override { return child_handle->IsPipe(); }
   bool IsAnonymousInput() const override {
     return child_handle->IsAnonymousInput();
   }

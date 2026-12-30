@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-class ColumnDataCollection;
-struct ColumnDataScanState;
-class LogicalGet;
-
 //! PhysicalJoin represents the base class of the join operators
 class PhysicalComparisonJoin : public PhysicalJoin {
  public:
@@ -46,12 +42,6 @@ class PhysicalComparisonJoin : public PhysicalJoin {
   //! Construct the join result of a join with an empty RHS
   static void ConstructEmptyJoinResult(JoinType type, bool has_null,
                                        DataChunk& input, DataChunk& result);
-  //! Construct the remainder of a Full Outer Join based on which tuples in the
-  //! RHS found no match
-  static void ConstructFullOuterJoinResult(bool* found_match,
-                                           ColumnDataCollection& input,
-                                           DataChunk& result,
-                                           ColumnDataScanState& scan_state);
 };
 
 }  // namespace duckdb

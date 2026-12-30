@@ -44,7 +44,7 @@ void ThrowBinaryFieldCount(int16_t fields, size_t expected) {
 
 size_t BinaryCopyHeaderExtension(std::string_view header) {
   constexpr size_t kLengthAt = kPgCopySignature.size() + sizeof(int32_t);
-  if (header.substr(0, kPgCopySignature.size()) != kPgCopySignature) {
+  if (!header.starts_with(kPgCopySignature)) {
     ThrowCopyFormat("COPY file signature not recognized");
   }
   if (header.size() < kLengthAt) {
@@ -96,11 +96,6 @@ std::span<char> CopyBatchBuilder::Writable() {
     _writable = {buffer.data(), kBlock};
   }
   return _writable;
-}
-
-std::unique_ptr<CopyBatch> CopyBatchBuilder::Take() {
-  _writable = {};
-  return std::move(_batch);
 }
 
 bool CopyBatchBuilder::AddRows(std::string_view rows, bool stable) {

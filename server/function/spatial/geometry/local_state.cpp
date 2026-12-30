@@ -29,16 +29,6 @@ namespace duckdb {
 GeometryLocalState::GeometryLocalState(ClientContext& context)
   : arena(BufferAllocator::Get(context)), allocator(arena) {}
 
-std::unique_ptr<FunctionLocalState> GeometryLocalState::Init(
-  ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
-  return std::make_unique<GeometryLocalState>(state.GetContext());
-}
-
-std::unique_ptr<FunctionLocalState> GeometryLocalState::InitCast(
-  CastLocalStateParameters& parameters) {
-  return std::make_unique<GeometryLocalState>(*parameters.context);
-}
-
 GeometryLocalState& GeometryLocalState::ResetAndGet(ExpressionState& state) {
   auto& local_state = downCast<GeometryLocalState>(
     *ExecuteFunctionState::GetFunctionState(state));

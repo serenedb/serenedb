@@ -364,7 +364,7 @@ struct PostingRows {
  private:
   template<bool WithPositions, typename OnDoc, typename OnPositions>
   void Visit(OnDoc&& on_doc, OnPositions&& on_positions) const {
-    if (span.docs != nullptr) {
+    if (span.docs) {
       size_t i = 0;
       while (i < span.count) {
         const doc_id_t doc = span.docs[i];

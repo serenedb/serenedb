@@ -1,0 +1,41 @@
+statement error ^db error: ERROR: relation "no_such_table" does not exist(?:\nHINT: Did you mean "[^"]+"\?)?$
+PREPARE read_by_id AS SELECT * FROM no_such_table WHERE i = $1;
+
+statement ok
+CREATE TABLE no_such_table(i INTEGER, j INTEGER);
+
+statement count 3
+INSERT INTO no_such_table VALUES (3, 4), (5, 6), (7, NULL);
+
+statement ok
+PREPARE write_pair AS INSERT INTO no_such_table VALUES ($1, $2);
+
+statement count 1
+EXECUTE write_pair(42, 43);
+
+statement ok
+PREPARE read_by_id AS SELECT * FROM no_such_table WHERE i = $1;
+
+query
+EXECUTE read_by_id(42);
+----
+i	j
+42	43
+
+statement error ^db error: ERROR: (invalid input syntax for type integer: "invalid"|Could not convert string 'invalid' to INT32)$
+EXECUTE read_by_id('invalid');
+
+query
+EXECUTE read_by_id(7);
+----
+i	j
+7	NULL
+
+query
+SELECT i, j FROM no_such_table ORDER BY i;
+----
+i	j
+3	4
+5	6
+7	NULL
+42	43

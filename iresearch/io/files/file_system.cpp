@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -32,7 +33,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -50,20 +50,10 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#ifdef __MVS__
-#include <sys/resource.h>
-#endif
-
 #else
 #include <sysinfoapi.h>
 
 #include <string>
-
-#ifdef __MINGW32__
-// need to manually define this for mingw
-extern "C" WINBASEAPI BOOL WINAPI
-  GetPhysicallyInstalledSystemMemory(PULONGLONG);
-#endif
 
 #undef FILE_CREATE  // woo mingw
 #endif
@@ -98,7 +88,7 @@ const FileOpenFlags FileFlags::FILE_FLAGS_DISABLE_LOGGING =
   FileOpenFlags(FileOpenFlags::FILE_FLAGS_DISABLE_LOGGING);
 
 void FileOpenFlags::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   bool is_read = flags & FileOpenFlags::FILE_FLAGS_READ;
   bool is_write = flags & FileOpenFlags::FILE_FLAGS_WRITE;
@@ -131,8 +121,6 @@ void FileOpenFlags::Verify() {
 #endif
 }
 
-FileSystem::~FileSystem() = default;
-
 FileSystem& FileSystem::GetFileSystem(ClientContext& context) {
   return context.file_system;
 }
@@ -161,14 +149,8 @@ std::string FileSystem::PathSeparator(const std::string& path) { return "/"; }
 optional_idx FileSystem::GetAvailableMemory() {
   errno = 0;
 
-#ifdef __MVS__
-  struct rlimit limit;
-  int rlim_rc = getrlimit(RLIMIT_AS, &limit);
-  idx_t max_memory = std::min<idx_t>(limit.rlim_max, UINTPTR_MAX);
-#else
-  idx_t max_memory = std::min<idx_t>(
-    (idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
-#endif
+  const auto max_memory = static_cast<idx_t>(sysconf(_SC_PHYS_PAGES)) *
+                          static_cast<idx_t>(sysconf(_SC_PAGESIZE));
   if (errno != 0) {
     return optional_idx();
   }
@@ -287,8 +269,6 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string& path) {
                            &free_bytes)) {
     return optional_idx();
   }
-  (void)total_bytes;
-  (void)free_bytes;
   return NumericCast<idx_t>(available_bytes.QuadPart);
 }
 
@@ -396,8 +376,6 @@ std::string FileSystem::GetHomeDirectory(optional_ptr<FileOpener> opener) {
 #endif
 }
 
-std::string FileSystem::GetHomeDirectory() { return GetHomeDirectory(nullptr); }
-
 // Helper function to handle file:/ URLs
 static idx_t GetFileUrlOffset(const std::string& path) {
   if (!absl::StartsWith(path, "file:/")) {
@@ -452,10 +430,6 @@ std::string FileSystem::ExpandPath(const std::string& path,
   return path;
 }
 
-std::string FileSystem::ExpandPath(const std::string& path) {
-  return FileSystem::ExpandPath(path, nullptr);
-}
-
 // LCOV_EXCL_START
 std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
   const OpenFileInfo& path,
@@ -467,7 +441,7 @@ std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
 
 bool FileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   throw NotImplementedException("%s: ListFilesExtended is not implemented!",
                                 GetName());
@@ -733,7 +707,7 @@ bool FileSystem::IsDirectory(const OpenFileInfo& info) {
 
 bool FileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   FileOpener* opener) {
   if (SupportsListFilesExtended()) {
     return ListFilesExtended(
@@ -747,10 +721,10 @@ bool FileSystem::ListFiles(
   throw NotImplementedException("%s: ListFiles is not implemented!", GetName());
 }
 
-bool FileSystem::ListFiles(
-  const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
-  optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
+bool FileSystem::ListFiles(const std::string& directory,
+                           absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                           optional_ptr<FileOpener> opener,
+                           const ListFilesOptions& options) {
   if (SupportsListFilesExtended()) {
     return ListFilesExtended(directory, callback, opener, options);
   } else if (options.recursive) {
@@ -770,10 +744,10 @@ bool FileSystem::ListFiles(
   }
 }
 
-bool FileSystem::WalkFiles(
-  const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
-  optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
+bool FileSystem::WalkFiles(const std::string& directory,
+                           absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                           optional_ptr<FileOpener> opener,
+                           const ListFilesOptions& options) {
   auto each = options;
   each.recursive = false;
   bool listed = false;
@@ -863,10 +837,6 @@ void FileSystem::RemoveFiles(std::span<const std::string> filenames,
 
 void FileSystem::FileSync(FileHandle& handle) {
   throw NotImplementedException("%s: FileSync is not implemented!", GetName());
-}
-
-FileSyncParallelism FileSystem::SyncParallelism(FileHandle& handle) {
-  return FileSyncParallelism::SERIAL;
 }
 
 void FileSystem::HintWriteback(FileHandle& handle, idx_t location,
@@ -1058,37 +1028,29 @@ bool FileSystem::OnDiskFile(FileHandle& handle) {
 }
 // LCOV_EXCL_STOP
 
-bool FileSystem::TryGetNetworkThroughput(FileHandle& handle,
-                                         NetworkThroughputEstimate& result) {
-  return false;
+namespace {
+
+template<auto Count, typename Io>
+int64_t Tracked(const FileHandle& handle, QueryContext context, Io&& io) {
+  auto client = handle.track_io ? context.GetClientContext() : nullptr;
+  const auto start = client ? TimePoint::Tick() : TimePoint();
+  const int64_t bytes = io();
+  if (client && bytes >= 0) {
+    (client->counters.*Count)(UnsafeNumericCast<idx_t>(bytes),
+                              NumericCast<idx_t>(start.ElapsedMicros()));
+  }
+  return bytes;
 }
 
-FileHandle::FileHandle(FileSystem& file_system, std::string path_p,
-                       FileOpenFlags flags_p)
-  : file_system(file_system),
-    path(std::move(path_p)),
-    flags(std::move(flags_p)) {}
-
-FileHandle::~FileHandle() = default;
+}  // namespace
 
 int64_t FileHandle::Read(void* buffer, idx_t nr_bytes) {
   return file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
 }
 
 int64_t FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  // A sequential read can return fewer bytes than requested (e.g. at EOF), so
-  // track the bytes actually read rather than the requested amount.
-  auto bytes_read =
-    file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(
-      UnsafeNumericCast<idx_t>(bytes_read), elapsed_us);
-  }
-
-  return bytes_read;
+  return Tracked<&QueryCounters::Read>(*this, context,
+                                       [&] { return Read(buffer, nr_bytes); });
 }
 
 int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
@@ -1096,17 +1058,8 @@ int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
 }
 
 int64_t FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  auto bytes_written =
-    file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-  if (bytes_written > 0 && track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Wrote(
-      UnsafeNumericCast<idx_t>(bytes_written), elapsed_us);
-  }
-
-  return bytes_written;
+  return Tracked<&QueryCounters::Wrote>(
+    *this, context, [&] { return Write(buffer, nr_bytes); });
 }
 
 void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {
@@ -1116,28 +1069,20 @@ void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {
 
 bool FileHandle::TryReadWithoutWaiting(QueryContext context, void* buffer,
                                        idx_t nr_bytes, idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  if (!file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes, location)) {
-    return false;
-  }
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
-  }
-  return true;
+  return Tracked<&QueryCounters::Read>(*this, context, [&] {
+           return file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes,
+                                                    location)
+                    ? UnsafeNumericCast<int64_t>(nr_bytes)
+                    : -1;
+         }) >= 0;
 }
 
 void FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes,
                       idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
-                   location);
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
-  }
+  Tracked<&QueryCounters::Read>(*this, context, [&] {
+    Read(buffer, nr_bytes, location);
+    return UnsafeNumericCast<int64_t>(nr_bytes);
+  });
 }
 
 void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes,
@@ -1150,14 +1095,11 @@ void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes,
 
 void FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes,
                        idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
-                    location);
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Wrote(nr_bytes, elapsed_us);
-  }
+  Tracked<&QueryCounters::Wrote>(*this, context, [&] {
+    file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
+                      location);
+    return UnsafeNumericCast<int64_t>(nr_bytes);
+  });
 }
 
 void FileHandle::Seek(idx_t location) { file_system.Seek(*this, location); }
@@ -1174,39 +1116,7 @@ FileWriteMode FileHandle::GetWriteMode() {
 
 bool FileHandle::WritesMayBlock() { return file_system.WritesMayBlock(*this); }
 
-FileCompressionType FileHandle::GetFileCompressionType() {
-  return FileCompressionType::UNCOMPRESSED;
-}
-
 bool FileHandle::IsPipe() { return file_system.IsPipe(path); }
-
-std::string FileHandle::ReadLine() {
-  std::string result;
-  char buffer[1];
-  while (true) {
-    auto tuples_read = UnsafeNumericCast<idx_t>(Read(buffer, 1));
-    if (tuples_read == 0 || buffer[0] == '\n') {
-      return result;
-    }
-    if (buffer[0] != '\r') {
-      result += buffer[0];
-    }
-  }
-}
-
-std::string FileHandle::ReadLine(QueryContext context) {
-  std::string result;
-  char buffer[1];
-  while (true) {
-    auto tuples_read = UnsafeNumericCast<idx_t>(Read(context, buffer, 1));
-    if (tuples_read == 0 || buffer[0] == '\n') {
-      return result;
-    }
-    if (buffer[0] != '\r') {
-      result += buffer[0];
-    }
-  }
-}
 
 bool FileHandle::OnDiskFile() { return file_system.OnDiskFile(*this); }
 
@@ -1251,17 +1161,8 @@ idx_t FileHandle::GetProgress() {
     "GetProgress is not implemented for this file handle");
 }
 
-bool FileSystem::IsRemoteFile(const std::string& path) {
-  static constexpr const char* REMOTE_PREFIXES[] = {
-    "http://", "https://", "s3://",   "s3a://", "s3n://",
-    "gcs://",  "gs://",    "gcss://", "r2://",  "azure://",
-    "az://",   "abfss://", "abfs://", "hf://"};
-  for (auto prefix : REMOTE_PREFIXES) {
-    if (absl::StartsWith(path, prefix)) {
-      return true;
-    }
-  }
-  return false;
+bool FileSystem::IsRemoteFile(std::string_view path) {
+  return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
 }
 
 std::string FileSystem::CanonicalizePath(const std::string& path_p,

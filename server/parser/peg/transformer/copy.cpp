@@ -258,8 +258,7 @@ PEGTransformerFactory::TransformSpecializedOptionList(
     specialized_option_tail) {
   std::vector<GenericCopyOption> result{specialized_option};
   if (specialized_option_tail) {
-    result.insert(result.end(), specialized_option_tail->begin(),
-                  specialized_option_tail->end());
+    result.append_range(*specialized_option_tail);
   }
   return result;
 }
@@ -286,7 +285,7 @@ GenericCopyOption PEGTransformerFactory::TransformForceQuoteOption(
     return result;
   }
   for (auto& col : star_symbol_column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }
@@ -303,7 +302,7 @@ GenericCopyOption PEGTransformerFactory::TransformForceNullOption(
   auto result = GenericCopyOption();
   result.name = force_not_null ? "force_not_null" : "force_null";
   for (auto& col : column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }
@@ -318,7 +317,7 @@ GenericCopyOption PEGTransformerFactory::TransformPartitionByOption(
     return result;
   }
   for (auto& col : partition_by_column_list) {
-    result.children.push_back(Value(col));
+    result.children.emplace_back(col);
   }
   return result;
 }

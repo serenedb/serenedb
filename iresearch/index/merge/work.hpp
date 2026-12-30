@@ -70,7 +70,9 @@ class MergeWork {
                                      size_t next, UnitFits fits) const;
   void SkipStarted(std::span<const size_t> ranked, size_t& next) const noexcept;
   bool PostingsOpen() const noexcept;
-  uint64_t PartsTail() const noexcept;
+  uint64_t PartsTail() const noexcept {
+    return _parts_rem / _threads + _links_rem + CostOf(_index);
+  }
   uint64_t AfterColumns() const noexcept;
 
   std::span<const MergeUnit> _units;

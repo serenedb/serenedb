@@ -15,8 +15,7 @@
 #include "server/formats/arrow/scanner/file_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ReadArrowFileData final : public TableFunctionData {
@@ -77,10 +76,7 @@ std::unique_ptr<FunctionData> ReadArrowFileBind(
   if (!file) {
     file = std::make_shared<ArrowFile>(context, result->path);
   }
-  irs::containers::ReserveMore(names, file->GetNames().size());
-  for (auto& name : file->GetNames()) {
-    names.emplace_back(name);
-  }
+  names.append_range(file->GetNames());
   return_types = file->GetTypes();
   result->estimated_rows = file->EstimatedRowCount();
   result->has_footer = file->HasFooter();
@@ -190,5 +186,4 @@ TableFunctionMultiFileSettings ReadArrowMultiFileSettings() {
   return settings;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

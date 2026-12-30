@@ -38,8 +38,7 @@
 
 #include "iresearch/utils/debug/d_assert.hpp"
 
-namespace duckdb {
-namespace message {
+namespace duckdb::message {
 
 inline constexpr size_t kChunkPadding = 64;
 
@@ -511,8 +510,7 @@ class Writer {
   size_t _written = 0;
 };
 
-}  // namespace message
-}  // namespace duckdb
+}  // namespace duckdb::message
 namespace sdb::message {
 
 using duckdb::message::AsChars;

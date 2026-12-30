@@ -63,15 +63,15 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
     auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
     auto markdown_files =
       GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
-    files.insert(files.end(), markdown_files.begin(), markdown_files.end());
+    files.append_range(markdown_files);
     absl::c_sort(files);
-    result.insert(result.end(), files.begin(), files.end());
+    result.append_range(files);
   };
   auto processPath = [&](const std::string& markdown_path) {
     // First: attempt to use the path as a glob
     auto glob_files = GetGlobFiles(context, markdown_path);
     if (!glob_files.empty()) {
-      result.insert(result.end(), glob_files.begin(), glob_files.end());
+      result.append_range(glob_files);
       return;
     }
 
@@ -102,8 +102,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
       context.WarnUser(
         absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
       return;
-    } else if (markdown_path.find("://") != std::string::npos &&
-               markdown_path.find("file://") != 0) {
+    } else if (markdown_path.contains("://") &&
+               !markdown_path.starts_with("file://")) {
       throw InvalidInputException(
         "Remote file does not exist or is not accessible: %s", markdown_path);
     } else {
@@ -214,8 +214,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
   }
 
   // Normalize content if requested
-  if (options.normalize_content &&
-      content.find('\r') != std::string_view::npos) {
+  if (options.normalize_content && content.contains('\r')) {
     auto normalized = std::make_shared<HeldRowBuffer<std::string>>(
       markdown_utils::NormalizeMarkdown(content));
     const std::string_view text = normalized->held;

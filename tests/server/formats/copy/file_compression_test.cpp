@@ -20,7 +20,7 @@
 
 #include <fstream>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/gzip_file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
@@ -288,10 +288,11 @@ TEST_F(FileCompressionTest, SeekabilityThroughCache) {
   std::ofstream(regular) << "abc";
   std::ofstream(stream) << "abc";
   for (auto mode : {CachingMode::NO_CACHING, CachingMode::ALWAYS_CACHE}) {
-    auto wrapper = std::make_shared<CachingFileSystemWrapper>(fs, mode);
+    FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
+    flags.SetCachingMode(mode);
     for (int i = 0; i < 2; ++i) {
-      auto file = wrapper->OpenFile(regular, FileFlags::FILE_FLAGS_READ);
-      auto pipe = wrapper->OpenFile(stream, FileFlags::FILE_FLAGS_READ);
+      auto file = CachedFile::Open(fs, regular, flags, nullptr);
+      auto pipe = CachedFile::Open(fs, stream, flags, nullptr);
       EXPECT_TRUE(file->CanSeek());
       EXPECT_FALSE(pipe->CanSeek());
       file->Seek(1);

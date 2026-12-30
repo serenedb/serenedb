@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/container/flat_hash_map.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -134,7 +135,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   bool SupportsOpenFileExtended() const final { return true; }
   bool ListFilesExtended(
     const std::string& directory,
-    const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+    absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
     const duckdb::ListFilesOptions& options) final;
   bool SupportsListFilesExtended() const final { return true; }

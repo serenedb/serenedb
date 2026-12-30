@@ -166,14 +166,12 @@ class TopByAmount {
   size_t Size() const { return _size; }
   bool CanRaiseFloor() const { return _size >= _limit; }
   void StartPart(size_t part) { _part = part; }
-  int64_t LeastKept() const { return std::max(_floor.Proven(), _least_kept); }
+  int64_t LeastKept() const {
+    const int64_t proven = _floor.Proven();
+    return std::max(proven + (_drops_proven && proven != kMost), _least_kept);
+  }
   std::span<Item> Items() { return {_items.data(), _size}; }
 
-  void Reserve(size_t count) {
-    if (count > _items.size()) {
-      _items.resize(count);
-    }
-  }
   Item* RoomAtEnd(size_t count) {
     if (_size + count > _items.size()) {
       _items.resize(std::max(_size + count, 2 * _items.size()));
@@ -189,9 +187,14 @@ class TopByAmount {
     SDB_ASSERT(size <= _size);
     _size = size;
   }
-  void Clear() {
+  void Clear(size_t room = 0) {
     _size = 0;
     _least_kept = kUnknown;
+    _drops_proven = false;
+    if (room > _items.size()) {
+      _items.clear();
+      _items.resize(room);
+    }
   }
 
   template<typename ReadAmounts, typename Before = std::nullptr_t>
@@ -220,9 +223,9 @@ class TopByAmount {
       kept += keeps;
       known += keeps && is_known;
     }
-    const size_t room = _most_ties - std::min(_most_ties, known);
-    if (least > proven && room != 0) {
+    if (least > proven && known < _most_ties) {
       static constexpr bool kAnyTies = std::is_same_v<Before, std::nullptr_t>;
+      const size_t room = _most_ties - known;
       const size_t most = kAnyTies ? kept + room : _size;
       size_t end = kept;
       for (size_t i = kept; i < _size && end < most; ++i) {
@@ -233,12 +236,16 @@ class TopByAmount {
       if constexpr (!kAnyTies) {
         std::nth_element(items + kept, items + last, items + end, before);
       }
+      known += last - kept;
       kept = last;
     }
+    _drops_proven = _drops_ties && !_part && known >= _most_ties;
     _size = kept;
   }
 
  private:
+  static constexpr int64_t kMost = std::numeric_limits<int64_t>::max();
+
   void RaiseFloor(std::span<const int64_t> amounts) {
     _best.Restart(_limit);
     for (const int64_t amount : amounts) {
@@ -251,9 +258,8 @@ class TopByAmount {
                return amount >= kth;
              })) >= _most_ties;
     };
-    const bool holds_enough_ties = _drops_ties && kth != kUnknown &&
-                                   kth != std::numeric_limits<int64_t>::max() &&
-                                   has_enough_ties();
+    const bool holds_enough_ties =
+      _drops_ties && kth != kUnknown && kth != kMost && has_enough_ties();
     _floor.Raise(kth, holds_enough_ties && !_part);
     if (holds_enough_ties) {
       _least_kept = kth + 1;
@@ -269,6 +275,7 @@ class TopByAmount {
   const bool _drops_ties;
   size_t _size = 0;
   int64_t _least_kept = kUnknown;
+  bool _drops_proven = false;
   std::optional<size_t> _part;
   ScratchVector<Item> _items;
   ScratchVector<int64_t> _amounts;

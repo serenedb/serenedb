@@ -332,8 +332,15 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
 template<typename T>
 void ReserveKeys(std::vector<T>& keys, size_t count) {
   const auto total = keys.size() + count;
-  if (total > keys.capacity()) {
-    keys.reserve(std::bit_ceil(total));
+  auto capacity = keys.capacity();
+  if (total > capacity) {
+    if (!capacity) {
+      capacity = std::bit_ceil(total);
+    }
+    while (capacity < total) {
+      capacity *= 2;
+    }
+    keys.reserve(capacity);
   }
 }
 
@@ -2033,7 +2040,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
     auto& keys = w.statement_references[spec];
     auto& added = fresh[spec];
-    if (keys.empty()) {
+    if (!keys.capacity()) {
       keys = std::move(added);
     } else {
       ReserveKeys(keys, added.size());

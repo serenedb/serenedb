@@ -52,6 +52,30 @@ SELECT count(*) AS rows, count(label) AS labels, count(parent) AS parents FROM b
 rows	labels	parents
 2051	1639	683
 
+statement count 2049
+INSERT INTO bcr_parent SELECT 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement ok
+BEGIN;
+
+statement count 2049
+INSERT INTO bcr_rows SELECT 4000 + i, NULL, 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement count 2049
+INSERT INTO bcr_rows SELECT 7000 + i, NULL, 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement count 1
+INSERT INTO bcr_rows VALUES (10000, NULL, 'a parent code longer than twenty-two bytes');
+
+query
+SELECT count(*) AS rows, count(DISTINCT parent) AS parents FROM bcr_rows WHERE id > 4000;
+----
+rows	parents
+4099	2050
+
+statement ok
+COMMIT;
+
 statement ok
 DROP TABLE bcr_rows, bcr_parent;
 

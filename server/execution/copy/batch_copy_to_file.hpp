@@ -41,8 +41,8 @@ class PhysicalBatchCopyToFile : public PhysicalOperator {
   std::unique_ptr<FunctionData> bind_data;
   std::string file_path;
   CopyFunctionReturnType return_type;
-  CopyTempFile temp_file;
   bool write_empty_file;
+  CopyTempFile temp_file;
 
   //! Fine-grained control over writes
   optional_idx batch_size;

@@ -481,7 +481,8 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData& data) {
       *data_collection, TupleDataPinProperties::ALREADY_PINNED, false);
     const auto row_locations = iterator.GetRowLocations();
     do {
-      for (idx_t i = 0; i < iterator.GetCurrentChunkCount(); i++) {
+      const auto count = iterator.GetCurrentChunkCount();
+      for (idx_t i = 0; i < count; i++) {
         InsertRow(row_locations[i]);
       }
     } while (iterator.Next());

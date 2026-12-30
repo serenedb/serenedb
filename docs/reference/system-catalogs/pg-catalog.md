@@ -64,7 +64,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_namespace                | 🟢            | Stores information about schemas. |
 | pg_opclass                  | 🟢            | Contains information about operator classes. |
 | pg_operator                 | 🟡            | Stores information about operators. |
-| pg_opfamily                 | 🟡            | Contains information about operator families. |
+| pg_opfamily                 | 🟢            | Contains information about operator families. Each operator class is in a family of its own name. |
 | pg_parameter_acl            | 🟡            | Stores access privileges for server parameters. |
 | pg_partitioned_table        | 🟡            | Contains information about partitioned tables. |
 | pg_policy                   | 🟡            | Stores information about row-level security policies. |

@@ -599,7 +599,7 @@ void StatisticsPropagator::TryExecuteAggregates(
     // Partial precomputation: some partitions need scanning
     // Insert a LogicalProjection above the aggregate that combines pre-computed
     // constants with scan results
-    if (!get.function.set_partitions_to_scan) {
+    if (!get.function.set_partitions_to_scan || optimizer.BecomesSQL()) {
       // scan does not support partition filtering - or cannot promise that the
       // partitions it scans at execution are those it listed here, so that a
       // skipped partition would be scanned (and counted) again

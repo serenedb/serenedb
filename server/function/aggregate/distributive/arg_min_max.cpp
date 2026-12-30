@@ -599,11 +599,18 @@ AggregateFunctionSet ArgMaxNullFun::GetFunctions() {
 }
 
 AggregateFunctionSet ArgMinNullsLastFun::GetFunctions() {
-  return ArgMinMaxFunctions<true, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  auto fun = ArgMinMaxFunctions<true, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  fun.ApplyToFunctions(
+    [](AggregateFunction& function) { function.SetKeepsNullRows(true); });
+  return fun;
 }
 
 AggregateFunctionSet ArgMaxNullsLastFun::GetFunctions() {
-  return ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  auto fun =
+    ArgMinMaxFunctions<false, ArgMinMaxNullHandling::HANDLE_ANY_NULL>();
+  fun.ApplyToFunctions(
+    [](AggregateFunction& function) { function.SetKeepsNullRows(true); });
+  return fun;
 }
 
 }  // namespace duckdb

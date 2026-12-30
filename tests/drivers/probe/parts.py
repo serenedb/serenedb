@@ -20,9 +20,8 @@ QUERIES = {
     999: "SELECT * FROM hits WHERE CounterID = 62 ORDER BY EventTime, WatchID LIMIT 1000",
     23: "SELECT * FROM hits WHERE URL LIKE '%google%' ORDER BY EventTime LIMIT 10",
 }
-SIDES = {"main": ("main", {}), "v128": ("now", {}),
-         **{f"r{v}": ("now", {"SDB_PARTVALUES": str(v), "SDB_ROWBASE": "256"}) for v in (2048, 4096, 8192, 16384)},
-         "one": ("now", {"SDB_PARTVALUES": "1000000000"})}
+SIDES = {"main": ("main", {}),
+         **{f"r{v}": ("now", {"SDB_PARTVALUES": str(v), "SDB_ROWBASE": "256"}) for v in (8192, 12288, 16384)}}
 THREADS = [int(t) for t in os.environ.get("PARTS_THREADS", "").split(",") if t] or [t for t in (192, 96, 16) if t <= CPUS]
 began = time.time()
 
@@ -145,7 +144,7 @@ def alone():
                       f"CPU {of(cpu, [0]):8.1f} {of(cpu, later):8.1f} ({100 * (of(cpu, later) / base - 1):+.0f}%)", flush=True)
 
 
-def together(sessions=8, repeat=12, passes=3):
+def together(sessions=8, repeat=12, passes=9):
     raw = open(f"{OUT}/sessions.tsv", "a")
     found = collections.defaultdict(list)
     for number in range(ROUNDS):

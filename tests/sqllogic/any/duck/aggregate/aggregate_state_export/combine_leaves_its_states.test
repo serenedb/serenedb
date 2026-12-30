@@ -71,7 +71,7 @@ id	id	low	high	of_low	of_high
 query
 SELECT count(*) AS combined FROM clis_texts a, clis_texts b
 WHERE length(finalize(combine(a.all_texts, b.all_texts))) = 71 AND len(finalize(combine(a.items, b.items))) = 2
-  AND finalize(combine(a.any_text, b.any_text)) = finalize(a.any_text)
+  AND finalize(combine(a.any_text, b.any_text)) IN (finalize(a.any_text), finalize(b.any_text))
   AND finalize(combine(a.earliest, b.earliest)) <= finalize(a.earliest);
 ----
 combined

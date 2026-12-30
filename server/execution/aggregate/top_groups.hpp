@@ -110,11 +110,12 @@ class TopGroups {
   struct ReadSoFar {
     size_t rows;
     double rows_of_table;
+    double rows_to_come;
   };
 
   ReadSoFar Note(Trial& trial);
   size_t RowsToLookAt(Trial& trial);
-  bool PaysToCount(const KeysMet& met, double rows_of_table,
+  bool PaysToCount(const KeysMet& met, const ReadSoFar& read,
                    double memory) const;
 
   const GroupKeys _keys;

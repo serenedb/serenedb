@@ -106,3 +106,34 @@ i	near	within	same
 2	t	t	t
 3	t	t	t
 4	t	t	t
+
+
+# Many points beside the same few shapes of many corners
+statement ok
+CREATE TABLE dfp_discs AS SELECT i AS id, ST_Buffer(ST_Point(i * 10, 0), 3, 32) AS g FROM generate_series(1, 5) AS t(i);
+
+
+statement ok
+CREATE TABLE dfp_places AS SELECT i AS id, ST_Point(i % 60 + 0.25, i % 7 + 0.5) AS p FROM generate_series(1, 6000) AS t(i);
+
+
+query
+SELECT count(*) AS pairs, sum(d.id) AS discs, sum(p.id) AS places FROM dfp_places p JOIN dfp_discs d ON ST_DWithin(p.p, d.g, 1);
+----
+pairs	discs	places
+1784	5354	5353063
+
+
+query
+SELECT count(*) AS pairs, sum(d.id) AS discs, sum(p.id) AS places FROM dfp_places p, dfp_discs d WHERE (ST_Distance(ST_Point(d.id * 10, 0), p.p) <= 3.9) AND ST_DWithin(p.p, d.g, 1);
+----
+pairs	discs	places
+1712	5135	5134657
+
+
+statement ok
+DROP TABLE dfp_discs;
+
+
+statement ok
+DROP TABLE dfp_places;

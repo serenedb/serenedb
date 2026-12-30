@@ -423,3 +423,11 @@ statement error
 SELECT ST_OffsetCurve('LINESTRING(0 0, 1 nan)'::GEOMETRY, 1);
 ----
 db error: ERROR: ST_OffsetCurve takes only shapes with finite coordinates
+
+
+# Simplifying keeps the ends of a line whose other corners are nowhere.
+query
+SELECT ST_AsText(ST_Simplify(line, 1)) AS simple, ST_AsText(ST_SimplifyPreserveTopology(line, 1)) AS same_topology FROM (SELECT ST_MakeLine(ARRAY(SELECT CASE WHEN i IN (1, 20) THEN ST_Point(i, 0) ELSE ST_MakePoint('nan', i) END FROM generate_series(1, 20) AS t(i))) AS line) AS lines;
+----
+simple	same_topology
+LINESTRING(1 0,20 0)	LINESTRING(1 0,20 0)

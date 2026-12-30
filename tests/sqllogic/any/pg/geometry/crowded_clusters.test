@@ -78,16 +78,16 @@ id	place	has_cluster
 9	POINT EMPTY	f
 
 
-# Two crowds too far from each other, and the same with one point between them
+# Two crowds too far from each other, and the same with a point beside each that are near
 query
-SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.04 * (i % 16)) END AS g FROM generate_series(1, 600) AS t(i)) AS places) AS found;
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.2 + 0.03 * (i % 16)) END AS g FROM generate_series(1, 600) AS t(i)) AS places) AS found;
 ----
 crowds	rows
 2	600
 
 
 query
-SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) WHEN i = 601 THEN ST_Point(0.6, 0.3) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.04 * (i % 16)) END AS g FROM generate_series(1, 601) AS t(i)) AS places) AS found;
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) WHEN i = 601 THEN ST_Point(0.42, 0) WHEN i = 602 THEN ST_Point(1.41, 0) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.2 + 0.03 * (i % 16)) END AS g FROM generate_series(1, 602) AS t(i)) AS places) AS found;
 ----
 crowds	rows
-1	601
+1	602

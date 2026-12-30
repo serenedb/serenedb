@@ -282,3 +282,11 @@ SELECT round(sum(ST_Area(part))::numeric, 6) AS area, max(ST_NPoints(part)) <= 6
 ----
 area	all_small	none_empty
 78.500000	t	t
+
+
+# A polygon that crosses itself is cut ring by ring, and its hole beside the box is gone.
+query
+SELECT round(ST_Area(clipped)::numeric, 6) AS area, ST_NumInteriorRings(clipped) AS holes, ST_XMin(clipped) AS west, ST_XMax(clipped) AS east FROM (SELECT ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 9 11, 9 10, 10 11, 0 10, 0 0), (8 4, 9 4, 9 5, 8 4), (4 4, 5 4, 5 5, 4 4))'::geometry, ST_MakeEnvelope(1, 1, 6, 6)::box2d) AS clipped) AS c;
+----
+area	holes	west	east
+24.500000	1	1	6

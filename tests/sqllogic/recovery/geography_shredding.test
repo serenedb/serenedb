@@ -27,7 +27,7 @@ CREATE TABLE gsh_across AS SELECT printf('LINESTRING(170 10, -170 %f)', 20 - i *
 
 
 statement ok
-CREATE TABLE gsh_gaps AS SELECT CASE WHEN i % 9 = 0 THEN 'LINESTRING EMPTY' ELSE printf('LINESTRING(%f 10, %f 11)', i * 0.1, i * 0.1 + 0.5) END::geography AS g FROM range(100) t(i);
+CREATE TABLE gsh_gaps AS SELECT printf('MULTILINESTRING(%s(%f 10, %f 11))', CASE WHEN i % 9 = 0 THEN 'EMPTY, ' ELSE '' END, i * 0.1, i * 0.1 + 0.5)::geography AS g FROM range(100) t(i);
 
 
 statement ok
@@ -134,7 +134,7 @@ query
 SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 6) AS y_max, (SELECT count(*) FROM gsh_gaps WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_gaps LIMIT 1);
 ----
 x_min	x_max	y_min	y_max	found
-0.1	10.3	10.0	11.000000	9
+0.0	10.4	10.0	11.000000	11
 
 
 query

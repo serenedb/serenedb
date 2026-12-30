@@ -11,6 +11,7 @@ target_sources(
         index/view_fast_path.cpp
         operator/spatial_join.cpp
         relation/plan.cpp
+        relation/sequence_scan.cpp
 )
 
 sdb_unity_sources(

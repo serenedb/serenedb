@@ -24,8 +24,10 @@
 #include "server/parser/expression/star.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/visit_query.hpp"
 #include "server/parser/tableref/file_ref.hpp"
 
 namespace duckdb {
@@ -147,6 +149,28 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
   auto statement = std::make_unique<CopyStatement>();
   auto& info = *statement->info;
   info.select_statement = std::move(query->node);
+  SetFile(info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyChanges(
+  PEGTransformer& transformer, std::unique_ptr<SQLStatement> changes,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  auto statement = std::make_unique<CopyStatement>();
+  auto& info = *statement->info;
+  VisitQuery(*changes,
+             [&](auto& node) { info.select_statement = std::move(node); });
+  if (!info.select_statement) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("COPY takes a SELECT, INSERT, UPDATE, DELETE or "
+                            "MERGE statement"));
+  }
+  if (const auto* rows = OutputsOf(*info.select_statement);
+      rows && rows->empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY query must have a RETURNING clause"));
+  }
   SetFile(info, std::move(path), options);
   return statement;
 }

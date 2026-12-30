@@ -193,7 +193,7 @@ class PEGTransformer {
   void SetParamCount(idx_t new_count);
   idx_t ParamCount() const;
   void PivotEntryCheck(std::string_view type) const;
-  std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
+  std::unique_ptr<CreateTableInfo> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
@@ -277,7 +277,7 @@ class PEGTransformer {
 
   std::string pivot_on_data;
 
-  std::unique_ptr<BaseTableRef> into;
+  std::unique_ptr<CreateTableInfo> into;
   const QueryNode* into_of = nullptr;
 
   PreparedParamType last_param_type = PreparedParamType::INVALID;

@@ -54,6 +54,7 @@ SQLStatement:
     - CopyStatement
     - CopyVariations
     - CopySelect
+    - CopyChanges
     - CopyFile
     - CopyFromDatabase
     - CopyTable
@@ -719,7 +720,13 @@ BaseTableRef:
     - TargetOptAlias
     - InsertTarget
     - TruncateTarget
+
+SelectIntoClause:
+  type: "std::unique_ptr<CreateTableInfo>"
+  rules:
     - SelectIntoClause
+    - SelectIntoTemporary
+    - SelectIntoTable
 
 ExpressionList:
   type: "std::vector<std::unique_ptr<ParsedExpression>>"
@@ -1621,6 +1628,8 @@ OrderTypeValue:
     - NearestDistance
     - NearestSimilarity
     - DescOrAsc
+    - OrderDirection
+    - OrderUsing
 
 OrderByNullTypeValue:
   type: "OrderByNullType"

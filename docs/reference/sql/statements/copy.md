@@ -209,6 +209,10 @@ Copy the result of a query to the JSON file `query.json`:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_031" />
 
+An `INSERT`, `UPDATE`, `DELETE` or `MERGE` with a `RETURNING` clause can stand in place of the query. It makes its changes, and the rows it returns are written. Move the orders of a year from a table to a file:
+
+<SqlLogicTest id="reference/sql/statements/copy/returning_001" />
+
 The `RETURN_STATS` option makes `COPY ... TO` return one row per written file, including the filename, row `count`, the file and footer sizes in bytes, per-column statistics (min, max, null count and size) and any partition keys:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_032" />

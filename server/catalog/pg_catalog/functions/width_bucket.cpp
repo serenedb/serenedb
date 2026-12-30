@@ -166,7 +166,7 @@ std::unique_ptr<duckdb::FunctionData> BindNumericBounds(
   for (duckdb::idx_t i = 0; i < 3; ++i) {
     const auto& type = input.GetArguments()[i]->GetReturnType();
     if (type.IsUnknown()) {
-      throw duckdb::ParameterNotResolvedException{};
+      throw irs::ParameterNotResolved{};
     }
     uint8_t width = 0;
     uint8_t digits = 0;

@@ -96,9 +96,18 @@ void ExpectBlocksLikeSingleValues(std::span<const T> values,
     EXPECT_EQ(indices, expected);
     EXPECT_EQ(blocks.GetSize(), singles.GetSize());
     EXPECT_EQ(blocks.IsFull(), full);
-    for (size_t i = 0; !full && i < values.size(); ++i) {
+    if (full) {
+      continue;
+    }
+    for (size_t i = 0; i < values.size(); ++i) {
       ASSERT_EQ(blocks.GetIndex(values[i]), expected[i]) << i;
     }
+    indices.clear();
+    for (size_t at = 0; at < values.size(); at += piece) {
+      blocks.GetIndices(values.subspan(at, std::min(piece, values.size() - at)),
+                        [&](uint32_t index) { indices.push_back(index); });
+    }
+    EXPECT_EQ(indices, expected);
   }
 }
 

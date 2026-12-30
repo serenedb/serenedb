@@ -262,22 +262,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         });
     };
 
-    if (validity.CannotHaveNull()) {
-      insert({data_ptr, count});
-      return;
-    }
-    std::array<SRC, 128> valid_values;
-    idx_t valid_count = 0;
-    for (idx_t i = 0; i < count; i++) {
-      if (validity.RowIsValid(i)) {
-        valid_values[valid_count++] = data_ptr[i];
-        if (valid_count == valid_values.size()) {
-          insert(valid_values);
-          valid_count = 0;
-        }
-      }
-    }
-    insert({valid_values.data(), valid_count});
+    ForValidValues(data_ptr, validity, 0, count, insert);
   }
 
   void FinalizeAnalyze(ColumnWriterState& state_p) override {
@@ -396,6 +381,27 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   }
 
  private:
+  template<typename F>
+  static void ForValidValues(const SRC* values, const ValidityMask& validity,
+                             idx_t begin, idx_t end, F&& f) {
+    if (validity.CannotHaveNull()) {
+      f(std::span<const SRC>{values + begin, end - begin});
+      return;
+    }
+    std::array<SRC, 128> valid_values;
+    idx_t valid_count = 0;
+    for (idx_t i = begin; i < end; i++) {
+      if (validity.RowIsValid(i)) {
+        valid_values[valid_count++] = values[i];
+        if (valid_count == valid_values.size()) {
+          f(std::span<const SRC>{valid_values});
+          valid_count = 0;
+        }
+      }
+    }
+    f(std::span<const SRC>{valid_values.data(), valid_count});
+  }
+
   template<bool ALL_VALID>
   void WriteVectorInternal(WriteStream& temp_writer,
                            ColumnWriterStatistics* stats,
@@ -427,21 +433,30 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
           }
         }
 
-        for (; r < chunk_end; r++) {
-          if (!ALL_VALID && !mask.RowIsValid(r)) {
-            continue;
+        if constexpr (STATS_PER_OCCURRENCE) {
+          for (idx_t i = r; i < chunk_end; i++) {
+            if (ALL_VALID || mask.RowIsValid(i)) {
+              OP::template HandleStats<SRC, TGT>(
+                stats, OP::template Operation<SRC, TGT>(data_ptr[i]));
+            }
           }
-          const auto& src_value = data_ptr[r];
-          if constexpr (STATS_PER_OCCURRENCE) {
-            OP::template HandleStats<SRC, TGT>(
-              stats, OP::template Operation<SRC, TGT>(src_value));
-          }
-          const auto value_index =
-            page_state.dictionary_indices
-              ? *page_state.dictionary_indices++
-              : page_state.dictionary.GetIndex(src_value);
-          D_ASSERT(value_index == page_state.dictionary.GetIndex(src_value));
+        }
+        const auto write = [&](uint32_t value_index) {
           page_state.dict_encoder.WriteValue(temp_writer, value_index);
+        };
+        if (!page_state.dictionary_indices) {
+          ForValidValues(data_ptr, mask, r, chunk_end,
+                         [&](std::span<const SRC> values) {
+                           page_state.dictionary.GetIndices(values, write);
+                         });
+          break;
+        }
+        for (; r < chunk_end; r++) {
+          if (ALL_VALID || mask.RowIsValid(r)) {
+            D_ASSERT(*page_state.dictionary_indices ==
+                     page_state.dictionary.GetIndex(data_ptr[r]));
+            write(*page_state.dictionary_indices++);
+          }
         }
         break;
       }

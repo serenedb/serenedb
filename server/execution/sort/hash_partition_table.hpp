@@ -47,7 +47,8 @@ class HashPartitionTable {
   static constexpr idx_t BYTES_PER_PARTITION =
     sizeof(HashPartition) + 4 * sizeof(Slot);
 
-  HashPartitionTable() : slots(INITIAL_SLOTS) {}
+  explicit HashPartitionTable(idx_t initial_slots = INITIAL_SLOTS)
+    : slots(initial_slots) {}
 
   uint32_t Find(const hash_t hash) {
     const auto partition = slots[SlotOf(hash)].partition;

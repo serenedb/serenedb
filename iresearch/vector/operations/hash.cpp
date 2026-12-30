@@ -265,8 +265,14 @@ void HashGroups(const hash_t* const* words, idx_t columns, idx_t count,
 }
 
 template<stable::KeyIndex kKey>
-void HashBlocks(const uint64_t* blocks, idx_t count, hash_t* out) {
+IRS_FORCE_INLINE hash_t HashBlock(stable::Block block) {
   static_assert(kKey == stable::kBlockKey || kKey == stable::kInlineKey);
+  return kKey == stable::kBlockKey ? stable::HashBlock(block)
+                                   : stable::HashInline(block);
+}
+
+template<stable::KeyIndex kKey>
+void HashBlocks(const uint64_t* blocks, idx_t count, hash_t* out) {
   idx_t i = 0;
 #if defined(__x86_64__)
   if (irs::HasAvx512Vaes()) {
@@ -274,9 +280,7 @@ void HashBlocks(const uint64_t* blocks, idx_t count, hash_t* out) {
   }
 #endif
   for (; i < count; ++i) {
-    const auto block = stable::LoadBlock(blocks + 2 * i);
-    out[i] = kKey == stable::kBlockKey ? stable::HashBlock(block)
-                                       : stable::HashInline(block);
+    out[i] = HashBlock<kKey>(stable::LoadBlock(blocks + 2 * i));
   }
 }
 
@@ -723,39 +727,49 @@ IRS_FORCE_INLINE hash_t HashElements(const hash_t* words, idx_t count) {
 }
 
 template<idx_t kSize>
-IRS_FORCE_INLINE void PackList(const hash_t* words, idx_t size,
-                               uint64_t* block) {
+constexpr auto kListKey = kSize == 1 ? stable::kInlineKey : stable::kBlockKey;
+
+template<bool kHash, idx_t kSize>
+IRS_FORCE_INLINE void PackList(const hash_t* words, idx_t size, idx_t i,
+                               uint64_t* out) {
   static_assert(kSize == 1 || kSize == 2);
+  auto block = stable::Block{};
   if constexpr (kSize == 1) {
     using irs::simd::U32x4;
     const auto word = std::bit_cast<U32x4>(U64x2{words[0], 0});
     const auto head = std::bit_cast<U32x4>(U64x2{size * sizeof(hash_t), 0});
-    irs::simd::Store(block, __builtin_shufflevector(head, word, 0, 4, 5, 1));
+    block = std::bit_cast<stable::Block>(
+      __builtin_shufflevector(head, word, 0, 4, 5, 1));
   } else {
-    std::memcpy(block, words, 2 * sizeof(hash_t));
+    block = stable::LoadBlock(words);
   }
-}
-
-template<idx_t kSize>
-void HashPackedLists(const uint64_t* blocks, idx_t count, hash_t* out) {
-  HashBlocks<kSize == 1 ? stable::kInlineKey : stable::kBlockKey>(blocks, count,
-                                                                  out);
+  if constexpr (kHash) {
+    out[i] = HashBlock<kListKey<kSize>>(block);
+  } else {
+    irs::simd::Store(out + 2 * i, std::bit_cast<U64x2>(block));
+  }
 }
 
 //! Hashes lists of `size` elements each that lie one after another
 void HashListsOfSize(const hash_t* words, idx_t size, idx_t count,
                      hash_t* out) {
   if (size == 2) {
-    return HashPackedLists<2>(words, count, out);
+    return HashBlocks<kListKey<2>>(words, count, out);
   }
   if (size == 1) {
+    if (!irs::HasAvx512Vaes()) {
+      for (idx_t i = 0; i < count; ++i) {
+        PackList<true, 1>(words + i, 1, i, out);
+      }
+      return;
+    }
     std::array<uint64_t, 2 * kChunk> blocks;
     for (idx_t at = 0; at < count; at += kChunk) {
       const auto together = std::min(kChunk, count - at);
       for (idx_t i = 0; i < together; ++i) {
-        PackList<1>(words + at + i, 1, blocks.data() + 2 * i);
+        PackList<false, 1>(words + at + i, 1, i, blocks.data());
       }
-      HashPackedLists<1>(blocks.data(), together, out + at);
+      HashBlocks<kListKey<1>>(blocks.data(), together, out + at);
     }
     return;
   }
@@ -773,14 +787,14 @@ constexpr hash_t kBlockOfEmptyList<2>[2] = {
     stable::kKeys[2 * stable::kBlockKey + 1],
 };
 
-template<idx_t kSize, bool kRows, bool kSel, bool kNulls>
+template<bool kHash, idx_t kSize, bool kRows, bool kSel, bool kNulls>
 IRS_NO_INLINE idx_t PackLists(const list_entry_t* IRS_RESTRICT entries,
                               const validity_t* IRS_RESTRICT validity,
                               const sel_t* IRS_RESTRICT rows,
                               const sel_t* IRS_RESTRICT sel, idx_t begin,
                               idx_t count, const hash_t* IRS_RESTRICT words,
-                              idx_t first, uint64_t* IRS_RESTRICT blocks,
-                              uint8_t* IRS_RESTRICT is_valid) {
+                              idx_t first, uint8_t* IRS_RESTRICT is_valid,
+                              uint64_t* IRS_RESTRICT out) {
   idx_t sizes = 0;
 #pragma clang loop vectorize(disable) unroll_count(4)
   for (idx_t i = 0; i < count; ++i) {
@@ -789,9 +803,9 @@ IRS_NO_INLINE idx_t PackLists(const list_entry_t* IRS_RESTRICT entries,
     const auto [offset, length] = entries[row];
     const bool valid = !kNulls || IsValid(validity, row);
     const auto size = ValueOrNull(valid, length, 0);
-    PackList<kSize>(
+    PackList<kHash, kSize>(
       size == kSize ? words + (offset - first) : kBlockOfEmptyList<kSize>, size,
-      blocks + 2 * i);
+      i, out);
     if constexpr (kNulls) {
       is_valid[i] = valid;
     }
@@ -805,21 +819,26 @@ bool HashListsOfSizeOrEmpty(const Column& lists, const sel_t* rows, idx_t begin,
                             idx_t count, const hash_t* words, idx_t first,
                             uint8_t* is_valid, hash_t* out) {
   const auto* sel = lists.sel;
+  const bool packs_first = irs::HasAvx512Vaes();
   std::array<uint64_t, 2 * kChunk> blocks;
   idx_t sizes = 0;
   irs::Resolve(rows, [&]<bool kRows> IRS_FORCE_INLINE {
     irs::Resolve(sel, [&]<bool kSel> IRS_FORCE_INLINE {
       irs::Resolve(is_valid, [&]<bool kNulls> IRS_FORCE_INLINE {
-        sizes = PackLists<kSize, kRows, kSel, kNulls>(
-          ValuesOf<list_entry_t>(lists), lists.validity, rows, sel, begin,
-          count, words, first, blocks.data(), is_valid);
+        irs::Resolve(packs_first, [&]<bool kPack> IRS_FORCE_INLINE {
+          sizes = PackLists<!kPack, kSize, kRows, kSel, kNulls>(
+            ValuesOf<list_entry_t>(lists), lists.validity, rows, sel, begin,
+            count, words, first, is_valid, kPack ? blocks.data() : out);
+        });
       });
     });
   });
   if ((sizes | kSize) != kSize) {
     return false;
   }
-  HashPackedLists<kSize>(blocks.data(), count, out);
+  if (packs_first) {
+    HashBlocks<kListKey<kSize>>(blocks.data(), count, out);
+  }
   return true;
 }
 
@@ -1184,8 +1203,12 @@ void SetLoads(Column& column, const Vector& vector, Rows rows, Room& room) {
   }
 }
 
+bool MayBeCostlyToHash(PhysicalType type) {
+  return !TypeIsConstantSize(type) || type == PhysicalType::INTERVAL;
+}
+
 bool AreCostlyToHash(const Column& column, PhysicalType type, Rows rows) {
-  constexpr idx_t kShortList = 1;
+  const idx_t short_list = irs::HasAvx512Vaes() ? 1 : 0;
   const auto is_valid = [&](idx_t row) {
     return !column.validity || IsValid(column.validity, row);
   };
@@ -1206,9 +1229,9 @@ bool AreCostlyToHash(const Column& column, PhysicalType type, Rows rows) {
                                ? ValuesOf<list_entry_t>(column)[row].length
                                : 0;
                });
-    return elements > kShortList * rows.count;
+    return elements > short_list * rows.count;
   }
-  return !TypeIsConstantSize(type) || type == PhysicalType::INTERVAL;
+  return true;
 }
 
 std::span<const sel_t> UsedValues(const Column& column, Rows rows, Room& room) {
@@ -1224,19 +1247,23 @@ std::span<const sel_t> UsedValues(const Column& column, Rows rows, Room& room) {
 
 struct ValueRange {
   explicit ValueRange(std::span<const sel_t> values) {
+    auto least = std::numeric_limits<sel_t>::max();
+    sel_t most = 0;
     for (const auto value : values) {
-      first = std::min(first, value);
-      last = std::max(last, value);
+      least = std::min(least, value);
+      most = std::max(most, value);
     }
+    first = least;
+    last = most;
   }
   idx_t Size() const { return idx_t{last} - first + 1; }
 
-  sel_t first = std::numeric_limits<sel_t>::max();
-  sel_t last = 0;
+  sel_t first;
+  sel_t last;
 };
 
-idx_t MarkUsed(std::span<const sel_t> values, const ValueRange& range,
-               uint8_t* is_used) {
+IRS_FORCE_INLINE idx_t MarkUsed(std::span<const sel_t> values, ValueRange range,
+                                uint8_t* is_used) {
   const std::span marks{is_used, range.Size()};
   absl::c_fill(marks, 0);
   for (const auto value : values) {
@@ -1245,25 +1272,25 @@ idx_t MarkUsed(std::span<const sel_t> values, const ValueRange& range,
   return absl::c_count(marks, 1);
 }
 
-bool SeemRepeated(std::span<const sel_t> sample, idx_t most_values,
-                  uint8_t* is_used) {
-  const ValueRange range{sample};
-  return range.Size() <= most_values &&
-         MarkUsed(sample, range, is_used) <= sample.size() - sample.size() / 8;
-}
-
 bool HashRepeatedValues(Column& column, PhysicalType type, Rows rows,
                         Room& room) {
   constexpr idx_t kFewestRows = 64;
   constexpr idx_t kMostValuesPerRow = 4;
   constexpr idx_t kLeastRepeats = 2;
-  const auto sample = rows.First(kSampledRows);
-  if (rows.count < kFewestRows || !AreCostlyToHash(column, type, sample)) {
+  if (rows.count < kFewestRows || !MayBeCostlyToHash(type)) {
     return false;
   }
   const auto most_values = kMostValuesPerRow * rows.count;
+  const auto sample = rows.First(kSampledRows);
+  const auto sampled_values = UsedValues(column, sample, room);
+  const ValueRange sampled_range{sampled_values};
+  if (sampled_range.Size() > most_values ||
+      !AreCostlyToHash(column, type, sample)) {
+    return false;
+  }
   auto* is_used = room.Make<uint8_t>(most_values);
-  if (!SeemRepeated(UsedValues(column, sample, room), most_values, is_used)) {
+  if (MarkUsed(sampled_values, sampled_range, is_used) >
+      sample.count - sample.count / 8) {
     return false;
   }
   const auto used_values = UsedValues(column, rows, room);

@@ -144,23 +144,22 @@ class PrimitiveDictionary {
   //! Insert values into dictionary (if not full) and pass on their indices
   template<bool ADD_TO_TARGET = false, typename F>
   void Insert(std::span<const SRC> values, F&& take_index) {
-    std::array<hash_t, HASHED_TOGETHER> hashes;
-    while (!values.empty()) {
-      const auto block = values.first(std::min(values.size(), hashes.size()));
-      HashesOf(block, hashes.data());
-      for (idx_t i = 0; i < block.size(); i++) {
-        take_index(InsertHashed<ADD_TO_TARGET>(
-          block[i], static_cast<uint32_t>(hashes[i])));
-      }
-      values = values.subspan(block.size());
-    }
+    ForEachHash(values, [&](const SRC& value, uint32_t hash) {
+      take_index(InsertHashed<ADD_TO_TARGET>(value, hash));
+    });
   }
 
   //! Get dictionary index of an already inserted value
   uint32_t GetIndex(const SRC& value) const {
-    const auto& entry = Lookup(value, HashOf(value));
-    D_ASSERT(!entry.IsEmpty());
-    return entry.index;
+    return GetIndexHashed(value, HashOf(value));
+  }
+
+  //! Pass on the dictionary indices of already inserted values
+  template<typename F>
+  void GetIndices(std::span<const SRC> values, F&& take_index) const {
+    ForEachHash(values, [&](const SRC& value, uint32_t hash) {
+      take_index(GetIndexHashed(value, hash));
+    });
   }
 
   //! Iterates over inserted values
@@ -210,6 +209,25 @@ class PrimitiveDictionary {
   }
 
  private:
+  template<typename F>
+  static void ForEachHash(std::span<const SRC> values, F&& f) {
+    std::array<hash_t, HASHED_TOGETHER> hashes;
+    while (!values.empty()) {
+      const auto block = values.first(std::min(values.size(), hashes.size()));
+      HashesOf(block, hashes.data());
+      for (idx_t i = 0; i < block.size(); i++) {
+        f(block[i], static_cast<uint32_t>(hashes[i]));
+      }
+      values = values.subspan(block.size());
+    }
+  }
+
+  uint32_t GetIndexHashed(const SRC& value, uint32_t hash) const {
+    const auto& entry = Lookup(value, hash);
+    D_ASSERT(!entry.IsEmpty());
+    return entry.index;
+  }
+
   template<bool ADD_TO_TARGET>
   uint32_t InsertHashed(SRC value, uint32_t hash) {
     if (full) {

@@ -106,6 +106,9 @@ ConflictReplace ReplaceOnConflict(
   duckdb::ClientContext& context, const catalog::Relation& relation,
   std::span<const uint32_t> key,
   std::span<const duckdb::PhysicalIndex> columns);
+std::unique_ptr<const search::RowsRemovedByStatement> RemovedRowsOf(
+  duckdb::ClientContext& context, catalog::Oid table);
+
 std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(
   duckdb::ClientContext& context, catalog::Oid table,
   std::vector<duckdb::LogicalType> row_id);

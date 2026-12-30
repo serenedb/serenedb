@@ -134,6 +134,7 @@ class PhysicalPlanGenerator {
   std::vector<std::reference_wrapper<PhysicalCTE>> insertion_ordered_ctes;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
+    bool definition_shares_rows;
     bool contains_recursive_cte;
   };
   irs::containers::FlatHashMap<TableIndex, MaterializedCTEShape>

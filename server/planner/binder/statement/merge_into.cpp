@@ -411,6 +411,7 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
 
   auto merge = std::make_unique<LogicalMergeInto>(
     target.relation, GetRunScope(), GenerateTableIndex());
+  scope->writes.push_back(merge->table_index);
   merge->return_chunk = !node.returning_list.empty();
   const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;

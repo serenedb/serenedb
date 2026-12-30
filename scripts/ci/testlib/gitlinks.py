@@ -1,5 +1,19 @@
+import re
 import subprocess
 import sys
+
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+
+
+def hunks(diff):
+    path = None
+    for line in diff:
+        if line.startswith("diff --git "):
+            path = None
+        elif path is None and line.startswith("+++ b/"):
+            path = line[6:].rstrip("\t\n")
+        elif path and (match := HUNK.match(line)):
+            yield path, int(match[1]), int(match[2] or 1)
 
 
 def git(repo, *args, check=False):

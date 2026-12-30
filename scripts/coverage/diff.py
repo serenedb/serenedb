@@ -14,7 +14,6 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci")]
 from testlib import gitlinks  # noqa: E402
 
 SOURCE = re.compile(r"\.(c|cc|cpp|cxx|h|hh|hpp|hxx|ipp|tpp|inc)$")
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 ASSERTIONS = {"SDB_ASSERT", "SDB_VERIFY", "SDB_ENSURE", "SDB_UNREACHABLE", "D_ASSERT", "D_ASSERT_V",
               "ALWAYS_ASSERT", "DUCKDB_DEBUG_VERIFY_GUARD", "DUCKDB_DEBUG_VERIFY_ENABLED"}
 UNREACHABLE = re.compile(r"\b(?:SDB_UNREACHABLE|std::unreachable|(?:std::)?abort)\(\)")
@@ -38,18 +37,9 @@ def changed_lines(base):
     lines = defaultdict(set)
 
     def collect(diff, prefix=""):
-        current = None
-        for line in diff.splitlines():
-            if line.startswith("+++ "):
-                path = line[4:]
-                current = prefix + path[2:] if path.startswith("b/") else None
-                if current and not SOURCE.search(current):
-                    current = None
-            elif current:
-                m = HUNK.match(line)
-                if m:
-                    start, count = int(m.group(1)), int(m.group(2) or 1)
-                    lines[current].update(range(start, start + count))
+        for path, start, count in gitlinks.hunks(diff.splitlines()):
+            if SOURCE.search(path):
+                lines[prefix + path].update(range(start, start + count))
 
     merge_base = gitlinks.git(ROOT, "merge-base", base, "HEAD", check=True).stdout.strip()
     collect(gitlinks.git(ROOT, "diff", "-U0", "--no-renames", "--diff-filter=AM", merge_base, "HEAD",

@@ -53,6 +53,13 @@ class MergeStatement {
   std::unique_ptr<duckdb::QueryResult> _result;
 };
 
+struct MergeStatus {
+  uint64_t parts_done = 0;
+  uint64_t parts_planned = 0;
+  uint64_t memory = 0;
+  uint64_t peak_memory = 0;
+};
+
 class RunningMerge {
  public:
   RunningMerge(duckdb::ClientContext& context,
@@ -71,8 +78,13 @@ class RunningMerge {
     return _merge.Plan().Profile();
   }
 
+  MergeStatus Status() const noexcept;
+
+  size_t Threads() const noexcept { return _threads; }
+
  private:
   SegmentMerge _merge;
+  size_t _threads;
   MergeStatement _statement;
 };
 

@@ -1522,6 +1522,16 @@ std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   auto values =
     deserializer.ReadProperty<std::vector<std::vector<Value>>>(101, "values");
 
+  const auto fits = [&](const std::vector<Value>& column,
+                        const LogicalType& type) {
+    return column.size() == values.front().size() &&
+           absl::c_all_of(
+             column, [&](const Value& value) { return value.type() == type; });
+  };
+  if (!values.empty() && !absl::c_equal(values, types, fits)) {
+    deserializer.ThrowInvalid("The values of a collection don't fit its types");
+  }
+
   auto collection = std::make_unique<ColumnDataCollection>(
     Allocator::DefaultAllocator(), types);
   if (values.empty()) {

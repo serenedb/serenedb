@@ -19,6 +19,7 @@ CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
+RESULTS = {"abandoned": "GitHub had no machine for it"}
 
 
 def job_keys(job, keys):
@@ -30,8 +31,8 @@ def job_keys(job, keys):
 
 
 def failed_jobs(needs):
-    return {job: info.get("result") for job, info in (needs or {}).items()
-            if info.get("result") in ("failure", "cancelled")}
+    return {job: RESULTS.get(info.get("result"), info.get("result")) for job, info in (needs or {}).items()
+            if info.get("result") not in ("success", "skipped")}
 
 
 def statuses(needs):
@@ -79,6 +80,11 @@ def load_bench(*dirs):
 
 def load_size(needs):
     return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
+
+
+def header_warnings(needs):
+    outputs = (needs or {}).get("dev", {}).get("outputs") or {}
+    return [line for line in outputs.get("precompiled_headers", "").splitlines() if line]
 
 
 def size_section(size):
@@ -217,6 +223,9 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
+    headers = header_warnings(needs)
+    if headers:
+        lines += ["", "**Precompiled headers**", "", *(f"- {line}" for line in headers)]
     if bench:
         lines += ["", *render.pr_section(bench)]
         lines.append(f"`gh run download {run_url.rsplit('/', 1)[-1]} -n results-bench-linux-amd64` for "

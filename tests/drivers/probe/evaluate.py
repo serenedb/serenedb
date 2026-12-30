@@ -1,27 +1,22 @@
-"""evaluate.py <probe dir> <tries>: per query the first try and, as ClickBench counts, the better one of the second and the third in ms, and
-the MB read from disk in the first try and in the mean of the others; medians over the rounds, each side against the first one"""
+"""evaluate.py <probe dir>: how long a statement takes when several sessions run at once: the mean and the slowest statement of a pass, and
+the MB that a pass reads, for the first pass and for the others; medians over the rounds, each side against the first one"""
 import collections
 import statistics
 import sys
 
-tries = int(sys.argv[2])
-units = {"cold": "ms", "hot": "ms", "cold read": "MB", "hot read": "MB"}
-tables = {name: collections.defaultdict(dict) for name in units}
+tables = {name: collections.defaultdict(list) for name in ("mean ms", "slowest ms", "MB")}
 for line in open(f"{sys.argv[1]}/tries.txt"):
-    number, query, side, *values = line.split()
-    if len(values) == 2 * tries:
-        values = [float(value) for value in values]
-        times, reads = values[:tries], values[tries:]
-        found = {"cold": times[0], "hot": min(times[1:]), "cold read": reads[0], "hot read": statistics.mean(reads[1:])}
-        for name, value in found.items():
-            tables[name][int(query), side][int(number)] = value
-sides = list(dict.fromkeys(side for _, side in tables["hot"]))
-for query in dict.fromkeys(query for query, _ in tables["hot"]):
+    _, mode, side, number, megabytes, *times = line.split()
+    times = [float(time) for time in times]
+    key = mode, "cold" if number == "1" else "hot", side
+    for name, value in (("mean ms", statistics.mean(times)), ("slowest ms", max(times)), ("MB", float(megabytes))):
+        tables[name][key].append(value)
+sides = list(dict.fromkeys(side for _, _, side in tables["MB"]))
+for mode, state in dict.fromkeys((mode, state) for mode, state, _ in tables["MB"]):
     for name, table in tables.items():
-        base = statistics.median(table[query, sides[0]].values())
+        base = statistics.median(table[mode, state, sides[0]])
         for side in sides:
-            mine = table[query, side]
-            middle = statistics.median(mine.values())
+            mine = table[mode, state, side]
+            middle = statistics.median(mine)
             change = f"{100 * (middle / base - 1):+.0f}%" if base else ""
-            print(f"Q{query} {name:9s} {side:6s} {middle:9.0f} {units[name]} {change:>5s} | "
-                  + " ".join(f"{mine[number]:.0f}" for number in sorted(mine)))
+            print(f"{mode:5s} {state:4s} {side:6s} {middle:9.0f} {name:10s} {change:>5s} | " + " ".join(f"{value:.0f}" for value in mine))

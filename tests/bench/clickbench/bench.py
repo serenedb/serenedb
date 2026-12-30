@@ -215,8 +215,8 @@ class ClickBench(api.SqlBenchmark):
         env = {"SERENED_BIN": str(probe / "server.sh"), "PROBE_SERVER": str(entry / "sides" / next(iter(plan["sides"])) / "serened"),
                "PROBE_SIDES": str(entry / "sides"), "PROBE_OUT": str(out), "BENCH_CONCURRENT_DURATION": "0"}
         run.sh(["./benchmark.sh"], entry, env)
-        run.sh(["bash", probe / "run.sh", plan["rounds"], plan["tries"], *plan["queries"], "--", *plan["sides"]], entry, env)
-        run.sh(["python3", probe / "evaluate.py", out, plan["tries"]], entry, env)
+        run.sh(["bash", probe / "run.sh", plan["rounds"], plan["tries"], plan["sessions"], *plan["queries"], "--", *plan["sides"]], entry, env)
+        run.sh(["python3", probe / "evaluate.py", out], entry, env)
         raise RuntimeError("the probe is done, and red on purpose, so that nothing of it is stored: see driver.log and probe/")
 
     def query_sources(self, checkout, entry=""):

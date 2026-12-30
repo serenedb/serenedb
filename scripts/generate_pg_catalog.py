@@ -29,6 +29,9 @@ hand, from the PostgreSQL source in third_party/postgres:
                                    report
   src/timezone/tznames/Default     the time zone abbreviations date and time
                                    input reads
+  src/include/utils/elog.h, src/backend/utils/errcodes.txt
+                                   the SQLSTATEs, and an exception class for
+                                   each error condition
 
 PostgreSQL numbers the objects initdb creates while it runs, so the source
 holds no OIDs for them; they are numbered here in the order the SQL files
@@ -39,12 +42,13 @@ objects SereneDB names), in server/catalog/types/mapping.cpp (which PostgreSQL
 types SereneDB supports), in server/catalog/<schema>/tables/<table>.cpp (which
 views are tables), in server/catalog/pg_catalog/functions/<name>.cpp (the
 set-returning functions behind PostgreSQL views), in
-server/catalog/<schema>/views/<view>.cpp (view bodies SereneDB writes) and
-in scripts/pg_catalog/privileges.py (which PostgreSQL object type each kind of
+server/catalog/<schema>/views/<view>.cpp (view bodies SereneDB writes), in
+scripts/pg_catalog/privileges.py (which PostgreSQL object type each kind of
 object is, on which level SereneDB keeps it, and what each predefined role
-allows).
+allows) and in scripts/pg_catalog/errcodes.py (which classes of errors abort
+the statement, and which a value can cause).
 The outputs live in third_party/postgres-cmake, at the paths that the code
-including them spells, below server/catalog.
+including them spells, below server/catalog or, for the library, iresearch.
 docs/reference/postgresql-compatibility/data-types.md must list every PostgreSQL
 type. --check verifies every output is current without writing anything; without
 the third_party/postgres submodule it checks only which commit they come from.
@@ -61,8 +65,9 @@ import os
 import sys
 
 import generated_from
-from pg_catalog import (builtins, claims, control, functions, privileges,
-                        relations, roles, source, time_zones, views)
+from pg_catalog import (builtins, claims, control, errcodes, functions,
+                        privileges, relations, roles, source, time_zones,
+                        views)
 from pg_catalog.common import PG_OUTPUT_DIR, REPO_ROOT, write
 from pg_catalog.generator import Generator
 
@@ -83,6 +88,7 @@ def outputs():
     privileges.generate(gen)
     control.generate(gen)
     time_zones.generate(gen)
+    errcodes.generate(gen)
     return gen.outputs
 
 

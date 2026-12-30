@@ -198,7 +198,7 @@ class FunctionMaker final {
       return;
     }
     if (_parsed.returns_table) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("OUT and INOUT arguments aren't allowed in "
                               "TABLE functions"));
     }

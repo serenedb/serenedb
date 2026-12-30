@@ -11,10 +11,14 @@
 
 #include "server/planner/expression/expanded.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 std::unique_ptr<Expression> BoundExpandedExpression::Copy() const {
-  throw SerializationException("Cannot copy BoundExpandedExpression");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Cannot copy BoundExpandedExpression"));
 }
 
 }  // namespace duckdb

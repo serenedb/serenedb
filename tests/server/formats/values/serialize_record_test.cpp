@@ -113,13 +113,13 @@ std::vector<Mode> Modes() {
      {.tag = 'D', .field_count = true}},
     {"copy text",
      [](irs::pg::SerializationContext& ctx) {
-       irs::pg::SetCopyText(ctx, '\t', "\\N");
+       irs::pg::SetCopyText(ctx, "\t", "\\N");
      },
      all(VarFormat::CopyText),
      {.tag = 'd', .delimited = true, .after = "\n"}},
     {"csv",
      [](irs::pg::SerializationContext& ctx) {
-       irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", false);
+       irs::pg::SetCopyCsv(ctx, ",", '"', '"', "", "\n", false);
      },
      all(VarFormat::CopyCsv),
      {.delimited = true, .after = "\n"}},

@@ -101,7 +101,7 @@ struct StrTimeFormat {
  public:
   virtual ~StrTimeFormat() = default;
 
-  static std::string ParseFormatSpecifier(const std::string& format_string,
+  static std::string ParseFormatSpecifier(std::string_view format_string,
                                           StrTimeFormat& format);
 
   bool HasFormatSpecifier(StrTimeSpecifier s) const {

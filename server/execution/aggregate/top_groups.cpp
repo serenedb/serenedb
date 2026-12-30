@@ -288,7 +288,7 @@ bool TopGroups::PaysToCount(const KeysMet& met, double rows_of_table,
   const double bytes_of_runs =
     rows_of_table * met.runs / met.rows * sizeof(uint64_t);
   return groups >= least_groups &&
-         rows_of_table / 4 + groups >= 2 * rows_of_top + rows_read_again / 32 &&
+         rows_of_table / 2 + groups >= 2 * rows_of_top + rows_read_again / 32 &&
          bytes_of_runs <= std::max(memory, bytes_of_groups);
 }
 

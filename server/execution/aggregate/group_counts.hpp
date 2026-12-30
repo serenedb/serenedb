@@ -190,7 +190,6 @@ class WinnerReader {
   const Winners& _winners;
   KeyReader _keys;
   PinnedHashRuns _runs;
-  duckdb::SelectionVector _passed_rows{STANDARD_VECTOR_SIZE};
   WinnerKeys _winner_keys;
   std::vector<NewWinner> _new_winners;
 };

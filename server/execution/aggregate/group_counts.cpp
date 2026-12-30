@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -299,10 +300,22 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
     return 0;
   }
   if (window.passed_rows != 0) {
-    _passed_rows.SelectMask(words + window.passed_rows, STANDARD_VECTOR_SIZE);
-    const auto* const passed = _passed_rows.data();
+    const auto* passed = words + window.passed_rows;
+    uint64_t left = *passed;
+    size_t before = 0;
+    size_t first_row = 0;
     for (size_t i = 0; i < count; ++i) {
-      selected[i] = passed[selected[i]] - offset;
+      const size_t at = selected[i];
+      for (size_t more = std::popcount(left); before + more <= at;
+           more = std::popcount(left)) {
+        before += more;
+        first_row += 64;
+        left = *++passed;
+      }
+      for (; before < at; ++before) {
+        left = PopBit(left);
+      }
+      selected[i] = first_row + std::countr_zero(left) - offset;
     }
   } else if (window.offset != offset) {
     for (size_t i = 0; i < count; ++i) {

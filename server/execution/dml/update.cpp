@@ -84,7 +84,8 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     std::views::transform([](const catalog::Column& c) { return &c; }) |
     std::ranges::to<std::vector>();
   const bool whole_row = !_patch || _return_chunk;
-  SDB_ASSERT(!whole_row || update.columns.size() == columns.size());
+  _returned_columns = std::move(update.returned);
+  SDB_ASSERT(_patch || update.columns.size() == columns.size());
   if (whole_row) {
     _new_row.assign(columns.size(), duckdb::DConstants::INVALID_INDEX);
     _row_types.reserve(columns.size());
@@ -178,7 +179,12 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   const auto num_rows = chunk.size();
   auto& new_row = lstate.new_row;
   if (!_new_row.empty()) {
-    new_row.ReferenceColumns(chunk, _new_row);
+    for (size_t i = 0; i != _new_row.size(); ++i) {
+      if (_new_row[i] != duckdb::DConstants::INVALID_INDEX) {
+        new_row.data[i].Reference(chunk.data[_new_row[i]]);
+      }
+    }
+    new_row.SetCardinalityUnsafe(num_rows);
   }
 
   if (_patch) {

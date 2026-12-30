@@ -26,8 +26,7 @@
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
-  return GenerateColumnBindings(
-    table_index,
+  return BindingsOfReturned(
     return_chunk ? RowTypes().size() + returning_virtual_columns.size() : 1);
 }
 
@@ -37,15 +36,15 @@ void LogicalDelete::ResolveTypes() {
     return;
   }
   types = RowTypes();
-  if (returning_virtual_columns.empty()) {
-    return;
+  if (!returning_virtual_columns.empty()) {
+    const auto virtual_columns = sdb::connector::VirtualColumnsOf(relation);
+    for (const auto id : returning_virtual_columns) {
+      const auto column = virtual_columns.find(id);
+      SDB_ASSERT(column != virtual_columns.end());
+      types.push_back(column->second.type);
+    }
   }
-  const auto virtual_columns = sdb::connector::VirtualColumnsOf(relation);
-  for (const auto id : returning_virtual_columns) {
-    const auto column = virtual_columns.find(id);
-    SDB_ASSERT(column != virtual_columns.end());
-    types.push_back(column->second.type);
-  }
+  types = TypesOfReturned(std::move(types));
 }
 
 }  // namespace duckdb

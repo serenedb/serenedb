@@ -289,6 +289,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
     auto& result = planner.Make<SereneDBSearchInsert>(
       table, RowRules{context, scope, table}, std::move(insert.types),
       insert.estimated_cardinality, insert.return_chunk, order);
+    irs::utils::downCast<SereneDBSearchInsert>(result).ReturnOnly(
+      std::move(insert.returned));
     result.children.emplace_back(child);
     ShareScanPayloads(child);
     return result;
@@ -311,6 +313,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
     table, std::move(rules), std::move(insert.types),
     insert.estimated_cardinality, insert.return_chunk, order, replace, in_place,
     std::move(insert.conflict_target), std::move(patched));
+  irs::utils::downCast<SereneDBSearchInsert>(result).ReturnOnly(
+    std::move(insert.returned));
   result.children.emplace_back(child);
   return result;
 }

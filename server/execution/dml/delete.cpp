@@ -20,6 +20,8 @@
 
 #include "server/execution/dml/delete.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
@@ -80,18 +82,29 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
     _row_id{InputOf(*del.expressions.front())} {
   if (_return_chunk) {
     _returned.reserve(GetTypes().size());
-    for (const auto column : del.return_columns) {
-      SDB_ASSERT(column != duckdb::DConstants::INVALID_INDEX);
-      _returned.push_back(InputOf(*del.expressions[column]));
-    }
-    for (const auto column : del.returning_virtual_columns) {
-      if (column == kColumnIdentifierRowId) {
+    const auto columns = del.return_columns.size();
+    const auto add = [&](duckdb::idx_t column) {
+      if (column < columns) {
+        _returned.push_back(
+          InputOf(*del.expressions[del.return_columns[column]]));
+        return;
+      }
+      if (del.returning_virtual_columns[column - columns] ==
+          kColumnIdentifierRowId) {
         _returned_row_id = _returned.size();
         _returned.push_back(_row_id);
-        continue;
+        return;
       }
-      SDB_ASSERT(column == kColumnIdentifierTableOid);
+      SDB_ASSERT(del.returning_virtual_columns[column - columns] ==
+                 kColumnIdentifierTableOid);
       _returned.push_back(duckdb::DConstants::INVALID_INDEX);
+    };
+    if (del.returned.empty()) {
+      for (duckdb::idx_t column = 0; column != GetTypes().size(); ++column) {
+        add(column);
+      }
+    } else {
+      absl::c_for_each(del.returned, add);
     }
     SDB_ASSERT(_returned.size() == GetTypes().size());
   }

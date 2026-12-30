@@ -57,6 +57,8 @@ struct WrittenRows {
   void Take(WrittenRows& rows);
 
   duckdb::idx_t count = 0;
+  std::span<const duckdb::idx_t> columns;
+  duckdb::DataChunk of_columns;
   std::optional<duckdb::ColumnDataCollection> returned;
   RowBatches batches;
 };
@@ -84,6 +86,10 @@ struct TableWriteState : duckdb::GlobalSinkState {
 
 class TableWrite : public duckdb::PhysicalOperator {
  public:
+  void ReturnOnly(std::vector<duckdb::idx_t> columns) {
+    _returned_columns = std::move(columns);
+  }
+
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return _order != InsertOrder::OneThread; }
   bool SinkOrderDependent() const final {
@@ -113,6 +119,7 @@ class TableWrite : public duckdb::PhysicalOperator {
   void Start(duckdb::ClientContext& context, WrittenRows& rows) const;
 
   catalog::Oid _table;
+  std::vector<duckdb::idx_t> _returned_columns;
   bool _return_chunk;
   InsertOrder _order;
 };

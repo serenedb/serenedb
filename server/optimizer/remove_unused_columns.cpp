@@ -15,6 +15,8 @@
 #include <absl/container/inlined_vector.h>
 
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
@@ -24,6 +26,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -49,6 +52,7 @@
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cte.hpp"
 #include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/delete.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/lookup_join.hpp"
@@ -58,7 +62,9 @@
 #include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/update.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
@@ -695,6 +701,63 @@ void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
   moves_failing_casts = false;
 }
 
+bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
+  if (!write.return_chunk ||
+      !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
+    return false;
+  }
+  const auto columns = write.GetColumnBindings().size();
+  std::vector<idx_t> returned(columns);
+  absl::c_iota(returned, idx_t{0});
+  ClearUnusedExpressions(returned, write.table_index);
+  if (returned.size() == columns) {
+    return false;
+  }
+  if (returned.empty()) {
+    returned.push_back(0);
+  }
+  std::vector<bool> is_returned(columns);
+  for (const auto column : returned) {
+    is_returned[column] = true;
+  }
+  write.returned = std::move(returned);
+  switch (write.type) {
+    case LogicalOperatorType::LOGICAL_UPDATE: {
+      auto& update = downCast<LogicalUpdate>(write);
+      if (update.update_is_del_and_insert || update.capture_old_rows) {
+        return false;
+      }
+      auto kept = update.update_column_count;
+      for (auto i = kept; i != update.columns.size(); ++i) {
+        if (is_returned[update.columns[i].index]) {
+          update.columns[kept] = update.columns[i];
+          update.expressions[kept++] = std::move(update.expressions[i]);
+        }
+      }
+      update.columns.erase(update.columns.begin() + kept, update.columns.end());
+      update.expressions.resize(kept);
+      return true;
+    }
+    case LogicalOperatorType::LOGICAL_DELETE: {
+      auto& remove = downCast<LogicalDelete>(write);
+      idx_t kept = 1;
+      for (idx_t i = 0; i != remove.return_columns.size(); ++i) {
+        auto& column = remove.return_columns[i];
+        if (!is_returned[i]) {
+          column = DConstants::INVALID_INDEX;
+          continue;
+        }
+        remove.expressions[kept] = std::move(remove.expressions[column]);
+        column = kept++;
+      }
+      remove.expressions.resize(kept);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -1033,15 +1096,15 @@ void RemoveUnusedColumns::PruneOperator(
     case LogicalOperatorType::LOGICAL_UPDATE:
     case LogicalOperatorType::LOGICAL_DELETE:
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      //! When RETURNING is used, a PROJECTION is the top level operator for
-      //! INSERTS, UPDATES, and DELETES We still need to project all values from
-      //! these operators so the projection on top of them can select from only
-      //! the table values being inserted.
-      //! TODO: Push down the projections from the returning statement
-      //! TODO: Be careful because you might be adding expressions when a user
-      //! returns *
-      RemoveUnusedColumns remove(*this, true);
+      const bool reads_less =
+        op.type != LogicalOperatorType::LOGICAL_MERGE_INTO && !analyze &&
+        !everything_referenced && PruneReturned(static_cast<LogicalWrite&>(op));
+      RemoveUnusedColumns remove(*this, !reads_less);
       remove.VisitOperatorExpressions(op);
+      if (reads_less && op.type == LogicalOperatorType::LOGICAL_UPDATE) {
+        remove.column_references.try_emplace(
+          op.children[0]->GetColumnBindings().back());
+      }
       remove.VisitOperator(op.children[0]);
       return;
     }

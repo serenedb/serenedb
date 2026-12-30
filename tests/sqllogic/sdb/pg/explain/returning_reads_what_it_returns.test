@@ -1,0 +1,41 @@
+# A write reads and keeps the columns that RETURNING names, not the whole row.
+statement ok
+CREATE TABLE rrw_rows (id INT PRIMARY KEY, a INT, b TEXT, c TEXT);
+
+
+statement ok
+INSERT INTO rrw_rows SELECT i, i, 'b' || i, 'c' || i FROM range(10) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = 5 WHERE id < 3 RETURNING id;
+----
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = a + 1 WHERE id < 3 RETURNING c;
+----
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET id = id + 100 WHERE id < 3 RETURNING c;
+----
+
+
+query
+EXPLAIN (FORMAT compact) DELETE FROM rrw_rows WHERE a < 3 RETURNING c;
+----
+
+
+query
+EXPLAIN (FORMAT compact) WITH d AS (DELETE FROM rrw_rows WHERE a < 3 RETURNING *) SELECT count(*) FROM d;
+----
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = 5 RETURNING *;
+----
+
+
+statement ok
+DROP TABLE rrw_rows;

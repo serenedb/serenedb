@@ -40,6 +40,7 @@ class LogicalWrite : public LogicalOperator {
   void Serialize(Serializer& serializer) const final;
 
   bool return_chunk = false;
+  std::vector<idx_t> returned;
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;
@@ -54,6 +55,8 @@ class LogicalWrite : public LogicalOperator {
       table_index{table_index} {}
 
   std::vector<LogicalType> RowTypes() const;
+  std::vector<LogicalType> TypesOfReturned(std::vector<LogicalType> row) const;
+  std::vector<ColumnBinding> BindingsOfReturned(idx_t row_columns) const;
 };
 
 }  // namespace duckdb

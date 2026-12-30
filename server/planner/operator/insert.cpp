@@ -23,13 +23,12 @@
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalInsert::GetColumnBindings() {
-  return GenerateColumnBindings(table_index,
-                                return_chunk ? RowTypes().size() : 1);
+  return BindingsOfReturned(return_chunk ? RowTypes().size() : 1);
 }
 
 void LogicalInsert::ResolveTypes() {
-  types =
-    return_chunk ? RowTypes() : std::vector<LogicalType>{LogicalType::BIGINT};
+  types = return_chunk ? TypesOfReturned(RowTypes())
+                       : std::vector<LogicalType>{LogicalType::BIGINT};
 }
 
 }  // namespace duckdb

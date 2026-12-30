@@ -71,4 +71,23 @@ std::vector<LogicalType> LogicalWrite::RowTypes() const {
   return row;
 }
 
+std::vector<LogicalType> LogicalWrite::TypesOfReturned(
+  std::vector<LogicalType> row) const {
+  if (returned.empty()) {
+    return row;
+  }
+  std::vector<LogicalType> kept;
+  kept.reserve(returned.size());
+  for (const auto column : returned) {
+    kept.push_back(std::move(row[column]));
+  }
+  return kept;
+}
+
+std::vector<ColumnBinding> LogicalWrite::BindingsOfReturned(
+  idx_t row_columns) const {
+  return GenerateColumnBindings(
+    table_index, returned.empty() ? row_columns : returned.size());
+}
+
 }  // namespace duckdb

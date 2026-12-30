@@ -119,6 +119,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
                      info->type = WithCollation(info->type, collation.name);
                    },
                    [](const CompressionClause&) {},
+                   [](IgnoredClause) {},
                    [&](ParsedConstraint& constraint) {
                      domain.constraints.push_back(std::move(constraint));
                    },

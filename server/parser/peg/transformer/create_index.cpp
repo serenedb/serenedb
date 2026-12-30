@@ -48,8 +48,10 @@ ParsedOptions DistinctOptions(std::vector<OptionClause> options,
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   PEGTransformer& transformer, const std::optional<bool>& unique,
   const bool& concurrently, const std::optional<bool>& if_not_exists,
-  const std::optional<Identifier>& name, std::unique_ptr<BaseTableRef> relation,
+  const std::optional<Identifier>& name, const bool& only,
+  std::unique_ptr<BaseTableRef> relation,
   const std::optional<Identifier>& method, IndexColumnsClause columns,
+  const std::optional<bool>& nulls_distinct,
   std::optional<ParsedOptions> options,
   const std::optional<Identifier>& tablespace,
   std::optional<std::unique_ptr<ParsedExpression>> predicate) {
@@ -108,7 +110,7 @@ ParsedIndexKey PEGTransformerFactory::TransformIncludedColumn(
   return key;
 }
 
-ParsedIndexKey PEGTransformerFactory::TransformIndexElement(
+ParsedIndexKey PEGTransformerFactory::TransformOrderedElement(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
   std::optional<OpclassClause> opclass, const std::optional<OrderType>& order,
   const std::optional<OrderByNullType>& nulls) {
@@ -126,6 +128,22 @@ ParsedIndexKey PEGTransformerFactory::TransformIndexElement(
     key.options = std::move(opclass->options);
   }
   return key;
+}
+
+ParsedIndexKey PEGTransformerFactory::TransformNullsOrderedElement(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
+  const OrderByNullType& nulls) {
+  return TransformOrderedElement(transformer, std::move(expression), {}, {},
+                                 nulls);
+}
+
+bool PEGTransformerFactory::TransformNullsDistinct(PEGTransformer& transformer,
+                                                   const bool& not_distinct) {
+  if (not_distinct) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("NULLS NOT DISTINCT is not supported"));
+  }
+  return true;
 }
 
 OpclassClause PEGTransformerFactory::TransformIndexOpclass(
@@ -170,20 +188,6 @@ ParsedOptions PEGTransformerFactory::TransformOptionList(
   PEGTransformer& transformer, std::vector<OptionClause> options) {
   return DistinctOptions(std::move(options),
                          [](const Identifier&) { ThrowRedundantOptions(); });
-}
-
-ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,
-                                                   const bool& with) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("tables declared WITH OIDS are not supported"));
-}
-
-bool PEGTransformerFactory::TransformWithOids(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer& transformer) {
-  return false;
 }
 
 OptionClause PEGTransformerFactory::TransformRelOption(

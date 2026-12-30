@@ -158,10 +158,13 @@ ObjectType PEGTransformerFactory::TransformJobOrDictionary(
 }
 
 DropInfo PEGTransformerFactory::TransformDropSecret(
-  PEGTransformer& transformer, const std::optional<bool>& persistent,
+  PEGTransformer& transformer,
+  const std::optional<CreatePersistence>& persistence,
   const std::optional<bool>& if_exists, const Identifier& name) {
   auto info = Drop(ObjectType::Secret, if_exists, {name});
-  info.persistent = persistent;
+  if (persistence) {
+    info.persistent = *persistence == CreatePersistence::Persistent;
+  }
   return info;
 }
 

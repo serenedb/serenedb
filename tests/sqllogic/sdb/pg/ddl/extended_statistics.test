@@ -1,0 +1,54 @@
+# Our optimizer has no use for PostgreSQL's statistics objects, so an object that does nothing would mislead.
+statement ok
+CREATE TABLE exs_items (a INTEGER, b INTEGER);
+
+statement error
+CREATE STATISTICS exs_pair (dependencies, ndistinct) ON a, b FROM exs_items;
+----
+db error: ERROR: extended statistics are not supported
+
+
+statement error
+CREATE STATISTICS IF NOT EXISTS public.exs_pair ON a, (b + 1) FROM exs_items;
+----
+db error: ERROR: extended statistics are not supported
+
+
+statement error (0A000)
+CREATE STATISTICS ON lower(a::TEXT), b FROM exs_items;
+
+statement error (0A000)
+ALTER STATISTICS exs_pair RENAME TO exs_other;
+
+statement error (0A000)
+ALTER STATISTICS IF EXISTS exs_pair SET STATISTICS 100;
+
+statement error (0A000)
+ALTER STATISTICS public.exs_pair OWNER TO CURRENT_USER;
+
+statement error (0A000)
+ALTER STATISTICS exs_pair SET SCHEMA public;
+
+statement error (0A000)
+DROP STATISTICS IF EXISTS exs_pair, exs_other CASCADE;
+
+statement error (0A000)
+CREATE UNIQUE INDEX exs_nulls ON exs_items (a) NULLS NOT DISTINCT;
+
+statement error
+CREATE TABLE exs_nulls (a INTEGER UNIQUE NULLS NOT DISTINCT);
+----
+db error: ERROR: NULLS NOT DISTINCT is not supported
+
+
+statement ok
+CREATE TABLE statistics (statistics INTEGER, storage INTEGER, logged INTEGER, unlogged INTEGER, replica INTEGER, identity INTEGER, method INTEGER, access INTEGER, cluster INTEGER, compression INTEGER, "global" INTEGER);
+
+statement ok
+ALTER TABLE statistics ALTER COLUMN statistics SET NOT NULL, ALTER storage SET DEFAULT 1;
+
+query
+SELECT count(statistics) AS statistics, max(storage) AS storage FROM statistics;
+----
+statistics	storage
+0	NULL

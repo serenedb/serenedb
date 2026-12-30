@@ -124,6 +124,7 @@ sdb_unity_sources(
     peg/transformer/rbac.cpp
     peg/transformer/select.cpp
     peg/transformer/set.cpp
+    peg/transformer/statistics.cpp
     peg/transformer/transaction.cpp
     peg/transformer/transformer.cpp
     peg/transformer/update.cpp

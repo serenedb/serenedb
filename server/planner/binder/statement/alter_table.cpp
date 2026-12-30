@@ -165,6 +165,7 @@ std::string_view NameOf(const Action& action) {
       [](const Info::SetPartition&) -> Name { return "SET PARTITIONED BY"; },
       [](const Info::SetOptions&) -> Name { return "SET (...)"; },
       [](const Info::ResetOptions&) -> Name { return "RESET (...)"; },
+      [](const Info::Ignored& ignored) -> Name { return ignored.written; },
     },
     action);
 }
@@ -728,6 +729,12 @@ class TableAlteration final {
   void Take(const Info::ResetOptions& reset) {
     for (const auto& name : reset.names) {
       sdb::catalog::ResetTableOption(_context, Definition().options, name);
+    }
+  }
+
+  void Take(const Info::Ignored& ignored) {
+    if (!ignored.column.empty()) {
+      sdb::catalog::RequireColumn(_table.Table(), ignored.column.front());
     }
   }
 

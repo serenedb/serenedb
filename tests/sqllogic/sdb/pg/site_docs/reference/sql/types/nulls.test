@@ -481,7 +481,7 @@ coupons
 statement error
 CREATE TABLE vouchers (code VARCHAR, UNIQUE NULLS NOT DISTINCT (code));
 ----
-db error: ERROR: syntax error at or near "NULLS"
+db error: ERROR: NULLS NOT DISTINCT is not supported
 
 
 # DOCS_TEST: set_not_null

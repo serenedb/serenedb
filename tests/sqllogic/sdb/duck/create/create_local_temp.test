@@ -61,11 +61,17 @@ CREATE LOCAL PERSISTENT TABLE t5(i INTEGER);
 db error: ERROR: syntax error at or near "PERSISTENT"
 
 
-statement error
+statement ok
 CREATE GLOBAL TEMP TABLE t5(i INTEGER);
-----
-db error: ERROR: syntax error at or near "GLOBAL"
 
+query
+SELECT temporary FROM sdb_tables() WHERE table_name = 't5' AND temporary;
+----
+temporary
+t
+
+statement ok
+DROP TABLE t5;
 
 statement error
 CREATE LOCAL TEMP INDEX idx ON t4(i);
@@ -80,42 +86,34 @@ DROP LOCAL TEMPORARY SECRET s;
 db error: ERROR: syntax error at or near "LOCAL"
 
 
-# there are no unlogged tables: UNLOGGED is not accepted and ignored
-statement error
+# an unlogged table or sequence is a logged one
+statement ok
 CREATE UNLOGGED TABLE t5(i INTEGER);
-----
-db error: ERROR: syntax error at or near "UNLOGGED"
 
+statement ok
+CREATE UNLOGGED TABLE t6 AS SELECT 42 AS i;
 
-statement error
-CREATE UNLOGGED TABLE t5 AS SELECT 42 AS i;
-----
-db error: ERROR: syntax error at or near "UNLOGGED"
-
+statement ok
+CREATE UNLOGGED SEQUENCE s2;
 
 statement error
 CREATE UNLOGGED VIEW v2 AS SELECT 42 AS i;
 ----
-db error: ERROR: syntax error at or near "UNLOGGED"
+db error: ERROR: Unlogged views are not supported
 
 
 statement error
-CREATE UNLOGGED SEQUENCE s2;
-----
-db error: ERROR: syntax error at or near "UNLOGGED"
-
-
-statement error
-CREATE TEMP UNLOGGED TABLE t5(i INTEGER);
+CREATE TEMP UNLOGGED TABLE t7(i INTEGER);
 ----
 db error: ERROR: syntax error at or near "UNLOGGED"
 
 
 query
-SELECT count(*) FROM sdb_tables() WHERE table_name = 't5' AND database_name = current_database();
+SELECT table_name FROM sdb_tables() WHERE table_name IN ('t5', 't6', 't7') AND database_name = current_database() ORDER BY table_name;
 ----
-count
-0
+table_name
+t5
+t6
 
 # both remain usable as identifiers
 statement ok

@@ -232,6 +232,16 @@ A statement that sets or resets several options fails as a whole when one of the
 
 `SET TABLESPACE`, on a table or an index, is not supported and fails with `SET TABLESPACE is not supported`.
 
+## Physical options of PostgreSQL
+
+These forms describe how PostgreSQL stores a table. They have no meaning here, so they are accepted and do nothing, and scripts written for PostgreSQL run:
+
+- `ALTER COLUMN ... SET STORAGE`, `SET STATISTICS`, `SET COMPRESSION pglz`, and `SET` or `RESET (n_distinct)`
+- `SET ACCESS METHOD`, `SET LOGGED` and `SET UNLOGGED`: every table is logged
+- `CLUSTER ON`, `SET WITHOUT CLUSTER`, `SET WITHOUT OIDS` and `REPLICA IDENTITY`
+
+A table or column that doesn't exist is still an error.
+
 ## `DROP CONSTRAINT`
 
 The `DROP CONSTRAINT` clause removes a named constraint from a table, a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint alike:
@@ -242,7 +252,7 @@ A `PRIMARY KEY` or `UNIQUE` constraint that a foreign key references can't be dr
 
 ## `ADD CONSTRAINT`
 
-The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint to an existing table:
+The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY` or `NOT NULL` constraint to an existing table:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_035" />
 

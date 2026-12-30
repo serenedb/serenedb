@@ -20,7 +20,8 @@ AlterOptions <-
 	AlterGroupStmt /
 	AlterDefaultPrivilegesStmt /
 	AlterPolicyStmt /
-	AlterRowSecurityStmt
+	AlterRowSecurityStmt /
+	AlterStatisticsStmt
 
 AlterOwnerStmt <- AlterOwnerTarget 'OWNER' 'TO' OwnerRoleSpec
 AlterOwnerTarget <- RoutineTarget / OwnedTarget / OwnedPlaceTarget
@@ -63,7 +64,8 @@ AlterJobResume <- 'RESUME'
 AlterJobSetSchedule <- 'SET' 'SCHEDULE' JobSchedule
 
 AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAction
-AlterIndexAction <- SetTablespace / SetOptions / ResetOptions
+AlterIndexAction <- SetTablespace / SetOptions / ResetOptions / SetIndexStatistics
+SetIndexStatistics <- 'ALTER' 'COLUMN'? NumberLiteral SetStatistics
 AlterFunctionStmt <- RoutineKind RoutineSignature FunctionDecorators 'RESTRICT'?
 AlterSchemaStmt <- 'SCHEMA' IfExists? QualifiedName AlterSchemaAction
 AlterSchemaAction <- SetOptions / ResetOptions
@@ -86,7 +88,12 @@ AlterTableAction <-
 	SetOptions /
 	ResetOptions /
 	EnableTrigger /
-	DisableTrigger
+	DisableTrigger /
+	SetAccessMethod /
+	SetLogging /
+	SetWithout /
+	ClusterOn /
+	ReplicaIdentity
 
 AlterViewStmt <- 'VIEW' IfExists? QualifiedName AlterViewAction
 AlterViewAction <- RenameColumn / SetOptions / ResetOptions
@@ -116,14 +123,31 @@ ResetSortedBy <- 'RESET' 'SORTED' 'BY'
 SetTablespace <- 'SET' 'TABLESPACE' ColId
 SetOptions <- 'SET' RelOptionList
 ResetOptions <- 'RESET' RelOptionList
+SetAccessMethod <- 'SET' 'ACCESS' 'METHOD' NameOrDefault
+SetLogging <- 'SET' LoggingWord
+LoggingWord <- 'LOGGED' / 'UNLOGGED'
+SetWithout <- 'SET' 'WITHOUT' WithoutWord
+WithoutWord <- 'CLUSTER' / 'OIDS'
+ClusterOn <- 'CLUSTER' 'ON' ColId
+ReplicaIdentity <- 'REPLICA' 'IDENTITY' ReplicaIdentityKey
+ReplicaIdentityKey <- ReplicaIdentityIndex / ReplicaIdentityWord
+ReplicaIdentityIndex <- 'USING' 'INDEX' ColId
+ReplicaIdentityWord <- 'FULL' / 'NOTHING' / 'DEFAULT'
+NameOrDefault <- DefaultName / ColId
+DefaultName <- 'DEFAULT'
 
-AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetCompressionCodec
+AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetToastCompression / SetCompressionCodec / SetStorage / SetStatistics / SetColumnOptions / ResetColumnOptions
 SetDefault <- 'SET' 'DEFAULT' Expression
 DropDefault <- 'DROP' 'DEFAULT'
 SetNotNull <- 'SET' 'NOT' 'NULL'
 DropNotNull <- 'DROP' 'NOT' 'NULL'
 SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
 SetCompressionCodec <- 'SET' 'COMPRESSION' CompressionCodec
+SetToastCompression <- 'SET' 'COMPRESSION' 'PGLZ'
+SetStorage <- 'SET' 'STORAGE' NameOrDefault
+SetStatistics <- 'SET' 'STATISTICS' DefArg
+SetColumnOptions <- 'SET' RelOptionList
+ResetColumnOptions <- 'RESET' RelOptionList
 
 AlterType <- SetData? 'TYPE' Type? ColumnCollation? UsingExpression?
 SetData <- 'SET' 'DATA'?

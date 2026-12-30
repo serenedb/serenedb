@@ -232,7 +232,7 @@ static std::string HighlightSQL(const std::string& sql) {
       break;
     }
     idx_t end = i + 1 == tokens.size() ? sql.size() : tokens[i + 1].start;
-    end = std::min(end, sql.size());
+    end = std::min<idx_t>(end, sql.size());
     // emit any text before this token (e.g. leading whitespace) unhighlighted
     if (start > pos) {
       out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));

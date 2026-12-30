@@ -245,7 +245,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
         break;
       }
     }
-    max_length = std::max(max_length, info.values.size());
+    max_length = std::max<idx_t>(max_length, info.values.size());
     infos.push_back(std::move(info));
   }
   // go over each of the columns again and construct either (1) a dictionary

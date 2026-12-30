@@ -651,7 +651,7 @@ class SortKeyWriter {
   IRS_NO_INLINE static uint8_t* Grow(irs::ScratchVector<uint8_t>& bytes,
                                      const uint8_t* end, idx_t count) {
     const auto used = static_cast<idx_t>(end - bytes.data());
-    bytes.resize(std::max(bytes.size() * 2, used + count));
+    bytes.resize(std::max<idx_t>(bytes.size() * 2, used + count));
     return bytes.data() + used;
   }
 

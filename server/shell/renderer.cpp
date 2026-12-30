@@ -1076,7 +1076,7 @@ class ModeLineRenderer : public RowRenderer {
     header_width = 5;
     for (const auto& col_name : col_names) {
       auto len = col_name.size();
-      header_width = std::max(header_width, len);
+      header_width = std::max<idx_t>(header_width, len);
     }
   }
 

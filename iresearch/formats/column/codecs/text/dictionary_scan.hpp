@@ -1271,26 +1271,42 @@ struct DictionaryScan final : SegmentScanState {
       result);
   }
 
-  BlockEntries OpenEntries(ColumnScanState& state,
-                           duckdb::TableFilterState* filter_state) {
+  void OpenList(duckdb::TableFilterState* filter_state) {
     SDB_ASSERT(!streams);
     auto& strings = dictionary.Strings();
-    state.rows_read = strings.entries.header.row_count;
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
-    const auto total = dict_count - first_entry;
-    accepted.clear();
+    list_size = dict_count - first_entry;
     if (!filter_state) {
-      return {.total = total, .count = total, .complete = true};
+      return;
     }
     auto& filter = *filter_state->executor;
     if (!strings.Resolve(filter, verdicts)) {
       FilterEveryEntry(filter);
     }
     verdicts.ListAccepted(first_entry, accepted);
+    list_size = static_cast<uint32_t>(accepted.size());
+  }
+
+  Scanned ScanDistinct(ColumnScanState& state, uint64_t rows, idx_t most,
+                       duckdb::TableFilterState* filter_state,
+                       duckdb::Vector& result) {
+    if (rows != dictionary.Strings().entries.header.row_count) {
+      return {};
+    }
+    SDB_ASSERT(!listed || *listed < list_size);
+    if (!listed) {
+      OpenList(filter_state);
+      state.rows_read = rows;
+    }
+    const auto given = listed.value_or(0);
+    const auto count = std::min<idx_t>(list_size - given, most);
+    listed = given + static_cast<uint32_t>(count);
+    WriteEntries(given, count, result);
     return {
-      .total = total,
-      .count = static_cast<uint32_t>(accepted.size()),
-      .complete = true,
+      .values = count,
+      .rows = *listed == list_size ? rows : 0,
+      .different = dict_count - first_entry,
+      .filtered = true,
     };
   }
 
@@ -1435,6 +1451,8 @@ struct DictionaryScan final : SegmentScanState {
   FilterVerdicts verdicts;
   std::vector<uint32_t> accepted;
   uint32_t first_entry = 0;
+  uint32_t list_size = 0;
+  std::optional<uint32_t> listed;
 };
 
 template<typename Leaf, ColumnOutput O>
@@ -1445,8 +1463,7 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.init_scan = InitScan<Scan>;
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;
-  f.entries = Entries<Scan>;
-  f.entry_values = EntryValues<Scan>;
+  f.scan_distinct = ScanDistinct<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
   }

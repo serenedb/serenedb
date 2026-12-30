@@ -499,6 +499,14 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
   const auto next = static_cast<uint32_t>(PartitionIndex(
     run, ends.size(), [&](size_t r) { return ends[r] <= stop; }));
   const auto words = (rows + kBits - 1) / kBits;
+  if (next - run <= words) {
+    std::fill_n(ended, words, uint64_t{0});
+    for (; run < next; ++run) {
+      const auto at = ends[run] - row - 1;
+      SetBit(ended[at / kBits], at % kBits);
+    }
+    return next;
+  }
   uint8_t marks[STANDARD_VECTOR_SIZE];
   std::memset(marks, 0, size_t{words} * kBits);
 #pragma clang loop unroll_count(4)
@@ -526,6 +534,35 @@ void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
   for (; row != rows; ++row) {
     out[row] = std::bit_cast<T>(*runs);
     runs += masks[row / 8] >> row % 8 & 1;
+  }
+}
+
+template<typename U, typename T>
+void PickRuns(std::span<const uint64_t> ends, const uint64_t* kept,
+              const uint64_t* ended, const U* runs, size_t count,
+              T* out) noexcept {
+  const auto* const stop = out + count;
+  for (size_t word = 0; word != ends.size(); ++word) {
+    const auto own = ended[word] & ends[word];
+    if (kept[word] == 0) {
+      runs += std::popcount(own);
+      continue;
+    }
+    const auto rows = static_cast<uint32_t>(std::popcount(ends[word]));
+    if (kept[word] == ends[word] && (rows + 7) / 8 * 8 <= stop - out) {
+      const auto packed = CompressBits(own, ends[word]);
+      for (uint32_t row = 0; row < rows; row += 8) {
+        const uint32_t mask = packed >> row & 0xFF;
+        ExpandRunRows(runs, mask, out + row);
+        runs += std::popcount(mask);
+      }
+      out += rows;
+      continue;
+    }
+    ForEachSetBit(kept[word], [&](uint32_t row) IRS_FORCE_INLINE {
+      *out++ = std::bit_cast<T>(runs[std::popcount(own & LowBits(row))]);
+    });
+    runs += std::popcount(own);
   }
 }
 

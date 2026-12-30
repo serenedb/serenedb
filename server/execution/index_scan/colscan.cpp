@@ -83,24 +83,25 @@ void DeclareProjectedRows(ScanGlobalState& g, ColScanLocalState& l) {
   }
 }
 
-std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
-                                           ColScanLocalState& l,
-                                           duckdb::DataChunk& output) {
+std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
+                                          ColScanLocalState& l,
+                                          duckdb::DataChunk& output) {
   const duckdb::idx_t most =
     l.chunks++ < g.small_chunks ? g.small_chunk : STANDARD_VECTOR_SIZE;
-  const auto rows = l.scanner->ScanDifferent(
+  const auto scanned = l.scanner->ScanDistinct(
     l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
-  if (rows) {
-    const auto next = l.doc_cursor + rows->scanned;
-    const auto live =
-      rows->scanned - DeletedRows(g.reader[l.unit.seg], l.doc_cursor, next);
-    l.doc_cursor = next;
-    l.produced_rows += live - rows->count;
-    if (rows->count == 0) {
-      l.ahead_produced += live;
-    }
+  if (!scanned) {
+    return std::nullopt;
   }
-  return rows;
+  const auto next = l.doc_cursor + scanned->rows;
+  const auto live =
+    scanned->rows - DeletedRows(g.reader[l.unit.seg], l.doc_cursor, next);
+  l.doc_cursor = next;
+  l.produced_rows += live - scanned->values;
+  if (scanned->values == 0) {
+    l.ahead_produced += live;
+  }
+  return scanned->values;
 }
 
 duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
@@ -118,14 +119,14 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    if (scanner.CanSkipRepeats(l.doc_cursor)) {
-      if (const auto rows = ScanDifferent(g, l, output)) {
-        if (rows->count == 0) {
+    if (scanner.DropsRepeats(l.doc_cursor)) {
+      if (const auto values = ScanDistinct(g, l, output)) {
+        if (*values == 0) {
           output.Reset();
           continue;
         }
-        WriteVirtualColumns(g, rows->count, nullptr, output);
-        return rows->count;
+        WriteVirtualColumns(g, *values, nullptr, output);
+        return *values;
       }
     }
     const auto take = static_cast<duckdb::idx_t>(

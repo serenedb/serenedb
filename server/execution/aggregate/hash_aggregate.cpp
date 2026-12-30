@@ -1314,11 +1314,11 @@ InsertionOrderPreservingMap<std::string> PhysicalHashAggregate::ParamsToString()
   result["Aggregates"] =
     absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
   const bool counted = absl::c_all_of(groupings, [](const auto& grouping) {
-    return grouping.Table().CountsGroups();
+    return grouping.Table().HashHoldsKey() && !grouping.Table().ReadsValues();
   });
   std::vector<const Expression*> not_returned;
   for (idx_t i = 0; i < groups.size(); i++) {
-    if (counted || !grouped_aggregate_data.ReadsGroup(i)) {
+    if (counted || grouped_aggregate_data.ReadOf(i) == GroupRead::NONE) {
       not_returned.push_back(groups[i].get());
     }
   }

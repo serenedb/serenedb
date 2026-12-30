@@ -96,7 +96,7 @@ WHERE class = 'PhysicalTableScan' AND event = 'Open'
 ORDER BY timestamp
 ----
 columns	threads
-r	all
+r	2
 r	2
 few	all
 few	2

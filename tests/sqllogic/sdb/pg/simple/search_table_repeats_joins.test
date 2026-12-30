@@ -131,7 +131,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           PERFECT_HASH_GROUP_BY (est=18999, rows=16, time=0.000000s) Groups: #0, #1
             PROJECTION (est=629960, rows=393, time=0.000000s) Projections: g, w
               IE_JOIN (est=629960, rows=393, time=0.000000s) Join Type: INNER; Conditions: k >= CAST(low AS BIGINT), k < CAST(high AS BIGINT)
-                TABLE_SCAN (est=50000, rows=1254, time=0.000000s) Table: rep_join_runs; Projections: k, g
+                TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k, g
                   Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                   Column Filter:
                     Column {Field: k; Check: optional: (k >= 0) AND optional: (k <= 199930)}

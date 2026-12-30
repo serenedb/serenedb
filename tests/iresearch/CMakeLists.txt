@@ -77,6 +77,7 @@ add_library(
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
     formats/column/reader_test.cpp
+    formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp

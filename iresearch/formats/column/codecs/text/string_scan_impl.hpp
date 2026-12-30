@@ -555,19 +555,6 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<Scan>(segment, segment.Pin());
 }
 
-inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
-                            uint64_t size) noexcept {
-  if (size < kHeaderSize) {
-    return size;
-  }
-  const auto h = duckdb::Load<Header>(base);
-  if (h.version != kSegmentVersion || h.off_symtab > h.off_data ||
-      h.off_data > size) {
-    return size;
-  }
-  return h.off_symtab;
-}
-
 inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
                                     uint64_t, duckdb::CompressionType codec) {
   const auto h = Header::Parse(base, size, codec);
@@ -751,16 +738,12 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
-BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
-                     duckdb::TableFilterState* filter_state) {
+Scanned ScanDistinct(const ColumnSegment&, ColumnScanState& state,
+                     uint64_t rows, idx_t most,
+                     duckdb::TableFilterState* filter_state,
+                     duckdb::Vector& result) {
   return utils::downCast<Scan>(*state.scan_state)
-    .OpenEntries(state, filter_state);
-}
-
-template<typename Scan>
-void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::Vector& result) {
-  utils::downCast<Scan>(*state.scan_state).WriteEntries(first, count, result);
+    .ScanDistinct(state, rows, most, filter_state, result);
 }
 
 template<typename Scan>
@@ -778,8 +761,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filters_only_selected = true;
   }
   if constexpr (Scan::kShape == Shape::Dictionary) {
-    f.entries = Entries<Scan>;
-    f.entry_values = EntryValues<Scan>;
+    f.scan_distinct = ScanDistinct<Scan>;
     f.codes_range = CodesRange;
   }
   return f;
@@ -793,7 +775,8 @@ inline constexpr DecompressionFunction kCommonOutput = [] consteval {
     f.fetch_rows = FetchLengths<Scan, O>;
   }
   if constexpr (kFromSizes<Leaf, O>) {
-    f.prefix_bytes = PrefixBytes;
+    f.codes_range = CodesRange;
+    f.ends_with_codes = true;
   }
   return f;
 }();

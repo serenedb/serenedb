@@ -64,8 +64,8 @@ class GroupedAggregateData {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
-  bool ReadsGroup(const idx_t group) const {
-    return group_reads.empty() || group_reads[group] != GroupRead::NONE;
+  GroupRead ReadOf(const idx_t group) const {
+    return group_reads.empty() ? GroupRead::VALUES : group_reads[group];
   }
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()

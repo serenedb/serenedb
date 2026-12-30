@@ -22,7 +22,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
-#include "server/execution/aggregate/partitioned_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -199,9 +198,6 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
       needs = NeedsOf(aggregate.aggregates, aggregate.group_limit);
       break;
     }
-    case PhysicalOperatorType::PARTITIONED_AGGREGATE:
-      needs = NeedsOf(downCast<PhysicalPartitionedAggregate>(op).aggregates);
-      break;
     case PhysicalOperatorType::HASH_GROUP_BY: {
       auto& aggregate = downCast<PhysicalHashAggregate>(op);
       aggregate.DropKeys();

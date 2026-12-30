@@ -812,6 +812,8 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
+  uint32_t entries = 0;
+  uint32_t listed = 0;
   [[no_unique_address]] R::Matches matches;
 };
 
@@ -1286,47 +1288,52 @@ template<typename R>
 FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
                  [[maybe_unused]] duckdb::TableFilterState* filter_state) {
   auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
-  uint64_t row = state.GetPositionInSegment();
+  const auto row = state.GetPositionInSegment();
   if constexpr (std::is_integral_v<typename R::Value>) {
     if (filter_state) {
-      row = SkipDeadFrames(segment, scan, row, *filter_state);
+      const auto live = SkipDeadFrames(segment, scan, row, *filter_state);
+      if (live != row) {
+        return {.begin = live, .end = live};
+      }
     }
   }
-  return row < segment.count ? scan.frames.RunsAt(row)
-                             : FrameRuns{.begin = row, .end = row};
+  return scan.frames.RunsAt(row);
 }
 
 template<typename R>
-void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-               std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result, idx_t at) {
+void RunValues(const ColumnSegment&, ColumnScanState& state,
+               const PickedRuns& runs, duckdb::Vector& result, idx_t at) {
   utils::downCast<ScanState<R>>(*state.scan_state)
     .frames.RunValues(
-      first, ended, count,
-      duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
+      runs, duckdb::FlatVector::GetDataMutable<typename R::Value>(result) + at);
 }
 
 template<typename R>
-BlockEntries EntriesOf(
-  const ColumnSegment&, ColumnScanState& state,
-  [[maybe_unused]] duckdb::TableFilterState* filter_state) {
-  if constexpr (requires(R& frames) { frames.RunsAt(0); }) {
-    if (filter_state) {
-      return {};
-    }
+Scanned ScanDistinct(const ColumnSegment& segment, ColumnScanState& state,
+                     uint64_t rows, idx_t most,
+                     duckdb::TableFilterState* filter_state,
+                     duckdb::Vector& result) {
+  constexpr bool kHasRuns = requires(R& frames) { frames.RunsAt(0); };
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  if (rows != segment.count || (kHasRuns && filter_state)) {
+    return {};
   }
-  const auto count =
-    utils::downCast<ScanState<R>>(*state.scan_state).frames.EntryCount();
-  return {.total = count, .count = count};
-}
-
-template<typename R>
-void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::Vector& result) {
-  utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.Entries(
-      first, static_cast<uint32_t>(count),
+  SDB_ASSERT(scan.listed == 0 || scan.listed < scan.entries);
+  if (scan.listed == 0) {
+    scan.entries = scan.frames.EntryCount();
+  }
+  const auto count = std::min<idx_t>(scan.entries - scan.listed, most);
+  if (count != 0) {
+    scan.frames.Entries(
+      scan.listed, static_cast<uint32_t>(count),
       duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+    scan.listed += static_cast<uint32_t>(count);
+  }
+  return {
+    .values = count,
+    .rows = scan.listed == scan.entries ? rows : 0,
+    .different = scan.entries,
+  };
 }
 
 template<typename T>
@@ -1350,8 +1357,7 @@ constexpr DecompressionFunction Decompression(
     static_assert(!R::kHasRuns || kIsWide<typename R::Value>);
   }
   if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
-    function.entries = EntriesOf<R>;
-    function.entry_values = EntryValues<R>;
+    function.scan_distinct = ScanDistinct<R>;
   }
   if constexpr (requires { R::CodesRange; }) {
     function.codes_range = R::CodesRange;
@@ -1637,7 +1643,7 @@ class WideReader {
     return _high ? 0 : _low.EntryCount();
   }
 
-  void Entries(uint32_t first, uint32_t count, W* out) {
+  IRS_NO_INLINE void Entries(uint32_t first, uint32_t count, W* out) {
     if (_lows.size() < count) {
       _lows.resize(count);
     }

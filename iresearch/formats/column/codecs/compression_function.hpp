@@ -305,10 +305,19 @@ struct FrameRuns {
   uint64_t end = 0;
 };
 
-struct BlockEntries {
-  uint32_t total = 0;
-  uint32_t count = 0;
-  bool complete = false;
+struct PickedRuns {
+  uint32_t first = 0;
+  duckdb::idx_t count = 0;
+  const uint64_t* ended = nullptr;
+  std::span<const uint64_t> ends;
+  const uint64_t* kept = nullptr;
+};
+
+struct Scanned {
+  duckdb::idx_t values = 0;
+  uint64_t rows = 0;
+  uint64_t different = 0;
+  bool filtered = false;
 };
 
 struct DecompressionFunction {
@@ -337,23 +346,20 @@ struct DecompressionFunction {
   FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
                     duckdb::TableFilterState* filter_state) = nullptr;
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
-                     uint32_t first, std::span<const uint64_t> ended,
-                     duckdb::idx_t count, duckdb::Vector& result,
+                     const PickedRuns& runs, duckdb::Vector& result,
                      duckdb::idx_t at) = nullptr;
-  BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
-                          duckdb::TableFilterState* filter_state) = nullptr;
-  void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
-                       uint32_t first, duckdb::idx_t count,
-                       duckdb::Vector& result) = nullptr;
+  Scanned (*scan_distinct)(const ColumnSegment& segment, ColumnScanState& state,
+                           uint64_t rows, duckdb::idx_t most,
+                           duckdb::TableFilterState* filter_state,
+                           duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
-  uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
-                           uint64_t size) noexcept = nullptr;
   duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,
                                    uint64_t rows,
                                    duckdb::CompressionType codec) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
+  bool ends_with_codes = false;
 };
 
 using OutputFunctions = std::array<const DecompressionFunction*,

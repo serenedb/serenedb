@@ -23,6 +23,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -40,7 +41,6 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
-#include "server/storage/different_rows_scanner.hpp"
 
 namespace sdb::connector {
 
@@ -60,6 +60,7 @@ class FullScanner {
     irs::ColFilterStateCache& states, bool share_payloads,
     double read_share = 0,
     std::vector<irs::ColumnReader::CodesPlace>* unread_codes = nullptr);
+  ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -96,14 +97,30 @@ class FullScanner {
     return _selection;
   }
 
-  bool CanSkipRepeats(uint64_t row) const noexcept {
-    return _different && !_different->IsPaused(row);
-  }
-  std::optional<DifferentRows> ScanDifferent(
-    uint64_t start_row, uint64_t end_row, duckdb::idx_t most,
-    duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
+  bool DropsRepeats(uint64_t row) const noexcept { return row >= _resume_at; }
+  std::optional<irs::codecs::Scanned> ScanDistinct(
+    uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
+    absl::FunctionRef<void()> read_ahead);
 
  private:
+  struct Distinct;
+
+  void BindDistinct(const irs::SegmentView& segment,
+                    std::span<const irs::ColumnstoreProjection> projections,
+                    std::vector<irs::ColumnReader::CodesPlace>& unread_codes);
+  bool LocateFilter(uint64_t& end);
+  void LocateReturned(uint64_t row);
+  bool StopAtUpdatedRow(uint64_t row, uint64_t& end);
+  std::optional<irs::codecs::Scanned> ScanValues(
+    uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
+    absl::FunctionRef<void()> read_ahead);
+  irs::codecs::Scanned ScanWindows(uint64_t row, uint64_t end,
+                                   duckdb::idx_t most,
+                                   duckdb::DataChunk& output,
+                                   absl::FunctionRef<void()> read_ahead);
+  void Pause(uint64_t row, uint64_t end);
+  void OpenWindow(uint64_t row, uint64_t end, uint64_t rows);
+
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
 
@@ -135,7 +152,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
-  std::unique_ptr<DifferentRowsScanner> _different;
+  uint64_t _resume_at = std::numeric_limits<uint64_t>::max();
+  std::unique_ptr<Distinct> _distinct;
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

@@ -230,3 +230,71 @@ statement ok
 DEALLOCATE gone
 
 endloop
+
+statement ok
+CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT USING COMPRESSION rle, p INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO rep_gone_filter SELECT i, i // 3000, i // 5 % 2 FROM range(10000) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_gone_filter
+
+statement ok
+DELETE FROM rep_gone_filter WHERE id % 997 = 0
+
+query
+SELECT count(*) AS n, sum(s) AS s, max(p) AS p FROM (SELECT DISTINCT s, p FROM rep_gone_filter WHERE s < 3) q
+----
+n	s	p
+6	6	1
+
+statement ok
+CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 24280
+INSERT INTO rep_gone_null
+SELECT i, CASE WHEN i = 24 THEN NULL WHEN i = 24270 THEN 29 ELSE i % 7 END FROM range(24280) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_gone_null
+
+statement ok
+DELETE FROM rep_gone_null WHERE (id // 10) % 5 = 1
+
+query
+SELECT s FROM (SELECT DISTINCT s FROM rep_gone_null ORDER BY 1 DESC NULLS FIRST LIMIT 1) q
+UNION ALL SELECT DISTINCT s FROM rep_gone_null WHERE s IS NULL
+UNION ALL SELECT max(s) FROM (SELECT DISTINCT s FROM rep_gone_null WHERE s > 5) q
+----
+s
+NULL
+NULL
+29
+
+foreach table rep_gone_fails rep_new_fails
+
+statement ok
+CREATE TABLE ${table} (h INTEGER) WITH (compaction_interval = 0, row_group_size = 4096)
+
+statement count 16384
+INSERT INTO ${table} SELECT CASE WHEN i < 2000 THEN 0 END FROM range(16384) x(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+statement count 2000
+DELETE FROM rep_gone_fails WHERE h = 0
+
+statement count 2000
+UPDATE rep_new_fails SET h = 5 WHERE h = 0
+
+query
+SELECT 'deleted' AS zeros, count(DISTINCT h) AS n FROM rep_gone_fails WHERE 1000 / h <> 7
+UNION ALL SELECT 'updated', count(DISTINCT h) FROM rep_new_fails WHERE 1000 / h <> 7
+----
+zeros	n
+deleted	0
+updated	1

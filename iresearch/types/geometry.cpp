@@ -24,6 +24,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/hex_text.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -1066,17 +1067,13 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
   }
   auto wkb = heap.EmptyString(hex.GetSize() / 2);
   const auto digits = hex.GetData();
-  const auto out = wkb.GetDataWriteable();
-  for (idx_t i = 0; i < wkb.GetSize(); i++) {
-    const auto high = digits[2 * i];
-    const auto low = digits[2 * i + 1];
-    if (!absl::IsHexDigit(high) || !absl::IsHexDigit(low)) {
-      error_message = StringUtil::Format(
-        "Invalid character in HEX WKB string: '%c%c'", high, low);
-      return false;
-    }
-    out[i] = static_cast<char>(absl::HexDigitValue(high) << 4 |
-                               absl::HexDigitValue(low));
+  const auto read =
+    HexText::ReadPairs(digits, wkb.GetSize(), wkb.GetDataWriteable());
+  if (read != wkb.GetSize()) {
+    error_message =
+      StringUtil::Format("Invalid character in HEX WKB string: '%c%c'",
+                         digits[2 * read], digits[2 * read + 1]);
+    return false;
   }
   wkb.Finalize();
   if (!TryNormalizeBinary(wkb, result, heap, mixed_dimensions, error_message)) {

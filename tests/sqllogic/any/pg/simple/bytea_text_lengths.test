@@ -1,0 +1,84 @@
+statement ok
+CREATE TABLE btl (n INT, t TEXT);
+
+
+statement count 71
+INSERT INTO btl SELECT n, substr(repeat('0123456789abcdefABCDEF', 10), 1, 2 * n) FROM generate_series(0, 70) g(n);
+
+
+query
+SELECT count(*) AS lengths, bool_and(octet_length(('\x' || t)::BYTEA) = n) AS size, bool_and(encode(('\x' || t)::BYTEA, 'hex') = lower(t)) AS bytes, bool_and(encode(decode(t, 'hex'), 'hex') = lower(t)) AS decoded FROM btl;
+----
+lengths	size	bytes	decoded
+71	t	t	t
+
+
+query
+SELECT count(*) AS n FROM btl, generate_series(1, 2 * n) p(i) WHERE pg_input_is_valid('\x' || overlay(t PLACING 'g' FROM i FOR 1), 'bytea');
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM btl, generate_series(1, 2 * n) p(i) WHERE n % 9 = 7 AND (pg_input_error_info('\x' || overlay(t PLACING ':' FROM i FOR 1), 'bytea')).message <> 'invalid hexadecimal digit: ":"';
+----
+n
+0
+
+
+query
+SELECT count(*) AS odd FROM btl WHERE n > 0 AND NOT pg_input_is_valid('\x' || left(t, -1), 'bytea');
+----
+odd
+70
+
+
+query
+SELECT count(*) AS n, bool_and(encode(('\x' || overlay(t PLACING E' \n' FROM 2 * i + 1 FOR 0))::BYTEA, 'hex') = lower(t)) AS bytes FROM btl, generate_series(0, n) p(i);
+----
+n	bytes
+2556	t
+
+
+statement error
+SELECT '\x0 1'::BYTEA;
+----
+db error: ERROR: invalid hexadecimal digit: " "
+
+
+query
+SELECT count(*) AS n, bool_and(convert_from(s::BYTEA, 'UTF8') = s) AS bytes, sum(octet_length(s::BYTEA)) AS size FROM (SELECT repeat('é/', n) || n AS s FROM btl) q;
+----
+n	bytes	size
+71	t	7587
+
+
+query
+SELECT s::BYTEA AS escaped FROM (VALUES (1, 'plain'), (2, 'a longer text without any escape'), (3, 'back\\slash and \001'), (4, NULL), (5, '')) v(i, s) ORDER BY i;
+----
+escaped
+\\x706c61696e
+\\x61206c6f6e676572207465787420776974686f757420616e7920657363617065
+\\x6261636b5c736c61736820616e642001
+NULL
+\\x
+
+
+statement ok
+CREATE TABLE btl_bytes AS SELECT n, t::BYTEA AS b FROM btl;
+
+
+statement ok
+DROP TABLE btl;
+
+
+query
+SELECT count(*) AS n, bool_and(convert_from(b, 'UTF8') = substr(repeat('0123456789abcdefABCDEF', 10), 1, 2 * n)) AS kept FROM btl_bytes;
+----
+n	kept
+71	t
+
+
+statement ok
+DROP TABLE btl_bytes;

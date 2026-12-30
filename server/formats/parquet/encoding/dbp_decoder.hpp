@@ -38,8 +38,10 @@ class DbpDecoder {
           number_of_values_in_a_miniblock %
               BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE ==
             0)) {
-      throw InvalidInputException(
-        "Parquet file has invalid block sizes for DELTA_BINARY_PACKED");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(
+          "Parquet file has invalid block sizes for DELTA_BINARY_PACKED"));
     }
   }
 
@@ -50,7 +52,8 @@ class DbpDecoder {
   template<typename T>
   void GetBatch(const data_ptr_t target_values_ptr, const idx_t batch_size) {
     if (read_values + batch_size > total_value_count) {
-      throw std::runtime_error("DBP decode did not find enough values");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("DBP decode did not find enough values"));
     }
     read_values += batch_size;
     GetBatchInternal<T>(target_values_ptr, batch_size);
@@ -59,7 +62,8 @@ class DbpDecoder {
   template<typename T>
   void Skip(idx_t skip_count) {
     if (read_values + skip_count > total_value_count) {
-      throw std::runtime_error("DBP decode did not find enough values");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("DBP decode did not find enough values"));
     }
     read_values += skip_count;
     GetBatchInternal<T, true>(nullptr, skip_count);
@@ -80,9 +84,9 @@ class DbpDecoder {
   static idx_t DecodeNumberOfMiniblocksPerBlock(ByteBuffer& buffer) {
     auto res = ParquetDecodeUtils::VarintDecode<uint64_t>(buffer);
     if (res == 0) {
-      throw InvalidInputException(
-        "Parquet file has invalid number of miniblocks per block for "
-        "DELTA_BINARY_PACKED");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Parquet file has invalid number of miniblocks "
+                              "per block for DELTA_BINARY_PACKED"));
     }
     return res;
   }

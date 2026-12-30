@@ -159,8 +159,8 @@ class NewNamesTest : public ::testing::Test {
       CheckNewNames(_view, *object);
       EXPECT_EQ(code, 0) << text;
     } catch (const irs::SqlException& error) {
-      EXPECT_EQ(error.error().errcode, code) << error.message();
-      EXPECT_EQ(error.message(), text);
+      EXPECT_EQ(error.Code(), code) << error.Message();
+      EXPECT_EQ(error.Message(), text);
     }
   }
 

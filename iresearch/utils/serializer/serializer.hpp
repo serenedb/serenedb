@@ -23,6 +23,8 @@
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 #include "iresearch/utils/meta/std.hpp"
@@ -235,9 +237,10 @@ class Serializer {
     if (self.serialize_enum_as_string) {
       const auto name = magic_enum::enum_name(value);
       if (name.empty()) {
-        throw NotImplementedException(
-          "Enum value: unrecognized enum value \"%d\" for enum \"%s\"",
-          static_cast<int64_t>(value), magic_enum::enum_type_name<T>());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Enum value: unrecognized enum value \"",
+                                static_cast<int64_t>(value), "\" for enum \"",
+                                magic_enum::enum_type_name<T>(), "\""));
       }
       self.WriteValue(name);
     } else {
@@ -387,7 +390,8 @@ class Serializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual void WriteNull() = 0;
   virtual void WriteValue(char value) {
-    throw NotImplementedException("Write char value not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Write char value not implemented"));
   }
   virtual void WriteValue(bool value) = 0;
   virtual void WriteValue(uint8_t value) = 0;

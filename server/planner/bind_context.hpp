@@ -33,7 +33,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/catalog/table_column.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/parsed_expression.hpp"
@@ -165,9 +165,9 @@ class BindContext {
                                    const SoughtColumn& column);
   optional_ptr<Binding> GetBinding(TableIndex index);
   NearestTable FindNearest(const QualifiedNameView& table);
-  ErrorData NotFound(const QualifiedNameView& table) const;
-  ErrorData NotFound(const QualifiedNameView& table,
-                     const Identifier& column) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table,
+                                 const Identifier& column) const;
 
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,

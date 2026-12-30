@@ -430,14 +430,14 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max` | `field` | `value`, with dates as epoch milliseconds |
-| `avg`, `sum` | `field` | `value` |
+| `avg`, `sum` | `field` | `value`, with dates as epoch milliseconds |
 | `value_count` | `field` | `value`, the number of documents with a value |
 | `cardinality` | `field` | `value`, an approximate number of distinct values |
 
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
-- An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`.
+- An aggregation on a field that is not in the mapping, or of a type the aggregation does not take, such as `sum` on a `keyword` field, fails with `400 query_shard_exception`.
 
 ### Scroll
 
@@ -530,10 +530,10 @@ Errors use the Elasticsearch envelope:
 |---|---|---|
 | 400 | `parsing_exception` | the body is not a JSON object, a `term` or `range` number is malformed, or a `_count` body has keys other than `query` |
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
-| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse |
+| 400 | `mapper_parsing_exception` | an invalid mapping; a document or value that does not parse, such as a `range` bound that is not a date |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules |
 | 400 | `resource_already_exists_exception` | the index already exists |
-| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
+| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping; an aggregation on a field of a type it does not take |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
@@ -541,6 +541,7 @@ Errors use the Elasticsearch envelope:
 | 409 | `version_conflict_engine_exception` | a document with that ID already exists |
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT` |
 | 500 | `exception` | any other failure |
+| 503 | `exception` | the server cannot run the request at the moment, for example because it is out of memory or disk space, or the statement timeout has passed |
 
 A few answers have no envelope:
 

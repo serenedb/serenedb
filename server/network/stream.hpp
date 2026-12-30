@@ -359,6 +359,7 @@ class Stream final {
   bool _timed_out = false;
   bool _certificate_requested = false;
   bool _wait_canceled = false;
+  bool _corked = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;
@@ -374,7 +375,7 @@ class Stream final {
   size_t _keep_low_water = 1;
   size_t _cipher_chunk = 0;
   size_t _cipher_budget = std::numeric_limits<size_t>::max();
-  size_t _last_record = std::numeric_limits<size_t>::max();
+  size_t _last_record = SSL3_RT_MAX_PLAIN_LENGTH;
   int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;

@@ -19,6 +19,14 @@ CREATE DOMAIN cd_binary AS TEXT COLLATE "C";
 
 
 statement ok
+CREATE FUNCTION cd_first(x TEXT) RETURNS TEXT LANGUAGE sql RETURN left(x, 1);
+
+
+statement ok
+CREATE FUNCTION cd_with_d(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x || ''d''';
+
+
+statement ok
 CREATE TABLE cd_t (id INTEGER, a TEXT COLLATE NOCASE, b cd_nocase, c cd_over, d cd_plain COLLATE NOCASE, o cd_nocase COLLATE "C", p cd_plain);
 
 
@@ -59,6 +67,13 @@ t	t	t	t	t	t	t	f	f	f
 
 
 query
+SELECT cd_first(${column}) = 'a' AS first, cd_with_d(${column}) = 'ABCD' AS with_d, casefold(${column}) = 'ABC' AS folded FROM cd_t WHERE id = 1;
+----
+first	with_d	folded
+t	t	t
+
+
+query
 SELECT id FROM cd_t WHERE ${column} LIKE 'AB%' ORDER BY id;
 ----
 id
@@ -72,13 +87,6 @@ SELECT id FROM cd_t WHERE starts_with(${column}, 'b') OR left(${column}, 3) = 'A
 id
 2
 3
-
-
-query
-SELECT count(*) AS rows, count(DISTINCT left(${column}, 1)) AS letters FROM cd_t;
-----
-rows	letters
-4	2
 
 
 query

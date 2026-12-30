@@ -1,0 +1,7 @@
+{
+  "sides": {"main": "", "grow": "", "rule": "", "rulegrow": ""},
+  "queries": [5, 12, 14, 16, 8, 10, 11, 36, 13, 15, 30],
+  "rounds": 8,
+  "tries": 10,
+  "more": [{"queries": [4, 9, 18, 31, 32, 33, 35, 39], "rounds": 3, "tries": 10}]
+}

@@ -162,21 +162,22 @@ db error: ERROR: maxsim: left argument can not contain NULL values
 
 endloop
 
-# Many rows with a NULL vector, in several segments and in every part of them
+# Many rows with a NULL vector, in several segments and in every part of them, and
+# rows with an empty list, which have no score
 
 statement ok
 SET sdb_ann_force_exact = false;
 
 statement ok
-CREATE TABLE many (id INTEGER, name TEXT, toks FLOAT[2][]);
+CREATE TABLE many (id INTEGER, part INTEGER, name TEXT, toks FLOAT[2][]);
 
 statement ok
-INSERT INTO many SELECT i, CASE WHEN i % 5 = 2 THEN 'null' ELSE 'n' || (i % 3) END,
-  CASE WHEN i % 5 = 2 THEN [[i, 0], NULL]::FLOAT[2][] ELSE [[i / 10000.0, 0], [0, i % 7]]::FLOAT[2][] END
+INSERT INTO many SELECT i, i % 5, CASE WHEN i % 5 = 2 THEN 'null' ELSE 'n' || (i % 3) END,
+  CASE WHEN i % 5 = 2 THEN [[i, 0], NULL]::FLOAT[2][] WHEN i % 50 = 3 THEN [] ELSE [[i / 10000.0, 0], [0, i % 7]]::FLOAT[2][] END
 FROM range(10000) t(i);
 
 statement ok
-CREATE TABLE m_parts (id INTEGER, name TEXT, toks FLOAT[2][]);
+CREATE TABLE m_parts (id INTEGER, part INTEGER, name TEXT, toks FLOAT[2][]);
 
 statement ok
 CREATE INDEX m_ivf ON m_parts USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
@@ -200,11 +201,11 @@ statement ok
 COPY many TO '${__TEST_DIR__}/maxsim_nulls_many.parquet';
 
 statement ok
-CREATE VIEW many_files AS SELECT id, name, toks::FLOAT[2][] AS toks
+CREATE VIEW many_files AS SELECT id, part, name, toks::FLOAT[2][] AS toks
 FROM read_parquet('${__TEST_DIR__}/maxsim_nulls_many.parquet');
 
 statement ok
-CREATE INDEX m_view ON many_files USING inverted (id, toks ivf (metric = 'ip', quant = 'none'));
+CREATE INDEX m_view ON many_files USING inverted (id, toks ivf (metric = 'ip', quant = 'none')) INCLUDE (part);
 
 foreach exact false true
 
@@ -214,7 +215,7 @@ SET sdb_ann_force_exact = ${exact};
 foreach source many m_ivf m_view
 
 query
-SELECT id FROM ${source} WHERE name <> 'null' ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 3;
+SELECT id FROM ${source} WHERE name <> 'null' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;
 ----
 id
 9999
@@ -225,16 +226,31 @@ query
 SELECT count(*) AS n, round(sum(maxsim(toks, [[1, 0]]))::NUMERIC, 1) AS s FROM ${source} WHERE name <> 'null';
 ----
 n	s
-8000	3999.6
+8000	3900.0
 
 query
 SELECT count(*) AS n FROM ${source} WHERE name <> 'null' AND maxsim(toks, [[1, 0]]) < 0.5;
 ----
 n
-4000
+3900
+
+query
+SELECT id FROM ${source} WHERE part <> 2 AND name <> 'n0' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;
+----
+id
+9998
+9995
+9994
+
+query
+SELECT count(*) AS n, min(id) AS least FROM (
+  SELECT id FROM ${source} WHERE name <> 'null' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3000);
+----
+n	least
+3000	6155
 
 query error
-SELECT id FROM ${source} WHERE name <> 'n1' ORDER BY maxsim(toks, [[1, 0]]) DESC LIMIT 3;
+SELECT id FROM ${source} WHERE name <> 'n1' ORDER BY maxsim(toks, [[1, 0]]) DESC NULLS LAST LIMIT 3;
 ----
 db error: ERROR: maxsim: left argument can not contain NULL values
 

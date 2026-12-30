@@ -32,7 +32,6 @@
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/ann/batch.hpp"
-#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
 #include "iresearch/search/filters/vector_util.hpp"
 #include "iresearch/search/lead/posting_docs.hpp"
@@ -176,48 +175,27 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
   });
 }
 
-namespace {
-
-constexpr uint64_t kCompareCost = 128;
-constexpr uint64_t kDecodeCost = 16;
-
-bool CheaperByRow(const TokenRows& tokens, const VectorFilterOptions& opts,
-                  const QueryBatch& batch, uint64_t scored,
-                  uint32_t record_size) {
-  const uint64_t queries = batch.Size();
-  const auto found = static_cast<double>(tokens.held) *
-                     static_cast<double>(scored) / tokens.entries.Count();
-  const auto decoded = std::max(tokens.rows * irs::detail::kVectorDecodeFloats,
-                                tokens.held * batch.d);
-  const auto by_row =
-    decoded * kDecodeCost +
-    tokens.held * queries * (batch.d * sizeof(float) + kCompareCost);
-  const auto by_cluster = scored * (record_size + kCompareCost);
-  const auto wanted = static_cast<double>(queries) * opts.maxsim_depth;
-  return found < 2 * wanted && by_row < by_cluster;
-}
-
-}  // namespace
-
-bool IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
-                    const PrepareContext& ctx, const VectorFilterOptions& opts,
-                    const QueryBatch& batch, uint32_t effort,
-                    std::span<Collector> collectors, const uint64_t* admitted) {
+void IvfSearchBatch(
+  const CentroidsTree& tree, const SegmentView& segment,
+  const PrepareContext& ctx, const VectorFilterOptions& opts,
+  const QueryBatch& batch, uint32_t effort, std::span<Collector> collectors,
+  const uint64_t* admitted,
+  absl::FunctionRef<bool(uint64_t scored, uint32_t record_size)> proceed) {
   const auto d = static_cast<uint32_t>(tree.Dim());
   if (tree.Empty() || batch.d != d || !field_limits::valid(opts.ann_id) ||
       batch.Size() == 0) {
-    return true;
+    return;
   }
   const auto* postings = segment.Field(opts.ann_id);
   if (!postings) {
-    return true;
+    return;
   }
   duckdb::InputFileReader idx_in{tree.File()};
   const auto* payload = postings->Handles().pay;
   const auto* doc_in = detail::DocOf(*postings);
   auto terms = postings->iterator();
   if (!payload || !terms) {
-    return true;
+    return;
   }
 
   auto queries = batch;
@@ -243,7 +221,7 @@ bool IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   idx_in.Seek(tree.QuantStatsOffset());
   const auto stats = ReadQuantizerStats(idx_in, opts.quant, d, opts.metric);
   if (!stats) {
-    return true;
+    return;
   }
   std::vector<IvfQueryScan> scans;
   scans.reserve(batch.Size());
@@ -297,19 +275,15 @@ bool IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
                       .centroid = centroids ? probes[i].centroid : nullptr});
     }
   }
-  if (batch.tokens && batch.tokens->rows != 0) {
-    uint64_t scored = 0;
-    for (const auto& cluster : clusters) {
-      scored += uint64_t{cluster.count} * cluster.record.meta.docs_count;
-    }
-    if (CheaperByRow(*batch.tokens, opts, batch, scored,
-                     scans.front().Reader().BlockSetting().record_size)) {
-      return false;
-    }
+  uint64_t scored = 0;
+  for (const auto& cluster : clusters) {
+    scored += uint64_t{cluster.count} * cluster.record.meta.docs_count;
+  }
+  if (!proceed(scored, scans.front().Reader().BlockSetting().record_size)) {
+    return;
   }
   ScanIvfClusters(doc_in, *payload, clusters, refs, scans, collectors,
                   admitted);
-  return true;
 }
 
 }  // namespace irs::ann

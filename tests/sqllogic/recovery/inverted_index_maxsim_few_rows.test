@@ -50,8 +50,8 @@ SELECT p.s, x.id FROM few_rows_probes p, LATERAL (
 db error: ERROR: intentional debug error
 
 
-# Many rows, enough rows for the clusters to fill the answer, and clusters that
-# hold less than the rows
+# Many rows, enough rows for the clusters to fill the answer, more rows for each
+# probe than its search may keep, and clusters that hold less than the rows
 
 query
 SELECT count(*) AS n FROM (
@@ -69,6 +69,14 @@ SELECT count(*) AS n FROM (
 ----
 n
 1
+
+
+query
+SELECT count(*) AS n FROM few_rows_probes p, LATERAL (
+  SELECT id FROM few_rows_ivf WHERE cat < 3 ORDER BY maxsim(toks, p.q[1:1]) DESC LIMIT 10) x;
+----
+n
+40
 
 
 statement ok

@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/search/ann/batch.hpp"
+#include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/match/vector_slots.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -41,6 +42,12 @@
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs::ann {
+namespace {
+
+constexpr uint64_t kCompareCost = 128;
+constexpr uint64_t kDecodeCost = 16;
+
+}  // namespace
 
 std::vector<doc_id_t> NullVectors(const AnnEntries& entries,
                                   std::span<const doc_id_t> docs,
@@ -132,19 +139,27 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
   absl::c_copy_if(
     entries->InvalidRows(), std::back_inserter(_null_vectors),
     [&](doc_id_t doc) { return !admitted || admitted->Contains(doc); });
-  const bool fits =
-    group_ends.size() == 1 ||
-    rows * group_ends.size() <= uint64_t{count} * opts.maxsim_depth;
-  const TokenRows tokens{
-    .entries = *entries,
-    .admitted = token_mask ? token_mask->Words() : nullptr,
-    .rows = fits ? rows : 0,
-    .held = held,
-  };
+  const TokenRows tokens{*entries, token_mask ? token_mask->Words() : nullptr};
   const QueryBatch batch{.vectors = vectors, .d = d, .tokens = &tokens};
   const auto collectors = _tokens.Reset(count, opts.maxsim_depth,
                                         std::numeric_limits<score_t>::lowest());
-  if (!SearchBatch(segment, ctx, opts, batch, effort, collectors)) {
+  bool by_row = false;
+  SearchBatch(
+    segment, ctx, opts, batch, effort, collectors,
+    [&](uint64_t scored, uint32_t record_size) {
+      const uint64_t wanted = uint64_t{count} * opts.maxsim_depth;
+      const auto found = static_cast<double>(held) *
+                         static_cast<double>(scored) / entries->Count();
+      const auto decoded =
+        std::max(rows * detail::kVectorDecodeFloats, held * d);
+      const auto row_cost = decoded * kDecodeCost +
+                            held * count * (d * sizeof(float) + kCompareCost);
+      by_row = rows != 0 && found < 2.0 * static_cast<double>(wanted) &&
+               row_cost < scored * (record_size + kCompareCost) &&
+               (group_ends.size() == 1 || rows * group_ends.size() <= wanted);
+      return !by_row;
+    });
+  if (by_row) {
     ScoreRows(d, segment, *entries, *admitted, rows, vectors, group_ends);
     return;
   }

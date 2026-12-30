@@ -38,8 +38,8 @@ VACUUM (FLUSH_TABLE) indexed;
 statement ok
 VACUUM (COMPACT_TABLE) indexed;
 
-# Several segments, deleted rows, rows no flush has indexed, and rows with a NULL
-# vector that WHERE excludes
+# Several segments, deleted rows, rows no flush has indexed, and among the others
+# rows with a NULL vector that WHERE excludes
 
 statement ok
 CREATE TABLE mixed (id INTEGER, cat INTEGER, name TEXT, toks FLOAT[8][]) WITH (compaction_interval = 0);
@@ -57,10 +57,8 @@ statement ok
 VACUUM (FLUSH_TABLE) mixed;
 
 statement ok
-INSERT INTO mixed SELECT * FROM plain WHERE id BETWEEN 9000 AND 17999;
-
-statement ok
-INSERT INTO mixed SELECT 200000 + id, cat, 'null', [few_rows_vec(id), NULL]::FLOAT[8][] FROM plain WHERE id < 3000;
+INSERT INTO mixed SELECT * FROM plain WHERE id BETWEEN 9000 AND 17999
+  UNION ALL SELECT 200000 + id, cat, 'null', [few_rows_vec(id), NULL]::FLOAT[8][] FROM plain WHERE id < 3000;
 
 statement ok
 VACUUM (FLUSH_TABLE) mixed;

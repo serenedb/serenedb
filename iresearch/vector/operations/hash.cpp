@@ -19,7 +19,9 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/prefetch.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -63,9 +65,10 @@ hash_t CombineHashScalar(hash_t a, hash_t b) {
 
 template<bool HAS_RSEL, bool HAS_SEL_VECTOR, typename T,
          bool INPUT_IS_ALREADY_HASH>
-void TightLoopHash(const T* __restrict ldata, hash_t* __restrict result_data,
+void TightLoopHash(const T* IRS_RESTRICT ldata,
+                   hash_t* IRS_RESTRICT result_data,
                    const SelectionVector* rsel, idx_t count,
-                   const SelectionVector* __restrict sel_vector,
+                   const SelectionVector* IRS_RESTRICT sel_vector,
                    const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {
@@ -123,6 +126,7 @@ void TemplatedLoopHash(const Vector& input, Vector& result,
 template<bool HAS_RSEL, bool FIRST_HASH>
 void StructLoopHash(const Vector& input, Vector& hashes,
                     const SelectionVector* rsel, idx_t count) {
+  StackDepth::Check();
   const auto& children = StructVector::GetEntries(input);
 
   if (children.empty()) {
@@ -178,6 +182,7 @@ hash_t* GetRowHashes(Vector& hashes, const SelectionVector* rsel, idx_t count) {
 template<typename OP, bool HAS_RSEL, bool FIRST_HASH>
 void NestedLoopHash(const Vector& input, Vector& hashes,
                     const SelectionVector* rsel, idx_t count) {
+  StackDepth::Check();
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR &&
       (FIRST_HASH || hashes.GetVectorType() == VectorType::CONSTANT_VECTOR)) {
     hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -417,12 +422,10 @@ void HashTypeSwitch(const Vector& input, Vector& result,
 }
 
 template<bool HAS_RSEL, typename T, bool INPUT_IS_ALREADY_HASH>
-void TightLoopCombineHashConstant(const T* __restrict ldata,
-                                  hash_t constant_hash,
-                                  hash_t* __restrict hash_data,
-                                  const SelectionVector* rsel, idx_t count,
-                                  const SelectionVector* __restrict sel_vector,
-                                  const ValidityMask& mask) {
+void TightLoopCombineHashConstant(
+  const T* IRS_RESTRICT ldata, hash_t constant_hash,
+  hash_t* IRS_RESTRICT hash_data, const SelectionVector* rsel, idx_t count,
+  const SelectionVector* IRS_RESTRICT sel_vector, const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {
       auto ridx = HAS_RSEL ? rsel->get_index(i) : i;
@@ -447,9 +450,9 @@ void TightLoopCombineHashConstant(const T* __restrict ldata,
 
 template<bool HAS_RSEL, bool HAS_SEL, typename T, bool INPUT_IS_ALREADY_HASH>
 static inline void TightLoopCombineHash(
-  const T* __restrict ldata, hash_t* __restrict const hash_data,
-  const SelectionVector* __restrict const rsel, const idx_t count,
-  const SelectionVector* __restrict const sel_vector,
+  const T* IRS_RESTRICT ldata, hash_t* IRS_RESTRICT const hash_data,
+  const SelectionVector* IRS_RESTRICT const rsel, const idx_t count,
+  const SelectionVector* IRS_RESTRICT const sel_vector,
   const ValidityMask& mask) {
   if (mask.CanHaveNull()) {
     for (idx_t i = 0; i < count; i++) {
@@ -713,8 +716,10 @@ void VectorOperations::UncombineHash(Vector& hashes, const Vector& last_hashes,
     }
     return inverse;
   }();
-  auto* __restrict const combined = FlatVector::GetDataMutable<hash_t>(hashes);
-  const auto* __restrict const last = FlatVector::GetData<hash_t>(last_hashes);
+  auto* IRS_RESTRICT const combined =
+    FlatVector::GetDataMutable<hash_t>(hashes);
+  const auto* IRS_RESTRICT const last =
+    FlatVector::GetData<hash_t>(last_hashes);
   for (idx_t i = 0; i < count; i++) {
     const auto mixed = (combined[i] ^ last[i]) * kInverse;
     combined[i] = mixed ^ (mixed >> 32);

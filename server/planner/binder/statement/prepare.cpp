@@ -49,7 +49,7 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   auto prepared =
     planner.PrepareSQLStatement(std::move(statement.statement), true);
   TakeTables(*planner.binder);
-  if (prepared->NeedsValues()) {
+  if (planner.properties.always_require_rebind) {
     planner.plan.reset();
   }
   if (auto reads = planner.binder->TakeReads()) {

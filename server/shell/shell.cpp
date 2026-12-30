@@ -88,7 +88,6 @@
 #include "linenoise/highlighting.hpp"
 #include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
-#include "server/execution/scan/table_scan.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/alter.hpp"
@@ -96,6 +95,7 @@
 #include "server/parser/statement/create.hpp"
 #include "server/parser/statement/drop.hpp"
 #include "server/parser/statement/explain.hpp"
+#include "server/planner/operator/get.hpp"
 #include "server/shell/progress_bar.hpp"
 #include "server/shell/prompt.hpp"
 
@@ -1047,25 +1047,19 @@ SuccessState ShellState::ExecuteStatement(
       "EXECUTE");
     return SuccessState::FAILURE;
   }
+  auto& con = *conn;
   auto renderer = GetRenderer();
+  std::unique_ptr<duckdb::QueryResult> result;
   std::unique_ptr<duckdb::QueryResultStream<>> stream;
   const bool render_materialized = renderer->RequireMaterializedResult();
-  const auto type = statement->type;
-  auto result = conn->Submit(
-    std::move(statement),
-    render_materialized
-      ? duckdb::QueryParameters{.format = duckdb::ChunkFormat::BufferManaged(),
-                                .result_eagerness =
-                                  duckdb::ResultEagerness::FORCED}
-      : duckdb::QueryParameters{});
-  auto& res = *result;
-  if (agent_mode_active) {
-    PrintQueryEstimate(type);
-  }
   if (render_materialized) {
     // we need to materialize the result prior to rendering
-    res.Complete();
+    result =
+      con.Query(std::move(statement), duckdb::ChunkFormat::BufferManaged());
+  } else {
+    result = con.Submit(std::move(statement));
   }
+  auto& res = *result;
   if (res.HasError()) {
     PrintDatabaseError(res.GetErrorObject(), text);
     return SuccessState::FAILURE;
@@ -1305,6 +1299,10 @@ SuccessState ShellState::ExecuteSQL(const std::string& zSql) {
       if (mode == RenderMode::DUCKBOX &&
           UseDescribeRenderMode(*statement, describe_table_name)) {
         cMode = RenderMode::DESCRIBE;
+      }
+
+      if (agent_mode_active) {
+        PrintQueryEstimate(zStmtSql, *statement);
       }
 
       last_result_referenced = false;
@@ -3765,18 +3763,41 @@ void ShellState::PrintExitHint(int rc) {
         "options)\n");
 }
 
-static void CollectScans(const duckdb::PhysicalOperator& op,
-                         std::vector<const duckdb::PhysicalTableScan*>& scans) {
-  if (op.type == duckdb::PhysicalOperatorType::TABLE_SCAN) {
-    scans.push_back(&irs::utils::downCast<duckdb::PhysicalTableScan>(op));
+struct ScanEstimate {
+  std::string name;
+  idx_t rows;
+};
+
+static void CollectScanEstimates(duckdb::ClientContext& context,
+                                 duckdb::LogicalOperator& op,
+                                 std::vector<ScanEstimate>& scans) {
+  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
+    auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
+    scans.push_back({
+      .name =
+        std::string(get.relation ? sdb::connector::NameOf(*get.relation)
+                                 : get.function.GetName().GetIdentifierName()),
+      .rows = get.EstimateCardinality(context),
+    });
   }
-  for (const auto& child : op.GetChildren()) {
-    CollectScans(child, scans);
+  for (auto& child : op.children) {
+    CollectScanEstimates(context, *child, scans);
   }
 }
 
-void ShellState::PrintQueryEstimate(duckdb::StatementType type) {
-  switch (type) {
+static bool StdinIsPipe() {
+#if defined(_WIN32) || defined(WIN32)
+  return GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE;
+#else
+  struct stat info;
+  return fstat(STDIN_FILENO, &info) == 0 &&
+         (S_ISFIFO(info.st_mode) || S_ISSOCK(info.st_mode));
+#endif
+}
+
+void ShellState::PrintQueryEstimate(const std::string& sql,
+                                    const duckdb::SQLStatement& statement) {
+  switch (statement.type) {
     case duckdb::StatementType::SELECT_STATEMENT:
     case duckdb::StatementType::INSERT_STATEMENT:
     case duckdb::StatementType::UPDATE_STATEMENT:
@@ -3788,47 +3809,52 @@ void ShellState::PrintQueryEstimate(duckdb::StatementType type) {
       // nothing to estimate
       return;
   }
-  const auto statement = conn->context->ActiveStatement();
-  if (!statement) {
+  if (!readStdin && StdinIsPipe()) {
     return;
   }
-  const auto& plan = statement->physical_plan->Root();
-  std::vector<const duckdb::PhysicalTableScan*> scans;
-  CollectScans(plan, scans);
-  idx_t rows_read = 0;
-  for (const auto* scan : scans) {
-    rows_read += scan->estimated_cardinality;
+  try {
+    auto& context = *conn->context;
+    auto plan = context.ExtractPlan(sql);
+    std::vector<ScanEstimate> scans;
+    CollectScanEstimates(context, *plan, scans);
+    if (scans.empty()) {
+      // e.g. a plain CREATE TABLE - not worth a line
+      return;
+    }
+    idx_t rows_read = 0;
+    for (auto& scan : scans) {
+      rows_read += scan.rows;
+    }
+    if (rows_read < ESTIMATE_MIN_ROWS) {
+      // the line exists so that a reader can decide whether to wait; a small
+      // read is not worth it
+      return;
+    }
+    absl::c_sort(scans, [](const ScanEstimate& a, const ScanEstimate& b) {
+      return a.rows > b.rows;
+    });
+    constexpr size_t shown_scans = 5;
+    const bool more_scans = scans.size() > shown_scans;
+    const bool returns_rows =
+      statement.type == duckdb::StatementType::SELECT_STATEMENT;
+    const auto line = absl::StrCat(
+      "estimate: ~", rows_read, " rows read (",
+      absl::StrJoin(std::span(scans).first(std::min(scans.size(), shown_scans)),
+                    ", ",
+                    [](std::string* out, const ScanEstimate& scan) {
+                      absl::StrAppend(out, scan.name, " ~", scan.rows);
+                    }),
+      more_scans ? ", " : "",
+      more_scans ? absl::StrCat(scans.size() - shown_scans)
+                 : std::string_view(),
+      more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
+      returns_rows ? absl::StrCat(plan->EstimateCardinality(context))
+                   : std::string_view(),
+      returns_rows ? " rows returned" : "");
+    Print(PrintOutput::STDERR, absl::StrCat(line, "\n"));
+  } catch (std::exception&) {
+    // planning failed - the real execution reports the error
   }
-  if (rows_read < ESTIMATE_MIN_ROWS) {
-    // the line exists so that a reader can decide whether to wait; a small
-    // read is not worth it
-    return;
-  }
-  absl::c_sort(scans, [](const auto* a, const auto* b) {
-    return a->estimated_cardinality > b->estimated_cardinality;
-  });
-  constexpr size_t shown_scans = 5;
-  const bool more_scans = scans.size() > shown_scans;
-  const bool returns_rows = type == duckdb::StatementType::SELECT_STATEMENT;
-  Print(PrintOutput::STDERR,
-        absl::StrCat(
-          "estimate: ~", rows_read, " rows read (",
-          absl::StrJoin(
-            std::span(scans).first(std::min(scans.size(), shown_scans)), ", ",
-            [](std::string* out, const auto* scan) {
-              absl::StrAppend(out,
-                              scan->relation
-                                ? sdb::connector::NameOf(*scan->relation)
-                                : scan->function.GetName().GetIdentifierName(),
-                              " ~", scan->estimated_cardinality);
-            }),
-          more_scans ? ", " : "",
-          more_scans ? absl::StrCat(scans.size() - shown_scans)
-                     : std::string_view(),
-          more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
-          returns_rows ? absl::StrCat(plan.estimated_cardinality)
-                       : std::string_view(),
-          returns_rows ? " rows returned" : "", "\n"));
 }
 
 void ShellState::DetectDarkLightMode() {

@@ -4569,26 +4569,24 @@ def test_copy_text_rejects_unknown_option(conn):
         conn.run_ok("drop table if exists smoke_copy_txtopt")
 
 
-@pytest.mark.parametrize("copy_format", ["text", "csv"])
 @pytest.mark.parametrize("option,delimiter", [
-    ("current_query()", b"C"),
-    ("json_serialize_plan('PIVOT copy_pivoted ON q USING sum(a)')::text", b"{"),
+    ("left('|' || current_query(), 1)", "|"),
+    ("left(json_serialize_plan('PIVOT copy_pivoted ON q USING sum(a)')::text, 1)", "{"),
 ])
-def test_copy_computes_its_options_as_part_of_its_query(conn, option, delimiter, copy_format):
+def test_copy_option_that_names_or_plans_a_query(conn, option, delimiter):
     _pivot_setup(conn, "copy_pivoted")
-    conn.run_ok("DROP TABLE IF EXISTS copy_computed")
-    conn.run_ok("CREATE TABLE copy_computed (a int, b int)")
-    options = f"(FORMAT {copy_format}, DELIMITER (left({option}, 1)))"
-    row = b"1" + delimiter + b"2\n"
-    conn.send("Q", _cstr(f"COPY copy_computed FROM STDIN {options}"))
+    line = f"Q4{delimiter}40\n".encode()
+    conn.send("Q", _cstr(f"COPY copy_pivoted FROM STDIN (DELIMITER ({option}))"))
     assert conn.read_msg()[0] == "G"
-    conn.send("d", row)
+    conn.send("d", line)
     conn.send("c")
     m = conn.drain_to_ready()
-    assert tags(m) == [_cstr("COPY 1")], errors(m)
-    m = conn.run_ok(f"COPY copy_computed TO STDOUT {options}")
-    assert [p for t, p in m if t == "d"] == [row], m
-    conn.run_ok("DROP TABLE copy_computed, copy_pivoted")
+    assert tags(m) == [b"COPY 1\x00"], errors(m)
+    conn.send("Q", _cstr("COPY (SELECT * FROM copy_pivoted WHERE q = 'Q4') TO STDOUT "
+                         f"(DELIMITER ({option}))"))
+    m = conn.drain_to_ready()
+    assert [p for t, p in m if t == "d"] == [line], errors(m)
+    conn.run_ok("DROP TABLE copy_pivoted")
 
 
 @pytest.mark.parametrize("options", ["", " (FORMAT csv)", " (FORMAT binary)", " (FORMAT json)"])
@@ -4599,19 +4597,6 @@ def test_copied_query_runs_with_the_text_of_its_copy(conn, options):
     for m in (conn.drain_to_ready(), conn.run(copy)):
         data = b"".join(p for t, p in m if t == "d")
         assert data.count(copy.encode()) == 2, (data, errors(m))
-
-
-@pytest.mark.parametrize("copy", ["(SELECT 1) TO STDOUT", "copy_limited FROM STDIN"])
-def test_copy_computes_its_options_no_longer_than_the_time_limit(conn, copy):
-    conn.run_ok("DROP TABLE IF EXISTS copy_limited")
-    conn.run_ok("CREATE TABLE copy_limited (a int)")
-    conn.run_ok("SET statement_timeout = '100ms'")
-    conn.send("Q", _cstr(f"COPY {copy} (DELIMITER (CASE WHEN pg_sleep(0.5) IS NULL THEN ',' ELSE '|' END))"))
-    conn.send("c")
-    m = conn.drain_to_ready()
-    assert sqlstates(m) == ["57014"], (types(m), errors(m))
-    conn.run_ok("RESET statement_timeout")
-    conn.run_ok("DROP TABLE copy_limited")
 
 
 def test_application_name_ascii_sanitized():
@@ -4722,24 +4707,35 @@ def test_pivot_beside_a_function_whose_columns_need_a_value(conn, values):
     conn.run_ok("DROP TABLE pivot_beside")
 
 
-def test_describe_reads_with_the_text_of_its_statement(conn):
-    query = "SELECT * FROM (PIVOT (SELECT current_query() AS q) ON q USING count(*)), range($1::int)"
-    assert _run_pivot(conn, query, params=(b"1",)) == ([query, "range"], ["1", "0"])
-
-
-def test_describe_reads_no_longer_than_the_time_limit(conn):
-    conn.parse("nap", "SELECT * FROM (PIVOT (SELECT pg_sleep(0.5) IS NULL AS q) ON q USING count(*)), "
-                      "range($1::int)")
-    conn.describe("S", "nap")
-    conn.sync()
-    msgs = conn.drain_to_ready()
-    assert not errors(msgs), errors(msgs)
-    conn.run_ok("SET statement_timeout = '100ms'")
-    conn.bind("", "nap", params=(b"1",))
-    conn.describe("P", "")
-    conn.sync()
-    msgs = conn.drain_to_ready()
-    assert types(msgs) == ["2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+@pytest.mark.parametrize("ended_by", ["cancel", "time limit"])
+@pytest.mark.parametrize("step", ["describe", "execute"])
+def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, ended_by):
+    reads = "SELECT last_value FROM pg_sequences WHERE sequencename = 'pivot_reads'"
+    other = WireConn()
+    try:
+        conn.run_ok("DROP SEQUENCE IF EXISTS pivot_reads")
+        conn.run_ok("CREATE SEQUENCE pivot_reads")
+        if ended_by == "time limit":
+            conn.run_ok("SET statement_timeout = '1s'")
+        conn.parse("", "SELECT * FROM (PIVOT (SELECT pg_sleep(CASE WHEN nextval('pivot_reads') > 1 "
+                       "THEN 60 END) IS NULL AS q) ON q USING count(*)), range($1::int)")
+        conn.bind("", "", params=(b"1",))
+        if step == "describe":
+            conn.describe("P", "")
+        else:
+            conn.execute("")
+        conn.sync()
+        if ended_by == "cancel":
+            deadline = time.monotonic() + 30
+            while first_field(other.run_ok(reads)) != b"2":
+                assert time.monotonic() < deadline, "the values were never read again"
+                time.sleep(0.05)
+            conn.cancel()
+        msgs = conn.drain_to_ready()
+        assert types(msgs) == ["1", "2", "E", "Z"] and sqlstates(msgs) == ["57014"], errors(msgs)
+        assert first_field(other.run_ok(reads)) == b"2"
+    finally:
+        other.close()
 
 
 # ---------------------------------------------------------------------------
@@ -6609,28 +6605,6 @@ def test_columns_name_the_relation_they_come_from(conn):
     assert _origins(conn, "SELECT ctid FROM rd_origin") == [("ctid", table, -1)]
     assert _origins(conn, "SELECT relname FROM pg_class") == [("relname", 1259, 2)]
     conn.run_ok("DROP TABLE rd_origin CASCADE")
-
-
-def test_columns_of_a_portal_name_the_relation_they_come_from(conn):
-    conn.run_ok("DROP TABLE IF EXISTS rd_portal")
-    conn.run_ok("CREATE TABLE rd_portal (id int4, n text)")
-    conn.run_ok("INSERT INTO rd_portal VALUES (1, 'a')")
-    table = int(first_field(conn.run_ok("SELECT 'rd_portal'::regclass::oid")))
-    pivot = "(PIVOT rd_portal ON n USING count(*) GROUP BY id)"
-    for query, columns in (
-        ("SELECT t.n, t.id, r.range FROM rd_portal t, range($1::int) r",
-         [("n", table, 2), ("id", table, 1), ("range", 0, 0)]),
-        (f"SELECT t.n, p.*, r.range FROM rd_portal t, {pivot} p, range($1::int) r",
-         [("n", table, 2), ("id", table, 1), ("a", 0, 0), ("range", 0, 0)]),
-    ):
-        conn.parse("", query)
-        conn.bind("", "", params=(b"1",))
-        conn.describe("P", "")
-        conn.sync()
-        m = conn.drain_to_ready()
-        assert not errors(m), (query, errors(m))
-        assert [column[:3] for column in described_columns(m)] == columns, query
-    conn.run_ok("DROP TABLE rd_portal")
 
 
 def test_distinct_columns_name_the_table_they_come_from(conn):

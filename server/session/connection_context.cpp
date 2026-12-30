@@ -55,6 +55,7 @@
 #include "server/parser/options.hpp"
 #include "server/planner/column_origin.hpp"
 #include "server/planner/operator/execute.hpp"
+#include "server/planner/operator/prepare.hpp"
 #include "server/session/active_query_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
@@ -536,14 +537,31 @@ void ConnectionContext::ReportQuery(std::string_view query) {
 void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan,
                                     duckdb::PreparedStatementData& prepared) {
-  if (!_progress->client_backend ||
-      plan.type == duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
+  if (!_progress->client_backend) {
     return;
   }
-  prepared.origins =
-    plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE
-      ? irs::utils::downCast<duckdb::LogicalExecute>(plan).prepared->origins
-      : pg::OriginsOf(binder, plan);
+  auto* shown = [&] {
+    switch (plan.type) {
+      case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
+        return irs::utils::downCast<duckdb::LogicalPrepare>(plan)
+          .prepared.get();
+      case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
+        return irs::utils::downCast<duckdb::LogicalExecute>(plan)
+          .prepared.get();
+      default:
+        return &prepared;
+    }
+  }();
+  if (shown == &prepared) {
+    prepared.origins = pg::OriginsOf(binder, plan);
+    return;
+  }
+  if (!plan.children.empty()) {
+    shown->origins = pg::OriginsOf(binder, *plan.children.front());
+  }
+  if (plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) {
+    prepared.origins = shown->origins;
+  }
 }
 
 duckdb::optional_ptr<duckdb::CopyOutputGate>

@@ -141,16 +141,9 @@ std::unique_ptr<SQLStatement> PreparedStatement::ExecuteWith(
 
 std::shared_ptr<const PreparedStatementData> PreparedStatement::Describe(
   const std::vector<Value>& values) const {
-  if (_plan->properties.bound_all_parameters) {
-    return _plan;
-  }
-  const auto context = RequireContext();
-  const auto internal = context->InternalStatements();
-  const auto described = context->Prepare(ExecuteWith(values));
-  if (described->HasError()) {
-    described->GetErrorObject().Throw();
-  }
-  return described->_plan;
+  return _plan->properties.bound_all_parameters
+           ? _plan
+           : RequireContext()->BindStatement(ExecuteWith(values));
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Execute(

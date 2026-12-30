@@ -283,16 +283,6 @@ CopyKind ClassifyCopy(const duckdb::SQLStatement& statement) {
           format};
 }
 
-std::unique_ptr<duckdb::SQLStatement> TakeCopiedQuery(
-  duckdb::SQLStatement& statement) {
-  auto& copy = irs::utils::downCast<duckdb::CopyStatement>(statement);
-  auto query =
-    std::make_unique<duckdb::SelectStatement>(copy.info->TakeSource());
-  query->query = copy.query;
-  query->stmt_location = copy.stmt_location;
-  return query;
-}
-
 struct CopiedTable {
   catalog::Oid oid = 0;
   size_t columns = 0;
@@ -1302,15 +1292,13 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info =
     *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
-  if (!sdb::connector::HasComputedCopyOption(copy_info)) {
-    const auto bound_info =
-      sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
-    if (IsNativeCopyFormat(format)) {
-      duckdb::CheckCopyFormatOptions(
-        duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                       bound_info->options),
-        true);
-    }
+  const auto bound_info =
+    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
+  if (IsNativeCopyFormat(format)) {
+    duckdb::CheckCopyFormatOptions(
+      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
+                                     bound_info->options),
+      true);
   }
   const auto copy_columns =
     copy_info.select_list.empty()
@@ -1388,7 +1376,9 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto prepared = PrepareInternal(TakeCopiedQuery(*statement));
+  auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
+  query->query = std::move(statement->query);
+  auto prepared = PrepareInternal(std::move(query));
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -1431,7 +1421,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
-  const auto query = PrepareInternal(TakeCopiedQuery(*probe));
+  const auto query = PrepareInternal(std::make_unique<duckdb::SelectStatement>(
+    irs::utils::downCast<duckdb::CopyStatement>(*probe).info->TakeSource()));
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        query->ColumnCount());
@@ -2057,6 +2048,10 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                              &hints);
   }();
   if (resolved->HasError()) {
+    auto& error = resolved->GetErrorObject();
+    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
+      error.Throw();
+    }
     return plan;
   }
   PlanPtr result{std::move(resolved)};
@@ -2165,9 +2160,7 @@ yaclib::Task<> PgWireSession::RunCopy(
     // COPY FROM STDIN: RunCopyFromStdin brings the feeder live before the
     // sniff.
     co_await RunCopyFromStdin(std::move(statement));
-  } else if (IsNativeCopyFormat(copy.format) &&
-             !sdb::connector::HasComputedCopyOption(
-               *irs::utils::downCast<duckdb::CopyStatement>(*statement).info)) {
+  } else if (IsNativeCopyFormat(copy.format)) {
     // Inner query through the wire collector (parallel + PGCOPY/text
     // framing), instead of the single-threaded CopyFunction.
     co_await RunCopyToStdout(std::move(statement), copy.format);

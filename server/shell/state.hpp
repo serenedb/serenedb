@@ -607,7 +607,8 @@ struct ShellState {
   void PrintExitHint(int rc);
   //! Print the planner's estimate of what a statement will read and return to
   //! stderr (agent mode)
-  void PrintQueryEstimate(duckdb::StatementType type);
+  void PrintQueryEstimate(const std::string& sql,
+                          const duckdb::SQLStatement& statement);
 #if defined(_WIN32) || defined(WIN32)
   static std::wstring Win32Utf8ToUnicode(const std::string& zText);
   static std::wstring Win32Utf8ToUnicode(const char*) = delete;

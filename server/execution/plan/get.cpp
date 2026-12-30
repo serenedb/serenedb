@@ -266,9 +266,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       IdentifiersToStrings(op.names), std::move(table_filters),
       op.estimated_cardinality, std::move(op.extra_info),
       std::move(op.parameters), std::move(op.virtual_columns));
-    auto& scan = downCast<PhysicalTableScan>(table_scan);
-    scan.scope = op.scope;
-    scan.relation = std::move(op.relation);
+    downCast<PhysicalTableScan>(table_scan).scope = op.scope;
     // first check if an additional projection is necessary
     if (column_ids.size() == op.returned_types.size()) {
       bool projection_necessary = false;
@@ -328,7 +326,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
   cast_table_scan.dynamic_filters = op.dynamic_filters;
   cast_table_scan.filters_implied_by_join = op.filters_implied_by_join;
   cast_table_scan.scope = op.scope;
-  cast_table_scan.relation = std::move(op.relation);
   if (filter) {
     filter->children.push_back(table_scan);
     return filter_projection ? *filter_projection : *filter;

@@ -28,8 +28,6 @@ namespace sdb::connector {
 std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
   duckdb::ClientContext& context, const duckdb::CopyInfo& info);
 
-bool HasComputedCopyOption(const duckdb::CopyInfo& info);
-
 bool HasForeignCopyOption(const duckdb::CopyInfo& info);
 
 bool HasEncodingOption(const duckdb::CopyInfo& info);

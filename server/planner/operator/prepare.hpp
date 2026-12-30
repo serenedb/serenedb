@@ -44,7 +44,11 @@ class LogicalPrepare : public LogicalOperator {
   void ResolveTypes() override { types.emplace_back(LogicalType::BOOLEAN); }
 
   bool RequireOptimizer() const override {
-    return !children.empty() && children[0]->RequireOptimizer();
+    if (!prepared->properties.bound_all_parameters ||
+        prepared->properties.always_require_rebind) {
+      return false;
+    }
+    return children[0]->RequireOptimizer();
   }
 };
 

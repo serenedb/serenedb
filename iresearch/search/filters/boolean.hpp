@@ -178,6 +178,9 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermPredicate::ptr CompileTermPredicate() const final;
 
+  TermPredicate::ptr CompileTermPredicateOver(
+    const TermReader& reader) const final;
+
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
@@ -199,6 +202,8 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
   bool equals(const Filter& rhs) const noexcept final;
 
  private:
+  TermPredicate::ptr Compile(const TermReader* reader) const;
+
   Clauses _must;
   Clauses _should;
   Clauses _must_not;

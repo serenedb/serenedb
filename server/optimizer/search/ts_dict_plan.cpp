@@ -1069,39 +1069,6 @@ bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
   return found;
 }
 
-template<typename Known>
-bool BindToScan(std::unique_ptr<duckdb::Expression>& expr,
-                const PlanIndex& index, duckdb::TableIndex scan,
-                const Known& known) {
-  if (expr->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-    bool bound = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
-      *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-        bound = bound && BindToScan(child, index, scan, known);
-      });
-    return bound;
-  }
-  auto& ref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr);
-  const auto [binding, computed, cte_ref] = index.Walk(ref.Binding());
-  if (computed) {
-    expr = computed->Copy();
-    return BindToScan(expr, index, scan, known);
-  }
-  if (auto source = known(binding)) {
-    expr = std::move(source);
-    return true;
-  }
-  ref.BindingMutable() = binding;
-  return binding.table_index == scan;
-}
-
-bool BindToScan(std::unique_ptr<duckdb::Expression>& expr,
-                const PlanIndex& index, duckdb::TableIndex scan) {
-  return BindToScan(expr, index, scan, [](duckdb::ColumnBinding) {
-    return std::unique_ptr<duckdb::Expression>{};
-  });
-}
-
 std::unique_ptr<duckdb::Expression> NotNullOf(
   std::unique_ptr<duckdb::Expression> filter) {
   std::unique_ptr<duckdb::Expression> column;
@@ -1263,13 +1230,26 @@ bool TsDictFacetPushdown::ShapeOk() const {
 
 bool TsDictFacetPushdown::BindToTarget(
   std::unique_ptr<duckdb::Expression>& expr) const {
-  return BindToScan(
-    expr, _plan_index, _target.table_index,
-    [&](duckdb::ColumnBinding binding) -> std::unique_ptr<duckdb::Expression> {
-      return binding.table_index == _aggr.group_index
-               ? _keys[binding.column_index.GetIndex()].source->Copy()
-               : nullptr;
-    });
+  if (expr->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    bool bound = true;
+    duckdb::ExpressionIterator::EnumerateChildren(
+      *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
+        bound = bound && BindToTarget(child);
+      });
+    return bound;
+  }
+  auto& ref = irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr);
+  const auto [binding, computed, cte_ref] = _plan_index.Walk(ref.Binding());
+  if (computed) {
+    expr = computed->Copy();
+    return BindToTarget(expr);
+  }
+  if (binding.table_index == _aggr.group_index) {
+    expr = _keys[binding.column_index.GetIndex()].source->Copy();
+    return true;
+  }
+  ref.BindingMutable() = binding;
+  return binding.table_index == _target.table_index;
 }
 
 // Expression keys have no NOT NULL proof, so they always carry the
@@ -1731,18 +1711,13 @@ bool TrySplitMixedTsDictAggregates(
   return true;
 }
 
-bool KeepsFuzzyCaps(const duckdb::LogicalFilter& filter, irs::field_id field,
-                    PlannedScan& scan, const PlanIndex& index,
-                    duckdb::ClientContext& context);
-
 // A WHERE clause is convertible when every conjunct is claimable by the
 // dict scan: same-field predicates (term level or post-filter) and indexed
 // @@ document predicates (where level). Otherwise the conversion is dropped
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
   std::span<const std::pair<size_t, KeywordDictAgg>> keyword_aggs,
-  PlannedScan& target, duckdb::LogicalFilter* filter, const PlanIndex& index,
-  duckdb::ClientContext& context) {
+  const PlannedScan& target, duckdb::LogicalFilter* filter) {
   if (!filter) {
     return true;
   }
@@ -1765,7 +1740,7 @@ bool KeywordAggsConvertible(
       return false;
     }
   }
-  return KeepsFuzzyCaps(*filter, field, target, index, context);
+  return true;
 }
 
 // min/max are duplicate-insensitive: the dedup GROUP BY would only bury
@@ -1823,8 +1798,7 @@ void PushdownTsDictAggregates(
   }
 
   if (!keyword_aggs.empty() &&
-      !KeywordAggsConvertible(keyword_aggs, *target_scan, implicit_filter,
-                              index, context)) {
+      !KeywordAggsConvertible(keyword_aggs, *target_scan, implicit_filter)) {
     keyword_aggs.clear();
     other = true;
   }
@@ -2037,32 +2011,19 @@ bool IsCappedFuzzy(const irs::Filter& filter) {
              .max_terms != 0;
 }
 
-bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
-  return IsAcceptorTreeOn(filter, field) &&
-         (IsCappedFuzzy(filter) || filter.CompileTermPredicate());
+bool CompilesOverTerms(irs::Filter& filter) {
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return IsCappedFuzzy(filter) || filter.CompileTermPredicate();
+  }
+  bool compiles = true;
+  filter.VisitChildren([&](irs::Filter::ptr& child, bool) {
+    compiles = compiles && CompilesOverTerms(*child);
+  });
+  return compiles;
 }
 
-bool KeepsFuzzyCaps(const duckdb::LogicalFilter& filter, irs::field_id field,
-                    PlannedScan& scan, const PlanIndex& index,
-                    duckdb::ClientContext& context) {
-  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
-    size_t capped = 0;
-    return absl::c_all_of(filter.expressions, [&](const auto& condition) {
-      if (condition->HasParameter() || !ContainsTSQueryExpr(*condition)) {
-        return true;
-      }
-      auto bound = condition->Copy();
-      if (!BindToScan(bound, index, scan.Get().table_index)) {
-        return true;
-      }
-      const auto one =
-        ClaimOptimizedConjunct(bound, getters.getter, getters.expr_getter,
-                               getters.analyzed_fields, context);
-      return !one || !IsAcceptorTreeOn(*one, field) ||
-             (IsCompilableAcceptorOn(*one, field) &&
-              (!IsCappedFuzzy(*one) || ++capped == 1));
-    });
-  });
+bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
+  return IsAcceptorTreeOn(filter, field) && CompilesOverTerms(filter);
 }
 
 bool TsDictFacetPushdown::OverProjection(
@@ -2094,7 +2055,6 @@ bool TsDictFacetPushdown::WhereOk() {
     WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
       auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
       size_t computed_column_filters = 0;
-      size_t capped = 0;
       for (const auto& condition : _where->expressions) {
         if (condition->HasParameter() || condition->IsVolatile() ||
             OverProjection(*condition)) {
@@ -2146,8 +2106,7 @@ bool TsDictFacetPushdown::WhereOk() {
         if (!one) {
           return false;
         }
-        if (need_acceptor && (!IsCompilableAcceptorOn(*one, acceptor_field) ||
-                              (IsCappedFuzzy(*one) && ++capped > 1))) {
+        if (need_acceptor && !IsCompilableAcceptorOn(*one, acceptor_field)) {
           return false;
         }
       }
@@ -2262,7 +2221,6 @@ class TsDictFilterClaim {
       _multi_term(filters.size(), false),
       _row_origin(filters.size(), false),
       _having_and(_bind_data.ts_dict.requests.size()),
-      _capped(_bind_data.ts_dict.requests.size()),
       _where_and{std::make_unique<irs::BooleanFilter>()} {
     const auto& requests = _bind_data.ts_dict.requests;
     _key_by_field.reserve(requests.size());
@@ -2291,16 +2249,15 @@ class TsDictFilterClaim {
   }
 
   template<typename Getter>
-  auto Uncapping(const Getter& getter, bool lifts_cap) const {
-    return [this, &getter, lifts_cap](const auto& expr) {
+  auto Uncapping(const Getter& getter) const {
+    return [this, &getter](const auto& expr) {
       auto info = getter(expr);
       if (!info) {
         return info;
       }
       if (const auto it = _key_by_field.find(info->field_id);
           it != _key_by_field.end() &&
-          (lifts_cap ||
-           _bind_data.ts_dict.requests[it->second].lifts_fuzzy_cap)) {
+          _bind_data.ts_dict.requests[it->second].lifts_fuzzy_cap) {
         info->levenshtein_max_terms = 0;
       }
       return info;
@@ -2401,25 +2358,13 @@ class TsDictFilterClaim {
     return info;
   }
 
-  irs::Filter::ptr ClaimConjunct(std::unique_ptr<duckdb::Expression>& conjunct,
-                                 const connector::ColumnGetter& col_getter,
-                                 const connector::ExpressionGetter& e_getter,
-                                 bool lifts_cap = false) const {
-    return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter, lifts_cap),
-                                  Uncapping(e_getter, lifts_cap),
-                                  _getters.analyzed_fields, _context);
-  }
-
-  bool LosesCap(irs::Filter& one) const {
-    for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
-      const auto field = _bind_data.ts_dict.requests[f].field_id;
-      if (IsAcceptorTreeOn(one, field) &&
-          (!IsCompilableAcceptorOn(one, field) ||
-           (_capped[f] && IsCappedFuzzy(one)))) {
-        return true;
-      }
-    }
-    return false;
+  irs::Filter::ptr ClaimConjunct(
+    std::unique_ptr<duckdb::Expression>& conjunct,
+    const connector::ColumnGetter& col_getter,
+    const connector::ExpressionGetter& e_getter) const {
+    return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter),
+                                  Uncapping(e_getter), _getters.analyzed_fields,
+                                  _context);
   }
 
   void RouteConjuncts() {
@@ -2448,10 +2393,6 @@ class TsDictFilterClaim {
       }
       auto one =
         ClaimConjunct(_filters[i], _acceptor_getter, _acceptor_expr_getter);
-      if (one && LosesCap(*one)) {
-        one = ClaimConjunct(_filters[i], _acceptor_getter,
-                            _acceptor_expr_getter, true);
-      }
       if (!one) {
         continue;
       }
@@ -2466,7 +2407,6 @@ class TsDictFilterClaim {
           if (!_having_and[f]) {
             _having_and[f] = std::make_unique<irs::BooleanFilter>();
           }
-          _capped[f] = _capped[f] || IsCappedFuzzy(*one);
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
           const bool exact =
             _row_origin[i] || (EnumeratedFieldCount() == 1 && !req.nulls);
@@ -2647,7 +2587,6 @@ class TsDictFilterClaim {
   std::vector<bool> _multi_term;
   std::vector<bool> _row_origin;
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
-  std::vector<bool> _capped;
   std::unique_ptr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
 };

@@ -86,6 +86,7 @@
 #include "server/parser/tableref/subquery.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -425,6 +426,15 @@ void Binder::TakeTables(Binder& planned) {
   global_binder_state->bound_views = std::move(tables.bound_views);
 }
 
+bool Binder::TryAssumeResultType() const {
+  auto parameters = GetParameters();
+  if (!parameters || GetBindingMode() != BindingMode::PREPARE) {
+    return false;
+  }
+  parameters->assumes_result_types = true;
+  return true;
+}
+
 void Binder::MoveCorrelatedExpressions(Binder& other) {
   MergeCorrelatedColumns(other.correlated_columns);
   other.correlated_columns.clear();
@@ -748,6 +758,33 @@ void Binder::AllowLocation(std::string_view location) {
   if (!absl::c_linear_search(locations, allowed)) {
     locations.push_back(std::move(allowed));
   }
+}
+
+void Binder::AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                              const std::string& files) {
+  constexpr auto kReads = RoleCapability::ReadServerFiles;
+  const auto reads = [](const sdb::catalog::RoleAccess& role) {
+    return role.superuser || role.Uses(kReads);
+  };
+  auto& connection = sdb::ConnectionContext::Get(context);
+  const auto& view = *index.version->Find(index.object->header.parent);
+  if (reads(connection.Role()) ||
+      view.As<sdb::catalog::ViewDefinition>().security_invoker) {
+    return;
+  }
+  const auto& owner =
+    index.directory ? sdb::catalog::RoleAccess::System() : OwnerOf(view);
+  if (!reads(owner)) {
+    return;
+  }
+  SetAlwaysRequireRebind();
+  const sdb::ConnectionContext::AccessScope as_owner{
+    .role = &owner,
+    .secrets = sdb::catalog::SecretsOf::InstanceOnly,
+    .properties = &GetStatementProperties(),
+  };
+  const sdb::ConnectionContext::AccessScopeGuard guard{context, as_owner};
+  connection.CheckFileAccess(files, kReads);
 }
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,

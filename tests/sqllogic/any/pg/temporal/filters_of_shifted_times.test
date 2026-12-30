@@ -1,0 +1,73 @@
+control substitution on
+
+# a filter on a shifted time picks the rows whose computed value passes it, also around a clock change
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE shifted_athens AS SELECT ts, date_trunc('hour', ts + INTERVAL '30 minutes', 'Europe/Athens') AS h
+FROM generate_series(TIMESTAMPTZ '1916-07-27 21:30:30+00', TIMESTAMPTZ '1916-07-27 22:40:30+00', INTERVAL '1 minute') g(ts);
+
+query
+SELECT count(*) AS n FROM shifted_athens WHERE date_trunc('hour', ts + INTERVAL '30 minutes', 'Europe/Athens') = '1916-07-27 22:00:00+00';
+----
+n
+34
+
+
+query
+SELECT count(*) AS n FROM shifted_athens WHERE date_trunc('hour', ts + INTERVAL '30 minutes', 'Europe/Athens') > '1916-07-27 22:10:00+00';
+----
+n
+12
+
+
+foreach op = < <= > >=
+
+query
+SELECT (SELECT count(*) FROM shifted_athens WHERE date_trunc('hour', ts + INTERVAL '30 minutes', 'Europe/Athens') ${op} '1916-07-27 22:00:00+00')
+	= (SELECT count(*) FROM shifted_athens WHERE h ${op} '1916-07-27 22:00:00+00') AS hours,
+	(SELECT count(*) FROM shifted_athens WHERE date_trunc('hour', ts + INTERVAL '30 minutes', 'Europe/Athens') ${op} '1916-07-27 22:25:08+00')
+	= (SELECT count(*) FROM shifted_athens WHERE h ${op} '1916-07-27 22:25:08+00') AS late_hours;
+----
+hours	late_hours
+t	t
+
+
+endloop
+
+# in St. John's one minute past midnight became 23:01, so the date steps back
+statement ok
+SET TimeZone = 'America/St_Johns';
+
+foreach shift 0 1 -1 5 -30 400 -9000
+
+statement ok
+CREATE TABLE shifted_dates AS SELECT ts, (ts + INTERVAL '${shift} hours')::date AS d
+FROM generate_series(TIMESTAMPTZ '2010-11-07 02:21:30+00' - INTERVAL '${shift} hours', TIMESTAMPTZ '2010-11-07 03:40:30+00' - INTERVAL '${shift} hours', INTERVAL '1 minute') g(ts);
+
+query
+SELECT count(*) AS n, count(DISTINCT d) AS dates, count(*) FILTER (WHERE d = '2010-11-07') AS second FROM shifted_dates;
+----
+n	dates	second
+80	2	12
+
+
+foreach op = < <= > >=
+
+query
+SELECT (SELECT count(*) FROM shifted_dates WHERE (ts + INTERVAL '${shift} hours')::date ${op} '2010-11-07')
+	= (SELECT count(*) FROM shifted_dates WHERE d ${op} '2010-11-07') AS second,
+	(SELECT count(*) FROM shifted_dates WHERE (ts + INTERVAL '${shift} hours')::date ${op} '2010-11-06')
+	= (SELECT count(*) FROM shifted_dates WHERE d ${op} '2010-11-06') AS first;
+----
+second	first
+t	t
+
+
+endloop
+
+statement ok
+DROP TABLE shifted_dates;
+
+endloop

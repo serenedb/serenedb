@@ -57,7 +57,6 @@ struct Scanned final : SegmentScanState {
 
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   auto scanned = std::make_unique<Scanned>();
-  scanned->rows = static_cast<uint32_t>(segment.count);
   if (segment.size != 0) {
     scanned->bytes = segment.Pin();
   }
@@ -241,9 +240,10 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
 }
 
-FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
+FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
                  duckdb::TableFilterState*) {
-  const auto& rows = utils::downCast<Scanned>(*state.scan_state).rows;
+  auto& rows = utils::downCast<Scanned>(*state.scan_state).rows;
+  rows = static_cast<uint32_t>(segment.count);
   return {.ends = {&rows, 1}, .end = rows};
 }
 

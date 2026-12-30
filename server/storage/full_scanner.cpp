@@ -51,6 +51,7 @@ struct FullScanner::Distinct {
     const irs::ColumnPatch* patch;
     duckdb::idx_t slot;
     irs::ColumnReader::ScanState state;
+    irs::DistinctState distinct;
     bool constant = false;
     uint64_t one_run_end = 0;
   };
@@ -80,7 +81,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::ColumnReader::CodesPlace>* unread_codes)
+  std::vector<irs::codecs::CodesPlace>* unread_codes)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -148,7 +149,7 @@ FullScanner::FullScanner(
 void FullScanner::BindDistinct(
   const irs::SegmentView& segment,
   std::span<const irs::ColumnstoreProjection> projections,
-  std::vector<irs::ColumnReader::CodesPlace>& unread_codes) {
+  std::vector<irs::codecs::CodesPlace>& unread_codes) {
   unread_codes.resize(projections.size());
   std::vector<Distinct::Returned> returned;
   returned.reserve(projections.size());
@@ -176,9 +177,10 @@ void FullScanner::BindDistinct(
       .patch = patch,
       .slot = projection.output_slot,
       .state = reader->InitScan(*_ctx),
+      .distinct = {.unread_codes = &unread_codes[i]},
     });
     column.state.column = projection.output;
-    column.state.ahead.unread_codes = &unread_codes[i];
+    column.state.distinct = &column.distinct;
   }
   _resume_at = 0;
   _distinct =

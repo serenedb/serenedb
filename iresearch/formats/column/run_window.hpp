@@ -25,6 +25,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 
@@ -46,6 +47,13 @@ struct ColumnRuns : codecs::FrameRuns {
   bool has_nulls = false;
   WindowBits ended;
   std::array<uint64_t, kWindowWords + 1> valid;
+};
+
+struct DistinctState {
+  codecs::CodesPlace* unread_codes = nullptr;
+  size_t newest_part = 0;
+  size_t unseen_block = 0;
+  std::unique_ptr<ColumnRuns> runs;
 };
 
 class RunWindow {

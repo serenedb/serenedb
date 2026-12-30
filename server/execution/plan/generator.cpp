@@ -96,6 +96,9 @@ bool CanFail(const Expression& expression) {
 
 struct RowNeeds {
   void Add(const Expression& expression) {
+    if (repeats) {
+      return;
+    }
     const bool fails = CanFail(expression);
     can_fail |= fails;
     repeats |= expression.IsVolatile() || (may_lose_rows && fails);
@@ -132,6 +135,9 @@ RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
 }
 
 void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
+  if (needs.repeats) {
+    return;
+  }
   bool drops_rows = scan.dynamic_filters != nullptr;
   if (scan.table_filters) {
     for (const auto& entry : *scan.table_filters) {

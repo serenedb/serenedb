@@ -33,8 +33,8 @@ namespace duckdb {
 class GroupRuns {
  public:
   bool Find(DataChunk& chunk, idx_t most);
-  DataChunk& Reduce(DataChunk& chunk, idx_t most);
-  void Hash(DataChunk& chunk, const DataChunk& payload, Vector& hashes);
+  DataChunk& Reduce(DataChunk& chunk);
+  void Hash(DataChunk& chunk, Vector& hashes) { Reduce(chunk).Hash(hashes); }
 
   template<typename T>
   void Expand(Vector& vector) const {
@@ -52,11 +52,11 @@ class GroupRuns {
   DataChunk groups;
 
  private:
-  bool Mark(DataChunk& chunk, idx_t rows, idx_t most);
+  bool Mark(DataChunk& chunk, idx_t most);
 
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
-  idx_t failed = 0;
+  idx_t backoff = 1;
 };
 
 }  // namespace duckdb

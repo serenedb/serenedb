@@ -42,6 +42,7 @@
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
@@ -285,7 +286,7 @@ class KnownGroups {
               duckdb::SortKeyBoundary& boundary)
     : _allocator{allocator}, _limit{limit}, _boundary{boundary} {}
 
-  Round RoundAfter(const Round& last) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  Round RoundAfter(const Round& last);
   void Reset();
 
  private:
@@ -341,15 +342,8 @@ class GroupSample {
 
 class KnownRanges {
  public:
-  enum class Answer : uint8_t {
-    Taken,
-    Overlaps,
-    Busy,
-  };
-
-  Answer Take(const std::string& first, const std::string& end,
-              const std::optional<std::string>& bound)
-    ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  bool Take(const std::string& first, const std::string& end,
+            const std::optional<std::string>& bound);
   void Reset();
 
  private:
@@ -703,7 +697,6 @@ class BoundedGroups {
   bool _may_start_alone;
   const size_t _most_uncounted;
   size_t _offered = 0;
-  size_t _passed_rows = 0;
   const size_t _batch_rows;
   const size_t _counted_rows;
   duckdb::DataChunk _gathered;
@@ -713,7 +706,7 @@ class BoundedGroups {
   ScratchVector<duckdb::hash_t> _counted;
   std::vector<GroupCounter::Step> _steps;
   std::vector<size_t> _ranks;
-  ScratchVector<uint64_t> _seen;
+  DifferentKeys _seen;
   BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;

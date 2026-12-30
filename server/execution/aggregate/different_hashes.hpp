@@ -20,13 +20,19 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/math/distinct_estimate.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -35,6 +41,47 @@
 #include "server/execution/collection/tuple_data_collection.hpp"
 
 namespace duckdb {
+
+class HashSet {
+ public:
+  explicit HashSet(const std::span<hash_t> slots) : slots(slots) {
+    D_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= BUCKET);
+    absl::c_fill(slots, FREE);
+  }
+
+  void Add(const hash_t hash) {
+    if (hash == FREE) {
+      count += !std::exchange(has_free, true);
+      return;
+    }
+    for (auto at = hash;; at += BUCKET) {
+      auto* bucket = slots.data() + (at & (slots.size() - BUCKET));
+      const auto held = irs::simd::Load<irs::simd::U64x4>(bucket);
+      const uint32_t same = irs::simd::MoveMask(held == hash);
+      const uint32_t usable = same | irs::simd::MoveMask(held == FREE);
+      if (usable != 0) [[likely]] {
+        bucket[std::countr_zero(usable)] = hash;
+        count += same == 0;
+        return;
+      }
+    }
+  }
+
+  idx_t Count() const { return count; }
+
+  const hash_t* Take() {
+    std::ranges::remove(slots, FREE).front() = FREE;
+    return slots.data();
+  }
+
+ private:
+  static constexpr hash_t FREE = 0;
+  static constexpr idx_t BUCKET = irs::simd::kLanes<irs::simd::U64x4>;
+
+  const std::span<hash_t> slots;
+  idx_t count = 0;
+  bool has_free = false;
+};
 
 class DifferentHashes {
  public:
@@ -70,7 +117,7 @@ class DifferentHashes {
       visit(TupleDataPinProperties::DESTROY_AFTER_DONE,
             [&](const hash_t hash) IRS_FORCE_INLINE { seen.Add(hash); });
       if (keeps) {
-        kept = seen.Take().data();
+        kept = seen.Take();
       }
       return seen.Count();
     }
@@ -121,9 +168,9 @@ class DifferentHashes {
     return reinterpret_cast<hash_t*>(data.get());
   }
 
-  irs::DifferentKeys EmptySet(const idx_t most) {
+  HashSet EmptySet(const idx_t most) {
     const auto slots = GroupedAggregateHashTable::GetCapacityForCount(most);
-    return irs::DifferentKeys{{Reserve(table, slots), slots}};
+    return HashSet{{Reserve(table, slots), slots}};
   }
 
   ClientContext& context;

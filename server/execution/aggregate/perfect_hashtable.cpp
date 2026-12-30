@@ -411,7 +411,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
 
 void PerfectAggregateHashTable::AddDistinctGroups(DataChunk& groups) {
   const bool constant = groups.AllConstant();
-  auto& distinct = constant ? groups : runs.Reduce(groups, groups.size() / 2);
+  auto& distinct = constant ? groups : runs.Reduce(groups);
   if (distinct.ColumnCount() == 1 && FindDictionaryStates(distinct.data[0])) {
     return;
   }

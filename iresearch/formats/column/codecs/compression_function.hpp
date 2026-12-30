@@ -298,6 +298,11 @@ class CompressedSegment {
   std::unique_ptr<duckdb::data_t[]> _buffer;
 };
 
+struct CodesPlace {
+  double begin = 0;
+  double end = 0;
+};
+
 struct FrameRuns {
   std::span<const uint32_t> ends;
   uint32_t first = 0;
@@ -354,12 +359,13 @@ struct DecompressionFunction {
                            duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
+  uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
+                           uint64_t size) noexcept = nullptr;
   duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,
                                    uint64_t rows,
                                    duckdb::CompressionType codec) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
-  bool ends_with_codes = false;
 };
 
 using OutputFunctions = std::array<const DecompressionFunction*,

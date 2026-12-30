@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <array>
 #include <bit>
@@ -26,7 +25,6 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
@@ -50,7 +48,6 @@
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/sort/top_n_rows.hpp"
-#include "server/session/log_types.hpp"
 
 namespace duckdb {
 
@@ -790,7 +787,6 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                    RadixHTGlobalSinkState& gstate);
   void StartTable(RadixHTGlobalSinkState& gstate);
   void AbandonTable();
-  void PauseLookups();
   void DestroyData();
   bool DropNulls(DataChunk& groups);
   double OfferedRows() const {
@@ -814,10 +810,6 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
   bool adapted{false};
-  idx_t tables_per_look = 1;
-  idx_t tables_until_look = 1;
-  idx_t lookups_before_resuming = 0;
-  idx_t groups_before_resuming = 0;
   bool may_grow = true;
   bool sampled = false;
   idx_t last_bytes = 0;
@@ -908,15 +900,6 @@ void RadixHTLocalSinkState::AbandonTable() {
   offered_before = OfferedRows();
 }
 
-void RadixHTLocalSinkState::PauseLookups() {
-  tables_per_look = 1;
-  tables_until_look = 1;
-  lookups_before_resuming = 0;
-  ht->SkipLookups(true);
-  ht->EnableHLL(false);
-  adapted = true;
-}
-
 void RadixHTLocalSinkState::ResetForReuse(
   const RadixPartitionedHashTable& radix_ht, RadixHTGlobalSinkState& gstate) {
   group_chunk.Reset();
@@ -936,7 +919,6 @@ void RadixHTLocalSinkState::ResetForReuse(
   table_count = 1;
   looks = {};
   sunk_before = 0;
-  lookups_before_resuming = 0;
   offered_before = 0;
   expected_groups = 0;
   last_judgement = 0;
@@ -1049,11 +1031,13 @@ static idx_t UniqueCountBound(const GroupedAggregateHashTable& ht) {
 }
 
 static bool MostlyUnique(const RadixHTGlobalSinkState& gstate,
-                         const idx_t unique_count, const idx_t keys) {
+                         const GroupedAggregateHashTable& ht,
+                         const idx_t unique_count) {
   //! If the number of unique values is greater than this percentage, we skip
   //! lookups altogether
   static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
   static constexpr double SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.75;
+  const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
   return static_cast<double>(unique_count) / static_cast<double>(keys) >
          (gstate.pruning ? SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD
                          : SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD);
@@ -1073,10 +1057,10 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   const auto sink_count = ht.GetSinkCount();
   D_ASSERT(sink_count >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 
-  if (MostlyUnique(gstate, UniqueCountBound(ht), ht.GetLookupCount())) {
+  if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
     // Almost everything is unique, skip lookups, just append, defer
     // deduplication to GetData phase
-    lstate.PauseLookups();
+    ht.SkipLookups();
     lstate.AbandonTable();
     return;
   }
@@ -1104,43 +1088,6 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
       ht.Resize(lstate.local_sink_capacity);
     }
   }
-}
-
-static void LookForRepeats(const RadixHTGlobalSinkState& gstate,
-                           RadixHTLocalSinkState& lstate) {
-  static constexpr idx_t MOST_TABLES_PER_LOOK = 64;
-  auto& ht = *lstate.ht;
-  if (lstate.tables_until_look != 0) {
-    if (--lstate.tables_until_look == 0) {
-      ht.RestartHLL();
-    }
-    return;
-  }
-  const auto keys = ht.Count();
-  const auto estimated_repeats = keys - std::min(ht.GetHLLUpperBound(), keys);
-  const auto sure_repeats = estimated_repeats / 2;
-  ht.EnableHLL(false);
-  if (MostlyUnique(gstate, keys - sure_repeats, keys)) {
-    lstate.tables_per_look =
-      std::min(2 * lstate.tables_per_look, MOST_TABLES_PER_LOOK);
-    lstate.tables_until_look = lstate.tables_per_look;
-    return;
-  }
-  lstate.lookups_before_resuming = ht.GetLookupCount();
-  lstate.groups_before_resuming = ht.GetMaterializedCount();
-  ht.SkipLookups(false);
-}
-
-static bool LooksUpInVain(const RadixHTGlobalSinkState& gstate,
-                          const RadixHTLocalSinkState& lstate) {
-  const auto& ht = *lstate.ht;
-  if (!lstate.adapted) {
-    return MostlyUnique(gstate, UniqueCountBound(ht), ht.GetLookupCount());
-  }
-  return lstate.lookups_before_resuming != 0 &&
-         MostlyUnique(gstate,
-                      ht.GetMaterializedCount() - lstate.groups_before_resuming,
-                      ht.GetLookupCount() - lstate.lookups_before_resuming);
 }
 
 static idx_t EstimatesOfLimit(const idx_t threads, const double input_rows) {
@@ -1754,8 +1701,7 @@ static bool MustLeaveMemory(ClientContext& context,
 
 static void KeepWithinLimit(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
-                            RadixHTLocalSinkState& lstate,
-                            const idx_t rows_to_come) {
+                            RadixHTLocalSinkState& lstate) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
   if (lstate.bounded_groups) {
@@ -1765,9 +1711,9 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto total_size =
-    aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
-    ht.CapacityForChunk(rows_to_come) * sizeof(ht_entry_t);
+  const auto total_size = aggregate_allocator_size +
+                          ht.GetPartitionedData().SizeInBytes() +
+                          ht.Capacity() * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1908,12 +1854,13 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
       pruning->Sample(ht);
       lstate.sampled = true;
     }
-    if (is_full && !gstate.external && ht.SkipsLookups()) {
-      LookForRepeats(gstate, lstate);
-    } else if (is_full && !gstate.external) {
+    if (is_full && !gstate.external && !ht.SkipsLookups()) {
       grows = PlanGrowth(gstate, lstate);
-      if (!grows && LooksUpInVain(gstate, lstate)) {
-        lstate.PauseLookups();
+      if (!grows && !lstate.adapted &&
+          MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+        ht.SkipLookups();
+        ht.EnableHLL(false);
+        lstate.adapted = true;
       }
     }
     // 'Reset' the HT without taking its data, we can just keep appending to the
@@ -1934,7 +1881,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
 
   // Check if we need to repartition
   const auto radix_bits_before = ht.GetRadixBits();
-  KeepWithinLimit(context, gstate, lstate, STANDARD_VECTOR_SIZE);
+  KeepWithinLimit(context, gstate, lstate);
   if (is_done) {
     MaybeRepartition(context, gstate, lstate, false);
   }
@@ -2112,24 +2059,15 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     const absl::MutexLock guard{gstate.lock};
     gstate.any_combined = true;
   }
-  KeepWithinLimit(context.client, gstate, lstate, 0);
+  KeepWithinLimit(context.client, gstate, lstate);
   if (lstate.bounded_groups) {
     lstate.bounded_groups->AddPoints();
   }
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;
-  DUCKDB_LOG(
-    context.client, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
-    {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
-    "RadixPartitionedHashTable", "Combine",
-    {{"rows", absl::StrCat(ht.GetSinkCount())},
-     {"lookups", absl::StrCat(ht.GetLookupCount())}});
-  auto spare_data = gstate.TakeSpareData(ht.GetRadixBits());
-  auto lstate_data = spare_data
-                       ? ht.AcquirePartitionedData(std::move(spare_data))
-                       : ht.TakePinnedData();
-  lstate_data->Unpin();
+  auto lstate_data =
+    ht.AcquirePartitionedData(gstate.TakeSpareData(ht.GetRadixBits()));
   absl::Cleanup destroy = [&] {
     if (lstate_data) {
       GroupedAggregateHashTable::DestroyStates(*lstate_data);
@@ -2145,7 +2083,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     GrowAbandonedDataToRadixBits(context.client, gstate, lstate,
                                  gstate.config.GetRadixBits());
     D_ASSERT(lstate.abandoned_data->PartitionCount() ==
-             lstate_data->PartitionCount());
+             lstate.ht->GetPartitionedData().PartitionCount());
     D_ASSERT(
       lstate.abandoned_data->PartitionCount() ==
       RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()));

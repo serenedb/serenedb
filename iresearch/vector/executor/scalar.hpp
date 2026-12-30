@@ -22,14 +22,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 
-#if defined(_MSC_VER)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __declspec(noinline)
-#elif defined(__GNUC__)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __attribute__((noinline))
-#else
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE
-#endif
-
 namespace duckdb {
 
 //! Internal execution engine shared by the named scalar executor facades.
@@ -1053,7 +1045,7 @@ struct ScalarExecutor {
   }
 
   template<typename POLICY, typename ADAPTER, typename... ARGS, size_t... Is>
-  DUCKDB_SCALAR_EXECUTOR_NOINLINE static idx_t SelectFallback(
+  IRS_NO_INLINE static idx_t SelectFallback(
     const std::array<VectorRef, sizeof...(ARGS)>& inputs,
     const SelectionVector& sel, idx_t count, SelectionVector* true_sel,
     SelectionVector* false_sel, const InputProfile& profile, ADAPTER& adapter,
@@ -1113,5 +1105,3 @@ struct ScalarExecutor {
 };
 
 }  // namespace duckdb
-
-#undef DUCKDB_SCALAR_EXECUTOR_NOINLINE

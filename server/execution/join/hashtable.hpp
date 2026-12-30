@@ -205,14 +205,9 @@ class JoinHashTable {
     }
   };
 
-#ifdef DUCKDB_HASH_ZERO
-  //! Verify salt when all hashes are 0
-  static constexpr const idx_t USE_SALT_THRESHOLD = 0;
-#else
   //! only compare salts with the ht entries if the capacity is larger than 8192
   //! so that it does not fit into the CPU cache
   static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
-#endif
 
   struct CorrelatedKeys {
     CorrelatedKeys(std::span<const LogicalType> types, bool outer_can_be_null);

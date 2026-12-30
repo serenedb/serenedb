@@ -192,7 +192,6 @@ class StandardBufferManager : public BufferManager {
   //! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for
   //! this BlockHandle and overwrites the data within with garbage. Any readers
   //! that do not hold the pin will notice
-  void VerifyZeroReaders(BlockLock& l, BlockMemory& memory);
 
   //! A run of handles with adjacent block ids starting at first_block
   struct PrefetchRun {

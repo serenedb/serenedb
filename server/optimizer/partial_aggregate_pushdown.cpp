@@ -530,7 +530,7 @@ static std::unique_ptr<LogicalAggregate> CreateUpperAggregate(
 
 static void AddReplacement(column_binding_map_t<ColumnBinding>& replacement_map,
                            ColumnBinding key, ColumnBinding value) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   D_ASSERT(replacement_map.find(key) == replacement_map.end());
   for (auto& entry : replacement_map) {
     D_ASSERT(entry.second != key);   // the new key must not already be a value
@@ -878,7 +878,7 @@ static std::unique_ptr<LogicalAggregate> DECreateUpperAggregate(
   for (auto& group : aggr.groups) {
     auto& ref = downCast<BoundColumnRefExpression>(*group);
     idx_t gs;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     auto has_side = GetExpressionSide(*group, side_bindings, gs);
     D_ASSERT(has_side);
 #else

@@ -116,7 +116,7 @@ inline string_t TupleDataWithinListValueLoad(const data_ptr_t& location,
 
 static void ResetCombinedListData(
   std::span<TupleDataVectorFormat> vector_data) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (auto& vd : vector_data) {
     vd.combined_list_data = nullptr;
     ResetCombinedListData(vd.children);
@@ -408,7 +408,7 @@ static void ApplySliceRecursive(const Vector& source_v,
          struct_col_idx++) {
       auto& struct_source = struct_sources[struct_col_idx];
       auto& struct_format = source_format.children[struct_col_idx];
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       D_ASSERT(!struct_format.combined_list_data);
 #endif
       if (!struct_format.combined_list_data) {
@@ -464,7 +464,7 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(
 
   D_ASSERT(source_format.children.size() == 1);
   auto& child_format = source_format.children[0];
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   // Should be deleted by ResetCombinedListData if assertions are enabled
   D_ASSERT(!child_format.combined_list_data);
 #endif

@@ -438,7 +438,7 @@ std::vector<idx_t> PartitionedTupleData::GetRowCounts(
 }
 
 void PartitionedTupleData::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   idx_t total_size = 0;

@@ -58,7 +58,7 @@ TupleDataChunkPart& TupleDataChunk::AddPart(
 }
 
 void TupleDataChunk::Verify(const TupleDataSegment& segment) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   for (auto part_id = part_ids.Start(); part_id < part_ids.End(); part_id++) {
@@ -123,7 +123,7 @@ void TupleDataSegment::Unpin() {
 }
 
 void TupleDataSegment::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   const auto& allocator_layout = allocator->GetLayout();
 
@@ -148,7 +148,7 @@ void TupleDataSegment::Verify() const {
 }
 
 void TupleDataSegment::VerifyEverythingPinned() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   D_ASSERT(pinned_row_handles.size() == allocator->RowBlockCount());
   D_ASSERT(pinned_heap_handles.size() == allocator->HeapBlockCount());
 #endif

@@ -9,51 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#if (defined(_WIN32) || defined(WIN32)) && !defined(_CRT_SECURE_NO_WARNINGS)
-/* This needs to come before any includes for MSVC compiler */
-#define _CRT_SECURE_NO_WARNINGS
-#endif
-
-/*
-** Determine if we are dealing with WinRT, which provides only a subset of
-** the full Win32 API.
-*/
-#if !defined(SQLITE_OS_WINRT)
-#define SQLITE_OS_WINRT 0
-#endif
-
-/*
-** Warning pragmas copied from msvc.h in the core.
-*/
-#if defined(_MSC_VER)
-#pragma warning(disable : 4054)
-#pragma warning(disable : 4055)
-#pragma warning(disable : 4100)
-#pragma warning(disable : 4127)
-#pragma warning(disable : 4130)
-#pragma warning(disable : 4152)
-#pragma warning(disable : 4189)
-#pragma warning(disable : 4206)
-#pragma warning(disable : 4210)
-#pragma warning(disable : 4232)
-#pragma warning(disable : 4244)
-#pragma warning(disable : 4305)
-#pragma warning(disable : 4306)
-#pragma warning(disable : 4702)
-#pragma warning(disable : 4706)
-#endif /* defined(_MSC_VER) */
-
-/*
-** Enable large-file support for fopen() and friends on unix.
-*/
-#ifndef SQLITE_DISABLE_LFS
-#define _LARGE_FILE 1
-#ifndef _FILE_OFFSET_BITS
-#define _FILE_OFFSET_BITS 64
-#endif
-#define _LARGEFILE_SOURCE 1
-#endif
-
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -104,20 +59,10 @@
 #if !defined(_WIN32) && !defined(WIN32)
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/resource.h>
+#include <sys/time.h>
 #include <sys/wait.h>
-#if !defined(__RTP__) && !defined(_WRS_KERNEL)
-#include <pwd.h>
-#endif
-#endif
-#if (!defined(_WIN32) && !defined(WIN32)) || defined(__MINGW32__)
-#include <dirent.h>
 #include <unistd.h>
-#endif
-#if defined(__MINGW32__)
-#define DIRENT dirent
-#ifndef S_ISLNK
-#define S_ISLNK(mode) (0)
-#endif
 #endif
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -154,11 +99,9 @@
 using namespace duckdb_shell;
 
 #if defined(_WIN32) || defined(WIN32)
-#if SQLITE_OS_WINRT
-#define SQLITE_OMIT_POPEN 1
-#else
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
 #define isatty(h) _isatty(h)
 #ifndef access
 #define access(f, m) _access((f), (m))
@@ -174,35 +117,6 @@ using namespace duckdb_shell;
 #undef pclose
 #define pclose _pclose
 #endif
-#else
-/* Make sure isatty() has a prototype. */
-extern int isatty(int);
-
-#if !defined(__RTP__) && !defined(_WRS_KERNEL)
-/* popen and pclose are not C89 functions and so are
-** sometimes omitted from the <stdio.h> header */
-extern FILE* popen(const char*, const char*);
-extern int pclose(FILE*);
-#else
-#define SQLITE_OMIT_POPEN 1
-#endif
-#endif
-
-#if defined(_WIN32_WCE)
-/* Windows CE (arm-wince-mingw32ce-gcc) does not provide isatty()
- * thus we always assume that we have a console. That can be
- * overridden with the -batch command line option.
- */
-#define isatty(x) 1
-#endif
-
-#if defined(_WIN32) || defined(WIN32)
-#if SQLITE_OS_WINRT
-#include <intrin.h>
-#endif
-#include <windows.h>
-
-#endif
 
 /* On Windows, we normally run with output mode of TEXT so that \n characters
 ** are automatically translated into \r\n.  However, this behavior needs
@@ -210,7 +124,7 @@ extern int pclose(FILE*);
 ** rendering quoted strings that contain \n characters).  The following
 ** routines take care of that.
 */
-#if (defined(_WIN32) || defined(WIN32)) && !SQLITE_OS_WINRT
+#if defined(_WIN32) || defined(WIN32)
 static void setBinaryMode(FILE* file, int isOutput) {
   if (isOutput) {
     fflush(file);
@@ -263,18 +177,7 @@ static bool PrintPsqlTiming(double elapsed_msec) {
   return true;
 }
 
-#if !defined(_WIN32) && !defined(WIN32) && !defined(__minux)
-#include <sys/resource.h>
-#include <sys/time.h>
-
-/* VxWorks does not support getrusage() as far as we can determine */
-#if defined(_WRS_KERNEL) || defined(__RTP__)
-struct rusage {
-  struct timeval ru_utime; /* user CPU time used */
-  struct timeval ru_stime; /* system CPU time used */
-};
-#define getrusage(A, B) memset(B, 0, sizeof(*B))
-#endif
+#if !defined(_WIN32) && !defined(WIN32)
 
 /* Saved resource information for the beginning of an operation */
 static struct rusage sBegin;     /* CPU time at start */
@@ -313,59 +216,21 @@ static void endTimer() {
   }
 }
 
-#define BEGIN_TIMER beginTimer()
-#define END_TIMER endTimer()
-#define HAS_TIMER 1
-
-#elif (defined(_WIN32) || defined(WIN32))
+#else
 
 /* Saved resource information for the beginning of an operation */
-static HANDLE hProcess;
 static FILETIME ftKernelBegin;
 static FILETIME ftUserBegin;
 static duckdb::TimePoint tBegin;
-typedef BOOL(WINAPI* GETPROCTIMES)(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME,
-                                   LPFILETIME);
-static GETPROCTIMES getProcessTimesAddr = NULL;
-
-/*
-** Check to see if we have timer support.  Return 1 if necessary
-** support found (or found previously).
-*/
-static int hasTimer(void) {
-  if (getProcessTimesAddr) {
-    return 1;
-  } else {
-#if !SQLITE_OS_WINRT
-    /* GetProcessTimes() isn't supported in WIN95 and some other Windows
-    ** versions. See if the version we are running on has it, and if it
-    ** does, save off a pointer to it and the current process handle.
-    */
-    hProcess = GetCurrentProcess();
-    if (hProcess) {
-      HINSTANCE hinstLib = LoadLibrary(TEXT("Kernel32.dll"));
-      if (NULL != hinstLib) {
-        getProcessTimesAddr =
-          (GETPROCTIMES)GetProcAddress(hinstLib, "GetProcessTimes");
-        if (NULL != getProcessTimesAddr) {
-          return 1;
-        }
-        FreeLibrary(hinstLib);
-      }
-    }
-#endif
-  }
-  return 0;
-}
 
 /*
 ** Begin timing an operation
 */
-static void beginTimer(void) {
-  if (enableTimer && getProcessTimesAddr) {
+static void beginTimer() {
+  if (enableTimer) {
     FILETIME ftCreation, ftExit;
-    getProcessTimesAddr(hProcess, &ftCreation, &ftExit, &ftKernelBegin,
-                        &ftUserBegin);
+    GetProcessTimes(GetCurrentProcess(), &ftCreation, &ftExit, &ftKernelBegin,
+                    &ftUserBegin);
     tBegin = duckdb::TimePoint::Tick();
   }
 }
@@ -380,39 +245,21 @@ static double timeDiff(FILETIME* pStart, FILETIME* pEnd) {
 /*
 ** Print the timing results.
 */
-static void endTimer(void) {
-  if (enableTimer && getProcessTimesAddr) {
+static void endTimer() {
+  if (enableTimer) {
     if (PrintPsqlTiming(tBegin.ElapsedSeconds() * 1000.0)) {
       return;
     }
     FILETIME ftCreation, ftExit, ftKernelEnd, ftUserEnd;
-    getProcessTimesAddr(hProcess, &ftCreation, &ftExit, &ftKernelEnd,
-                        &ftUserEnd);
+    GetProcessTimes(GetCurrentProcess(), &ftCreation, &ftExit, &ftKernelEnd,
+                    &ftUserEnd);
     absl::PrintF("Run Time (s): real %.*f user %f sys %f\n", timerDigits,
                  tBegin.ElapsedSeconds(), timeDiff(&ftUserBegin, &ftUserEnd),
                  timeDiff(&ftKernelBegin, &ftKernelEnd));
   }
 }
 
-#define BEGIN_TIMER beginTimer()
-#define END_TIMER endTimer()
-#define HAS_TIMER hasTimer()
-
-#else
-#define BEGIN_TIMER
-#define END_TIMER
-#define HAS_TIMER 0
 #endif
-
-/*
-** Used to prevent warnings about unused parameters
-*/
-#define UNUSED_PARAMETER(x) (void)(x)
-
-/*
-** Number of elements in an array
-*/
-#define ArraySize(X) (int)(sizeof(X) / sizeof(X[0]))
 
 bool ShellState::HighlightErrors() const {
   if (highlight_errors == OptionType::DEFAULT) {
@@ -522,9 +369,9 @@ int ShellState::RunInitialCommand(const char* sql, bool bail) {
   if (const auto rc = RunCommandLine(sql)) {
     return bail && *rc != 2 ? *rc : 0;
   }
-  BEGIN_TIMER;
+  beginTimer();
   auto res = ExecuteSQL(sql);
-  END_TIMER;
+  endTimer();
   return res == SuccessState::FAILURE && bail ? 1 : 0;
 }
 
@@ -803,8 +650,7 @@ extern "C" {
 /*
 ** This routine runs when the user presses Ctrl-C
 */
-static void InterruptHandler(int NotUsed) {
-  UNUSED_PARAMETER(NotUsed);
+static void InterruptHandler(int) {
   auto& state = ShellState::Get();
   state.seenInterrupt++;
   if (state.seenInterrupt > 2) {
@@ -861,21 +707,6 @@ void ShellState::StopInterruptWatcher() {
   close(std::exchange(interrupt_pipe[0], -1));
 #endif
 }
-
-#if (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
-/*
-** This routine runs for console events (e.g. Ctrl-C) on Win32
-*/
-static BOOL WINAPI ConsoleCtrlHandler(
-  DWORD dwCtrlType /* One of the CTRL_*_EVENT constants */
-) {
-  if (dwCtrlType == CTRL_C_EVENT) {
-    InterruptHandler(0);
-    return TRUE;
-  }
-  return FALSE;
-}
-#endif
 
 void ShellState::ClearInterrupt() {
   seenInterrupt = 0;
@@ -1577,12 +1408,9 @@ std::unique_ptr<PagerState> ShellState::SetupPager() {
 */
 void ShellState::ResetOutput() {
   if (outfile.size() > 1 && outfile[0] == '|') {
-#ifndef SQLITE_OMIT_POPEN
     pclose(out);
-#endif
   } else {
     CloseOutputFile(out);
-#ifndef SQLITE_NOHAVE_SYSTEM
     if (doXdgOpen) {
       if (!safe_mode) {
         const char* zXdgOpenCmd =
@@ -1606,7 +1434,6 @@ void ShellState::ResetOutput() {
       PopOutputMode();
       doXdgOpen = 0;
     }
-#endif /* !defined(SQLITE_NOHAVE_SYSTEM) */
   }
   outfile.clear();
   out = stdout;
@@ -2055,7 +1882,6 @@ bool ShellState::SetOutputFile(std::span<const std::string> args,
     outCount = 0;
   }
   ResetOutput();
-#ifndef SQLITE_NOHAVE_SYSTEM
   if (file_mode != OutputFileMode::DEFAULT) {
     doXdgOpen = 1;
     PushOutputMode();
@@ -2073,13 +1899,7 @@ bool ShellState::SetOutputFile(std::span<const std::string> args,
     }
     zFile = zTempFile;
   }
-#endif /* SQLITE_NOHAVE_SYSTEM */
   if (zFile[0] == '|') {
-#ifdef SQLITE_OMIT_POPEN
-    Print(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
-    out = stdout;
-    return false;
-#else
     out = popen(zFile.c_str() + 1, "w");
     if (!out) {
       Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open pipe \"",
@@ -2092,7 +1912,6 @@ bool ShellState::SetOutputFile(std::span<const std::string> args,
       }
       outfile = zFile;
     }
-#endif
   } else {
     out = OpenOutputFile(zFile.c_str(), bTxtMode);
     if (!out) {
@@ -2518,14 +2337,7 @@ MetadataResult ShellState::ToggleTimer(ShellState& state,
 
 bool ShellState::TimerEnabled() { return enableTimer; }
 
-bool ShellState::SetTimer(bool enable) {
-  enableTimer = enable && HAS_TIMER;
-  if (enable && !enableTimer) {
-    Print(PrintOutput::STDERR, "Error: timer not available on this system.\n");
-    return false;
-  }
-  return true;
-}
+void ShellState::SetTimer(bool enable) { enableTimer = enable; }
 
 namespace {
 
@@ -2756,9 +2568,9 @@ int ShellState::RunOneSqlLine(InputMode mode, const std::string& zSql) {
     ShellAddHistory(zSql.c_str());
   }
   last_query = zSql;
-  BEGIN_TIMER;
+  beginTimer();
   auto success = ExecuteSQL(zSql);
-  END_TIMER;
+  endTimer();
   if (success != SuccessState::SUCCESS) {
     return 1;
   } else if (ShellHasFlag(ShellFlags::SHFLG_CountChanges)) {
@@ -3081,20 +2893,10 @@ SuccessState ShellState::RunQueryBuffer(const std::string& query,
       Print(PrintOutput::STDERR, "\\g cannot write to a file in -safe mode\n");
       return SuccessState::FAILURE;
     }
-#ifdef SQLITE_OMIT_POPEN
-    if (target_pipe) {
-      Print(PrintOutput::STDERR, "Error: pipes are not supported in this OS\n");
-      return SuccessState::FAILURE;
-    }
-#else
-    if (target_pipe) {
-      target_file = popen(target.c_str() + 1, "w");
-    }
-#endif
-    if (!target_pipe) {
-      target_file =
-        fopen(duckdb::FileSystem::ExpandPath(target, nullptr).c_str(), "w");
-    }
+    target_file =
+      target_pipe
+        ? popen(target.c_str() + 1, "w")
+        : fopen(duckdb::FileSystem::ExpandPath(target, nullptr).c_str(), "w");
     if (!target_file) {
       Print(PrintOutput::STDERR,
             absl::StrCat(target, ": ", strerror(errno), "\n"));
@@ -3119,15 +2921,11 @@ SuccessState ShellState::RunQueryBuffer(const std::string& query,
   cMode = saved_mode;
   psql_expanded = saved_expanded;
   if (target_file) {
-#ifndef SQLITE_OMIT_POPEN
     if (target_pipe) {
       pclose(target_file);
     } else {
       fclose(target_file);
     }
-#else
-    fclose(target_file);
-#endif
     out = saved_out;
     outfile = saved_outfile;
     stdout_is_console = saved_console;
@@ -3791,11 +3589,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
   /* Make sure we have a valid signal handler early, before anything
   ** else is done.
   */
-#ifdef SIGINT
   signal(SIGINT, InterruptHandler);
-#elif (defined(_WIN32) || defined(WIN32)) && !defined(_WIN32_WCE)
-  SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
-#endif
   data.StartInterruptWatcher();
 
   /* Do an initial pass through the command-line argument to locate

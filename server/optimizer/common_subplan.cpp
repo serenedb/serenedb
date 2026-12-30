@@ -201,7 +201,7 @@ class PlanSignatureTableIndexMap {
 
   template<ConversionType TYPE>
   void ConvertTableIndices(LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     const auto table_indices_verification = op.GetTableIndex();
 #endif
     switch (op.type) {
@@ -260,7 +260,7 @@ class PlanSignatureTableIndexMap {
       default:
         break;
     }
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if constexpr (TYPE == ConversionType::TO_CANONICAL) {
       D_ASSERT(table_indices == table_indices_verification);
     }
@@ -1172,7 +1172,7 @@ class CommonSubplanFinder {
             old_bindings[subplan_idx][i], new_bindings[i]);
           const auto original_binding =
             GetOriginalBinding(old_bindings[subplan_idx][i]);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
           const auto inserted =
             generated_binding_map.emplace(new_bindings[i], original_binding);
           D_ASSERT(inserted.second);

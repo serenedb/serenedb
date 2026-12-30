@@ -55,15 +55,11 @@ class ShreddedVectorBuffer : public VectorBuffer {
 
 struct ShreddedVector {
   static void VerifyShreddedVector(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::SHREDDED_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::SHREDDED_VECTOR) {
       throw InternalException(
         "Operation requires a shredded vector but a non-shredded vector was "
         "encountered");
     }
-#endif
   }
   //! Get the underlying vector holding the unshredded data
   static const Vector& GetUnshreddedVector(const Vector& vec);

@@ -238,7 +238,7 @@ static list_entry_t ExtractStructAllSingleTuple(
 
 void RegexpExtractAllStruct::Execute(DataChunk& args, ExpressionState& state,
                                      Vector& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto& info =
     downCast<RegexpExtractAllStructBindData>(*func_expr.BindInfo());

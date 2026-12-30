@@ -28,7 +28,7 @@ void string_t::ThrowTooLarge(idx_t size) {
 }
 
 void string_t::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   ForceVerify();
 #endif

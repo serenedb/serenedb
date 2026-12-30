@@ -85,12 +85,6 @@ class AsyncResult {
     return std::move(async_tasks);
   }
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  //! Randomly generate a BLOCKED test result, returns false if no test tasks
-  //! were generated
-  static bool TryGenerateTestResult(AsyncResult& result);
-#endif
-
   static AsyncResultsExecutionMode ConvertToAsyncResultExecutionMode(
     const PhysicalTableScanExecutionStrategy& execution_mode);
 

@@ -60,7 +60,7 @@ class NumericHelper {
     const auto magnitude = static_cast<uint64_t>(value);
     const auto digits = NumberText::Digits(magnitude);
     ptr -= digits;
-    NumberText::Portable::WriteUnsignedExact(magnitude, digits, ptr);
+    NumberText::WriteUnsignedExact(magnitude, digits, ptr);
     return ptr;
   }
 
@@ -251,7 +251,7 @@ struct IntervalToStringCast {
       if (hours < 100) {
         WriteDigitPair(text, static_cast<uint32_t>(hours));
       } else {
-        NumberText::Portable::WriteUnsignedExact(hours, digits, text);
+        NumberText::WriteUnsignedExact(hours, digits, text);
       }
     } else if (length == 0) {
       // empty interval: default to 00:00:00

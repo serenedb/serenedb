@@ -142,9 +142,6 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
     if (buffer_type == FileBufferType::TINY_BUFFER) {
       return true;
     }
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-    return false;
-#else
     if (DestroyedUponUnpin()) {
       return false;
     }
@@ -153,7 +150,6 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
       ReleaseOrphan();
     }
     return true;
-#endif
   }
   //! Frees an orphaned block whose last reader is gone.
   void ReleaseOrphan();

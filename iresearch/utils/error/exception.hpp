@@ -344,7 +344,8 @@ class FatalException : public Exception {
     : FatalException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
  protected:
-  explicit FatalException(ExceptionType type, std::string_view msg);
+  explicit FatalException(ExceptionType type, std::string_view msg)
+    : Exception(type, msg) {}
   template<typename... ARGS>
   explicit FatalException(ExceptionType type, std::string_view msg,
                           ARGS&&... params)
@@ -354,7 +355,8 @@ class FatalException : public Exception {
 
 class InternalException : public Exception {
  public:
-  explicit InternalException(std::string_view msg);
+  explicit InternalException(std::string_view msg)
+    : Exception(ExceptionType::INTERNAL, msg) {}
   InternalException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg)

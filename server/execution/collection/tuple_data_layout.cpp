@@ -116,11 +116,9 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
 
   // Alignment padding for aggregates
   const auto align = !aggregates_p.empty();
-#ifndef DUCKDB_ALLOW_UNDEFINED
   if (align) {
     row_width = AlignValue(row_width);
   }
-#endif
   data_width = row_width - flag_width;
 
   // Aggregate fields.
@@ -128,18 +126,14 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
   for (auto& aggregate : aggregates) {
     offsets.push_back(row_width);
     row_width += aggregate.payload_size;
-#ifndef DUCKDB_ALLOW_UNDEFINED
     D_ASSERT(aggregate.payload_size == AlignValue(aggregate.payload_size));
-#endif
   }
   aggr_width = row_width - data_width - flag_width;
 
   // Alignment padding for the next row
-#ifndef DUCKDB_ALLOW_UNDEFINED
   if (align) {
     row_width = AlignValue(row_width);
   }
-#endif
 
   // The owner-managed trailing region sits after the aggregate states and their
   // padding.

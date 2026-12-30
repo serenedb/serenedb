@@ -44,11 +44,6 @@ static void SortBlocks(std::vector<uint32_t>& blocks) {
 // Memory Helpers
 //===--------------------------------------------------------------------===//
 static data_ptr_t AllocateVirtualMemory(const idx_t size) {
-#if INTPTR_MAX == INT32_MAX
-  // Disable on 32-bit
-  return nullptr;
-#endif
-
 #if defined(_WIN32)
   // This returns nullptr on failure
   return data_ptr_t(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS));

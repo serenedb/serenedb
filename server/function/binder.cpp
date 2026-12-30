@@ -671,7 +671,7 @@ void ApplyDeclaredTypes(ClientContext& context,
 void VerifyDeclaredResult(const BindFunctionInput& input,
                           const BoundSimpleFunction& function,
                           const LogicalType& result) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (!input.RequiresConstant()) {
     return;
   }

@@ -280,7 +280,7 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
       ExpressionDepthCheck check;
       VerifyStatementDepth(*statement, check);
     } else {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
         ExpressionDepthCheck measure;
         VerifyStatementDepth(*statement, measure);

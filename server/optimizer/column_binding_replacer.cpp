@@ -523,7 +523,7 @@ void ColumnBindingRewrite::RewriteChild(
 
 std::vector<ColumnBinding> ColumnBindingRewrite::CaptureChildBindings(
   LogicalOperator& op, idx_t child_index) {
-#ifndef D_ASSERT_IS_ENABLED
+#ifndef DEBUG
   if (!op.HasProjectionMap()) {
     return {};
   }
@@ -585,7 +585,7 @@ void ColumnBindingRewrite::ApplyToChild(
   }
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 
 namespace {
 
@@ -642,7 +642,7 @@ bool AncestorBindingReplacer::Replace(LogicalOperator& ancestor) {
 void AncestorBindingReplacer::Verify(
   [[maybe_unused]] LogicalOperator& root,
   [[maybe_unused]] LogicalOperator& replaced_subtree) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   ReplacedBindingVerifier verifier(replacer.replacement_bindings,
                                    replaced_subtree);

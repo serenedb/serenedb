@@ -338,7 +338,7 @@ bool FindLiftPlacement(
       break;
     }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       const auto resolved_types = op.types;
       op.ResolveOperatorTypes();

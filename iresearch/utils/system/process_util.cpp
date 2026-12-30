@@ -23,11 +23,6 @@
 
 #ifdef _WIN32
 #include "iresearch/utils/system/windows_util.hpp"
-#ifdef __MINGW32__
-// need to manually define this for mingw
-extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
-                                                      PDWORD);
-#endif
 #else
 #include <unistd.h>
 
@@ -46,12 +41,7 @@ extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
 #include <climits>
 #include <cstring>
 #elif defined(__APPLE__)
-// See e.g.:
-// https://opensource.apple.com/source/CarbonHeaders/CarbonHeaders-18.1/TargetConditionals.h.auto.html
-#include <TargetConditionals.h>
-#if not(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE == 1)
 #include <libproc.h>
-#endif
 #endif
 
 namespace duckdb {
@@ -99,12 +89,10 @@ std::string FormatProcessDescription(std::string_view process_name,
 
 }  // namespace
 
-#if defined(__APPLE__) && !TARGET_OS_IPHONE
+#if defined(__APPLE__)
 
 std::string ProcessUtil::GetProcessDescription(int64_t pid) {
   std::string process_name, process_owner;
-  // macOS >= 10.7 has PROC_PIDT_SHORTBSDINFO
-#ifdef PROC_PIDT_SHORTBSDINFO
   struct proc_bsdshortinfo proc;
   if (proc_pidinfo(static_cast<pid_t>(pid), PROC_PIDT_SHORTBSDINFO, 0, &proc,
                    PROC_PIDT_SHORTBSDINFO_SIZE) ==
@@ -113,9 +101,6 @@ std::string ProcessUtil::GetProcessDescription(int64_t pid) {
                                     // it in case proc_pidpath() below fails
     process_owner = irs::UserNameOf(proc.pbsi_uid);
   }
-#else
-  return std::string();
-#endif
   // try to get a better process name (full path)
   char full_exec_path[PROC_PIDPATHINFO_MAXSIZE];
   if (proc_pidpath(static_cast<pid_t>(pid), full_exec_path,

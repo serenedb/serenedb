@@ -239,7 +239,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   std::unique_ptr<Expression>& expr) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto return_type = expr->GetReturnType();
 #endif
   auto stats = PropagateExpression(*expr, expr);

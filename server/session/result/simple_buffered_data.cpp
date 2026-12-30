@@ -105,7 +105,7 @@ void SimpleBufferedData::UnblockSinks() {
 }
 
 void SimpleBufferedData::AssertNoBlockedSinks() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   absl::MutexLock lock(glock);
   D_ASSERT(blocked_sinks.empty());
 #endif

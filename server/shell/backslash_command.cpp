@@ -502,9 +502,7 @@ MetadataResult RunBackslashCommand(ShellState& state,
                                context, "\": Boolean expected\n"));
       return MetadataResult::FAIL;
     }
-    if (!state.SetTimer(enable)) {
-      return MetadataResult::FAIL;
-    }
+    state.SetTimer(enable);
     if (!state.quiet) {
       PrintInfo(enable ? "Timing is on.\n" : "Timing is off.\n");
     }

@@ -460,7 +460,7 @@ void DataChunk::Hash(Vector& result) {
 void DataChunk::Verify() { VerifyInternal(DebugVerificationMode::DEFAULT); }
 
 void DataChunk::VerifyInternal(DebugVerificationMode mode) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (mode == DebugVerificationMode::DEFAULT) {
     mode = RuntimeOptions::global_verification_mode;

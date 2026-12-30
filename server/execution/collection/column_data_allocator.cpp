@@ -277,7 +277,7 @@ void ColumnDataAllocator::UnswizzlePointers(
     const auto str_offset = str.GetPointer() - old_base_ptr;
     D_ASSERT(str_offset >= 0);
     str.SetPointer(new_base_ptr + str_offset);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (result.GetType() == LogicalType::VARCHAR) {
       str.Verify();
     }

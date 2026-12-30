@@ -332,7 +332,7 @@ bool PhysicalOperator::AllSourcesSupport(
 }
 
 void PhysicalOperator::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   auto sources = GetSources();
   D_ASSERT(!sources.empty());

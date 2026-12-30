@@ -42,14 +42,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#elif defined(__GNUC__)
+#else
+#include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
-#if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
-#include <pthread.h>
-
-#include <mutex>
-#endif
 #endif
 
 namespace duckdb {
@@ -958,7 +954,7 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
   asm volatile("mrs %x0, tpidrro_el0" : "=r"(c)::"memory");
   return (idx_t)(c & ((1 << 3) - 1));
 #else
-#if defined(__linux__) && defined(_GNU_SOURCE)
+#if defined(__linux__)
   if (const auto cpu = sched_getcpu(); cpu >= 0) {
     return static_cast<idx_t>(cpu);
   }

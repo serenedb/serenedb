@@ -78,7 +78,7 @@ void ProjectionPullup::InsertProjectionBelowOp(
   std::unique_ptr<LogicalOperator>& op, std::unique_ptr<LogicalOperator>& child,
   bool reads_by_position) {
   if (child->type != LogicalOperatorType::LOGICAL_PROJECTION) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       const auto resolved_types = child->types;
       child->ResolveOperatorTypes();

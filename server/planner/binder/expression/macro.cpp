@@ -487,7 +487,7 @@ MacroFunctionLookup ExpressionBinder::LookupMacroFunction(
     }
   }
   auto& routines = found.routines;
-  std::erase_if(routines, [](const Object* routine) {
+  absl::erase_if(routines, [](const Object* routine) {
     return ReturnsSet(routine->As<FunctionDefinition>());
   });
   if (routines.empty()) {

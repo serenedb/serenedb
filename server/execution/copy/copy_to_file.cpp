@@ -1843,7 +1843,7 @@ bool CopyFileLifecycleExecutor::WorkOnTask(bool throw_error) {
   if (!executor.GetTask(task)) {
     return false;
   }
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   const auto result = task->Execute(TaskExecutionMode::PROCESS_ALL);
   D_ASSERT(result != TaskExecutionResult::TASK_BLOCKED);
 #else
@@ -2338,7 +2338,7 @@ PartitionedCopyHashGroup::TryNextBatchTask() {
   task.end_idx = batch_row_idx;
 
   // Update partition/batch counters
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   const auto batch_idx = batch_state.AddCollectionSlot(
     partitioned_copy.GetPartitionCollectionSchema(),
     task.end_idx - task.begin_idx);

@@ -1334,7 +1334,7 @@ LogicalType LogicalType::MaxLogicalType(ClientContext& context,
 }
 
 void LogicalType::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   switch (id()) {
     case LogicalTypeId::DECIMAL:

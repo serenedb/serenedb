@@ -243,7 +243,7 @@ void BatchedBufferedData::CompleteBatch(idx_t batch) {
 }
 
 void BatchedBufferedData::AssertNoBlockedSinks() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   absl::MutexLock lock(glock);
   D_ASSERT(blocked_sinks.empty());
 #endif

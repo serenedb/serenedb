@@ -224,7 +224,7 @@ class PEGTransformer {
     height = 0;
     auto result = transform.template Run<T>(*this, parse_result);
     height++;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     VerifyResultHeight(parse_result, result);
 #endif
     height = std::max(height, siblings_height);
@@ -241,7 +241,7 @@ class PEGTransformer {
     return result;
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   void VerifyHeight(const ParseResult& parse_result,
                     ParsedExpression& expr) const;
 

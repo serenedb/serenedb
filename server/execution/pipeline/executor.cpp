@@ -196,7 +196,7 @@ void Executor::ScheduleEvents(
 
 void Executor::VerifyScheduledEvents(
   std::span<const std::shared_ptr<Event>> events) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
   std::vector<std::reference_wrapper<Event>> vertices;
@@ -284,7 +284,7 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
 }
 
 void Executor::VerifyPipelines() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   for (auto& pipeline : pipelines) {
     VerifyPipeline(*pipeline);

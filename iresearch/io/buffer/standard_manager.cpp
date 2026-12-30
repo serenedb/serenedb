@@ -57,24 +57,6 @@ static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
            : BufferPool::Get().Root();
 }
 
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-static void WriteGarbageIntoBuffer(BlockLock& lock, BlockMemory& memory) {
-  auto& buffer = memory.GetBuffer(lock);
-  if (!buffer->OwnsInternalBuffer()) {
-    // don't write garbage into mmap buffers
-    // this would directly be written back into the file
-    return;
-  }
-  memset(buffer->GetDataMutable(), 0xa5,
-         buffer->Size());  // 0xa5 is default memory in debug mode
-}
-
-static void WriteGarbageIntoBuffer(BlockHandle& block) {
-  auto lock = block.GetMemory().GetLock();
-  WriteGarbageIntoBuffer(lock, block.GetMemory());
-}
-#endif
-
 std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(
   idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer>&& source,
   FileBufferType type) {
@@ -182,10 +164,6 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
     *temp_block_manager, ++temporary_id, tag, std::move(buffer),
     DestroyBufferUpon::BLOCK, size, std::move(reservation));
   result->GetMemory().SetOwner(result);
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-  // Initialize the memory with garbage data
-  WriteGarbageIntoBuffer(*result);
-#endif
   return result;
 }
 
@@ -272,10 +250,6 @@ optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
 
 BufferHandle StandardBufferManager::PinNew(
   std::shared_ptr<BlockHandle>& block) {
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-  // Initialize the memory with garbage data
-  WriteGarbageIntoBuffer(*block);
-#endif
   auto& memory = block->GetMemory();
   memory.IncrementReaders();
   buffer_pool.AddBlock(memory);
@@ -514,30 +488,6 @@ BufferHandle StandardBufferManager::LoadClaimed(
   return buf;
 }
 
-void StandardBufferManager::VerifyZeroReaders(BlockLock& lock,
-                                              BlockMemory& memory) {
-#ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
-  std::unique_ptr<FileBuffer> replacement_buffer;
-  auto& block_allocator = BlockAllocator::Get();
-  auto& buffer = memory.GetBuffer(lock);
-  auto block_header_size = buffer->GetHeaderSize();
-  auto alloc_size = buffer->AllocSize() - block_header_size;
-  if (memory.GetBufferType() == FileBufferType::BLOCK) {
-    auto block = reinterpret_cast<Block*>(buffer.get());
-    replacement_buffer = std::make_unique<Block>(block_allocator, block->id,
-                                                 alloc_size, block_header_size);
-  } else {
-    replacement_buffer = std::make_unique<FileBuffer>(
-      block_allocator, buffer->GetBufferType(), alloc_size, block_header_size);
-  }
-  memcpy(replacement_buffer->GetDataMutable(), buffer->GetData(),
-         buffer->Size());
-  WriteGarbageIntoBuffer(lock, memory);
-  buffer = std::move(replacement_buffer);
-  memory.SetState(BlockState::BLOCK_LOADED);
-#endif
-}
-
 void StandardBufferManager::Unpin(BlockMemory& memory) {
   if (memory.TryUnpinFast()) {
     return;
@@ -553,7 +503,6 @@ void StandardBufferManager::Unpin(BlockMemory& memory) {
     return;
   }
   if (memory.GetBuffer(lock)) {
-    VerifyZeroReaders(lock, memory);
     if (memory.DestroyedUponUnpin()) {
       memory.Unload(lock);
     }

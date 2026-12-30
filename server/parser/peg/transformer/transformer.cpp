@@ -76,7 +76,7 @@ void PEGTransformer::ThrowUnexpectedResult(const ParseResult& parse_result) {
     parse_result.Name());
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
                                   ParsedExpression& expr) const {
   DUCKDB_DEBUG_VERIFY_GUARD();

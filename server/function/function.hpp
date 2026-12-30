@@ -528,7 +528,7 @@ class BindFunctionInput {
   }
   std::optional<Value> TryGetConstant(idx_t index) const;
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   bool RequiresConstant() const noexcept { return _requires_constant; }
 #endif
 
@@ -539,7 +539,7 @@ class BindFunctionInput {
   const BoundSimpleFunction& _function;
   std::vector<std::unique_ptr<Expression>>& _arguments;
   const FunctionSignature* _signature;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   mutable bool _requires_constant = false;
 #endif
 };

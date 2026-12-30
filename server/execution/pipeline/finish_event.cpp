@@ -34,20 +34,6 @@ class PipelineFinishTask : public ExecutorTask {
     auto sink = pipeline.GetSink();
     InterruptState interrupt_state(shared_from_this());
 
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-    if (debug_blocked_count < debug_blocked_target_count) {
-      debug_blocked_count++;
-
-      auto& callback_state = interrupt_state;
-      std::thread rewake_thread([callback_state] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        callback_state.Callback();
-      });
-      rewake_thread.detach();
-
-      return TaskExecutionResult::TASK_BLOCKED;
-    }
-#endif
     // call finalize on the intermediate operators
     auto&& operators = pipeline.GetIntermediateOperators();
     for (; operator_idx < operators.size(); operator_idx++) {
@@ -81,12 +67,6 @@ class PipelineFinishTask : public ExecutorTask {
 
  private:
   idx_t operator_idx = 0;
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  //! Debugging state: number of times blocked
-  int debug_blocked_count = 0;
-  //! Number of times the Finalize will block before actually returning data
-  int debug_blocked_target_count = 1;
-#endif
 };
 
 void PipelineFinishEvent::Schedule() { ScheduleOne<PipelineFinishTask>(); }

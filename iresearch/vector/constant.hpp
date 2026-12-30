@@ -18,27 +18,19 @@ namespace duckdb {
 struct ConstantVector {
   template<typename T>
   static void VerifyVectorType(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(StorageTypeCompatible<T>(vector.GetType().InternalType()));
-#else
     if (!StorageTypeCompatible<T>(vector.GetType().InternalType())) {
       throw InternalException(
         "Expected vector of type %s, but found vector of type %s",
         GetTypeId<T>(), vector.GetType().InternalType());
     }
-#endif
   }
 
   static void VerifyConstantVector(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       throw InternalException(
         "Operation requires a constant vector but a non-constant vector was "
         "encountered");
     }
-#endif
   }
 
   static const_data_ptr_t GetData(const Vector& vector) {

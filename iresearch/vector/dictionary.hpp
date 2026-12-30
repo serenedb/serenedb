@@ -118,15 +118,11 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
 
 struct DictionaryVector {
   static void VerifyDictionary(const Vector& vector) {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(vector.GetVectorType() == VectorType::DICTIONARY_VECTOR);
-#else
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
       throw InternalException(
         "Operation requires a dictionary vector but a non-dictionary vector "
         "was encountered");
     }
-#endif
   }
   static const SelectionVector& SelVector(const Vector& vector) {
     VerifyDictionary(vector);

@@ -75,23 +75,10 @@
 
 #include "iresearch/utils/system/windows_util.hpp"
 
-#ifdef __MINGW32__
-// need to manually define this for mingw
-extern "C" WINBASEAPI BOOL WINAPI
-  GetPhysicallyInstalledSystemMemory(PULONGLONG);
-extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
-                                                      PDWORD);
-#endif
-
 #undef FILE_CREATE  // woo mingw
 #endif
 
-#if defined(__linux__)
-// See https://man7.org/linux/man-pages/man2/fallocate.2.html
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE /* See feature_test_macros(7) */
-#endif
-#elif defined(_WIN32)
+#if defined(_WIN32)
 // for giving a better error message on lock conflicts
 #include <restartmanager.h>
 #endif
@@ -108,9 +95,7 @@ template<typename... Args>
 
 bool PunchHole([[maybe_unused]] int fd, [[maybe_unused]] idx_t offset,
                [[maybe_unused]] idx_t length) {
-#if defined(__linux__) && \
-  !(defined(__GLIBC__) && \
-    (__GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 18)))
+#if defined(__linux__)
   return fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
                    NumericCast<off_t>(offset), NumericCast<off_t>(length)) == 0;
 #else
@@ -780,17 +765,8 @@ int64_t LocalFileSystem::Write(FileHandle& handle, void* buffer,
 
 bool LocalFileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
                            idx_t length_bytes) {
-  bool trimmed = false;
-#if defined(DUCKDB_RUN_SLOW_VERIFIERS) || defined(DUCKDB_ALTERNATIVE_VERIFY)
-  std::vector<char> zeros(length_bytes, '\0');
-  Write(handle, zeros.data(), length_bytes, offset_bytes);
-  trimmed = true;
-#endif
-#if defined(__linux__)
-  trimmed =
-    PunchHole(downCast<UnixFileHandle>(handle).fd, offset_bytes, length_bytes);
-#endif
-  return trimmed;
+  return PunchHole(downCast<UnixFileHandle>(handle).fd, offset_bytes,
+                   length_bytes);
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle& handle) {

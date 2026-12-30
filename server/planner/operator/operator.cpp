@@ -321,7 +321,7 @@ std::string LogicalOperator::ToString(optional_ptr<ClientContext> context,
 }
 
 void LogicalOperator::Verify(ClientContext& context) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   // verify expressions
   for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {

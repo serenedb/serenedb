@@ -130,7 +130,7 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& filter = *this;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (auto& expression : filter.expressions) {
     D_ASSERT(expression && expression->GetReturnType() == LogicalType::BOOLEAN);
   }
@@ -361,7 +361,7 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& aggregate = *this;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (auto& expression : aggregate.expressions) {
     D_ASSERT(expression && expression->GetExpressionClass() ==
                              ExpressionClass::BOUND_AGGREGATE);

@@ -716,7 +716,7 @@ void CreateSortKeyInternal(DataChunk& input,
                         values);
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 void AssertSortKeyRoundTrip(
   std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
   std::span<const OrderModifiers> modifiers, const Vector& result,
@@ -885,7 +885,7 @@ void CreateSortKeyHelpers::CreateSortKeyOfArguments(
   }
   CreateSortKeyInternal(sort_key_data, modifiers, all_constant, result,
                         arguments.size(), SortKeyValues::Ordered);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   AssertSortKeyRoundTrip(sort_key_data, modifiers, result, arguments.size());
 #endif
 }

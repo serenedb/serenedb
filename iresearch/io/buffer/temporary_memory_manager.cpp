@@ -512,7 +512,7 @@ idx_t TemporaryMemoryManager::ComputeReservation(
 }
 
 void TemporaryMemoryManager::Verify(const TemporaryMemoryLevel& level) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_reservation = 0;
   idx_t total_remaining_size = 0;

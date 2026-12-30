@@ -195,9 +195,6 @@ struct TestVectorSequence {
       case LogicalTypeId::UINTEGER:
       case LogicalTypeId::UBIGINT:
         result.Sequence(3, 2, 3);
-#if STANDARD_VECTOR_SIZE <= 2
-        result.Flatten();
-#endif
         return;
       default:
         break;
@@ -251,23 +248,7 @@ struct TestVectorSequence {
       GenerateVector(info, info.types[c], result->data[c]);
     }
     result->SetChildCardinality(SEQ_CARDINALITY);
-#if STANDARD_VECTOR_SIZE > 2
     info.entries.push_back(std::move(result));
-#else
-    // vsize = 2, split into two smaller data chunks
-    for (idx_t offset = 0; offset < SEQ_CARDINALITY;
-         offset += STANDARD_VECTOR_SIZE) {
-      auto new_result = std::make_unique<DataChunk>();
-      new_result->Initialize(Allocator::DefaultAllocator(), info.types);
-
-      idx_t copy_count =
-        std::min<idx_t>(STANDARD_VECTOR_SIZE, SEQ_CARDINALITY - offset);
-      result->Copy(*new_result, *FlatVector::IncrementalSelectionVector(),
-                   offset + copy_count, offset);
-
-      info.entries.push_back(std::move(new_result));
-    }
-#endif
   }
 };
 

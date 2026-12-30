@@ -118,7 +118,7 @@ static void PrepareDependentJoins(Binder& binder,
   }
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 
 static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||

@@ -535,7 +535,7 @@ bool ColumnDataCopyCompressedStrings(
       if (!source_entry.IsInlined()) {
         target_entry.SetPointer(
           char_ptr_cast(base_heap_ptr + string_offsets[source_idx]));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
         if (source.GetType() == LogicalType::VARCHAR) {
           target_entry.Verify();
         }
@@ -755,7 +755,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
 
     auto& current_segment = segment.GetVectorData(current_index);
     if (heap_size != 0) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       const auto& child_segment = segment.GetVectorData(child_index);
       D_ASSERT(base_heap_ptr == segment.allocator->GetDataPointer(
                                   append_state.current_chunk_state,
@@ -1310,7 +1310,7 @@ void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
 // Helpers
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   // verify counts
   idx_t total_segment_count = 0;

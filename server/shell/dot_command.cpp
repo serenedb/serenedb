@@ -563,17 +563,9 @@ MetadataResult SetStartupText(ShellState& state,
 
 MetadataResult ShowVersion(ShellState& state,
                            std::span<const std::string> args) {
-  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\n"));
-#define CTIMEOPT_VAL_(opt) #opt
-#define CTIMEOPT_VAL(opt) CTIMEOPT_VAL_(opt)
-#if defined(__clang__) && defined(__clang_major__)
-  state.Print("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(
-    __clang_minor__) "." CTIMEOPT_VAL(__clang_patchlevel__) "\n");
-#elif defined(_MSC_VER)
-  state.Print("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
-#elif defined(__GNUC__) && defined(__VERSION__)
-  state.Print("gcc-" __VERSION__ "\n");
-#endif
+  state.Print(absl::StrCat("SereneDB ", SERENEDB_VERSION, "\nclang-",
+                           __clang_major__, ".", __clang_minor__, ".",
+                           __clang_patchlevel__, "\n"));
   return MetadataResult::SUCCESS;
 }
 

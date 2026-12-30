@@ -95,8 +95,7 @@ struct RowRunState {
   bool ever_quoted;
 };
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
-  !defined(_MSC_VER)
+#if defined(__x86_64__)
 #define DUCKDB_ROW_RUN_AVX512 1
 bool RowRunAvx512Supported();
 template<bool EXTRACT, bool STRICT_ROWS, bool QUOTES, bool ESCAPE, bool SHAPE>

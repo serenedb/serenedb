@@ -412,7 +412,7 @@ void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {
 }
 
 void Bit::Verify(const bitstring_t& input) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   // bit strings require all padding bits to be set to 1
   auto padding = GetBitPadding(input);

@@ -197,7 +197,7 @@ bool ExpressionRewriter::ApplyRule(LogicalOperator& op,
     }
     // the rule matches! try to apply it
     bool rule_made_change = false;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     auto return_type = expr->GetReturnType();
 #endif
     auto result = rule.Apply(*this, op, _bindings, rule_made_change, is_root);

@@ -156,7 +156,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
       const auto normalize_previous =
         ExpressionBinder::PushCollation(context, previous, payload_types[i],
                                         CollationType::EQUALITY_COLLATIONS);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       const auto normalize_current = ExpressionBinder::PushCollation(
         context, current, payload_types[i], CollationType::EQUALITY_COLLATIONS);
       D_ASSERT(normalize_previous == normalize_current);

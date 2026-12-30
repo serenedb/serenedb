@@ -17,11 +17,6 @@
 
 namespace duckdb {
 
-#if !defined(DUCKDB_DISABLE_POINTER_SALT) && defined(__ANDROID__)
-// Google, why does Android need 18446744 TB of address space?
-#define DUCKDB_DISABLE_POINTER_SALT
-#endif
-
 //! The ht_entry_t struct represents an individual entry within a hash table.
 /*!
     This struct is used by the JoinHashTable and AggregateHashTable to store
@@ -31,15 +26,9 @@ namespace duckdb {
 */
 struct ht_entry_t {  // NOLINT
  public:
-#ifdef DUCKDB_DISABLE_POINTER_SALT
-  //! No salt, all pointer
-  static constexpr const hash_t SALT_MASK = 0x0000000000000000;
-  static constexpr const hash_t POINTER_MASK = 0xFFFFFFFFFFFFFFFF;
-#else
   //! Upper 16 bits are salt, lower 48 bits are the pointer
-  static constexpr const hash_t SALT_MASK = 0xFFFF000000000000;
-  static constexpr const hash_t POINTER_MASK = 0x0000FFFFFFFFFFFF;
-#endif
+  static constexpr hash_t SALT_MASK = 0xFFFF000000000000;
+  static constexpr hash_t POINTER_MASK = 0x0000FFFFFFFFFFFF;
 
   ht_entry_t() noexcept : value(0) {}
 

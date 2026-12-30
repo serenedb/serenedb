@@ -932,7 +932,7 @@ void Vector::FlattenAndSetConstant() {
 }
 
 void Vector::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {
@@ -946,7 +946,7 @@ void Vector::Verify() const {
 }
 
 void Vector::Verify(const SelectionVector& sel, idx_t count) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_VECTORS) {

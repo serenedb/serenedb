@@ -89,7 +89,7 @@ TO NumericCast(FROM value) {
 //! Like NumericCast, but only debug builds check the range
 template<typename TO, typename FROM>
 TO UnsafeNumericCast(FROM value) {
-#if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
+#ifdef DEBUG
   return NumericCast<TO>(value);
 #else
   static_assert(std::is_same_v<TO, FROM> ||
@@ -110,7 +110,7 @@ template<typename TO, typename FROM>
 TO ExactNumericCast(FROM value) {
   static_assert(std::is_floating_point_v<FROM>);
   const auto result = static_cast<TO>(value);
-#if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
+#ifdef DEBUG
   if (value != static_cast<FROM>(result)) {
     throw InternalException("Information loss on the cast of %f to %f",
                             static_cast<double>(value),

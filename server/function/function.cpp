@@ -399,7 +399,7 @@ std::unique_ptr<Expression> BindFunctionInput::CastToParameter(
 }
 
 Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   _requires_constant = true;
 #endif
   SDB_ENSURE(index < _arguments.size(), "function ", _function.GetName(),

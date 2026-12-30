@@ -107,7 +107,7 @@ idx_t UndecidedRows::Select(const Vector& decided, const SelectionVector* sel,
 }
 
 void ExpressionExecutorState::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(executor);
   root_state->Verify(*this);

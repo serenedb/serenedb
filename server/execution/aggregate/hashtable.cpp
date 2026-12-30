@@ -321,7 +321,7 @@ idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
 }
 
 void GroupedAggregateHashTable::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (skip_lookups) {
     return;

@@ -107,11 +107,7 @@ struct MultiplyWrappingOperator {
         result = left * right;
       }
     } else {
-#if (__GNUC__ >= 5) || defined(__clang__)
       overflow |= __builtin_mul_overflow(left, right, &result);
-#else
-      overflow |= !TryMultiplyOperator::Operation(left, right, result);
-#endif
     }
     return result;
   }

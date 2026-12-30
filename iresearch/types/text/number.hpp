@@ -46,27 +46,12 @@
 #define DUCKDB_AVX512_TARGET __attribute__((target(DUCKDB_AVX512_FEATURES)))
 #define DUCKDB_PRAGMA(...) _Pragma(#__VA_ARGS__)
 #define DUCKDB_EXPAND_PRAGMA(...) DUCKDB_PRAGMA(__VA_ARGS__)
-#if defined(__clang__)
 #define DUCKDB_AVX512_REGION_BEGIN \
   DUCKDB_EXPAND_PRAGMA(            \
     clang attribute push(DUCKDB_AVX512_TARGET, apply_to = function))
 #define DUCKDB_AVX512_REGION_END _Pragma("clang attribute pop")
 #else
-#define DUCKDB_AVX512_REGION_BEGIN \
-  _Pragma("GCC push_options")      \
-    DUCKDB_EXPAND_PRAGMA(GCC target(DUCKDB_AVX512_FEATURES))
-#define DUCKDB_AVX512_REGION_END _Pragma("GCC pop_options")
-#endif
-#endif
-
-#if defined(__clang__) && defined(__AVX2__)
-#define DUCKDB_NUMBER_TEXT_SIMD 1
-#elif defined(__clang__) && defined(__aarch64__) && defined(__ARM_NEON) && \
-  defined(ABSL_IS_LITTLE_ENDIAN)
 #include <arm_neon.h>
-#define DUCKDB_NUMBER_TEXT_SIMD 1
-#else
-#define DUCKDB_NUMBER_TEXT_SIMD 0
 #endif
 
 namespace duckdb {
@@ -102,21 +87,6 @@ inline uint32_t DigitCount(uint64_t value) {
 }
 
 using Text16 = uint8_t __attribute__((vector_size(16)));
-
-inline uint64_t EightDigitsText(uint64_t value) {
-  uint64_t y = value + ((uint64_t(1) << 32) - 10000) *
-                         ((value * uint64_t(109951163)) >> 40);
-  y += ((uint64_t(1) << 16) - 100) * (((y * 5243) >> 19) & 0x7f0000007full);
-  y += ((uint64_t(1) << 8) - 10) * (((y * 103) >> 10) & 0xf000f000f000full);
-  return absl::big_endian::FromHost64(y) | 0x3030303030303030ull;
-}
-
-inline Text16 SixteenDigitsText(uint64_t high, uint64_t low) {
-  const uint64_t halves[2] = {EightDigitsText(high), EightDigitsText(low)};
-  Text16 text;
-  memcpy(&text, halves, 16);
-  return text;
-}
 
 inline int SignificantDigits(Text16 text) {
   const auto* bytes = reinterpret_cast<const uint8_t*>(&text);
@@ -185,8 +155,6 @@ DUCKDB_IFMA_TARGET inline char* StoreAboveSixteen(char* out, uint64_t value) {
 
 }  // namespace number_text_ifma
 #endif
-
-#if DUCKDB_NUMBER_TEXT_SIMD
 
 namespace number_text_simd {
 
@@ -527,7 +495,6 @@ inline char* WriteExact(uint64_t value, uint32_t digits, char* out) {
 }
 
 }  // namespace number_text_simd
-#endif
 
 struct NumberText {
   static constexpr idx_t SLACK = 64;
@@ -551,49 +518,24 @@ struct NumberText {
     }
   }
 
-  struct Portable {
-    static constexpr bool NON_NEGATIVE = false;
-    static char* WriteUnsigned(uint64_t value, char* out) {
-      return WriteUnsignedExact(value, Digits(value), out);
+  //! Writes a value with the given number of digits
+  static char* WriteUnsignedExact(uint64_t value, uint32_t digits, char* out) {
+    char* end = out + digits;
+    char* pos = end;
+    while (value >= 100) {
+      pos -= 2;
+      memcpy(pos, fmt::detail::digits2(value % 100), 2);
+      value /= 100;
     }
-    static inline char* WriteUnsignedExact(uint64_t value, uint32_t digits,
-                                           char* out) {
-      char* end = out + digits;
-      char* pos = end;
-      while (value >= 100) {
-        pos -= 2;
-        memcpy(pos, fmt::detail::digits2(value % 100), 2);
-        value /= 100;
-      }
-      if (value >= 10) {
-        pos -= 2;
-        memcpy(pos, fmt::detail::digits2(value), 2);
-      } else {
-        *--pos = static_cast<char>('0' + value);
-      }
-      return end;
+    if (value >= 10) {
+      pos -= 2;
+      memcpy(pos, fmt::detail::digits2(value), 2);
+    } else {
+      *--pos = static_cast<char>('0' + value);
     }
-    static Text16 SixteenDigits(uint64_t high, uint64_t low) {
-      return number_text_digits::SixteenDigitsText(high, low);
-    }
-    static Text16 SixteenDigits(uint64_t value) {
-      return SixteenDigits(value / 100000000, value % 100000000);
-    }
-    static Text16 SixteenDigits(uint64_t high, uint64_t low, int& significant) {
-      const Text16 text = SixteenDigits(high, low);
-      significant = number_text_digits::SignificantDigits(text);
-      return text;
-    }
-    static inline char* WriteSigned(int64_t value, char* out) {
-      if (value < 0) {
-        *out++ = '-';
-        return WriteUnsigned(0 - static_cast<uint64_t>(value), out);
-      }
-      return WriteUnsigned(static_cast<uint64_t>(value), out);
-    }
-  };
+    return end;
+  }
 
-#if DUCKDB_NUMBER_TEXT_SIMD
   struct Tree {
     static constexpr bool NON_NEGATIVE = false;
     static inline char* WriteUnsigned(uint64_t value, char* out) {
@@ -656,9 +598,6 @@ struct NumberText {
   };
 
   using Default = Tree;
-#else
-  using Default = Portable;
-#endif
 
 #if defined(__x86_64__)
   struct Ifma {
@@ -989,12 +928,8 @@ struct NumberText {
                    : CallIfma<Policy<NON_NEGATIVE, Ifma>>(fn);
     }
 #endif
-#if DUCKDB_NUMBER_TEXT_SIMD
     return mixed ? fn(Policy<NON_NEGATIVE, Mixed>{})
                  : fn(Policy<NON_NEGATIVE, Tree>{});
-#else
-    return fn(Policy<NON_NEGATIVE, Portable>{});
-#endif
   }
 };
 

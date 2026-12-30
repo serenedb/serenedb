@@ -2103,7 +2103,7 @@ FlattenDependentJoins::PushDownSetOperation(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
   auto& setop = downCast<LogicalSetOperation>(*plan);
   UnnestingState result(std::move(state));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     for (auto& child : plan->children) {
       child->ResolveOperatorTypes();
@@ -2124,7 +2124,7 @@ FlattenDependentJoins::PushDownSetOperation(
     FixColumnPositions(child);
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t i = 1; i < plan->children.size(); i++) {
     D_ASSERT(plan->children[0]->GetColumnBindings().size() ==
              plan->children[i]->GetColumnBindings().size());
@@ -2229,7 +2229,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
 
 FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     plan->children[0]->ResolveOperatorTypes();
     plan->children[1]->ResolveOperatorTypes();
@@ -2288,7 +2288,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCTE(
     FixColumnPositions(plan->children[1]);
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
     plan->children[0]->ResolveOperatorTypes();
     plan->children[1]->ResolveOperatorTypes();

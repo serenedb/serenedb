@@ -275,7 +275,7 @@ static inline void InitializeHeapSizes(const data_ptr_t row_locations[],
   }
 
   // Verify total size
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   idx_t total_heap_size = 0;
   for (idx_t i = 0; i < next; i++) {
     auto idx = offset + i;
@@ -367,7 +367,7 @@ void TupleDataAllocator::VerifyStrings(const TupleDataLayout& layout,
                                        const data_ptr_t row_locations[],
                                        const idx_t offset, const idx_t count,
                                        const idx_t base_col_offset) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (const auto& col_idx : layout.GetVariableColumns()) {
     const auto& type = layout.GetTypes()[col_idx];
     const auto col_offset = layout.GetOffsets()[col_idx];

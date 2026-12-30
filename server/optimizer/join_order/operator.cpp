@@ -257,7 +257,7 @@ void JoinOrderConflictDetector::Build(
     SimplifyConflictRules(*op, set_manager);
     D_ASSERT(
       ContainedInUnion(op->total_set, op->left_relations, op->right_relations));
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     for (auto& rule : op->conflict_rules) {
       D_ASSERT(ContainedInUnion(rule.trigger, op->left_relations,
                                 op->right_relations));

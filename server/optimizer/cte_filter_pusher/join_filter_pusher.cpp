@@ -211,7 +211,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     join->children.push_back(std::move(cte.children[0]));
     join->children.push_back(std::move(source_ref));
     cte.children[0] = std::move(join);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       CTEJoinFilterPusher fresh(optimizer);
       fresh.FindCandidates(op);

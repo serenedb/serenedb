@@ -65,7 +65,7 @@
 
 namespace duckdb {
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 static void GatherCTEScans(
   const TableIndex cte_index, const LogicalOperator& plan,
   irs::containers::FlatHashSet<TableIndex>& expected_readers) {
@@ -1067,7 +1067,7 @@ void RemoveUnusedColumns::PruneOperator(
       }
       cte_map_entry.expected_readers.insert(readers->second.begin(),
                                             readers->second.end());
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
       if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
         irs::containers::FlatHashSet<TableIndex> expected_readers;
         GatherCTEScans(cte.table_index, *cte.children[1], expected_readers);

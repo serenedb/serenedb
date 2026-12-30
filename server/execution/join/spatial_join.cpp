@@ -54,8 +54,6 @@ namespace duckdb {
 // Flat RTree
 //======================================================================================================================
 
-// #define DUCKDB_SPATIAL_DEBUG_JOIN
-
 namespace {
 
 template<typename T>
@@ -994,29 +992,6 @@ class SpatialJoinGlobalOperatorState final : public GlobalOperatorState {
  public:
   std::unique_ptr<FlatRTree> rtree;
   std::unique_ptr<TupleDataCollection> collection;
-
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-  // TODO: Move this into proper profiling metrics later
-  // Statistics
-  std::atomic<idx_t> total_rtree_probes = {0};
-  std::atomic<idx_t> total_rtree_successfull_probes = {0};
-  std::atomic<idx_t> total_rtree_candidates = {0};
-  std::atomic<idx_t> max_candidates = {0};
-  std::atomic<idx_t> min_candidates = {std::numeric_limits<idx_t>::max()};
-
-  ~SpatialJoinGlobalOperatorState() override {
-    Printer::PrintF("Spatial Join RTree Probes: %llu\n",
-                    total_rtree_probes.load());
-    Printer::PrintF("Spatial Join RTree Successful Probes: %llu\n",
-                    total_rtree_successfull_probes.load());
-    Printer::PrintF("Spatial Join RTree Candidates: %llu\n",
-                    total_rtree_candidates.load());
-    Printer::PrintF("Spatial Join RTree Max Candidates per Probe: %llu\n",
-                    max_candidates.load());
-    Printer::PrintF("Spatial Join RTree Min Candidates per Probe: %llu\n",
-                    min_candidates.load());
-  }
-#endif
 };
 
 std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(
@@ -1174,23 +1149,10 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(
 
         gstate.rtree->InitScan(lstate.scan, bbox);
 
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-        gstate.total_rtree_probes += 1;
-#endif
-
         if (!gstate.rtree->Scan(lstate.scan)) {
           lstate.input_index++;
           continue;
         }
-
-#ifdef DUCKDB_SPATIAL_DEBUG_JOIN
-        gstate.total_rtree_successfull_probes += 1;
-        gstate.total_rtree_candidates += lstate.scan.matches_count;
-        gstate.max_candidates =
-          std::max(gstate.max_candidates.load(), lstate.scan.matches_count);
-        gstate.min_candidates =
-          std::min(gstate.min_candidates.load(), lstate.scan.matches_count);
-#endif
 
         lstate.state = SpatialJoinState::SCAN;
         [[fallthrough]];

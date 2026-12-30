@@ -80,11 +80,6 @@ class BatchMemoryManager : public StateWithBlockableTasks {
   }
 
   bool OutOfMemory(idx_t batch_index) {
-#ifdef DUCKDB_ALTERNATIVE_VERIFY
-    // alternative verify - always report that we are out of memory to test this
-    // code path
-    return true;
-#else
     if (unflushed_memory_usage >= available_memory) {
       const absl::MutexLock guard(lock);
       if (batch_index > min_batch_index) {
@@ -98,7 +93,6 @@ class BatchMemoryManager : public StateWithBlockableTasks {
       }
     }
     return false;
-#endif
   }
 
   void UpdateMinBatchIndex(idx_t current_min_batch_index) {

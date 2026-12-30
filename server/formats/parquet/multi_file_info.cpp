@@ -556,14 +556,6 @@ AsyncResult ParquetReader::Scan(ClientContext& context,
                                 LocalTableFunctionState& local_state_p,
                                 DataChunk& chunk,
                                 optional_ptr<const InterruptState>) {
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  {
-    AsyncResult test_result;
-    if (AsyncResult::TryGenerateTestResult(test_result)) {
-      return test_result;
-    }
-  }
-#endif
   auto& gstate = downCast<ParquetReadGlobalState>(gstate_p);
   auto& scan_state = downCast<ParquetReadLocalState>(local_state_p).scan_state;
   const auto decoded_before = scan_state.row_groups_decoded;

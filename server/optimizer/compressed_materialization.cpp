@@ -402,7 +402,7 @@ CompressedMaterialization::CompressedMaterialization(
     removed_expressions(removed_expressions_p),
     path(path_p) {}
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 static void CollectOperatorTypes(const LogicalOperator& plan,
                                  std::vector<std::vector<LogicalType>>& types) {
   LogicalOperatorVisitor::EnumerateOperators(
@@ -518,7 +518,7 @@ void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator>& op) {
     root->ResolveOperatorTypes();
     types_resolved = true;
   } else {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       std::vector<std::vector<LogicalType>> resolved;
       CollectOperatorTypes(*root, resolved);

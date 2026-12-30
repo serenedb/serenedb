@@ -366,7 +366,7 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(
 
 void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
                                 idx_t count) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(expr.GetReturnType().id() == vector.GetType().id());
   vector.Verify();

@@ -249,7 +249,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
 }
 
 void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (!SDB_FAILURE_ARMED("verification_projection")) {
     return;

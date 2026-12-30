@@ -233,9 +233,6 @@ class PipelineExecutor {
   void NotifySourceFinished();
   bool IsFinished() const { return finished_processing_idx >= 0; }
 
-  //! Wrappers for sink/source calls to respective operators
-  SourceResultType GetData(DataChunk& chunk, OperatorSourceInput& input);
-  SinkResultType Sink(DataChunk& chunk, OperatorSinkInput& input);
   SinkNextBatchType UpdateMinBatchIndex();
 
   OperatorResultType ExecutePushInternal(DataChunk& input,
@@ -264,22 +261,6 @@ class PipelineExecutor {
   //! Tries to flush all state from intermediate operators. Will return true if
   //! all state is flushed, false in the case of a blocked sink.
   bool TryFlushCachingOperators(ExecutionBudget& chunk_budget);
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  //! Blocks until the target count is reached, spawning a thread that fires the
-  //! interrupt callback shortly after
-  bool TryDebugBlock(int& debug_counter,
-                     const InterruptState& interrupt_state_p);
-
-  //! Debugging state: number of times blocked
-  int debug_blocked_sink_count = 0;
-  int debug_blocked_source_count = 0;
-  int debug_blocked_combine_count = 0;
-  int debug_blocked_next_batch_count = 0;
-  int debug_blocked_min_batch_count = 0;
-  //! Number of times the Sink/Source will block before actually returning data
-  int debug_blocked_target_count = 1;
-#endif
 };
 
 }  // namespace duckdb

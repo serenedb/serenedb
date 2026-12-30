@@ -384,7 +384,7 @@ void ReservoirSample::LimitTo(idx_t count) {
 }
 
 void ReservoirSample::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (GetPriorityQueueSize() == 0) {
     D_ASSERT(GetActiveSampleCount() <= sample_count);

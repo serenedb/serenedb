@@ -43,15 +43,11 @@ struct UnifiedVectorFormat {
 
   template<typename T>
   void VerifyVectorType() const {
-#ifdef DUCKDB_DEBUG_NO_SAFETY
-    D_ASSERT(StorageTypeCompatible<T>(physical_type));
-#else
     if (!StorageTypeCompatible<T>(physical_type)) {
       throw InternalException(
         "Expected unified vector format of type %s, but found type %s",
         GetTypeId<T>(), physical_type);
     }
-#endif
   }
 
   template<typename T>

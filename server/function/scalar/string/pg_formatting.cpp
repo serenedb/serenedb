@@ -921,7 +921,7 @@ char* WriteNumber(char* out, int64_t value, int32_t width) {
   const auto magnitude = NumberText::Magnitude(value);
   const auto digits = NumberText::Digits(magnitude);
   out = std::fill_n(out, width - static_cast<int32_t>(digits), '0');
-  return NumberText::Portable::WriteUnsignedExact(magnitude, digits, out);
+  return NumberText::WriteUnsignedExact(magnitude, digits, out);
 }
 
 char* WriteOrdinal(char* out, const char* number, uint8_t suffix) {
@@ -3316,7 +3316,7 @@ void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
   const auto digits = Text::Digits(magnitude);
   text.sign = value < 0 ? '-' : '+';
   text.number.resize(digits + zeros, '0');
-  Text::Portable::WriteUnsignedExact(magnitude, digits, text.number.data());
+  Text::WriteUnsignedExact(magnitude, digits, text.number.data());
 }
 
 enum class FloatStyle : uint8_t {

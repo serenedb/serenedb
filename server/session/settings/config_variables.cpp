@@ -898,7 +898,7 @@ constexpr NamedVariable kSettings[] = {
     },
   },
 #endif
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   {
     "debug_verification",
     {

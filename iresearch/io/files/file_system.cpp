@@ -49,20 +49,10 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#ifdef __MVS__
-#include <sys/resource.h>
-#endif
-
 #else
 #include <sysinfoapi.h>
 
 #include <string>
-
-#ifdef __MINGW32__
-// need to manually define this for mingw
-extern "C" WINBASEAPI BOOL WINAPI
-  GetPhysicallyInstalledSystemMemory(PULONGLONG);
-#endif
 
 #undef FILE_CREATE  // woo mingw
 #endif
@@ -97,7 +87,7 @@ const FileOpenFlags FileFlags::FILE_FLAGS_DISABLE_LOGGING =
   FileOpenFlags(FileOpenFlags::FILE_FLAGS_DISABLE_LOGGING);
 
 void FileOpenFlags::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   bool is_read = flags & FileOpenFlags::FILE_FLAGS_READ;
   bool is_write = flags & FileOpenFlags::FILE_FLAGS_WRITE;
@@ -158,14 +148,8 @@ std::string FileSystem::PathSeparator(const std::string& path) { return "/"; }
 optional_idx FileSystem::GetAvailableMemory() {
   errno = 0;
 
-#ifdef __MVS__
-  struct rlimit limit;
-  int rlim_rc = getrlimit(RLIMIT_AS, &limit);
-  idx_t max_memory = std::min<idx_t>(limit.rlim_max, UINTPTR_MAX);
-#else
-  idx_t max_memory = std::min<idx_t>(
-    (idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
-#endif
+  const auto max_memory = static_cast<idx_t>(sysconf(_SC_PHYS_PAGES)) *
+                          static_cast<idx_t>(sysconf(_SC_PAGESIZE));
   if (errno != 0) {
     return optional_idx();
   }

@@ -851,7 +851,7 @@ namespace {
 class OutputValidation {
  public:
   explicit OutputValidation([[maybe_unused]] LogicalOperator& op) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     old_output = op.GetColumnBindings();
 #endif
   }
@@ -859,7 +859,7 @@ class OutputValidation {
   void Validate(
     [[maybe_unused]] LogicalOperator& op,
     [[maybe_unused]] const BindingReplacementGraph& replacements) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     ColumnBindingRewrite::ValidateOutput(old_output, op.GetColumnBindings(),
                                          replacements);
 #endif
@@ -888,7 +888,7 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter& filter,
       continue;
     }
     plan_expression(expr, child);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     const auto planned_bindings = child->GetColumnBindings();
     D_ASSERT(planned_bindings.size() >= input_bindings.size());
     D_ASSERT(std::ranges::starts_with(planned_bindings, input_bindings));
@@ -1459,7 +1459,7 @@ static bool OperatorNeedsPlanning(LogicalOperator& op) {
          HasCorrelatedOperand(op);
 }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 static bool SubtreeNeedsPlanning(LogicalOperator& op) {
   StackDepth::Check();
   return OperatorNeedsPlanning(op) ||

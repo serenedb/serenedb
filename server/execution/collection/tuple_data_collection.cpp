@@ -186,7 +186,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 // LCOV_EXCL_START
 void VerifyAppendColumns(const TupleDataLayout& layout,
                          std::span<const column_t> column_ids) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
     if (absl::c_linear_search(column_ids, col_idx)) {
       continue;
@@ -477,7 +477,7 @@ void VerifyHeapSizes(const data_ptr_t source_locations[],
                      const idx_t heap_sizes[],
                      const SelectionVector& append_sel,
                      const idx_t append_count, const idx_t heap_size_offset) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t i = 0; i < append_count; i++) {
     auto idx = append_sel.get_index(i);
     const auto stored_heap_size =
@@ -854,7 +854,7 @@ void TupleDataCollection::ResetCachedCastVectors(
 }
 
 void TupleDataCollection::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   idx_t total_size = 0;
@@ -869,7 +869,7 @@ void TupleDataCollection::Verify() const {
 }
 
 void TupleDataCollection::VerifyEverythingPinned() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (const auto& segment : segments) {
     segment->VerifyEverythingPinned();
   }

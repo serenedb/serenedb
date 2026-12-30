@@ -30,7 +30,7 @@
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/variant.hpp"
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #endif
@@ -196,7 +196,7 @@ void DuckDBVariantShredding::WriteVariantValues(
   if (result.GetType().id() == LogicalTypeId::STRUCT) {
     // "typed_value", "untyped_value"
     auto& child_vectors = StructVector::GetEntries(result);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     auto& result_type = result.GetType();
     D_ASSERT(result_type.id() == LogicalTypeId::STRUCT);
     auto& child_types = StructType::GetChildTypes(result_type);
@@ -323,7 +323,7 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
     FlatVector::SetSize(unshredded, count_t(count));
   }
 
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   Vector roundtrip_result(LogicalType::VARIANT(), count);
   VariantUtils::UnshredVariantData(output, roundtrip_result, count);

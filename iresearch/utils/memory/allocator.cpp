@@ -25,7 +25,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
 
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX
+#if defined(__linux__)
 #include <fast_float/fast_float.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -71,7 +71,7 @@ void AllocatedData::Reallocate(idx_t new_size) {
 //===--------------------------------------------------------------------===//
 // Allocator
 //===--------------------------------------------------------------------===//
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX && defined(MADV_HUGEPAGE)
+#if defined(__linux__)
 static idx_t GetHugePageSize() {
   const auto text =
     irs::ReadFile("/sys/kernel/mm/transparent_hugepage/hpage_pmd_size")
@@ -92,7 +92,7 @@ static idx_t GetHugePageSize() {
 
 AllocatedData Allocator::TryAllocateHuge(idx_t size) {
   auto result = Allocate(size);
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX && defined(MADV_HUGEPAGE)
+#if defined(__linux__)
   static constexpr idx_t MIN_ADVISE_SIZE = 8ULL * 1024 * 1024;
   if (size >= MIN_ADVISE_SIZE) {
     static const idx_t huge_page_size = GetHugePageSize();

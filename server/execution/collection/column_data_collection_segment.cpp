@@ -441,7 +441,7 @@ void ColumnDataCollectionSegment::FetchChunk(
 }
 
 void ColumnDataCollectionSegment::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   for (const auto& chunk : chunk_data) {

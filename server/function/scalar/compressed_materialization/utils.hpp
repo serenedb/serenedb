@@ -24,7 +24,7 @@ enum class CMExpressionType : uint8_t {
 };
 
 struct CMUtils {
-#if defined(D_ASSERT_IS_ENABLED)
+#if defined(DEBUG)
   static constexpr auto COMPRESS_ERRORS =
     FunctionErrors::CAN_THROW_RUNTIME_ERROR;
 #else

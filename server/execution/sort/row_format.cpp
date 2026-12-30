@@ -499,7 +499,7 @@ void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,
 }
 
 void VerifyRows(const RowFormat& format, data_ptr_t rows, size_t count) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   if (format.Layout().AllConstant()) {
     return;
   }

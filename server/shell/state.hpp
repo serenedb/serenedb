@@ -577,7 +577,7 @@ struct ShellState {
   bool ReadCopyLine();
   std::unique_ptr<PagerState> OpenCopyOutput();
   static bool TimerEnabled();
-  bool SetTimer(bool enable);
+  void SetTimer(bool enable);
   idx_t PrintHelp(const char* zPattern);
 
   void ShellAddHistory(const char* line);

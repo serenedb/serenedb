@@ -45,11 +45,8 @@ namespace {
 using duckdb::NumberText;
 
 void CheckWriters(auto check) {
-  ASSERT_NO_FATAL_FAILURE(check(NumberText::Portable{}));
-#if DUCKDB_NUMBER_TEXT_SIMD
   ASSERT_NO_FATAL_FAILURE(check(NumberText::Tree{}));
   ASSERT_NO_FATAL_FAILURE(check(NumberText::Mixed{}));
-#endif
 #if defined(__x86_64__)
   // x86 builds include IFMA writers even on CPUs that cannot execute them.
   if (irs::HasAvx512Ifma()) {

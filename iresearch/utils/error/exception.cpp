@@ -16,16 +16,9 @@
 #include <absl/strings/str_format.h>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/string/util.hpp"
-
-#ifdef DUCKDB_CRASH_ON_ASSERT
-#include <stdio.h>
-#include <stdlib.h>
-
-#include "iresearch/utils/system/printer.hpp"
-#endif
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
 
 namespace duckdb {
@@ -46,11 +39,8 @@ std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
 std::string Exception::ToJSON(
   const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   ExceptionType type, std::string_view message) {
-#ifndef DUCKDB_DEBUG_STACKTRACE
   // by default we only enable stack traces for internal exceptions
-  if (type == ExceptionType::INTERNAL)
-#endif
-  {
+  if (type == ExceptionType::INTERNAL) {
     auto extended_extra_info = extra_info;
     // We only want to add the stack trace pointers if they are not already
     // present, otherwise the original stack traces are lost
@@ -65,13 +55,7 @@ std::string Exception::ToJSON(
   return StringUtil::ExceptionToJSONMap(type, message, extra_info);
 }
 
-bool Exception::UncaughtException() {
-#if __cplusplus >= 201703L
-  return std::uncaught_exceptions() > 0;
-#else
-  return std::uncaught_exception();
-#endif
-}
+bool Exception::UncaughtException() { return std::uncaught_exceptions() > 0; }
 
 std::string Exception::FormatMessage(
   std::string_view msg, std::span<const ExceptionFormatValue> values) {
@@ -244,21 +228,6 @@ OutOfRangeException::OutOfRangeException(const double value,
                               "destination type %s",
                               magic_enum::enum_name(orig_type), value,
                               magic_enum::enum_name(new_type))) {}
-
-FatalException::FatalException(ExceptionType type, std::string_view msg)
-  : Exception(type, msg) {
-  // FIXME: Make any log context available to add error logging.
-}
-
-InternalException::InternalException(std::string_view msg)
-  : Exception(ExceptionType::INTERNAL, msg) {
-  // FIXME: Make any log context available to add error logging.
-#ifdef DUCKDB_CRASH_ON_ASSERT
-  Printer::Print(absl::StrCat("ABORT THROWN BY INTERNAL EXCEPTION: ", msg, "\n",
-                              StackTrace::GetStackTrace()));
-  abort();
-#endif
-}
 
 OutOfMemoryException::OutOfMemoryException(std::string_view msg)
   : Exception(ExceptionType::OUT_OF_MEMORY, ExtendOutOfMemoryError(msg)) {}

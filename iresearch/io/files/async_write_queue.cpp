@@ -80,7 +80,7 @@ AsyncWriteQueue::AsyncWriteQueue(ClientContext& client_context_p,
 
 AsyncWriteQueue::~AsyncWriteQueue() {
   absl::MutexLock guard(lock);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto drained = pending_requests.empty() && pending_bytes == 0 &&
                  in_flight_bytes == 0 && active_tasks == 0 &&
                  pending_tasks == 0 && scheduled_pending_bytes == 0 &&
@@ -336,7 +336,7 @@ void AsyncWriteQueue::WorkOnPendingTask() {
     executor->WaitForProgress();
     return;
   }
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto result = task->Execute(TaskExecutionMode::PROCESS_ALL);
   D_ASSERT(result != TaskExecutionResult::TASK_BLOCKED);
 #else
@@ -477,7 +477,7 @@ ManagedAsyncWriteQueue::ManagedAsyncWriteQueue(ClientContext& client_context_p,
 
 ManagedAsyncWriteQueue::~ManagedAsyncWriteQueue() {
   absl::MutexLock guard(lock);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto drained = pending_writes.empty() && pending_bytes == 0 &&
                  external_pending_bytes == 0 && submitted_bytes == 0 &&
                  submitted_requests == 0;
@@ -960,7 +960,7 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
 
 ManagedAsyncWriteStreamQueue::~ManagedAsyncWriteStreamQueue() {
   absl::MutexLock guard(lock);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto drained = batch_depth == 0 && pending_writes.empty() &&
                  pending_bytes == 0 && submitted_bytes == 0 &&
                  submitted_requests == 0;

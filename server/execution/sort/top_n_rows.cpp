@@ -39,6 +39,10 @@ namespace {
 
 constexpr size_t kLeastRowsToDrop = 5 * STANDARD_VECTOR_SIZE;
 
+size_t CapacityFor(size_t rows) {
+  return std::bit_ceil(std::max<size_t>(rows, STANDARD_VECTOR_SIZE));
+}
+
 size_t RowsPerCut(size_t limit) {
   constexpr size_t kCutsPerLimit = 4;
   constexpr size_t kCutAtOnce = 128;
@@ -70,9 +74,21 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
   }
 }
 
+size_t TopNRows::BytesFor(const KeyedRows& columns, size_t rows) {
+  const size_t capacity = CapacityFor(rows);
+  return absl::c_accumulate(
+    columns.Types(), size_t{0}, [&](size_t bytes, const auto& type) {
+      return bytes + capacity * duckdb::GetTypeIdSize(type.InternalType());
+    });
+}
+
+size_t TopNRows::GrowthWith(size_t added) const {
+  const size_t rows = _rows.size() + added;
+  return rows > _rows.GetCapacity() ? BytesFor(_columns, rows) : 0;
+}
+
 void TopNRows::Initialize(duckdb::DataChunk& rows, size_t least) const {
-  rows.Initialize(_allocator, _columns.Types(),
-                  std::bit_ceil(std::max<size_t>(least, STANDARD_VECTOR_SIZE)));
+  rows.Initialize(_allocator, _columns.Types(), CapacityFor(least));
   if (_texts == Texts::Borrowed) {
     _columns.BorrowTexts(rows);
   }

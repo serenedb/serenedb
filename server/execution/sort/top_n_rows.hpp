@@ -54,6 +54,8 @@ class TopNRows {
   TopNRows(const TopNRows&) = delete;
   TopNRows& operator=(const TopNRows&) = delete;
 
+  static size_t BytesFor(const KeyedRows& columns, size_t rows);
+  size_t GrowthWith(size_t added) const;
   void Expect(size_t rows);
   void CountDropped(size_t rows) { _dropped += rows; }
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);

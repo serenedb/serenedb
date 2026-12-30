@@ -358,6 +358,13 @@ idx_t GroupedAggregateHashTable::ResizeThreshold() const {
   return ResizeThreshold(Capacity());
 }
 
+idx_t GroupedAggregateHashTable::CapacityWith(const idx_t new_groups) const {
+  const auto count = Count() + new_groups;
+  return count > ResizeThreshold()
+           ? std::max(2 * capacity, MinimumCapacityForCount(count))
+           : capacity;
+}
+
 idx_t GroupedAggregateHashTable::ResizeThreshold(const idx_t capacity) {
   return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
 }
@@ -424,6 +431,9 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
   auto old_hash_map = std::move(hash_map);
+  if (!adopted_rows) {
+    old_hash_map.Reset();
+  }
   const auto old_entries = entries;
   const auto old_capacity = capacity;
   capacity = size;
@@ -1233,11 +1243,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();
   lookup_count += chunk_size;
-  if (Count() + chunk_size > capacity ||
-      Count() + chunk_size > ResizeThreshold()) {
+  if (const auto needed = CapacityWith(chunk_size); needed != capacity) {
     Verify();
-    Resize(
-      std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
+    Resize(needed);
   }
   D_ASSERT(
     capacity - Count() >=
@@ -2045,9 +2053,8 @@ void GroupedAggregateHashTable::AdoptRows(
   const std::span<const data_ptr_t> rows, const idx_t row_count) {
   static constexpr idx_t PREFETCHED_ROWS = 16;
   static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
-  if (Count() + row_count > ResizeThreshold()) {
-    Resize(
-      std::max(capacity * 2, MinimumCapacityForCount(Count() + row_count)));
+  if (const auto needed = CapacityWith(row_count); needed != capacity) {
+    Resize(needed);
   }
   const auto& keys = merge_buffers->keys;
   const auto prefetched_bytes =

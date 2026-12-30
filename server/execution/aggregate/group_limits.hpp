@@ -622,6 +622,8 @@ class BoundedGroups {
     duckdb::GroupedAggregateHashTable& table);
   void MovedTo(duckdb::GroupedAggregateHashTable& table);
   size_t AllocatedBytes() const { return _own ? _own->AllocatedBytes() : 0; }
+  size_t GrowthWith(const duckdb::GroupedAggregateHashTable& table,
+                    size_t new_groups) const;
 
  private:
   enum class Counting : uint8_t {

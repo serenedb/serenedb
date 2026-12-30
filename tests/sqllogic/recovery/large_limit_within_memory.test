@@ -1,0 +1,51 @@
+control substitution on
+
+# description: A DISTINCT, alone or with ORDER BY and a large LIMIT, writes to disk before its next rows and the growth of its tables need more memory than there is
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE numbers AS SELECT (i * 7919 % 1500000)::BIGINT * 1000003 AS v FROM range(3000000) t(i);
+
+statement ok
+CREATE TABLE wide AS SELECT v AS a, v * 3 AS b, v * 5 AS c, v * 7 AS d, v * 11 AS e FROM numbers LIMIT 1500000;
+
+
+foreach memory 64MB 72MB 80MB 96MB 104MB
+
+statement ok
+SET memory_limit = '${memory}';
+
+query
+SELECT count(*) AS groups, count(DISTINCT v) AS values, min(v) AS least, max(v) AS most, sum(v) AS total
+FROM (SELECT DISTINCT v FROM numbers ORDER BY v LIMIT 900000) q;
+----
+groups	values	least	most	total
+900000	900000	0	900001699997	405000764998650000
+
+
+query
+SELECT count(*) AS groups, sum(v) AS total FROM (SELECT DISTINCT v FROM numbers) q;
+----
+groups	total
+1500000	1125002624997750000
+
+
+endloop
+
+
+foreach memory 80MB 88MB 128MB 176MB 224MB
+
+statement ok
+SET memory_limit = '${memory}';
+
+query
+SELECT count(*) AS groups, min(a) AS least, max(a) AS most, sum(e) = 11 * sum(a) AS is_whole
+FROM (SELECT DISTINCT a, b, c, d, e FROM wide ORDER BY a, b, c, d, e LIMIT 530000) q;
+----
+groups	least	most	is_whole
+530000	0	530000589997	t
+
+
+endloop

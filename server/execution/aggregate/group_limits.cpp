@@ -1794,6 +1794,17 @@ void BoundedGroups::MovedTo(duckdb::GroupedAggregateHashTable& table) {
   }
 }
 
+size_t BoundedGroups::GrowthWith(const duckdb::GroupedAggregateHashTable& table,
+                                 size_t new_groups) const {
+  if (_own) {
+    return _own->GrowthWith(new_groups);
+  }
+  const size_t groups = table.Count() + new_groups;
+  const bool starts_own =
+    _counting == Counting::Alone && !_keeps_all && groups >= _bound.limit;
+  return starts_own ? TopNRows::BytesFor(_bound.keys_of_rows, groups) : 0;
+}
+
 GrowingSteps::GrowingSteps(size_t most, size_t threads)
   : _rows{std::clamp<size_t>(most / threads,
                              std::clamp<size_t>(most, 1, kSharedStep),

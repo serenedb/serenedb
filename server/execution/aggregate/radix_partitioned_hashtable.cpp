@@ -1710,9 +1710,27 @@ static bool MustLeaveMemory(ClientContext& context,
   return false;
 }
 
+static bool NewGroupsFit(ClientContext& context,
+                         const RadixHTGlobalSinkState& gstate,
+                         const RadixHTLocalSinkState& lstate,
+                         const idx_t rows_size, const idx_t new_groups) {
+  const auto& ht = *lstate.ht;
+  const auto new_rows_size =
+    new_groups * (rows_size / std::max<idx_t>(ht.GetMaterializedCount(), 1));
+  auto growth =
+    2 * std::max(gstate.block_alloc_size, new_rows_size) +
+    (ht.CapacityWith(new_groups) - ht.Capacity()) * sizeof(ht_entry_t);
+  if (lstate.bounded_groups) {
+    growth += lstate.bounded_groups->GrowthWith(ht, new_groups);
+  }
+  return BufferPool::Get().MissingFor(context,
+                                      gstate.number_of_threads * growth) == 0;
+}
+
 static void KeepWithinLimit(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
-                            RadixHTLocalSinkState& lstate) {
+                            RadixHTLocalSinkState& lstate,
+                            const idx_t new_groups) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
   if (lstate.bounded_groups) {
@@ -1722,9 +1740,9 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto total_size = aggregate_allocator_size +
-                          ht.GetPartitionedData().SizeInBytes() +
-                          ht.Capacity() * sizeof(ht_entry_t);
+  const auto rows_size = ht.GetPartitionedData().SizeInBytes();
+  const auto total_size =
+    aggregate_allocator_size + rows_size + ht.Capacity() * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1740,7 +1758,9 @@ static void KeepWithinLimit(ClientContext& context,
     }
   }
 
-  if (total_size > gstate.GetThreadLimit()) {
+  if (total_size > gstate.GetThreadLimit() ||
+      (new_groups != 0 &&
+       !NewGroupsFit(context, gstate, lstate, rows_size, new_groups))) {
     if (gstate.config.SetRadixBitsToExternal(aggregate_allocator_size)) {
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();
@@ -1893,7 +1913,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
 
   // Check if we need to repartition
   const auto radix_bits_before = ht.GetRadixBits();
-  KeepWithinLimit(context, gstate, lstate);
+  KeepWithinLimit(context, gstate, lstate, most_new_groups);
   if (is_done) {
     MaybeRepartition(context, gstate, lstate, false);
   }
@@ -2064,7 +2084,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     const absl::MutexLock guard{gstate.lock};
     gstate.any_combined = true;
   }
-  KeepWithinLimit(context.client, gstate, lstate);
+  KeepWithinLimit(context.client, gstate, lstate, 0);
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;

@@ -146,7 +146,8 @@ idx_t NestedLoopJoinComparisonSwitch(
         left, right, left_size, right_size, lpos, rpos, lvector, rvector,
         current_match_count);
     default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented comparison type for join!"));
   }
 }
 

@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/pair_moments.hpp"
 #include "server/function/aggregate/regression/functions.hpp"

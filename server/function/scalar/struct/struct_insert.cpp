@@ -12,6 +12,7 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -50,7 +51,7 @@ static std::unique_ptr<FunctionData> StructInsertBind(
   auto& arguments = input.GetArguments();
   for (const auto& argument : arguments) {
     if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {

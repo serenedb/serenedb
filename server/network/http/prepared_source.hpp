@@ -21,12 +21,12 @@
 #pragma once
 
 #include <exception>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/network/http/handler.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/prepared_statement.hpp"
@@ -36,7 +36,7 @@ namespace sdb::network {
 struct CachedStatement {
   duckdb::Connection* connection = nullptr;
   duckdb::PreparedStatement* statement = nullptr;
-  std::optional<duckdb::ErrorData> error;
+  irs::pg::SqlErrorData error;
 };
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
@@ -57,7 +57,7 @@ inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
                                        PreparedSlotCapacity(slot));
     }
   } catch (const std::exception& error) {
-    result.error = duckdb::ErrorData{error};
+    result.error = irs::pg::ToSqlError(error);
   }
   return result;
 }

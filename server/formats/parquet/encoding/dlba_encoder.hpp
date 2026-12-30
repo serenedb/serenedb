@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "server/formats/parquet/encoding/dbp_encoder.hpp"
 
@@ -26,12 +28,14 @@ class DlbaEncoder {
  public:
   template<typename T>
   void BeginWrite(Allocator&, WriteStream&, const T&) {
-    throw InternalException("DlbaEncoder should only be used with strings");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DlbaEncoder should only be used with strings"));
   }
 
   template<typename T>
   void WriteValue(WriteStream&, const T&) {
-    throw InternalException("DlbaEncoder should only be used with strings");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DlbaEncoder should only be used with strings"));
   }
 
   void FinishWrite(WriteStream& writer) {

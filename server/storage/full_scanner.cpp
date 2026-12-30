@@ -333,7 +333,8 @@ bool FullScanner::LocateFilter(uint64_t& end) {
     const auto column = absl::c_find_if(d.returned, [&](const auto& returned) {
       return absl::c_linear_search(filter.output_slots, returned.slot);
     });
-    if (d.filtered || column == d.returned.end()) {
+    if (d.filtered || column == d.returned.end() ||
+        filter.null_check == irs::NullCheckKind::IsNull) {
       return false;
     }
     d.filtered = &*column;

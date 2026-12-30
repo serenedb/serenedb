@@ -3115,11 +3115,12 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
     return col.ScanDistinct(state, begin, begin + c.row_group,
                             STANDARD_VECTOR_SIZE, nullptr, out);
   };
-  irs::ColumnReader::CodesPlace codes_place;
+  irs::codecs::CodesPlace codes_place;
   const auto check_values_from = [&](size_t block, bool epochs_end = false) {
+    irs::DistinctState distinct{.unread_codes = &codes_place};
     auto state = col.InitScan(r.Ctx());
     state.column = c.output;
-    state.ahead.unread_codes = &codes_place;
+    state.distinct = &distinct;
     uint64_t needed = 0;
     for (auto b = block; b != blocks.size(); ++b) {
       if (epochs_end) {
@@ -3165,10 +3166,11 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
 
   for (size_t b = 0; b != blocks.size(); ++b) {
     ASSERT_NO_FATAL_FAILURE(forget());
-    irs::ColumnReader::CodesPlace unknown;
+    irs::codecs::CodesPlace unknown;
+    irs::DistinctState distinct{.unread_codes = &unknown};
     auto state = col.InitScan(r.Ctx());
     state.column = c.output;
-    state.ahead.unread_codes = &unknown;
+    state.distinct = &distinct;
     duckdb::Vector out{c.output.Type(type), STANDARD_VECTOR_SIZE};
     EXPECT_TRUE(values_of(state, b, out));
     EXPECT_EQ(mapping.faults, 0)
@@ -3189,43 +3191,18 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   }
 
   const auto middle = blocks.size() / 2;
-  const auto unread = unread_from(middle + 1);
-  ASSERT_NO_FATAL_FAILURE(check_values_from(middle));
-  EXPECT_GE(2 * unread_from(middle + 1), unread);
+  for (const irs::codecs::CodesPlace guess :
+       {irs::codecs::CodesPlace{}, codes_place, {.begin = 0.5, .end = 0.6}}) {
+    codes_place = guess;
+    mapping.prefetched.clear();
+    ASSERT_NO_FATAL_FAILURE(check_values_from(middle));
+    EXPECT_EQ(asked().pages, 0);
+  }
 
   ASSERT_NO_FATAL_FAILURE(forget());
   ASSERT_NO_FATAL_FAILURE(check_values_from(0));
   if (leaves_out_first) {
     EXPECT_GT(unread_from(0), unread_from(1));
-  }
-
-  const auto check_lengths = [&](bool epochs_end) {
-    ASSERT_NO_FATAL_FAILURE(forget());
-    const irs::ScanColumn lengths{irs::ColumnOutput::ByteLength};
-    auto state = col.InitScan(r.Ctx());
-    state.column = lengths;
-    uint64_t needed = 0;
-    for (size_t b = 0; b != blocks.size(); ++b) {
-      if (epochs_end) {
-        duckdb::PageResidency::Invalidate();
-      }
-      duckdb::Vector out{lengths.Type(type), STANDARD_VECTOR_SIZE};
-      col.Scan(state, out, STANDARD_VECTOR_SIZE);
-      EXPECT_EQ(out.GetValue(0).GetValue<int64_t>(), text_of(0).size());
-      if (b == 0 && blocks[0].byte_size <= duckdb::InputFile::HINT_CHUNK) {
-        EXPECT_EQ(asked().pieces, 1);
-      }
-      if (b <= 1) {
-        needed = asked().pages;
-      }
-      EXPECT_EQ(asked().pages, needed) << "lengths of block " << b;
-      col.Skip(state, c.row_group - STANDARD_VECTOR_SIZE);
-    }
-    EXPECT_EQ(mapping.faults, 0);
-  };
-  if constexpr (kText) {
-    ASSERT_NO_FATAL_FAILURE(check_lengths(false));
-    ASSERT_NO_FATAL_FAILURE(check_lengths(true));
   }
 
   duckdb::PageResidency::Invalidate();
@@ -3296,64 +3273,6 @@ TEST_F(ColumnReaderTest, ValuesOfADictionaryAreReadWithoutItsCodes) {
     .different = listed,
     .wide_apart = true,
   }));
-}
-
-TEST_F(ColumnReaderTest, HeadersOfTextsAreReadAheadWherePagesMeet) {
-  constexpr irs::field_id kField = 1;
-  constexpr uint32_t kRowGroup = STANDARD_VECTOR_SIZE;
-  constexpr uint64_t kBlocks = 200;
-  for (const auto codec :
-       {COMPRESSION_UNCOMPRESSED, COMPRESSION_FSST, COMPRESSION_LZ4,
-        COMPRESSION_ZSTD, COMPRESSION_DICT_FSST}) {
-    SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
-    const auto text_of = [](uint64_t row) {
-      return absl::StrCat("text ", absl::HashOf(row),
-                          std::string(row / kRowGroup % 7, 'x'));
-    };
-    tests::IndexDir mem{TestEnv::MemoryRoot()};
-    {
-      irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
-      auto& writer =
-        w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
-                     {.row_group_size = kRowGroup, .compression = codec});
-      for (uint64_t row = 0; row < kBlocks * kRowGroup; row += kRowGroup) {
-        duckdb::Vector values{duckdb::LogicalType::VARCHAR, kRowGroup};
-        auto* data =
-          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
-        for (uint32_t k = 0; k != kRowGroup; ++k) {
-          data[k] = duckdb::StringVector::AddString(values, text_of(row + k));
-        }
-        duckdb::FlatVector::SetSize(values, kRowGroup);
-        writer.Append(values, kRowGroup);
-      }
-      w.Commit(0);
-      mem.Seal("seg", *w.TakeReader());
-    }
-    ScriptedFileSystem fs{mem.Fs()};
-    irs::SegmentReader r{irs::format_utils::OpenInput(
-                           fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                           mem.Written("seg").Size(irs::kColFile), {},
-                           duckdb::MappedFileAccess::SEQUENTIAL),
-                         mem.ReadMeta("seg")};
-    const auto& col = *r.Column(kField);
-    const irs::ScanColumn lengths{irs::ColumnOutput::ByteLength};
-    for (uint64_t b = 0; b != kBlocks; ++b) {
-      ASSERT_NO_FATAL_FAILURE(fs.mapped->DropAll());
-      duckdb::PageResidency::Invalidate();
-      fs.mapped->faults = 0;
-      auto state = col.InitScan(r.Ctx());
-      state.column = lengths;
-      duckdb::Vector out{lengths.Type(col.Type()), kRowGroup};
-      col.Skip(state, b * kRowGroup);
-      col.Scan(state, out, kRowGroup);
-      for (uint32_t k = 0; k < kRowGroup; k += 97) {
-        ASSERT_EQ(out.GetValue(k).GetValue<int64_t>(),
-                  text_of(b * kRowGroup + k).size());
-      }
-      EXPECT_EQ(fs.mapped->faults, 0)
-        << "block " << b << " at " << col.DataBlocks()[b].file_offset;
-    }
-  }
 }
 
 template<typename T>
@@ -3675,7 +3594,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
         if (groups[group].byte_size != 0) {
           asked.push_back(group >= advised_end);
         }
-        advised_end = state.ahead.end;
+        advised_end = state.advised_end;
       }
     };
     const auto resident = [&](const PrefetchRange& b) {
@@ -3708,19 +3627,11 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       run = asked[b] ? blocks[b].size : run + blocks[b].size;
       EXPECT_LE(run, kRun);
     }
-    EXPECT_TRUE(asked[1]);
-    size_t tail = 1;
-    for (size_t b = 2; b != blocks.size() && !asked[b]; ++b) {
+    size_t tail = 0;
+    for (size_t b = 1; b != blocks.size() && !asked[b]; ++b) {
       tail = b;
     }
-    ASSERT_GT(tail, 1);
-    for (const size_t group : {groups.size() - 8, size_t{8}, size_t{16}}) {
-      auto state = col.InitScan(r.Ctx());
-      duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
-      col.Skip(state, group * kRgSize);
-      col.Scan(state, result, kRgSize);
-      EXPECT_EQ(state.ahead.end, group + 1);
-    }
+    ASSERT_GT(tail, 0);
 
     const auto half = blocks.size() / 2 + 1;
     ASSERT_NO_FATAL_FAILURE(

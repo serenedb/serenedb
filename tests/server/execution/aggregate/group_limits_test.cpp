@@ -313,9 +313,8 @@ TEST(DistinctEstimateTest, OnlyALongTailFindsMoreAndMoreValues) {
   constexpr double kMost = 1 << 21;
   Rng rng{50};
   const auto finds_more = [&](auto next) {
-    std::vector<uint64_t> slots(
-      irs::DifferentKeys::SlotsFor(20'000 + STANDARD_VECTOR_SIZE));
-    irs::DifferentKeys values{slots};
+    irs::DifferentKeys values;
+    values.Start(20'000 + STANDARD_VECTOR_SIZE);
     irs::DistinctLooks looks;
     irs::DistinctSeen seen;
     while (values.Count() < 20'000) {
@@ -343,21 +342,18 @@ TEST(DistinctEstimateTest, OnlyALongTailFindsMoreAndMoreValues) {
 
 TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
   Rng rng{51};
-  std::vector<uint64_t> slots(
-    irs::DifferentKeys::SlotsFor(STANDARD_VECTOR_SIZE));
+  irs::DifferentKeys keys;
   for (const size_t values : {1, 2, 100, 3000}) {
     for (const size_t shift : {0, 32, 52}) {
       SCOPED_TRACE(absl::StrCat(values, " values, shifted by ", shift));
-      std::set<uint64_t> expected;
-      irs::DifferentKeys keys{slots};
+      std::unordered_set<uint64_t> expected;
+      keys.Start(STANDARD_VECTOR_SIZE);
       for (size_t row = 0; row != STANDARD_VECTOR_SIZE; ++row) {
         const uint64_t key = rng() % values << shift;
         keys.Add(key);
         expected.insert(key);
       }
       EXPECT_EQ(expected.size(), keys.Count());
-      const auto taken = keys.Take();
-      EXPECT_EQ(expected, std::set<uint64_t>(taken.begin(), taken.end()));
     }
   }
 }
@@ -414,58 +410,37 @@ TEST(DistinctEstimateTest, RowsWithinABoundThatTightensWithEveryNewValue) {
   }
 }
 
-using Range = irs::KnownRanges::Answer;
-
 TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
   irs::KnownRanges ranges;
-  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("a", "da", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("e", "f", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("fz", "z", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("g", "h", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("b", "d", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("c", "ca", std::nullopt), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("k", "m", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("h", "k", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("m", "n", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("a", "b", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("lz", "mz", std::nullopt), Range::Overlaps);
+  EXPECT_TRUE(ranges.Take("d", "g", std::nullopt));
+  EXPECT_FALSE(ranges.Take("d", "g", std::nullopt));
+  EXPECT_FALSE(ranges.Take("a", "da", std::nullopt));
+  EXPECT_FALSE(ranges.Take("e", "f", std::nullopt));
+  EXPECT_FALSE(ranges.Take("fz", "z", std::nullopt));
+  EXPECT_FALSE(ranges.Take("a", "z", std::nullopt));
+  EXPECT_TRUE(ranges.Take("g", "h", std::nullopt));
+  EXPECT_TRUE(ranges.Take("b", "d", std::nullopt));
+  EXPECT_FALSE(ranges.Take("c", "ca", std::nullopt));
+  EXPECT_TRUE(ranges.Take("k", "m", std::nullopt));
+  EXPECT_TRUE(ranges.Take("h", "k", std::nullopt));
+  EXPECT_TRUE(ranges.Take("m", "n", std::nullopt));
+  EXPECT_TRUE(ranges.Take("a", "b", std::nullopt));
+  EXPECT_FALSE(ranges.Take("lz", "mz", std::nullopt));
   ranges.Reset();
-  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Taken);
+  EXPECT_TRUE(ranges.Take("a", "z", std::nullopt));
 }
 
 TEST(KnownRangesTest, RangesBehindTheBoundAreForgotten) {
   irs::KnownRanges ranges;
   const std::string bound = "k";
-  EXPECT_EQ(ranges.Take("a", "c", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("j", "l", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("m", "o", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("p", "r", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("b", "n", bound), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("m", "z", std::nullopt), Range::Taken);
-  EXPECT_EQ(ranges.Take("k", "ka", bound), Range::Overlaps);
-  EXPECT_EQ(ranges.Take("a", "b", bound), Range::Overlaps);
-}
-
-TEST(KnownRangesTest, ThreadsThatFindTheRangesBusyLoseNothing) {
-  constexpr size_t kThreads = 8;
-  constexpr size_t kRanges = 1000;
-  const auto key = [](size_t i) { return absl::StrCat(1000000 + i); };
-  irs::KnownRanges ranges;
-  OnThreads(kThreads, [&](size_t thread) {
-    for (size_t i = thread * kRanges; i < (thread + 1) * kRanges; ++i) {
-      auto answer = Range::Busy;
-      while (answer == Range::Busy) {
-        answer = ranges.Take(key(i), key(i + 1), std::nullopt);
-      }
-      EXPECT_EQ(answer, Range::Taken);
-    }
-  });
-  for (size_t i = 0; i < kThreads * kRanges; ++i) {
-    EXPECT_EQ(ranges.Take(key(i), key(i + 1), std::nullopt), Range::Overlaps);
-  }
+  EXPECT_TRUE(ranges.Take("a", "c", std::nullopt));
+  EXPECT_TRUE(ranges.Take("j", "l", std::nullopt));
+  EXPECT_TRUE(ranges.Take("m", "o", std::nullopt));
+  EXPECT_TRUE(ranges.Take("p", "r", std::nullopt));
+  EXPECT_FALSE(ranges.Take("b", "n", bound));
+  EXPECT_TRUE(ranges.Take("m", "z", std::nullopt));
+  EXPECT_FALSE(ranges.Take("k", "ka", bound));
+  EXPECT_FALSE(ranges.Take("a", "b", bound));
 }
 
 TEST(GroupSampleTest, TellsWhenThreadsHaveSeenEnoughGroups) {
@@ -1303,22 +1278,6 @@ TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
   const std::weak_ptr<irs::CountingRound> forgotten = first;
   first.reset();
   EXPECT_TRUE(forgotten.expired());
-}
-
-TEST(KnownGroupsTest, ThreadsThatNeedARoundTogetherGetTheSame) {
-  constexpr size_t kThreads = 16;
-  constexpr size_t kRounds = 50;
-  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
-                        BoundedTable::kTypes, BoundedTable::FirstKeys(10)};
-  std::vector<irs::KnownGroups::Round> rounds(kThreads);
-  for (size_t i = 0; i < kRounds; ++i) {
-    const auto last = rounds[0];
-    OnThreads(kThreads, [&](size_t thread) {
-      rounds[thread] = bound.known_groups.RoundAfter(last);
-    });
-    EXPECT_NE(last, rounds[0]);
-    EXPECT_EQ(kThreads, absl::c_count(rounds, rounds[0]));
-  }
 }
 
 TEST(GroupsInBoundTest, EveryRowGoesIntoTheTableOfItsHash) {

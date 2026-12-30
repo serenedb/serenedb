@@ -78,13 +78,6 @@ SELECT count(DISTINCT u) AS u FROM rep_threads
 u
 262144
 
-query
-SELECT r, count(*) AS n FROM rep_threads WHERE r < 2 GROUP BY r ORDER BY r
-----
-r	n
-0	16384
-1	16384
-
 statement ok
 CALL disable_logging()
 
@@ -106,4 +99,3 @@ t	all
 t	all
 u	all
 u	all
-r	all

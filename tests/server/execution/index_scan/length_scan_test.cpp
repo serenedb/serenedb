@@ -130,9 +130,9 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
     uint64_t strings = 0;
     for (const auto& b : blocks) {
       ASSERT_EQ(b.codec->type, codec);
-      const auto functions = [&](ColumnOutput output) {
+      const auto prefix_bytes = [&](ColumnOutput output) {
         const auto column = ScanColumn{output}.ForBlock(b.statistics);
-        return b.codec->Functions(column.Output());
+        return b.codec->Functions(column.Output()).prefix_bytes;
       };
       const auto* at = base + b.file_offset;
       const uint64_t strings_at =
@@ -140,14 +140,12 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
           ? duckdb::Load<uint32_t>(at + sizeof(uint32_t)) -
               duckdb::Load<uint32_t>(at)
           : duckdb::Load<irs::codecs::Header>(at).off_symtab;
-      EXPECT_FALSE(functions(ColumnOutput::Values).ends_with_codes);
-      EXPECT_EQ(functions(ColumnOutput::ByteLength).ends_with_codes, stored);
-      EXPECT_EQ(functions(ColumnOutput::CharLength).ends_with_codes, stored);
-      const auto not_empty = functions(ColumnOutput::NonZeroLength);
-      ASSERT_TRUE(not_empty.ends_with_codes);
-      const auto codes =
-        not_empty.codes_range(at, b.byte_size, b.tuple_count, codec);
-      EXPECT_EQ(codes.offset + codes.size, strings_at);
+      EXPECT_FALSE(prefix_bytes(ColumnOutput::Values));
+      EXPECT_EQ(!prefix_bytes(ColumnOutput::ByteLength), !stored);
+      EXPECT_EQ(!prefix_bytes(ColumnOutput::CharLength), !stored);
+      ASSERT_TRUE(prefix_bytes(ColumnOutput::NonZeroLength));
+      EXPECT_EQ(prefix_bytes(ColumnOutput::NonZeroLength)(at, b.byte_size),
+                strings_at);
       const auto first = (b.file_offset + strings_at + page - 1) / page;
       const auto end = b.file_offset + b.byte_size;
       if (!string_pages.empty() && end > first * page) {

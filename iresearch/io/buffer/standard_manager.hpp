@@ -16,6 +16,7 @@
 
 #include <array>
 #include <map>
+#include <string_view>
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
@@ -136,7 +137,7 @@ class StandardBufferManager : public BufferManager {
                                            SharedBudget& budget, MemoryTag tag,
                                            idx_t memory_delta,
                                            std::unique_ptr<FileBuffer>* buffer,
-                                           const char* error_message);
+                                           std::string_view failed);
 
   //! Register an in-memory buffer of arbitrary size, as long as it is >=
   //! BLOCK_SIZE. can_destroy signifies whether or not the buffer can be

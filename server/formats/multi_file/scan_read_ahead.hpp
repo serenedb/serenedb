@@ -22,7 +22,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/async_result.hpp"
@@ -241,7 +241,9 @@ class ScanReadAhead {
                                   std::unique_ptr<ScanReadAheadJob>& job);
 
   //! Push an error onto the async executor
-  void PushError(ErrorData error) { executor->PushError(std::move(error)); }
+  void PushError(irs::pg::SqlErrorData error) {
+    executor->PushError(std::move(error));
+  }
 
   //! Schedule a file-open closure on the async pool, opening files ahead of
   //! decoding cancel_fn runs instead when the open is retired without running,

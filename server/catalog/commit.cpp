@@ -32,7 +32,6 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -132,8 +131,7 @@ void Wake(const Object& object, void (Running::*call)()) noexcept {
     (*object.running.*call)();
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "\"", object.header.name, "\" (oid ", object.header.oid,
-             ") was changed, but its work could not go on: ",
-             duckdb::ErrorData{e}.RawMessage());
+             ") was changed, but its work could not go on: ", e.what());
   }
 }
 

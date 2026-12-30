@@ -11,8 +11,8 @@
 
 #include "server/parser/peg/transformer/transformer.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -40,7 +40,8 @@ std::string_view ParseResult::Name() const {
 }
 
 void ParseResult::ThrowChildIndexError() {
-  throw InternalException("Child index out of bounds");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Child index out of bounds"));
 }
 
 std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
@@ -62,18 +63,20 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 }
 
 void ParseResult::ThrowEmptyOptionalError() {
-  throw InternalException("OptionalParseResult is null");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("OptionalParseResult is null"));
 }
 
 void PEGTransformer::ThrowMissingTransform(const ParseResult& parse_result) {
-  throw InternalException("No transform is registered for rule '%s'",
-                          parse_result.Name());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("No transform is registered for rule '", parse_result.Name(), "'"));
 }
 
 void PEGTransformer::ThrowUnexpectedResult(const ParseResult& parse_result) {
-  throw InternalException(
-    "Transformer for rule '%s' returned an unexpected type.",
-    parse_result.Name());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Transformer for rule '", parse_result.Name(),
+                          "' returned an unexpected type."));
 }
 
 #ifdef DEBUG
@@ -83,9 +86,10 @@ void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
   ExpressionDepthCheck measure;
   measure.Verify(expr);
   if (measure.deepest > height) {
-    throw InternalException(
-      "Rule %s built an expression %llu levels deep at height %llu",
-      parse_result.Name(), measure.deepest, height);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Rule ", parse_result.Name(), " built an expression ",
+              measure.deepest, " levels deep at height ", height));
   }
 }
 #endif
@@ -98,14 +102,16 @@ void PEGTransformer::ParamTypeCheck(PreparedParamType last_type,
   }
   if (last_type == PreparedParamType::NAMED) {
     if (new_type != PreparedParamType::NAMED) {
-      throw NotImplementedException(
-        "Mixing named and positional parameters is not supported yet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Mixing named and positional parameters is not supported yet"));
     }
   }
   if (last_type != PreparedParamType::NAMED) {
     if (new_type == PreparedParamType::NAMED) {
-      throw NotImplementedException(
-        "Mixing named and positional parameters is not supported yet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Mixing named and positional parameters is not supported yet"));
     }
   }
 }
@@ -175,7 +181,10 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
                                           const WindowExpression& window) {
   D_ASSERT(named_windows);
   if (named_windows->contains(window_name)) {
-    throw ParserException("window %s is already defined", window_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
+              " is already defined"));
   }
   (*named_windows)[window_name] = {downCast<WindowExpression>(window.Copy()),
                                    height};
@@ -184,7 +193,10 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
   const Identifier& window_name) {
   if (!named_windows || !named_windows->contains(window_name)) {
-    throw ParserException("window %s does not exist", window_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
+              " does not exist"));
   }
   auto& named_window = named_windows->at(window_name);
   height = std::max(height, named_window.height);

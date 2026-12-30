@@ -22,6 +22,8 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 
 namespace duckdb {
@@ -47,8 +49,9 @@ bool EncodeNumeric(const BaseStatistics& stats, bool min,
 bool EncodeString(const BaseStatistics& stats, bool min,
                   OrderModifiers modifiers, data_ptr_t key) {
   if (stats.GetType().id() != LogicalTypeId::VARCHAR) {
-    throw InternalException("RowGroupOrderKey: unsupported type %s",
-                            stats.GetType().ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("RowGroupOrderKey: unsupported type ",
+                            stats.GetType().ToString()));
   }
   if (!StringStats::HasMinMax(stats)) {
     return false;
@@ -70,8 +73,9 @@ bool Encode(const BaseStatistics& stats, bool min, OrderModifiers modifiers,
       return EncodeString(stats, min, modifiers, key);
     case PhysicalType::BOOL:
     case PhysicalType::INTERVAL:
-      throw InternalException("RowGroupOrderKey: unsupported type %s",
-                              stats.GetType().ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("RowGroupOrderKey: unsupported type ",
+                              stats.GetType().ToString()));
     default:
       return irs::Resolve<FixedWidthTypes>(
         stats.GetType().InternalType(), [&]<typename T> {

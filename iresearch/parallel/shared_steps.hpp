@@ -24,11 +24,12 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <exception>
 #include <vector>
 
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/relax.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -72,13 +73,14 @@ class SharedSteps {
                           1, std::memory_order_relaxed)) < units;
            ++finished) {
         SDB_IF_FAILURE("shared_step_fails") {
-          throw IOException("intentional debug error");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                          ERR_MSG("intentional debug error"));
         }
         operation(unit);
       }
-    } catch (std::exception& ex) {
+    } catch (...) {
       const absl::MutexLock guard(lock);
-      error = ErrorData(ex);
+      error = std::current_exception();
       has_failed.store(true, std::memory_order_relaxed);
       step.is_over.store(true, std::memory_order_release);
       throw;
@@ -98,7 +100,7 @@ class SharedSteps {
   void ThrowIfFailed() {
     if (has_failed.load(std::memory_order_relaxed)) {
       const absl::MutexLock guard(lock);
-      error.Throw();
+      std::rethrow_exception(error);
     }
   }
 
@@ -120,7 +122,7 @@ class SharedSteps {
   absl::Mutex lock;
   std::vector<Step> steps;
   std::atomic<bool> has_failed{false};
-  ErrorData error ABSL_GUARDED_BY(lock);
+  std::exception_ptr error ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

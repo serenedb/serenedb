@@ -111,9 +111,9 @@ class VirtualFileSystem : public FileSystem {
   }
 
   // need to look up correct fs for this
-  FileExistence TryDirectoryExists(const std::string& directory,
-                                   optional_ptr<FileOpener> opener,
-                                   optional_ptr<ErrorData> error) override;
+  FileExistence TryDirectoryExists(
+    const std::string& directory, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override;
   void CreateDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener) override;
   bool CreateDirectoryExtended(
@@ -138,9 +138,9 @@ class VirtualFileSystem : public FileSystem {
     FindFileSystem(source).CopyFile(source, target, opener);
   }
 
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener,
-                              optional_ptr<ErrorData> error) override;
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override;
 
   bool IsPipe(const std::string& filename,
               optional_ptr<FileOpener> opener) override {

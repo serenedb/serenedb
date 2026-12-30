@@ -166,11 +166,12 @@ class CopyHandler final : public HttpHandler {
         SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
       }
     } catch (const std::exception& e) {
-      result = std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{e});
+      result = std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(e));
     }
     if (!result) {
       result = std::make_unique<duckdb::QueryResult>(
-        duckdb::ErrorData{"the request holds no SQL statement"});
+        SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                       ERR_MSG("the request holds no SQL statement")));
     }
     if (!result->HasError()) {
       output.Finish();

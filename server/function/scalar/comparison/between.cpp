@@ -13,6 +13,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -171,7 +173,9 @@ static idx_t BetweenLoopTypeSwitch(const Vector& input, const Vector& lower,
                                                   count, true_sel, false_sel);
     },
     [&] {
-      throw InvalidTypeException(input.GetType(), "Invalid type for BETWEEN");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid Type [", input.GetType().ToString(),
+                              "]: Invalid type for BETWEEN"));
     });
 }
 
@@ -270,7 +274,8 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
 }
 
 std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput& input) {
-  throw InvalidInputException("Between function cannot be called directly");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Between function cannot be called directly"));
 }
 
 std::string BetweenToString(FunctionToStringInput& input) {

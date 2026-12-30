@@ -28,7 +28,7 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/bits/swar.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -110,7 +110,7 @@ TEST(encoding_test,
   ASSERT_EQ(0, EncodingUtil::TryDecodeUnsignedLEB128(bytes.data(), bytes.size(),
                                                      decoded));
   ASSERT_THROW(EncodingUtil::DecodeUnsignedLEB128(bytes.data(), decoded),
-               duckdb::IOException);
+               irs::DataCorrupted);
   bytes[1] = 0x01;
   uint8_t small;
   ASSERT_EQ(2, EncodingUtil::TryDecodeUnsignedLEB128(bytes.data(), bytes.size(),

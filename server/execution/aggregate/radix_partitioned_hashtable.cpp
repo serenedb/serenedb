@@ -197,6 +197,7 @@ struct RadixHTConfig {
 
   //! If we have this many or less threads, we grow the HT, otherwise we abandon
   static constexpr idx_t GROW_STRATEGY_THREAD_THRESHOLD = 2;
+  static constexpr idx_t PARTITIONED_CAPACITY = 32768;
   //! If we fill this many blocks per partition, we trigger a repartition
   static constexpr double BLOCK_FILL_FACTOR = 0.5;
   //! By how many bits to repartition if a repartition is triggered
@@ -799,7 +800,7 @@ idx_t RadixHTConfig::SinkCapacity() const {
   const idx_t capacity =
     sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD
       ? 262144
-      : RadixPartitionedHashTable::PARTITIONED_CAPACITY;
+      : PARTITIONED_CAPACITY;
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups()) {
     return capacity;
@@ -1403,47 +1404,6 @@ idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
   const auto abandoned =
     lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
   return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
-}
-
-std::optional<GroupsSeen> RadixPartitionedHashTable::LookAtGroups(
-  const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p,
-  const std::span<uint64_t> key_bits, const bool counts_top) const {
-  static constexpr idx_t BITS = 64;
-  const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
-  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
-  auto& ht = *lstate.ht;
-  if (ht.SkipsLookups() || !lstate.looks.Compares() ||
-      ht.GetMaterializedCount() != AddedGroups(lstate)) {
-    return std::nullopt;
-  }
-  const auto rows = ht.AllRows();
-  for (const auto row : rows) {
-    const auto bit = ht.HashOf(row) % (BITS * key_bits.size());
-    key_bits[bit / BITS] |= uint64_t(1) << (bit % BITS);
-  }
-  int64_t rows_of_top = 0;
-  if (counts_top) {
-    D_ASSERT(gstate.pruning);
-    const auto counts = std::make_unique_for_overwrite<int64_t[]>(rows.size());
-    gstate.pruning->ReadAmounts(rows.data(), rows.size(), counts.get(), 0);
-    const auto in_top = std::min(op.group_limit.limit.GetIndex(), rows.size());
-    if (in_top < rows.size()) {
-      gstate.pruning->NthLargest(counts.get(), rows.size());
-    }
-    rows_of_top =
-      std::accumulate(counts.get(), counts.get() + in_top, int64_t(0));
-  }
-  const auto& earlier = lstate.looks.Before(lstate.SeenInTable());
-  return GroupsSeen{
-    .looks = 1,
-    .rows = static_cast<double>(ht.GetSinkCount()),
-    .lookups = static_cast<double>(ht.GetLookupCount()),
-    .groups = static_cast<double>(rows.size()),
-    .bytes = static_cast<double>(ht.GetPartitionedData().SizeInBytes()),
-    .rows_of_top = static_cast<double>(rows_of_top),
-    .earlier_rows = earlier.draws,
-    .earlier_groups = earlier.distinct,
-  };
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,

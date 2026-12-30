@@ -88,6 +88,7 @@ sdb_unity_sources(
     aggregate/hash_aggregate.cpp
     aggregate/hash_runs.cpp
     aggregate/hashtable.cpp
+    aggregate/key_looks.cpp
     aggregate/object.cpp
     aggregate/partitioned_aggregate.cpp
     aggregate/perfect_hash_aggregate.cpp

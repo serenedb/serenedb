@@ -43,7 +43,6 @@ namespace irs {
 class HashRun {
  public:
   static constexpr size_t kBins = size_t{1} << 16;
-  static constexpr size_t kMovedBytes = 2 * sizeof(uint64_t);
 
   static uint64_t Of(duckdb::hash_t hash, size_t length) {
     return (hash & ~kLengthMask) | length;

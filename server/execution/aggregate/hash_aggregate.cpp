@@ -605,23 +605,6 @@ void PhysicalHashAggregate::SinkDistinct(ExecutionContext& context,
   }
 }
 
-static bool CountsFirst(ExecutionContext& context,
-                        const PhysicalHashAggregate& op,
-                        HashAggregateGlobalSinkState& gstate,
-                        HashAggregateLocalSinkState& lstate) {
-  const auto& table =
-    std::get<RadixPartitionedHashTable>(op.groupings[0].table_data);
-  const auto& table_gstate = *gstate.grouping_states[0].table_state;
-  const auto& table_lstate = *lstate.grouping_states[0].table_state;
-  return op.top_groups->Judge(
-    context.client, lstate.trial,
-    context.pipeline->GetScheduledThreads().GetIndex(),
-    [&](const std::span<uint64_t> key_bits) {
-      return table.LookAtGroups(table_gstate, table_lstate, key_bits,
-                                !op.top_groups->Keys().are_columns);
-    });
-}
-
 SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSinkInput& input) const {
@@ -690,8 +673,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext& context,
   }
 
   if (top_groups && top_groups->IsTrial() &&
-      local_state.trial.Add(chunk.size()) &&
-      CountsFirst(context, *this, global_state, local_state)) {
+      top_groups->CountsFirstAfter(context.client, local_state.trial, chunk)) {
     context.pipeline->StopClaiming();
   }
   return result;

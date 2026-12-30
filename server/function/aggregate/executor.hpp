@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <absl/base/prefetch.h>
+
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <span>
 #include <type_traits>
@@ -42,6 +46,9 @@ struct FrameBounds {
 
 // A set of window subframes for windowed EXCLUDE
 using SubFrames = std::vector<FrameBounds>;
+
+template<typename OP>
+concept AggregateRanksEntries = requires(sel_t entry) { OP::Rank(entry); };
 
 class AggregateExecutor {
  private:
@@ -622,10 +629,106 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
+  class RankedGroups {
+   public:
+    RankedGroups(const Vector& input, AggregateInputData& aggr_input_data)
+      : dictionary(DictionaryVector::Child(input)),
+        values(FlatVector::GetData<INPUT_TYPE>(dictionary)),
+        unary_input(aggr_input_data, FlatVector::Validity(dictionary)) {}
+
+    void Offer(STATE_TYPE& state, sel_t rank) {
+      if (rank == 0) {
+        return;
+      }
+      groups[count] = &state;
+      count += state.best_rank == 0;
+      state.best_rank = std::max(state.best_rank, rank);
+    }
+
+    idx_t Count() const { return count; }
+
+    void Update() {
+      const std::span found{groups.data(), count};
+      if (dictionary.size() >= STANDARD_VECTOR_SIZE) {
+        for (const auto* state : found) {
+          absl::PrefetchToLocalCache(&values[OP::Rank(state->best_rank)]);
+        }
+        for (const auto* state : found) {
+          Prefetch(*state, OP::Rank(state->best_rank));
+        }
+      }
+      for (auto* state : found) {
+        UpdateRow(*state, OP::Rank(state->best_rank));
+        state->best_rank = 0;
+      }
+    }
+
+    void UpdateRows(STATE_TYPE* const* states, const sel_t* entries,
+                    idx_t rows) {
+      for (idx_t i = 0; i < rows; i++) {
+        if (OP::Rank(entries[i]) != 0) {
+          UpdateRow(*states[i], entries[i]);
+        }
+      }
+    }
+
+   private:
+    void Prefetch(const STATE_TYPE& state, sel_t entry) const {
+      absl::PrefetchToLocalCache(values[entry].GetData());
+      absl::PrefetchToLocalCache(state.value.GetData());
+    }
+
+    void UpdateRow(STATE_TYPE& state, sel_t entry) {
+      OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(state, values[entry],
+                                                         unary_input);
+    }
+
+    const Vector& dictionary;
+    const INPUT_TYPE* values;
+    AggregateUnaryInput unary_input;
+    std::array<STATE_TYPE*, STANDARD_VECTOR_SIZE> groups;
+    idx_t count = 0;
+  };
+
+  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
+  static void ScatterRanked(const Vector& input, STATE_TYPE* const* states,
+                            AggregateInputData& aggr_input_data, idx_t count) {
+    static constexpr idx_t FIRST_ROWS = 128;
+    const auto* entries = DictionaryVector::SelVector(input).data();
+    RankedGroups<STATE_TYPE, INPUT_TYPE, OP> groups{input, aggr_input_data};
+    const auto first = std::min(count, FIRST_ROWS);
+    idx_t row = 0;
+    for (; row < first; row++) {
+      groups.Offer(*states[row], OP::Rank(entries[row]));
+    }
+    const bool groups_repeat = 20 * groups.Count() <= 19 * first;
+    for (; groups_repeat && row < count; row++) {
+      groups.Offer(*states[row], OP::Rank(entries[row]));
+    }
+    groups.Update();
+    groups.UpdateRows(states + row, entries + row, count - row);
+  }
+
+  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void ExecuteUnaryClustered(Vector& input,
                                     AggregateInputData& aggr_input_data,
                                     const ClusteredAggr& clustered,
                                     idx_t count) {
+    if constexpr (AggregateRanksEntries<OP>) {
+      if (DictionaryVector::IsSorted(input)) {
+        const auto* entries = DictionaryVector::SelVector(input).data();
+        RankedGroups<STATE_TYPE, INPUT_TYPE, OP> groups{input, aggr_input_data};
+        for (const auto& run : clustered.runs()) {
+          sel_t best = 0;
+          for (idx_t i = 0; i < run.count; i++) {
+            best = std::max(best, OP::Rank(entries[run.sel ? run.sel[i] : i]));
+          }
+          groups.Offer(*reinterpret_cast<STATE_TYPE*>(run.state), best);
+        }
+        groups.Update();
+        return;
+      }
+    }
     if constexpr (HasClusteredLocalState<OP, STATE_TYPE>) {
       switch (input.GetVectorType()) {
         case VectorType::FLAT_VECTOR:
@@ -678,6 +781,15 @@ class AggregateExecutor {
       ExecuteUnaryClustered<STATE_TYPE, INPUT_TYPE, OP>(
         input, aggr_input_data, *aggr_input_data.clustered, count);
       return;
+    }
+    if constexpr (AggregateRanksEntries<OP>) {
+      if (DictionaryVector::IsSorted(input)) {
+        states.Flatten();
+        ScatterRanked<STATE_TYPE, INPUT_TYPE, OP>(
+          input, FlatVector::GetData<STATE_TYPE*>(states), aggr_input_data,
+          count);
+        return;
+      }
     }
     if constexpr (requires { typename OP::SmallInputOperation; }) {
       if (OP::template SmallInputs<INPUT_TYPE>(input, count)) {

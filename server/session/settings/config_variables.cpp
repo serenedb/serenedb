@@ -52,6 +52,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/string/fixed_string.hpp"
 #include "server/app/run_history.hpp"
@@ -231,8 +232,8 @@ struct VariableDescription {
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
-  // The callback acts on the session, or reads an object that can still be
-  // created before the value is set
+  // The callback acts on the session or the server, or reads an object that can
+  // still be created before the value is set
   bool only_when_set = false;
 };
 
@@ -523,10 +524,8 @@ void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
         ERR_DETAIL("UTC timezone offset is out of range."));
     }
     const auto minutes = std::lround(exact);
-    zone = absl::StrCat(
-      "GMT", duckdb::Time::ToUTCOffset(
-               static_cast<int>(minutes / duckdb::Interval::MINS_PER_HOUR),
-               static_cast<int>(minutes % duckdb::Interval::MINS_PER_HOUR)));
+    zone = duckdb::datetime::TimeZone::FixedOffsetId(
+      static_cast<int32_t>(minutes * duckdb::Interval::SECS_PER_MINUTE));
   } else {
     zone = raw;
   }
@@ -913,6 +912,8 @@ constexpr NamedVariable kSettings[] = {
       // session-scoped and superuser-gated -- and the gate is what makes the
       // mismatch safe: only a superuser can reach the global registry.
       duckdb::SetScope::SESSION,
+      nullptr,
+      true,
     },
   },
 #endif

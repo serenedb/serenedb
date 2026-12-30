@@ -35,7 +35,7 @@ The collector logs in to SereneDB as a role. Give it a role of its own that may 
 
 <SqlLogicTest id="observability/opentelemetry-collector/collector_role" />
 
-An export runs as this role, so the role needs `INSERT` on every table the export writes to. Without it, a role with other privileges on the table gets `403`. A role with no privilege on the table gets `503`, as if the table were missing.
+An export runs as this role, so the role needs `INSERT` on every table the export writes to. Without it, the export gets `403`.
 
 Run the statements in the listener's database. With `schema=` on the listener, also grant `USAGE` on that schema, and name the tables with it, as in `otel.otel_logs`.
 
@@ -180,7 +180,7 @@ The collector retries an export only after `503` from SereneDB, and drops it aft
 |---|---|
 | `400` | The payload cannot be decoded, its compressed body is corrupt, or a table rejects its rows. |
 | `401` | The `Authorization` header is missing, or the login fails. |
-| `403` | The role lacks `INSERT` on a table the export writes to. |
+| `403` | The role lacks `INSERT` on a table the export writes to, or may not connect to the listener's database. |
 | `404` | The URL is not one the listener serves, such as an `endpoint` with a path. |
 | `413` | The body is over 100 MiB, as sent or after decompression. |
 | `415` | The `compression` is `zlib` or `x-snappy-framed`. |
@@ -190,9 +190,8 @@ The collector retries an export only after `503` from SereneDB, and drops it aft
 SereneDB answers `503` when:
 
 - A table the export writes to is missing, or does not have the columns SereneDB expects.
-- The role has no privilege on such a table, or may not connect to the listener's database.
 - A transient condition stops the write, such as a transaction conflict, a lack of memory or a shutdown.
-- The connection limit is reached: `--max_connections`, or `max_connections=` on the listener.
+- A connection limit is reached: `--max_connections`, `max_connections=` on the listener, or the `CONNECTION LIMIT` of the role or the database.
 
 The collector retries after 5 seconds, then waits longer between retries, up to 30 seconds. It drops the export once it has tried for 5 minutes. `retry_on_failure` sets these times. The collector also retries after a connection error, and when `timeout`, 30 seconds by default, passes without an answer.
 

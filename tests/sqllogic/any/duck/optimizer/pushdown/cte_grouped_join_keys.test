@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE roots(id INT PRIMARY KEY);
+
+statement ok
+INSERT INTO roots SELECT i FROM range(1, 17) r(i);
+
+statement ok
+CREATE VIEW endpoints AS
+SELECT s.id, w.last_node
+FROM roots s CROSS JOIN LATERAL (
+  WITH RECURSIVE walk(n) USING KEY (n) AS (
+    SELECT s.id
+    UNION
+    SELECT n + 1 FROM walk WHERE n < s.id + 2
+  )
+  SELECT max(n) AS last_node FROM walk
+) w;
+
+query
+WITH wanted AS MATERIALIZED (SELECT unnest([NULL, 2, 12]) AS id)
+SELECT w.id, e.g, e.n, e.total FROM wanted w JOIN (
+  SELECT id, grouping(id) AS g, count(*) AS n, sum(last_node) AS total
+  FROM endpoints GROUP BY GROUPING SETS ((id), ())
+) e ON w.id IS NOT DISTINCT FROM e.id
+ORDER BY w.id NULLS LAST;
+----
+id	g	n	total
+2	0	1	4
+12	0	1	14
+NULL	1	16	168
+
+query
+WITH wanted AS MATERIALIZED (SELECT unnest([2, 0]) AS id)
+SELECT w.id, e.n, e.total FROM wanted w JOIN (
+  SELECT id % 4 AS bucket, count(*) AS n, sum(last_node) AS total
+  FROM endpoints GROUP BY id % 4
+) e ON w.id = e.bucket ORDER BY w.id;
+----
+id	n	total
+0	4	48
+2	4	40
+
+query
+WITH wanted AS MATERIALIZED (SELECT unnest([1, 1, 3]) AS id)
+SELECT e.id, count(*) AS n, sum(e.last_node) AS total
+FROM wanted a JOIN endpoints e ON a.id = e.id JOIN wanted b ON b.id = e.id
+GROUP BY e.id ORDER BY e.id;
+----
+id	n	total
+1	4	12
+3	1	5

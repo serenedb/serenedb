@@ -122,9 +122,9 @@ class TableWrite : public duckdb::PhysicalOperator {
   void Start(duckdb::ClientContext& context, WrittenRows& rows) const;
 
   catalog::Oid _table;
-  std::vector<duckdb::idx_t> _returned_columns;
   bool _return_chunk;
   InsertOrder _order;
+  std::vector<duckdb::idx_t> _returned_columns;
 };
 
 void ReportProgress(duckdb::ClientContext& context,

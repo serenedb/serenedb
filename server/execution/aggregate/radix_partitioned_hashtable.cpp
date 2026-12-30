@@ -1477,7 +1477,7 @@ idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   const auto abandoned =
     lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
-  return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
+  return abandoned + (lstate.ht ? lstate.ht->GetMaterializedCount() : 0);
 }
 
 double RadixPartitionedHashTable::BytesSavedByCounts(

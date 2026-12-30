@@ -102,14 +102,12 @@ AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout& layout) {
 
 void AggregateStateSpilling::ExportStates(
   ClientContext& context, const TupleDataLayout& layout,
-  const AggregateStateSpillPlan& plan, TupleDataCollection& source,
+  const AggregateStateSpillPlan& plan,
+  std::span<const std::unique_ptr<TupleDataCollection>> sources,
   std::span<std::unique_ptr<ColumnDataCollection>> exported,
   idx_t exported_radix_bits, ArenaAllocator& allocator) {
   auto& state_layouts = plan.state_layouts;
   auto& exported_types = plan.exported_types;
-  if (source.Count() == 0) {
-    return;
-  }
   auto& aggregates = layout.GetAggregates();
   const auto column_count = layout.ColumnCount();
 
@@ -128,71 +126,77 @@ void AggregateStateSpilling::ExportStates(
   SelectionVector sel(STANDARD_VECTOR_SIZE);
 
   TupleDataScanState scan_state;
-  source.InitializeScan(scan_state, TupleDataPinProperties::DESTROY_AFTER_DONE);
-  while (source.Scan(scan_state, group_chunk)) {
-    const auto count = group_chunk.size();
-    exported_chunk.Reset();
-    for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-      exported_chunk.data[col_idx].Reference(group_chunk.data[col_idx]);
+  for (const auto& source : sources) {
+    if (source->Count() == 0) {
+      continue;
     }
+    source->InitializeScan(scan_state,
+                           TupleDataPinProperties::DESTROY_AFTER_DONE);
+    while (source->Scan(scan_state, group_chunk)) {
+      const auto count = group_chunk.size();
+      exported_chunk.Reset();
+      for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
+        exported_chunk.data[col_idx].Reference(group_chunk.data[col_idx]);
+      }
 
-    const auto row_locations =
-      FlatVector::GetData<data_ptr_t>(scan_state.chunk_state.row_locations);
-    idx_t aggr_offset = layout.GetAggrOffset();
-    for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-      auto& aggr = aggregates[aggr_idx];
-      for (idx_t i = 0; i < count; i++) {
-        state_address_data[i] = row_locations[i] + aggr_offset;
+      const auto row_locations =
+        FlatVector::GetData<data_ptr_t>(scan_state.chunk_state.row_locations);
+      idx_t aggr_offset = layout.GetAggrOffset();
+      for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
+        auto& aggr = aggregates[aggr_idx];
+        for (idx_t i = 0; i < count; i++) {
+          state_address_data[i] = row_locations[i] + aggr_offset;
+        }
+        auto& result = exported_chunk.data[column_count + aggr_idx];
+        AggregateStateSerialization::SerializeStates(
+          aggr.function, aggr.GetFunctionData(), state_layouts[aggr_idx],
+          state_addresses, count, result, allocator, 0);
+        aggr_offset += aggr.payload_size;
       }
-      auto& result = exported_chunk.data[column_count + aggr_idx];
-      AggregateStateSerialization::SerializeStates(
-        aggr.function, aggr.GetFunctionData(), state_layouts[aggr_idx],
-        state_addresses, count, result, allocator, 0);
-      aggr_offset += aggr.payload_size;
-    }
-    exported_chunk.SetChildCardinality(count);
+      exported_chunk.SetChildCardinality(count);
 
-    // route the rows to their exported partitions. rows of one source partition
-    // can only go to the partitions covering the same hash prefix, so the
-    // number of targets is small
-    const auto hashes =
-      FlatVector::GetData<hash_t>(group_chunk.data[hash_col_idx]);
-    idx_t partition_of[STANDARD_VECTOR_SIZE];
-    for (idx_t i = 0; i < count; i++) {
-      partition_of[i] =
-        RadixPartitioning::ApplyMask(hashes[i], exported_radix_bits);
-    }
-    idx_t routed = 0;
-    while (routed < count) {
-      // find the first row that has not been routed yet, and route all rows of
-      // its partition
-      idx_t partition_idx = DConstants::INVALID_INDEX;
-      idx_t sel_count = 0;
+      // route the rows to their exported partitions. rows of one source
+      // partition can only go to the partitions covering the same hash prefix,
+      // so the number of targets is small
+      const auto hashes =
+        FlatVector::GetData<hash_t>(group_chunk.data[hash_col_idx]);
+      idx_t partition_of[STANDARD_VECTOR_SIZE];
       for (idx_t i = 0; i < count; i++) {
-        if (partition_of[i] == DConstants::INVALID_INDEX) {
-          continue;
-        }
-        if (partition_idx == DConstants::INVALID_INDEX) {
-          partition_idx = partition_of[i];
-        }
-        if (partition_of[i] == partition_idx) {
-          sel.set_index(sel_count++, i);
-          partition_of[i] = DConstants::INVALID_INDEX;
-        }
+        partition_of[i] =
+          RadixPartitioning::ApplyMask(hashes[i], exported_radix_bits);
       }
-      routed += sel_count;
-      auto& target = exported[partition_idx];
-      if (!target) {
-        target = std::make_unique<ColumnDataCollection>(
-          BufferManager::GetBufferManager(context), exported_types);
+      idx_t routed = 0;
+      while (routed < count) {
+        // find the first row that has not been routed yet, and route all rows
+        // of its partition
+        idx_t partition_idx = DConstants::INVALID_INDEX;
+        idx_t sel_count = 0;
+        for (idx_t i = 0; i < count; i++) {
+          if (partition_of[i] == DConstants::INVALID_INDEX) {
+            continue;
+          }
+          if (partition_idx == DConstants::INVALID_INDEX) {
+            partition_idx = partition_of[i];
+          }
+          if (partition_of[i] == partition_idx) {
+            sel.set_index(sel_count++, i);
+            partition_of[i] = DConstants::INVALID_INDEX;
+          }
+        }
+        routed += sel_count;
+        auto& target = exported[partition_idx];
+        if (!target) {
+          target = std::make_unique<ColumnDataCollection>(
+            BufferManager::GetBufferManager(context), exported_types);
+        }
+        if (sel_count == count) {
+          target->Append(exported_chunk);
+          break;
+        }
+        target_chunk.Reset();
+        target_chunk.Slice(exported_chunk, sel, sel_count);
+        target->Append(target_chunk);
       }
-      if (sel_count == count) {
-        target->Append(exported_chunk);
-        break;
-      }
-      target_chunk.Reset();
-      target_chunk.Slice(exported_chunk, sel, sel_count);
-      target->Append(target_chunk);
     }
   }
 }

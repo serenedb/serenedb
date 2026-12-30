@@ -1544,17 +1544,10 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
   auto exported_radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(
     lstate.abandoned_exported_data.size());
   ArenaAllocator scratch_allocator(Allocator::Get(context));
-  auto& partitions = lstate.abandoned_data->GetPartitions();
-  for (idx_t partition_idx = 0; partition_idx < partition_count;
-       partition_idx++) {
-    auto& partition = *partitions[partition_idx];
-    if (partition.Count() == 0) {
-      continue;
-    }
-    AggregateStateSpilling::ExportStates(
-      context, gstate.radix_ht.GetLayout(), *gstate.spill_plan, partition,
-      lstate.abandoned_exported_data, exported_radix_bits, scratch_allocator);
-  }
+  AggregateStateSpilling::ExportStates(
+    context, gstate.radix_ht.GetLayout(), *gstate.spill_plan,
+    lstate.abandoned_data->GetPartitions(), lstate.abandoned_exported_data,
+    exported_radix_bits, scratch_allocator);
   // The finalize phase imports and combines one exported partition at a time,
   // so their size must stay well below the memory limit: grow the exported
   // partitions when they get too big

@@ -44,7 +44,8 @@ class AggregateStateSpilling {
   //! Serializes native rows into hash-partitioned column collections
   static void ExportStates(
     ClientContext& context, const TupleDataLayout& layout,
-    const AggregateStateSpillPlan& plan, TupleDataCollection& source,
+    const AggregateStateSpillPlan& plan,
+    std::span<const std::unique_ptr<TupleDataCollection>> sources,
     std::span<std::unique_ptr<ColumnDataCollection>> exported,
     idx_t exported_radix_bits, ArenaAllocator& allocator);
   //! Imports and combines one chunk of exported states at a time

@@ -13,7 +13,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"

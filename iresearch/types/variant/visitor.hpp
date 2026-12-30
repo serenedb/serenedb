@@ -26,7 +26,8 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -151,8 +152,9 @@ class VariantVisitor {
 
   static void CheckDepth(idx_t depth) {
     if (depth >= MAX_RECURSION_DEPTH) {
-      throw InvalidInputException(
-        "VARIANT exceeds maximum recursion depth of %d", MAX_RECURSION_DEPTH);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("VARIANT exceeds maximum recursion depth of ",
+                              MAX_RECURSION_DEPTH));
     }
   }
 
@@ -215,8 +217,9 @@ class VariantVisitor {
       case VariantLogicalType::DECIMAL: {
         const auto decimal = value.GetDecimal();
         if (decimal.width > DecimalWidth<hugeint_t>::max) {
-          throw InternalException("Can't handle decimal of width: %d",
-                                  decimal.width);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Can't handle decimal of width: ", decimal.width));
         }
         return irs::Resolve<DecimalTypes>(
           decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
@@ -230,8 +233,10 @@ class VariantVisitor {
         return value.VisitNested(type_id == VariantLogicalType::OBJECT, depth,
                                  std::forward<Args>(args)...);
       default:
-        throw InternalException("VariantLogicalType(%s) not handled",
-                                magic_enum::enum_name(type_id));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("VariantLogicalType(", magic_enum::enum_name(type_id),
+                  ") not handled"));
     }
   }
 };

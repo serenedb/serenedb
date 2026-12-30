@@ -22,9 +22,10 @@
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/spatial/util/binary_reader.hpp"
 #include "server/function/spatial/util/binary_writer.hpp"
@@ -47,7 +48,8 @@ struct Header {
 
 Header ReadHeader(BinaryReader& reader) {
   if (reader.Read<uint8_t>() != 1) {
-    throw std::runtime_error("Only little-endian WKB is supported");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("Only little-endian WKB is supported"));
   }
   const WKBTypeCode type_code(reader.Read<uint32_t>());
   return Header{type_code.type_id, GetDimensions(type_code.GetVertexType())};
@@ -162,7 +164,8 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       ReadCollectionParts(reader, out);
     } break;
     default:
-      throw std::runtime_error("Unsupported geometry type in GEOMETRY blob");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("Unsupported geometry type in GEOMETRY blob"));
   }
 }
 

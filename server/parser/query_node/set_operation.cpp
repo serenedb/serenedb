@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -35,7 +37,8 @@ std::string SetOperationNode::ToString() const {
       case SetOperationType::INTERSECT:
         return setop_all ? "INTERSECT ALL" : "INTERSECT";
       default:
-        throw InternalException("Unsupported set operation type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported set operation type"));
     }
   };
   const auto rest = absl::StrJoin(

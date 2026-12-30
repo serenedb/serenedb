@@ -92,9 +92,10 @@ struct ICUDateFunc : ICUHelpers {
       return calendar.get();
     }
 
-    void Fail(std::string_view error, std::string_view subtype = {}) {
+    void Fail(std::string_view error,
+              int errcode = ERRCODE_DATETIME_VALUE_OUT_OF_RANGE) {
       all_converted = false;
-      HandleCastError::AssignError(error, parameters, subtype);
+      HandleCastError::AssignError(error, parameters, errcode);
     }
 
     bool AllConverted() const { return all_converted; }

@@ -12,7 +12,7 @@ foreach format csv text binary json parquet
 statement error
 COPY closed TO '${__TEST_DIR__}/failed_close.${format}' (FORMAT ${format});
 ----
-db error: ERROR: Could not close file "${__TEST_DIR__}/failed_close.${format}": No space left on device
+<REGEX>:.*ERROR: Could not close file ".*/failed_close[.](csv|text|binary|json|parquet)": No space left on device.*
 
 
 endloop
@@ -20,7 +20,7 @@ endloop
 statement error
 COPY closed TO '${__TEST_DIR__}/failed_close.csv.gz' (FORMAT csv, COMPRESSION gzip);
 ----
-db error: ERROR: Could not close file "${__TEST_DIR__}/failed_close.csv.gz": No space left on device
+<REGEX>:.*ERROR: Could not close file ".*/failed_close[.]csv[.]gz": No space left on device.*
 
 
 # Reading a file is not affected, and neither is an error that ends a statement before.
@@ -42,7 +42,10 @@ statement ok
 SET temp_directory = '${__TEST_DIR__}/failed_close_temp';
 
 statement ok
-SET memory_limit = '30MB';
+SET threads = 2;
+
+statement ok
+SET memory_limit = '60MB';
 
 statement error
 SELECT count(*) FROM (SELECT DISTINCT repeat(i::VARCHAR, 20) AS t FROM range(3000000) r(i));
@@ -57,10 +60,13 @@ count
 0
 
 statement ok
-SET sdb_faults = '';
+RESET sdb_faults;
 
 statement ok
 RESET memory_limit;
+
+statement ok
+RESET threads;
 
 statement count 5000
 COPY closed TO '${__TEST_DIR__}/closed.csv' (FORMAT csv, HEADER);

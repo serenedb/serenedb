@@ -72,45 +72,14 @@ void QueryGraphEdges::CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
   info->neighbors.push_back(std::move(n));
 }
 
-void QueryGraphEdges::EnumerateNeighborsDFS(
-  JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-  const std::function<bool(NeighborInfo&)>& callback) const {
-  for (auto& neighbor : info.get().neighbors) {
-    if (callback(*neighbor)) {
-      return;
-    }
-  }
-
-  for (idx_t node_index = index; node_index < node.count; ++node_index) {
-    auto iter = info.get().children.find(node.relations[node_index]);
-    if (iter != info.get().children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
-      EnumerateNeighborsDFS(node, new_info, node_index + 1, callback);
-    }
-  }
-}
-
-void QueryGraphEdges::EnumerateNeighbors(
-  JoinRelationSet& node,
-  const std::function<bool(NeighborInfo&)>& callback) const {
-  for (idx_t j = 0; j < node.count; j++) {
-    auto iter = root.children.find(node.relations[j]);
-    if (iter != root.children.end()) {
-      std::reference_wrapper<QueryEdge> new_info = *iter->second;
-      EnumerateNeighborsDFS(node, new_info, j + 1, callback);
-    }
-  }
-}
-
 std::vector<RelationIndex> QueryGraphEdges::GetNeighbors(
   JoinRelationSet& node, const irs::DynamicBitset& exclusion_set) const {
   std::vector<RelationIndex> neighbors;
-  EnumerateNeighbors(node, [&](NeighborInfo& info) -> bool {
+  EnumerateNeighbors(node, [&](NeighborInfo& info) {
     const auto relation = info.neighbor->relations[0];
     if (!exclusion_set.test(relation.index)) {
       neighbors.push_back(relation);
     }
-    return false;
   });
   irs::containers::SortUnique(neighbors);
   return neighbors;
@@ -120,11 +89,10 @@ const std::vector<std::reference_wrapper<NeighborInfo>>
 QueryGraphEdges::GetConnections(JoinRelationSet& node,
                                 JoinRelationSet& other) const {
   std::vector<std::reference_wrapper<NeighborInfo>> connections;
-  EnumerateNeighbors(node, [&](NeighborInfo& info) -> bool {
+  EnumerateNeighbors(node, [&](NeighborInfo& info) {
     if (JoinRelationSet::IsSubset(other, *info.neighbor)) {
       connections.push_back(info);
     }
-    return false;
   });
   return connections;
 }

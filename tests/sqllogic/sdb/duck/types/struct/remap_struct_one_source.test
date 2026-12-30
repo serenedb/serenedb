@@ -14,5 +14,5 @@ remapped
 (1,1)
 
 
-statement error Can't remap "x" to both INTEGER and VARCHAR
+statement error Can't remap "x" to both (INTEGER and VARCHAR|VARCHAR and INTEGER)
 SELECT remap_struct({'x': 1}, NULL::STRUCT(a INTEGER, b VARCHAR), {'a': 'x', 'b': 'x'}, NULL);

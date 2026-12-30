@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
 #include <absl/hash/stable_hash.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <cstdint>
@@ -258,6 +259,18 @@ TEST(Hash, RowsArePinnedAndHashLikeTheirValues) {
   EXPECT_EQ(digest, 0x36734a505a9fa9f6ULL);
 }
 
+TEST(Hash, PlainValuesHashLikeTheirColumn) {
+  Rows rows;
+  for (const auto& column : rows.Columns().first(kKinds)) {
+    std::vector<duckdb::hash_t> hashes(kRows);
+    duckdb::VectorOperations::Hash(column.GetType().InternalType(),
+                                   duckdb::FlatVector::GetData(column), kRows,
+                                   hashes.data());
+    EXPECT_EQ(hashes, HashAll({&column, 1}, kRows))
+      << column.GetType().ToString();
+  }
+}
+
 TEST(Hash, NullsHashAsOneWordOfTheirRow) {
   Rows rows{true};
   const auto columns = rows.Columns();
@@ -272,6 +285,28 @@ TEST(Hash, NullsHashAsOneWordOfTheirRow) {
           << "first " << first << " count " << count << " row " << row;
       }
     }
+  }
+}
+
+TEST(Hash, HashesOfLongValuesTakeTheirPlaceInARow) {
+  Rows rows{true};
+  const auto columns = rows.Columns();
+  std::vector<duckdb::Vector> hashed;
+  size_t replaced = 0;
+  for (const auto& column : columns) {
+    if (!duckdb::VectorOperations::AddsItsHashToRow(column.GetType())) {
+      hashed.push_back(duckdb::Vector::Ref(column));
+      continue;
+    }
+    auto& hashes = hashed.emplace_back(duckdb::LogicalType::HASH, kRows);
+    duckdb::VectorOperations::Hash(column, hashes, kRows);
+    ++replaced;
+  }
+  EXPECT_EQ(replaced, columns.size() / kKinds * 2);
+  for (size_t count = 2; count <= columns.size(); ++count) {
+    EXPECT_EQ(HashAll(std::span{hashed}.first(count), kRows),
+              HashAll(columns.first(count), kRows))
+      << count;
   }
 }
 
@@ -472,6 +507,149 @@ TEST(Hash, NestedEqualWhateverTheVectorShape) {
       }
     }
   }
+}
+
+TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  constexpr size_t kInArray = 3;
+  const auto text_of = [](size_t list, size_t i) {
+    return i % 5 == 4 ? Value{LogicalType::VARCHAR}
+                      : Value{absl::StrCat(
+                          i % 2 == 0 ? "" : "longer than twelve bytes ", list,
+                          " ", i)};
+  };
+  const auto texts_of = [&](size_t list, size_t size) {
+    std::vector<Value> texts;
+    for (size_t i = 0; i < size; ++i) {
+      texts.push_back(text_of(list, i));
+    }
+    return texts;
+  };
+  const auto texts = LogicalType::LIST(LogicalType::VARCHAR);
+  const auto list_of_texts = [&](size_t list) {
+    return Value::LIST(LogicalType::VARCHAR, texts_of(list, list % 7 * 3));
+  };
+  const auto list_of_numbers = [](size_t list) {
+    std::vector<Value> numbers;
+    for (size_t i = 0; i < list % 7 * 3; ++i) {
+      numbers.push_back(i % 5 == 4 ? Value{LogicalType::DOUBLE}
+                                   : Value::DOUBLE(i == 0 ? -0.0 : list + i));
+    }
+    return Value::LIST(LogicalType::DOUBLE, std::move(numbers));
+  };
+  const auto array_of_texts = [&](size_t list) {
+    return Value::ARRAY(LogicalType::VARCHAR, texts_of(list, kInArray));
+  };
+  const auto list_of_lists = [&](size_t list) {
+    return Value::LIST(texts, {list_of_texts(list), Value{texts},
+                               list_of_texts(list + 1)});
+  };
+  const auto expect_equal_among = [&](size_t count, const LogicalType& type,
+                                      const auto& value_of) {
+    SCOPED_TRACE(absl::StrCat(count, " of ", type.ToString()));
+    duckdb::Vector lists{type, count};
+    duckdb::FlatVector::SetSize(lists, count);
+    for (size_t i = 0; i < count; ++i) {
+      lists.SetValue(i, i % 9 == 8 ? Value{type} : value_of(i));
+    }
+    duckdb::SelectionVector shuffled{kRows};
+    std::vector<duckdb::Vector> flat;
+    duckdb::FlatVector::SetSize(flat.emplace_back(type, kRows), kRows);
+    for (duckdb::idx_t i = 0; i < kRows; ++i) {
+      shuffled.set_index(i, i * 7919 % count);
+      flat[0].SetValue(i, lists.GetValue(shuffled.get_index(i)));
+    }
+    std::vector<duckdb::Vector> dictionary;
+    dictionary.emplace_back(lists, shuffled, kRows);
+    ASSERT_EQ(dictionary[0].GetVectorType(),
+              duckdb::VectorType::DICTIONARY_VECTOR);
+    const auto expected = HashAll(flat, kRows);
+    EXPECT_EQ(HashAll(dictionary, kRows), expected);
+
+    duckdb::SelectionVector every_third{kRows / 3};
+    for (duckdb::idx_t i = 0; i < kRows / 3; ++i) {
+      every_third.set_index(i, 3 * i + 1);
+    }
+    duckdb::Vector hashes{LogicalType::HASH, kRows};
+    duckdb::VectorOperations::Hash(dictionary[0], hashes, every_third,
+                                   kRows / 3);
+    for (duckdb::idx_t i = 0; i < kRows / 3; ++i) {
+      ASSERT_EQ(
+        duckdb::FlatVector::GetData<duckdb::hash_t>(hashes)[3 * i + 1],
+        expected[3 * i + 1])
+        << i;
+    }
+
+    std::vector<duckdb::Vector> flattened;
+    flattened.push_back(duckdb::Vector::Ref(dictionary[0]));
+    flattened[0].Flatten();
+    EXPECT_EQ(HashAll(flattened, kRows), expected);
+
+    Rows rows;
+    for (auto* columns : {&dictionary, &flat, &flattened}) {
+      columns->push_back(duckdb::Vector::Ref(rows.Columns()[0]));
+    }
+    const auto expected_rows = HashAll(flat, kRows);
+    EXPECT_EQ(HashAll(dictionary, kRows), expected_rows);
+    EXPECT_EQ(HashAll(flattened, kRows), expected_rows);
+  };
+  const auto expect_equal = [&](const LogicalType& type, const auto& value_of) {
+    for (const size_t count : {size_t{40}, size_t{kRows}}) {
+      expect_equal_among(count, type, value_of);
+    }
+  };
+  expect_equal(texts, list_of_texts);
+  expect_equal(LogicalType::LIST(LogicalType::DOUBLE), list_of_numbers);
+  expect_equal(LogicalType::ARRAY(LogicalType::VARCHAR, kInArray),
+               array_of_texts);
+  expect_equal(LogicalType::LIST(texts), list_of_lists);
+  for (const auto& element :
+       {LogicalType{LogicalType::BIGINT}, LogicalType{LogicalType::INTEGER},
+        LogicalType{LogicalType::DOUBLE}, LogicalType{LogicalType::HUGEINT},
+        LogicalType{LogicalType::VARCHAR}}) {
+    for (const size_t size : {1, 2}) {
+      const auto empty_or_full = [&](size_t list) {
+        std::vector<Value> values;
+        for (size_t i = 0; i < (list % 4 == 1 ? 0 : size); ++i) {
+          values.push_back(list % 5 == 3 && i == 0
+                             ? Value{element}
+                             : Value{absl::StrCat(list * 1000003 + i)}
+                                 .DefaultCastAs(element));
+        }
+        return Value::LIST(element, std::move(values));
+      };
+      expect_equal(LogicalType::LIST(element), empty_or_full);
+    }
+    const auto one_value = [&](size_t list) {
+      return Value::ARRAY(
+        element, {Value{absl::StrCat(list)}.DefaultCastAs(element)});
+    };
+    expect_equal(LogicalType::ARRAY(element, 1), one_value);
+  }
+}
+
+TEST(Hash, RepeatedTextsHashLikeOnesThatAreNot) {
+  constexpr size_t kTexts = 30;
+  duckdb::Vector texts{duckdb::LogicalType::VARCHAR, kTexts};
+  duckdb::FlatVector::SetSize(texts, kTexts);
+  for (size_t i = 0; i < kTexts; ++i) {
+    texts.SetValue(
+      i, i % 7 == 3 ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                    : duckdb::Value{absl::StrCat(
+                        i % 2 == 0 ? "" : "longer than twelve bytes ", i)});
+  }
+  duckdb::SelectionVector in_runs{kRows};
+  duckdb::Vector flat{duckdb::LogicalType::VARCHAR, kRows};
+  duckdb::FlatVector::SetSize(flat, kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    in_runs.set_index(i, i / 5 % kTexts);
+    flat.SetValue(i, texts.GetValue(in_runs.get_index(i)));
+  }
+  const duckdb::Vector repeated{texts, in_runs, kRows};
+  ASSERT_EQ(repeated.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+  ASSERT_FALSE(duckdb::DictionaryVector::CanCacheHashes(repeated));
+  EXPECT_EQ(HashAll({&repeated, 1}, kRows), HashAll({&flat, 1}, kRows));
 }
 
 TEST(Hash, NestedValuesKeepEmptyAndNullApart) {

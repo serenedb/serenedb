@@ -38,15 +38,19 @@ namespace sdb::search {
 struct HashedKey {
   using absl_container_hash = irs::containers::KeptHash;
 
+  HashedKey() noexcept = default;
   explicit HashedKey(const duckdb::string_t& key) noexcept
-    : key{key}, hash{absl::StableHash(key)} {}
+    : HashedKey{key, absl::StableHash(key)} {}
+  HashedKey(const duckdb::string_t& key, uint64_t hash) noexcept
+    : key{key}, hash{hash} {}
 
   bool operator==(const HashedKey& other) const noexcept {
     return hash == other.hash && key == other.key;
   }
 
+  // A table finds out that a key is new before the key's bytes are copied
   mutable duckdb::string_t key;
-  uint64_t hash;
+  uint64_t hash = 0;
 };
 
 // The constraint keys of the rows a transaction still buffers, which have no

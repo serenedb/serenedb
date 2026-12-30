@@ -20,7 +20,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/entries_by_key.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -249,17 +249,16 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
       //! shredding, considering the overhead when only 10% of rows make use of
       //! the field
       child_list_t<LogicalType> field_types;
-      for (const auto* field :
-           irs::containers::EntriesByKey(object_data.fields)) {
-        if (field->first.empty()) {
+      for (auto& field : object_data.fields) {
+        if (field.first.empty()) {
           continue;
         }
         LogicalType child_type;
-        if (!ConstructShreddedType(field->second, child_type, depth + 1)) {
+        if (!ConstructShreddedType(field.second, child_type, depth + 1)) {
           // cannot shred on this field - skip
           continue;
         }
-        field_types.emplace_back(field->first, child_type);
+        field_types.emplace_back(field.first, child_type);
       }
       if (field_types.empty()) {
         // no field types to shred on - avoid shredding

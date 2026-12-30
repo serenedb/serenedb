@@ -20,14 +20,9 @@
 
 #pragma once
 
-#include <absl/hash/stable_hash.h>
-
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <cstring>
-#include <span>
-#include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -46,78 +41,6 @@ bool ListKeys::Node::RangeValid(uint64_t e, uint64_t length) const {
     }
   }
   return true;
-}
-
-template<typename H>
-H ListKeys::Node::Hash(H h, uint64_t e) const {
-  if (!Valid(e)) {
-    return H::combine(std::move(h), false);
-  }
-  switch (kind) {
-    case Kind::Fixed:
-      return H::combine_contiguous(std::move(h), At(e), width);
-    case Kind::String:
-      return H::combine(std::move(h), Text(e));
-    case Kind::Struct:
-      for (const auto& child : children) {
-        h = child.Hash(std::move(h), e);
-      }
-      return h;
-    case Kind::List: {
-      const auto& entry = Entry(e);
-      return children[0].HashRange(H::combine(std::move(h), entry.length),
-                                   entry.offset, entry.length);
-    }
-    case Kind::Array:
-      return children[0].HashRange(std::move(h), Index(e) * width, width);
-  }
-  SDB_UNREACHABLE();
-}
-
-template<typename H>
-H ListKeys::Node::HashFixedRange(H h, uint64_t e, uint64_t length) const {
-  if (flat) {
-    const auto* at = format.data + e * width;
-    for (uint64_t k = 0; k < length; k += kHashedTogether) {
-      const auto take = std::min(kHashedTogether, length - k);
-      h = H::combine_contiguous(std::move(h), at + k * width, take * width);
-    }
-    return h;
-  }
-  std::array<duckdb::data_t, kHashedTogether * kMaxHashedWidth> gathered;
-  for (uint64_t k = 0; k < length; k += kHashedTogether) {
-    const auto take = std::min(kHashedTogether, length - k);
-    for (uint64_t i = 0; i < take; ++i) {
-      std::memcpy(gathered.data() + i * width, At(e + k + i), width);
-    }
-    h = H::combine_contiguous(std::move(h), gathered.data(), take * width);
-  }
-  return h;
-}
-
-template<typename H>
-H ListKeys::Node::HashRange(H h, uint64_t e, uint64_t length) const {
-  if (kind == Kind::Struct && RangeValid(e, length)) {
-    for (const auto& child : children) {
-      h = child.HashRange(std::move(h), e, length);
-    }
-    return h;
-  }
-  if (kind == Kind::Fixed && RangeValid(e, length)) {
-    return HashFixedRange(std::move(h), e, length);
-  }
-  if (all_valid && flat && kind == Kind::String) {
-    const std::span texts{
-      reinterpret_cast<const duckdb::string_t*>(format.data) + e, length};
-    for (const auto& text : texts) {
-      h = H::combine(std::move(h), text);
-    }
-    return h;
-  }
-  for (uint64_t k = e; k < e + length; ++k) {
-    h = Hash(std::move(h), k);
-  }
-  return h;
 }
 
 bool ListKeys::Node::Equal(uint64_t e, const Node& other, uint64_t f) const {
@@ -184,22 +107,6 @@ bool ListKeys::Node::EqualRange(uint64_t e, const Node& other, uint64_t f,
   return true;
 }
 
-struct ListKeys::Range {
-  const Node& node;
-  uint64_t offset;
-  uint64_t length;
-
-  template<typename H>
-  friend H AbslHashValue(H h, const Range& range) {
-    return range.node.HashRange(std::move(h), range.offset, range.length);
-  }
-};
-
-IRS_FORCE_INLINE uint64_t ListKeys::Hash(uint64_t offset,
-                                         uint64_t length) const {
-  return absl::StableHash(Range{_chunks[kSource], offset, length});
-}
-
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,
                                       uint64_t source_offset,
                                       uint64_t length) const {
@@ -221,26 +128,6 @@ IRS_FORCE_INLINE bool ListIngest::Matches(
   return r.length == entry.length &&
          (entry.length == 0 ||
           _keys.Equal(r.chunk, r.offset, entry.offset, entry.length));
-}
-
-IRS_FORCE_INLINE bool ListIngest::IsNew(const duckdb::list_entry_t& entry,
-                                        uint64_t hash, uint32_t& rep) {
-  if (entry.length > STANDARD_VECTOR_SIZE) {
-    rep = kNoRep;
-    return true;
-  }
-  const auto head =
-    _heads.try_emplace(containers::HashKey{hash}, kNoRep).first;
-  for (rep = head->second; rep != kNoRep; rep = _reps[rep].next) {
-    if (Matches(rep, entry)) {
-      return false;
-    }
-  }
-  rep = static_cast<uint32_t>(_reps.size());
-  _reps.emplace_back(entry.offset, ListKeys::kSource, entry.length,
-                     _next_code - _code_base, head->second);
-  head->second = rep;
-  return true;
 }
 
 }  // namespace irs

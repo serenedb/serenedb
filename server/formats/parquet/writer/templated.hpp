@@ -254,11 +254,21 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     const auto* data_ptr = FlatVector::GetData<SRC>(vector);
     const auto& validity = FlatVector::Validity(vector);
     auto& indices = state.dictionary_indices;
+    // a row can hold any number of values in a list, too many to keep their
+    // indices until they are written
+    const bool keeps_indices = MaxRepeat() == 0;
     const auto insert = [&](std::span<const SRC> values) {
+      if (!keeps_indices) {
+        state.dictionary.template Insert<true>(values, [](uint32_t) {});
+        return;
+      }
       const auto first_index = indices.size();
+      indices.reserve(NumericCast<size_t>(state.row_group.num_rows));
       indices.resize(first_index + values.size());
-      state.dictionary.template Insert<true>(values,
-                                             indices.data() + first_index);
+      state.dictionary.template Insert<true>(
+        values, [next = indices.data() + first_index](uint32_t index) mutable {
+          *next++ = index;
+        });
     };
 
     if (validity.CannotHaveNull()) {
@@ -377,6 +387,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     // flush the dictionary page and add it to the to-be-written pages
     auto dictionary_size = state.dictionary.GetSize();
     WriteDictionary(state, state.dictionary.TakeTargetData(), dictionary_size);
+    state.dictionary.Reset();
+    irs::containers::FreeMemory(state.dictionary_indices);
     // bloom filter will be queued for writing in
     // ParquetWriter::BufferBloomFilter one level up
   }

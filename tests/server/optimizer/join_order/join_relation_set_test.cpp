@@ -45,6 +45,10 @@ Relations RandomRelations(std::mt19937_64& random) {
   for (auto count = random() % 6; count != 0; --count) {
     relations.emplace_back(random() % range);
   }
+  return relations;
+}
+
+Relations Sorted(Relations relations) {
   irs::containers::SortUnique(relations);
   return relations;
 }
@@ -53,10 +57,11 @@ TEST(JoinRelationSetTest, AnswersAsSortedListsOfRelationsDo) {
   std::mt19937_64 random{20261230};
   duckdb::JoinRelationSetManager sets;
   for (int step = 0; step < 20'000; ++step) {
-    const auto a = RandomRelations(random);
-    const auto b = RandomRelations(random);
-    const auto c = RandomRelations(random);
-    auto& left = sets.GetJoinRelation(a);
+    const auto in_any_order = RandomRelations(random);
+    const auto a = Sorted(in_any_order);
+    const auto b = Sorted(RandomRelations(random));
+    const auto c = Sorted(RandomRelations(random));
+    auto& left = sets.GetJoinRelation(in_any_order);
     auto& right = sets.GetJoinRelation(b);
     auto& other = sets.GetJoinRelation(c);
 
@@ -69,8 +74,11 @@ TEST(JoinRelationSetTest, AnswersAsSortedListsOfRelationsDo) {
     absl::c_set_union(a, b, std::back_inserter(both));
     Relations common;
     absl::c_set_intersection(a, b, std::back_inserter(common));
+    Relations rest;
+    absl::c_set_difference(a, b, std::back_inserter(rest));
     ASSERT_EQ(&sets.Union(left, right), &sets.GetJoinRelation(both));
     ASSERT_EQ(&sets.Intersection(left, right), &sets.GetJoinRelation(common));
+    ASSERT_EQ(&sets.Difference(left, right), &sets.GetJoinRelation(rest));
 
     ASSERT_EQ(JoinRelationSet::Intersects(left, right), !common.empty());
     ASSERT_EQ(JoinRelationSet::IsSubset(left, right), common == b);

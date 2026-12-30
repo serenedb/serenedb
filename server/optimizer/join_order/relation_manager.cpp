@@ -946,14 +946,13 @@ static bool BindingsAreSubset(const column_binding_set_t& bindings,
 
 optional_ptr<JoinRelationSet> RelationManager::GetJoinRelations(
   column_binding_set_t& column_bindings, JoinRelationSetManager& set_manager) {
-  optional_ptr<JoinRelationSet> ret = set_manager.GetEmptyJoinRelationSet();
-  for (auto& binding : column_bindings) {
+  std::vector<RelationIndex> relations;
+  relations.reserve(column_bindings.size());
+  for (const auto& binding : column_bindings) {
     // binding.table_index stores a RelationIndex wrapped in a TableIndex
-    optional_ptr<JoinRelationSet> binding_set =
-      set_manager.GetJoinRelation(RelationIndex(binding.table_index.index));
-    ret = set_manager.Union(*ret, *binding_set);
+    relations.emplace_back(binding.table_index.index);
   }
-  return *ret;
+  return set_manager.GetJoinRelation(relations);
 }
 
 bool RelationManager::ExtractBindings(

@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -462,13 +463,39 @@ class AlpRdCompressionState {
            kExceptionsCountSize;
   }
 
+  void EncodeLeftParts(std::span<const uint16_t> left_parts,
+                       uint16_t* IRS_RESTRICT left_codes) {
+    const uint16_t exception = _dictionary.actual_dictionary_size;
+    std::array<uint16_t, kMaxDictionarySize> dictionary;
+    dictionary.fill(_dictionary.left_parts_dict[0]);
+    std::copy_n(_dictionary.left_parts_dict, exception, dictionary.begin());
+    uint16_t exceptions = 0;
+    for (size_t i = 0; i < left_parts.size(); ++i) {
+      auto code = exception;
+      for (uint16_t k = kMaxDictionarySize; k-- != 0;) {
+        code = left_parts[i] == dictionary[k] ? k : code;
+      }
+      left_codes[i] = code;
+      exceptions += code == exception;
+    }
+    _exceptions_count = exceptions;
+    if (exceptions == 0) {
+      return;
+    }
+    size_t at = 0;
+    for (size_t i = 0; i < left_parts.size(); ++i) {
+      _exceptions[at] = left_parts[i];
+      _exceptions_positions[at] = static_cast<uint16_t>(i);
+      at += left_codes[i] == exception;
+    }
+  }
+
   void CompressVectorData() {
     ABSL_CACHELINE_ALIGNED uint64_t right_parts[kVectorSize];
     ABSL_CACHELINE_ALIGNED uint16_t left_parts[kVectorSize];
     ABSL_CACHELINE_ALIGNED uint16_t left_codes[kVectorSize];
     const auto right_bit_width = _dictionary.right_bit_width;
     const auto left_bit_width = _dictionary.left_bit_width;
-    const uint16_t actual_dictionary_size = _dictionary.actual_dictionary_size;
 
     for (idx_t i = 0; i < _vector_idx; ++i) {
       const Exact tmp = _input_vector[i];
@@ -476,20 +503,7 @@ class AlpRdCompressionState {
       left_parts[i] = static_cast<uint16_t>(tmp >> right_bit_width);
     }
 
-    std::fill_n(left_codes, _vector_idx, actual_dictionary_size);
-    for (uint16_t code = 0; code < actual_dictionary_size; ++code) {
-      const auto left_part = _dictionary.left_parts_dict[code];
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        left_codes[i] = left_parts[i] == left_part ? code : left_codes[i];
-      }
-    }
-    uint16_t exceptions = 0;
-    for (idx_t i = 0; i < _vector_idx; ++i) {
-      _exceptions[exceptions] = left_parts[i];
-      _exceptions_positions[exceptions] = static_cast<uint16_t>(i);
-      exceptions += left_codes[i] == actual_dictionary_size;
-    }
-    _exceptions_count = exceptions;
+    EncodeLeftParts({left_parts, _vector_idx}, left_codes);
 
     _right_bit_packed_size = duckdb::BitpackingPrimitives::GetRequiredSize(
       _vector_idx, right_bit_width);

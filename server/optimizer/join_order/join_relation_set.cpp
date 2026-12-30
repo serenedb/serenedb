@@ -13,69 +13,99 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-
 #include "iresearch/utils/containers/find_or_make.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace duckdb {
+namespace {
 
-JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
-  : relations(
-      std::make_unique_for_overwrite<RelationIndex[]>(relations.size())),
-    count(relations.size()),
-    _bits(relations.empty() ? 0 : relations.back().index / 64 + 1) {
-  absl::c_copy(relations, this->relations.get());
-  for (const auto relation : relations) {
-    _bits[relation.index / 64] |= uint64_t{1} << (relation.index % 64);
+void Add(JoinRelationSet::Bits& bits, RelationIndex relation) {
+  SDB_ASSERT(relation.IsValid());
+  const auto word = relation.index / JoinRelationSet::RELATIONS_PER_WORD;
+  if (word >= bits.size()) {
+    bits.resize(word + 1);
   }
+  irs::SetBit(bits[word], relation.index % JoinRelationSet::RELATIONS_PER_WORD);
+}
+
+JoinRelationSet::Bits BitsOf(const auto& relations) {
+  JoinRelationSet::Bits bits;
+  for (const RelationIndex relation : relations) {
+    Add(bits, relation);
+  }
+  return bits;
+}
+
+void RemoveLastZeros(JoinRelationSet::Bits& bits) {
+  while (!bits.empty() && bits.back() == 0) {
+    bits.pop_back();
+  }
+}
+
+}  // namespace
+
+JoinRelationSet::JoinRelationSet(const Bits& bits)
+  : count(irs::CountBits(bits.data(), bits.size())), _bits(bits) {
+  SDB_ASSERT(bits.empty() || bits.back() != 0);
+  relations = std::make_unique_for_overwrite<RelationIndex[]>(count);
+  auto* next = relations.get();
+  for (size_t i = 0; i < bits.size(); ++i) {
+    irs::ForEachSetBit(bits[i], [&](uint32_t bit) {
+      *next++ = RelationIndex(i * RELATIONS_PER_WORD + bit);
+    });
+  }
+}
+
+JoinRelationSet& JoinRelationSetManager::GetSet(const Bits& bits) {
+  return **irs::containers::FindOrMake(
+    _sets, bits, [&] { return std::make_unique<JoinRelationSet>(bits); });
+}
+
+JoinRelationSet& JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
+  Bits bits;
+  Add(bits, index);
+  return GetSet(bits);
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
   std::span<const RelationIndex> relations) {
-  return **irs::containers::FindOrMake(_sets, relations, [&] {
-    return std::make_unique<JoinRelationSet>(relations);
-  });
-}
-
-//! Create or get a JoinRelationSet from a single node with the given index
-JoinRelationSet& JoinRelationSetManager::GetJoinRelation(RelationIndex index) {
-  return GetJoinRelation(std::span<const RelationIndex>{&index, 1});
-}
-
-JoinRelationSet& JoinRelationSetManager::GetEmptyJoinRelationSet() {
-  if (!empty_relation_set) {
-    const irs::containers::FlatHashSet<RelationIndex> empty_bindings = {};
-    empty_relation_set = GetJoinRelation(empty_bindings);
-  }
-  return *empty_relation_set.get();
+  return GetSet(BitsOf(relations));
 }
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
-  const irs::containers::FlatHashSet<RelationIndex>& bindings) {
-  _sorted.assign(bindings.begin(), bindings.end());
-  absl::c_sort(_sorted);
-  return GetJoinRelation(_sorted);
+  const irs::containers::FlatHashSet<RelationIndex>& relations) {
+  return GetSet(BitsOf(relations));
 }
 
-RelationIndex* JoinRelationSetManager::Scratch(idx_t size) {
-  if (_sorted.size() < size) {
-    _sorted.resize(size);
+JoinRelationSet& JoinRelationSetManager::Union(const JoinRelationSet& left,
+                                               const JoinRelationSet& right) {
+  const bool is_left_longer = left.AsBits().size() > right.AsBits().size();
+  auto bits = is_left_longer ? left.AsBits() : right.AsBits();
+  const auto& shorter = is_left_longer ? right.AsBits() : left.AsBits();
+  for (size_t i = 0; i < shorter.size(); ++i) {
+    bits[i] |= shorter[i];
   }
-  return _sorted.data();
-}
-
-JoinRelationSet& JoinRelationSetManager::Union(JoinRelationSet& left,
-                                               JoinRelationSet& right) {
-  auto* begin = Scratch(left.count + right.count);
-  auto* end = absl::c_set_union(left.AsSpan(), right.AsSpan(), begin);
-  return GetJoinRelation(std::span<const RelationIndex>{begin, end});
+  return GetSet(bits);
 }
 
 JoinRelationSet& JoinRelationSetManager::Intersection(
   const JoinRelationSet& left, const JoinRelationSet& right) {
-  auto* begin = Scratch(std::min(left.count, right.count));
-  auto* end = absl::c_set_intersection(left.AsSpan(), right.AsSpan(), begin);
-  return GetJoinRelation(std::span<const RelationIndex>{begin, end});
+  auto bits = left.AsBits();
+  for (size_t i = 0; i < bits.size(); ++i) {
+    bits[i] &= right.Word(i);
+  }
+  RemoveLastZeros(bits);
+  return GetSet(bits);
+}
+
+JoinRelationSet& JoinRelationSetManager::Difference(
+  const JoinRelationSet& set, const JoinRelationSet& without) {
+  auto bits = set.AsBits();
+  for (size_t i = 0; i < bits.size(); ++i) {
+    bits[i] &= ~without.Word(i);
+  }
+  RemoveLastZeros(bits);
+  return GetSet(bits);
 }
 
 }  // namespace duckdb

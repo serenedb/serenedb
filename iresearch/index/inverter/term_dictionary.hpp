@@ -34,6 +34,7 @@
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/term_view.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace irs {
 
@@ -68,16 +69,18 @@ class TermDictionary : util::Noncopyable {
     SDB_ASSERT(n <= kBatch);
     SDB_ASSERT(n <= out_ids.size());
 
-    uint32_t hashes[kBatch];
-    for (size_t i = 0; i < n; ++i) {
-      hashes[i] = TermHash(terms[i]);
-    }
+    duckdb::hash_t hashes[kBatch];
+    duckdb::VectorOperations::Hash(duckdb::PhysicalType::VARCHAR,
+                                   duckdb::const_data_ptr_cast(terms.data()), n,
+                                   hashes);
+    const auto hashed = [&](size_t i) IRS_FORCE_INLINE {
+      return HashedTerm{terms[i], static_cast<uint32_t>(hashes[i])};
+    };
     for (size_t i = 0; i < n; ++i) [[likely]] {
       if (i + kPrefetchAhead < n) {
-        _map.prefetch(
-          HashedTerm{terms[i + kPrefetchAhead], hashes[i + kPrefetchAhead]});
+        _map.prefetch(hashed(i + kPrefetchAhead));
       }
-      out_ids[i] = InsertHashed({terms[i], hashes[i]});
+      out_ids[i] = InsertHashed(hashed(i));
     }
   }
 

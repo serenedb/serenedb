@@ -124,12 +124,6 @@ def generate_member_comparison(member, indent='\t'):
             f'{indent}\treturn false;',
             f'{indent}}}',
         ]
-    elif type_str == 'Value':
-        return [
-            f'{indent}if ({field_name}.type() != other_p.{field_name}.type() || ValueOperations::DistinctFrom({field_name}, other_p.{field_name})) {{',
-            f'{indent}\treturn false;',
-            f'{indent}}}',
-        ]
     elif is_expression_map(type_str):
         return generate_expression_map_comparison(field_name, indent)
     else:
@@ -305,10 +299,17 @@ def generate_subclass_copy(entry):
 # Hash generation
 # ---------------------------------------------------------------------------
 
+def generate_hashed_member(member):
+    field_name = get_member_field_name(member)
+    if member['type'].startswith('qualified_column_'):
+        return f'HashColumns({field_name})'
+    return field_name
+
+
 def get_hashed_fields(entry):
-    """Everything Equals compares, except a SELECT: nothing hashes one."""
+    """Everything Equals compares, except a SELECT, which only the comparison tells apart."""
     return ', '.join(
-        get_member_field_name(member)
+        generate_hashed_member(member)
         for member in entry.get('members', [])
         if member_should_be_compared(member) and member['type'] != 'SelectStatement*'
     )

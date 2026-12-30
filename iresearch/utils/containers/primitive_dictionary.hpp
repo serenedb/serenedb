@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
@@ -23,9 +22,12 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 
@@ -60,6 +62,18 @@ class PrimitiveDictionary {
 
   static uint32_t HashOf(const SRC& value) {
     return static_cast<uint32_t>(absl::StableHash(value));
+  }
+
+  static void HashesOf(std::span<const SRC> values, hash_t* hashes) {
+    auto type = GetTypeId<SRC>();
+    // told apart by their bits
+    if constexpr (std::is_same_v<SRC, FloatBits<float>>) {
+      type = PhysicalType::UINT32;
+    } else if constexpr (std::is_same_v<SRC, FloatBits<double>>) {
+      type = PhysicalType::UINT64;
+    }
+    VectorOperations::Hash(type, const_data_ptr_cast(values.data()),
+                           values.size(), hashes);
   }
 
   struct NoHash {};
@@ -125,15 +139,16 @@ class PrimitiveDictionary {
     return InsertHashed<ADD_TO_TARGET>(value, HashOf(value));
   }
 
-  //! Insert values into dictionary (if not full) and write their indices
-  template<bool ADD_TO_TARGET = false>
-  void Insert(std::span<const SRC> values, uint32_t* indices) {
-    std::array<uint32_t, HASHED_TOGETHER> hashes;
+  //! Insert values into dictionary (if not full) and pass on their indices
+  template<bool ADD_TO_TARGET = false, typename F>
+  void Insert(std::span<const SRC> values, F&& take_index) {
+    std::array<hash_t, HASHED_TOGETHER> hashes;
     while (!values.empty()) {
       const auto block = values.first(std::min(values.size(), hashes.size()));
-      absl::c_transform(block, hashes.begin(), HashOf);
+      HashesOf(block, hashes.data());
       for (idx_t i = 0; i < block.size(); i++) {
-        *indices++ = InsertHashed<ADD_TO_TARGET>(block[i], hashes[i]);
+        take_index(InsertHashed<ADD_TO_TARGET>(
+          block[i], static_cast<uint32_t>(hashes[i])));
       }
       values = values.subspan(block.size());
     }

@@ -105,21 +105,18 @@ bool ConnectionContext::IsPreparedStatementHandle(std::string_view name) {
 }
 
 std::string ConnectionContext::NewHandle() {
-  std::string handle;
-  do {
-    handle = absl::StrCat(kHandlePrefix, ++_handles);
-  } while (prepared_statements.contains(handle));
-  return handle;
+  return absl::StrCat(kHandlePrefix, ++_handles);
 }
 
 std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::HandleOf(
   std::shared_ptr<duckdb::PreparedStatementEntry> entry) {
   auto lock = LockContext();
   auto handle = NewHandle();
-  auto plan = entry->plan;
-  prepared_statements.try_emplace(handle, std::move(entry));
+  while (!prepared_statements.try_emplace(handle, entry).second) {
+    handle = NewHandle();
+  }
   return std::make_unique<duckdb::PreparedStatement>(
-    shared_from_this(), std::move(handle), std::move(plan));
+    shared_from_this(), std::move(handle), entry->plan);
 }
 
 std::shared_ptr<duckdb::PreparedStatementEntry> ConnectionContext::AddUnplanned(
@@ -143,6 +140,9 @@ std::unique_ptr<duckdb::PreparedStatement> ConnectionContext::PrepareInternal(
   ParameterTypes types, duckdb::optional_ptr<const duckdb::Identifier> name,
   bool failure_keeps_block) {
   auto handle = NewHandle();
+  while (prepared_statements.contains(handle)) {
+    handle = NewHandle();
+  }
   if (statement->type == duckdb::StatementType::TRANSACTION_STATEMENT) {
     AddUnplanned(duckdb::Identifier{handle}, std::move(statement));
   } else {

@@ -247,14 +247,10 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
     return false;
   }
 
-  std::vector<const GeometryColumns::value_type*> columns;
-  columns.reserve(geometry_columns.size());
-  for (const auto& column : geometry_columns) {
-    columns.push_back(&column);
-  }
-  absl::c_sort(columns, [](const auto* lhs, const auto* rhs) {
-    return lhs->second.insertion_index < rhs->second.insertion_index;
-  });
+  const auto primary = absl::c_min_element(
+    geometry_columns, [](const auto& lhs, const auto& rhs) {
+      return lhs.second.insertion_index < rhs.second.insertion_index;
+    });
 
   JSONStringWriter writer;
   writer.StartObject();
@@ -279,7 +275,7 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
 
   // Add the primary column
   writer.Key("primary_column");
-  writer.String(columns.front()->first);
+  writer.String(primary->first);
 
   // Add the columns
   writer.Key("columns");
@@ -287,8 +283,7 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
 
   JSONTreeParser crs_parser;
   JSONParseError crs_error;
-  for (const auto* entry : columns) {
-    const auto& [name, column] = *entry;
+  for (const auto& [name, column] : geometry_columns) {
     writer.Key(name);
     writer.StartObject();
     writer.Key("encoding");

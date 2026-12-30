@@ -62,6 +62,24 @@ using TermMap =
   containers::FlatHashMap<bstring, T,
                           absl::TransparentHash<bstring, bytes_view>>;
 
+//! The only table of `count` that isn't empty, or nullptr
+template<typename TableOf>
+auto OnlyFilled(size_t count, const TableOf& table_of)
+  -> decltype(&table_of(size_t{0})) {
+  decltype(&table_of(size_t{0})) only = nullptr;
+  for (size_t i = 0; i != count; ++i) {
+    const auto& table = table_of(i);
+    if (table.empty()) {
+      continue;
+    }
+    if (only) {
+      return nullptr;
+    }
+    only = &table;
+  }
+  return only;
+}
+
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {
     docs_with_term += meta.docs_count;

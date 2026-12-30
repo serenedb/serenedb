@@ -599,8 +599,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
 
   auto original_options = stmt.info->options;
   stmt.info->options.clear();
-  for (auto* option : irs::containers::EntriesByKey(original_options)) {
-    auto& [option_name, option_values] = *option;
+  for (auto& [option_name, option_values] : original_options) {
     if (option_name == "use_tmp_file") {
       parsed_options.use_tmp_file =
         GetBooleanArg(context, option_name, option_values);
@@ -1011,8 +1010,7 @@ void Binder::BindCopyOptions(CopyInfo& info) {
     info.file_path_expression.reset();
   }
   std::unique_ptr<ParsedExpression> partition_path;
-  for (auto* option : irs::containers::EntriesByKey(info.parsed_options)) {
-    auto& [option_name, option_expr] = *option;
+  for (auto& [option_name, option_expr] : info.parsed_options) {
     if (option_name == "partition_path") {
       // bound later against the partition columns
       if (!option_expr) {

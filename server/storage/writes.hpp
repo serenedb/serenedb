@@ -28,7 +28,10 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -44,10 +47,10 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
@@ -184,9 +187,11 @@ class ProposedKeys {
  public:
   static constexpr size_t kShards = 64;
 
+  using Keys = irs::containers::FlatHashSet<HashedKey>;
+
   struct Shard {
     mutable absl::Mutex mutex;
-    irs::containers::FlatHashSet<HashedKey> keys ABSL_GUARDED_BY(mutex);
+    Keys keys ABSL_GUARDED_BY(mutex);
     duckdb::StringHeap heap ABSL_GUARDED_BY(mutex);
 
     bool Insert(const HashedKey& key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
@@ -208,8 +213,13 @@ class ProposedKeys {
 class ConflictArbiter {
  public:
   struct Scratch {
+    static constexpr auto kNone = std::numeric_limits<size_t>::max();
+
     std::vector<connector::ConstraintKeyEncoder> encoders;
+    std::optional<duckdb::Vector> hashes;
     std::vector<std::optional<HashedKey>> keys;
+    // The arbiter that kept the last row out is asked first about the next one
+    size_t rejecting = kNone;
     std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
     std::vector<std::string_view> sorted;
     std::vector<uint32_t> rest;
@@ -255,7 +265,7 @@ class ConflictArbiter {
     Scratch& scratch, duckdb::idx_t count,
     absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
     const;
-  bool Propose(const Scratch& scratch,
+  bool Propose(Scratch& scratch,
                duckdb::idx_t row) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void ProposeByShard(
     Scratch& scratch, size_t arbiter,
@@ -451,10 +461,7 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::atomic<Tick> _conflict{0};
-  // Node-based: the entry is well past FlatHashMap's size cut-off, and the
-  // buffer is held by reference across a statement, so the nodes must not
-  // move.
-  irs::containers::NodeHashMap<catalog::Oid, StoreWrites> _writes;
+  std::map<catalog::Oid, StoreWrites> _writes;
 };
 
 }  // namespace sdb::search

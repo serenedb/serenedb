@@ -198,6 +198,12 @@ struct VectorOperations {
   static void Hash(const Vector& input, Vector& hashes,
                    const SelectionVector& rsel, idx_t count);
   static void Hash(const Vector& input, Vector& hashes);
+  //! Hashes values that aren't those of a vector; their type isn't nested
+  static void Hash(PhysicalType type, const_data_ptr_t values, idx_t count,
+                   hash_t* hashes);
+  //! Whether a value of this type adds its own hash to that of its row, so that
+  //! a column of its hashes can take its place. A number adds itself
+  static bool AddsItsHashToRow(const LogicalType& type);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

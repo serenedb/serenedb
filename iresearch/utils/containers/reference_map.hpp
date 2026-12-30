@@ -17,6 +17,7 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -44,6 +45,10 @@ class AddressKey {
 
 template<typename T, typename TGT>
 using reference_map_t = irs::containers::FlatHashMap<AddressKey<T>, TGT>;
+
+//! For what a recursive call adds to while an element of it is being filled
+template<typename T, typename TGT>
+using reference_memo_t = irs::containers::NodeHashMap<AddressKey<T>, TGT>;
 
 template<typename T>
 using reference_set_t = irs::containers::FlatHashSet<AddressKey<T>>;

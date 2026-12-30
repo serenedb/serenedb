@@ -22,6 +22,9 @@
 
 #include <absl/hash/stable_hash.h>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -76,16 +79,26 @@ class Values final : public State {
  private:
   static constexpr uint64_t kMinRepeat = 2;
   static constexpr uint64_t kHashedTogether = 128;
+  static constexpr size_t kRecent = 512;
+  static constexpr uint64_t kFewestLookedUp = 1024;
+  static constexpr uint64_t kMostPerFound = 4;
 
   using Distinct = std::vector<duckdb::string_t>;
+  using Words = std::array<uint64_t, 2>;
 
   struct Hashed {
-    const duckdb::string_t* value;
+    const duckdb::string_t& value;
     size_t hash;
+  };
+
+  struct Recent {
+    Words words;
+    uint32_t code;
   };
 
   void Add(const duckdb::Vector& input);
   uint32_t CodeOf(const Hashed& key);
+  Recent& RecentOf(const Words& words) noexcept;
 
   struct Hash {
     using is_transparent = void;
@@ -105,7 +118,7 @@ class Values final : public State {
     bool operator()(uint32_t lhs, uint32_t rhs) const noexcept;
 
     bool operator()(uint32_t code, const Hashed& key) const noexcept {
-      return (*distinct)[code - 1] == *key.value;
+      return (*distinct)[code - 1] == key.value;
     }
 
     const Distinct* distinct;
@@ -113,6 +126,9 @@ class Values final : public State {
 
   containers::FlatHashSet<uint32_t, Hash, Eq> _codes{0, Hash{&distinct},
                                                      Eq{&distinct}};
+  std::array<Recent, kRecent> _recent{};
+  uint64_t _looked_up = 0;
+  uint64_t _found = 0;
   uint32_t _last_code = 0;
   const duckdb::string_t* _last = nullptr;
 };

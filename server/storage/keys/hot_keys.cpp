@@ -20,27 +20,27 @@
 
 #include "server/storage/keys/hot_keys.hpp"
 
-#include <absl/cleanup/cleanup.h>
+#include <utility>
 
-#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 
 namespace sdb::search {
 
 void HotKeys::Add(irs::field_id field, const HashedKey& key,
                   irs::doc_id_t doc) {
   absl::MutexLock lock{&_mutex};
-  auto& entry = _fields[field];
-  const auto [it, inserted] =
-    entry.newest.try_emplace(key, irs::doc_limits::kInvalid);
-  if (!inserted) {
-    entry.previous.emplace(doc, it->second);
+  auto& [newest, previous] = _fields[field];
+  bool is_new = false;
+  const auto it = irs::containers::FindOrMake(
+    newest, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+      is_new = true;
+      return std::pair{HashedKey{_keys.AddBlob(key.key.AsView()), key.hash},
+                       doc};
+    });
+  if (!is_new) {
+    previous.emplace(doc, it->second);
     it->second = doc;
-    return;
   }
-  absl::Cleanup erase = [&] { entry.newest.erase(it); };
-  it->first.key = _keys.AddBlob(key.key.AsView());
-  std::move(erase).Cancel();
-  it->second = doc;
 }
 
 void HotKeys::Clear() noexcept {

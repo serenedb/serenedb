@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <compare>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,7 +38,7 @@ struct ColumnBinding {
  public:
   std::string ToString() const;
 
-  bool operator==(const ColumnBinding& rhs) const = default;
+  auto operator<=>(const ColumnBinding& rhs) const = default;
   template<typename H>
   friend H AbslHashValue(H state, const ColumnBinding& binding) {
     return H::combine(std::move(state), binding.table_index,

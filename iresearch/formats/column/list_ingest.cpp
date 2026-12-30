@@ -29,11 +29,11 @@
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest_impl.hpp"
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/struct.hpp"
 
@@ -93,7 +93,6 @@ void ListKeys::Node::Assign(const duckdb::Vector& vec) {
     default:
       kind = Kind::Fixed;
       width = duckdb::GetTypeIdSize(type.InternalType());
-      SDB_ASSERT(width <= kMaxHashedWidth);
       break;
   }
 }
@@ -117,18 +116,18 @@ void ListIngest::Add(const duckdb::Vector& vec, duckdb::idx_t off,
   const auto* entries =
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(parent);
   const auto& child = duckdb::ListVector::GetChild(vec);
-  if (_dedup) {
-    _keys.SetChunk(ListKeys::kSource, child);
-  } else if (Repetitive(parent, entries, child, off, count)) {
+  if (!_dedup) {
+    if (!Repetitive(vec, parent, off, count)) {
+      AddDistinct(parent, entries, child, off, count);
+      return;
+    }
     _dedup = true;
     OpenWindow();
-  } else {
-    AddDistinct(parent, entries, child, off, count);
-    return;
   }
+  _keys.SetChunk(ListKeys::kSource, child);
   _fresh.clear();
   _picked.clear();
-  AddRows(parent, entries, TrackSource(vec), off, count);
+  AddRows(vec, parent, entries, off, count);
   Store(child);
   if (_window_rows >= kProbeLists && _window_lists * 10 > _window_rows * 9) {
     _dedup = false;
@@ -158,9 +157,9 @@ ListParts ListIngest::Take() {
 
 uint64_t ListIngest::Bytes() const noexcept {
   uint64_t bytes =
-    (_codes.capacity() + _ends.capacity() + _source_codes.capacity() +
-     _probe.capacity()) *
+    (_codes.capacity() + _ends.capacity() + _probe.capacity()) *
       sizeof(uint64_t) +
+    _source_codes.capacity() * sizeof(SourceCode) +
     _reps.capacity() * sizeof(ListRep) + _fresh.capacity() * sizeof(Fresh) +
     _picked.capacity() * sizeof(duckdb::sel_t) +
     _heads.capacity() * (sizeof(decltype(_heads)::value_type) + 1);
@@ -199,58 +198,95 @@ void ListIngest::FlushTail() {
   _tail.reset();
 }
 
-void ListIngest::ReadRows(const duckdb::UnifiedVectorFormat& parent,
-                          const duckdb::list_entry_t* entries, bool cached,
-                          duckdb::idx_t off, std::span<Row> rows) const {
-  const duckdb::list_entry_t* before = nullptr;
-  for (auto& row : rows) {
-    const auto idx = parent.sel->get_index(off++);
-    const auto& entry = entries[idx];
-    if (&entry == before) {
-      row.kind = RowKind::Repeats;
-      continue;
+size_t ListIngest::CopyKnown(const duckdb::SelectionVector& sel,
+                             duckdb::idx_t off, std::span<uint64_t> codes) {
+  size_t known = 0;
+  for (; known < codes.size(); ++known) {
+    const auto idx = sel.get_index(off + known);
+    if (!IsKnown(idx)) {
+      break;
     }
-    if (!parent.validity.RowIsValid(idx)) {
-      row.kind = RowKind::Null;
-      continue;
-    }
-    if (IsKnown(cached, idx)) {
-      row = {_source_codes[idx] - 1, RowKind::Known};
-      continue;
-    }
-    const auto* previous = std::exchange(before, &entry);
-    if (entry.length > STANDARD_VECTOR_SIZE) {
-      row = {0, RowKind::LookUp};
-    } else if (!cached && previous && previous->length == entry.length &&
-               _keys.Equal(ListKeys::kSource, previous->offset, entry.offset,
-                           entry.length)) {
-      row.kind = RowKind::Repeats;
-    } else {
-      row = {_keys.Hash(entry.offset, entry.length), RowKind::LookUp};
-    }
+    codes[known] = KnownCode(idx);
   }
+  if (known != 0) {
+    _last_code = codes[known - 1];
+    _sequence = false;
+    _window_rows += known;
+  }
+  return known;
 }
 
-uint64_t ListIngest::CodeOf(const duckdb::list_entry_t* entries, bool cached,
-                            duckdb::idx_t idx, uint64_t hash) {
-  if (IsKnown(cached, idx)) {
-    _sequence = false;
-    return _source_codes[idx] - 1;
-  }
-  const auto& entry = entries[idx];
-  uint32_t rep = kNoRep;
-  const bool is_new = IsNew(entry, hash, rep);
-  const auto code = is_new ? _next_code++ : _code_base + _reps[rep].code;
-  if (cached) {
-    if (idx >= _source_codes.size()) {
-      _source_codes.resize(idx + 1, 0);
+size_t ListIngest::ReadRows(const duckdb::UnifiedVectorFormat& parent,
+                            const duckdb::list_entry_t* entries,
+                            bool is_tracked, duckdb::idx_t off,
+                            std::span<RowKind> kinds, duckdb::sel_t* lookups) {
+  size_t count = 0;
+  const duckdb::list_entry_t* previous = nullptr;
+  for (auto& kind : kinds) {
+    const auto row = off++;
+    const auto idx = parent.sel->get_index(row);
+    if (!parent.validity.RowIsValid(idx)) {
+      kind = RowKind::Null;
+      continue;
     }
-    _source_codes[idx] = code + 1;
+    if (is_tracked) {
+      if (IsKnown(idx)) {
+        kind = RowKind::Known;
+        continue;
+      }
+      if (idx >= _source_codes.size()) {
+        _source_codes.resize(idx + 1);
+      }
+      _source_codes[idx].source = _source_number;
+    }
+    const auto& entry = entries[idx];
+    const auto* before = std::exchange(previous, &entry);
+    if (entry.length > STANDARD_VECTOR_SIZE) {
+      kind = RowKind::TooLong;
+    } else if (!is_tracked && before && before->length == entry.length &&
+               _keys.Equal(ListKeys::kSource, before->offset, entry.offset,
+                           entry.length)) {
+      kind = RowKind::Repeats;
+    } else {
+      kind = RowKind::LookUp;
+      lookups[count++] = static_cast<duckdb::sel_t>(row);
+    }
   }
-  if (!is_new) {
-    _sequence = false;
-    return code;
+  return count;
+}
+
+std::span<const duckdb::hash_t> ListIngest::HashRows(
+  const duckdb::Vector& vec, std::span<duckdb::sel_t> rows) {
+  if (rows.empty()) {
+    return {};
   }
+  if (!_hashes) {
+    _hashes.emplace(duckdb::LogicalType::HASH, kHashedTogether);
+  }
+  const duckdb::Vector picked{
+    vec, duckdb::SelectionVector{rows.data(), rows.size()}, rows.size()};
+  duckdb::VectorOperations::Hash(picked, *_hashes, rows.size());
+  _hashes->Flatten();
+  return {duckdb::FlatVector::GetData<duckdb::hash_t>(*_hashes), rows.size()};
+}
+
+uint64_t ListIngest::CodeOf(const duckdb::list_entry_t& entry, uint64_t hash) {
+  auto& head =
+    _heads.try_emplace(containers::HashKey{hash}, kNoRep).first->second;
+  for (auto rep = head; rep != kNoRep; rep = _reps[rep].next) {
+    if (Matches(rep, entry)) {
+      _sequence = false;
+      return _code_base + _reps[rep].code;
+    }
+  }
+  const auto rep = static_cast<uint32_t>(_reps.size());
+  _reps.emplace_back(entry.offset, ListKeys::kSource, entry.length,
+                     _next_code - _code_base, head);
+  head = rep;
+  return NewCode(entry, rep);
+}
+
+uint64_t ListIngest::NewCode(const duckdb::list_entry_t& entry, uint32_t rep) {
   ++_window_lists;
   const auto first = static_cast<duckdb::sel_t>(entry.offset);
   _fresh.emplace_back(rep, _picked.size());
@@ -258,60 +294,71 @@ uint64_t ListIngest::CodeOf(const duckdb::list_entry_t* entries, bool cached,
     std::views::iota(first, first + static_cast<duckdb::sel_t>(entry.length)));
   _running += entry.length;
   _ends.push_back(_running);
-  return code;
+  return _next_code++;
 }
 
-void ListIngest::AddRows(const duckdb::UnifiedVectorFormat& parent,
-                         const duckdb::list_entry_t* entries, bool cached,
-                         duckdb::idx_t off, duckdb::idx_t count) {
+void ListIngest::AddRows(const duckdb::Vector& vec,
+                         const duckdb::UnifiedVectorFormat& parent,
+                         const duckdb::list_entry_t* entries, duckdb::idx_t off,
+                         duckdb::idx_t count) {
+  const bool is_tracked = TrackSource(vec);
   const auto base = _codes.size();
   _codes.resize(base + count);
-  std::array<Row, kReadTogether> rows;
-  uint64_t looked_up = 0;
-  for (duckdb::idx_t begin = 0; begin < count; begin += rows.size()) {
+  const auto codes = std::span{_codes}.subspan(base);
+  std::array<RowKind, kHashedTogether> kinds;
+  std::array<duckdb::sel_t, kHashedTogether> lookups;
+  for (duckdb::idx_t at = 0; at < count;) {
+    if (is_tracked) {
+      at += CopyKnown(*parent.sel, off + at, codes.subspan(at));
+    }
     const auto block =
-      std::span{rows}.first(std::min(rows.size(), count - begin));
-    ReadRows(parent, entries, cached, off + begin, block);
-    auto* codes = _codes.data() + base + begin;
-    for (size_t i = 0; i < block.size(); ++i) {
-      const auto& row = block[i];
-      if (row.kind == RowKind::Null) {
-        codes[i] = NullCode();
+      std::span{kinds}.first(std::min(kinds.size(), count - at));
+    const auto looked_up =
+      ReadRows(parent, entries, is_tracked, off + at, block, lookups.data());
+    auto hash = HashRows(vec, std::span{lookups}.first(looked_up)).begin();
+    uint64_t list_code = 0;
+    for (const auto kind : block) {
+      const auto idx = parent.sel->get_index(off + at);
+      auto& code = codes[at++];
+      if (kind == RowKind::Null) {
+        code = NullCode();
         continue;
       }
       ++_window_rows;
-      if (row.kind == RowKind::LookUp) {
-        looked_up =
-          CodeOf(entries, cached, parent.sel->get_index(off + begin + i),
-                 row.code_or_hash);
-        _last_code = looked_up;
-      } else {
-        _last_code = row.kind == RowKind::Known ? row.code_or_hash : looked_up;
+      if (kind == RowKind::Known || kind == RowKind::Repeats) {
+        _last_code = kind == RowKind::Known ? KnownCode(idx) : list_code;
         _sequence = false;
+      } else {
+        list_code = kind == RowKind::TooLong ? NewCode(entries[idx], kNoRep)
+                                             : CodeOf(entries[idx], *hash++);
+        _last_code = list_code;
+        if (is_tracked) {
+          _source_codes[idx].code =
+            static_cast<uint32_t>(list_code - _code_base);
+        }
       }
-      codes[i] = _last_code;
+      code = _last_code;
     }
   }
 }
 
-bool ListIngest::Repetitive(const duckdb::UnifiedVectorFormat& parent,
-                            const duckdb::list_entry_t* entries,
-                            const duckdb::Vector& child, duckdb::idx_t off,
-                            duckdb::idx_t count) {
+bool ListIngest::Repetitive(const duckdb::Vector& vec,
+                            const duckdb::UnifiedVectorFormat& parent,
+                            duckdb::idx_t off, duckdb::idx_t count) {
+  static_assert(kProbeLists <= kHashedTogether);
   _off_rows += count;
   if (_off_rows < kProbeEvery) {
     return false;
   }
-  _keys.SetChunk(ListKeys::kSource, child);
-  _probe.reserve(kProbeLists);
-  for (duckdb::idx_t i = off; i < off + count && _probe.size() < kProbeLists;
-       ++i) {
-    const auto idx = parent.sel->get_index(i);
-    if (parent.validity.RowIsValid(idx)) {
-      const auto& entry = entries[idx];
-      _probe.push_back(_keys.Hash(entry.offset, entry.length));
+  std::array<duckdb::sel_t, kProbeLists> rows;
+  size_t probed = 0;
+  for (duckdb::idx_t i = off;
+       i < off + count && _probe.size() + probed < kProbeLists; ++i) {
+    if (parent.validity.RowIsValid(parent.sel->get_index(i))) {
+      rows[probed++] = static_cast<duckdb::sel_t>(i);
     }
   }
+  _probe.append_range(HashRows(vec, std::span{rows}.first(probed)));
   if (_probe.size() < kProbeLists) {
     return false;
   }
@@ -367,20 +414,25 @@ void ListIngest::AppendRange(const duckdb::Vector& child, uint64_t begin,
 }
 
 bool ListIngest::TrackSource(const duckdb::Vector& vec) {
-  if (vec.GetVectorType() != duckdb::VectorType::DICTIONARY_VECTOR) {
-    return false;
+  switch (vec.GetVectorType()) {
+    case duckdb::VectorType::CONSTANT_VECTOR:
+      _source.clear();
+      ++_source_number;
+      return true;
+    case duckdb::VectorType::DICTIONARY_VECTOR:
+      if (const auto& id = duckdb::DictionaryVector::DictionaryId(vec);
+          id.empty() || id != _source) {
+        _source = id;
+        ++_source_number;
+      }
+      return true;
+    default:
+      return false;
   }
-  const auto& id = duckdb::DictionaryVector::DictionaryId(vec);
-  if (id.empty() || id != _source) {
-    _source = id;
-    _source_codes.clear();
-  }
-  return true;
 }
 
 void ListIngest::Forget() {
   _source.clear();
-  _source_codes.clear();
   _heads.clear();
   _reps.clear();
   _keys.Clear();

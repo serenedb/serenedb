@@ -17,7 +17,6 @@
 #include <utility>
 
 #include "iresearch/types/value_map.hpp"
-#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -190,18 +189,17 @@ SinkFinalizeType PhysicalPartitionedAggregate::Finalize(
   // finalize each of the partitions and append to a ColumnDataCollection
   DataChunk chunk;
   chunk.Initialize(context, types);
-  for (auto* entry :
-       irs::containers::EntriesByKey(gstate.aggregate_states)) {
+  for (const auto& [partition, state] : gstate.aggregate_states) {
     chunk.Reset();
     // reference the partitions
-    auto& partitions = StructValue::GetChildren(entry->first);
+    auto& partitions = StructValue::GetChildren(partition);
     for (idx_t partition_idx = 0; partition_idx < partitions.size();
          partition_idx++) {
       chunk.data[partition_idx].Reference(partitions[partition_idx],
                                           count_t(1));
     }
     // finalize the aggregates
-    entry->second->Finalize(chunk, partitions.size());
+    state->Finalize(chunk, partitions.size());
 
     // append to the CDC
     gstate.aggregate_result.Append(append_state, chunk);

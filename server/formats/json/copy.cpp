@@ -433,8 +433,7 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
   std::optional<std::string> id_column;
   bool write_bbox = false;
   identifier_map_t<std::vector<Value>> file_options;
-  for (const auto* option : irs::containers::EntriesByKey(input.info.options)) {
-    const auto& [name, values] = *option;
+  for (auto& [name, values] : input.info.options) {
     if (name == "array") {
       result->array = BooleanValue::Get(values[0]);
     } else if (name == "dateformat") {

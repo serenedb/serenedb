@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 
@@ -43,6 +44,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -81,6 +83,7 @@
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/string.hpp"
 #include "tests/iresearch/formats/column/column_filter.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
@@ -1410,7 +1413,21 @@ TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
   auto& ctx = scratch.Ctx();
   const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
                         uint64_t, std::string_view, std::string_view) {};
-  for (const uint64_t run : {1, 2, 127, 300}) {
+  const auto text_or_null = [](const std::optional<std::string>& text) {
+    return text ? duckdb::Value{*text}
+                : duckdb::Value{duckdb::LogicalType::VARCHAR};
+  };
+  constexpr auto kRuns = std::to_array<std::pair<uint64_t, uint64_t>>(
+    {{1, 200}, {2, 200}, {127, 200}, {300, 200}, {1, 3000}, {2, 1'000'000}});
+  constexpr auto kPieces =
+    std::to_array<std::pair<uint64_t, bool>>({{1, false},
+                                              {127, false},
+                                              {128, false},
+                                              {129, false},
+                                              {2048, false},
+                                              {100, true},
+                                              {2048, true}});
+  for (const auto& [run, different] : kRuns) {
     std::mt19937_64 random{run};
     std::vector<std::optional<std::string>> texts(kRows);
     std::string current;
@@ -1418,7 +1435,7 @@ TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
     uint64_t nulls = 0;
     for (uint64_t row = 0; row < kRows; ++row) {
       if (row % run == 0) {
-        const auto number = random() % 200;
+        const auto number = random() % different;
         current = absl::StrCat(
           number % 3 == 0 ? "" : "longer than twelve bytes ", number);
       }
@@ -1429,18 +1446,34 @@ TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
         texts[row] = current;
       }
     }
-    for (const uint64_t piece : {1, 127, 128, 129, 2048}) {
-      SCOPED_TRACE(absl::StrCat("runs of ", run, ", pieces of ", piece));
+    absl::flat_hash_map<std::optional<std::string>, uint32_t> places;
+    for (const auto& text : texts) {
+      places.try_emplace(text, places.size());
+    }
+    duckdb::Vector shared{duckdb::LogicalType::VARCHAR, places.size()};
+    duckdb::FlatVector::SetSize(shared, places.size());
+    for (const auto& [text, place] : places) {
+      shared.SetValue(place, text_or_null(text));
+    }
+    for (const auto& [piece, is_shared] : kPieces) {
+      SCOPED_TRACE(absl::StrCat("runs of ", run, " of ", different,
+                                " texts, pieces of ", piece, ", shared ",
+                                is_shared));
       std::vector<irs::WriteChunk> chunks;
       for (uint64_t at = 0; at < kRows; at += piece) {
         const auto count = std::min(piece, kRows - at);
+        if (is_shared) {
+          duckdb::SelectionVector sel{count};
+          for (uint64_t i = 0; i < count; ++i) {
+            sel.set_index(i, places.at(texts[at + i]));
+          }
+          chunks.emplace_back(duckdb::Vector{shared, sel, count}, count);
+          continue;
+        }
         duckdb::Vector vector{duckdb::LogicalType::VARCHAR, count};
         duckdb::FlatVector::SetSize(vector, count);
         for (uint64_t i = 0; i < count; ++i) {
-          const auto& text = texts[at + i];
-          vector.SetValue(i, text
-                               ? duckdb::Value{*text}
-                               : duckdb::Value{duckdb::LogicalType::VARCHAR});
+          vector.SetValue(i, text_or_null(texts[at + i]));
         }
         chunks.emplace_back(std::move(vector), count);
       }

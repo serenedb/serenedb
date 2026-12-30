@@ -13,6 +13,13 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+#include <memory>
+#include <ranges>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/parser/expression_map.hpp"
@@ -183,27 +190,11 @@ std::unique_ptr<Expression> PredicateFactoringRule::Apply(
     return nullptr;  // None qualify
   }
 
-  // binding_map is a hash map whose iteration order depends on memory layout,
-  // so iterating it directly makes the derived filter -- and therefore the
-  // EXPLAIN plan -- vary between builds. Visit the bindings in a deterministic
-  // (table_index, column_index) order instead.
-  std::vector<ColumnBinding> sorted_bindings;
-  sorted_bindings.reserve(binding_map.size());
-  for (auto& entry : binding_map) {
-    sorted_bindings.push_back(entry.first);
-  }
-  absl::c_sort(sorted_bindings,
-               [](const ColumnBinding& lhs, const ColumnBinding& rhs) {
-                 return lhs.table_index != rhs.table_index
-                          ? lhs.table_index < rhs.table_index
-                          : lhs.column_index < rhs.column_index;
-               });
-
   auto derived_filter = std::make_unique<BoundConjunctionExpression>(
     ExpressionType::CONJUNCTION_AND);
-  for (auto binding_it = sorted_bindings.rbegin();
-       binding_it != sorted_bindings.rend(); ++binding_it) {
-    auto& predicates = binding_map.find(*binding_it)->second;
+  for (const auto* entry :
+       irs::containers::EntriesByKey(binding_map) | std::views::reverse) {
+    const auto& predicates = entry->second;
     D_ASSERT(!predicates.empty());
     if (absl::c_any_of(predicates,
                        [](const std::reference_wrapper<Expression>& predicate) {

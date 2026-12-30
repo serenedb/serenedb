@@ -18,7 +18,6 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
-#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -58,8 +57,8 @@ const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(
 
 void IcebergTableMetadataSchemas::ForEachSchema(
   const std::function<void(const IcebergTableSchema&)>& callback) const {
-  for (const auto* entry : irs::containers::EntriesByKey(schemas)) {
-    callback(*entry->second);
+  for (auto& entry : schemas) {
+    callback(*entry.second);
   }
 }
 
@@ -703,8 +702,9 @@ JSONMutableValue IcebergTableMetadata::SchemasToJSON(JSONWriter& writer) const {
 JSONMutableValue IcebergTableMetadata::PartitionsToJSON(
   JSONWriter& writer) const {
   auto partitions_array = writer.CreateArray();
-  for (const auto* spec : irs::containers::EntriesByKey(partition_specs)) {
-    partitions_array.Append(spec->second.ToRESTObject().ToJSON(writer));
+  for (auto& it : partition_specs) {
+    auto& partition_spec = it.second;
+    partitions_array.Append(partition_spec.ToRESTObject().ToJSON(writer));
   }
   return partitions_array;
 }
@@ -712,26 +712,21 @@ JSONMutableValue IcebergTableMetadata::PartitionsToJSON(
 JSONMutableValue IcebergTableMetadata::TablePropertiesToJSON(
   JSONWriter& writer) const {
   auto properties_obj = writer.CreateObject();
-  for (const auto* property :
-       irs::containers::EntriesByKey(table_properties)) {
-    properties_obj.AddString(property->first, property->second);
+  for (auto& property : table_properties) {
+    auto& key = property.first;
+    auto& val = property.second;
+    properties_obj.AddString(key, val);
   }
   return properties_obj;
 }
 
 JSONMutableValue IcebergTableMetadata::SnapshotsToJSON(
   JSONWriter& writer) const {
-  std::vector<const IcebergSnapshot*> oldest_first;
-  oldest_first.reserve(snapshots.size());
-  for (const auto* entry : irs::containers::EntriesByKey(snapshots)) {
-    oldest_first.push_back(&entry->second);
-  }
-  absl::c_stable_sort(oldest_first, [](const auto* lhs, const auto* rhs) {
-    return lhs->timestamp_ms < rhs->timestamp_ms;
-  });
   auto snapshots_array = writer.CreateArray();
-  for (const auto* snapshot : oldest_first) {
-    snapshots_array.Append(snapshot->ToRESTObject().ToJSON(writer));
+  for (auto& it : snapshots) {
+    auto& snapshot = it.second;
+    auto snapshot_rest_object = snapshot.ToRESTObject();
+    snapshots_array.Append(snapshot_rest_object.ToJSON(writer));
   }
   return snapshots_array;
 }
@@ -752,8 +747,9 @@ JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
 JSONMutableValue IcebergTableMetadata::SortOrdersToJSON(
   JSONWriter& writer) const {
   auto sort_orders_array = writer.CreateArray();
-  for (const auto* order : irs::containers::EntriesByKey(sort_specs)) {
-    sort_orders_array.Append(order->second.ToRESTObject().ToJSON(writer));
+  for (auto& it : sort_specs) {
+    auto& sort_order = it.second;
+    sort_orders_array.Append(sort_order.ToRESTObject().ToJSON(writer));
   }
   return sort_orders_array;
 }

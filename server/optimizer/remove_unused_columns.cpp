@@ -2132,8 +2132,8 @@ void BaseColumnPruner::MergeChildColumns(
   current_child_columns.push_back(std::move(new_child_column));
 }
 
-void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
-                                  ColumnIndex child_column) {
+ReferencedColumn& BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
+                                               ColumnIndex child_column) {
   const auto [entry, is_new] = column_references.try_emplace(col.Binding());
   auto& column = entry->second;
   column.bindings.push_back(col);
@@ -2146,6 +2146,7 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
     //! Any child referenced after this mode is set disables PUSHDOWN_EXTRACT
     column.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
   }
+  return column;
 }
 
 void ReferencedColumn::AddPath(const ColumnIndex& path) {
@@ -2183,16 +2184,9 @@ void ReferencedColumn::AddPath(const ColumnIndex& path) {
 void BaseColumnPruner::AddBinding(
   BoundColumnRefExpression& col, ColumnIndex child_column,
   const std::vector<ReferencedExtractComponent>& parent) {
-  AddBinding(col, child_column);
-  auto entry = column_references.find(col.Binding());
-  if (entry == column_references.end()) {
-    throw InternalException(
-      "ColumnBinding for the col was somehow not added by the previous step?");
-  }
-  auto& referenced_column = entry->second;
   //! Save a reference to the top-level struct extract, so we can potentially
   //! replace it later
-  D_ASSERT(!referenced_column.bindings.empty());
+  auto& referenced_column = AddBinding(col, child_column);
 
   //! NOTE: this path does not contain the column index of the root,
   //! i.e 's.a' will just be a ColumnIndex with the index of 'a', without

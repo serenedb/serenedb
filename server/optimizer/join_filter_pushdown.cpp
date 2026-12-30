@@ -386,7 +386,7 @@ class FilterTargetFinder {
   const bool for_scan_order;
   //! Reach only the scans of the pipeline the producer of the filter reads from
   const bool stop_at_breakers;
-  reference_map_t<const LogicalOperator, bool> skippable_subtrees;
+  reference_memo_t<const LogicalOperator, bool> skippable_subtrees;
   reference_map_t<const LogicalOperator,
                   std::shared_ptr<filter_equality_graph_t>>
     equality_graphs;
@@ -602,20 +602,19 @@ const filter_equality_graph_t& FilterTargetFinder::GetEqualities(
 }
 
 bool FilterTargetFinder::CanSkipSubtree(const LogicalOperator& op) {
-  auto entry = skippable_subtrees.find(op);
-  if (entry != skippable_subtrees.end()) {
-    return entry->second;
+  const auto [entry, is_new] = skippable_subtrees.try_emplace(op);
+  auto& can_skip = entry->second;
+  if (is_new) {
+    can_skip = op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
+               op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
+               !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
+               absl::c_all_of(
+                 op.children,
+                 [&](const std::unique_ptr<LogicalOperator>& child) {
+                   return CanSkipSubtree(*child);
+                 });
   }
-  const auto result =
-    op.type != LogicalOperatorType::LOGICAL_CTE_REF &&
-    op.type != LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
-    !op.HasOwnSideEffects() && !op.HasOwnVolatileExpressions() &&
-    absl::c_all_of(op.children,
-                   [&](const std::unique_ptr<LogicalOperator>& child) {
-                     return CanSkipSubtree(*child);
-                   });
-  skippable_subtrees.emplace(op, result);
-  return result;
+  return can_skip;
 }
 
 void FilterTargetFinder::CollectEqualities(
@@ -991,31 +990,28 @@ void JoinFilterPushdownOptimizer::GetCTEFilterTargets(
 
 bool JoinFilterPushdownOptimizer::IsFiltering(
   const LogicalOperator& op,
-  reference_map_t<const LogicalOperator, bool>& filtering) {
-  auto entry = filtering.find(op);
-  if (entry != filtering.end()) {
-    return entry->second;
+  reference_memo_t<const LogicalOperator, bool>& filtering) {
+  const auto [entry, is_new] = filtering.try_emplace(op);
+  auto& is_filtering = entry->second;
+  if (!is_new) {
+    return is_filtering;
   }
-  bool result = false;
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET:
-      result = downCast<LogicalGet>(op).table_filters.HasFilters();
+      is_filtering = downCast<LogicalGet>(op).table_filters.HasFilters();
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_TOP_N:
-      result = true;
+      is_filtering = true;
       break;
     default:
-      for (auto& child : op.children) {
-        if (IsFiltering(*child, filtering)) {
-          result = true;
-          break;
-        }
-      }
+      is_filtering = absl::c_any_of(
+        op.children, [&](const std::unique_ptr<LogicalOperator>& child) {
+          return IsFiltering(*child, filtering);
+        });
       break;
   }
-  filtering.emplace(op, result);
-  return result;
+  return is_filtering;
 }
 
 static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,

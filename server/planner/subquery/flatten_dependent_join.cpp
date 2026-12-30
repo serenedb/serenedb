@@ -140,11 +140,11 @@ void FlattenDependentJoins::InvalidateAccessCache() { access_cache.clear(); }
 
 FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
   LogicalOperator& op) const {
-  auto entry = access_cache.find(op);
-  if (entry != access_cache.end()) {
-    return entry->second;
+  const auto [entry, is_new] = access_cache.try_emplace(op);
+  auto& result = entry->second;
+  if (!is_new) {
+    return result;
   }
-  SubtreeAccess result;
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& dependent_join = downCast<LogicalDependentJoin>(op);
     for (auto& column : dependent_join.correlated_columns) {
@@ -185,7 +185,6 @@ FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
       op.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN) {
     result.volatile_expression = false;
   }
-  access_cache.emplace(op, result);
   return result;
 }
 

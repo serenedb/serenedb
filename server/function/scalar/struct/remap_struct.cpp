@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "iresearch/types/statistics/struct.hpp"
-#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -530,8 +529,7 @@ struct RemapEntry {
     child_list_t<LogicalType> new_source_children{source_children.begin(),
                                                   source_children.end()};
     std::vector<bool> is_remapped(source_children.size());
-    for (const auto* entry : irs::containers::EntriesByKey(remap_map)) {
-      const auto& remap = entry->second;
+    for (const auto& [_, remap] : remap_map) {
       if (!remap.index.IsValid()) {
         continue;
       }

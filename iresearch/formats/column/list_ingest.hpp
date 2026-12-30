@@ -39,6 +39,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -68,8 +69,6 @@ class ListKeys {
 
   void Clear() noexcept { _chunks = {}; }
 
-  inline uint64_t Hash(uint64_t offset, uint64_t length) const;
-
   inline bool Equal(size_t chunk, uint64_t offset, uint64_t source_offset,
                     uint64_t length) const;
 
@@ -83,9 +82,6 @@ class ListKeys {
   };
 
   struct Node {
-    static constexpr uint64_t kHashedTogether = 64;
-    static constexpr uint64_t kMaxHashedWidth = 16;
-
     duckdb::UnifiedVectorFormat format;
     Kind kind = Kind::Fixed;
     bool flat = false;
@@ -118,22 +114,11 @@ class ListKeys {
       return reinterpret_cast<const duckdb::string_t*>(format.data)[Index(e)];
     }
 
-    template<typename H>
-    inline H Hash(H h, uint64_t e) const;
-
-    template<typename H>
-    inline H HashFixedRange(H h, uint64_t e, uint64_t length) const;
-
-    template<typename H>
-    inline H HashRange(H h, uint64_t e, uint64_t length) const;
-
     inline bool Equal(uint64_t e, const Node& other, uint64_t f) const;
 
     inline bool EqualRange(uint64_t e, const Node& other, uint64_t f,
                            uint64_t length) const;
   };
-
-  struct Range;
 
   std::array<Node, 2> _chunks;
 };
@@ -165,23 +150,24 @@ class ListIngest {
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kProbeEvery = 8 * STANDARD_VECTOR_SIZE;
   static constexpr size_t kProbeLists = 512;
-  static constexpr size_t kReadTogether = 64;
+  static constexpr size_t kHashedTogether = 512;
 
   struct Fresh {
     uint32_t rep;
     size_t picked;
   };
 
+  struct SourceCode {
+    uint32_t source = 0;
+    uint32_t code = 0;
+  };
+
   enum class RowKind : uint8_t {
     Null,
     Known,
     Repeats,
+    TooLong,
     LookUp,
-  };
-
-  struct Row {
-    uint64_t code_or_hash;
-    RowKind kind;
   };
 
   void Reset(uint64_t code_base, uint64_t running);
@@ -190,29 +176,42 @@ class ListIngest {
 
   void FlushTail();
 
-  bool IsKnown(bool cached, duckdb::idx_t idx) const noexcept {
-    return cached && idx < _source_codes.size() && _source_codes[idx] != 0;
+  bool IsKnown(duckdb::idx_t idx) const noexcept {
+    return idx < _source_codes.size() &&
+           _source_codes[idx].source == _source_number;
   }
 
-  void ReadRows(const duckdb::UnifiedVectorFormat& parent,
-                const duckdb::list_entry_t* entries, bool cached,
-                duckdb::idx_t off, std::span<Row> rows) const;
+  uint64_t KnownCode(duckdb::idx_t idx) const noexcept {
+    return _code_base + _source_codes[idx].code;
+  }
 
-  uint64_t CodeOf(const duckdb::list_entry_t* entries, bool cached,
-                  duckdb::idx_t idx, uint64_t hash);
+  size_t CopyKnown(const duckdb::SelectionVector& sel, duckdb::idx_t off,
+                   std::span<uint64_t> codes);
 
-  void AddRows(const duckdb::UnifiedVectorFormat& parent,
-               const duckdb::list_entry_t* entries, bool cached,
-               duckdb::idx_t off, duckdb::idx_t count);
+  size_t ReadRows(const duckdb::UnifiedVectorFormat& parent,
+                  const duckdb::list_entry_t* entries, bool is_tracked,
+                  duckdb::idx_t off, std::span<RowKind> kinds,
+                  duckdb::sel_t* lookups);
+
+  std::span<const duckdb::hash_t> HashRows(const duckdb::Vector& vec,
+                                           std::span<duckdb::sel_t> rows);
+
+  uint64_t CodeOf(const duckdb::list_entry_t& entry, uint64_t hash);
+
+  uint64_t NewCode(const duckdb::list_entry_t& entry, uint32_t rep);
+
+  void AddRows(const duckdb::Vector& vec,
+               const duckdb::UnifiedVectorFormat& parent,
+               const duckdb::list_entry_t* entries, duckdb::idx_t off,
+               duckdb::idx_t count);
 
   void OpenWindow() noexcept {
     _window_rows = 0;
     _window_lists = 0;
   }
 
-  bool Repetitive(const duckdb::UnifiedVectorFormat& parent,
-                  const duckdb::list_entry_t* entries,
-                  const duckdb::Vector& child, duckdb::idx_t off,
+  bool Repetitive(const duckdb::Vector& vec,
+                  const duckdb::UnifiedVectorFormat& parent, duckdb::idx_t off,
                   duckdb::idx_t count);
 
   inline uint64_t NullCode();
@@ -224,9 +223,6 @@ class ListIngest {
 
   void AppendRange(const duckdb::Vector& child, uint64_t begin,
                    uint64_t length);
-
-  inline bool IsNew(const duckdb::list_entry_t& entry, uint64_t hash,
-                    uint32_t& rep);
 
   bool TrackSource(const duckdb::Vector& vec);
 
@@ -259,8 +255,10 @@ class ListIngest {
   std::vector<ListRep> _reps;
   std::vector<Fresh> _fresh;
   std::vector<duckdb::sel_t> _picked;
+  std::optional<duckdb::Vector> _hashes;
   std::string _source;
-  std::vector<uint64_t> _source_codes;
+  uint32_t _source_number = 0;
+  std::vector<SourceCode> _source_codes;
 };
 
 }  // namespace irs

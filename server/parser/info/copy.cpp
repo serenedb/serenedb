@@ -28,7 +28,6 @@
 #include <utility>
 
 #include "iresearch/types/name/quoting.hpp"
-#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/star.hpp"
@@ -88,14 +87,12 @@ std::string CopyInfo::OptionsToString() const {
   if (!format.empty() && !is_format_auto_detected) {
     elements.push_back(absl::StrCat("FORMAT ", SQLString::ToString(format)));
   }
-  for (const auto* entry : irs::containers::EntriesByKey(parsed_options)) {
-    const auto& [option, value] = *entry;
+  for (const auto& [option, value] : parsed_options) {
     elements.push_back(absl::StrCat(SQLIdentifier::ToString(option),
                                     value ? " " : "",
                                     value ? value->ToString() : ""));
   }
-  for (const auto* entry : irs::containers::EntriesByKey(options)) {
-    const auto& [option, values] = *entry;
+  for (const auto& [option, values] : options) {
     elements.push_back(absl::StrCat(
       SQLIdentifier::ToString(option), " ", values.size() > 1 ? "(" : "",
       absl::StrJoin(values, ", ",

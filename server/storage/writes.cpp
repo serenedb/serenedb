@@ -29,6 +29,7 @@
 #include <deque>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <ranges>
 #include <string>
@@ -40,9 +41,9 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -52,6 +53,8 @@
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/rights/rights.hpp"
@@ -1416,31 +1419,25 @@ void AddOwnRows(KeyProbe& probe, const StoreWrites& w,
 
 class LockedWrites {
  public:
-  LockedWrites(irs::containers::NodeHashMap<catalog::Oid, StoreWrites>& writes,
+  LockedWrites(std::map<catalog::Oid, StoreWrites>& writes,
                const StoreWrites& own) ABSL_NO_THREAD_SAFETY_ANALYSIS
-    : _own{&own} {
-    _locked.reserve(writes.size());
-    for (auto& [store_id, w] : writes) {
-      _locked.push_back({.store_id = store_id, .writes = &w});
-    }
-    absl::c_sort(_locked, [](const Locked& lhs, const Locked& rhs) {
-      return lhs.store_id < rhs.store_id;
-    });
-    for (const auto& locked : _locked) {
-      if (locked.writes == _own) {
-        locked.writes->mutex.Lock();
+    : _writes{writes},
+      _own{&own} {
+    for (auto& w : std::views::values(_writes)) {
+      if (&w == _own) {
+        w.mutex.Lock();
       } else {
-        locked.writes->mutex.ReaderLock();
+        w.mutex.ReaderLock();
       }
     }
   }
 
   ~LockedWrites() ABSL_NO_THREAD_SAFETY_ANALYSIS {
-    for (auto it = _locked.rbegin(); it != _locked.rend(); ++it) {
-      if (it->writes == _own) {
-        it->writes->mutex.Unlock();
+    for (auto& w : std::views::values(_writes)) {
+      if (&w == _own) {
+        w.mutex.Unlock();
       } else {
-        it->writes->mutex.ReaderUnlock();
+        w.mutex.ReaderUnlock();
       }
     }
   }
@@ -1449,13 +1446,8 @@ class LockedWrites {
   LockedWrites& operator=(const LockedWrites&) = delete;
 
  private:
-  struct Locked {
-    catalog::Oid store_id = 0;
-    StoreWrites* writes = nullptr;
-  };
-
+  std::map<catalog::Oid, StoreWrites>& _writes;
   const StoreWrites* _own;
-  std::vector<Locked> _locked;
 };
 
 // The rows of a table holding keys, as one transaction sees them: the latest
@@ -2123,14 +2115,18 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
     for (const auto& arbiter : _arbiters) {
       scratch.encoders.emplace_back(_context, arbiter.key);
     }
+    scratch.hashes.emplace(duckdb::LogicalType::HASH, STANDARD_VECTOR_SIZE);
   }
   scratch.keys.assign(count * width, std::nullopt);
   for (size_t a = 0; a != width; ++a) {
-    const auto values =
-      scratch.encoders[a].Encode(chunk, column_ids).Values<duckdb::string_t>();
+    const auto& encoded = scratch.encoders[a].Encode(chunk, column_ids);
+    duckdb::VectorOperations::Hash(encoded, *scratch.hashes, count);
+    const auto keys = encoded.Values<duckdb::string_t>();
+    const auto hashes = scratch.hashes->Values<duckdb::hash_t>();
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      if (const auto entry = values[row]; entry.IsValid()) {
-        scratch.keys[row * width + a].emplace(entry.GetValue());
+      if (const auto key = keys[row]; key.IsValid()) {
+        scratch.keys[row * width + a].emplace(key.GetValue(),
+                                              hashes.GetValueUnsafe(row));
       }
     }
   }
@@ -2193,15 +2189,12 @@ void ConflictArbiter::ForEachHolder(
 }
 
 bool ProposedKeys::Shard::Insert(const HashedKey& key) {
-  const auto [it, inserted] = keys.insert(key);
-  if (inserted) {
-    absl::Cleanup erase = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
-      keys.erase(it);
-    };
-    it->key = heap.AddBlob(key.key.AsView());
-    std::move(erase).Cancel();
-  }
-  return inserted;
+  bool is_new = false;
+  irs::containers::FindOrMake(keys, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    is_new = true;
+    return HashedKey{heap.AddBlob(key.key.AsView()), key.hash};
+  });
+  return is_new;
 }
 
 bool ProposedKeys::Contains(const HashedKey& key) const {
@@ -2210,9 +2203,16 @@ bool ProposedKeys::Contains(const HashedKey& key) const {
   return shard.keys.contains(key);
 }
 
-bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
+bool ConflictArbiter::Propose(Scratch& scratch, duckdb::idx_t row) {
   const auto width = _arbiters.size();
   const auto keys = std::span{scratch.keys}.subspan(row * width, width);
+  if (scratch.rejecting != Scratch::kNone) {
+    const auto& key = keys[scratch.rejecting];
+    if (key && _arbiters[scratch.rejecting].proposed->Contains(*key)) {
+      return false;
+    }
+    scratch.rejecting = Scratch::kNone;
+  }
   absl::InlinedVector<ProposedKeys::Shard*, 4> shards;
   for (size_t a = 0; a != width; ++a) {
     if (keys[a]) {
@@ -2229,20 +2229,31 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
       shard->mutex.unlock();
     }
   };
-  const auto shard_of = [&](size_t a) -> ProposedKeys::Shard& {
-    return _arbiters[a].proposed->Of(*keys[a]);
+  absl::InlinedVector<
+    std::pair<ProposedKeys::Shard*, ProposedKeys::Keys::iterator>, 4>
+    added;
+  added.reserve(width);
+  absl::Cleanup take_back = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    for (const auto& [shard, key] : added) {
+      shard->keys.erase(key);
+    }
   };
   for (size_t a = 0; a != width; ++a) {
-    if (!keys[a] || shard_of(a).Insert(*keys[a])) {
+    if (!keys[a]) {
       continue;
     }
-    while (a-- != 0) {
-      if (keys[a]) {
-        shard_of(a).keys.erase(*keys[a]);
-      }
+    auto& shard = _arbiters[a].proposed->Of(*keys[a]);
+    const auto [key, is_new] = shard.keys.insert(*keys[a]);
+    if (!is_new) {
+      scratch.rejecting = a;
+      return false;
     }
-    return false;
+    added.emplace_back(&shard, key);
   }
+  for (const auto& [shard, key] : added) {
+    key->key = shard->heap.AddBlob(key->key.AsView());
+  }
+  std::move(take_back).Cancel();
   return true;
 }
 

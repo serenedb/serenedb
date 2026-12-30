@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
@@ -65,13 +66,13 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
-    for (const auto& [term, one] : Merge()) {
-      auto* const first = one.slots.front();
-      _scorer->collect(first, &field, &one.counter, stats);
-      for (size_t i = 1; i != one.slots.size(); ++i) {
-        std::memcpy(one.slots[i], first, _slot);
+    VisitMerged([&](bytes_view, const TermCollector& counter, Slots slots) {
+      auto* const first = slots.front();
+      _scorer->collect(first, &field, &counter, stats);
+      for (auto* slot : slots.subspan(1)) {
+        std::memcpy(slot, first, _slot);
       }
-    }
+    });
   }
 
   void Describe(field_id field, TermAt term,
@@ -79,15 +80,18 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   template<typename Visitor>
   void VisitTerms(Visitor&& visitor) const {
-    for (const auto& [term, one] : Merge()) {
-      for (const auto* stats : one.slots) {
-        visitor(term, one.counter, stats);
-      }
-    }
+    VisitMerged(
+      [&](bytes_view term, const TermCollector& counter, Slots slots) {
+        for (const auto* stats : slots) {
+          visitor(term, counter, stats);
+        }
+      });
   }
 
  private:
   static constexpr size_t kChunkSlots = 64;
+
+  using Slots = std::span<byte_type* const>;
 
   struct Slot {
     TermCollector counter;
@@ -105,7 +109,19 @@ class MultiTermCollector final : public FieldPrepareCollector {
     absl::InlinedVector<byte_type*, 1> slots;
   };
 
-  containers::FlatHashMap<bytes_view, Merged> Merge() const {
+  //! Visits every term once, with its counts in all threads and its slot in each
+  template<typename Visitor>
+  void VisitMerged(Visitor&& visitor) const {
+    const auto* only =
+      OnlyFilled(_threads.size(), [&](size_t thread) -> const auto& {
+        return _threads[thread].terms;
+      });
+    if (only) {
+      for (const auto& [term, slot] : *only) {
+        visitor(term, slot.counter, Slots{&slot.stats, 1});
+      }
+      return;
+    }
     containers::FlatHashMap<bytes_view, Merged> merged;
     for (const auto& own : _threads) {
       merged.reserve(own.terms.size());
@@ -115,7 +131,9 @@ class MultiTermCollector final : public FieldPrepareCollector {
         one.slots.push_back(slot.stats);
       }
     }
-    return merged;
+    for (const auto& [term, one] : merged) {
+      visitor(term, one.counter, Slots{one.slots});
+    }
   }
 
   byte_type* Allocate(Thread& own) {
@@ -153,18 +171,29 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
                 explain::StatsIndex& out) const final;
 
   TermCollector Blended() const {
+    TermCollector blended;
+    const auto blend = [&](const auto& terms) {
+      for (const auto& [term, counter] : terms) {
+        blended.docs_with_term =
+          std::max(blended.docs_with_term, counter.docs_with_term);
+        blended.total_term_freq += counter.total_term_freq;
+      }
+    };
+    const auto* only =
+      OnlyFilled(_threads.size(), [&](size_t thread) -> const auto& {
+        return _threads[thread];
+      });
+    if (only) {
+      blend(*only);
+      return blended;
+    }
     containers::FlatHashMap<bytes_view, TermCollector> merged;
     for (const auto& terms : _threads) {
       for (const auto& [term, counter] : terms) {
         Accumulate(merged[term], counter);
       }
     }
-    TermCollector blended;
-    for (const auto& [term, counter] : merged) {
-      blended.docs_with_term =
-        std::max(blended.docs_with_term, counter.docs_with_term);
-      blended.total_term_freq += counter.total_term_freq;
-    }
+    blend(merged);
     return blended;
   }
 

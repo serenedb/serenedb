@@ -138,9 +138,10 @@ IRS_TARGET_AVX512_VAES IRS_FORCE_INLINE void HashBlocksX8(U64x8 key,
                                  8, 10, 12, 14));
 }
 
+template<stable::KeyIndex kKey>
 IRS_TARGET_AVX512_VAES idx_t HashBlocksAvx512(const uint64_t* blocks,
                                               idx_t count, hash_t* out) {
-  const auto key = KeyX4(stable::kBlockKey);
+  const auto key = KeyX4(kKey);
   idx_t i = 0;
   for (; i + 8 <= count; i += 8) {
     HashBlocksX8(key, LoadX4(blocks + 2 * i), LoadX4(blocks + 2 * i + 8),
@@ -261,15 +262,19 @@ void HashGroups(const hash_t* const* words, idx_t columns, idx_t count,
   }
 }
 
+template<stable::KeyIndex kKey>
 void HashBlocks(const uint64_t* blocks, idx_t count, hash_t* out) {
+  static_assert(kKey == stable::kBlockKey || kKey == stable::kInlineKey);
   idx_t i = 0;
 #if defined(__x86_64__)
   if (irs::HasAvx512Vaes()) {
-    i = HashBlocksAvx512(blocks, count, out);
+    i = HashBlocksAvx512<kKey>(blocks, count, out);
   }
 #endif
   for (; i < count; ++i) {
-    out[i] = stable::HashBlock(stable::LoadBlock(blocks + 2 * i));
+    const auto block = stable::LoadBlock(blocks + 2 * i);
+    out[i] = kKey == stable::kBlockKey ? stable::HashBlock(block)
+                                       : stable::HashInline(block);
   }
 }
 
@@ -325,6 +330,7 @@ struct Column {
 
 struct Elements {
   const hash_t* WordsOf(idx_t begin, idx_t count);
+  void LoadAll(idx_t size);
 
   static constexpr idx_t kTogether = 2048;
   //! So many numbers between two lists are cheaper to load than to leave out
@@ -342,6 +348,12 @@ struct NestedColumns {
   std::vector<std::vector<Column>> children;
   std::vector<std::unique_ptr<Words[]>> scratch;
   std::vector<std::unique_ptr<Elements>> elements;
+  std::vector<std::unique_ptr<hash_t[]>> hashes;
+};
+
+struct Rows {
+  const sel_t* selected = nullptr;
+  idx_t count = 0;
 };
 
 template<typename T>
@@ -508,7 +520,8 @@ const hash_t* BlockHashes(Column& column, const sel_t* rows, idx_t begin,
                           idx_t count, hash_t* out) {
   const auto* values = ValuesOf<T>(column);
   if (!std::is_same_v<T, interval_t> && column.IsFlat(rows)) {
-    HashBlocks(reinterpret_cast<const uint64_t*>(values + begin), count, out);
+    HashBlocks<stable::kBlockKey>(
+      reinterpret_cast<const uint64_t*>(values + begin), count, out);
     return WithNulls(column, rows, begin, count, out);
   }
   const auto* validity = column.validity;
@@ -622,11 +635,11 @@ const hash_t* StructHashes(Column& column, const sel_t* rows, idx_t begin,
 }
 
 const hash_t* Elements::WordsOf(idx_t begin, idx_t count) {
-  if (count == 0) {
-    return nullptr;
-  }
   if (are_words) {
     return ValuesOf<hash_t>(column) + begin;
+  }
+  if (count == 0) {
+    return nullptr;
   }
   if (count > capacity) {
     capacity = std::max(std::bit_ceil(count), kTogether);
@@ -635,40 +648,134 @@ const hash_t* Elements::WordsOf(idx_t begin, idx_t count) {
   return column.words(column, nullptr, begin, count, words.get());
 }
 
+void Elements::LoadAll(idx_t size) {
+  column.data = reinterpret_cast<const_data_ptr_t>(WordsOf(0, size));
+  are_words = true;
+}
+
 IRS_FORCE_INLINE hash_t HashElements(const hash_t* words, idx_t count) {
   return stable::HashBytes(reinterpret_cast<const char*>(words),
                            count * sizeof(hash_t));
 }
 
+//! Hashes lists of `size` elements each that lie one after another
+void HashListsOfSize(const hash_t* words, idx_t size, idx_t count,
+                     hash_t* out) {
+  if (size == 2) {
+    return HashBlocks<stable::kBlockKey>(words, count, out);
+  }
+  if (size == 1) {
+    std::array<uint64_t, 2 * kChunk> blocks;
+    for (idx_t at = 0; at < count; at += kChunk) {
+      const auto together = std::min(kChunk, count - at);
+      for (idx_t i = 0; i < together; ++i) {
+        const auto word = words[at + i];
+        blocks[2 * i] = sizeof(hash_t) | word << 32;
+        blocks[2 * i + 1] = word >> 32;
+      }
+      HashBlocks<stable::kInlineKey>(blocks.data(), together, out + at);
+    }
+    return;
+  }
+  for (idx_t i = 0; i < count; ++i) {
+    out[i] = HashElements(words + i * size, size);
+  }
+}
+
+template<idx_t kSize>
+void HashListsOfSizeOrEmpty(const hash_t* words, idx_t first,
+                            const list_entry_t* entries, idx_t count,
+                            hash_t* out) {
+  std::array<hash_t, kSize * kChunk> elements;
+  for (idx_t i = 0; i < count; ++i) {
+    const auto [offset, length] = entries[i];
+    const auto* from = length == 0 ? kZeros.words : words + (offset - first);
+    for (idx_t k = 0; k < kSize; ++k) {
+      elements[i * kSize + k] = from[k];
+    }
+  }
+  HashListsOfSize(elements.data(), kSize, count, out);
+  const auto empty = HashElements(nullptr, 0);
+  for (idx_t i = 0; i < count; ++i) {
+    out[i] = ValueOrNull(entries[i].length != 0, out[i], empty);
+  }
+}
+
+constexpr auto kNullOffset = std::numeric_limits<uint64_t>::max();
+
 template<bool kArray>
 const list_entry_t* EntriesOf(const Column& column, const sel_t* rows,
                               idx_t begin, idx_t count) {
-  if (!kArray && column.IsFlat(rows) && !column.validity) {
+  const auto* validity = column.validity;
+  if (!kArray && column.IsFlat(rows) && !validity) {
     return ValuesOf<list_entry_t>(column) + begin;
   }
   auto& entries = column.elements->entries;
-  ForEachRow(column, rows, begin, count, [&](idx_t i, idx_t row) {
-    if (column.validity && !IsValid(column.validity, row)) {
-      entries[i] = {0, 0};
-    } else if constexpr (kArray) {
-      entries[i] = {row * column.array_size, column.array_size};
-    } else {
-      entries[i] = ValuesOf<list_entry_t>(column)[row];
-    }
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(
+      column, rows, begin, count, [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
+        const auto entry =
+          kArray ? list_entry_t{row * column.array_size, column.array_size}
+                 : ValuesOf<list_entry_t>(column)[row];
+        const bool valid = !kNulls || IsValid(validity, row);
+        entries[i] = {ValueOrNull(valid, entry.offset, kNullOffset),
+                      ValueOrNull(valid, entry.length, 0)};
+      });
   });
   return entries.data();
 }
 
+void PatchNullLists(const list_entry_t* entries, idx_t count, hash_t* out) {
+  for (idx_t i = 0; i < count; ++i) {
+    out[i] = ValueOrNull(entries[i].offset != kNullOffset, out[i],
+                         VectorOperations::kNullHash);
+  }
+}
+
 void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
                hash_t* out) {
+  idx_t gaps = 0;
+  idx_t other_sizes = 0;
+  auto sizes = entries[0].length;
+  for (idx_t i = 1; i < count; ++i) {
+    gaps |= entries[i].offset ^ (entries[i - 1].offset + entries[i - 1].length);
+    other_sizes |= entries[i].length ^ entries[i - 1].length;
+    sizes |= entries[i].length;
+  }
+  const auto empty = HashElements(nullptr, 0);
+  if (sizes == 0) {
+    std::fill_n(out, count, empty);
+    return;
+  }
   const auto hash = [&](idx_t from, idx_t to, idx_t first, idx_t last) {
     const auto* words = elements.WordsOf(first, last - first);
+    if (sizes == 1) {
+      return HashListsOfSizeOrEmpty<1>(words, first, entries + from, to - from,
+                                       out + from);
+    }
+    if (sizes == 2) {
+      return HashListsOfSizeOrEmpty<2>(words, first, entries + from, to - from,
+                                       out + from);
+    }
     for (auto i = from; i < to; ++i) {
       const auto [offset, length] = entries[i];
       out[i] = HashElements(length == 0 ? words : words + (offset - first),
                             length);
     }
   };
+  if (gaps == 0) {
+    const auto begin = entries[0].offset;
+    const auto end = entries[count - 1].offset + entries[count - 1].length;
+    if (elements.are_words || end - begin <= Elements::kTogether) {
+      return other_sizes == 0
+               ? HashListsOfSize(elements.WordsOf(begin, end - begin),
+                                 entries[0].length, count, out)
+               : hash(0, count, begin, end);
+    }
+  }
+  if (elements.are_words) {
+    return hash(0, count, 0, 0);
+  }
   auto first = std::numeric_limits<idx_t>::max();
   idx_t last = 0;
   idx_t used = 0;
@@ -678,20 +785,20 @@ void HashLists(Elements& elements, const list_entry_t* entries, idx_t count,
     last = length == 0 ? last : std::max(last, offset + length);
     used += length;
   }
-  if (used == 0) {
-    return hash(0, count, 0, 0);
-  }
   const auto range = last - first;
-  if (elements.are_words ||
-      (range <= Elements::kTogether &&
-       (elements.are_numbers || range <= used))) {
+  if (range <= Elements::kTogether && (elements.are_numbers || range <= used)) {
     return hash(0, count, first, last);
   }
   const auto largest_gap = elements.are_numbers ? Elements::kLargestGap : 0;
   for (idx_t begin = 0, end; begin < count; begin = end) {
+    end = begin + 1;
+    if (entries[begin].length == 0) {
+      out[begin] = empty;
+      continue;
+    }
     first = entries[begin].offset;
     last = first + entries[begin].length;
-    for (end = begin + 1; end < count; ++end) {
+    for (; end < count; ++end) {
       const auto [offset, length] = entries[end];
       if (length == 0) {
         continue;
@@ -716,27 +823,51 @@ const hash_t* ElementHashes(Column& column, const sel_t* rows, idx_t begin,
     const auto together = std::max<idx_t>(Elements::kTogether / size, 1);
     for (idx_t at = 0; at < count; at += together) {
       const auto arrays = std::min(together, count - at);
-      const auto* words = elements.WordsOf((begin + at) * size, arrays * size);
-      for (idx_t i = 0; i < arrays; ++i) {
-        out[at + i] = HashElements(words + i * size, size);
-      }
+      HashListsOfSize(elements.WordsOf((begin + at) * size, arrays * size),
+                      size, arrays, out + at);
     }
-  } else {
-    for (idx_t at = 0; at < count; at += kChunk) {
-      const auto size = std::min(kChunk, count - at);
-      HashLists(elements, EntriesOf<kArray>(column, rows, begin + at, size),
-                size, out + at);
+    return WithNulls(column, rows, begin, count, out);
+  }
+  for (idx_t at = 0; at < count; at += kChunk) {
+    const auto size = std::min(kChunk, count - at);
+    const auto* entries = EntriesOf<kArray>(column, rows, begin + at, size);
+    HashLists(elements, entries, size, out + at);
+    if (column.validity) {
+      PatchNullLists(entries, size, out + at);
     }
   }
-  return WithNulls(column, rows, begin, count, out);
+  return out;
 }
 
-void Prepare(Column& column, const Vector& vector, NestedColumns& nested);
+void LoadRepeatedElements(const Column& column, Rows rows, idx_t size) {
+  constexpr idx_t kLeastRepeats = 2;
+  auto& elements = *column.elements;
+  if (elements.are_words || elements.are_numbers) {
+    return;
+  }
+  const auto* entries = ValuesOf<list_entry_t>(column);
+  const auto* validity = column.validity;
+  idx_t used = 0;
+  irs::Resolve(validity, [&]<bool kNulls> IRS_FORCE_INLINE {
+    ForEachRow(column, rows.selected, 0, rows.count,
+               [&](idx_t, idx_t row) IRS_FORCE_INLINE {
+                 used += kNulls && !IsValid(validity, row)
+                           ? 0
+                           : entries[row].length;
+               });
+  });
+  if (used > kLeastRepeats * size) {
+    elements.LoadAll(size);
+  }
+}
+
+void Prepare(Column& column, const Vector& vector, Rows rows,
+             NestedColumns& nested);
 
 Elements& PrepareElements(const Vector& child, NestedColumns& nested) {
   auto& elements = *nested.elements.emplace_back(std::make_unique<Elements>());
   auto& column = elements.column;
-  Prepare(column, child, nested);
+  Prepare(column, child, {}, nested);
   elements.are_words = column.words == &NumberWords<hash_t> &&
                        column.IsFlat(nullptr) && !column.validity;
   elements.are_numbers = column.words != column.hashes;
@@ -754,33 +885,57 @@ void SetHashes(Column& column, Load load) {
   column.hashes = load;
 }
 
-void SetLoads(Column& column, const Vector& vector, NestedColumns& nested) {
-  switch (vector.GetType().InternalType()) {
+//! Returns whether it is a type that isn't nested
+bool SetFlatLoads(Column& column, PhysicalType type) {
+  switch (type) {
     case PhysicalType::BOOL:
     case PhysicalType::INT8:
     case PhysicalType::UINT8:
-      return SetWords<uint8_t>(column);
+      SetWords<uint8_t>(column);
+      break;
     case PhysicalType::INT16:
     case PhysicalType::UINT16:
-      return SetWords<uint16_t>(column);
+      SetWords<uint16_t>(column);
+      break;
     case PhysicalType::INT32:
     case PhysicalType::UINT32:
-      return SetWords<uint32_t>(column);
+      SetWords<uint32_t>(column);
+      break;
     case PhysicalType::INT64:
     case PhysicalType::UINT64:
-      return SetWords<uint64_t>(column);
+      SetWords<uint64_t>(column);
+      break;
     case PhysicalType::FLOAT:
-      return SetWords<float>(column);
+      SetWords<float>(column);
+      break;
     case PhysicalType::DOUBLE:
-      return SetWords<double>(column);
+      SetWords<double>(column);
+      break;
     case PhysicalType::INT128:
-      return SetHashes(column, &BlockHashes<hugeint_t>);
+      SetHashes(column, &BlockHashes<hugeint_t>);
+      break;
     case PhysicalType::UINT128:
-      return SetHashes(column, &BlockHashes<uhugeint_t>);
+      SetHashes(column, &BlockHashes<uhugeint_t>);
+      break;
     case PhysicalType::INTERVAL:
-      return SetHashes(column, &BlockHashes<interval_t>);
+      SetHashes(column, &BlockHashes<interval_t>);
+      break;
     case PhysicalType::VARCHAR:
-      return SetHashes(column, &TextHashes);
+      SetHashes(column, &TextHashes);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+void SetLoads(Column& column, const Vector& vector, Rows rows,
+              NestedColumns& nested) {
+  const auto type = vector.GetType().InternalType();
+  if (SetFlatLoads(column, type)) {
+    return;
+  }
+  switch (type) {
     case PhysicalType::STRUCT: {
       const auto& entries = StructVector::GetEntries(vector);
       auto& children = nested.children.emplace_back(entries.size());
@@ -792,25 +947,84 @@ void SetLoads(Column& column, const Vector& vector, NestedColumns& nested) {
         column.scratch = scratch.get();
       }
       for (idx_t i = 0; i < entries.size(); ++i) {
-        Prepare(column.children[i], entries[i], nested);
+        Prepare(column.children[i], entries[i], rows, nested);
       }
       return SetHashes(column, &StructHashes);
     }
     case PhysicalType::LIST:
-      column.elements = &PrepareElements(ListVector::GetChild(vector), nested);
+      column.elements =
+        &PrepareElements(ListVector::GetChild(vector), nested);
       return SetHashes(column, &ElementHashes<false>);
     case PhysicalType::ARRAY:
       column.array_size = ArrayType::GetSize(vector.GetType());
-      column.elements = &PrepareElements(ArrayVector::GetChild(vector), nested);
+      column.elements =
+        &PrepareElements(ArrayVector::GetChild(vector), nested);
       return SetHashes(column, &ElementHashes<true>);
     default:
       throw InvalidTypeException(vector.GetType(), "Invalid type for hash");
   }
 }
 
-void Prepare(Column& column, const Vector& vector, NestedColumns& nested) {
+bool HashRepeatedValues(Column& column, Rows rows, NestedColumns& nested) {
+  constexpr idx_t kFewestRows = 64;
+  constexpr idx_t kMostValuesPerRow = 4;
+  constexpr idx_t kLeastRepeats = 2;
+  const bool is_number = column.words != column.hashes;
+  if (is_number || rows.count < kFewestRows) {
+    return false;
+  }
+  auto first = std::numeric_limits<sel_t>::max();
+  sel_t last = 0;
+  auto previous = first;
+  idx_t ascents = 0;
+  ForEachRow(column, rows.selected, 0, rows.count,
+             [&](idx_t, idx_t row) IRS_FORCE_INLINE {
+               const auto value = static_cast<sel_t>(row);
+               ascents += value > previous;
+               previous = value;
+               first = std::min(first, value);
+               last = std::max(last, value);
+             });
+  const auto range = idx_t{last} - first + 1;
+  if (ascents + 1 == rows.count || range > kMostValuesPerRow * rows.count) {
+    return false;
+  }
+  std::vector<uint8_t> is_used(range);
+  ForEachRow(
+    column, rows.selected, 0, rows.count,
+    [&](idx_t, idx_t row) IRS_FORCE_INLINE { is_used[row - first] = 1; });
+  const idx_t used = absl::c_count(is_used, 1);
+  if (used * kLeastRepeats > rows.count) {
+    return false;
+  }
+  const auto values = std::make_unique_for_overwrite<sel_t[]>(used);
+  for (idx_t i = 0, at = 0; i < range; ++i) {
+    values[at] = static_cast<sel_t>(first + i);
+    at += is_used[i];
+  }
+  auto dictionary = column;
+  dictionary.sel = nullptr;
+  const auto scratch = std::make_unique_for_overwrite<hash_t[]>(used);
+  const auto* hashed =
+    dictionary.hashes(dictionary, values.get(), 0, used, scratch.get());
+  auto& hashes = nested.hashes.emplace_back(
+    std::make_unique_for_overwrite<hash_t[]>(idx_t{last} + 1));
+  for (idx_t i = 0; i < used; ++i) {
+    hashes[values[i]] = hashed[i];
+  }
+  column.data = reinterpret_cast<const_data_ptr_t>(hashes.get());
+  column.validity = nullptr;
+  SetHashes(column, &NumberWords<hash_t>);
+  return true;
+}
+
+void Prepare(Column& column, const Vector& vector, Rows rows,
+             NestedColumns& nested) {
   StackDepth::Check();
   const auto vector_type = vector.GetVectorType();
+  if (vector_type == VectorType::CONSTANT_VECTOR) {
+    rows = {};
+  }
   const auto* values = &vector;
   if (vector_type == VectorType::DICTIONARY_VECTOR) {
     column.sel = DictionaryVector::SelVector(vector).data();
@@ -827,12 +1041,19 @@ void Prepare(Column& column, const Vector& vector, NestedColumns& nested) {
   }
   column.data = FlatVector::GetData(*values);
   column.validity = values->Buffer().GetValidityMask().GetData();
-  SetLoads(column, vector, nested);
+  SetLoads(column, vector, rows, nested);
   if (vector_type == VectorType::CONSTANT_VECTOR) {
     LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
     LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
     column.words = &LoadConstant<&Column::constant_word>;
     column.hashes = &LoadConstant<&Column::constant_hash>;
+    return;
+  }
+  if (column.sel && HashRepeatedValues(column, rows, nested)) {
+    return;
+  }
+  if (column.hashes == &ElementHashes<false>) {
+    LoadRepeatedElements(column, rows, ListVector::GetListSize(vector));
   }
 }
 
@@ -844,10 +1065,11 @@ void HashColumns(std::span<const Vector> vectors, Vector& hashes,
     FlatVector::SetSize(hashes, count_t(0));
     return;
   }
+  const Rows used{.selected = rsel ? rsel->data() : nullptr, .count = count};
   NestedColumns nested;
   absl::InlinedVector<Column, stable::kGroupWords> columns(vectors.size());
   for (idx_t i = 0; i < vectors.size(); ++i) {
-    Prepare(columns[i], vectors[i], nested);
+    Prepare(columns[i], vectors[i], used, nested);
   }
   const auto columns_span = absl::MakeSpan(columns);
   Words scratch[stable::kGroupWords];
@@ -901,6 +1123,22 @@ void VectorOperations::Hash(const Vector& input, Vector& hashes,
 
 void VectorOperations::Hash(const Vector& input, Vector& hashes) {
   HashColumns({&input, 1}, hashes, nullptr, input.size());
+}
+
+void VectorOperations::Hash(PhysicalType type, const_data_ptr_t values,
+                            idx_t count, hash_t* hashes) {
+  Column column{};
+  column.data = values;
+  if (!SetFlatLoads(column, type)) {
+    throw InvalidTypeException("Invalid type for hash");
+  }
+  LoadInto(column.hashes, column, nullptr, 0, count, hashes);
+}
+
+bool VectorOperations::AddsItsHashToRow(const LogicalType& type) {
+  const auto physical_type = type.InternalType();
+  return !TypeIsConstantSize(physical_type) ||
+         GetTypeIdSize(physical_type) > sizeof(hash_t);
 }
 
 }  // namespace duckdb

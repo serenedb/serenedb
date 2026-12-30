@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
-#include <utility>
+#include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -66,9 +68,10 @@ class QueryGraphEdges {
     JoinRelationSet& node, const irs::DynamicBitset& exclusion_set) const;
 
   //! Enumerate all neighbors of a given JoinRelationSet node
-  void EnumerateNeighbors(
-    JoinRelationSet& node,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+  template<typename F>
+  void EnumerateNeighbors(const JoinRelationSet& node, const F& visit) const {
+    EnumerateNeighbors(node.AsSpan(), root, visit);
+  }
   //! Create an edge in the edge_set
   void CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
                   optional_ptr<JoinPredicate> predicate,
@@ -79,9 +82,20 @@ class QueryGraphEdges {
   //! Get the QueryEdge of a specific node
   optional_ptr<QueryEdge> GetQueryEdge(JoinRelationSet& left);
 
-  void EnumerateNeighborsDFS(
-    JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+  template<typename F>
+  static void EnumerateNeighbors(std::span<const RelationIndex> relations,
+                                 const QueryEdge& edge, const F& visit) {
+    for (size_t i = 0; i < relations.size(); ++i) {
+      const auto child = edge.children.find(relations[i]);
+      if (child == edge.children.end()) {
+        continue;
+      }
+      for (const auto& neighbor : child->second->neighbors) {
+        visit(*neighbor);
+      }
+      EnumerateNeighbors(relations.subspan(i + 1), *child->second, visit);
+    }
+  }
 
  private:
   QueryEdge root;

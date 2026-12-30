@@ -434,6 +434,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
 
   for_each_pair(add_pair);
   for (auto remaining = join_relations.size(); remaining > 1;) {
+    query_graph_manager.context.InterruptCheck();
     // now in every step of the algorithm, we greedily pick the join between the
     // to-be-joined relations that has the smallest cost.
     while (!cheapest_first.empty() &&

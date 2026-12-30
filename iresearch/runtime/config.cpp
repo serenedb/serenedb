@@ -21,7 +21,6 @@
 #include "iresearch/runtime/config.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
@@ -48,6 +47,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -160,14 +160,9 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option,
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
     if (!option.reset_global) {
-      const auto [start, is_new] = _start_values.try_emplace(option.index);
-      if (is_new) {
-        absl::Cleanup erase = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
-          _start_values.erase(start);
-        };
-        start->second = CustomStart(option);
-        std::move(erase).Cancel();
-      }
+      irs::containers::FindOrMake(_start_values, option.index, [&] {
+        return std::pair{option.index, CustomStart(option)};
+      });
     }
     option.set_global(*this, input);
     return;

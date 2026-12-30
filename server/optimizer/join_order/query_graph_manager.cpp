@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -138,9 +140,8 @@ void QueryGraphManager::BuildPredicateModel() {
 
   for (auto& equality_class : predicate_model.GetEqualityClasses()) {
     for (auto& edge : equality_class.edges) {
-      auto& left = set_manager.GetJoinRelation(edge.left_relation);
-      auto& right = set_manager.GetJoinRelation(edge.right_relation);
-      auto& pair = set_manager.Union(left, right);
+      const std::array relations = {edge.left_relation, edge.right_relation};
+      auto& pair = set_manager.GetJoinRelation(relations);
       auto first_binding = edge.left_binding;
       auto second_binding = edge.right_binding;
       if (pair.relations[0] != edge.left_relation) {
@@ -336,11 +337,6 @@ static std::unique_ptr<LogicalOperator> PushFilter(
   return node;
 }
 
-static bool RelationSetsEqual(JoinRelationSet& left, JoinRelationSet& right) {
-  return JoinRelationSet::IsSubset(left, right) &&
-         JoinRelationSet::IsSubset(right, left);
-}
-
 void QueryGraphManager::BindFilterEndpoints() {
   for (auto& filter_info : filters_and_bindings) {
     if (filter_info->must_remain_filter) {
@@ -374,7 +370,7 @@ void QueryGraphManager::BindFilterEndpoints() {
         D_ASSERT(filter_info->left_set && filter_info->right_set);
         auto& condition_set =
           set_manager.Union(*filter_info->left_set, *filter_info->right_set);
-        if (!RelationSetsEqual(filter_info->set.get(), condition_set)) {
+        if (!RefersToSameObject(filter_info->set.get(), condition_set)) {
           filter_info->SetLeftSet(nullptr);
           filter_info->SetRightSet(nullptr);
         }
@@ -634,23 +630,16 @@ static JoinCondition MaybeInvertConditions(
   return JoinCondition(std::move(left), std::move(right), comp_type);
 }
 
-static bool ShouldInvertJoinCondition(JoinRelationSetManager& set_manager,
-                                      GenerateJoinRelation& left,
-                                      GenerateJoinRelation& right,
-                                      FilterInfo& filter,
+static bool ShouldInvertJoinCondition(const GenerateJoinRelation& left,
+                                      const GenerateJoinRelation& right,
+                                      const FilterInfo& filter,
                                       bool fallback_invert) {
   if (!filter.left_binding.table_index.IsValid()) {
     return fallback_invert;
   }
-  auto& condition_left_set = set_manager.GetJoinRelation(
-    RelationIndex(filter.left_binding.table_index.index));
-  if (JoinRelationSet::IsSubset(*right.set, condition_left_set)) {
-    return true;
-  }
-  if (JoinRelationSet::IsSubset(*left.set, condition_left_set)) {
-    return false;
-  }
-  return fallback_invert;
+  const RelationIndex condition_left(filter.left_binding.table_index.index);
+  return right.set->Contains(condition_left) ||
+         (fallback_invert && !left.set->Contains(condition_left));
 }
 
 static JoinType GetJoinType(JoinOrderOperatorType type) {
@@ -670,8 +659,15 @@ static JoinType GetJoinType(JoinOrderOperatorType type) {
   }
 }
 
+static bool ContainsAll(
+  const JoinRelationSet& set,
+  const irs::containers::FlatHashSet<RelationIndex>& relations) {
+  return absl::c_all_of(relations, [&](RelationIndex relation) {
+    return set.Contains(relation);
+  });
+}
+
 static void OrientInnerConditions(RelationManager& relation_manager,
-                                  JoinRelationSetManager& set_manager,
                                   std::vector<JoinCondition>& conditions,
                                   const JoinRelationSet& left,
                                   const JoinRelationSet& right) {
@@ -686,10 +682,7 @@ static void OrientInnerConditions(RelationManager& relation_manager,
     if (left_bindings.empty() || right_bindings.empty()) {
       continue;
     }
-    auto& condition_left = set_manager.GetJoinRelation(left_bindings);
-    auto& condition_right = set_manager.GetJoinRelation(right_bindings);
-    if (JoinRelationSet::IsSubset(right, condition_left) &&
-        JoinRelationSet::IsSubset(left, condition_right)) {
+    if (ContainsAll(right, left_bindings) && ContainsAll(left, right_bindings)) {
       condition.Swap();
     }
   }
@@ -772,8 +765,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         join->selects_outer_rows = descriptor->selects_outer_rows;
         join->looks_up_outer_rows = descriptor->looks_up_outer_rows;
         if (descriptor->type == JoinOrderOperatorType::INNER) {
-          OrientInnerConditions(relation_manager, set_manager, join->conditions,
-                                *left.set, *right.set);
+          OrientInnerConditions(relation_manager, join->conditions, *left.set,
+                                *right.set);
         }
         if (join->conditions.empty()) {
           throw InternalException("Operator occurrence %llu has no conditions",
@@ -823,8 +816,8 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
         }
         auto condition = std::move(filter_and_binding->filter);
         if (BoundComparisonExpression::IsComparison(*condition)) {
-          auto invert = ShouldInvertJoinCondition(set_manager, left, right, *f,
-                                                  invert_children);
+          auto invert =
+            ShouldInvertJoinCondition(left, right, *f, invert_children);
           auto cond = MaybeInvertConditions(std::move(condition), invert);
           join->conditions.push_back(std::move(cond));
         } else if (condition->GetExpressionClass() ==

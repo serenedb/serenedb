@@ -87,7 +87,8 @@ struct PackedSymbol {
                                               const PackedSymbol& b) noexcept {
     return {
       .num = (b.num << (8 * Length(a))) | a.num,
-      .word = Pack(kCodeMask, std::min(kMaxLength, Length(a) + Length(b)))};
+      .word = Pack(kCodeMask, std::min(kMaxLength, Length(a) + Length(b))),
+    };
   }
 
   uint64_t num = 0;

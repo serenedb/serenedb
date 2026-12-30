@@ -296,10 +296,13 @@ class Sender {
       if (!_exec.query.ReserveCall(endpoint.fn)) {
         return {.skipped = true};
       }
-      auto result = irs::http::Fetch({.method = irs::http::Method::Post,
-                                      .url = endpoint.url,
-                                      .headers = target.headers},
-                                     body, target.options);
+      auto result = irs::http::Fetch(
+        {
+          .method = irs::http::Method::Post,
+          .url = endpoint.url,
+          .headers = target.headers,
+        },
+        body, target.options);
       response.status = result.status;
       std::string retry_after;
       if (result.status == 0) {

@@ -189,7 +189,8 @@ TEST(CivilDateTest, OnlyRealDaysInRangeAreDates) {
     {2024, 12, 32},
     {2024, 1, -1},
     {std::numeric_limits<int32_t>::max(), 1, 1},
-    {std::numeric_limits<int32_t>::min(), 12, 31}};
+    {std::numeric_limits<int32_t>::min(), 12, 31},
+  };
   duckdb::date_t date;
   for (const auto& [year, month, day] : kValid) {
     ASSERT_TRUE(Date::TryFromDate(year, month, day, date));

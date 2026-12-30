@@ -28,6 +28,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 
@@ -39,14 +40,15 @@ class ArenaString {
     if (input.IsInlined()) {
       return input;
     }
-    const idx_t size = input.GetSize();
-    if (!buffer || buffer->capacity < size) {
-      const auto capacity = std::bit_ceil(size);
-      buffer = reinterpret_cast<Buffer*>(
-        allocator.AllocateAligned(sizeof(Buffer) + capacity));
-      buffer->capacity = capacity;
+    const uint64_t size = input.GetSize();
+    if (uint64_t{1} << (_buffer >> kAddressBits) < size) {
+      const uint64_t shift = std::bit_width(size - 1);
+      _buffer =
+        cast_pointer_to_uint64(allocator.Allocate(uint64_t{1} << shift)) |
+        shift << kAddressBits;
     }
-    auto* data = reinterpret_cast<char*>(buffer + 1);
+    auto* data = cast_uint64_to_pointer<char>(
+      _buffer & ((uint64_t{1} << kAddressBits) - 1));
     std::memcpy(data, input.GetPointer(), size);
     string_t result = input;
     result.SetPointer(data);
@@ -54,11 +56,11 @@ class ArenaString {
   }
 
  private:
-  struct Buffer {
-    idx_t capacity;
-  };
+  static constexpr int kAddressBits = 56;
 
-  Buffer* buffer = nullptr;
+  //! The address of the buffer and, in the highest byte, which addresses leave
+  //! free, the power of two that is the buffer's size
+  uint64_t _buffer = 0;
 };
 
 template<typename T>

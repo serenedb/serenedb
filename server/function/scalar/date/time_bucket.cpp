@@ -187,7 +187,8 @@ struct TimeBucket {
       args.data[1], result, args.size(),
       absl::Overload{
         [&](T ts) { return unit ? Start(*unit, ts) : fallback(ts); },
-        BucketStartBatch(unit)});
+        BucketStartBatch(unit),
+      });
   }
 };
 
@@ -279,9 +280,11 @@ static std::array<ScalarFunction, 3> TimeBucketOverloads(
       .AddParameter("timestamp", type);
     return result;
   };
-  std::array result{make(TimeBucketFunction<T>),
-                    make(TimeBucketOffsetFunction<T>),
-                    make(TimeBucketOriginFunction<T>)};
+  std::array result{
+    make(TimeBucketFunction<T>),
+    make(TimeBucketOffsetFunction<T>),
+    make(TimeBucketOriginFunction<T>),
+  };
   result[1].GetSignature().AddParameter("offset", LogicalType::INTERVAL);
   result[2].GetSignature().AddParameter("origin", type);
   return result;

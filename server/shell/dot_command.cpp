@@ -1048,7 +1048,8 @@ static const MetadataCommand metadata_commands[] = {
   {"width", 0, SetWidths, "NUM1 NUM2 ...",
    "Set minimum column widths for columnar output", 0,
    "Negative values right-justify"},
-  {nullptr, 0, nullptr, 0, nullptr}};
+  {nullptr, 0, nullptr, 0, nullptr},
+};
 
 bool ShouldPrintCommand(const MetadataCommand& command,
                         const std::string& glob_pattern) {

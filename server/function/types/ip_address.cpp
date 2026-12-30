@@ -62,9 +62,11 @@ static std::optional<INET_IPAddress> parse_ipv4(std::string_view text,
     }
     ++pos;
   }
-  INET_IPAddress result{INET_IP_ADDRESS_V4,
-                        uint64_t{address} << (8 * (4 - octets)),
-                        IPV4_DEFAULT_MASK};
+  INET_IPAddress result{
+    INET_IP_ADDRESS_V4,
+    uint64_t{address} << (8 * (4 - octets)),
+    IPV4_DEFAULT_MASK,
+  };
   if (pos != end) {
     if (*pos != '/' || !parse_mask({pos + 1, end}, IPV4_DEFAULT_MASK, result) ||
         (!classful && result.mask / 8U > octets)) {

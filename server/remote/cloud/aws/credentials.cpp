@@ -350,7 +350,8 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
          absl::Now(), nullptr);
   std::vector<http::Header> headers{
     {"Host", host},
-    {"Content-Type", "application/x-www-form-urlencoded; charset=utf-8"}};
+    {"Content-Type", "application/x-www-form-urlencoded; charset=utf-8"},
+  };
   signature.AddHeaders(source, hash,
                        [&](std::string_view name, std::string_view value) {
                          headers.push_back({name, value});

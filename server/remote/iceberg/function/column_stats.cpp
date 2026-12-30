@@ -163,13 +163,16 @@ class ListedColumns {
 };
 
 constexpr std::tuple kColumns{
-  Col{"status",
-      [](const auto& row) {
-        return magic_enum::enum_name(row.file.entry->status);
-      }},
+  Col{
+    "status",
+    [](const auto& row) {
+      return magic_enum::enum_name(row.file.entry->status);
+    },
+  },
   Col{
     "content",
-    [](const auto& row) { return magic_enum::enum_name(row.File().content); }},
+    [](const auto& row) { return magic_enum::enum_name(row.File().content); },
+  },
   Col{"file_path",
       [](const auto& row) -> const auto& { return row.File().file_path; }},
   Col{"partition",

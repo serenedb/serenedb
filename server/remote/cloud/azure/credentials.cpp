@@ -20,8 +20,6 @@
 
 #include "server/remote/cloud/azure/credentials.hpp"
 
-#include <absl/base/no_destructor.h>
-#include <absl/functional/function_ref.h>
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -30,7 +28,6 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-#include <absl/synchronization/mutex.h>
 #include <openssl/bio.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
@@ -39,7 +36,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
@@ -91,15 +87,6 @@ cloud::Token Exchange(const http::Proxy& proxy, std::string_view tenant,
     source, "access_token");
 }
 
-std::shared_ptr<cloud::TokenSource> Shared(
-  std::string name, const http::Proxy& proxy,
-  absl::FunctionRef<std::shared_ptr<cloud::TokenSource>()> make) {
-  using Key = std::pair<std::string, http::Proxy>;
-  static absl::NoDestructor<cloud::SharedSources<Key, cloud::TokenSource>>
-    sources;
-  return sources->Get({std::move(name), proxy}, make);
-}
-
 class Secret final : public cloud::TokenSource {
  public:
   Secret(std::string tenant, std::string client, std::string secret,
@@ -125,15 +112,53 @@ class Secret final : public cloud::TokenSource {
 
 class Certificate final : public cloud::TokenSource {
  public:
-  Certificate(std::string tenant, std::string client, const std::string& path,
+  Certificate(std::string tenant, std::string client, std::string path,
               http::Proxy proxy)
     : _tenant{std::move(tenant)},
       _client{std::move(client)},
+      _path{std::move(path)},
       _proxy{std::move(proxy)} {
-    auto content = ReadFile(path);
+    Read();
+  }
+
+ protected:
+  std::optional<cloud::Token> Fetch() final {
+    const auto [key, thumbprint] = Read();
+    const auto now = cloud::UnixNow();
+    const auto url = TokenUrl(_tenant);
+    absl::BitGen random;
+    const auto id =
+      absl::StrFormat("%016x%016x", absl::Uniform<uint64_t>(random),
+                      absl::Uniform<uint64_t>(random));
+    const auto header = absl::StrCat(R"({"alg":"RS256","typ":"JWT","x5t":")",
+                                     thumbprint, R"("})");
+    const auto client = duckdb::JSONStringWriter::EscapedString(_client);
+    const auto claims =
+      absl::StrCat(R"({"aud":)", duckdb::JSONStringWriter::EscapedString(url),
+                   R"(,"iss":)", client, R"(,"sub":)", client, R"(,"jti":")",
+                   id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
+    const auto assertion = cloud::SignedJwt(header, claims, key);
+    const http::Header credential[] = {
+      {"client_assertion_type", kAssertionType},
+      {"client_assertion", assertion},
+    };
+    return Exchange(_proxy, _tenant, _client, credential,
+                    absl::StrCat("Microsoft Entra ID for client ", _client));
+  }
+
+ private:
+  struct Pair {
+    std::string key;
+    std::string thumbprint;
+  };
+
+  //! The certificate may be renewed while the server runs, so the file is read
+  //! for every token
+  Pair Read() const {
+    auto content = ReadFile(_path);
     if (!content) {
       throw duckdb::IOException("Could not read the client certificate '%s'",
-                                path);
+                                _path);
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -142,10 +167,11 @@ class Certificate final : public cloud::TokenSource {
                                                             &X509_free};
     std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{nullptr,
                                                             &EVP_PKEY_free};
+    Pair result;
     if (absl::StrContains(*content, "-----BEGIN")) {
       certificate.reset(
         PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
-      _key = *content;
+      result.key = *std::move(content);
     } else {
       std::unique_ptr<PKCS12, decltype(&PKCS12_free)> bundle{
         d2i_PKCS12_bio(bio.get(), nullptr), &PKCS12_free};
@@ -161,14 +187,14 @@ class Certificate final : public cloud::TokenSource {
                                  nullptr, nullptr);
         char* data = nullptr;
         const auto size = BIO_get_mem_data(out.get(), &data);
-        _key.assign(data, static_cast<size_t>(size));
+        result.key.assign(data, static_cast<size_t>(size));
       }
     }
-    if (!certificate || _key.empty()) {
+    if (!certificate || result.key.empty()) {
       throw duckdb::InvalidConfigurationException(
         "The client certificate '%s' needs a certificate and its private key "
         "in PEM or an unencrypted PKCS#12 file",
-        path);
+        _path);
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
     std::string der;
@@ -180,38 +206,14 @@ class Certificate final : public cloud::TokenSource {
       });
     Sha1 hash;
     hash.Update(der);
-    _thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
+    result.thumbprint = absl::WebSafeBase64Escape(AsChars(hash.Finish()));
+    return result;
   }
 
- protected:
-  std::optional<cloud::Token> Fetch() final {
-    const auto now = cloud::UnixNow();
-    const auto url = TokenUrl(_tenant);
-    absl::BitGen random;
-    const auto id =
-      absl::StrFormat("%016x%016x", absl::Uniform<uint64_t>(random),
-                      absl::Uniform<uint64_t>(random));
-    const auto header = absl::StrCat(R"({"alg":"RS256","typ":"JWT","x5t":")",
-                                     _thumbprint, R"("})");
-    const auto client = duckdb::JSONStringWriter::EscapedString(_client);
-    const auto claims =
-      absl::StrCat(R"({"aud":)", duckdb::JSONStringWriter::EscapedString(url),
-                   R"(,"iss":)", client, R"(,"sub":)", client, R"(,"jti":")",
-                   id, R"(","nbf":)", now, R"(,"exp":)", now + 600, "}");
-    const auto assertion = cloud::SignedJwt(header, claims, _key);
-    const http::Header credential[] = {
-      {"client_assertion_type", kAssertionType},
-      {"client_assertion", assertion}};
-    return Exchange(_proxy, _tenant, _client, credential,
-                    absl::StrCat("Microsoft Entra ID for client ", _client));
-  }
-
- private:
   std::string _tenant;
   std::string _client;
+  std::string _path;
   http::Proxy _proxy;
-  std::string _key;
-  std::string _thumbprint;
 };
 
 class Workload final : public cloud::TokenSource {
@@ -235,7 +237,8 @@ class Workload final : public cloud::TokenSource {
     }
     const http::Header credential[] = {
       {"client_assertion_type", kAssertionType},
-      {"client_assertion", absl::StripAsciiWhitespace(*assertion)}};
+      {"client_assertion", absl::StripAsciiWhitespace(*assertion)},
+    };
     return Exchange(_proxy, tenant, client, credential,
                     "Microsoft Entra ID for the workload identity");
   }
@@ -378,11 +381,12 @@ class Environment final : public cloud::TokenSource {
 
 class Chained final : public cloud::TokenSource {
  public:
-  Chained(
-    std::string name,
-    std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-      sources)
-    : _name{std::move(name)}, _sources{std::move(sources)} {}
+  struct Named {
+    std::string name;
+    std::shared_ptr<cloud::TokenSource> source;
+  };
+
+  explicit Chained(std::vector<Named> sources) : _sources{std::move(sources)} {}
 
  protected:
   std::optional<cloud::Token> Fetch() final {
@@ -399,37 +403,31 @@ class Chained final : public cloud::TokenSource {
       }
     }
     throw duckdb::IOException(
-      "No Azure credential of the chain '%s' provided a token: %s", _name,
+      "No Azure credential of the chain '%s' provided a token: %s",
+      absl::StrJoin(_sources, ";",
+                    [](std::string* out, const Named& source) {
+                      absl::StrAppend(out, source.name);
+                    }),
       absl::StrJoin(errors, "; "));
   }
 
  private:
-  std::string _name;
-  std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-    _sources;
+  std::vector<Named> _sources;
 };
 
 std::shared_ptr<cloud::TokenSource> Item(std::string_view item,
                                          const http::Proxy& proxy) {
   if (item == "cli") {
-    return Shared("cli", {}, [] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Cli>()};
-    });
+    return std::make_shared<Cli>();
   }
   if (item == "workload_identity") {
-    return Shared("workload", proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{
-        std::make_shared<Workload>(proxy)};
-    });
+    return std::make_shared<Workload>(proxy);
   }
   if (item == "managed_identity") {
     return azure::Managed({});
   }
   if (item == "env") {
-    return Shared("env", proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{
-        std::make_shared<Environment>(proxy)};
-    });
+    return std::make_shared<Environment>(proxy);
   }
   if (item == "default") {
     return Chain("env;workload_identity;managed_identity;cli", proxy);
@@ -444,55 +442,33 @@ std::shared_ptr<cloud::TokenSource> ClientSecret(std::string_view tenant,
                                                  std::string_view client,
                                                  std::string_view secret,
                                                  const http::Proxy& proxy) {
-  return Shared(
-    absl::StrCat("secret\n", tenant, "\n", client, "\n", secret), proxy, [&] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Secret>(
-        std::string{tenant}, std::string{client}, std::string{secret}, proxy)};
-    });
+  return std::make_shared<Secret>(std::string{tenant}, std::string{client},
+                                  std::string{secret}, proxy);
 }
 
 std::shared_ptr<cloud::TokenSource> ClientCertificate(
   std::string_view tenant, std::string_view client, std::string_view path,
   const http::Proxy& proxy) {
-  return Shared(
-    absl::StrCat("certificate\n", tenant, "\n", client, "\n", path), proxy,
-    [&] {
-      return std::shared_ptr<cloud::TokenSource>{std::make_shared<Certificate>(
-        std::string{tenant}, std::string{client}, std::string{path}, proxy)};
-    });
+  return std::make_shared<Certificate>(std::string{tenant}, std::string{client},
+                                       std::string{path}, proxy);
 }
 
 std::shared_ptr<cloud::TokenSource> Managed(const Identity& identity) {
-  return Shared(absl::StrCat("managed\n", identity.client_id, "\n",
-                             identity.object_id, "\n", identity.resource_id),
-                {}, [&] {
-                  return std::shared_ptr<cloud::TokenSource>{
-                    std::make_shared<ManagedSource>(identity)};
-                });
+  return std::make_shared<ManagedSource>(identity);
 }
 
 std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
                                           const http::Proxy& proxy) {
-  std::vector<std::string> items;
-  for (const auto item : absl::StrSplit(chain, ';', absl::SkipWhitespace{})) {
-    items.emplace_back(absl::StripAsciiWhitespace(item));
-    Item(items.back(), proxy);
+  std::vector<Chained::Named> sources;
+  for (const auto part : absl::StrSplit(chain, ';', absl::SkipWhitespace{})) {
+    const auto item = absl::StripAsciiWhitespace(part);
+    sources.emplace_back(std::string{item}, Item(item, proxy));
   }
-  if (items.empty()) {
+  if (sources.empty()) {
     throw duckdb::InvalidInputException(
       "The Azure credential chain '%s' names no provider", std::string{chain});
   }
-  auto name = absl::StrJoin(items, ";");
-  return Shared(absl::StrCat("chain\n", name), proxy, [&] {
-    std::vector<std::pair<std::string, std::shared_ptr<cloud::TokenSource>>>
-      sources;
-    sources.reserve(items.size());
-    for (const auto& item : items) {
-      sources.emplace_back(item, Item(item, proxy));
-    }
-    return std::shared_ptr<cloud::TokenSource>{
-      std::make_shared<Chained>(std::move(name), std::move(sources))};
-  });
+  return std::make_shared<Chained>(std::move(sources));
 }
 
 }  // namespace irs::azure

@@ -120,9 +120,11 @@ TEST(ArrowScanTest, durations_under_null_are_not_converted) {
     .n_buffers = 2,
     .buffers = buffers,
   };
-  const duckdb::ArrowType type{duckdb::LogicalType::INTERVAL,
-                               std::make_unique<duckdb::ArrowDateTimeInfo>(
-                                 duckdb::ArrowDateTimeType::SECONDS)};
+  const duckdb::ArrowType type{
+    duckdb::LogicalType::INTERVAL,
+    std::make_unique<duckdb::ArrowDateTimeInfo>(
+      duckdb::ArrowDateTimeType::SECONDS),
+  };
   duckdb::Vector vector{duckdb::LogicalType::INTERVAL};
   duckdb::ArrowToDuckDBConversion::SetValidityMask(vector, array, 0, 2, 0, -1);
   duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(vector, array, 0, state,
@@ -139,9 +141,11 @@ TEST(ArrowScanTest, intervals_of_days_and_milliseconds) {
   const int32_t values[] = {1, 0, 0, 1, -3, 1500};
   const void* buffers[] = {nullptr, values};
   ArrowArray array{.length = 3, .n_buffers = 2, .buffers = buffers};
-  const duckdb::ArrowType type{duckdb::LogicalType::INTERVAL,
-                               std::make_unique<duckdb::ArrowDateTimeInfo>(
-                                 duckdb::ArrowDateTimeType::DAYS)};
+  const duckdb::ArrowType type{
+    duckdb::LogicalType::INTERVAL,
+    std::make_unique<duckdb::ArrowDateTimeInfo>(
+      duckdb::ArrowDateTimeType::DAYS),
+  };
   duckdb::Vector vector{duckdb::LogicalType::INTERVAL};
   duckdb::ArrowToDuckDBConversion::ColumnArrowToDuckDB(vector, array, 0, state,
                                                        3, type);

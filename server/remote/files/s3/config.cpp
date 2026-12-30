@@ -149,6 +149,8 @@ class Reader final : public duckdb::KeyValueSecretReader {
       _environment{
         Setting<duckdb::EnableGlobalS3ConfigurationSetting>(&opener)} {}
 
+  using KeyValueSecretReader::Secret;
+
   bool Environment() const noexcept { return _environment; }
   bool Anonymous() const noexcept { return Provider() == "none"; }
   std::string_view Provider() const noexcept {
@@ -206,27 +208,32 @@ class GoogleReader final : public duckdb::KeyValueSecretReader {
 };
 
 void ApplyGoogle(duckdb::FileOpener& opener, std::string_view path,
-                 std::string_view gcs_provider, Config& config) {
+                 const Reader& gcs, Config& config) {
   if (!config.credentials.Empty() || !config.bearer.empty()) {
     return;
   }
-  auto proxy = [&] { return RequestOptions(&opener, path).proxy; };
-  if (gcs_provider == "credential_chain") {
-    config.tokens = gcp::Default(gcp::kScope, proxy());
+  const auto tokens = [&](const duckdb::KeyValueSecret& secret) {
+    const auto proxy = RequestOptions(&opener, path).proxy;
+    return secret.Tokens(proxy, [&] {
+      return secret.GetProvider() == "service_account"
+               ? gcp::FromFile(
+                   secret.TryGetValue("service_account_key_path").ToString(),
+                   gcp::kScope, proxy)
+               : gcp::Default(gcp::kScope, proxy);
+    });
+  };
+  if (gcs.Provider() == "credential_chain") {
+    config.tokens = tokens(*gcs.Secret());
     return;
   }
   GoogleReader reader{opener, path};
   if (!reader.Matched()) {
     return;
   }
-  const auto provider = reader.Provider();
-  if (provider == "access_token") {
+  if (reader.Provider() == "access_token") {
     config.bearer = reader.Text("access_token");
-  } else if (provider == "service_account") {
-    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"),
-                                  gcp::kScope, proxy());
   } else {
-    config.tokens = gcp::Default(gcp::kScope, proxy());
+    config.tokens = tokens(*reader.Secret());
   }
 }
 
@@ -762,7 +769,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     }
     reader.Get("user_project", "gcs_user_project", config.user_project);
     reader.Secret("bearer_token", config.bearer);
-    ApplyGoogle(*opener, path, reader.Provider(), config);
+    ApplyGoogle(*opener, path, reader, config);
   } else {
     SetEndpoint(raw, std::move(endpoint));
   }

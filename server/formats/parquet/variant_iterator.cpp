@@ -512,7 +512,8 @@ ParquetObjectIterator::ParquetObjectIterator(
   for (idx_t i = 0; i < children.Count(); i++) {
     ordered_entries.push_back(ParquetObjectEntry{
       string_t(metadata.Key(children.KeyId(i))),
-      ParquetVariantNode::MakeBinary(state, children.Child(i), end)});
+      ParquetVariantNode::MakeBinary(state, children.Child(i), end),
+    });
   }
   const auto by_key = [](const ParquetObjectEntry& a,
                          const ParquetObjectEntry& b) { return a.key < b.key; };

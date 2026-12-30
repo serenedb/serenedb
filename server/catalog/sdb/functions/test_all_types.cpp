@@ -216,12 +216,14 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::LIST(LogicalType::TIMESTAMP_TZ, std::vector<Value>());
   auto timestamptz_list =
     Value::LIST(LogicalType::TIMESTAMP_TZ,
-                {Value::TIMESTAMPTZ(timestamp_tz_t()),
-                 Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
-                 Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
-                 Value(LogicalType::TIMESTAMP_TZ),
-                 Value::TIMESTAMPTZ(timestamp_tz_t(Timestamp::FromDatetime(
-                   Date::FromDate(2022, 5, 12), Time::FromTime(23, 23, 45))))});
+                {
+                  Value::TIMESTAMPTZ(timestamp_tz_t()),
+                  Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
+                  Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
+                  Value(LogicalType::TIMESTAMP_TZ),
+                  Value::TIMESTAMPTZ(timestamp_tz_t(Timestamp::FromDatetime(
+                    Date::FromDate(2022, 5, 12), Time::FromTime(23, 23, 45)))),
+                });
   result.emplace_back(timestamptz_list_type, "timestamptz_array",
                       empty_timestamptz_list, timestamptz_list);
 

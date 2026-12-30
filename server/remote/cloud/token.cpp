@@ -41,10 +41,12 @@ std::string SignRs256(std::string_view private_key_pem,
   std::unique_ptr<BIO, decltype(&BIO_free)> bio{
     BIO_new_mem_buf(private_key_pem.data(),
                     static_cast<int>(private_key_pem.size())),
-    &BIO_free};
+    &BIO_free,
+  };
   std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{
     PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr),
-    &EVP_PKEY_free};
+    &EVP_PKEY_free,
+  };
   if (!key) {
     throw duckdb::InvalidConfigurationException(
       "Could not parse the private key (%s); expected a PEM private key",

@@ -85,9 +85,11 @@ TEST(VariantShreddingStats, Types) {
              Value::LIST(LogicalType::BOOLEAN, std::vector<Value>{})}),
     "STRUCT(typed_value BOOLEAN[])");
   EXPECT_EQ(
-    type_of({Value::STRUCT({{"b", Value{true}}, {"a", Value{1}}}),
-             Value::STRUCT({{"a", Value{2}}, {"b", Value{false}}}),
-             Value::STRUCT({{"a", Value{3}}, {"c", Value{"x"}}})}),
+    type_of({
+      Value::STRUCT({{"b", Value{true}}, {"a", Value{1}}}),
+      Value::STRUCT({{"a", Value{2}}, {"b", Value{false}}}),
+      Value::STRUCT({{"a", Value{3}}, {"c", Value{"x"}}}),
+    }),
     "STRUCT(typed_value STRUCT(a INTEGER, b STRUCT(typed_value BOOLEAN, "
     "untyped_value_index UINTEGER), c STRUCT(typed_value VARCHAR, "
     "untyped_value_index UINTEGER)), untyped_value_index UINTEGER)");

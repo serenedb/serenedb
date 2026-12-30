@@ -40,10 +40,12 @@ constexpr std::tuple kColumns{
       }},
   Col{"status",
       [](const auto& row) { return magic_enum::enum_name(row.entry->status); }},
-  Col{"content",
-      [](const auto& row) {
-        return magic_enum::enum_name(row.entry->data_file.content);
-      }},
+  Col{
+    "content",
+    [](const auto& row) {
+      return magic_enum::enum_name(row.entry->data_file.content);
+    },
+  },
   Col{"file_path",
       [](const auto& row) -> const auto& {
         return row.entry->data_file.file_path;

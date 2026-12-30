@@ -29,9 +29,11 @@ namespace irs {
 //! The numbers from 0 to count - 1, such as the indexes of all columns
 template<typename Index>
 std::vector<Index> Indexes(size_t count) {
-  return {std::from_range,
-          std::views::iota(size_t{0}, count) |
-            std::views::transform([](size_t i) { return Index(i); })};
+  return {
+    std::from_range,
+    std::views::iota(size_t{0}, count) |
+      std::views::transform([](size_t i) { return Index(i); }),
+  };
 }
 
 }  // namespace irs

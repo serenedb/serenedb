@@ -188,9 +188,11 @@ static Value ConvertParquetEncodingStats(
   stats.reserve(col_meta.encoding_stats.size());
   for (auto& entry : col_meta.encoding_stats) {
     stats.push_back(
-      Value::STRUCT(type, {Value(duckdb_parquet::to_string(entry.page_type)),
-                           Value(duckdb_parquet::to_string(entry.encoding)),
-                           Value::INTEGER(entry.count)}));
+      Value::STRUCT(type, {
+                            Value(duckdb_parquet::to_string(entry.page_type)),
+                            Value(duckdb_parquet::to_string(entry.encoding)),
+                            Value::INTEGER(entry.count),
+                          }));
   }
   return Value::LIST(type, std::move(stats));
 }
@@ -339,11 +341,13 @@ class ParquetRowGroupMetadataProcessor {
        [](const Row& row) {
          return Value::BIGINT(row.meta.total_uncompressed_size);
        }},
-      {"key_value_metadata",
-       LogicalType::MAP(LogicalType::BLOB, LogicalType::BLOB),
-       [](const Row& row) {
-         return ConvertParquetKeyValues(row.meta.key_value_metadata);
-       }},
+      {
+        "key_value_metadata",
+        LogicalType::MAP(LogicalType::BLOB, LogicalType::BLOB),
+        [](const Row& row) {
+          return ConvertParquetKeyValues(row.meta.key_value_metadata);
+        },
+      },
       {"bloom_filter_offset", LogicalType::BIGINT,
        [](const Row& row) {
          return BigintIf(row.meta.__isset.bloom_filter_offset,
@@ -417,15 +421,17 @@ class ParquetRowGroupMetadataProcessor {
         column_schemas.size());
     }
     auto& chunk = row_group.columns[column_idx];
-    return {.context = *context,
-            .reader = reader,
-            .schema = column_schemas[column_idx],
-            .row_group = row_group,
-            .chunk = chunk,
-            .meta = chunk.meta_data,
-            .stats = chunk.meta_data.statistics,
-            .row_group_idx = row_group_idx,
-            .column_idx = column_idx};
+    return {
+      .context = *context,
+      .reader = reader,
+      .schema = column_schemas[column_idx],
+      .row_group = row_group,
+      .chunk = chunk,
+      .meta = chunk.meta_data,
+      .stats = chunk.meta_data.statistics,
+      .row_group_idx = row_group_idx,
+      .column_idx = column_idx,
+    };
   }
 
  private:
@@ -538,9 +544,11 @@ class ParquetSchemaProcessor {
   }
 
   Row GetRow(ParquetReader& reader, idx_t row_idx) const {
-    return {.reader = reader,
-            .column = reader.GetFileMetadata()->schema[row_idx],
-            .column_idx = row_idx};
+    return {
+      .reader = reader,
+      .column = reader.GetFileMetadata()->schema[row_idx],
+      .column_idx = row_idx,
+    };
   }
 };
 
@@ -690,10 +698,12 @@ class ParquetBloomProbeProcessor {
   }
 
   Row GetRow(ParquetReader& reader, idx_t row_idx) const {
-    return {.processor = *this,
-            .reader = reader,
-            .row_group = reader.GetFileMetadata()->row_groups[row_idx],
-            .row_group_idx = row_idx};
+    return {
+      .processor = *this,
+      .reader = reader,
+      .row_group = reader.GetFileMetadata()->row_groups[row_idx],
+      .row_group_idx = row_idx,
+    };
   }
 
  private:

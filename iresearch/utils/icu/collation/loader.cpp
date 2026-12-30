@@ -20,9 +20,11 @@ namespace duckdb {
 namespace collation {
 
 static text::TextUnitReader OpenUnit(uint32_t unit, uint32_t array_count) {
-  return {text::LoadUnit(collation_units[unit],
-                         {collation_dictionary, collation_dictionary_size}),
-          array_count};
+  return {
+    text::LoadUnit(collation_units[unit],
+                   {collation_dictionary, collation_dictionary_size}),
+    array_count,
+  };
 }
 
 static constexpr uint32_t ROOT_ARRAY_COUNT = 13;

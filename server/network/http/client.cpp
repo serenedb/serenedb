@@ -1326,7 +1326,8 @@ void Exchange::Log() {
          for (const auto& [name, value] : _head_headers) {
            add(name, value);
          }
-       })}};
+       })},
+    };
     response = duckdb::Value::STRUCT(std::move(fields));
   } else if (!_result.error.empty()) {
     duckdb::child_list_t<duckdb::Value> fields = {

@@ -20,17 +20,11 @@
 
 #include "server/remote/cloud/gcp/credentials.hpp"
 
-#include <absl/base/no_destructor.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
-#include <absl/synchronization/mutex.h>
 #include <sys/stat.h>
 
-#include <tuple>
-
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
@@ -125,6 +119,36 @@ class AuthorizedUser final : public cloud::TokenSource {
   http::Options _options;
 };
 
+//! The key may be replaced while the server runs, so the file is read for every
+//! token
+class KeyFile final : public cloud::TokenSource {
+ public:
+  KeyFile(std::string path, std::string scope, http::Proxy proxy)
+    : _path{std::move(path)},
+      _scope{std::move(scope)},
+      _proxy{std::move(proxy)} {}
+
+  std::shared_ptr<cloud::TokenSource> Read() const {
+    auto content = ReadFile(_path);
+    if (!content) {
+      throw duckdb::IOException("Could not read Google credentials file '%s'",
+                                _path);
+    }
+    return FromJson(*content, _scope, _proxy);
+  }
+
+ protected:
+  std::optional<cloud::Token> Fetch() final {
+    const auto token = Read()->Current();
+    return token ? std::optional{*token} : std::nullopt;
+  }
+
+ private:
+  std::string _path;
+  std::string _scope;
+  http::Proxy _proxy;
+};
+
 class Metadata final : public cloud::TokenSource {
  public:
   explicit Metadata(std::string scope) : _scope{std::move(scope)} {}
@@ -212,17 +236,9 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
                                              std::string_view scope,
                                              const http::Proxy& proxy) {
-  using Key = std::tuple<std::string, std::string, http::Proxy>;
-  static absl::NoDestructor<cloud::SharedSources<Key, cloud::TokenSource>>
-    sources;
-  return sources->Get({std::string{scope}, path, proxy}, [&] {
-    auto content = ReadFile(path);
-    if (!content) {
-      throw duckdb::IOException("Could not read Google credentials file '%s'",
-                                path);
-    }
-    return FromJson(*content, scope, proxy);
-  });
+  auto source = std::make_shared<KeyFile>(path, std::string{scope}, proxy);
+  source->Read();
+  return source;
 }
 
 std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
@@ -238,19 +254,7 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
   if (!file.empty()) {
     return FromFile(file, scope, proxy);
   }
-  static absl::NoDestructor<absl::Mutex> mutex;
-  static absl::NoDestructor<
-    containers::FlatHashMap<std::string, std::shared_ptr<cloud::TokenSource>>>
-    servers;
-  absl::MutexLock lock{mutex.get()};
-  auto it = servers->find(scope);
-  if (it == servers->end()) {
-    it = servers
-           ->emplace(std::string{scope},
-                     std::make_shared<Metadata>(std::string{scope}))
-           .first;
-  }
-  return it->second;
+  return std::make_shared<Metadata>(std::string{scope});
 }
 
 std::string DefaultCredentialsFile() {

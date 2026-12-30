@@ -38,6 +38,7 @@
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "server/catalog/secret/key_value_secret.hpp"
 #include "server/remote/cloud/azure/credentials.hpp"
 #include "server/remote/files/azure/config.hpp"
 #include "server/remote/files/azure/store.hpp"
@@ -142,6 +143,25 @@ TEST_F(AzureCredentialsTest, ExchangesClientSecretsAndFederatedTokens) {
   env.Set("AZURE_CLIENT_SECRET", "environment");
   EXPECT_EQ(Value(Chain("env")), "token-3");
   EXPECT_EQ(Form(bodies[2], "client_secret"), "environment");
+}
+
+TEST_F(AzureCredentialsTest, StatementsShareTheTokensOfASecret) {
+  std::atomic<int> calls = 0;
+  Server server{[&](const std::string&, const std::string&) {
+    return Reply{Token(absl::StrCat("token-", ++calls))};
+  }};
+  env.Set("AZURE_AUTHORITY_HOST", server.Url(""));
+  const duckdb::KeyValueSecret secret{{}, "azure", "service_principal", "s"};
+  const auto tokens = [&](const http::Proxy& proxy) {
+    return secret.Tokens(proxy, [&] {
+      return ClientSecret("tenant-s", "client-s", "secret", proxy);
+    });
+  };
+  EXPECT_EQ(Value(tokens({})), "token-1");
+  EXPECT_EQ(Value(tokens({})), "token-1");
+  const http::Proxy through{.host = "127.0.0.1", .port = server.Port()};
+  EXPECT_EQ(Value(tokens(through)), "token-2");
+  EXPECT_EQ(Value(tokens({})), "token-1");
 }
 
 TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {

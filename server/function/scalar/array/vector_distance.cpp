@@ -74,12 +74,14 @@ struct ArrayArgument {
     auto& values = ArrayVector::GetChildMutable(vector);
     vector.ToUnifiedFormat(format);
     const auto& elements = FlatVector::Validity(values);
-    return {.sel = *format.sel,
-            .rows = format.validity,
-            .elements = elements,
-            .data = FlatVector::GetData<TYPE>(values),
-            .has_null_rows = !format.validity.CannotHaveNull(),
-            .has_null_elements = !elements.CannotHaveNull()};
+    return {
+      .sel = *format.sel,
+      .rows = format.validity,
+      .elements = elements,
+      .data = FlatVector::GetData<TYPE>(values),
+      .has_null_rows = !format.validity.CannotHaveNull(),
+      .has_null_elements = !elements.CannotHaveNull(),
+    };
   }
 
   IRS_FORCE_INLINE bool Find(idx_t row, idx_t& index) const {

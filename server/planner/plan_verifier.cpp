@@ -81,10 +81,12 @@ struct LogicalPlanVerificationState {
     AddFailedBinding(
       expr, LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
       Construct::Expression(expr.GetExpressionClass()),
-      {{"invariant", Value("incomplete_binding_type")},
-       {"expected_type_complete", Value::BOOLEAN(expected_type.IsComplete())},
-       {"actual_type_complete",
-        Value::BOOLEAN(expr.GetReturnType().IsComplete())}},
+      {
+        {"invariant", Value("incomplete_binding_type")},
+        {"expected_type_complete", Value::BOOLEAN(expected_type.IsComplete())},
+        {"actual_type_complete",
+         Value::BOOLEAN(expr.GetReturnType().IsComplete())},
+      },
       ": expected and actual types must be complete");
   }
 
@@ -92,9 +94,11 @@ struct LogicalPlanVerificationState {
                                    idx_t binding_count, idx_t type_count) {
     AddFailedBinding(expr, LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT,
                      Construct::Expression(expr.GetExpressionClass()),
-                     {{"invariant", Value("binding_type_arity")},
-                      {"binding_count", Value::UBIGINT(binding_count)},
-                      {"type_count", Value::UBIGINT(type_count)}},
+                     {
+                       {"invariant", Value("binding_type_arity")},
+                       {"binding_count", Value::UBIGINT(binding_count)},
+                       {"type_count", Value::UBIGINT(type_count)},
+                     },
                      absl::StrCat(": inequal num bindings/types (",
                                   binding_count, " != ", type_count, ")"));
   }
@@ -123,9 +127,11 @@ struct LogicalPlanVerificationState {
                                     const ColumnBinding& binding) {
     AddMalformedExtension(
       op, identifier,
-      {{"invalid_binding_index", Value::UBIGINT(binding_index)},
-       {"table_index_valid", Value::BOOLEAN(binding.table_index.IsValid())},
-       {"column_index_valid", Value::BOOLEAN(binding.column_index.IsValid())}},
+      {
+        {"invalid_binding_index", Value::UBIGINT(binding_index)},
+        {"table_index_valid", Value::BOOLEAN(binding.table_index.IsValid())},
+        {"column_index_valid", Value::BOOLEAN(binding.column_index.IsValid())},
+      },
       absl::StrCat("an invalid binding at index ", binding_index));
   }
 
@@ -136,12 +142,14 @@ struct LogicalPlanVerificationState {
                                     bool types_available, bool types_equal) {
     AddMalformedExtension(
       op, identifier,
-      {{"first_binding_index", Value::UBIGINT(first_index)},
-       {"duplicate_binding_index", Value::UBIGINT(duplicate_index)},
-       {"table_index", Value::UBIGINT(binding.table_index.index)},
-       {"column_index", Value::UBIGINT(binding.column_index.GetIndexUnsafe())},
-       {"types_available", Value::BOOLEAN(types_available)},
-       {"types_equal", Value::BOOLEAN(types_equal)}},
+      {
+        {"first_binding_index", Value::UBIGINT(first_index)},
+        {"duplicate_binding_index", Value::UBIGINT(duplicate_index)},
+        {"table_index", Value::UBIGINT(binding.table_index.index)},
+        {"column_index", Value::UBIGINT(binding.column_index.GetIndexUnsafe())},
+        {"types_available", Value::BOOLEAN(types_available)},
+        {"types_equal", Value::BOOLEAN(types_equal)},
+      },
       absl::StrCat("duplicate binding ", BindingText(binding), " at indexes ",
                    first_index, " and ", duplicate_index));
   }
@@ -166,10 +174,12 @@ struct LogicalPlanVerificationState {
                             TableIndex table_index) {
     AddBrokenInvariant(
       GetPath(op), GetOperatorConstruct(op),
-      {{"invariant", Value("invalid_table_index")},
-       {"table_index_ordinal", Value::UBIGINT(table_index_ordinal)},
-       {"table_index", Value::UBIGINT(table_index.index)},
-       {"table_index_valid", Value::BOOLEAN(false)}},
+      {
+        {"invariant", Value("invalid_table_index")},
+        {"table_index_ordinal", Value::UBIGINT(table_index_ordinal)},
+        {"table_index", Value::UBIGINT(table_index.index)},
+        {"table_index_valid", Value::BOOLEAN(false)},
+      },
       absl::StrCat("Invalid table index at ownership ordinal ",
                    table_index_ordinal));
   }

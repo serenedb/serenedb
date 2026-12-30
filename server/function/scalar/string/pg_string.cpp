@@ -1074,13 +1074,15 @@ std::string_view TrimBytes(std::string_view bytes, std::string_view set) {
 
 template<typename Hash>
 duckdb::ScalarFunction ShaFunction(std::string_view name) {
-  return {duckdb::Identifier{name},
-          {duckdb::LogicalType::BLOB},
-          duckdb::LogicalType::BLOB,
-          duckdb::crypto_hash_scalar::DigestFunction<Hash>,
-          nullptr,
-          nullptr,
-          duckdb::crypto_hash_scalar::InitLocalState<Hash>};
+  return {
+    duckdb::Identifier{name},
+    {duckdb::LogicalType::BLOB},
+    duckdb::LogicalType::BLOB,
+    duckdb::crypto_hash_scalar::DigestFunction<Hash>,
+    nullptr,
+    nullptr,
+    duckdb::crypto_hash_scalar::InitLocalState<Hash>,
+  };
 }
 
 template<bool kLeft, bool kRight>
@@ -1415,11 +1417,12 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
   decode.SetFallible();
   loader.AddFunction(std::move(decode));
 
-  for (const auto& [name, integer, bigint] :
-       {std::tuple{"to_bin", duckdb::DigitsFunction<int32_t, 1>,
-                   duckdb::DigitsFunction<int64_t, 1>},
-        std::tuple{"to_oct", duckdb::DigitsFunction<int32_t, 3>,
-                   duckdb::DigitsFunction<int64_t, 3>}}) {
+  for (const auto& [name, integer, bigint] : {
+         std::tuple{"to_bin", duckdb::DigitsFunction<int32_t, 1>,
+                    duckdb::DigitsFunction<int64_t, 1>},
+         std::tuple{"to_oct", duckdb::DigitsFunction<int32_t, 3>,
+                    duckdb::DigitsFunction<int64_t, 3>},
+       }) {
     duckdb::ScalarFunctionSet set{name};
     set.AddFunction(duckdb::ScalarFunction{name,
                                            {duckdb::LogicalType::INTEGER},

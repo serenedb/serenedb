@@ -196,9 +196,11 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   }
 
   const bool is_cheap_to_inline =
-    EndsIn(*op->children[0], {LogicalOperatorType::LOGICAL_DUMMY_SCAN,
-                              LogicalOperatorType::LOGICAL_EMPTY_RESULT,
-                              LogicalOperatorType::LOGICAL_CTE_REF});
+    EndsIn(*op->children[0], {
+                               LogicalOperatorType::LOGICAL_DUMMY_SCAN,
+                               LogicalOperatorType::LOGICAL_EMPTY_RESULT,
+                               LogicalOperatorType::LOGICAL_CTE_REF,
+                             });
 
   // Check how many base table references the CTE has
   auto base_table_references = definition.base_table_references;

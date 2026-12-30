@@ -102,14 +102,15 @@ struct ICUTimeBucketFast {
     const auto anchor = DateTrunc::FloorMod(origin, width);
     UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
       ts_arg, result, count,
-      absl::Overload{[&](timestamp_tz_t ts) {
-                       return ts.IsFinite()
-                                ? timestamp_tz_t(DateTrunc::BucketStart(
-                                    ts.value, width, anchor))
-                                : ts;
-                     },
-                     BucketStartBatch(DateTruncUnit{DateTruncUnit::Unit::MICROS,
-                                                    width, anchor})});
+      absl::Overload{
+        [&](timestamp_tz_t ts) {
+          return ts.IsFinite() ? timestamp_tz_t(DateTrunc::BucketStart(
+                                   ts.value, width, anchor))
+                               : ts;
+        },
+        BucketStartBatch(
+          DateTruncUnit{DateTruncUnit::Unit::MICROS, width, anchor}),
+      });
   }
 
   static bool TryLocalRange(Vector& ts_arg, idx_t count, int64_t& min,

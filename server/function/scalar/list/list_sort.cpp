@@ -605,22 +605,26 @@ static ScalarFunctionSet SortFunctions(
 ScalarFunctionSet ListSortFun::GetFunctions() {
   return SortFunctions(LogicalType::LIST(LogicalType::TEMPLATE("T")),
                        ListSortBind</*GRADE_UP=*/false>,
-                       {{},
-                        {{"sort_order", LogicalType::VARCHAR}},
-                        {{"sort_order", LogicalType::VARCHAR},
-                         {"null_order", LogicalType::VARCHAR}},
-                        {{"descending", LogicalType::BOOLEAN}},
-                        {{"descending", LogicalType::BOOLEAN},
-                         {"nulls_first", LogicalType::BOOLEAN}}});
+                       {
+                         {},
+                         {{"sort_order", LogicalType::VARCHAR}},
+                         {{"sort_order", LogicalType::VARCHAR},
+                          {"null_order", LogicalType::VARCHAR}},
+                         {{"descending", LogicalType::BOOLEAN}},
+                         {{"descending", LogicalType::BOOLEAN},
+                          {"nulls_first", LogicalType::BOOLEAN}},
+                       });
 }
 
 ScalarFunctionSet ListGradeUpFun::GetFunctions() {
   return SortFunctions(LogicalType::LIST(LogicalType::BIGINT),
                        ListSortBind</*GRADE_UP=*/true>,
-                       {{},
-                        {{"sort_order", LogicalType::VARCHAR}},
-                        {{"sort_order", LogicalType::VARCHAR},
-                         {"null_order", LogicalType::VARCHAR}}});
+                       {
+                         {},
+                         {{"sort_order", LogicalType::VARCHAR}},
+                         {{"sort_order", LogicalType::VARCHAR},
+                          {"null_order", LogicalType::VARCHAR}},
+                       });
 }
 
 ScalarFunctionSet ListReverseSortFun::GetFunctions() {

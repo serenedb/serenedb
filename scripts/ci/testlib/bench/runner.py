@@ -92,6 +92,15 @@ class Run:
         self.huge_pages = {}
         self.reps = {}
         self.side_cases = {s.name: {c.id: c for c in bench.cases(s) if selected(c.id)} for s in sides}
+        self.same_layout = getattr(bench, "same_layout", False)
+        if self.same_layout:
+            for cases in self.side_cases.values():
+                for case in list(cases.values()):
+                    single = copy.copy(case)
+                    single.id += "_single"
+                    single.setup = ("SET threads = 1", *case.setup)
+                    case.setup = ("RESET threads", *case.setup)
+                    cases[single.id] = single
         head = self.side_cases[self.sides[-1].name]
         self.order = list(head) + [i for s in self.sides[:-1] for i in self.side_cases[s.name] if i not in head]
         self.sample_log = open(out / "samples.jsonl", "w")
@@ -127,7 +136,19 @@ class Run:
         started = time.monotonic()
         try:
             with box.affinity(self.opts.cpus):
-                inst = self.bench.open(self.env, side)
+                if self.same_layout and self.inst:
+                    name, original = next(iter(self.inst.items()))
+                    if original.conn or original.server.alive() or original.lock or self.env.reuse:
+                        raise RuntimeError("expected a detached instance with a fresh data directory")
+                    inst = copy.copy(original)
+                    inst.server = self.bench.server(self.env, side)
+                    inst.server.datadir = inst.server.home / "snapshot"
+                    shutil.copytree(original.server.datadir, inst.server.datadir)
+                    self.log(f"{side.name} copied the stopped {name} database for load {len(self.loads)}")
+                else:
+                    inst = self.bench.open(self.env, side)
+                if self.same_layout:
+                    inst.setup = {}
         except api.Unsupported:
             raise
         except Exception as e:

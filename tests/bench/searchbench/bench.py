@@ -9,6 +9,8 @@ TIMEOUT = 60
 
 class SearchBench(api.SqlBenchmark):
     name = "searchbench"
+    same_layout = True
+    wait_before_pairs = True
     queries = "queries.pin"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
     large_scale = "1b"

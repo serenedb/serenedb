@@ -204,6 +204,9 @@ void EmptyRows::Recall(FilterMemory& memory,
   _records = records ? &memory : nullptr;
   _known = memory.Recall(filters, rows);
   _rows = _known.entries.empty() ? 0 : rows;
+  if ((kSix & 4) && _rows != 0) {
+    _records = nullptr;
+  }
 }
 
 uint64_t EmptyRows::Word(uint64_t vector) const noexcept {

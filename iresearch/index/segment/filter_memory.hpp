@@ -24,6 +24,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -62,6 +63,11 @@ struct FilterOnColumn {
   std::span<const std::string_view> path;
   const ColumnPatch* updates = nullptr;
 };
+
+inline const int kSix = [] {
+  const auto* mode = std::getenv("SIX_NB");
+  return mode ? std::atoi(mode) : 0;
+}();
 
 class FilterMemory {
  public:

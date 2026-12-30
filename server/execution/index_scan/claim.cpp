@@ -245,12 +245,19 @@ bool ScanUnits::Steal(Slot& own, uint32_t& run) noexcept {
   for (;;) {
     Slot* victim = nullptr;
     uint32_t most = 0;
-    for (uint32_t w = 0; w != _workers; ++w) {
+    const auto self =
+      static_cast<uint32_t>(reinterpret_cast<SlotCell*>(&own) - _slots.get());
+    const bool near = (irs::kSix & 8) && self < _workers;
+    for (uint32_t i = 0; i != _workers; ++i) {
+      const auto w = near ? (self + i) % _workers : i;
       auto& slot = _slots[w].range;
       const auto r = Unpack(slot.load(std::memory_order_relaxed));
       if (&slot != &own && r.end > r.next && r.end - r.next > most) {
         most = r.end - r.next;
         victim = &slot;
+        if (near) {
+          break;
+        }
       }
     }
     if (!victim) {
@@ -736,7 +743,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
     const auto& groups = segment.groups;
     auto count = groups.Count();
-    if (const auto* known = g.KnownEmpty(seg); known && known->Any()) {
+    if (const auto* known =
+          g.known_empty.empty() ? nullptr : &g.known_empty[seg];
+        known && known->Any() && !(irs::kSix & 1)) {
       for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
         count -= known->Hold(groups.Begin(rg), groups.End(rg));
       }

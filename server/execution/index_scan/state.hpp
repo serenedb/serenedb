@@ -679,7 +679,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
                                      : scan->search.index_only;
   }
   const irs::EmptyRows* KnownEmpty(uint32_t seg) const noexcept {
-    return known_empty.empty() ? nullptr : &known_empty[seg];
+    return known_empty.empty() || (irs::kSix & 2) ? nullptr : &known_empty[seg];
   }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;

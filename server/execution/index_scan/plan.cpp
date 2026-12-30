@@ -309,6 +309,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
     }
   };
   const bool remembers =
+    !(irs::kSix & 32) &&
     duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context);
   for (const auto& entry : filters) {
     const duckdb::idx_t proj_idx = entry.GetIndex();

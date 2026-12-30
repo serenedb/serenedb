@@ -32,7 +32,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/upload.hpp"
 #include "server/session/connection.hpp"
 #include "tests/server/remote/files/remote_file_test_helpers.hpp"
@@ -122,7 +122,7 @@ struct S3UploadTest : testing::Test {
       ADD_FAILURE() << "Expected upload failure";
       return {};
     } catch (const std::exception& ex) {
-      return duckdb::ErrorData{ex}.RawMessage();
+      return irs::pg::ToSqlError(ex).errmsg;
     }
   }
 

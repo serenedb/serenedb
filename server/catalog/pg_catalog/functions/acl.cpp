@@ -163,7 +163,7 @@ void ExplodeAcl(const catalog::CatalogView& view, std::string_view text,
                 std::vector<ExplodedAcl>& rows) {
   Grant grant;
   if (auto error = ParseAcl(text, view, true, grant)) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+    irs::ThrowSqlError(std::move(*error));
   }
   for (const auto& privilege : catalog::kAclPrivileges) {
     if (Any(grant.rights & privilege.mode)) {
@@ -563,6 +563,9 @@ constexpr PrivilegeKind kLargeObjectPrivilege{"has_largeobject_privilege",
 std::optional<std::span<const Grant>> AclOf(const Session& session,
                                             const ObjectAddress& address) {
   const auto [classid, objid, objsubid] = address;
+  if (classid == 0 && objid == 0) {
+    return std::nullopt;
+  }
   if (!absl::c_linear_search(kAclClasses, classid)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("unrecognized class ID: ", classid));

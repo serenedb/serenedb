@@ -24,6 +24,8 @@
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -500,8 +502,9 @@ static std::unique_ptr<FunctionData> BindSort(BindScalarFunctionInput& input,
   list = BoundCastExpression::AddArrayCastToList(context, std::move(list));
   const auto& type = list->GetReturnType();
   if (type.id() != LogicalTypeId::LIST) {
-    throw BinderException("%s can only operate on LISTs",
-                          is_grade_up ? "list_grade_up" : "list_sort");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG(is_grade_up ? "list_grade_up" : "list_sort",
+                            " can only operate on LISTs"));
   }
   function.GetArguments()[0] = type;
   function.SetReturnType(is_grade_up ? LogicalType::LIST(LogicalType::BIGINT)

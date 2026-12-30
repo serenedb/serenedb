@@ -729,12 +729,9 @@ void Store::MergePiecesLocked(
   if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    auto info = DescribeMerge(id, _serial, MergeOrigin::Pieces, views);
-    info.input_live_docs = 0;
-    for (const auto& piece : pieces) {
-      info.input_live_docs += piece->View().LiveDocs();
-    }
-    written = RunMerge(merger, std::move(info), nullptr);
+    const auto live = Store::PieceView(pieces, /*keep_deleted=*/false);
+    written = RunMerge(
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, live), nullptr);
     irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                           irs::SegmentFileNames(written.segment->Files()));
   }

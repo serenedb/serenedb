@@ -500,9 +500,10 @@ bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
 }
 
 std::shared_ptr<const duckdb::PreparedStatementData>
-ConnectionContext::StatementOf(duckdb::BaseQueryResult& result) {
-  auto lock = LockContext();
-  return IsActiveResult(lock, result) ? _active_query->prepared : nullptr;
+ConnectionContext::StatementOf(const duckdb::BaseQueryResult& result) const {
+  return _active_query && _active_query->IsOpenResult(result)
+           ? _active_query->prepared
+           : nullptr;
 }
 
 std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(

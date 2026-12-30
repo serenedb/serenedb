@@ -1260,9 +1260,8 @@ std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
     if (type == CMARK_NODE_TEXT || type == CMARK_NODE_CODE) {
       const char* literal = cmark_node_get_literal(child);
       if (literal) {
-        result += form == InlineText::LinkLabel
-                    ? EscapeMarkdownText(literal, /*line_start=*/false)
-                    : literal;
+        result += form == InlineText::LinkLabel ? EscapeMarkdownLabel(literal)
+                                                : literal;
       }
     } else if (type == CMARK_NODE_SOFTBREAK) {
       result += ' ';
@@ -1303,9 +1302,7 @@ MarkdownTable ReadGfmTable(
   table.num_columns =
     static_cast<idx_t>(cmark_gfm_extensions_get_table_columns(node));
 
-  // Column alignments: cmark reports 0 (none), 'l', 'c' or 'r'; unset
-  // columns are "left".
-  table.alignments.assign(table.num_columns, "left");
+  table.alignments.assign(table.num_columns, "none");
   uint8_t* align = cmark_gfm_extensions_get_table_alignments(node);
   if (align) {
     for (idx_t c = 0; c < table.num_columns; c++) {
@@ -1316,8 +1313,10 @@ MarkdownTable ReadGfmTable(
         case 'r':
           table.alignments[c] = "right";
           break;
-        default:
+        case 'l':
           table.alignments[c] = "left";
+          break;
+        default:
           break;
       }
     }
@@ -1540,7 +1539,7 @@ void AppendLabelAndTarget(std::string& out, std::string_view label,
 void AppendLink(std::string& out, std::string_view label,
                 std::string_view address, std::string_view title) {
   if (title.empty() && label.size() >= address.size() && IsAutolink(address) &&
-      label == EscapeMarkdownText(address, /*line_start=*/false)) {
+      label == EscapeMarkdownLabel(address)) {
     absl::StrAppend(&out, "<", address, ">");
     return;
   }
@@ -1618,7 +1617,109 @@ bool IsPlainMarkdown(std::string_view text, bool line_start) {
          !(line_start && kLineStartMarkup.In(text.substr(0, 1)));
 }
 
-std::string EscapeMarkdownText(std::string_view text, bool line_start) {
+namespace {
+
+bool IsLinkedDomain(std::string_view text) {
+  const auto end = absl::c_find_if(text, [](char c) {
+    return absl::ascii_isspace(c) ||
+           (absl::ascii_ispunct(c) && c != '-' && c != '_' && c != '.');
+  });
+  auto domain = text.substr(0, end - text.begin());
+  if (domain.empty() || absl::ascii_ispunct(domain.front())) {
+    return false;
+  }
+  if (absl::c_count(domain, '.') > 10) {
+    return true;
+  }
+  const auto host = domain.rfind('.', domain.rfind('.') - 1);
+  return !domain.substr(host < domain.size() ? host : 0).contains('_');
+}
+
+class BareLinks {
+ public:
+  BareLinks(std::string_view text, bool reads_brackets)
+    : _text{text}, _reads_brackets{reads_brackets} {}
+
+  bool Contains(idx_t at) {
+    if (at >= _word_end) {
+      ReadWordAround(at);
+    }
+    return _link <= at;
+  }
+
+ private:
+  static bool EndsWord(char c) { return absl::ascii_isspace(c) || c == '<'; }
+
+  void ReadWordAround(idx_t at) {
+    _link = std::string_view::npos;
+    auto from = at;
+    while (from > _word_end && !EndsWord(_text[from - 1])) {
+      --from;
+    }
+    _word_end = at + 1;
+    if (EndsWord(_text[at])) {
+      return;
+    }
+    while (_word_end < _text.size() && !EndsWord(_text[_word_end])) {
+      ++_word_end;
+    }
+    const auto word = _text.substr(0, _word_end);
+    while (true) {
+      const auto www = word.find("www.", from);
+      const auto colon = word.find("://", from);
+      const auto found = std::min(www, colon);
+      if (found == std::string_view::npos) {
+        return;
+      }
+      auto link = found;
+      auto domain = found;
+      bool starts = false;
+      if (found == www) {
+        starts = found == 0 || absl::ascii_isspace(word[found - 1]) ||
+                 absl::StrContains("*_~(", word[found - 1]);
+      } else {
+        while (link > from && absl::ascii_isalpha(word[link - 1])) {
+          --link;
+        }
+        const auto scheme = word.substr(link, colon - link);
+        starts = absl::EqualsIgnoreCase(scheme, "https") ||
+                 absl::EqualsIgnoreCase(scheme, "http") ||
+                 absl::EqualsIgnoreCase(scheme, "ftp");
+        domain += 3;
+      }
+      if (starts && IsLinkedDomain(word.substr(domain)) &&
+          !IsInBrackets(link)) {
+        _link = link;
+        return;
+      }
+      from = found + 3;
+    }
+  }
+
+  bool IsInBrackets(idx_t at) {
+    if (!_reads_brackets) {
+      return false;
+    }
+    for (; _counted < at; ++_counted) {
+      if (_text[_counted] == '[') {
+        ++_open;
+      } else if (_text[_counted] == ']' && _open != 0) {
+        --_open;
+      }
+    }
+    return _open != 0;
+  }
+
+  const std::string_view _text;
+  const bool _reads_brackets;
+  idx_t _link = std::string_view::npos;
+  idx_t _word_end = 0;
+  idx_t _counted = 0;
+  idx_t _open = 0;
+};
+
+std::string EscapeMarkdown(std::string_view text, bool line_start,
+                           bool finds_links) {
   if (IsPlainMarkdown(text, line_start)) {
     return std::string(text);
   }
@@ -1630,13 +1731,15 @@ std::string EscapeMarkdownText(std::string_view text, bool line_start) {
     if (line_start) {
       text.remove_prefix(WriteLineStart(begin, text));
     }
+    BareLinks links{text, !brackets};
     const char* end =
       RewriteSpecials(begin, text, kTextMarkup, [&](char*& cursor, idx_t at) {
         if (text[at] == '\r' || text[at] == '\n') {
           const auto next = JoinLines(text, at, data, cursor, '\n');
           return next + WriteLineStart(cursor, text.substr(next));
         }
-        if (IsTextMarkup(text, at, brackets)) {
+        if (IsTextMarkup(text, at, brackets) &&
+            !(finds_links && links.Contains(at))) {
           *cursor++ = '\\';
         }
         *cursor++ = text[at];
@@ -1645,6 +1748,16 @@ std::string EscapeMarkdownText(std::string_view text, bool line_start) {
     return static_cast<size_t>(end - data);
   });
   return out;
+}
+
+}  // namespace
+
+std::string EscapeMarkdownText(std::string_view text, bool line_start) {
+  return EscapeMarkdown(text, line_start, true);
+}
+
+std::string EscapeMarkdownLabel(std::string_view text) {
+  return EscapeMarkdown(text, false, false);
 }
 
 static constexpr std::string_view TABLE_LINE_BREAK = "<br>";
@@ -1706,9 +1819,10 @@ void AppendTableSeparator(std::string& out, idx_t columns,
   out += '|';
   for (idx_t i = 0; i < columns; i++) {
     const std::string_view alignment =
-      i < alignments.size() ? std::string_view(alignments[i]) : "left";
+      i < alignments.size() ? std::string_view(alignments[i]) : "none";
     out += alignment == "right"    ? "---:|"
            : alignment == "center" ? ":---:|"
+           : alignment == "left"   ? ":---|"
                                    : "---|";
   }
   out += '\n';
@@ -2173,16 +2287,21 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
         b.block_type = Vocab::TYPE_TABLE;
         b.encoding = Vocab::ENCODING_JSON;
         b.content = TableJson(table);
-        const bool is_aligned = absl::c_any_of(
-          table.alignments,
-          [](std::string_view alignment) { return alignment != "left"; });
-        if (is_aligned || has_markup) {
-          const auto formatted = has_markup ? ReadFormattedTable(c) : table;
-          if (is_aligned || formatted.headers != table.headers ||
+        if (has_markup) {
+          const auto formatted = ReadFormattedTable(c);
+          if (formatted.headers != table.headers ||
               formatted.rows != table.rows) {
             b.attributes[std::string(kTableMarkdown)] = TableToMarkdown(
               formatted.headers, formatted.rows, formatted.alignments);
+            break;
           }
+        }
+        const bool is_aligned = absl::c_any_of(
+          table.alignments,
+          [](std::string_view alignment) { return alignment != "none"; });
+        if (is_aligned) {
+          b.attributes[std::string(kTableAlignment)] =
+            absl::StrJoin(table.alignments, ",");
         }
         break;
       }

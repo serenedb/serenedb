@@ -323,6 +323,7 @@ void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
   }
   g.counts = top.Counts();
   if (!g.counts) {
+    g.may_stop_early = true;
     top.SetScan(context, windows, EstimateLiveWindows(g, context, row_groups),
                 g.view.version);
     return;

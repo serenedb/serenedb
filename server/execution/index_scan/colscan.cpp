@@ -206,9 +206,9 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
 
 }  // namespace
 
-void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
-                ScanGlobalState& g, ColScanLocalState& l,
-                duckdb::DataChunk& output) {
+void RunColScan(duckdb::ClientContext& context,
+                duckdb::TableFunctionInput& data, ScanGlobalState& g,
+                ColScanLocalState& l, duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
@@ -223,7 +223,9 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
       FinishUnit(g, l);
     }
     context.InterruptCheck();
-    if (!NextLiveUnit(g, l)) {
+    if ((g.may_stop_early && data.enough_rows &&
+         data.enough_rows->load(std::memory_order_relaxed)) ||
+        !NextLiveUnit(g, l)) {
       break;
     }
     const auto& sub = g.reader[l.unit.seg];

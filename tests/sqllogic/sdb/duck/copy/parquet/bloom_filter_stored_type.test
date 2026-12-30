@@ -1,6 +1,6 @@
 control substitution on
 
-# A Bloom filter has the hashes of the values as the file stores them. A half float is read as FLOAT and a decimal of more than 38 digits as DOUBLE, so their filters say nothing about a value of the read type.
+# A Bloom filter has the hashes of the values as the file stores them. A half float is read as FLOAT and a decimal of more than 38 digits as DOUBLE, so the first is asked for the half float of a value, and the second can't be asked.
 # A file of pyarrow 27: h FLOAT16, d DECIMAL(40, 2) and f FLOAT, each with the values 1.5, 2.5, 1.5, 2.5 and a Bloom filter.
 
 statement ok
@@ -55,4 +55,11 @@ SELECT h.bloom_filter_excludes AS h, d.bloom_filter_excludes AS d, f.bloom_filte
 FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 3.5) h, parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'd', 3.5) d, parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'f', 3.5) f;
 ----
 h	d	f
-f	f	t
+t	f	t
+
+# A value that no half float can hold isn't in the file
+query
+SELECT (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 0.1)) AS tenth, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 1e30)) AS large, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 'infinity')) AS infinite, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 0)) AS zero, (SELECT bloom_filter_excludes FROM parquet_bloom_probe('${__TEST_DIR__}/stored_types.parquet', 'h', 2.5)) AS stored;
+----
+tenth	large	infinite	zero	stored
+t	t	t	t	f

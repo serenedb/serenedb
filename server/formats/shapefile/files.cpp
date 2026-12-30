@@ -21,6 +21,7 @@
 #include "server/formats/shapefile/files.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -242,10 +243,15 @@ std::string ReadSibling(duckdb::FileSystem& fs, std::string_view path,
   return text;
 }
 
-ShpFile::ShpFile(duckdb::FileSystem& fs, std::string_view path) {
+ShpFile::ShpFile(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file) {
   std::string shx_path;
-  _shp = OpenSibling(fs, path, ".shp", _path);
-  _shx = OpenSibling(fs, path, ".shx", shx_path);
+  if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
+    _path = file.path;
+    _shp = fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ);
+  } else {
+    _shp = OpenSibling(fs, file.path, ".shp", _path);
+  }
+  _shx = OpenSibling(fs, file.path, ".shx", shx_path);
   _shp_size = _shp->GetFileSize();
   const auto shx_size = _shx->GetFileSize();
   if (_shp_size < kHeaderSize) {

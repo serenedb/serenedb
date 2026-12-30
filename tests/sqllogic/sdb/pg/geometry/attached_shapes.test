@@ -1,0 +1,72 @@
+control substitution on
+
+# Shapes of a table in another PostgreSQL server, here this one: they keep their
+# type, and a filter with a shape is answered here.
+
+statement ok
+CREATE TABLE places (id INTEGER, geom GEOMETRY, geog GEOGRAPHY);
+
+
+statement ok
+INSERT INTO places VALUES (1, 'POINT(1 2)', 'POINT(1 2)'), (2, 'LINESTRING(0 0, 1 1)', 'LINESTRING(0 0, 1 1)'), (3, NULL, NULL), (4, 'POINT(3 4)', 'POINT(3 4)');
+
+
+statement ok
+ATTACH 'host=' || host(inet_server_addr()) || ' port=' || inet_server_port() || ' user=postgres password=postgres dbname=' || current_database() AS attached_${__DATABASE__} (TYPE postgres);
+
+
+query
+SELECT id, typeof(geom) AS geom_type, typeof(geog) AS geog_type, ST_AsText(geom) AS geom, ST_AsText(geog) AS geog FROM attached_${__DATABASE__}.public.places ORDER BY id;
+----
+id	geom_type	geog_type	geom	geog
+1	GEOMETRY	GEOGRAPHY	POINT(1 2)	POINT(1 2)
+2	GEOMETRY	GEOGRAPHY	LINESTRING(0 0,1 1)	LINESTRING(0 0,1 1)
+3	GEOMETRY	GEOGRAPHY	NULL	NULL
+4	GEOMETRY	GEOGRAPHY	POINT(3 4)	POINT(3 4)
+
+
+query
+SELECT id FROM attached_${__DATABASE__}.public.places WHERE geog = 'POINT(1 2)'::geography;
+----
+id
+1
+
+
+query
+SELECT id FROM attached_${__DATABASE__}.public.places WHERE geom = 'POINT(1 2)'::geometry;
+----
+id
+1
+
+
+query
+SELECT id FROM attached_${__DATABASE__}.public.places WHERE geog IN ('POINT(1 2)'::geography, 'POINT(3 4)'::geography) ORDER BY id;
+----
+id
+1
+4
+
+
+query
+SELECT id FROM attached_${__DATABASE__}.public.places WHERE geom IS NULL OR ST_Intersects(geom, 'POINT(0.5 0.5)') ORDER BY id;
+----
+id
+2
+3
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM attached_${__DATABASE__}.public.places WHERE geog = 'POINT(1 2)'::geography;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: (geog = 'POINT(1 2)'::GEOGRAPHY)
+    POSTGRES_SCAN (est=1) Table: public.places; Projections: id, geog
+
+
+statement ok
+DETACH attached_${__DATABASE__};
+
+
+statement ok
+DROP TABLE places;

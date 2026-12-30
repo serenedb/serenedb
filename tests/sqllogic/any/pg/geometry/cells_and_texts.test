@@ -131,6 +131,7 @@ SELECT ST_TileEnvelope(-1, 0, 0);
 db error: ERROR: ST_TileEnvelope: there is no zoom level -1
 
 
+
 query
 SELECT ST_AsLatLonText('POINT(10 100)'::geometry) AS over_the_pole, ST_AsLatLonText('POINT(-200 -95)'::geometry) AS under_the_other, ST_AsLatLonText('POINT(370 -100)'::geometry) AS around;
 ----
@@ -143,3 +144,11 @@ SELECT ST_AsText(ST_LineFromEncodedPolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@')) AS p
 ----
 polyline	back	of_points
 LINESTRING(-120.2 38.5,-120.95 40.7,-126.453 43.252)	_p~iF~ps|U_ulLnnqC_mqNvxq`@	_izlhA~rlgdF_{geC~ywl@
+
+
+# Digits after the decimal point that round away leave no digit and no minus sign.
+query
+SELECT ST_AsText('POINT(0.0004 0.6)'::geometry, 2) AS to_zero, ST_AsText('POINT(0.05 -0.0004)'::geometry, 1) AS minus_zero, ST_AsText('POINT(0.0000004 0.00006)'::geometry, 4) AS to_one_digit, ST_AsText('POINT(0.0004 1e-9)'::geometry, 2) AS exponent, ST_AsGeoJSON('POINT(0.0000004 0.00006)'::geometry, 4) AS geojson, ST_AsSVG('POINT(0.0000004 0.00006)'::geometry, 0, 4) AS svg;
+----
+to_zero	minus_zero	to_one_digit	exponent	geojson	svg
+POINT(0 0.6)	POINT(0 0)	POINT(0 0.0001)	POINT(0 1e-9)	{"type":"Point","coordinates":[0,0.0001]}	cx="0" cy="-0.0001"

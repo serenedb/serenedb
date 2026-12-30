@@ -21,21 +21,21 @@
 #include "iresearch/utils/geo/clusters.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <numeric>
 #include <utility>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
 
 namespace irs::geo {
 namespace {
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
-constexpr uint32_t kRowsPerCheck = 1024;
 
 }  // namespace
 
@@ -44,6 +44,7 @@ void NearShapes::Clear() {
   _is_shape.clear();
   _blobs.clear();
   _heap.Destroy();
+  _bounds = Box::Nothing();
   _only_points = true;
 }
 
@@ -54,15 +55,24 @@ void NearShapes::AddNowhere(bool is_shape) {
 }
 
 void NearShapes::Add(const GeometryRow& row) {
-  _shape.Read(row);
-  const auto& bounds = _shape.Bounds();
-  if (_shape.IsEmpty() || _shape.HasNaN() || !bounds.IsFinite()) {
+  const bool is_point = row.IsPoint();
+  const auto box = [&] {
+    if (is_point) {
+      const auto vertex = PointOf(row);
+      const Point at{vertex.at[0], vertex.at[1]};
+      return Box{at, at};
+    }
+    _shape.Read(row);
+    return _shape.HasNaN() ? Box::Nothing() : _shape.Bounds();
+  }();
+  if (!box.IsFinite()) {
     AddNowhere(/*is_shape=*/true);
     return;
   }
-  _boxes.push_back(bounds);
+  _boxes.push_back(box);
+  _bounds.Add(box);
   _is_shape.push_back(1);
-  if (row.IsPoint()) {
+  if (is_point) {
     _blobs.emplace_back();
     return;
   }
@@ -71,56 +81,67 @@ void NearShapes::Add(const GeometryRow& row) {
   _blobs.push_back(_writer.Finish());
 }
 
-void NearShapes::Load(uint32_t row, PlaneShape& shape) const {
-  shape.Clear();
-  const auto& blob = _blobs[row];
-  if (blob.GetSize() != 0) {
-    BlobStream{blob, shape}.Read();
-    return;
-  }
-  shape.Begin({duckdb::GeometryType::POINT, duckdb::VertexType::XY}, 1);
-  shape.Part(VerticesOf({&_boxes[row].low, 1}));
-  shape.End();
-}
+class NearShapes::Probe {
+ public:
+  explicit Probe(const NearShapes& shapes) noexcept : _shapes{shapes} {}
 
-bool NearShapes::AreNear(uint32_t row, uint32_t other) {
-  if (_blobs[row].GetSize() == 0 && _blobs[other].GetSize() == 0) {
-    return SquaredGap(_boxes[row].low, _boxes[other].low) <=
-           _distance * _distance;
-  }
-  if (_loaded != row) {
-    Load(row, _shape);
-    _loaded = row;
-  }
-  Load(other, _other);
-  return _distances.Within(_shape, _other, _distance);
-}
-
-template<typename OnNear>
-void NearShapes::ForEachCandidate(uint32_t row, OnNear&& on_near) {
-  const auto& own = _boxes[row];
-  const auto squared = _distance * _distance;
-  bool goes_on = true;
-  _tree.ForEachLeaf(
-    _open,
-    [&](const Box& box) {
-      return goes_on && own.SquaredDistance(box) <= squared;
-    },
-    [&](const EdgeTree::Leaf& leaf) {
-      if (goes_on) {
-        goes_on = on_near(leaf.run);
-      }
-    });
-}
-
-void NearShapes::ClusterShapes(duckdb::ClientContext& context) {
-  const auto count = static_cast<uint32_t>(_boxes.size());
-  const auto check = [&](uint32_t row) {
-    if (row % kRowsPerCheck == 0) {
-      context.InterruptCheck();
+  bool AreNear(uint32_t row, uint32_t other) {
+    if (_shapes._blobs[row].GetSize() == 0 &&
+        _shapes._blobs[other].GetSize() == 0) {
+      return SquaredGap(_shapes._boxes[row].low, _shapes._boxes[other].low) <=
+             _shapes._distance * _shapes._distance;
     }
-  };
-  _loaded = kNone;
+    if (_loaded != row) {
+      Load(row, _shape);
+      _loaded = row;
+    }
+    Load(other, _other);
+    return _distances.Within(_shape, _other, _shapes._distance);
+  }
+
+  template<typename OnNear>
+  void ForEachCandidate(uint32_t row, OnNear&& on_near) {
+    const auto& own = _shapes._boxes[row];
+    const auto squared = _shapes._distance * _shapes._distance;
+    bool goes_on = true;
+    _shapes._tree.ForEachLeaf(
+      _open,
+      [&](const Box& box) {
+        return goes_on && own.SquaredDistance(box) <= squared;
+      },
+      [&](const EdgeTree::Leaf& leaf) {
+        if (goes_on) {
+          goes_on = on_near(leaf.run);
+        }
+      });
+  }
+
+ private:
+  void Load(uint32_t row, PlaneShape& shape) const {
+    shape.Clear();
+    const auto& blob = _shapes._blobs[row];
+    if (blob.GetSize() != 0) {
+      BlobStream{blob, shape}.Read();
+      return;
+    }
+    shape.Begin({duckdb::GeometryType::POINT, duckdb::VertexType::XY}, 1);
+    shape.Part(VerticesOf({&_shapes._boxes[row].low, 1}));
+    shape.End();
+  }
+
+  const NearShapes& _shapes;
+  std::vector<EdgeTree::Node> _open;
+  PlaneShape _shape;
+  PlaneShape _other;
+  uint32_t _loaded = kNoOwner;
+  PlaneDistance _distances;
+};
+
+void NearShapes::ClusterShapes(size_t fewest, Parallel parallel) {
+  constexpr size_t kRowsPerTask = 256;
+  const auto count = _boxes.size();
+  _clusters.Reset(static_cast<uint32_t>(count));
+  _is_dense.resize(count);
   _tree.Clear();
   for (uint32_t row = 0; row != count; ++row) {
     if (HasPlace(row)) {
@@ -128,244 +149,77 @@ void NearShapes::ClusterShapes(duckdb::ClientContext& context) {
     }
   }
   _tree.Finish();
-  for (uint32_t row = 0; row != count; ++row) {
-    check(row);
-    if (!HasPlace(row)) {
-      continue;
-    }
-    int64_t near = 1;
-    if (near < _fewest) {
-      ForEachCandidate(row, [&](uint32_t other) {
-        near += other != row && AreNear(row, other);
-        return near < _fewest;
+  const auto for_each_row = [&](auto&& on_row) {
+    ForEachRange(parallel, count, kRowsPerTask, [&](size_t begin, size_t end) {
+      Probe probe{*this};
+      for (auto row = static_cast<uint32_t>(begin); row != end; ++row) {
+        on_row(probe, row);
+      }
+    });
+  };
+  for_each_row([&](Probe& probe, uint32_t row) {
+    size_t near = HasPlace(row);
+    if (near != 0 && near < fewest) {
+      probe.ForEachCandidate(row, [&](uint32_t other) {
+        near += other != row && probe.AreNear(row, other);
+        return near < fewest;
       });
     }
-    _is_dense[row] = near >= _fewest;
-  }
-  for (uint32_t row = 0; row != count; ++row) {
-    check(row);
+    _is_dense[row] = near != 0 && near >= fewest;
+  });
+  for_each_row([&](Probe& probe, uint32_t row) {
     if (_is_dense[row] == 0) {
-      continue;
+      return;
     }
-    ForEachCandidate(row, [&](uint32_t other) {
+    probe.ForEachCandidate(row, [&](uint32_t other) {
       if (other > row && _is_dense[other] != 0 &&
-          _clusters.Find(row) != _clusters.Find(other) && AreNear(row, other)) {
-        _clusters.Unite(row, other);
+          _clusters.Find(row) != _clusters.Find(other) &&
+          probe.AreNear(row, other)) {
+        _clusters.UniteShared(row, other);
       }
       return true;
     });
-  }
-  for (uint32_t row = 0; row != count; ++row) {
-    check(row);
+  });
+  for_each_row([&](Probe& probe, uint32_t row) {
     if (_is_dense[row] != 0) {
       _owner[row] = _clusters.Find(row);
-    } else if (HasPlace(row)) {
-      auto best = kNone;
-      ForEachCandidate(row, [&](uint32_t other) {
-        if (_is_dense[other] != 0 && _clusters.Find(other) < best &&
-            AreNear(row, other)) {
-          best = _clusters.Find(other);
-        }
-        return true;
-      });
-      _owner[row] = best;
+      return;
     }
-  }
-}
-
-class PointGrid {
- public:
-  PointGrid(std::span<const Box> places, double distance)
-    : _places{places}, _squared{distance * distance} {
-    constexpr double kSlack = 1 - 1e-6;
-    auto bounds = Box::Nothing();
-    for (const auto& place : places) {
-      bounds.Add(place);
-    }
-    _origin = bounds.low;
-    _per_unit = 1 / (distance * kSlack / std::numbers::sqrt2);
-    _cell_of.assign(places.size(), kNone);
-    for (uint32_t row = 0; row != places.size(); ++row) {
-      if (places[row].IsEmpty()) {
-        continue;
-      }
-      const auto [found, added] = _cells.try_emplace(
-        KeyOf(places[row].low), static_cast<uint32_t>(_firsts.size()));
-      if (added) {
-        _firsts.push_back(0);
-      }
-      _cell_of[row] = found->second;
-      ++_firsts[found->second];
-    }
-    uint32_t first = 0;
-    for (auto& size : _firsts) {
-      first += std::exchange(size, first);
-    }
-    _firsts.push_back(first);
-    _members.resize(first);
-    auto next = _firsts;
-    for (uint32_t row = 0; row != places.size(); ++row) {
-      if (_cell_of[row] != kNone) {
-        _members[next[_cell_of[row]]++] = row;
-      }
-    }
-  }
-
-  std::span<const uint32_t> CellOf(uint32_t row) const noexcept {
-    return Members(_cell_of[row]);
-  }
-
-  template<typename OnMember>
-  void ForEachCell(uint32_t row, OnMember&& on_cell) const {
-    const auto [column, line] = KeyOf(_places[row].low);
-    for (int64_t dx = -2; dx <= 2; ++dx) {
-      for (int64_t dy = -2; dy <= 2; ++dy) {
-        if (std::abs(dx) + std::abs(dy) == 4) {
-          continue;
-        }
-        const auto found = _cells.find({column + dx, line + dy});
-        if (found != _cells.end() && !on_cell(Members(found->second))) {
-          return;
-        }
-      }
-    }
-  }
-
-  bool AreNear(uint32_t row, uint32_t other) const noexcept {
-    return SquaredGap(_places[row].low, _places[other].low) <= _squared;
-  }
-
- private:
-  using Key = std::pair<int64_t, int64_t>;
-
-  static constexpr uint32_t kNone = static_cast<uint32_t>(-1);
-
-  Key KeyOf(const Point& point) const noexcept {
-    constexpr double kMost = 1e18;
-    return {
-      static_cast<int64_t>(std::min((point.x - _origin.x) * _per_unit, kMost)),
-      static_cast<int64_t>(std::min((point.y - _origin.y) * _per_unit, kMost))};
-  }
-
-  std::span<const uint32_t> Members(uint32_t cell) const noexcept {
-    return std::span{_members}.subspan(_firsts[cell],
-                                       _firsts[cell + 1] - _firsts[cell]);
-  }
-
-  std::span<const Box> _places;
-  double _squared;
-  double _per_unit = 0;
-  Point _origin{};
-  containers::FlatHashMap<Key, uint32_t> _cells;
-  std::vector<uint32_t> _cell_of;
-  std::vector<uint32_t> _firsts;
-  std::vector<uint32_t> _members;
-};
-
-void NearShapes::ClusterPoints(duckdb::ClientContext& context) {
-  const auto count = static_cast<uint32_t>(_boxes.size());
-  const PointGrid grid{_boxes, _distance};
-  for (uint32_t row = 0; row != count; ++row) {
-    if (row % kRowsPerCheck == 0) {
-      context.InterruptCheck();
-    }
-    if (!HasPlace(row)) {
-      continue;
-    }
-    auto near = static_cast<int64_t>(grid.CellOf(row).size());
-    if (near < _fewest) {
-      near = 0;
-      grid.ForEachCell(row, [&](std::span<const uint32_t> cell) {
-        for (const auto other : cell) {
-          near += grid.AreNear(row, other);
-        }
-        return near < _fewest;
-      });
-    }
-    _is_dense[row] = near >= _fewest;
-  }
-  UniteDensePoints();
-  for (uint32_t row = 0; row != count; ++row) {
-    if (_is_dense[row] != 0) {
-      _owner[row] = _clusters.Find(row);
-    } else if (HasPlace(row)) {
-      auto best = kNone;
-      grid.ForEachCell(row, [&](std::span<const uint32_t> cell) {
-        for (const auto other : cell) {
-          if (_is_dense[other] != 0 && grid.AreNear(row, other)) {
-            best = std::min(best, _clusters.Find(other));
-            break;
+    auto best = kNoOwner;
+    if (HasPlace(row)) {
+      probe.ForEachCandidate(row, [&](uint32_t other) {
+        if (_is_dense[other] != 0) {
+          const auto owner = _clusters.Find(other);
+          if (owner < best && probe.AreNear(row, other)) {
+            best = owner;
           }
         }
         return true;
       });
-      _owner[row] = best;
     }
-  }
-}
-
-void NearShapes::UniteDensePoints() {
-  std::vector<uint32_t> rows;
-  std::vector<Point> points;
-  for (uint32_t row = 0; row != _boxes.size(); ++row) {
-    if (_is_dense[row] != 0) {
-      rows.push_back(row);
-      points.push_back(_boxes[row].low);
-    }
-  }
-  _mesh.Build(points);
-  const auto squared = _distance * _distance;
-  const auto unite = [&](uint32_t from, uint32_t to) {
-    if (SquaredGap(points[from], points[to]) <= squared) {
-      _clusters.Unite(rows[from], rows[to]);
-    }
-  };
-  for (uint32_t at = 0; at != rows.size(); ++at) {
-    if (const auto same = _mesh.Same(at); same != at) {
-      _clusters.Unite(rows[at], rows[same]);
-    }
-  }
-  if (_mesh.IsFlat()) {
-    const auto chain = _mesh.Chain();
-    for (size_t at = 1; at < chain.size(); ++at) {
-      unite(chain[at - 1], chain[at]);
-    }
-    return;
-  }
-  for (uint32_t half = 0; half != _mesh.Halves(); ++half) {
-    const auto from = _mesh.From(half);
-    const auto to = _mesh.To(half);
-    if (from < to && !Triangulation::IsGhostCorner(from) &&
-        !Triangulation::IsGhostCorner(to)) {
-      unite(from, to);
-    }
-  }
+    _owner[row] = best;
+  });
 }
 
 std::span<const int32_t> NearShapes::Cluster(duckdb::ClientContext& context,
                                              double distance, int64_t fewest) {
-  const auto count = static_cast<uint32_t>(_boxes.size());
+  const auto count = _boxes.size();
+  const auto parallel = [&](size_t tasks, absl::FunctionRef<void(size_t)> run) {
+    ParallelFor(context, tasks, [&](size_t task) {
+      context.InterruptCheck();
+      run(task);
+    });
+  };
+  const auto needed = static_cast<size_t>(std::max<int64_t>(fewest, 1));
   _distance = distance;
-  _fewest = fewest;
-  _clusters.Reset(count);
-  _is_dense.assign(count, 0);
-  _owner.assign(count, kNone);
-  if (_only_points && fewest <= 1) {
-    for (uint32_t row = 0; row != count; ++row) {
-      _is_dense[row] = HasPlace(row);
-    }
-    UniteDensePoints();
-    for (uint32_t row = 0; row != count; ++row) {
-      _owner[row] = HasPlace(row) ? _clusters.Find(row) : kNone;
-    }
-  } else if (_only_points && distance > 0) {
-    ClusterPoints(context);
-  } else {
-    ClusterShapes(context);
+  _owner.resize(count);
+  if (!_only_points || !_points.Find(_boxes, _bounds, distance, needed,
+                                     parallel, _owner.data())) {
+    ClusterShapes(needed, parallel);
   }
-  for (uint32_t row = 0; fewest <= 1 && row != count; ++row) {
-    if (_is_shape[row] != 0 && !HasPlace(row)) {
-      _owner[row] = row;
+  for (uint32_t row = 0; row != count; ++row) {
+    if (!HasPlace(row)) {
+      _owner[row] = fewest <= 1 && _is_shape[row] != 0 ? row : kNoOwner;
     }
   }
   Number();
@@ -374,10 +228,11 @@ std::span<const int32_t> NearShapes::Cluster(duckdb::ClientContext& context,
 
 void NearShapes::Number() {
   std::vector<int32_t> number_of(_owner.size(), kNoCluster);
-  _numbers.assign(_owner.size(), kNoCluster);
+  _numbers.resize(_owner.size());
   int32_t next = 0;
   for (size_t row = 0; row != _owner.size(); ++row) {
-    if (_owner[row] == kNone) {
+    if (_owner[row] == kNoOwner) {
+      _numbers[row] = kNoCluster;
       continue;
     }
     auto& number = number_of[_owner[row]];

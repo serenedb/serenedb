@@ -73,6 +73,7 @@ SELECT ST_Subdivide('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 4);
 db error: ERROR: ST_Subdivide makes parts of at least 5 vertices
 
 
+
 query
 SELECT ST_AsText(ST_Snap('LINESTRING(0 0, 10 0, 10 10, 0 0)'::geometry, 'POINT(0.1 0.1)'::geometry, 1)) AS ring, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(5 0)'::geometry, 1)) AS on_the_line, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(12 0)'::geometry, 3)) AS behind, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0)'::geometry, 'POINT(-2 0)'::geometry, 3)) AS before;
 ----
@@ -85,3 +86,12 @@ SELECT ST_AsText(ST_SharedPaths('LINESTRING(0 0, 1 0, 2 0, 2 1)'::geometry, 'LIN
 ----
 backwards	forwards
 GEOMETRYCOLLECTION(MULTILINESTRING EMPTY,MULTILINESTRING((1 0,2 0)))	GEOMETRYCOLLECTION(MULTILINESTRING((1 0,2 0)),MULTILINESTRING EMPTY)
+
+
+# A place near the corner where a ring starts becomes a vertex before or after that corner, whichever is shorter.
+query
+SELECT ST_AsText(ST_Snap('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 'MULTIPOINT(-0.5 -0.2, 0 0)'::geometry, 1)) AS before, ST_AsText(ST_Snap('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 'MULTIPOINT(-0.2 -0.5, 0 0)'::geometry, 1)) AS after,
+       ST_AsText(ST_Snap('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 'MULTIPOINT(10.5 -0.2, 10 0)'::geometry, 1)) AS at_another_corner, ST_AsText(ST_Snap('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 'MULTIPOINT(-0.2 -0.5, 0 0)'::geometry, 1)) AS closed_line;
+----
+before	after	at_another_corner	closed_line
+POLYGON((-0.5 -0.2,0 0,10 0,10 10,0 10,-0.5 -0.2))	POLYGON((-0.2 -0.5,10 0,10 10,0 10,0 0,-0.2 -0.5))	POLYGON((0 0,10 0,10.5 -0.2,10 10,0 10,0 0))	LINESTRING(-0.2 -0.5,10 0,10 10,0 10,0 0,-0.2 -0.5)

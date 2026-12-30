@@ -363,3 +363,37 @@ SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+lon_0=9');
 
 statement error \+foo is not known
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +datum=WGS84 +foo=1');
+
+
+# A definition that lacks a part is not one.
+statement error
+SELECT 'POINT(1 2)'::geometry('BOUNDCRS[SOURCECRS[GEOGCRS["mine",DATUM["d",ELLIPSOID["e",6378137,298]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433],ID["EPSG",4326]]]]');
+----
+db error: ERROR: Encountered unrecognized coordinate system 'BOUNDCRS[SOURCECRS[GEOGCRS["mine",DATUM["d",ELLIPSOID["e",6378137,298]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433],ID["EPSG",4326]]]]' when trying to create GEOMETRY type
+The coordinate system definition may be incomplete or invalid. Your options are as follows:
+* Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
+* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
+
+
+# The list of all systems, asked for numbers that the query computes, and read twice.
+query
+SELECT crs_name FROM sdb_coordinate_systems() WHERE srid = (SELECT max(wanted) FROM (VALUES (4269), (3857)) t(wanted)) ORDER BY 1;
+----
+crs_name
+EPSG:4269
+OGC:CRS83
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM sdb_coordinate_systems()) AS every_one FROM sdb_coordinate_systems() WHERE srid = srid;
+----
+every_one
+t
+
+
+query
+WITH systems AS NOT MATERIALIZED (SELECT * FROM sdb_coordinate_systems()) SELECT a.crs_name AS one, b.crs_name AS other FROM systems a, systems b WHERE a.srid = 4269 AND b.srid = 3857 ORDER BY 1, 2;
+----
+one	other
+EPSG:4269	EPSG:3857
+OGC:CRS83	EPSG:3857

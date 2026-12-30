@@ -201,3 +201,19 @@ SELECT ST_AsText(ST_FilterByM('MULTIPOLYGON M(EMPTY, ((0 0 0, 1 0 0, 1 1 0, 0 0 
 ----
 polygons	lines	collection
 MULTIPOLYGON M (((0 0 0,1 0 0,1 1 0,0 0 0)))	MULTILINESTRING M ((0 0 0,1 1 0))	GEOMETRYCOLLECTION M (LINESTRING M (0 0 0,9 9 0))
+
+
+# The first vertex of a ring may be the one that nobody sees.
+query
+SELECT ST_AsText(ST_RemoveIrrelevantPointsForView('POLYGON((-10 5, -11 20, 20 20, 20 -10, -10 -10, -10 5))'::geometry, 'BOX(0 0, 10 10)'::box2d)) AS shape, ST_AsText(ST_RemoveIrrelevantPointsForView('POLYGON((-10 5, -10 20, 20 20, 20 -10, -10 -10, -10 5))'::geometry, 'BOX(0 0, 10 10)'::box2d, true)) AS shape_cartesian;
+----
+shape	shape_cartesian
+POLYGON((-11 20,20 20,20 -10,-10 -10,-11 20))	POLYGON((-10 20,20 20,20 -10,-10 -10,-10 20))
+
+
+query
+SELECT id, ST_AsText(ST_FilterByM(track, lowest)) AS track FROM (VALUES (1, 'LINESTRING M (0 0 1, 1 1 5, 2 2 9)'::geometry, 3::float8), (2, NULL, 3)) AS t (id, track, lowest) ORDER BY id;
+----
+id	track
+1	LINESTRING(1 1,2 2)
+2	NULL

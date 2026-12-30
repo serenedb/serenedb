@@ -86,3 +86,11 @@ SELECT postgis_libjson_version() AS json, postgis_libprotobuf_version() AS proto
 ----
 json	protobuf	xml	wagyu	proj
 NULL	NULL	NULL	NULL	9.9.0
+
+
+# A box has the place of its centre.
+query
+SELECT ST_Hilbert('BOX(0 0,2 2)'::BOX2D, 'BOX(0 0,4 4)'::BOX2D) AS at_1_1, ST_Hilbert('BOX(2 0,4 1)'::BOX2D, 'BOX(0 0,4 4)'::BOX2D) = ST_Hilbert('POINT(3 0.5)'::GEOMETRY, 'BOX(0 0,4 4)'::BOX2D) AS at_its_centre, ST_Hilbert(NULL::BOX2D, 'BOX(0 0,4 4)'::BOX2D) AS missing;
+----
+at_1_1	at_its_centre	missing
+178956970	t	NULL

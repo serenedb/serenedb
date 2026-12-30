@@ -122,6 +122,7 @@ SELECT ST_IsRing('POINT(1 1)'::geometry);
 db error: ERROR: ST_IsRing takes only lines
 
 
+
 query
 SELECT split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 0, 5 2, 2 5, 0 0), (5 2, 10 10, 9 5, 5 2))'::geometry), '[', 1) AS chain_of_holes, split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 10, 10 5, 5 0, 0 5))'::geometry), '[', 1) AS touches_all_sides, ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 9, 9 5, 5 1, 0 5), (10 5, 9.5 6, 9.5 4, 10 5))'::geometry) AS touches_twice;
 ----
@@ -134,3 +135,21 @@ SELECT split_part(ST_IsValidReason('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0))
 ----
 twice	inside	hole_in_a_hole
 Self-intersection	Nested shells	Holes are nested
+
+
+query
+SELECT id, (ST_IsValidDetail(shape)).valid, (ST_IsValidDetail(shape)).reason, ST_AsText((ST_IsValidDetail(shape)).location) AS location, ST_IsValidDetail(shape) IS NULL AS missing FROM (VALUES (1, 'POLYGON((0 0, 1 1, 1 0, 0 1, 0 0))'::geometry), (2, NULL), (3, 'POINT(0 0)')) AS t (id, shape) ORDER BY id;
+----
+id	valid	reason	location	missing
+1	f	Self-intersection	POINT(0.5 0.5)	f
+2	NULL	NULL	NULL	t
+3	t	NULL	NULL	f
+
+
+query
+SELECT id, (ST_IsValidDetail('POINT(0 0)'::geometry, flags)).valid FROM (VALUES (1, 0), (2, NULL), (3, 1)) AS t (id, flags) ORDER BY id;
+----
+id	valid
+1	t
+2	NULL
+3	t

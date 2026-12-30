@@ -104,6 +104,7 @@ SELECT ST_AsKML('SRID=4326;GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'
 db error: ERROR: lwgeom_to_kml2: 'GeometryCollection' geometry type not supported
 
 
+
 skipif postgres
 query
 SELECT ST_AsKML('SRID=4326;GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'::geometry) AS collection;
@@ -289,3 +290,30 @@ SELECT ST_AsMARC21('SRID=4326;POINT(1 1)'::geometry, 'HDDDMMSS');
 ----
 db error: ERROR: ST_AsMARC21 has no format "HDDDMMSS"
 HINT: The formats are hdddmmss, hdddmmss.sss, hdddmm.mmm and hddd.ddd with any number of decimals, a comma or a point, and with or without h.
+
+
+
+# Two calls in one query, and the shapes of every row.
+query
+SELECT id, ST_AsKML(shape) AS kml, ST_AsKML(shape) AS again, ST_AsKML(shape, 1) AS one_digit FROM (VALUES (1, 'SRID=4326;POINT(1.25 2)'::geometry), (2, 'SRID=4326;POINT(3 4.75)')) AS t (id, shape) ORDER BY id;
+----
+id	kml	again	one_digit
+1	<Point><coordinates>1.25,2</coordinates></Point>	<Point><coordinates>1.25,2</coordinates></Point>	<Point><coordinates>1.2,2</coordinates></Point>
+2	<Point><coordinates>3,4.75</coordinates></Point>	<Point><coordinates>3,4.75</coordinates></Point>	<Point><coordinates>3,4.8</coordinates></Point>
+
+
+# X3D of a collection, and of lines of which one has no vertices. PostGIS leaves the elements open.
+onlyif postgres
+query
+SELECT ST_AsX3D('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(0 0, 1 1)), POINT(5 6))'::geometry) AS collection, ST_AsX3D('MULTILINESTRING(EMPTY, (0 0, 1 1), (5 5, 6 6, 7 5, 5 5))'::geometry) AS lines;
+----
+collection	lines
+<Shape><Shape>1 2</Shape><Shape><LineSet  vertexCount='2'><Coordinate point='0 0 1 1' /></LineSet></Shape></Shape><Shape>5 6</Shape>	<IndexedLineSet  coordIndex=' -1 0 1 -1 2 3 4 2'> 0 0 1 1 5 5 6 6 7 5 ' />
+
+
+skipif postgres
+query
+SELECT ST_AsX3D('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(0 0, 1 1)), POINT(5 6))'::geometry) AS collection, ST_AsX3D('MULTILINESTRING(EMPTY, (0 0, 1 1), (5 5, 6 6, 7 5, 5 5))'::geometry) AS lines;
+----
+collection	lines
+<Shape><Polypoint2D  point='1 2 ' /></Shape><Shape><LineSet  vertexCount='2'><Coordinate point='0 0 1 1' /></LineSet></Shape><Shape><Polypoint2D  point='5 6 ' /></Shape>	<IndexedLineSet  coordIndex='0 1 -1 2 3 4 2'><Coordinate point='0 0 1 1 5 5 6 6 7 5 ' /></IndexedLineSet>

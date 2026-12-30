@@ -796,21 +796,7 @@ duckdb::idx_t ColFilterChain::PickMask(
   duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
   std::array<doc_id_t, STANDARD_VECTOR_SIZE> docs;
   duckdb::idx_t n = 0;
-  duckdb::idx_t total = 0;
-  const auto pick = [&] {
-    if (n == 0) {
-      return;
-    }
-    n = PickRows(docs.data(), nullptr, n);
-    if constexpr (Keep) {
-      for (duckdb::idx_t k = 0; k != n; ++k) {
-        const auto bit = static_cast<uint32_t>(docs[k]) - base;
-        out[bit / 64] |= uint64_t{1} << (bit % 64);
-      }
-    }
-    total += n;
-    n = 0;
-  };
+  SDB_ASSERT(words <= docs.size());
   for (duckdb::idx_t w = 0; w != words; ++w) {
     const auto word = mask[w];
     if constexpr (Keep) {
@@ -818,15 +804,21 @@ duckdb::idx_t ColFilterChain::PickMask(
     } else {
       mask[w] = 0;
     }
-    if (n + std::popcount(word) > docs.size()) {
-      pick();
-    }
     ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
       docs[n++] = static_cast<doc_id_t>(base + w * 64 + bit);
     });
   }
-  pick();
-  return total;
+  if (n == 0) {
+    return 0;
+  }
+  n = PickRows(docs.data(), nullptr, n);
+  if constexpr (Keep) {
+    for (duckdb::idx_t k = 0; k != n; ++k) {
+      const auto bit = static_cast<uint32_t>(docs[k]) - base;
+      out[bit / 64] |= uint64_t{1} << (bit % 64);
+    }
+  }
+  return n;
 }
 
 template<bool Keep>

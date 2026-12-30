@@ -137,6 +137,18 @@ rows	ids
 20000	20000
 
 
+# A GEOGRAPHY keeps its own coordinate reference system.
+statement ok
+COPY (SELECT 'POINT(90 0)'::GEOGRAPHY('GEOGCRS["Moon",DATUM["Moon",ELLIPSOID["Moon",1737400,0]],CS[ellipsoidal,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]') AS geog) TO '${__TEST_DIR__}/fgbt_moon.fgb';
+
+
+query
+SELECT srid, (SELECT typeof(geom) FROM '${__TEST_DIR__}/fgbt_moon.fgb') AS type FROM flatgeobuf_metadata('${__TEST_DIR__}/fgbt_moon.fgb');
+----
+srid	type
+NULL	GEOMETRY('GEOGCRS["Moon",DATUM["Moon",ELLIPSOID["Moon",1737400,0]],CS[ellipsoidal,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]')
+
+
 # An index over a view fetches its rows from the files, with a further condition too.
 statement ok
 CREATE VIEW fgbt_view AS SELECT * FROM read_flatgeobuf('${__TEST_DIR__}/fgbt_parts/part=1/*.fgb');

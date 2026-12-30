@@ -730,6 +730,35 @@ void ShapeLayers::Begin(duckdb::GeometryShape shape, uint32_t parts) {
   _target->Begin(shape, parts);
 }
 
+void ShapeLayers::Read(size_t shapes, Parallel parallel,
+                       absl::FunctionRef<void(ShapeLayers&, size_t)> read) {
+  constexpr size_t kShapesPerPart = 4096;
+  if (shapes <= kShapesPerPart) {
+    for (size_t at = 0; at != shapes; ++at) {
+      read(*this, at);
+    }
+    return;
+  }
+  std::vector<ShapeLayers> parts((shapes - 1) / kShapesPerPart + 1);
+  ForEachRange(parallel, shapes, kShapesPerPart, [&](size_t begin, size_t end) {
+    auto& part = parts[begin / kShapesPerPart];
+    for (auto at = begin; at != end; ++at) {
+      read(part, at);
+    }
+  });
+  std::vector<const PlaneShape*> layers(parts.size());
+  for (size_t layer = 0; layer != _layers.size(); ++layer) {
+    absl::c_transform(parts, layers.begin(), [&](const ShapeLayers& part) {
+      return &part._layers[layer];
+    });
+    _layers[layer].Append(layers, parallel);
+  }
+  for (const auto& part : parts) {
+    _dimension = std::max(_dimension, part._dimension);
+    _is_collection |= part._is_collection;
+  }
+}
+
 bool ShapeLayers::IsEmpty() const noexcept {
   return absl::c_all_of(
     _layers, [](const PlaneShape& layer) { return layer.IsEmpty(); });
@@ -903,8 +932,8 @@ void Overlay::ComputePair(OverlayKind kind, const PlaneShape& left,
 }
 
 void Overlay::UniteAreas(const PlaneShape& areas, double grid_size,
-                         PlaneResult& result) {
-  if (!_dissolver.Unite(areas, grid_size, result)) {
+                         PlaneResult& result, Parallel parallel) {
+  if (!_dissolver.Unite(areas, grid_size, result, parallel)) {
     ThrowCrossing(_dissolver.Conflict(), std::array{&areas});
   }
 }
@@ -922,11 +951,18 @@ void Overlay::SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
 }
 
 void Overlay::UniteLayers(const ShapeLayers& shapes, double grid_size,
-                          bool splits_areas, PlaneResult& result) {
+                          bool splits_areas, PlaneResult& result,
+                          Parallel parallel) {
   _areas.Clear();
   _lines.Clear();
   if (!shapes.Areas().IsEmpty()) {
-    UniteAreas(shapes.Areas(), grid_size, result);
+    UniteAreas(shapes.Areas(), grid_size, result, parallel);
+    if (shapes.Lines().IsEmpty() && shapes.Points().IsEmpty()) {
+      if (shapes.HasZ()) {
+        result.AddZ();
+      }
+      return;
+    }
     result.Write(_areas, PartOrder::AreasLinesPoints);
   }
   if (!shapes.Lines().IsEmpty()) {
@@ -965,15 +1001,16 @@ duckdb::string_t Overlay::Finish(const PlaneResult& result, uint8_t dimension,
       result.HasZ() ? duckdb::VertexType::XYZ : duckdb::VertexType::XY,
     });
   } else {
+    writer.Expect(result.MostBytes());
     result.Write(writer, order);
   }
   return writer.Finish();
 }
 
 duckdb::string_t Overlay::Unite(const ShapeLayers& shapes, double grid_size,
-                                ShapeWriter& writer) {
+                                ShapeWriter& writer, Parallel parallel) {
   shapes.CheckCoordinates(_function);
-  UniteLayers(shapes, grid_size, /*splits_areas=*/true, _result);
+  UniteLayers(shapes, grid_size, /*splits_areas=*/true, _result, parallel);
   const auto& [points, lines, areas] = shapes.All();
   FillHeights(std::array<const PlaneShape*, 3>{&points, &lines, &areas},
               _result);

@@ -145,7 +145,7 @@ The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coor
 
 ### Coordinate Reference Systems in Files
 
-Parquet files and Iceberg tables name the CRS of each `GEOMETRY` column. A column whose file names none has the type `GEOMETRY('OGC:CRS84')`, because the formats define it so. A column without a CRS is written as one whose CRS is unknown (`"crs": null` in GeoParquet, `srid:0` in Parquet's own type and in Iceberg) and has none when it is read again.
+Parquet files and Iceberg tables name the CRS of each `GEOMETRY` column. A column whose file names none has the type `GEOMETRY('OGC:CRS84')`, because the formats define it so. A column without a CRS is written as one whose CRS is unknown (`"crs": null` in GeoParquet, `srid:0` in Parquet's own type and in Iceberg) and has none when it is read again. In [Arrow files](../../../data/formats/arrow.md#geometry-columns), a column whose metadata names no CRS has none.
 
 ### Handling Unknown Coordinate Reference Systems
 

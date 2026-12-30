@@ -61,11 +61,10 @@ size_t TasksFor(size_t places) noexcept {
 
 template<typename T, typename OnPart>
 void ForEachPart(std::span<T> places, Parallel parallel, OnPart&& on_part) {
-  parallel(TasksFor(places.size()), [&](size_t task) {
-    const auto begin = task * kPlacesPerTask;
-    on_part(task, places.subspan(
-                    begin, std::min(places.size() - begin, kPlacesPerTask)));
-  });
+  ForEachRange(
+    parallel, places.size(), kPlacesPerTask, [&](size_t begin, size_t end) {
+      on_part(begin / kPlacesPerTask, places.subspan(begin, end - begin));
+    });
 }
 
 class PlaneCurve {

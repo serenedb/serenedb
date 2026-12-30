@@ -80,6 +80,7 @@ class PlaneResult {
 
   void ClosePolygon(uint32_t rings) { _ring_counts.push_back(rings); }
   void Add(const PlaneShape& shape, std::span<const Run> runs);
+  void AddPolygons(const PlaneResult& other);
   std::span<const uint32_t> RingCounts() const noexcept { return _ring_counts; }
 
   double Area() const noexcept;
@@ -145,6 +146,17 @@ class PlaneResult {
       sink.Part(VerticesOf(_points, at, 1));
       sink.End();
     }
+  }
+
+  size_t MostBytes() const noexcept {
+    constexpr size_t kMostAxes = 3;
+    constexpr size_t kHeader = 16;
+    size_t bytes = kHeader * (_ring_counts.size() + 4);
+    for (const auto* lines : {&_rings, &_lines, &_points}) {
+      bytes += kMostAxes * sizeof(double) * lines->VertexCount() +
+               kHeader * lines->Lines().size();
+    }
+    return bytes + kHeader * _points.VertexCount();
   }
 
   template<typename Sink>

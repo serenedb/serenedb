@@ -533,9 +533,6 @@ struct LogicalType {
   bool IsComplete() const;
   bool IsTemplated() const;
 
-  //! True, if this type supports in-place updates.
-  bool SupportsRegularUpdate() const;
-
  private:
   //! Takes over a reference to "type_info"
   explicit LogicalType(const LogicalTypeInfo& type_info)
@@ -628,8 +625,6 @@ struct LogicalType {
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
   static LogicalType GEOGRAPHY();  // NOLINT
-  static LogicalType GEOGRAPHY(std::string_view crs);
-  static LogicalType GEOGRAPHY(const CoordinateReferenceSystem& crs);
   // ANY but with special rules (default is LogicalType::ANY, 5)
   static LogicalType ANY_PARAMS(LogicalType target,
                                 idx_t cast_score = 5);   // NOLINT

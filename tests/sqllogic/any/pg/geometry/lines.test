@@ -344,6 +344,7 @@ SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 db error: ERROR: ST_Scroll takes only closed lines
 
 
+
 # A line without a length: its measures rise from point to point.
 query
 SELECT ST_AsText(ST_AddMeasure('LINESTRING(1 2, 1 2, 1 2)'::geometry, 1, 3)) AS line, ST_AsText(ST_AddMeasure('MULTILINESTRING((0 0, 0 0), (0 0, 1 0, 4 0))'::geometry, 10, 20)) AS lines, ST_LineLocatePoint('LINESTRING(1 1, 1 1)'::geometry, 'POINT(1 1)'::geometry) AS place;
@@ -422,3 +423,35 @@ SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 2,
 
 query error offset
 SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 1, 2, 1);
+
+
+# The direction at an end is that of the last vertex elsewhere.
+query
+SELECT ST_AsText(ST_LineExtend('LINESTRING(0 0, 0 0, 10 0, 10 0)'::geometry, 5, 1)) AS both_ends, ST_AsText(ST_LineExtend('LINESTRING(0 0, 0 0, 0 3)'::geometry, 5)) AS last_end;
+----
+both_ends	last_end
+LINESTRING(-1 0,0 0,0 0,10 0,10 0,15 0)	LINESTRING(0 0,0 0,0 3,0 8)
+
+
+# A line of one vertex has its measure everywhere, and one without vertices has none.
+query
+SELECT ST_InterpolatePoint(ST_MakeLine(ARRAY['POINT M (1 1 7)'::geometry]), 'POINT(0 0)'::geometry) AS one_vertex;
+----
+one_vertex
+7
+
+
+onlyif postgres
+statement error
+SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometry) AS no_vertex;
+----
+db error: ERROR: Input geometry is empty
+
+
+
+skipif postgres
+query
+SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::geometry, 'POINT(0 0)'::geometry) AS no_vertex;
+----
+no_vertex
+NULL

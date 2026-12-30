@@ -73,3 +73,12 @@ statement error
 SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geography, 1.5);
 ----
 db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+
+
+
+# At its ends and at a vertex, a place on a line is the vertex itself.
+query
+SELECT ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 10)'::geography, 0)) AS first, ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 10)'::geography, 1)) AS last, ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 0, 20 0)'::geography, 0.5), 9) AS middle, ST_AsText(ST_LineSubstring('LINESTRING(0 0, 10 0, 20 0)'::geography, 0.5, 1), 9) AS rest;
+----
+first	last	middle	rest
+POINT(0 0)	POINT(10 10)	POINT(10 0)	LINESTRING(10 0,20 0)

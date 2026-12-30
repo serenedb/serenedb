@@ -64,7 +64,7 @@ std::unique_ptr<FunctionData> BindFlatGeobuf(ClientContext& context,
   auto data = std::make_unique<FlatGeobufData>();
   data->file = std::make_shared<fgb::File>(
     FileSystem::GetFileSystem(context),
-    TableFunctionFileBindInput::GetFile(context, input).path);
+    TableFunctionFileBindInput::GetFile(context, input));
   const auto& header = data->file->GetHeader();
   irs::containers::FlatHashSet<std::string> taken;
   const auto add = [&](std::string_view wanted, LogicalType type) {

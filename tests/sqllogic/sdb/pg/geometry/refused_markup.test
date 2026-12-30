@@ -118,3 +118,17 @@ SELECT ST_GeomFromKML('<Placemark/>');
 
 statement error db error: ERROR: invalid KML: "a,b" is not a number
 SELECT ST_GeomFromKML('<Point><coordinates>a,b</coordinates></Point>');
+
+
+# Links to collections of links: a few levels are read, but not a document that grows without end.
+query
+SELECT ST_NPoints(ST_GeomFromGML('<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:geometryMember><gml:Point gml:id="a0"><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember>' || string_agg('<gml:geometryMember><gml:MultiGeometry gml:id="a' || level || '">' || repeat('<gml:geometryMember xlink:href="#a' || level - 1 || '"/>', 10) || '</gml:MultiGeometry></gml:geometryMember>', '' ORDER BY level) || '</gml:MultiGeometry>')) AS points FROM generate_series(1, 3) t(level);
+----
+points
+1111
+
+
+statement error
+SELECT ST_NPoints(ST_GeomFromGML('<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:geometryMember><gml:Point gml:id="a0"><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember>' || string_agg('<gml:geometryMember><gml:MultiGeometry gml:id="a' || level || '">' || repeat('<gml:geometryMember xlink:href="#a' || level - 1 || '"/>', 10) || '</gml:MultiGeometry></gml:geometryMember>', '' ORDER BY level) || '</gml:MultiGeometry>')) AS points FROM generate_series(1, 5) t(level);
+----
+db error: ERROR: invalid GML: its links repeat too much of the document

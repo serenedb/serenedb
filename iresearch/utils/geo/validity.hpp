@@ -50,6 +50,10 @@ struct FlawAt {
   Point at;
 };
 
+inline constexpr uint32_t kFewVertices = 17;
+
+bool IsSmallRingValid(const Vertices& ring) noexcept;
+
 class Validity {
  public:
   bool IsValid(const GeometryRow& row, bool allows_inverted);

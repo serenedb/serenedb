@@ -205,3 +205,11 @@ SELECT ST_AsText(ST_PointOnSurface('LINESTRING(1 1, 1 1)'::geometry)) AS of_a_li
 ----
 of_a_line	of_lines
 POINT(1 1)	POINT(1 1)
+
+
+# The boundary of a collection is that of its lines and of its polygons.
+query
+SELECT ST_AsText(ST_Boundary('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), POLYGON((5 5, 6 5, 6 6, 5 5)))'::geometry)) AS line_and_polygon, ST_AsText(ST_Boundary('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), LINESTRING(2 2, 3 3))'::geometry)) AS two_lines;
+----
+line_and_polygon	two_lines
+GEOMETRYCOLLECTION(MULTIPOINT((0 0),(1 1)),LINESTRING(5 5,6 5,6 6,5 5))	MULTIPOINT((0 0),(1 1),(2 2),(3 3))

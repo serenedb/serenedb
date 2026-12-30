@@ -76,7 +76,7 @@ An index of a `GEOGRAPHY` column finds the shapes near a constant one, for `ST_D
 
 ## Files
 
-[Parquet](../../../data/formats/parquet.md), [Arrow](../../../data/formats/arrow.md) and [Iceberg](../../../data/formats/iceberg.md) keep the `GEOGRAPHY` type, and write lines as "spherical" edges, the shortest ways on a sphere. The edge algorithms for an ellipsoid that Parquet and Iceberg also have, such as `karney`, read as `GEOGRAPHY` too. The bounding boxes in Iceberg tables and in Parquet files with the native geography type let a query skip data files and row groups.
+[Parquet](../../../data/formats/parquet.md), [Arrow](../../../data/formats/arrow.md) and [Iceberg](../../../data/formats/iceberg.md) keep the `GEOGRAPHY` type, and write lines as "spherical" edges, the shortest ways on a sphere. The edge algorithms for an ellipsoid that Parquet and Iceberg also have, such as `karney`, read as `GEOGRAPHY` too. The bounding boxes in Iceberg tables and in Parquet files with the native geography type let a query skip data files and row groups, and so do the coordinates of a GeoParquet file that [stores them as numbers](../../../data/formats/parquet.md#geometry-columns).
 
 [GeoJSON](../../../data/formats/json.md#geojson) holds longitudes and latitudes too, and `COPY ... (FORMAT geojson)` writes a `GEOGRAPHY` column as the geometry of the features.
 

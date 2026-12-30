@@ -113,3 +113,12 @@ statement error
 SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geography, 'POINT(1 1)'::geography);
 ----
 db error: ERROR: ST_Azimuth takes only points
+
+
+
+# The distance on a sphere of any radius.
+query
+SELECT round(ST_DistanceSphere('POINT(0 0)'::geometry, 'POINT(1 0)'::geometry, 6371000)::numeric, 3) AS earth, round(ST_DistanceSphere('POINT(0 0)'::geometry, 'POINT(180 0)'::geometry, 1)::numeric, 9) AS half_a_turn, round(ST_DistanceSphere('LINESTRING(0 0, 10 0)'::geometry, 'POINT(5 5)'::geometry, 1737400)::numeric, 3) AS moon, ST_DistanceSphere(NULL, 'POINT(1 0)'::geometry, 6371000) AS missing;
+----
+earth	half_a_turn	moon	missing
+111194.927	3.141592654	151616.752	NULL

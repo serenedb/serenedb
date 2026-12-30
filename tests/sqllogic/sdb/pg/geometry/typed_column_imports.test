@@ -277,3 +277,49 @@ POINT(1 2)
 
 statement ok
 DROP TABLE a_line, elsewhere, fits, places, on_the_globe, kept, anything;
+
+
+# One JSON column may write some of its shapes as GeoJSON and others as WKT.
+
+
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": "POINT(3 4)"}\n{"id": 3, "g": null}\n{"id": 4, "g": "SRID=4326;POINT(5 6)"}\n'::bytea) TO '${__TEST_DIR__}/mixed.json' (FORMAT blob);
+
+
+query
+SELECT id, typeof(g) AS type, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/mixed.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'}) ORDER BY id;
+----
+id	type	shape
+1	GEOMETRY(Point,4326)	POINT(1 2)
+2	GEOMETRY(Point,4326)	POINT(3 4)
+3	GEOMETRY(Point,4326)	NULL
+4	GEOMETRY(Point,4326)	POINT(5 6)
+
+
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": "LINESTRING(0 0, 1 1)"}\n{"id": 3, "g": "SRID=3857;POINT(5 6)"}\n{"id": 4, "g": "POINT(7 8)"}\n'::bytea) TO '${__TEST_DIR__}/mixed_unfit.json' (FORMAT blob);
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'}, ignore_errors = true) ORDER BY id;
+----
+id	shape
+1	POINT(1 2)
+2	NULL
+3	NULL
+4	POINT(7 8)
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mixed_unfit.json", in line 2: Geometry type (LineString) does not match column type (Point)
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Geometry, 4326)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mixed_unfit.json", in line 3: Geometry SRID (3857) does not match column SRID (4326)
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.

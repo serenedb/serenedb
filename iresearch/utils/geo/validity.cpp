@@ -435,7 +435,38 @@ bool Validity::IsValid(const GeometryRow& row, bool allows_inverted) {
   return is_valid;
 }
 
+bool IsSmallRingValid(const Vertices& ring) noexcept {
+  SDB_ASSERT(ring.size() <= kFewVertices);
+  const auto at = [&](duckdb::idx_t vertex) {
+    return Point{ring.X(vertex), ring.Y(vertex)};
+  };
+  const auto edges = ring.size() - 1;
+  if (ring.size() < 4 || at(0) != at(edges)) {
+    return false;
+  }
+  for (duckdb::idx_t edge = 0; edge != edges; ++edge) {
+    const auto from = at(edge);
+    const auto to = at(edge + 1);
+    const auto next = at(edge + 1 == edges ? 1 : edge + 2);
+    if (Side(from, to, next) == 0 && !((to.x - from.x) * (next.x - to.x) +
+                                         (to.y - from.y) * (next.y - to.y) >
+                                       0)) {
+      return false;
+    }
+    const auto last = edge == 0 ? edges - 1 : edges;
+    for (auto other = edge + 2; other < last; ++other) {
+      if (EdgesMeet(from, to, at(other), at(other + 1))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool Validity::IsValidRing(const Vertices& ring) {
+  if (ring.size() <= kFewVertices) {
+    return IsSmallRingValid(ring);
+  }
   _allows_inverted = false;
   _needs_place = false;
   PlaneShape shape;

@@ -41,8 +41,6 @@ void ExecuteGeoLists(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 struct GeoListState {
-  static bool IgnoreNull() { return true; }
-
   static LogicalType GetElementType(AggregateInputData& input) {
     return input.function.GetArguments()[0];
   }

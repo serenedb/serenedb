@@ -137,3 +137,57 @@ statement error
 SELECT ST_AsGeobuf(q) FROM (SELECT 1 AS a) q;
 ----
 db error: ERROR: the rows of ST_AsGeobuf have no geometry column
+
+
+
+# Rows without shapes have no features.
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') AS no_shapes FROM (VALUES (1, NULL::geometry), (2, NULL)) AS q (a, geom);
+----
+no_shapes
+0a016118002200
+
+
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') AS one_of_two FROM (VALUES (1, NULL::geometry), (2, 'POINT(1 2)')) AS q (a, geom);
+----
+one_of_two
+0a0161180022120a100a0608001a0202046a02180272020000
+
+
+# Over the rows around each row, and over the parts of a union, each of which has other groups, or no rows, the features are those of the same rows alone.
+statement ok
+CREATE TABLE stops AS SELECT i AS id, (i / 25)::smallint AS zone, 'stop ' || i % 5 AS name, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom FROM generate_series(0, 99) AS i;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE features <> (SELECT ST_AsGeobuf(p) FROM (SELECT id, name, geom FROM stops WHERE id BETWEEN w.id - 20 AND w.id + 20 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsGeobuf(q) OVER (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING) AS features FROM (SELECT id, name, geom FROM stops) AS q) AS w;
+----
+rows	others
+100	0
+
+
+query
+SELECT zone, ST_AsGeobuf(q) = (SELECT ST_AsGeobuf(p) FROM (SELECT * FROM stops WHERE stops.zone = q.zone ORDER BY id) AS p) AS same FROM (SELECT * FROM stops WHERE id < 50 UNION ALL SELECT * FROM stops WHERE id >= 50) AS q GROUP BY zone ORDER BY zone;
+----
+zone	same
+0	t
+1	t
+2	t
+3	t
+
+
+query
+SELECT ST_AsGeobuf(q) = (SELECT ST_AsGeobuf(p) FROM (SELECT * FROM stops WHERE id < 40 ORDER BY id) AS p) AS same FROM (SELECT * FROM stops WHERE id + zone < 0 UNION ALL SELECT * FROM stops WHERE id < 40 UNION ALL SELECT * FROM stops WHERE id + zone > 1000) AS q;
+----
+same
+t
+
+
+# Each call keeps its own column of shapes.
+query
+SELECT ST_AsGeobuf(q) = ST_AsGeobuf(q, 'geom') AS same, ST_AsGeobuf(q, 'geom') = ST_AsGeobuf(q, 'other') AS other_column FROM (SELECT 7::smallint AS n, 'POINT(1 2)'::geometry AS geom, 'POINT(3 4)'::geometry AS other) AS q;
+----
+same	other_column
+t	f

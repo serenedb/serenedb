@@ -1848,7 +1848,6 @@ Calling one of these reports that the function does not exist.
 | `ST_LineToCurve`, `ST_ForceCurve`, `ST_CurveN`, `ST_NumCurves` | Arcs don't exist: `ST_HasArc(geom)` is always false, and `ST_CurveToLine(geom)` returns its input |
 | `ST_PatchN`, `ST_NumPatches` | -- |
 | `ST_FromFlatGeobuf`, `ST_FromFlatGeobufToTable` | [`read_flatgeobuf`](../../../data/formats/flatgeobuf.md) |
-| `AddGeometryColumn`, `DropGeometryColumn`, `UpdateGeometrySRID` | [`ALTER TABLE`](../statements/alter-table.md) with a type such as `GEOMETRY(Point, 4326)` |
 | `CREATE EXTENSION postgis` | Not needed. `postgis_version()`, `postgis_full_version()`, `postgis_lib_version()` and the other version functions report the version of PostGIS whose functions these are |
 
 `ST_ForceSFS(geom)` and `postgis_addbbox(geom)`, `postgis_dropbbox(geom)` and `postgis_hasbbox(geom)` exist for queries that call them, and change nothing.
@@ -1863,7 +1862,7 @@ Calling one of these reports that the function does not exist.
 -   **`ST_Transform`** has no grid files and doesn't move coordinates between epochs, see [above](#st_transform-function).
 -   **Clusters** are numbered in the order of their first rows.
 -   **`ST_MemCollect`** is the same as `ST_Collect`, also for a single geometry.
--   **`ST_MakeValid`** reports an option it doesn't know, which PostGIS ignores. A `MULTILINESTRING` that has a line without length loses only that line, and its other lines aren't split.
+-   **`ST_MakeValid`** reports an option it doesn't know, which PostGIS ignores. A `MULTILINESTRING` that has a line without length loses only that line, and its other lines aren't split. `ST_Node` treats such a line the same way.
 -   **`ST_IsValidReason` and `ST_IsValidDetail`** give the place of the problem with `flags` too.
 -   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. With `side` or flat ends it covers everything within the distance also where a line bends more tightly than the distance or crosses itself, and a closed line has no ends. `ST_OffsetCurve` of a closed line is closed.
 -   **`ST_Split`** returns the parts of a line in their order along it, and splits it every time it passes the point.
@@ -1872,4 +1871,14 @@ Calling one of these reports that the function does not exist.
 -   **M coordinates** are kept by the functions that only remove, reorder or shift vertices, such as `ST_Simplify`, `ST_SimplifyPreserveTopology`, `ST_Normalize` and `ST_Snap`.
 -   **`ST_Intersection(geom)`** as an aggregate has no counterpart in PostGIS.
 -   **`ST_AsMVTGeom`** keeps small and thin polygons that still cover a cell, and rounds the vertices on the edge of the buffer to the nearest cell. The result has no Z and M.
--   **`ST_AsMVT`** makes properties of the keys of `JSON` too, not only of `JSONB`, and leaves out rows with an empty geometry.
+-   **`ST_AsMVT`** makes properties of the keys of `JSON` too, not only of `JSONB`, but not of a `null`, an array or an object among their values, keeps numbers above 2^63 exact, and leaves out rows with an empty geometry.
+-   **Empty geometries** lie in every box for `~` and `@`, and hold only other empty ones.
+-   **`ST_Expand`** by a negative distance that leaves nothing gives `NULL` for a box and an empty polygon for a geometry, where PostGIS swaps the corners.
+-   **`ST_RemoveRepeatedPoints`** keeps the empty lines of a `GEOMETRYCOLLECTION`.
+-   **`ST_AsGeoJSON(row, ...)`** takes the name of the column and the digits once for the whole query, not from every row.
+-   **`ST_ClosestPointOfApproach`, `ST_DistanceCPA` and `ST_CPAWithin`** take tracks of a single vertex, and give `NULL` for one without vertices, both an error in PostGIS. So does `ST_InterpolatePoint`.
+-   **`ST_Project`** of a `GEOGRAPHY` gives `NULL` for an empty point, and the point itself between two equal ones.
+-   **`ST_CoverageSimplify`** gives `NULL` for a tolerance that is `NULL`.
+-   **`ST_GeomFromGML`** follows a member that is only a link to a geometry elsewhere in the text.
+-   **SRIDs above 999999** are an error, where PostGIS changes them to another number.
+-   **`CREATE FUNCTION` and `PREPARE`** keep the shape and the SRID of a type such as `GEOMETRY(Point, 4326)`, because the SRID belongs to the type: another shape or SRID is an error, where PostgreSQL ignores what is in the parentheses.

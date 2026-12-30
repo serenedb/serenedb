@@ -62,6 +62,7 @@ SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::
 db error: ERROR: ST_Azimuth takes only points
 
 
+
 query
 SELECT ST_Angle('LINESTRING EMPTY'::geometry, 'LINESTRING(0 0, 1 1)'::geometry) IS NULL AS no_line, ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry, 3)) AS no_direction;
 ----
@@ -74,3 +75,52 @@ SELECT ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(4 6)'::geometry, 5)) 
 ----
 further	north	quarter
 POINT(7 10)	POINT(1 7)	t
+
+
+# There is no way from or to a point without coordinates.
+query
+SELECT ST_AsText(ST_Project('POINT EMPTY'::geometry, 'POINT(1 1)'::geometry, 1)) AS from_nowhere, ST_AsText(ST_Project('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry, 1)) AS to_nowhere, ST_AsText(ST_Project('POINT EMPTY'::geometry, 1, 1)) AS by_an_angle;
+----
+from_nowhere	to_nowhere	by_an_angle
+NULL	NULL	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_Project('POINT EMPTY'::geography, 100, 0);
+----
+db error: ERROR: ST_Project(geography) cannot project from an empty start point
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Project('POINT(1 1)'::geography, 'POINT EMPTY'::geography, 100);
+----
+db error: ERROR: ST_Project(geography) cannot project from an empty point
+
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Project('POINT EMPTY'::geography, 100, 0)) AS by_an_angle, ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT EMPTY'::geography, 100)) AS to_nowhere, ST_AsText(ST_Project('POINT EMPTY'::geography, 'POINT(1 1)'::geography, 100)) AS from_nowhere;
+----
+by_an_angle	to_nowhere	from_nowhere
+NULL	NULL	NULL
+
+
+# Between two equal points PostGIS computes NaN.
+onlyif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT(1 1)'::geography, 100)) AS nowhere_to_go;
+----
+nowhere_to_go
+POINT(NaN NaN)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT(1 1)'::geography, 100)) AS nowhere_to_go;
+----
+nowhere_to_go
+POINT(1 1)

@@ -88,6 +88,11 @@ def write(name, data):
                     kind="system ok")
 
 
+def rewrite(name, data):
+    write("new", data)
+    t.statement(f"cd $__TEST_DIR__ && touch -r {name} new && mv new {name}", kind="system ok")
+
+
 def write_shapefile(base, shape_type, contents, fields, rows, bounds=(0, 0, 0, 0),
                     extensions=("shp", "shx", "dbf")):
     shp, shx = shapefile(shape_type, contents, bounds)
@@ -156,20 +161,24 @@ t.expect(read("polys", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
           [4, f"MULTIPOLYGON(({stray_wkt}),({square_wkt}),({far_wkt}))"],
           [5, f"POLYGON({hole_wkt})"]])
 
-t.section("A hole goes into the ring around it, wherever it stands in the file.")
+t.section("A hole goes into the ring around it, wherever it stands in the file, also when it touches that ring with "
+          "every vertex.")
 far_hole = [(10.2, 10.2), (10.4, 10.2), (10.4, 10.4), (10.2, 10.4), (10.2, 10.2)]
 island = [(1.2, 1.2), (1.2, 1.4), (1.4, 1.4), (1.4, 1.2), (1.2, 1.2)]
+touching = [(2, 0), (4, 2), (2, 4), (0, 2), (2, 0)]
 write_shapefile("holes", POLYGON,
                 [with_parts(POLYGON, [hole, square]),
                  with_parts(POLYGON, [square, far, hole, far_hole]),
-                 with_parts(POLYGON, [square, hole, island])],
-                [N], [[b"1"], [b"2"], [b"3"]])
+                 with_parts(POLYGON, [square, hole, island]),
+                 with_parts(POLYGON, [touching, far, square])],
+                [N], [[b"1"], [b"2"], [b"3"], [b"4"]])
 far_hole_wkt = "(10.2 10.2,10.4 10.2,10.4 10.4,10.2 10.4,10.2 10.2)"
 island_wkt = "(1.2 1.2,1.2 1.4,1.4 1.4,1.4 1.2,1.2 1.2)"
 t.expect(read("holes", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
          [[1, f"POLYGON({square_wkt},{hole_wkt})"],
           [2, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({far_wkt},{far_hole_wkt}))"],
-          [3, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({island_wkt}))"]])
+          [3, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({island_wkt}))"],
+          [4, f"MULTIPOLYGON(({far_wkt}),({square_wkt},(2 0,4 2,2 4,0 2,2 0)))"]])
 
 t.section("Shapes with heights and measures. A measure below -1e38 stands for none.")
 write_shapefile("pointz", POINTZ,
@@ -221,15 +230,30 @@ t.expect(f"SELECT n FROM shp_idx WHERE n IN (1, 2048, 2049, {COUNT}) AND geom &&
          "ORDER BY n", ["n"], [[2048]])
 t.statement("DROP VIEW shp_rows CASCADE")
 
-t.section("The index finds only the rows that are still there after the file has lost some.")
-write_shapefile("shrinks", POINT, [point(i, i) for i in range(1, 6)], [N], [[str(i).encode()] for i in range(1, 6)])
+t.section("The other columns of the rows that the index finds are filtered too.")
+write_shapefile("shrinks", POINT, [point(i, i) for i in range(1, 6)], [N, ("m", "N", 4, 0)],
+                [[str(i).encode(), str(i % 3).encode()] for i in range(1, 6)])
 t.statement("CREATE VIEW shrinking AS SELECT * FROM read_shapefile('${__TEST_DIR__}/shrinks.shp')")
 t.statement("CREATE INDEX shrinking_idx ON shrinking USING inverted(n)")
-t.expect("SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n IN (2, 5) ORDER BY n", ["n", "geom"],
-         [[2, "POINT(2 2)"], [5, "POINT(5 5)"]])
-write_shapefile("shrinks", POINT, [point(i, i) for i in range(1, 4)], [N], [[str(i).encode()] for i in range(1, 4)])
-t.expect("SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n IN (2, 5) ORDER BY n", ["n", "geom"],
-         [[2, "POINT(2 2)"]])
+t.expect("SELECT n, m, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n >= 2 AND m = 2 ORDER BY n",
+         ["n", "m", "geom"], [[2, 2, "POINT(2 2)"], [5, 2, "POINT(5 5)"]])
+
+t.section("When other content of the same size and time takes the place of the file, the index finds only the rows "
+          "that are still there: here the third is marked as deleted, and the header leaves out the last.")
+found = "SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n IN (2, 3, 5) ORDER BY n"
+t.expect(found, ["n", "geom"], [[2, "POINT(2 2)"], [3, "POINT(3 3)"], [5, "POINT(5 5)"]])
+rewrite("shrinks.dbf", dbf([N, ("m", "N", 4, 0)], [[*([DELETED] if i == 3 else []), str(i).encode(), str(i % 3).encode()]
+                                                   for i in range(1, 6)]))
+shx = shapefile(POINT, [point(i, i) for i in range(1, 6)])[1]
+rewrite("shrinks.shx", header(POINT, 50 + 4 * 4, (0, 0, 0, 0)) + shx[100:])
+t.expect(found, ["n", "geom"], [[2, "POINT(2 2)"]])
+
+t.section("A file of another size makes the index out of date.")
+write_shapefile("shrinks", POINT, [point(i, i * 10) for i in range(1, 8)], [N, ("m", "N", 4, 0)],
+                [[str(i * 10).encode(), b"1"] for i in range(1, 8)])
+t.error(found, 'index "shrinking_idx" is out of date: file ".*/shrinks.shp" changed')
+t.statement("REINDEX INDEX shrinking_idx")
+t.expect("SELECT n, ST_AsText(geom) AS geom FROM shrinking_idx WHERE n = 20", ["n", "geom"], [[20, "POINT(2 20)"]])
 t.statement("DROP VIEW shrinking CASCADE")
 
 t.section("A .dbf with fewer records than shapes gives the rest no attributes.")

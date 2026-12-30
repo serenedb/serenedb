@@ -27,6 +27,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/geo/area_locator.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -51,6 +52,7 @@ class PlaneShape {
   explicit PlaneShape(const GeometryRow& row) { Read(row); }
 
   void Read(const GeometryRow& row);
+  void Append(std::span<const PlaneShape* const> parts, Parallel parallel);
   void Clear();
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
@@ -108,6 +110,7 @@ class PlaneShape {
   }
 
   bool IsCounterClockwise(uint32_t run) const;
+  bool TurnsCounterClockwise(const Run& ring) const noexcept;
 
  protected:
   bool _keeps_z = false;

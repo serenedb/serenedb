@@ -464,10 +464,8 @@ FoundFunctions Binder::FindFunctions(
     };
     switch (function->header.kind) {
       case Kind::ScalarFunction:
-        if (beside(Kind::Aggregate)) {
-          result.aggregate_beside = result.function;
-          result.function = &*function;
-        } else if (!result.function) {
+        SDB_ASSERT(!beside(Kind::Aggregate));
+        if (!result.function) {
           result.function = &*function;
         }
         break;

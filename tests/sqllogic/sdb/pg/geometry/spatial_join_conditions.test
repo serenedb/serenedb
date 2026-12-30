@@ -335,3 +335,158 @@ EXECUTE near(NULL);
 ----
 count
 0
+
+
+# questions that a join over shapes answers in part, or not at all
+query
+SELECT $$ST_Relate(a.geom, b.geom, 'F***T****')$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'F***T****')) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Relate(a.geom, b.geom, 'F***T****')) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Relate(a.geom, b.geom, 'FF*FT****')$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'FF*FT****')) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Relate(a.geom, b.geom, 'FF*FT****')) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Relate(a.geom, b.geom, 'FF*FF****')$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'FF*FF****')) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Relate(a.geom, b.geom, 'FF*FF****')) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Relate(a.geom, b.geom, CASE WHEN a.kind = 1 THEN 'T********' ELSE 'F***T****' END)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Relate(a.geom, b.geom, CASE WHEN a.kind = 1 THEN 'T********' ELSE 'F***T****' END)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Relate(a.geom, b.geom, CASE WHEN a.kind = 1 THEN 'T********' ELSE 'F***T****' END)) IS TRUE) AS looped
+UNION ALL SELECT $$NOT ST_Intersects(a.geom, b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON NOT ST_Intersects(a.geom, b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (NOT ST_Intersects(a.geom, b.geom)) IS TRUE) AS looped
+UNION ALL SELECT $$a.geom ~ b.geom AND NOT ST_IsEmpty(a.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON a.geom ~ b.geom AND NOT ST_IsEmpty(a.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (a.geom ~ b.geom AND NOT ST_IsEmpty(a.geom)) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(a.geog::geometry, b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geog::geometry, b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geog::geometry, b.geom)) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(ST_AsText(a.geom)::geometry, b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(ST_AsText(a.geom)::geometry, b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(ST_AsText(a.geom)::geometry, b.geom)) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND (a.id < b.id OR a.kind = b.kind)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND (a.id < b.id OR a.kind = b.kind)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND (a.id < b.id OR a.kind = b.kind)) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND a.id < b.id AND a.kind <> b.kind$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND a.id < b.id AND a.kind <> b.kind) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND a.id < b.id AND a.kind <> b.kind) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND a.id IN (b.id, b.id + 1, 5)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND a.id IN (b.id, b.id + 1, 5)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND a.id IN (b.id, b.id + 1, 5)) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND CASE WHEN a.kind = 1 THEN b.id > 5 ELSE b.id < 100 END$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND CASE WHEN a.kind = 1 THEN b.id > 5 ELSE b.id < 100 END) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND CASE WHEN a.kind = 1 THEN b.id > 5 ELSE b.id < 100 END) IS TRUE) AS looped
+UNION ALL SELECT $$ST_Intersects(ST_Buffer(a.geom, 1), b.geom) AND ST_Area(ST_Buffer(a.geom, 1)) > b.radius AND b.id > a.id$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(ST_Buffer(a.geom, 1), b.geom) AND ST_Area(ST_Buffer(a.geom, 1)) > b.radius AND b.id > a.id) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(ST_Buffer(a.geom, 1), b.geom) AND ST_Area(ST_Buffer(a.geom, 1)) > b.radius AND b.id > a.id) IS TRUE) AS looped ORDER BY 1;
+----
+condition	joined	looped
+NOT ST_Intersects(a.geom, b.geom)	(56950,8547790888)	(56950,8547790888)
+ST_Intersects(ST_AsText(a.geom)::geometry, b.geom)	(380,57442112)	(380,57442112)
+ST_Intersects(ST_Buffer(a.geom, 1), b.geom) AND ST_Area(ST_Buffer(a.geom, 1)) > b.radius AND b.id > a.id	(223,14581624)	(223,14581624)
+ST_Intersects(a.geog::geometry, b.geom)	(244,36465216)	(244,36465216)
+ST_Intersects(a.geom, b.geom) AND (a.id < b.id OR a.kind = b.kind)	(180,18688209)	(180,18688209)
+ST_Intersects(a.geom, b.geom) AND CASE WHEN a.kind = 1 THEN b.id > 5 ELSE b.id < 100 END	(249,37522246)	(249,37522246)
+ST_Intersects(a.geom, b.geom) AND a.id < b.id AND a.kind <> b.kind	(98,6338103)	(98,6338103)
+ST_Intersects(a.geom, b.geom) AND a.id IN (b.id, b.id + 1, 5)	(2,240240)	(2,240240)
+ST_Relate(a.geom, b.geom, 'F***T****')	(81,11988855)	(81,11988855)
+ST_Relate(a.geom, b.geom, 'FF*FF****')	(56950,8547790888)	(56950,8547790888)
+ST_Relate(a.geom, b.geom, 'FF*FT****')	(81,11988855)	(81,11988855)
+ST_Relate(a.geom, b.geom, CASE WHEN a.kind = 1 THEN 'T********' ELSE 'F***T****' END)	(112,16880511)	(112,16880511)
+a.geom ~ b.geom AND NOT ST_IsEmpty(a.geom)	(1862,278455793)	(1862,278455793)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'F***T****') AND (a.id < b.id OR a.kind = b.kind);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: ((id < id) OR (kind = kind)), st_relate(geom, geom, 'F***T****')
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom, id, kind
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom, id, kind
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'FF*FF****');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=300) Join Type: INNER; Condition: st_relate(geom, geom, 'FF*FF****')
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
+
+statement ok
+PREPARE around(float8, float8) AS SELECT count(*), sum(a.id * 1000 + b.id) FROM a JOIN b ON ST_Distance(ST_Translate(a.geom, $1, 0), b.geom) BETWEEN b.radius AND $2;
+
+query
+EXPLAIN (FORMAT compact) EXECUTE around(1, 2);
+----
+QUERY PLAN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
+    PROJECTION (est=300) Projections: ((id * 1000) + id)
+      SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (st_distance(st_translate(geom, $1, 0, 0), geom) BETWEEN CAST(radius AS DOUBLE) AND $2)
+        IRESEARCH_SCAN (est=300) Table: a; Projections: geom, id
+        IRESEARCH_SCAN (est=200) Table: b; Projections: geom, radius, id
+
+query
+EXECUTE around(1, 2);
+----
+count	sum
+575	87151655
+
+query
+SELECT count(*), sum(a.id * 1000 + b.id) FROM a, b WHERE (ST_Distance(ST_Translate(a.geom, 1, 0), b.geom) BETWEEN b.radius AND 2) IS TRUE;
+----
+count	sum
+575	87151655
+
+# a shape that is a field of a column that is read whole
+statement ok
+CREATE TABLE named AS SELECT id, {'geom': geom, 'name': 'place ' || id} AS place FROM a;
+
+query
+SELECT count(*) AS pairs, count(DISTINCT s.place) AS places FROM (SELECT place, (place).geom AS geom FROM named) s JOIN b ON ST_Intersects(b.geom, s.geom);
+----
+pairs	places
+380	186
+
+statement ok
+DROP TABLE named;
+
+# what a join over shapes tells about itself
+statement ok
+SET explain_output = 'all';
+
+query
+EXPLAIN SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.geom);
+----
+QUERY PLAN
+logical_plan
+╭─ PROJECTION ───────────────────────╮
+│ Expressions: count_star()          │
+╰──────────────────┬─────────────────╯
+╭─ AGGREGATE ──────┴─────────────────╮
+│ Expressions: count_star()          │
+╰──────────────────┬─────────────────╯
+╭─ ANY_JOIN ───────┴─────────────────╮
+│ Condition: st_contains(geom, geom) │
+╰──────────────────┬─────────────────╯
+                   ├──────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ IRESEARCH_SCAN ─╮
+│ Table: a                           │  │ Table: b         │
+╰────────────────────────────────────╯  ╰──────────────────╯
+logical_opt
+╭─ PROJECTION ────────────────────────╮
+│ Expressions: count_star()           │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ AGGREGATE ──────┴──────────────────╮
+│ Expressions: count_star()           │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ SPATIAL_JOIN ───┴──────────────────╮
+│ Conditions: st_contains(geom, geom) │
+│ ~300 rows                           │
+╰──────────────────┬──────────────────╯
+                   ├───────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─╮
+│ Table: a                            │  │ Table: b         │
+│ ~300 rows                           │  │ ~200 rows        │
+╰─────────────────────────────────────╯  ╰──────────────────╯
+physical_plan
+╭─ UNGROUPED_AGGREGATE ───────────────╮
+│ Aggregates: count_star()            │
+│ ~1 row                              │
+╰──────────────────┬──────────────────╯
+╭─ SPATIAL_JOIN ───┴──────────────────╮
+│ Join Type: INNER                    │
+│ Conditions: st_contains(geom, geom) │
+│ ~300 rows                           │
+╰──────────────────┬──────────────────╯
+                   ├───────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ──╮
+│ Table: a                            │  │ Table: b          │
+│ Projections: geom                   │  │ Projections: geom │
+│ ~300 rows                           │  │ ~200 rows         │
+╰─────────────────────────────────────╯  ╰───────────────────╯
+
+statement ok
+RESET explain_output;
+
+query
+SELECT json_serialize_plan('SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.geom)', optimize := true)::json ->> 'error_message' AS error;
+----
+error
+Operator 'LOGICAL_SPATIAL_JOIN' does not support serialization

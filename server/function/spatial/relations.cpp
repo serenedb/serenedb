@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -61,9 +62,7 @@ struct RelateState final : FunctionLocalState {
 const RelateShape* ConstantArea(const Vector& areas,
                                 ShapeArgument<RelateShape>& area) {
   using enum GeometryType;
-  if (ConstantVector::IsNull(areas)) {
-    return nullptr;
-  }
+  SDB_ASSERT(!ConstantVector::IsNull(areas));
   const irs::geo::GeometryRows rows{areas};
   const GeometryRow row{rows, 0};
   if (const auto type = row.Shape().type;

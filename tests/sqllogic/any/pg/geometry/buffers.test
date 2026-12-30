@@ -215,6 +215,7 @@ SELECT ST_Buffer('POINT(0 0)'::geometry, 'NaN'::float8, 1);
 db error: ERROR: ST_Buffer takes a finite distance
 
 
+
 # Polygons without an inside.
 query
 SELECT ST_AsText(ST_Buffer(g, -1)) AS inside, ST_AsText(ST_Buffer(g, 0)) AS cleaned, ST_NPoints(ST_Buffer(g, 1)) AS vertices, round(ST_Area(ST_Buffer(g, 1))::numeric, 4) AS area FROM (VALUES ('POLYGON((0 0, 1 0, 1 0, 0 0))'::geometry), ('POLYGON((0 0, 0 0, 0 0, 0 0))')) t(g) ORDER BY area;
@@ -260,3 +261,11 @@ SELECT ST_AsText(ST_OffsetCurve('LINESTRING EMPTY'::geometry, 1)) AS of_no_line,
 ----
 of_no_line	of_no_point
 LINESTRING EMPTY	POINT EMPTY
+
+
+# The last of several values for an option counts, and round is one that can be asked for.
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=flat endcap=round')) = ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1')) AS same_as_default, round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=round'))::numeric, 6) AS round_ends, round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=flat'))::numeric, 6) AS flat_ends;
+----
+same_as_default	round_ends	flat_ends
+t	22.000000	20.000000

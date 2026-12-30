@@ -69,9 +69,14 @@ void PropagateTypes(BoundSimpleFunction& function,
       TypeVisitor::Contains(type, [](const LogicalType& own) {
         return GeoType::IsGeo(own) && GeoType::GetCRS(own);
       });
-    if (has_crs) {
-      auto& parameter = function.GetArguments()[at];
-      parameter = HasGeo(parameter) ? WithCRS(parameter, crs) : type;
+    if (!has_crs) {
+      continue;
+    }
+    auto& parameter = function.GetArguments()[at];
+    if (HasGeo(parameter)) {
+      parameter = WithCRS(parameter, crs);
+    } else if (TypeVisitor::Contains(parameter, LogicalTypeId::ANY)) {
+      parameter = type;
     }
   }
   if (HasGeo(function.GetReturnType())) {

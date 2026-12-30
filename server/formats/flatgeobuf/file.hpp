@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "server/formats/flatgeobuf/layout.hpp"
 
@@ -58,7 +59,7 @@ struct FeatureBlock {
 
 class File {
  public:
-  File(duckdb::FileSystem& fs, std::string_view path);
+  File(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file);
 
   const Header& GetHeader() const noexcept { return _header; }
   const TreeLayout& Tree() const noexcept { return _tree; }

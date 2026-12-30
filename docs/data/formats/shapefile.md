@@ -89,7 +89,7 @@ SereneDB compares the definition in the file with the systems of the [EPSG and E
 
 ### Row Numbers
 
-The virtual column `file_row_number` is the position of the shape in its file, starting at 0. A query returns it only when it names it. An [inverted index over a view](../../search/views.md) of `read_shapefile` keys its rows by it, and through it reads the columns it does not store back from the files.
+The virtual column `file_row_number` is the position of the shape in its file, starting at 0. A query returns it only when it names it. An [inverted index over a view](../../search/views.md) of `read_shapefile` keys its rows by it, and through it reads the columns it does not store back from the files. When the `.shp` file has changed since, such a query fails and asks for `REINDEX INDEX`. A change of the `.dbf` file alone goes unnoticed: run it then too.
 
 ## Metadata
 

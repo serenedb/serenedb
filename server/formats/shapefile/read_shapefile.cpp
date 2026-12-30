@@ -147,15 +147,14 @@ LogicalType TypeOf(const shp::Field& field, AttributeEncoding encoding) {
 }
 
 struct Shapefile {
-  Shapefile(FileSystem& fs, const std::string& path)
-    : shapes{fs, path}, attributes{fs, path} {}
+  Shapefile(FileSystem& fs, const OpenFileInfo& file)
+    : shapes{fs, file}, attributes{fs, file.path} {}
 
   shp::ShpFile shapes;
   shp::DbfFile attributes;
 };
 
 struct ShapefileData final : TableFunctionData {
-  std::string path;
   std::shared_ptr<const Shapefile> file;
   AttributeEncoding encoding = AttributeEncoding::Latin1;
 };
@@ -166,11 +165,11 @@ std::unique_ptr<FunctionData> BindShapefile(ClientContext& context,
                                             std::vector<Identifier>& names) {
   auto& fs = FileSystem::GetFileSystem(context);
   auto data = std::make_unique<ShapefileData>();
-  data->path = TableFunctionFileBindInput::GetFile(context, input).path;
-  data->file = std::make_shared<Shapefile>(fs, data->path);
+  const auto file = TableFunctionFileBindInput::GetFile(context, input);
+  data->file = std::make_shared<Shapefile>(fs, file);
   const auto wanted = input.named_parameters.find("encoding");
   data->encoding = EncodingOf(
-    fs, data->path,
+    fs, file.path,
     wanted == input.named_parameters.end() ? nullptr : &wanted->second);
 
   irs::containers::FlatHashSet<std::string> taken;
@@ -185,7 +184,7 @@ std::unique_ptr<FunctionData> BindShapefile(ClientContext& context,
   for (const auto& field : data->file->attributes.Fields()) {
     add(field.name, TypeOf(field, data->encoding));
   }
-  add("geom", GeometryOf(fs, data->path));
+  add("geom", GeometryOf(fs, file.path));
   return data;
 }
 
@@ -648,7 +647,7 @@ std::string_view NameOf(shp::ShapeType type) {
     case MultiPointM:
       return "MULTIPOINT M";
   }
-  return "";
+  std::unreachable();
 }
 
 struct MetadataData final : TableFunctionData {
@@ -698,10 +697,10 @@ void ReadMetadata(ClientContext& context, TableFunctionInput& input,
     std::min<idx_t>(STANDARD_VECTOR_SIZE, data.files.size() - state.next);
   auto& bounds = StructVector::GetEntries(output.data[3]);
   for (idx_t row = 0; row != count; ++row) {
-    const auto& path = data.files[state.next + row].path;
-    const shp::ShpFile shapes{fs, path};
+    const auto& file = data.files[state.next + row];
+    const shp::ShpFile shapes{fs, file};
     FlatVector::GetDataMutable<string_t>(output.data[0])[row] =
-      StringVector::AddString(output.data[0], path);
+      StringVector::AddString(output.data[0], file.path);
     FlatVector::GetDataMutable<string_t>(output.data[1])[row] =
       StringVector::AddString(output.data[1], NameOf(shapes.Type()));
     FlatVector::GetDataMutable<int64_t>(output.data[2])[row] = shapes.Count();
@@ -714,7 +713,7 @@ void ReadMetadata(ClientContext& context, TableFunctionInput& input,
       FlatVector::GetDataMutable<double>(bounds[axis + 2])[row] =
         shapes.Max()[axis];
     }
-    if (const auto system = SystemOf(fs, path)) {
+    if (const auto system = SystemOf(fs, file.path)) {
       FlatVector::GetDataMutable<int32_t>(output.data[4])[row] =
         static_cast<int32_t>(system->GetSrid());
     } else {

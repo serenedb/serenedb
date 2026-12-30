@@ -60,7 +60,6 @@ class XmlReader {
   xmlParserCtxt& Start(int options, xmlErrorLevel min_level);
 
   const std::string& Detail() const noexcept { return _detail; }
-  bool Failed() const noexcept { return _failed; }
 
   static xmlParserInput* NewInput(std::string_view text);
 

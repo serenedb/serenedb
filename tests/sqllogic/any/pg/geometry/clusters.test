@@ -314,3 +314,160 @@ SELECT count(DISTINCT cluster) AS clusters, count(*) FILTER (WHERE cluster IS NU
 ----
 clusters	empty
 40	572
+
+
+# Lines with heights are grouped by their heights too.
+query
+SELECT id, cluster = first_value(cluster) OVER (ORDER BY id) AS with_the_first FROM (SELECT id, ST_ClusterKMeans(shape, 2) OVER () AS cluster FROM (VALUES (1, 'LINESTRING Z (0 0 0, 2 0 0)'::geometry), (2, 'LINESTRING Z (0 0 100, 2 0 100)'), (3, 'LINESTRING Z (0 1 1, 2 1 1)'), (4, 'LINESTRING Z (0 1 99, 2 1 103)')) AS t (id, shape)) AS clusters ORDER BY id;
+----
+id	with_the_first
+1	t
+2	f
+3	t
+4	f
+
+
+# Lines without vertices are in no cluster, with heights and without.
+query
+SELECT id, coalesce(flat, -1) < 0 AS left_out_of_flat, coalesce(high, -1) < 0 AS left_out_of_high FROM (SELECT id, ST_ClusterKMeans(shape, 2) OVER () AS flat, ST_ClusterKMeans(ST_Force3DZ(shape), 2) OVER () AS high FROM (VALUES (1, 'LINESTRING(0 0, 2 0)'::geometry), (2, 'LINESTRING(9 9, 9 8)'), (3, 'LINESTRING EMPTY')) AS t (id, shape)) AS clusters ORDER BY id;
+----
+id	left_out_of_flat	left_out_of_high
+1	f	f
+2	f	f
+3	t	t
+
+
+# Each call keeps its own distance.
+query
+SELECT array_length(ST_ClusterWithin(shape, 1), 1) AS near, array_length(ST_ClusterWithin(shape, 5), 1) AS far, array_length(ST_ClusterWithin(shape, 1), 1) AS near_again, array_length(ST_ClusterIntersecting(shape), 1) AS touching FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)'), ('POINT(5 0)')) AS t (shape);
+----
+near	far	near_again	touching
+2	1	2	3
+
+
+# A distance that is missing.
+onlyif postgres
+statement error
+SELECT ST_ClusterWithin(shape, NULL) FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)')) AS t (shape);
+----
+db error: ERROR: Tolerance not defined
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterWithin(shape, NULL) FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)')) AS t (shape);
+----
+db error: ERROR: The "distance" argument in function "st_clusterwithin" must not be NULL
+
+
+# Points on the diagonal, each just within reach of the next.
+query
+SELECT ST_AsText(g) AS point, ST_ClusterDBSCAN(g, 1, 2) OVER () AS cluster FROM (SELECT ST_Point(x, x) AS g FROM (VALUES (0), (0.7071060), (1.4142122)) AS t (x)) AS points ORDER BY ST_X(g);
+----
+point	cluster
+POINT(0 0)	0
+POINT(0.707106 0.707106)	0
+POINT(1.4142122 1.4142122)	0
+
+
+# Two crowds of points: their nearest points are 1.05 apart, but for one point between them.
+statement ok
+CREATE TABLE crowds AS
+SELECT i AS id, 'left' AS side, ST_Point(-0.0001 * (i % 20), 0.0001 * i) AS g FROM generate_series(1, 300) AS i
+UNION ALL SELECT 1000 + i, 'right', ST_Point(1.05 + 0.0001 * (i % 30), 0.0001 * i) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 2000 + i, 'line', ST_Point(100 + 0.0001 * i, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 3000 + i, 'next line', ST_Point(101.05 + 0.0001 * i, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 4000 + i, 'copies', ST_Point(200, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 5000 + i, 'copies beside', ST_Point(201.01, 0) FROM generate_series(1, 300) AS i;
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	1	1	300
+line	2	1	300
+next line	3	1	300
+copies	4	1	300
+copies beside	5	1	300
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1.0301, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2, 1;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	1	1	300
+line	2	1	300
+next line	2	1	300
+copies	3	1	300
+copies beside	3	1	300
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1.0501, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2, 1;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	0	1	300
+line	1	1	300
+next line	1	1	300
+copies	2	1	300
+copies beside	2	1	300
+
+
+statement ok
+DROP TABLE crowds;
+
+
+# So many points that several threads cluster them: chains of 100 points, some with gaps, and points beside them.
+statement ok
+CREATE TABLE chains AS
+SELECT 1000 * line + i AS id, line, ST_Point(i, 10 * line) AS g FROM generate_series(0, 399) AS line, generate_series(0, 99) AS i WHERE line % 4 <> 0 OR i <> 50
+UNION ALL SELECT 1000 * line + 500, line, ST_Point(30.5, 10 * line + 1.2) FROM generate_series(0, 399) AS line
+UNION ALL SELECT 1000 * line + 501, line, ST_Point(30.5, 10 * line + 5) FROM generate_series(0, 399) AS line;
+
+
+query
+SELECT points, clusters, alone, count(*) AS lines
+FROM (SELECT line, count(*) AS points, count(DISTINCT cluster) AS clusters, count(*) FILTER (WHERE cluster IS NULL) AS alone FROM (SELECT line, ST_ClusterDBSCAN(g, 1.5, 3) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains) AS c GROUP BY line) AS l
+GROUP BY points, clusters, alone ORDER BY 1, 2, 3;
+----
+points	clusters	alone	lines
+101	2	1	100
+102	1	1	300
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, max(cluster) AS last, count(cluster) AS points FROM (SELECT ST_ClusterWithinWin(g, 1) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains) AS c;
+----
+clusters	last	points
+1300	1299	40700
+
+
+# The same with lines and points together, and a distance too small to divide the plane into cells.
+query
+SELECT count(DISTINCT cluster) AS clusters, max(cluster) AS last, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(CASE WHEN id % 7 = 0 THEN ST_MakeLine(g, ST_Translate(g, 0.1, 0)) ELSE g END, 1.5, 3) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains WHERE line < 40) AS c;
+----
+clusters	last	points
+50	49	4030
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(g, 1e-13, 2) OVER () AS cluster FROM (SELECT ST_Point(i / 2, i % 3) AS g FROM generate_series(1, 30) AS i UNION ALL SELECT ST_Point(5 + 5e-14, 1)) AS s) AS c;
+----
+clusters	points
+1	2
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(g, 0, 2) OVER () AS cluster FROM (SELECT ST_Point(i / 2, i % 2 - 0.0) AS g FROM generate_series(1, 30) AS i UNION ALL SELECT ST_Point(-0.0, 0.0) FROM generate_series(1, 2) UNION ALL SELECT ST_Point(0.0, -0.0)) AS s) AS c;
+----
+clusters	points
+1	3
+
+
+statement ok
+DROP TABLE chains;

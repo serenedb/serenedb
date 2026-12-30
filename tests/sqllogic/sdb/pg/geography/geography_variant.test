@@ -57,5 +57,12 @@ near_zero
 51
 
 
+query
+SELECT ST_AsText(variant_normalize('POINT(1 2)'::geometry::variant)::geometry) AS geometry, ST_AsText(variant_normalize('POINT(1 2)'::geography::variant)::geography) AS geography, variant_type(variant_normalize('POINT(1 2)'::geometry::variant)) AS geometry_type, variant_type(variant_normalize({'b': 'POINT(1 2)'::geography, 'a': 1}::variant), 'b') AS type_in_object;
+----
+geometry	geography	geometry_type	type_in_object
+POINT(1 2)	POINT(1 2)	GEOMETRY	GEOGRAPHY
+
+
 statement ok
 DROP TABLE geog_variants;

@@ -88,6 +88,7 @@ SELECT ST_AsTWKB('POINT(NaN 2)'::geometry);
 db error: ERROR: ST_AsTWKB can't write the coordinate nan
 
 
+
 onlyif postgres
 query
 SELECT ST_AsTWKB('POINT(1e18 2)'::geometry, 5);
@@ -101,6 +102,7 @@ query error
 SELECT ST_AsTWKB('POINT(1e18 2)'::geometry, 5);
 ----
 db error: ERROR: ST_AsTWKB can't write the coordinate 1e+18
+
 
 
 onlyif postgres
@@ -276,3 +278,19 @@ statement error
 SELECT ST_GeomFromTWKB('\x070001010801020406');
 ----
 db error: ERROR: invalid TWKB: a member has other axes than its collection
+
+
+
+# Points without coordinates with ids, and what is read back.
+query
+SELECT encode(ST_AsTWKB(ARRAY['POINT EMPTY'::geometry], ARRAY[1]), 'hex') AS one_point, encode(ST_AsTWKB(ARRAY['POINT EMPTY'::geometry, 'LINESTRING EMPTY'], ARRAY[1, 2]), 'hex') AS mixed;
+----
+one_point	mixed
+0410	0710
+
+
+query
+SELECT ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT(1 1, 2 2, 5 7)'::geometry))) AS points, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB(ARRAY['POINT(1 1)'::geometry, 'POINT(5 7)'], ARRAY[1, 2]))) AS points_with_ids, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT Z (1 1 1, 2 2 3)'::geometry, 1, 1))) AS points_with_heights, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT EMPTY'::geometry))) AS no_points;
+----
+points	points_with_ids	points_with_heights	no_points
+MULTIPOINT((1 1),(2 2),(5 7))	MULTIPOINT((1 1),(5 7))	MULTIPOINT Z ((1 1 1),(2 2 3))	MULTIPOINT EMPTY

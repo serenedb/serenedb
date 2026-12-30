@@ -247,6 +247,7 @@ SELECT ST_GeometricMedian('MULTIPOINT(0 0, 1 1, 2 2, 200 200, 7 3)'::geometry, 1
 db error: ERROR: ST_GeometricMedian did not converge within 1e-20 after 1 iterations
 
 
+
 # Slivers, turned ones too, triangles, and polygons without an inside.
 query
 SELECT i, round(((ST_MaximumInscribedCircle(g)).radius * f)::numeric, 5) AS radius FROM (VALUES (1, 'POLYGON((0 0, 10 0, 5 1e-6, 0 0))'::geometry, 1e6), (2, 'POLYGON((0 0, 1 0, 1 1e-3, 0 1e-3, 0 0))', 1000), (3, 'POLYGON((0 0, 10 10, 10 10.00001, 0 0))', 1e6), (4, 'POLYGON((0 0, 1000 0, 1000 1e-9, 0 1e-9, 0 0))', 1e9), (5, 'POLYGON((0 0, 7 1, 3 8, 0 0))', 1), (6, 'POLYGON((0 0, 10 10, 20 20, 0 0))', 1), (7, 'POLYGON((0 0, 0 0, 0 0, 0 0))', 1)) t(i, g, f) ORDER BY i;
@@ -299,3 +300,21 @@ SELECT ST_AsText(ST_GeometricMedian('POINT ZM(1 2 3 4)'::geometry)) AS of_a_poin
 ----
 of_a_point
 POINT ZM (1 2 3 4)
+
+
+# A row without a shape has no circle.
+statement ok
+CREATE TABLE some_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO some_shapes VALUES (1, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), (2, NULL), (3, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))');
+
+
+query
+SELECT id, round((ST_MinimumBoundingRadius(shape)).radius::numeric, 6) AS around, ST_AsText((ST_MinimumBoundingRadius(shape)).center) AS center, round((ST_MaximumInscribedCircle(shape)).radius::numeric, 1) AS inside, round((ST_LargestEmptyCircle(shape, 0.01)).radius::numeric, 1) AS empty, ST_MinimumBoundingRadius(shape) IS NULL AS missing FROM some_shapes ORDER BY id;
+----
+id	around	center	inside	empty	missing
+1	2.828427	POINT(2 2)	2.0	2.0	f
+2	NULL	NULL	NULL	NULL	t
+3	7.071068	POINT(5 5)	5.0	5.0	f

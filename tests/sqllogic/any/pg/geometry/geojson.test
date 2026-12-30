@@ -73,6 +73,7 @@ SELECT ST_AsGeoJSON('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))'::geomet
 db error: ERROR: GeoJson: geometry not supported.
 
 
+
 skipif postgres
 query
 SELECT ST_AsGeoJSON('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))'::geometry) AS nested;
@@ -241,6 +242,154 @@ SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[]]}')) AS
 ----
 shell	hole
 POLYGON EMPTY	POLYGON((0 0,1 0,1 1,0 0))
+
+
+# Every call takes its own column, digits and layout, and a row that is missing is no feature.
+statement ok
+CREATE TABLE places (id INTEGER, name TEXT, spot GEOMETRY, other GEOMETRY);
+
+
+statement ok
+INSERT INTO places VALUES (1, 'one', 'POINT(1.123456 1)', 'POINT(2.25 2)'), (2, NULL, NULL, 'POINT(3 3)'), (3, 'three', 'POINT EMPTY', NULL);
+
+
+query
+SELECT k, ST_AsGeoJSON(places) IS NULL AS missing FROM (VALUES (1), (2), (9)) AS wanted (k) LEFT JOIN places ON k = id ORDER BY k;
+----
+k	missing
+1	f
+2	f
+9	t
+
+
+query
+SELECT id, ST_AsGeoJSON(place) IS NULL AS missing FROM (SELECT id, CASE WHEN id <> 2 THEN places END AS place FROM places) AS chosen ORDER BY id;
+----
+id	missing
+1	f
+2	t
+3	f
+
+
+query
+SELECT id, spot->'geometry'->'coordinates'->>0 AS spot_x, other->'geometry'->'coordinates'->>0 AS other_x, again->'geometry'->'coordinates'->>0 AS other_x_again, digits->'geometry'->'coordinates'->>0 AS more_digits, spot->'properties'->'other'->>'type' AS other_of_spot, other->'properties'->'spot'->>'type' AS spot_of_other
+FROM (SELECT id, ST_AsGeoJSON(places, 'spot', 2)::jsonb AS spot, ST_AsGeoJSON(places, 'other', 2)::jsonb AS other, ST_AsGeoJSON(places, 'other', 2)::jsonb AS again, ST_AsGeoJSON(places, 'spot', 4)::jsonb AS digits FROM places) AS features ORDER BY id;
+----
+id	spot_x	other_x	other_x_again	more_digits	other_of_spot	spot_of_other
+1	1.12	2.25	2.25	1.1235	Point	Point
+2	NULL	3	3	NULL	Point	NULL
+3	NULL	NULL	NULL	NULL	NULL	Point
+
+
+query
+SELECT id, strpos(ST_AsGeoJSON(places, 'spot', 9, true), chr(10)) > 0 AS pretty, strpos(ST_AsGeoJSON(places, 'spot', 9, false), chr(10)) > 0 AS plain, ST_AsGeoJSON(places, 'spot', 9, true)::jsonb->'geometry'->'coordinates'->>0 AS x, ST_AsGeoJSON(places, 'spot', 9, true)::jsonb->'properties'->>'name' AS name FROM places ORDER BY id;
+----
+id	pretty	plain	x	name
+1	t	f	1.123456	one
+2	t	f	NULL	NULL
+3	t	f	NULL	three
+
+
+statement ok
+PREPARE features (INTEGER) AS SELECT id, ST_AsGeoJSON(places, 'spot', $1)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+
+
+query
+EXECUTE features(2);
+----
+id	x
+1	1.12
+2	NULL
+3	NULL
+
+
+query
+EXECUTE features(4);
+----
+id	x
+1	1.1235
+2	NULL
+3	NULL
+
+
+statement ok
+DEALLOCATE features;
+
+
+statement ok
+PREPARE features_of (TEXT) AS SELECT id, ST_AsGeoJSON(places, $1)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+
+
+query
+EXECUTE features_of('other');
+----
+id	x
+1	2.25
+2	3
+3	NULL
+
+
+query
+EXECUTE features_of('spot');
+----
+id	x
+1	1.123456
+2	NULL
+3	NULL
+
+
+statement ok
+DEALLOCATE features_of;
+
+
+statement ok
+PREPARE feature_of_shape (GEOMETRY) AS SELECT f->'geometry'->>'type' AS geometry, f->'properties'->>'f2' AS second FROM (SELECT ST_AsGeoJSON(ROW($1, 5))::jsonb AS f) AS feature;
+
+
+query
+EXECUTE feature_of_shape('LINESTRING(0 0, 1 1)');
+----
+geometry	second
+LineString	5
+
+
+statement ok
+DEALLOCATE feature_of_shape;
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeoJSON(1);
+----
+db error: ERROR: function st_asgeojson(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(1);
+----
+db error: ERROR: ST_AsGeoJSON takes a shape or a row, not INTEGER
+
+
+
+# The column, the digits and the layout are the same for all rows in SereneDB.
+onlyif postgres
+query
+SELECT id, ST_AsGeoJSON(places, 'other', id)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+----
+id	x
+1	2.2
+2	3
+3	NULL
+
+
+skipif postgres
+statement error
+SELECT id, ST_AsGeoJSON(places, 'other', id)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+----
+db error: ERROR: ST_AsGeoJSON: only the row can change from row to row
 
 
 # An empty point of a multipoint has no coordinates, and is read back.

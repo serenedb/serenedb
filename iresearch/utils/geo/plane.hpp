@@ -195,6 +195,13 @@ IRS_FORCE_INLINE inline int Side(const Point& from, const Point& to,
   return is_flat ? 0 : ExactSide(from, to, point);
 }
 
+inline bool EdgesMeet(const Point& from, const Point& to,
+                      const Point& other_from, const Point& other_to) noexcept {
+  return Box::Of(from, to).Meets(Box::Of(other_from, other_to)) &&
+         Side(from, to, other_from) * Side(from, to, other_to) <= 0 &&
+         Side(other_from, other_to, from) * Side(other_from, other_to, to) <= 0;
+}
+
 constexpr int QuadrantOf(const Point& origin, const Point& point) noexcept {
   if (point.x >= origin.x) {
     return point.y >= origin.y ? 0 : 3;

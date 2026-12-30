@@ -21,12 +21,19 @@
 #include "iresearch/utils/geo/dissolve.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <tuple>
+#include <utility>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/validity.hpp"
 
 namespace irs::geo {
 namespace {
@@ -38,7 +45,8 @@ constexpr size_t kMostPairs = 16;
 
 }  // namespace
 
-void Dissolver::AddItems(const PlaneShape& areas, std::vector<Item>& items) {
+void Dissolver::AddItems(const PlaneShape& areas,
+                         std::vector<AreaItem>& items) {
   const auto runs = areas.Runs();
   for (uint32_t at = 0; at != runs.size(); ++at) {
     const auto& run = runs[at];
@@ -56,7 +64,7 @@ void Dissolver::AddItems(const PlaneShape& areas, std::vector<Item>& items) {
 
 void Dissolver::Order(const double* xs, const double* ys, uint32_t vertices) {
   const auto by = [&](double Point::* major, double Point::* minor) {
-    return [xs, ys, major, minor](const Item& left, const Item& right) {
+    return [xs, ys, major, minor](const AreaItem& left, const AreaItem& right) {
       const auto center = [](const Box& box, double Point::* axis) {
         return box.low.*axis + box.high.*axis;
       };
@@ -107,7 +115,15 @@ double Dissolver::OverlapOf(const Box& left, const Box& right) noexcept {
   return width * height / std::min(area(left), area(right));
 }
 
-size_t Dissolver::BatchOf(std::span<const Item> items) noexcept {
+uint32_t Dissolver::CountVertices(std::span<const AreaItem> items) noexcept {
+  uint32_t vertices = 0;
+  for (const auto& item : items) {
+    vertices += item.vertices;
+  }
+  return vertices;
+}
+
+size_t Dissolver::BatchOf(std::span<const AreaItem> items) noexcept {
   const auto most = std::min(items.size(), kBatchItems);
   auto vertices = items.front().vertices;
   double overlap = 0;
@@ -124,14 +140,14 @@ size_t Dissolver::BatchOf(std::span<const Item> items) noexcept {
   return most;
 }
 
-bool Dissolver::IsLoose() {
+bool Dissolver::IsLoose(std::span<const AreaItem> items) {
   _tree.Clear();
-  for (uint32_t at = 0; at != _items.size(); ++at) {
-    _tree.Add(at, _items[at].box);
+  for (uint32_t at = 0; at != items.size(); ++at) {
+    _tree.Add(at, items[at].box);
   }
   _tree.Finish();
-  const auto most_pairs = kMostPairs * _items.size();
-  const auto most_overlap = kMostOverlap * _items.size();
+  const auto most_pairs = kMostPairs * items.size();
+  const auto most_overlap = kMostOverlap * items.size();
   size_t pairs = 0;
   double overlap = 0;
   EdgeTree::Join(
@@ -140,14 +156,38 @@ bool Dissolver::IsLoose() {
     [&](const EdgeTree::Leaf& left, const EdgeTree::Leaf& right) {
       if (left.run != right.run) {
         ++pairs;
-        overlap += OverlapOf(_items[left.run].box, _items[right.run].box);
+        overlap += OverlapOf(items[left.run].box, items[right.run].box);
       }
       return pairs <= most_pairs && overlap <= most_overlap;
     });
   return pairs <= most_pairs && overlap <= most_overlap;
 }
 
-void Dissolver::Add(const PlaneShape& areas, const Item& item) {
+void Dissolver::SortByGroup() {
+  constexpr auto kNone = std::numeric_limits<uint32_t>::max();
+  const auto count = static_cast<uint32_t>(_items.size());
+  _group_of.assign(count, kNone);
+  _group_ends.clear();
+  for (uint32_t at = 0; at != count; ++at) {
+    auto& group = _group_of[_groups.GroupOf(at)];
+    if (group == kNone) {
+      group = static_cast<uint32_t>(_group_ends.size());
+      _group_ends.push_back(0);
+    }
+    ++_group_ends[group];
+  }
+  uint32_t first = 0;
+  for (auto& end : _group_ends) {
+    first += std::exchange(end, first);
+  }
+  _next_items.resize(count);
+  for (uint32_t at = 0; at != count; ++at) {
+    _next_items[_group_ends[_group_of[_groups.GroupOf(at)]]++] = _items[at];
+  }
+  std::swap(_items, _next_items);
+}
+
+void Dissolver::Add(const PlaneShape& areas, const AreaItem& item) {
   for (auto at = item.first_run; at != item.first_run + item.runs; ++at) {
     const auto& run = areas.Runs()[at];
     if (run.size < 4) {
@@ -158,7 +198,7 @@ void Dissolver::Add(const PlaneShape& areas, const Item& item) {
                areas.Zs() ? areas.Zs() + run.first : nullptr, run.size);
     const bool area_on_right =
       (_rule == FillRule::Covered || _rule == FillRule::Grown) &&
-      areas.IsCounterClockwise(at) == is_hole;
+      areas.TurnsCounterClockwise(run) == is_hole;
     _lines.Close({
       .area_on_right = area_on_right ? 1 : -1,
       .is_ring = true,
@@ -167,8 +207,9 @@ void Dissolver::Add(const PlaneShape& areas, const Item& item) {
   }
 }
 
-bool Dissolver::UniteItems(const PlaneShape& areas, std::span<const Item> items,
-                           double grid_size, PlaneResult& result) {
+bool Dissolver::UniteItems(const PlaneShape& areas,
+                           std::span<const AreaItem> items, double grid_size,
+                           PlaneResult& result) {
   if (items.size() == 1 && grid_size <= 0) {
     const auto& item = items.front();
     result.Clear(areas.HasZ());
@@ -218,11 +259,11 @@ void Dissolver::AddResult(const PlaneResult& result, PlaneShape& next) {
   const auto runs = static_cast<uint32_t>(next.Runs().size());
   const auto vertices = next.VertexCount();
   result.Write(next, PartOrder::AreasLinesPoints);
-  Item item{.box = Box::Nothing(),
-            .first_vertex = vertices,
-            .first_run = runs,
-            .runs = static_cast<uint32_t>(next.Runs().size()) - runs,
-            .vertices = next.VertexCount() - vertices};
+  AreaItem item{.box = Box::Nothing(),
+                .first_vertex = vertices,
+                .first_run = runs,
+                .runs = static_cast<uint32_t>(next.Runs().size()) - runs,
+                .vertices = next.VertexCount() - vertices};
   for (const auto& run : next.Runs().subspan(runs)) {
     item.box.Add(run.box);
   }
@@ -231,38 +272,216 @@ void Dissolver::AddResult(const PlaneResult& result, PlaneShape& next) {
   }
 }
 
-bool Dissolver::UniteLevels(const PlaneShape* from, size_t level,
-                            double grid_size, PlaneResult& result) {
-  _rule = FillRule::Covered;
-  for (;; ++level) {
-    Order(from->Xs(), from->Ys(), from->VertexCount());
-    const std::span<const Item> items{_items};
-    if (items.size() <= 1 ||
-        ((level != 0 || from->VertexCount() <= kBatch) && IsLoose())) {
-      return UniteItems(*from, items, grid_size, result);
+bool Dissolver::AddAlone(const PlaneShape& areas, const AreaItem& item,
+                         PlaneResult& result) {
+  if (item.runs == 1 && item.vertices <= kFewVertices) {
+    const auto* xs = areas.Xs() + item.first_vertex;
+    const auto* ys = areas.Ys() + item.first_vertex;
+    if (IsSmallRingValid({xs, ys, item.vertices})) {
+      auto& rings = result.Rings();
+      rings.Add(xs, ys, areas.Zs() ? areas.Zs() + item.first_vertex : nullptr,
+                item.vertices);
+      if (areas.TurnsCounterClockwise(areas.Runs()[item.first_run])) {
+        rings.ReverseOpen();
+      }
+      rings.Close({.is_ring = true});
+      result.ClosePolygon(1);
+      return true;
     }
-    auto& next = _levels[level % 2];
-    next.Clear();
-    _next_items.clear();
-    for (size_t first = 0; first != items.size();) {
-      const auto size = BatchOf(items.subspan(first));
-      if (!UniteItems(*from, items.subspan(first, size), grid_size, result)) {
+  }
+  _lines.Clear(areas.HasZ());
+  Add(areas, item);
+  if (!ComputeRobustly(areas.Bounds(), 0, _part)) {
+    return false;
+  }
+  result.AddPolygons(_part);
+  return true;
+}
+
+void Dissolver::PlanJobs(size_t level) {
+  _jobs.clear();
+  const std::span<const AreaItem> items{_items};
+  const auto groups = static_cast<uint32_t>(_group_ends.size());
+  uint32_t vertices = kBatch;
+  uint32_t first = 0;
+  for (uint32_t at = 0; at != groups; ++at) {
+    const auto end = _group_ends[at];
+    const auto group = items.subspan(first, end - first);
+    const auto size = CountVertices(group);
+    if (group.size() == 1 || size <= kBatch || (level != 0 && IsLoose(group))) {
+      if (vertices >= kBatch) {
+        _jobs.push_back(
+          {.first_item = first, .first_group = at, .finishes = true});
+        vertices = 0;
+      }
+      _jobs.back().end_item = end;
+      _jobs.back().end_group = at + 1;
+      vertices += size;
+    } else {
+      vertices = kBatch;
+      while (first != end) {
+        const auto batch =
+          static_cast<uint32_t>(BatchOf(items.subspan(first, end - first)));
+        _jobs.push_back({.first_item = first,
+                         .end_item = first + batch,
+                         .first_group = at,
+                         .end_group = at + 1,
+                         .finishes = false});
+        first += batch;
+      }
+    }
+    first = end;
+  }
+}
+
+bool Dissolver::Run(const PlaneShape& from, const Dissolver& plan,
+                    const Job& job, size_t level, double grid_size,
+                    PlaneResult& result) {
+  _first_conflict.reset();
+  _rule = FillRule::Covered;
+  const std::span<const AreaItem> items{plan._items};
+  if (!job.finishes) {
+    return UniteItems(
+      from, items.subspan(job.first_item, job.end_item - job.first_item),
+      grid_size, result);
+  }
+  result.Clear(from.HasZ());
+  auto first = job.first_item;
+  for (auto at = job.first_group; at != job.end_group; ++at) {
+    const auto group = items.subspan(first, plan._group_ends[at] - first);
+    first = plan._group_ends[at];
+    if (group.size() == 1 && grid_size <= 0) {
+      if (level != 0) {
+        result.Add(from,
+                   from.Runs().subspan(group[0].first_run, group[0].runs));
+      } else if (!AddAlone(from, group[0], result)) {
         return false;
       }
-      first += size;
+      continue;
+    }
+    _items.assign(group.begin(), group.end());
+    if (!UniteTogether(&from, grid_size, _part)) {
+      return false;
+    }
+    result.AddPolygons(_part);
+  }
+  return true;
+}
+
+bool Dissolver::RunJobs(const PlaneShape& from, size_t level, double grid_size,
+                        Parallel parallel) {
+  constexpr uint32_t kManyVertices = 16 * kBatch;
+  const auto jobs = _jobs.size();
+  _results.resize(std::max(_results.size(), jobs));
+  if (jobs == 1 || from.VertexCount() < kManyVertices) {
+    if (!_worker) {
+      _worker = std::make_unique<Dissolver>();
+    }
+    for (size_t at = 0; at != jobs; ++at) {
+      if (!_worker->Run(from, *this, _jobs[at], level, grid_size,
+                        _results[at])) {
+        _first_conflict = _worker->_first_conflict;
+        return false;
+      }
+    }
+    return true;
+  }
+  std::vector<std::optional<Point>> conflicts(jobs);
+  std::atomic<size_t> next = 0;
+  std::atomic<size_t> end = jobs;
+  parallel(jobs, [&](size_t) {
+    if (next >= end) {
+      return;
+    }
+    absl::Cleanup stop = [&] { end = 0; };
+    Dissolver worker;
+    for (size_t at; (at = next++) < end;) {
+      if (!worker.Run(from, *this, _jobs[at], level, grid_size, _results[at])) {
+        conflicts[at] = worker._first_conflict;
+        auto first = end.load();
+        while (at < first && !end.compare_exchange_weak(first, at)) {
+        }
+      }
+    }
+    std::move(stop).Cancel();
+  });
+  if (end == jobs) {
+    return true;
+  }
+  _first_conflict = conflicts[end];
+  return false;
+}
+
+void Dissolver::CollectResults(PlaneShape& next) {
+  next.Clear();
+  _next_items.clear();
+  uint32_t ends = 0;
+  for (size_t at = 0; at != _jobs.size(); ++at) {
+    const auto& job = _jobs[at];
+    if (job.finishes) {
+      _united.AddPolygons(_results[at]);
+      continue;
+    }
+    AddResult(_results[at], next);
+    const auto size = static_cast<uint32_t>(_next_items.size());
+    const bool is_last = at + 1 == _jobs.size() || _jobs[at + 1].finishes ||
+                         _jobs[at + 1].first_group != job.first_group;
+    if (is_last && size != (ends == 0 ? 0 : _group_ends[ends - 1])) {
+      _group_ends[ends++] = size;
+    }
+  }
+  _group_ends.resize(ends);
+  std::swap(_items, _next_items);
+}
+
+bool Dissolver::UniteTogether(const PlaneShape* from, double grid_size,
+                              PlaneResult& result) {
+  while (_items.size() > 1 && !IsLoose(_items)) {
+    auto& next = _levels[from == _levels.data() ? 1 : 0];
+    next.Clear();
+    _next_items.clear();
+    for (std::span<const AreaItem> rest{_items}; !rest.empty();) {
+      const auto batch = BatchOf(rest);
+      if (!UniteItems(*from, rest.first(batch), grid_size, result)) {
+        return false;
+      }
       AddResult(result, next);
+      rest = rest.subspan(batch);
     }
     std::swap(_items, _next_items);
     from = &next;
   }
+  return UniteItems(*from, _items, grid_size, result);
 }
 
 bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
-                      PlaneResult& result) {
+                      PlaneResult& result, Parallel parallel) {
   _first_conflict.reset();
   _items.clear();
   AddItems(areas, _items);
-  return UniteLevels(&areas, 0, grid_size, result);
+  if (_items.size() <= 1) {
+    _rule = FillRule::Covered;
+    return UniteItems(areas, _items, grid_size, result);
+  }
+  _groups.OrderAlongCurve(areas, _items, parallel);
+  if (grid_size <= 0 && _groups.Find(areas, _items, parallel)) {
+    SortByGroup();
+  } else {
+    _group_ends.assign(1, static_cast<uint32_t>(_items.size()));
+  }
+  _united.Clear(areas.HasZ());
+  const PlaneShape* from = &areas;
+  for (size_t level = 0; !_items.empty(); ++level) {
+    PlanJobs(level);
+    if (!RunJobs(*from, level, grid_size, parallel)) {
+      return false;
+    }
+    auto& next = _levels[level % 2];
+    CollectResults(next);
+    from = &next;
+  }
+  std::swap(result, _united);
+  return true;
 }
 
 void Dissolver::UniteCurves(const LineSet& curves,
@@ -277,11 +496,11 @@ void Dissolver::UniteCurves(const LineSet& curves,
       continue;
     }
     const auto& line = curves.Lines()[first];
-    Item item{.box = Box::Nothing(),
-              .first_vertex = line.first,
-              .first_run = first,
-              .runs = end - first,
-              .vertices = curves.Lines()[end - 1].Last() + 1 - line.first};
+    AreaItem item{.box = Box::Nothing(),
+                  .first_vertex = line.first,
+                  .first_run = first,
+                  .runs = end - first,
+                  .vertices = curves.Lines()[end - 1].Last() + 1 - line.first};
     for (auto at = line.first; at != line.first + item.vertices; ++at) {
       item.box.Add(curves.At(at));
     }
@@ -289,7 +508,7 @@ void Dissolver::UniteCurves(const LineSet& curves,
     _items.push_back(item);
     first = end;
   }
-  const auto unite = [&](std::span<const Item> items) {
+  const auto unite = [&](std::span<const AreaItem> items) {
     _rule = FillRule::Positive;
     _lines.Clear(curves.HasZ());
     for (const auto& item : items) {
@@ -304,7 +523,7 @@ void Dissolver::UniteCurves(const LineSet& curves,
     SDB_ENSURE(is_united, kNotNoded);
   };
   if (_items.size() == 1 ||
-      (!are_apart && curves.VertexCount() <= kBatch && IsLoose())) {
+      (!are_apart && curves.VertexCount() <= kBatch && IsLoose(_items))) {
     unite(_items);
     return;
   }
@@ -312,7 +531,7 @@ void Dissolver::UniteCurves(const LineSet& curves,
   auto& next = _levels[1];
   next.Clear();
   _next_items.clear();
-  const std::span<const Item> items{_items};
+  const std::span<const AreaItem> items{_items};
   for (size_t at = 0; at != items.size();) {
     const auto size = are_apart ? 1 : BatchOf(items.subspan(at));
     unite(items.subspan(at, size));
@@ -320,7 +539,8 @@ void Dissolver::UniteCurves(const LineSet& curves,
     AddResult(result, next);
   }
   std::swap(_items, _next_items);
-  const bool is_united = UniteLevels(&next, 2, 0, result);
+  _rule = FillRule::Covered;
+  const bool is_united = UniteTogether(&next, 0, result);
   SDB_ENSURE(is_united, kNotNoded);
 }
 

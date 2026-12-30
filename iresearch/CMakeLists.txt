@@ -86,6 +86,7 @@ sdb_unity_sources(
     types/expression_type.cpp
     types/geometry.cpp
     types/geometry_crs.cpp
+    types/geometry_shapes.cpp
     types/hash.cpp
     types/hugeint.cpp
     types/interval.cpp

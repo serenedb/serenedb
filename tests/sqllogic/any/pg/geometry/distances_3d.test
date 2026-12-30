@@ -144,3 +144,9 @@ SELECT 'LINESTRING M (0 0 0, 4 0 4)'::geometry <<->> 'POINT M (0 0 4)'::geometry
 ----
 slanted_in_m	two_slanted	points	of_nothing
 2.8284271247461903	3	9	NULL
+
+
+statement error
+SELECT ST_DFullyWithin('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero

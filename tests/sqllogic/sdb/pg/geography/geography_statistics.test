@@ -321,3 +321,33 @@ beside_empty
 
 statement ok
 DROP TABLE geog_across, geog_seam, geog_halves, geog_arcs, geog_ulps, geog_numbers, geog_unknown;
+
+
+# A distance that closes the gap which the longitudes of a constant leave open reaches all longitudes.
+statement ok
+CREATE TABLE on_15 AS SELECT i AS id, ST_Point(15, (i % 10) / 10.0)::geography AS g FROM generate_series(1, 100) t(i);
+
+
+query
+SELECT bool_and(ST_Distance(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography) BETWEEN 1000000 AND 2000000) AS between_them FROM on_15;
+----
+between_them
+t
+
+
+query
+SELECT count(*) AS far FROM on_15 WHERE ST_DWithin(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography, 2000000);
+----
+far
+100
+
+
+query
+SELECT count(*) AS near FROM on_15 WHERE ST_DWithin(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography, 1000000);
+----
+near
+0
+
+
+statement ok
+DROP TABLE on_15;

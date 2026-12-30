@@ -106,8 +106,7 @@ class CoordinateReferenceSystem {
 
   static std::optional<CoordinateReferenceSystem> Identify(
     std::string_view text);
-  std::optional<CoordinateReferenceSystem> ConvertTo(
-    CoordinateReferenceSystemType type) const;
+  std::optional<CoordinateReferenceSystem> ToProjJson() const;
 
   uint32_t GetSrid() const { return srid; }
   Ellipsoid GetEllipsoid() const;

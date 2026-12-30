@@ -41,6 +41,62 @@ void PlaneShape::Read(const GeometryRow& row) {
   row.Read(*this);
 }
 
+void PlaneShape::Append(std::span<const PlaneShape* const> parts,
+                        Parallel parallel) {
+  constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+  struct Start {
+    uint32_t vertex;
+    uint32_t run;
+    uint32_t element;
+    uint32_t polygonal;
+  };
+  std::vector<Start> starts;
+  starts.reserve(parts.size());
+  Start next{VertexCount(), static_cast<uint32_t>(_runs.size()), _elements,
+             _polygonals};
+  bool has_z = _has_z;
+  for (const auto* part : parts) {
+    starts.push_back(next);
+    next.vertex += part->VertexCount();
+    next.run += static_cast<uint32_t>(part->_runs.size());
+    next.element += part->_elements;
+    next.polygonal += part->_polygonals;
+    _bounds.Add(part->_bounds);
+    has_z |= part->_has_z;
+    _has_areas |= part->_has_areas;
+    _has_lines |= part->_has_lines;
+    _has_points |= part->_has_points;
+    _has_nan |= part->_has_nan;
+  }
+  if (has_z && !_has_z) {
+    _zs.assign(_xs.size(), kNaN);
+    _has_z = true;
+  }
+  _elements = next.element;
+  _polygonals = next.polygonal;
+  _xs.resize(next.vertex);
+  _ys.resize(next.vertex);
+  _zs.resize(_has_z ? next.vertex : 0);
+  _runs.resize(next.run);
+  parallel(parts.size(), [&](size_t at) {
+    const auto& part = *parts[at];
+    const auto& start = starts[at];
+    absl::c_copy(part._xs, _xs.begin() + start.vertex);
+    absl::c_copy(part._ys, _ys.begin() + start.vertex);
+    if (part._has_z) {
+      absl::c_copy(part._zs, _zs.begin() + start.vertex);
+    } else if (_has_z) {
+      std::fill_n(_zs.begin() + start.vertex, part.VertexCount(), kNaN);
+    }
+    absl::c_transform(part._runs, _runs.begin() + start.run, [&](Run run) {
+      run.first += start.vertex;
+      run.element += start.element;
+      run.polygonal += start.polygonal;
+      return run;
+    });
+  });
+}
+
 void PlaneShape::Clear() {
   _runs.clear();
   _xs.clear();
@@ -287,14 +343,15 @@ bool PlaneShape::IsCounterClockwise(uint32_t run) const {
   }
   auto& turn = _turns[run];
   if (turn == Turn::Unknown) {
-    const auto& ring = _runs[run];
-    turn =
-      geo::IsCounterClockwise(
-        ring.size, [&](uint32_t vertex) { return At(ring.first + vertex); })
-        ? Turn::CounterClockwise
-        : Turn::Clockwise;
+    turn = TurnsCounterClockwise(_runs[run]) ? Turn::CounterClockwise
+                                             : Turn::Clockwise;
   }
   return turn == Turn::CounterClockwise;
+}
+
+bool PlaneShape::TurnsCounterClockwise(const Run& ring) const noexcept {
+  return geo::IsCounterClockwise(
+    ring.size, [&](uint32_t vertex) { return At(ring.first + vertex); });
 }
 
 }  // namespace irs::geo

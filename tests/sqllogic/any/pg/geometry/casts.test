@@ -252,6 +252,7 @@ db error: ERROR: function st_srid(bytea) is not unique
 HINT: Could not choose a best candidate function. You might need to add explicit type casts.
 
 
+
 skipif postgres
 query
 SELECT id, ST_SRID(shape) AS text, ST_SRID(bytes) AS bytes FROM texts ORDER BY id;
@@ -323,3 +324,75 @@ statement error
 SELECT 'BOX3D(1 2 3,4 5 6)'::box3d::geometry::geometry(Point);
 ----
 db error: ERROR: A box3d with a volume has no geometry: cast it to box2d first
+
+
+
+# To PostgreSQL's own types and back, with rows that have no shape or no vertex.
+query
+SELECT id, shape::path::text AS path, shape::path::geometry::text = shape::text AS same FROM (VALUES (1, 'LINESTRING(1 2, 3 4)'::geometry), (2, NULL), (3, 'LINESTRING EMPTY'), (4, 'LINESTRING(5 6, 7 8, 9 10)')) AS t (id, shape) ORDER BY id;
+----
+id	path	same
+1	[(1,2),(3,4)]	t
+2	NULL	NULL
+3	NULL	NULL
+4	[(5,6),(7,8),(9,10)]	t
+
+
+query
+SELECT id, shape::polygon::text AS polygon, ST_AsText(shape::polygon::geometry) AS back FROM (VALUES (1, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry), (2, NULL), (3, 'POLYGON EMPTY'), (4, 'POLYGON((5 5, 6 5, 6 6, 5 6, 5 5))')) AS t (id, shape) ORDER BY id;
+----
+id	polygon	back
+1	((0,0),(1,0),(1,1),(0,0))	POLYGON((0 0,1 0,1 1,0 0))
+2	NULL	NULL
+3	NULL	NULL
+4	((5,5),(6,5),(6,6),(5,6),(5,5))	POLYGON((5 5,6 5,6 6,5 6,5 5))
+
+
+query
+SELECT id, shape::point::text AS point, ST_AsText(shape::point::geometry) AS back FROM (VALUES (1, 'POINT(1 2)'::geometry), (2, NULL), (3, 'POINT EMPTY'), (4, 'POINT(3 4)')) AS t (id, shape) ORDER BY id;
+----
+id	point	back
+1	(1,2)	POINT(1 2)
+2	NULL	NULL
+3	NULL	NULL
+4	(3,4)	POINT(3 4)
+
+
+# WKB of a polygon that ends before its first ring.
+onlyif postgres
+statement error
+SELECT '\x010300000001000000'::bytea::geometry;
+----
+db error: ERROR: WKB structure does not match expected size!
+
+
+
+skipif postgres
+statement error
+SELECT '\x010300000001000000'::bytea::geometry;
+----
+db error: ERROR: Could not convert BLOB to GEOMETRY: Unexpected end of binary data at position 9
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromWKB('\x010300000001000000');
+----
+db error: ERROR: WKB structure does not match expected size!
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromWKB('\x010300000001000000');
+----
+db error: ERROR: Unexpected end of binary data at position 9
+
+
+
+query
+SELECT NULL::text::geometry IS NULL AS of_text, NULL::bytea::geometry IS NULL AS of_wkb, ST_SRID(NULL::text::geometry) IS NULL AS srid;
+----
+of_text	of_wkb	srid
+t	t	t

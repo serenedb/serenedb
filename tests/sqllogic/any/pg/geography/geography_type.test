@@ -209,3 +209,20 @@ DROP TABLE geog_places;
 
 statement ok
 DROP FUNCTION geog_text;
+
+
+# A text or WKB of every row may name its system, and it has to be one of longitudes and latitudes.
+query
+SELECT ST_AsText(ST_GeogFromText(shape)) AS of_text, ST_AsText(ST_GeogFromWKB(ST_AsEWKB(shape::geometry))) AS of_wkb FROM (VALUES ('SRID=4326;POINT(1 2)'), ('POINT(3 4)')) AS t (shape) ORDER BY shape DESC;
+----
+of_text	of_wkb
+POINT(1 2)	POINT(1 2)
+POINT(3 4)	POINT(3 4)
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromText(shape) FROM (VALUES ('SRID=4326;POINT(1 2)'), ('SRID=3857;POINT(1 2)')) AS t (shape);
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromWKB(shape) FROM (VALUES (ST_AsEWKB('SRID=4326;POINT(1 2)'::geometry)), (ST_AsEWKB('SRID=3857;POINT(1 2)'::geometry))) AS t (shape);

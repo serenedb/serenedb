@@ -81,6 +81,11 @@ void PlaneResult::OrderByEast() {
   _rings = std::move(ordered);
 }
 
+void PlaneResult::AddPolygons(const PlaneResult& other) {
+  _rings.Append(other._rings);
+  _ring_counts.append_range(other._ring_counts);
+}
+
 void PlaneResult::Add(const PlaneShape& shape, std::span<const Run> runs) {
   uint32_t rings = 0;
   const auto close = [&] {

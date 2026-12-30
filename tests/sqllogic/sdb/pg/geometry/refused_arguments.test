@@ -226,3 +226,31 @@ SELECT ST_AsEncodedPolyline('SRID=4326;MULTIPOINT(EMPTY, 1 1)'::geometry) AS wit
 ----
 without_the_empty
 _ibE_ibE
+
+
+# More cells or points than anyone has room for.
+statement error
+SELECT ST_SquareGrid(1e-9, 'POLYGON((0 0, 1000 0, 1000 1000, 0 0))'::geometry);
+----
+db error: ERROR: ST_SquareGrid: cells of size 1e-09 are too small for these bounds
+
+
+
+statement error
+SELECT ST_HexagonGrid(1e-9, 'POLYGON((0 0, 1000 0, 1000 1000, 0 0))'::geometry);
+----
+db error: ERROR: ST_HexagonGrid: cells of size 1e-09 are too small for these bounds
+
+
+
+statement error
+SELECT ST_SquareGrid(0.001, 'POINT(1e10 1e10)'::geometry);
+----
+db error: ERROR: ST_SquareGrid: cells of size 0.001 are too small for these bounds
+
+
+
+statement error
+SELECT ST_GeneratePoints('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 100000001);
+----
+db error: ERROR: ST_GeneratePoints makes at most 100000000 points

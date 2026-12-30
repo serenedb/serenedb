@@ -76,3 +76,31 @@ statement error
 SELECT ST_Square(1, 0, 0, 'POINT EMPTY'::geometry);
 ----
 db error: ERROR: The origin of a grid is not empty
+
+
+
+# A row without a size or bounds has no cells.
+query
+SELECT id, count(squares.geom) AS squares, count(hexagons.geom) AS hexagons
+FROM (VALUES (1, 1::float8, 'POINT(0.5 0.5)'::geometry), (2, NULL, 'POINT(0.5 0.5)'), (3, 1, NULL), (4, 1, 'POINT EMPTY')) AS t (id, size, bounds) LEFT JOIN LATERAL ST_SquareGrid(size, bounds) AS squares ON true LEFT JOIN LATERAL ST_HexagonGrid(size, bounds) AS hexagons ON true GROUP BY id ORDER BY id;
+----
+id	squares	hexagons
+1	2	2
+2	0	0
+3	0	0
+4	0	0
+
+
+onlyif postgres
+statement error
+SELECT ST_Square(1, 0, 0, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: ST_Square: origin argument is not a point
+
+
+
+skipif postgres
+statement error
+SELECT ST_Square(1, 0, 0, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: The origin of a grid is a point

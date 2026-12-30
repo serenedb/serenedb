@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -720,12 +721,8 @@ ProgressData PhysicalSpatialJoin::GetProgress(ClientContext&,
                                               GlobalSourceState& source) const {
   const auto& state = downCast<SpatialJoinGlobalSourceState>(source);
   ProgressData progress;
-  if (const auto rows = state.rows.Count(); rows != 0) {
-    progress.done = state.scanned.load(std::memory_order_relaxed);
-    progress.total = rows;
-  } else {
-    progress.SetInvalid();
-  }
+  progress.done = state.scanned.load(std::memory_order_relaxed);
+  progress.total = std::max<idx_t>(state.rows.Count(), 1);
   return progress;
 }
 

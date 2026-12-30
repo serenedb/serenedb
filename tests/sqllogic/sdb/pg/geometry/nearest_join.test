@@ -304,3 +304,131 @@ JOIN (SELECT person, min(on_sphere) AS distance FROM far_distances GROUP BY pers
 ----
 rows	wrong
 199	0
+
+
+# How many of the nearest are asked for may be a column, or no whole number, and other conditions may come on top.
+
+query
+SELECT 'a column' AS asked, count(*) AS rows, sum(place) AS places, (SELECT ROW(count(*), sum(number)) FROM distances JOIN people ON person = id WHERE number <= kind) AS right_answer
+FROM (SELECT p.kind, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= kind
+UNION ALL SELECT 'two and a half', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 2.5)
+FROM (SELECT row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 2.5
+UNION ALL SELECT 'a distance too', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 3 AND distance > 1 AND distance <= 2)
+FROM (SELECT p.geom <-> s.geom AS distance, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 3 AND distance > 1 AND distance <= 2
+UNION ALL SELECT 'all but the nearest', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number > 700 AND person % 10 = 1)
+FROM (SELECT row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s WHERE p.id % 10 = 1) q WHERE place > 700 ORDER BY 1
+----
+asked	rows	places	right_answer
+a column	2256	3760	(2256,3760)
+a distance too	1153	1925	(1153,1925)
+all but the nearest	453	318006	(453,318006)
+two and a half	3008	4512	(3008,4512)
+
+
+query
+SELECT count(*) AS rows, sum(place) AS places, (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 3 AND distance <= 2) AS right_answer
+FROM (SELECT p.geom <-> s.geom AS distance, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 3 AND distance <= 2
+----
+rows	places	right_answer
+1713	2568	(1713,2568)
+
+
+# Another window function needs all rows, and shapes of one table are no pairs of both.
+
+query
+SELECT count(*) AS rows, sum(place) AS places, min(shops) AS fewest, max(shops) AS most
+FROM (SELECT count(*) OVER (PARTITION BY p.id) AS shops, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s WHERE p.id % 10 = 1) q WHERE place <= 3
+----
+rows	places	fewest	most
+453	906	703	703
+
+
+query
+SELECT count(*) AS rows, min(shop) AS first, max(shop) AS last
+FROM (SELECT s.id AS shop, row_number() OVER (PARTITION BY p.id ORDER BY s.geom <-> ST_Translate(s.geom, s.id, 0), s.id) AS place FROM (SELECT * FROM people WHERE id < 100) p, shops s) q WHERE place <= 2
+----
+rows	first	last
+198	1	2
+
+
+query
+SELECT count(*) AS people, sum(len(shops)) AS shops, (SELECT count(*) FROM distances JOIN people ON person = id WHERE number <= coalesce(kind, 0) + 1 AND distance IS NOT NULL) AS right_answer
+FROM (SELECT p.id, arg_min(s.id, p.geom <-> s.geom, coalesce(p.kind, 0) + 1) AS shops FROM people p, shops s GROUP BY p.id, p.kind) q
+----
+people	shops	right_answer
+1504	3755	3755
+
+
+# A parameter among the groups is one value for all of them.
+
+statement ok
+PREPARE nearest_named (TEXT) AS SELECT name, count(*) AS people, abs(sum(distance) - (SELECT sum(distance) FROM distances WHERE number = 1)) < 1e-6 AS right_distances FROM (SELECT p.id, $1 AS name, min(p.geom <-> s.geom) AS distance FROM people p, shops s GROUP BY p.id, 2) q GROUP BY name
+
+
+query
+EXECUTE nearest_named('all')
+----
+name	people	right_distances
+all	1504	t
+
+
+statement ok
+DEALLOCATE nearest_named
+
+
+statement ok
+PREPARE nearest_two (TEXT) AS SELECT count(*) AS rows, sum(place) AS places FROM (SELECT row_number() OVER (PARTITION BY p.id, $1 ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 2
+
+
+query
+EXECUTE nearest_two('all')
+----
+rows	places
+3008	4512
+
+
+statement ok
+DEALLOCATE nearest_two
+
+
+# Whether a row measures on the spheroid may depend on the row.
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance <> r.distance) AS wrong
+FROM (SELECT p.id AS person, min(ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY, p.kind = 1)) AS distance FROM people p, shops s WHERE p.id < 200 AND s.id % 3 = 0 GROUP BY p.id) n
+JOIN (SELECT person, min(CASE WHEN kind = 1 THEN distance ELSE on_sphere END) AS distance FROM far_distances JOIN people ON person = id GROUP BY person) r USING (person)
+----
+rows	wrong
+199	0
+
+
+# How many rows ask is only an estimate, and comparing all pairs has no bound.
+
+query
+EXPLAIN (FORMAT compact) SELECT p.id, n.id FROM (SELECT * FROM people WHERE id % 97 = 5) p, LATERAL (SELECT s.id FROM shops s ORDER BY s.geom <-> p.geom LIMIT 1) n
+----
+QUERY PLAN
+CTE (est=140) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=1) Table: people; Projections: id, geom; Column Filter: ((id % 97) = 5)
+  PROJECTION (est=140) Projections: #1, #0
+    HASH_JOIN (est=140) Join Type: INNER; Conditions: geom IS NOT DISTINCT FROM geom
+      PROJECTION (est=703) Projections: #1, #0
+        HASH_GROUP_BY (est=703) Groups: #0; Aggregates: arg_min_nulls_last(#1, #2)
+          PROJECTION (est=703) Projections: geom, #[8.0], #1
+            PROJECTION (est=703) Projections: id, (geom <-> geom), geom
+              SPATIAL_JOIN (est=0) Join Type: INNER; Conditions: nearest 1 by (geom <-> geom)
+                HASH_GROUP_BY (est=0) Groups: #0
+                  PROJECTION (est=1) Projections: #[1.2]
+                    CTE_SCAN (est=1) CTE Index: 24
+                IRESEARCH_SCAN (est=703) Table: shops; Projections: id, geom
+      PROJECTION (est=1) Projections: #0, #1, CAST(#0 AS INTEGER)
+        PROJECTION (est=1) Projections: CAST(#0 AS SMALLINT), #1
+          CTE_SCAN (est=1) CTE Index: 24
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE d <> (SELECT min(ST_Distance(p.geom, s.geom)) FROM shops s)) AS wrong
+FROM (SELECT p.geom, n.d FROM (SELECT * FROM people WHERE id % 97 = 5) p, LATERAL (SELECT s.geom <-> p.geom AS d FROM shops s ORDER BY d LIMIT 1) n) p
+----
+rows	wrong
+16	0

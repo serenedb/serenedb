@@ -231,3 +231,51 @@ id
 
 statement ok
 DROP TABLE geog_shapes;
+
+
+# The box that another writer gives a line holds only its vertices, and the line is found under its arc all the same.
+# The file is one of plane shapes that gets another writer's name and the type of a geography.
+statement ok
+COPY (
+  SELECT 'LINESTRING(0 45, 90 45)'::geometry AS g
+  UNION ALL
+  SELECT ST_Point(-170 + i * 0.01, -45) FROM generate_series(0, 1999) i
+) TO '${__TEST_DIR__}/geog_plane.parquet' (GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 500);
+
+
+statement ok
+COPY (
+  SELECT decode(replace(replace(encode(content, 'hex'), encode('SereneDB', 'hex'), encode('Somebody', 'hex')), '0c221806' || encode('srid:0', 'hex'), '0c241806' || encode('srid:0', 'hex')), 'hex')
+  FROM read_blob('${__TEST_DIR__}/geog_plane.parquet')
+) TO '${__TEST_DIR__}/geog_somebody.parquet' (FORMAT blob);
+
+
+query
+SELECT left(created_by, 8) AS writer, logical_type FROM parquet_file_metadata('${__TEST_DIR__}/geog_somebody.parquet'), parquet_schema('${__TEST_DIR__}/geog_somebody.parquet') WHERE name = 'g';
+----
+writer	logical_type
+Somebody	GeographyType(crs=srid:0, algorithm=<null>)
+
+
+query
+SELECT (geo_bbox).xmin, (geo_bbox).xmax, (geo_bbox).ymin, (geo_bbox).ymax FROM parquet_metadata('${__TEST_DIR__}/geog_somebody.parquet') WHERE geo_types = ARRAY['linestring'];
+----
+xmin	xmax	ymin	ymax
+0	90	45	45
+
+
+query
+SELECT (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(45 54)') AS under, (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(45 55)') AS over, (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(-165 -45)') AS itself;
+----
+under	over	itself
+1	0	1
+
+
+statement ok
+COPY (SELECT 'POINT(1 2)'::geometry AS g) TO '${__TEST_DIR__}/geog_edges.parquet' (GEOPARQUET_VERSION 'NONE', KV_METADATA {'geo': '{"version":"1.1.0","primary_column":"g","columns":{"g":{"encoding":"WKB","geometry_types":[],"edges":5}}}'});
+
+
+statement error
+SELECT * FROM '${__TEST_DIR__}/geog_edges.parquet';
+----
+db error: ERROR: Geoparquet column 'g' has invalid edges

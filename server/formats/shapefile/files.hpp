@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::shapefile {
@@ -124,7 +125,7 @@ struct ShapeBuffer {
 
 class ShpFile {
  public:
-  ShpFile(duckdb::FileSystem& fs, std::string_view path);
+  ShpFile(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file);
 
   ShapeType Type() const noexcept { return _type; }
   uint32_t Count() const noexcept { return _count; }

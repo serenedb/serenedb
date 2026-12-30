@@ -193,6 +193,7 @@ target_sources(
     iresearch
     PRIVATE
         geo/accessors.cpp
+        geo/area_groups.cpp
         geo/area_locator.cpp
         geo/box_clipper.cpp
         geo/box_shape.cpp
@@ -233,6 +234,7 @@ target_sources(
         geo/plane_result.cpp
         geo/plane_shape.cpp
         geo/point_column.cpp
+        geo/point_clusters.cpp
         geo/point_inside.cpp
         geo/polygon_hull.cpp
         geo/polygon_triangles.cpp

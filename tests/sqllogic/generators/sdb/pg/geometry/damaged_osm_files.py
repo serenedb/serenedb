@@ -51,11 +51,11 @@ def zstd(content):
         "<I", 1 | len(content) << 3)[:3] + content
 
 
-def blob(kind, content, raw_size=None, blob_size=None, is_raw=False, codec=3, index=b""):
+def blob(kind, content, raw_size=None, blob_size=None, is_raw=False, codec=3, index=b"", newer=b""):
     pack = {3: zlib.compress, 4: bytes, 5: bytes, 6: lz4, 7: zstd}
-    data = (message(1, content) if is_raw else
-            number(2, len(content) if raw_size is None else raw_size) +
-            (message(codec, pack[codec](content)) if codec else b""))
+    data = newer + (message(1, content) if is_raw else
+                    number(2, len(content) if raw_size is None else raw_size) +
+                    (message(codec, pack[codec](content)) if codec else b""))
     header = (message(1, kind) + (message(2, index) if index else b"") +
               number(3, len(data) if blob_size is None else blob_size))
     return struct.pack(">i", len(header)) + header + data
@@ -103,9 +103,9 @@ t = Test("read_osm reads every kind of element and refuses a damaged file: a len
 t.control("substitution on")
 
 
-def write(name, data):
+def write(name, data, rest=""):
     octal = "".join(f"\\{byte:03o}" for byte in data)
-    t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.osm.pbf", kind="system ok")
+    t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.osm.pbf{rest}", kind="system ok")
 
 
 def read(name):
@@ -163,11 +163,19 @@ for name, options in [("lz4", {"codec": 6}), ("zstd", {"codec": 7}), ("long_head
 write("newer", osm(node(ID, TAG, COORDINATES, message(4, number(1, 3) + UNKNOWN), UNKNOWN),
                    message(2, deltas(1, [1]) + deltas(8, [10 ** 7]) + deltas(9, [10 ** 7]) + UNKNOWN),
                    way(ID, deltas(8, [1, 1]), deltas(9, [5, 5]), deltas(10, [6, 6]), UNKNOWN),
-                   relation() + UNKNOWN, UNKNOWN, more=UNKNOWN))
+                   relation() + UNKNOWN, UNKNOWN, more=UNKNOWN, newer=UNKNOWN))
 t.expect("SELECT kind, id, lat, lon, refs, version FROM read_osm('${__TEST_DIR__}/newer.osm.pbf')",
          ["kind", "id", "lat", "lon", "refs", "version"],
          [["node", -4, 1, 2, "NULL", 3], ["node", 1, 1, 1, "NULL", "NULL"], ["way", 7, "NULL", "NULL", "{1,2}", "NULL"],
           ["relation", 7, "NULL", "NULL", "{5}", "NULL"]])
+
+t.section("The history of dense nodes may say more than this: whether an element is visible, "
+          "or values for more nodes than there are.")
+write("history", osm(dense(info=message(5, packed(1, [1, 2, 9]) + deltas(2, [1000000000, 1, 5]) + packed(6, [1, 0]) +
+                                        deltas(4, [7, 2, 4]) + UNKNOWN))))
+t.expect("SELECT id, version, timestamp, uid, changeset FROM read_osm('${__TEST_DIR__}/history.osm.pbf')",
+         ["id", "version", "timestamp", "uid", "changeset"],
+         [[1, 1, "2001-09-09 01:46:40+00", 7, "NULL"], [2, 2, "2001-09-09 01:46:41+00", 9, "NULL"]])
 
 t.section("Coordinates and times in other units, from another origin.")
 write("units", osm(node(ID, COORDINATES), dense(info=DENSE_INFO),
@@ -176,12 +184,24 @@ t.expect("SELECT id, lat, lon, timestamp FROM read_osm('${__TEST_DIR__}/units.os
          ["id", "lat", "lon", "timestamp"],
          [[-4, 10.5, 19, "NULL"], [1, 10.5, 9, "1970-01-12 13:46:40+00"], [2, 20.5, 19, "1970-01-12 13:46:40.001+00"]])
 
-t.section("An index whose file has become another one since finds the rows that are still there.")
-write("changing", osm(dense(ids=5, lats=5, lons=5, keys_values=())))
+t.section("An index notices neither another content of the same size and time nor the rows that are gone: "
+          "it finds the ones that are still there.")
+
+
+def nodes(count, kind=DATA, index=b""):
+    return blob(kind, message(1, b"".join(message(1, string) for string in STRINGS)) +
+                message(2, dense(ids=count, lats=count, lons=count, keys_values=())), is_raw=True, index=index)
+
+
+changing = "SELECT id, lat FROM changing_idx WHERE id >= 2 AND lat < 5 ORDER BY id, lat"
+write("changing", blob(HEADER, b"") + nodes(5) + nodes(4))
 t.statement("CREATE VIEW changing_elements AS SELECT * FROM read_osm('${__TEST_DIR__}/changing.osm.pbf')")
 t.statement("CREATE INDEX changing_idx ON changing_elements USING inverted(id)")
-t.expect("SELECT id, lat FROM changing_idx WHERE id >= 2 AND lat < 5 ORDER BY id", ["id", "lat"],
-         [[2, 2], [3, 3], [4, 4]])
+t.expect(changing, ["id", "lat"], [[2, 2], [2, 2], [3, 3], [3, 3], [4, 4], [4, 4]])
+fewer = next(fewer for fewer in (nodes(3, index=b"i" * size) for size in range(99)) if len(fewer) == len(nodes(5)))
+write("changed", blob(HEADER, b"") + fewer + nodes(4, kind=b"OSMTile"),
+      " && cd $__TEST_DIR__ && touch -r changing.osm.pbf changed.osm.pbf && mv changed.osm.pbf changing.osm.pbf")
+t.expect(changing, ["id", "lat"], [[2, 2], [3, 3]])
 t.statement("DROP VIEW changing_elements CASCADE")
 
 t.section("Damaged files.")
@@ -222,4 +242,15 @@ for name, data, error in [
 ]:
     write(name, data)
     t.error(read(name), error)
+
+COUNT = 2 ** 24 + 1
+ids = varint(1 << 3 | 2) + varint(COUNT)
+group = varint(2 << 3 | 2) + varint(len(ids) + COUNT) + ids
+block = varint(2 << 3 | 2) + varint(len(group) + COUNT) + group
+content = varint(1 << 3 | 2) + varint(len(block) + COUNT) + block
+header = message(1, DATA) + number(3, len(content) + COUNT)
+start = blob(HEADER, b"") + struct.pack(">i", len(header)) + header + content
+t.statement(f"COPY (SELECT '\\x{start.hex()}'::bytea || convert_to(repeat(chr(2), {COUNT}), 'UTF8')) "
+            "TO '${__TEST_DIR__}/dense.osm.pbf' (FORMAT BLOB)")
+t.error(read("dense"), "has a block of more than 16777216 elements")
 t.write()

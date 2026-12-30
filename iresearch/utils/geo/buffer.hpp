@@ -53,6 +53,7 @@ class Buffer {
   };
 
   void AddRun(const PlaneShape& shape, uint32_t run);
+  void AddRingOf(const Line& curve, PlaneResult& result) const;
   void AddPoint(const Point& point);
   void AddLine();
   void AddOpenLine();

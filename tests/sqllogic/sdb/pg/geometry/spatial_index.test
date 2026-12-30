@@ -721,3 +721,217 @@ id
 
 statement ok
 DROP TABLE stops
+
+
+# Fewer rows have a shape than are asked for: the others come after them, without a distance.
+
+statement ok
+CREATE TABLE few_shapes (id INTEGER PRIMARY KEY, geom GEOMETRY, other GEOMETRY)
+
+
+statement ok
+CREATE INDEX ON few_shapes USING gist (geom)
+
+
+statement ok
+INSERT INTO few_shapes SELECT i, CASE WHEN i % 5000 = 77 THEN ST_Point(i % 100, i // 100) END, ST_Point(0, i) FROM generate_series(0, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) few_shapes
+
+
+query
+SELECT count(*) AS rows, count(distance) AS distances, min(distance) AS nearest, max(distance) AS farthest FROM (SELECT geom <-> 'POINT(77 50)' AS distance FROM few_shapes ORDER BY geom <-> 'POINT(77 50)' LIMIT 10) n
+----
+rows	distances	nearest	farthest
+10	8	0	300
+
+
+query
+SELECT id, geom <-> 'POINT(77 50)' AS distance FROM few_shapes ORDER BY geom <-> 'POINT(77 50)', id LIMIT 3
+----
+id	distance
+5077	0
+77	50
+10077	50
+
+
+# The distance to another column is no question to the index.
+
+query
+SELECT id, round(geom <-> other, 3) AS distance FROM few_shapes ORDER BY geom <-> other, id LIMIT 3
+----
+id	distance
+77	108.894
+5077	5027.59
+10077	9977.297
+
+
+query
+SELECT id, round(geom <-> other, 3) AS distance FROM few_shapes WHERE geom IS NOT NULL ORDER BY 2, id LIMIT 3
+----
+id	distance
+77	108.894
+5077	5027.59
+10077	9977.297
+
+
+# A part of the table that has no shapes, between two that have some.
+
+statement ok
+CREATE TABLE parts (id INTEGER PRIMARY KEY, geom GEOMETRY) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX ON parts USING gist (geom)
+
+
+statement ok
+INSERT INTO parts SELECT i, ST_Point(i % 200, i // 200) FROM generate_series(0, 19999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+statement ok
+INSERT INTO parts SELECT i, NULL FROM generate_series(20000, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+statement ok
+INSERT INTO parts SELECT i, ST_Point(i % 200 + 0.5, (i - 40000) // 200) FROM generate_series(40000, 59999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+query
+SELECT id, geom <-> 'POINT(10 10)' AS distance FROM parts ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+2010	0
+42009	0.5
+42010	0.5
+1810	1
+
+
+query
+SELECT id, (geom <-> 'POINT(10 10)') + 0 AS distance FROM parts ORDER BY 2, id LIMIT 4
+----
+id	distance
+2010	0
+42009	0.5
+42010	0.5
+1810	1
+
+
+# More rows than a row group holds, with and without a filter.
+
+statement ok
+CREATE TABLE grouped_rows (id INTEGER PRIMARY KEY, geom GEOMETRY, n INTEGER) WITH (row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX ON grouped_rows USING gist (geom)
+
+
+statement ok
+INSERT INTO grouped_rows SELECT i, ST_Point(i % 200, i // 200), i % 7 FROM generate_series(0, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) grouped_rows
+
+
+query
+SELECT id, geom <-> 'POINT(10 10)' AS distance FROM grouped_rows ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+2010	0
+1810	1
+2009	1
+2011	1
+
+
+query
+SELECT id, round(geom <-> 'POINT(10 10)', 6) AS distance FROM grouped_rows WHERE n = 3 ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+1809	1.414214
+2012	2
+2208	2.236068
+2411	2.236068
+
+
+query
+SELECT id, round((geom <-> 'POINT(10 10)') + 0, 6) AS distance FROM grouped_rows WHERE n = 3 ORDER BY (geom <-> 'POINT(10 10)') + 0, id LIMIT 4
+----
+id	distance
+1809	1.414214
+2012	2
+2208	2.236068
+2411	2.236068
+
+
+# The boxes of geographies are no question to the index, and a constant that nothing has computed before is.
+
+statement ok
+CREATE TABLE on_globe (id INTEGER PRIMARY KEY, geog GEOGRAPHY, geom GEOMETRY)
+
+
+statement ok
+CREATE INDEX ON on_globe USING gist (geog, geom)
+
+
+statement ok
+INSERT INTO on_globe SELECT i, ST_Point(i % 180, i % 80)::GEOGRAPHY, ST_Point(i % 180, i % 80) FROM generate_series(1, 5000) s(i)
+
+
+query
+SELECT count(*) AS boxes, (SELECT count(*) FROM on_globe WHERE (geog && 'LINESTRING(1 1, 5 5)'::GEOGRAPHY) IS TRUE) AS right_number FROM on_globe WHERE geog && 'LINESTRING(1 1, 5 5)'::GEOGRAPHY
+----
+boxes	right_number
+35	35
+
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter'
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM on_globe WHERE ST_DWithin(geom, ST_Point(5, 5), 1 + 1)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: on_globe; Projections: id
+  Index Filter:
+    Geo {Field: geom(string); Predicate: st_dwithin(geom, st_point(CAST(5 AS DOUBLE), CAST(5 AS DOUBLE), 0), CAST((1 + 1) AS DOUBLE)); Verify: false}
+  Table Filter:
+    Geo {Field: geom(string); Predicate: st_dwithin(geom, st_point(CAST(5 AS DOUBLE), CAST(5 AS DOUBLE), 0), CAST((1 + 1) AS DOUBLE)); Verify: table filter}
+
+
+query
+SELECT count(*) AS near FROM on_globe WHERE ST_DWithin(geom, ST_Point(5, 5), 1 + 1)
+----
+near
+21
+
+
+statement ok
+RESET disabled_optimizers
+
+
+query
+SELECT count(*) AS near FROM on_globe WHERE ST_Distance(geom, ST_Point(5, 5)) + 0 <= 2
+----
+near
+21
+
+
+statement ok
+DROP TABLE few_shapes, parts, grouped_rows, on_globe

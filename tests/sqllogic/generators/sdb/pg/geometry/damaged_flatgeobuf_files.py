@@ -123,9 +123,13 @@ t = Test("read_flatgeobuf reads what other writers leave out or write in another
 t.control("substitution on")
 
 
-def write(name, data):
+def write(name, data, rest=""):
     octal = "".join(f"\\{byte:03o}" for byte in data)
-    t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.fgb", kind="system ok")
+    t.statement(f"printf '{octal}' > $__TEST_DIR__/{name}.fgb{rest}", kind="system ok")
+
+
+def rewrite(name, data):
+    write("new", data, f" && cd $__TEST_DIR__ && touch -r {name}.fgb new.fgb && mv new.fgb {name}.fgb")
 
 
 def read(name, columns="*"):
@@ -189,21 +193,23 @@ t.expect(read("no_count", "ST_AsText(geom) AS geom"), ["geom"], [["POINT(1 2)"],
 t.expect("SELECT feature_count, has_index FROM flatgeobuf_metadata('${__TEST_DIR__}/no_count.fgb')",
          ["feature_count", "has_index"], [["NULL", "f"]])
 
-t.section("An index over a view fetches single features. When the file has lost some since, the others are found, and "
-          "when it is damaged, the query says so.")
-ROWS = [feature(shape(at, at), value(0, "Int", at)) for at in range(1, 6)]
+t.section("An index over a view fetches single features. When other content of the same size and time takes the place "
+          "of the file, the rows that are gone are left out, and when it is damaged, the query says so.")
+AB = [("a", "Int"), ("b", "Int")]
+ROWS = [feature(shape(at, at), value(0, "Int", at) + value(1, "Int", at % 3)) for at in range(1, 6)]
 
 
 def places(rows):
     return [sum(len(row) for row in rows[:at]) for at in range(len(rows))]
 
 
-def with_tree(rows):
-    return MAGIC + header(POINT, INT, count=len(rows), node_size=16) + tree(*places(rows)) + b"".join(rows)
+def with_tree(rows, name=b""):
+    return (MAGIC + header(POINT, AB, count=len(rows), node_size=16, name=name) + tree(*places(rows)) +
+            b"".join(rows))
 
 
-def without_tree(rows):
-    return MAGIC + header(POINT, INT) + b"".join(rows)
+def without_tree(rows, name=b""):
+    return MAGIC + header(POINT, AB, name=name) + b"".join(rows)
 
 
 def fetch(name, wanted="2, 5"):
@@ -217,19 +223,24 @@ for name, build in [("tree", with_tree), ("plain", without_tree)]:
     t.expect(fetch(name), ["a", "geom"], [[2, "POINT(2 2)"], [5, "POINT(5 5)"]])
     t.expect(f"SELECT a FROM {name}_idx WHERE a IN (1, 2, 5) AND geom && ST_MakeEnvelope(2, 2, 3, 3) ORDER BY a",
              ["a"], [[2]])
-    write(name, build(ROWS[:3]))
+    t.expect(f"SELECT a, b, ST_AsText(geom) AS geom FROM {name}_idx WHERE a >= 2 AND b = 2 ORDER BY a",
+             ["a", "b", "geom"], [[2, 2, "POINT(2 2)"], [5, 2, "POINT(5 5)"]])
+    fewer = (build(ROWS[:3], b"n" * size) for size in range(999))
+    rewrite(name, next(data for data in fewer if len(data) == len(build(ROWS))))
     t.expect(fetch(name), ["a", "geom"], [[2, "POINT(2 2)"]])
-HEAD = MAGIC + header(POINT, INT, count=5, node_size=16)
+HEAD = with_tree(ROWS)[:-len(tree(*places(ROWS)) + b"".join(ROWS))]
 for data, error in [
     (HEAD + tree(0, 10 ** 6, 0, 0, 0) + b"".join(ROWS), "its index has the wrong place of feature 1"),
     (HEAD + tree(*[len(b"".join(ROWS)) - 2] * 5) + b"".join(ROWS), "its last feature is cut off"),
     (HEAD + tree(*places(ROWS)) + ROWS[0] + struct.pack("<I", 10 ** 6) + b"".join(ROWS)[len(ROWS[0]) + 4:],
      "a feature ends after the file"),
 ]:
-    write("tree", data)
+    rewrite("tree", data)
     t.error(fetch("tree", "2"), error)
-for data, error in [(b"\x01\x00", "its last feature is cut off"), (struct.pack("<I", 1000), "feature 5 ends after the file")]:
-    write("plain", without_tree(ROWS) + data)
+for ends, error in [([bytes(size) for size in (1, 2, 3)], "its last feature is cut off"),
+                    ([struct.pack("<I", 1000) + bytes(size) for size in range(4)], "feature 4 ends after the file")]:
+    damaged = (without_tree(ROWS[:4], b"n" * size) + end for size in range(999) for end in ends)
+    rewrite("plain", next(data for data in damaged if len(data) == len(without_tree(ROWS))))
     t.error(fetch("plain", "2"), error)
 t.statement("DROP VIEW tree_rows, plain_rows CASCADE")
 

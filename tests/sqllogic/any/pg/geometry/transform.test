@@ -160,3 +160,23 @@ SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 'nonsense');
 ----
 db error: ERROR: ST_Transform can't use the coordinate system "nonsense": a system of the kind nonsense is not supported
 HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+
+# Every row may name another coordinate system, also more of them than are kept ready.
+skipif postgres
+statement ok
+SET threads = 1;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT round(ST_X(moved)::numeric, 3)) AS places, count(*) FILTER (WHERE abs(ST_X(moved) - 6378137 * radians(10 - meridian)) > 1e-6) AS wrong
+FROM (SELECT meridian, ST_Transform('SRID=4326;POINT(10 20)'::geometry, '+proj=merc +a=6378137 +b=6378137 +lon_0=' || meridian || ' +units=m') AS moved FROM (SELECT i / 100.0 AS meridian FROM generate_series(1, 6000) AS i) AS meridians) AS shapes;
+----
+rows	places	wrong
+6000	6000	0
+
+
+skipif postgres
+statement ok
+RESET threads;

@@ -271,5 +271,90 @@ id	id
 102	NULL
 
 
+# A bound beyond which every distance is fine leaves the comparison as it is.
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 1e16
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=20) Table: a; Projections: id; Column Filter: (st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 1e+16)
+
+
+query
+SELECT count(*) AS measured FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 1e16
+----
+measured
+101
+
+
+# A range around a place that a parameter names.
+
+statement ok
+PREPARE around (FLOAT8) AS SELECT count(*) AS rows, min(id) AS first, max(id) AS last FROM a WHERE ST_Distance(geom, ST_Point($1, 0)) BETWEEN 1 AND 4
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE around(5)
+----
+QUERY PLAN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+    IRESEARCH_SCAN (est=20) Table: a; Projections: id; Column Filter: (st_dwithin(geom, 'POINT(5 0)'::GEOMETRY, 4) AND (st_distance(geom, 'POINT(5 0)'::GEOMETRY) >= 1))
+
+
+query
+EXECUTE around(5)
+----
+rows	first	last
+28	1	45
+
+
+query
+SELECT count(*) AS rows, min(id) AS first, max(id) AS last FROM a WHERE ST_Distance(geom, ST_Point(5, 0)) + 0 BETWEEN 1 AND 4
+----
+rows	first	last
+28	1	45
+
+
+query
+EXECUTE around(12)
+----
+rows	first	last
+4	8	29
+
+
+query
+SELECT count(*) AS rows, min(id) AS first, max(id) AS last FROM a WHERE ST_Distance(geom, ST_Point(12, 0)) + 0 BETWEEN 1 AND 4
+----
+rows	first	last
+4	8	29
+
+
+statement ok
+DEALLOCATE around
+
+
+statement ok
+PREPARE around_shape (GEOMETRY) AS SELECT count(*) AS rows FROM a WHERE ST_Distance(geom, $1) BETWEEN 0.5 AND 1
+
+
+query
+EXECUTE around_shape('LINESTRING(0 0, 0 9)')
+----
+rows
+10
+
+
+query
+EXECUTE around_shape(NULL)
+----
+rows
+0
+
+
+statement ok
+DEALLOCATE around_shape
+
+
 statement ok
 DROP TABLE a, b

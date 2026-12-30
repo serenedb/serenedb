@@ -117,6 +117,17 @@ class LineSet {
     }
   }
 
+  void Append(const LineSet& other) {
+    SDB_ASSERT(OpenSize() == 0 && other.OpenSize() == 0);
+    const auto lines = _lines.size();
+    _lines.insert(_lines.end(), other._lines.begin(), other._lines.end());
+    for (auto& line : std::span{_lines}.subspan(lines)) {
+      line.first += _open;
+    }
+    Add(other.Xs(), other.Ys(), other.Zs(), other.VertexCount());
+    _open = VertexCount();
+  }
+
   void Close(const LineSource& source, uint32_t first_shared = 0) {
     SDB_ASSERT(OpenSize() >= 2);
     _lines.push_back({.first = _open,

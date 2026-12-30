@@ -48,9 +48,9 @@ void File::Fail(const Parts&... parts) const {
     ERR_MSG("corrupt FlatGeobuf file \"", _path, "\": ", parts...));
 }
 
-File::File(duckdb::FileSystem& fs, std::string_view path)
-  : _path{path},
-    _file{fs.OpenFile(_path, duckdb::FileFlags::FILE_FLAGS_READ)},
+File::File(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file)
+  : _path{file.path},
+    _file{fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ)},
     _size{_file->GetFileSize()} {
   constexpr uint64_t kPatch = 7;
   std::array<std::byte, kMagic.size() + kPrefix> start;

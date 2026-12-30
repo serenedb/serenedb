@@ -23,11 +23,14 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/containers/disjoint_sets.hpp"
+#include "iresearch/utils/geo/area_groups.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/graph_parts.hpp"
 #include "iresearch/utils/geo/line_graph.hpp"
@@ -57,32 +60,43 @@ class Dissolver {
   void KeepBeside(const PlaneShape& areas, std::span<const Point> line,
                   PlaneResult& result);
 
-  bool Unite(const PlaneShape& areas, double grid_size, PlaneResult& result);
+  bool Unite(const PlaneShape& areas, double grid_size, PlaneResult& result,
+             Parallel parallel = Serial);
 
   const std::optional<Point>& Conflict() const noexcept {
     return _first_conflict;
   }
 
  private:
-  struct Item {
-    Box box;
-    uint32_t first_vertex;
-    uint32_t first_run;
-    uint32_t runs;
-    uint32_t vertices;
+  struct Job {
+    uint32_t first_item;
+    uint32_t end_item = 0;
+    uint32_t first_group = 0;
+    uint32_t end_group = 0;
+    bool finishes;
   };
 
-  static void AddItems(const PlaneShape& areas, std::vector<Item>& items);
+  static void AddItems(const PlaneShape& areas, std::vector<AreaItem>& items);
   static double OverlapOf(const Box& left, const Box& right) noexcept;
-  static size_t BatchOf(std::span<const Item> items) noexcept;
+  static uint32_t CountVertices(std::span<const AreaItem> items) noexcept;
+  static size_t BatchOf(std::span<const AreaItem> items) noexcept;
   void Order(const double* xs, const double* ys, uint32_t vertices);
   void AddResult(const PlaneResult& result, PlaneShape& next);
-  bool UniteLevels(const PlaneShape* from, size_t level, double grid_size,
-                   PlaneResult& result);
-  bool IsLoose();
-  bool UniteItems(const PlaneShape& areas, std::span<const Item> items,
+  bool UniteTogether(const PlaneShape* from, double grid_size,
+                     PlaneResult& result);
+  void PlanJobs(size_t level);
+  bool RunJobs(const PlaneShape& from, size_t level, double grid_size,
+               Parallel parallel);
+  bool Run(const PlaneShape& from, const Dissolver& plan, const Job& job,
+           size_t level, double grid_size, PlaneResult& result);
+  void CollectResults(PlaneShape& next);
+  bool AddAlone(const PlaneShape& areas, const AreaItem& item,
+                PlaneResult& result);
+  bool IsLoose(std::span<const AreaItem> items);
+  void SortByGroup();
+  bool UniteItems(const PlaneShape& areas, std::span<const AreaItem> items,
                   double grid_size, PlaneResult& result);
-  void Add(const PlaneShape& areas, const Item& item);
+  void Add(const PlaneShape& areas, const AreaItem& item);
   bool ComputeRobustly(const Box& bounds, double grid_size,
                        PlaneResult& result);
   bool Compute(const Noding& noding, PlaneResult& result);
@@ -101,8 +115,16 @@ class Dissolver {
   bool SetDepths(uint32_t outer, int32_t outside);
   void FindGrown();
 
-  std::vector<Item> _items;
-  std::vector<Item> _next_items;
+  std::vector<AreaItem> _items;
+  std::vector<AreaItem> _next_items;
+  AreaGroups _groups;
+  std::vector<uint32_t> _group_of;
+  std::vector<uint32_t> _group_ends;
+  std::vector<Job> _jobs;
+  std::unique_ptr<Dissolver> _worker;
+  std::vector<PlaneResult> _results;
+  PlaneResult _part;
+  PlaneResult _united;
   std::array<PlaneShapeZ, 2> _levels;
   std::optional<Point> _first_conflict;
   LineSet _lines;

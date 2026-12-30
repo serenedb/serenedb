@@ -156,31 +156,18 @@ std::optional<CoordinateReferenceSystem> CoordinateReferenceSystem::Identify(
     absl::StrCat(is_esri ? "ESRI:" : "EPSG:", source.srid)};
 }
 
-std::optional<CoordinateReferenceSystem> CoordinateReferenceSystem::ConvertTo(
-  CoordinateReferenceSystemType target) const {
-  using Format = irs::geo::CoordinateSystem::Format;
-  if (type == target && IsComplete()) {
+std::optional<CoordinateReferenceSystem> CoordinateReferenceSystem::ToProjJson()
+  const {
+  constexpr auto kFormat = irs::geo::CoordinateSystem::Format::ProjJson;
+  if (type == CoordinateReferenceSystemType::PROJJSON && IsComplete()) {
     return *this;
   }
-  const auto format = [&] -> std::optional<Format> {
-    switch (target) {
-      case CoordinateReferenceSystemType::PROJJSON:
-        return Format::ProjJson;
-      case CoordinateReferenceSystemType::WKT2_2019:
-        return Format::Wkt2;
-      default:
-        return std::nullopt;
-    }
-  }();
-  if (!format) {
-    return std::nullopt;
-  }
   if (const auto system = OgcSystemOf(GetIdentifier())) {
-    return CoordinateReferenceSystem{system->OgcText(*format)};
+    return CoordinateReferenceSystem{system->OgcText(kFormat)};
   }
   const auto system = irs::geo::CoordinateSystem::Find(srid);
   return system
-           ? std::optional{CoordinateReferenceSystem{system->Text(*format)}}
+           ? std::optional{CoordinateReferenceSystem{system->Text(kFormat)}}
            : std::nullopt;
 }
 

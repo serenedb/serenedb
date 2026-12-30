@@ -162,6 +162,7 @@ SELECT ST_Split('POINT(0 0)'::geometry, 'POINT(0 0)'::geometry);
 db error: ERROR: ST_Split cannot split points
 
 
+
 # A box cuts areas, also one that crosses itself.
 query
 SELECT ST_AsText(ST_Normalize(ST_ClipByBox2D('POLYGON((0 0, 10 10, 10 0, 0 10, 0 0))'::geometry, ST_MakeBox2D(ST_Point(-1, 2), ST_Point(4, 8))))) AS crossed, ST_AsText(ST_Normalize(ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 2, 8 8, 2 8, 2 2))'::geometry, ST_MakeBox2D(ST_Point(1, 1), ST_Point(5, 5))))) AS beside_a_hole, ST_IsEmpty(ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 2, 8 8, 2 8, 2 2))'::geometry, ST_MakeBox2D(ST_Point(3, 3), ST_Point(5, 5)))) AS in_a_hole;
@@ -222,3 +223,46 @@ SELECT ST_AsText(ST_Split('LINESTRING EMPTY'::geometry, 'POINT(1 2)'::geometry))
 ----
 no_line	no_polygon
 GEOMETRYCOLLECTION(LINESTRING EMPTY)	GEOMETRYCOLLECTION EMPTY
+
+
+# Lines without length node to nothing.
+query
+SELECT ST_IsEmpty(ST_Node('MULTILINESTRING((1 1, 1 1), (2 2, 2 2))'::geometry)) AS nothing;
+----
+nothing
+t
+
+
+# Vertices at one place are passed once.
+query
+SELECT ST_AsText(ST_Split('LINESTRING(0 0, 5 0, 5 0, 10 0)'::geometry, 'POINT(5 0)'::geometry)) AS inside, ST_AsText(ST_Split('LINESTRING(0 0, 0 0, 10 0)'::geometry, 'POINT(0 0)'::geometry)) AS at_the_start;
+----
+inside	at_the_start
+GEOMETRYCOLLECTION(LINESTRING(0 0,5 0),LINESTRING(5 0,10 0))	GEOMETRYCOLLECTION(LINESTRING(0 0,0 0,10 0))
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_Split('LINESTRING(0 0, 10 0, 10 0)'::geometry, 'POINT(10 0)'::geometry)) AS at_the_end;
+----
+at_the_end
+GEOMETRYCOLLECTION(LINESTRING(0 0,10 0),LINESTRING(10 0))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Split('LINESTRING(0 0, 10 0, 10 0)'::geometry, 'POINT(10 0)'::geometry)) AS at_the_end;
+----
+at_the_end
+GEOMETRYCOLLECTION(LINESTRING(0 0,10 0,10 0))
+
+
+# A row without a shape or a number has no parts.
+query
+SELECT id, count(part) AS parts FROM (VALUES (1, 'LINESTRING(0 0, 1 1)'::geometry, 5), (2, NULL, 5), (3, 'LINESTRING(0 0, 1 1)', NULL), (4, 'POINT(5 5)', 5)) AS t (id, shape, vertices) LEFT JOIN LATERAL ST_Subdivide(shape, vertices) AS part ON true GROUP BY id ORDER BY id;
+----
+id	parts
+1	1
+2	0
+3	0
+4	1

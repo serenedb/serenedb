@@ -62,6 +62,7 @@ SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="http://www.opengis.net/def/
 db error: ERROR: unknown spatial reference system
 
 
+
 skipif postgres
 query
 SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="http://www.opengis.net/def/crs/EPSG/0/4326"><gml:pos>1 2</gml:pos></gml:Point>')) AS uri, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:OGC:1.3:CRS84"><gml:pos>1 2 3</gml:pos></gml:Point>')) AS crs84, ST_AsText(ST_GeomFromGML('<gml:Polygon/>')) AS polygon, ST_AsText(ST_GeomFromGML('<gml:MultiGeometry><gml:geometryMembers><gml:Point><gml:pos>+1 .5</gml:pos></gml:Point></gml:geometryMembers></gml:MultiGeometry>')) AS members, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:coordinates>  1, 2   3,4  </gml:coordinates></gml:LineString>')) AS spaces;
@@ -75,6 +76,7 @@ query error
 SELECT ST_AsText(ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:Ring><gml:curveMember><gml:LineString><gml:posList>0 0 4 0 4 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember><gml:LineString><gml:posList>4 4 0 0</gml:posList></gml:LineString></gml:curveMember></gml:Ring></gml:exterior></gml:Polygon>')) AS ring_of_curves;
 ----
 db error: ERROR: invalid GML representation
+
 
 
 skipif postgres
@@ -556,6 +558,7 @@ SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W004.5
 db error: ERROR: invalid MARC21/XML: the field 034 needs all of its subfields d, e, f and g
 
 
+
 # A ring of KML that isn't closed is closed.
 query
 SELECT ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 9,0 9,9 0,9</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,1 2,2 1,2</coordinates></LinearRing></innerBoundaryIs></Polygon>')) AS flat, ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0,1 9,0,1 9,9,1 0,0,5</coordinates></LinearRing></outerBoundaryIs></Polygon>')) AS with_heights;
@@ -610,3 +613,124 @@ statement error
 SELECT ST_GeomFromKML('<MultiGeometry><Polygon><innerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></innerBoundaryIs></Polygon></MultiGeometry>');
 ----
 db error: ERROR: invalid KML: a polygon has 0 outer boundaries
+
+
+
+# A member may be a link to a shape of the document. PostGIS takes only links that stand in place of the shape itself.
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiPoint xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:pointMember><gml:Point gml:id="p1"><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember><gml:pointMember><gml:Point xlink:type="simple" xlink:href="#p1"/></gml:pointMember></gml:MultiPoint>')) AS shape;
+----
+shape
+MULTIPOINT((1 2),(1 2))
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiCurve xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:curveMember><gml:LineString gml:id="l1"><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember xlink:type="simple" xlink:href="#l1"/></gml:MultiCurve>')) AS member;
+----
+member
+MULTILINESTRING((1 2,3 4))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiCurve xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:curveMember><gml:LineString gml:id="l1"><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember xlink:type="simple" xlink:href="#l1"/></gml:MultiCurve>')) AS member;
+----
+member
+MULTILINESTRING((1 2,3 4),(1 2,3 4))
+
+
+# Numbers that are no coordinates.
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:coord><gml:X>1</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>')) AS coord;
+----
+coord
+POINT(1 2)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList srsDimension="4">1 2 3 4 5 6 7 8</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList srsDimension="4">1 2 3 4 5 6 7 8</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: a position of 4 numbers
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1,2 3,4</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1,2 3,4</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: "," follows a number
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1x</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1x</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>');
+----
+db error: ERROR: invalid GML: "1x" is not a number
+
+
+
+# A field 034 without coordinates gives no shape, and one with other letters is an error.
+query
+SELECT ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="a">a</subfield></datafield></record>')) AS no_coordinates, ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="a">a</subfield></datafield><datafield tag="034" ind1="0" ind2=" "><subfield code="d">W0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>')) AS in_the_second;
+----
+no_coordinates	in_the_second
+NULL	POINT(-16.5 48.75)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="d">X0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>');
+----
+db error: ERROR: parse error - invalid literal at 034$d: "X0163000"
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="d">X0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>');
+----
+db error: ERROR: invalid MARC21/XML: "X0163000" is not a coordinate of the field 034
+
+
+
+# A name of a system that leaves out its number.
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: unknown spatial reference system
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: "urn:ogc:def:crs:EPSG" is not a coordinate system it knows

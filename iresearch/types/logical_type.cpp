@@ -873,33 +873,6 @@ bool LogicalType::IsTemplated() const {
   return TypeVisitor::Contains(*this, LogicalTypeId::TEMPLATE);
 }
 
-bool LogicalType::SupportsRegularUpdate() const {
-  switch (id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::UNION:
-    case LogicalTypeId::VARIANT:
-    case LogicalTypeId::GEOMETRY:  // If geometry is shredded, its parts
-                                   // (lists/structs) can't be regularly
-                                   // updated.
-    case LogicalTypeId::GEOGRAPHY:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto& child_types = StructType::GetChildTypes(*this);
-      for (auto& entry : child_types) {
-        if (!entry.second.SupportsRegularUpdate()) {
-          return false;
-        }
-      }
-      return true;
-    }
-    default:
-      return true;
-  }
-}
-
 bool LogicalType::GetDecimalProperties(uint8_t& width, uint8_t& scale) const {
   switch (id()) {
     case LogicalTypeId::SQLNULL:
@@ -2200,14 +2173,6 @@ LogicalType LogicalType::GEOMETRY(const CoordinateReferenceSystem& crs) {
 
 LogicalType LogicalType::GEOGRAPHY() {
   return LogicalType(LogicalTypeId::GEOGRAPHY);
-}
-
-LogicalType LogicalType::GEOGRAPHY(std::string_view crs) {
-  return GeoTypeOf(LogicalTypeId::GEOGRAPHY, crs);
-}
-
-LogicalType LogicalType::GEOGRAPHY(const CoordinateReferenceSystem& crs) {
-  return GeoTypeOf(LogicalTypeId::GEOGRAPHY, crs);
 }
 
 LogicalType GeoType::WithCRS(const LogicalType& type, std::string_view crs) {

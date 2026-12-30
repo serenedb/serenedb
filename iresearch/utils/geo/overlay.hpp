@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/geo/dissolve.hpp"
 #include "iresearch/utils/geo/globe_window.hpp"
 #include "iresearch/utils/geo/line_graph.hpp"
@@ -138,6 +141,9 @@ class ShapeLayers {
   void Part(const Vertices& vertices) { _target->Part(vertices); }
   void End() noexcept {}
 
+  void Read(size_t shapes, Parallel parallel,
+            absl::FunctionRef<void(ShapeLayers&, size_t)> read);
+
   const std::array<PlaneShapeZ, 3>& All() const noexcept { return _layers; }
   const PlaneShape& Points() const noexcept { return _layers[0]; }
   const PlaneShape& Lines() const noexcept { return _layers[1]; }
@@ -182,15 +188,16 @@ class Overlay {
   void SetWindow(const GlobeWindow* window) noexcept { _window = window; }
 
   duckdb::string_t Unite(const ShapeLayers& shapes, double grid_size,
-                         ShapeWriter& writer);
+                         ShapeWriter& writer, Parallel parallel = Serial);
 
   void ComputePair(OverlayKind kind, const PlaneShape& left,
                    const PlaneShape& right, double grid_size,
                    PlaneResult& result);
   void UniteAreas(const PlaneShape& areas, double grid_size,
-                  PlaneResult& result);
+                  PlaneResult& result, Parallel parallel = Serial);
   void UniteLayers(const ShapeLayers& shapes, double grid_size,
-                   bool splits_areas, PlaneResult& result);
+                   bool splits_areas, PlaneResult& result,
+                   Parallel parallel = Serial);
   void SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
                   PlaneResult& result);
 

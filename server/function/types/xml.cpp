@@ -450,7 +450,8 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 std::string NodeToXml(xmlNode* node) {
-  if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE) {
+  if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE ||
+      node->type == XML_NAMESPACE_DECL) {
     const XmlString text{xmlXPathCastNodeToString(node)};
     if (!text) {
       ThrowNoMemoryForXml();

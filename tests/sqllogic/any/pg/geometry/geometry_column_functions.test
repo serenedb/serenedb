@@ -218,3 +218,28 @@ count
 
 statement ok
 DROP SCHEMA places;
+
+
+# A name that is missing in a row changes nothing.
+statement ok
+CREATE TABLE stations (id INTEGER, place GEOMETRY(Point, 3857));
+
+
+query
+SELECT * FROM (SELECT table_name, column_name, UpdateGeometrySRID(table_name, column_name, 4326) AS changed FROM (VALUES ('stations', NULL), (NULL, 'place'), ('stations', 'place')) AS t (table_name, column_name)) AS changes ORDER BY table_name NULLS FIRST, column_name NULLS FIRST;
+----
+table_name	column_name	changed
+NULL	place	NULL
+stations	NULL	NULL
+stations	place	public.stations.place SRID changed to 4326
+
+
+query
+SELECT srid FROM geometry_columns WHERE f_table_name = 'stations';
+----
+srid
+4326
+
+
+statement ok
+DROP TABLE stations;

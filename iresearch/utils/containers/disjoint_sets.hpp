@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -37,11 +38,15 @@ class DisjointSets {
   }
 
   uint32_t Find(uint32_t member) noexcept {
-    while (_parents[member] != member) {
-      _parents[member] = _parents[_parents[member]];
-      member = _parents[member];
+    while (true) {
+      const auto parent = Load(member);
+      const auto above = Load(parent);
+      if (parent == above) {
+        return parent;
+      }
+      Parent(member).store(above, std::memory_order_relaxed);
+      member = above;
     }
-    return member;
   }
 
   void Unite(uint32_t left, uint32_t right) noexcept {
@@ -50,7 +55,24 @@ class DisjointSets {
     _parents[std::max(left, right)] = std::min(left, right);
   }
 
+  void UniteShared(uint32_t left, uint32_t right) noexcept {
+    while ((left = Find(left)) != (right = Find(right))) {
+      auto higher = std::max(left, right);
+      if (Parent(higher).compare_exchange_strong(higher, std::min(left, right),
+                                                 std::memory_order_relaxed)) {
+        return;
+      }
+    }
+  }
+
  private:
+  std::atomic_ref<uint32_t> Parent(uint32_t member) noexcept {
+    return std::atomic_ref{_parents[member]};
+  }
+  uint32_t Load(uint32_t member) noexcept {
+    return Parent(member).load(std::memory_order_relaxed);
+  }
+
   ScratchVector<uint32_t> _parents;
 };
 

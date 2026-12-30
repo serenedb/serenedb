@@ -23,8 +23,10 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_overlay.hpp"
@@ -60,7 +62,7 @@ constexpr const char* NameOf(OverlayKind kind) {
     case OverlayKind::SymmetricDifference:
       return "ST_SymDifference";
   }
-  return "";
+  std::unreachable();
 }
 
 template<OverlayKind Kind>
@@ -228,23 +230,27 @@ void WrapShapes(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-struct GridData final : public FunctionData {
-  explicit GridData(double size) : size{size} {}
+struct UnionData final : public FunctionData {
+  UnionData(ClientContext& context, double grid_size)
+    : context{&context}, grid_size{grid_size} {}
 
   std::unique_ptr<FunctionData> Copy() const final {
-    return std::make_unique<GridData>(size);
+    return std::make_unique<UnionData>(*context, grid_size);
   }
 
   bool Equals(const FunctionData& other) const final {
-    return size == downCast<GridData>(other).size;
+    return grid_size == downCast<UnionData>(other).grid_size;
   }
 
-  double size;
+  ClientContext* context;
+  double grid_size;
 };
 
 void UniteLists(const Vector& lists, idx_t count, Vector& result,
                 const FunctionData* data) {
-  const auto grid_size = data ? downCast<GridData>(*data).size : -1;
+  const auto* const own = data ? &downCast<UnionData>(*data) : nullptr;
+  const auto parallel = irs::On(own ? own->context : nullptr);
+  const auto grid_size = own ? own->grid_size : -1;
   const irs::geo::GeometryRows rows{ListVector::GetChild(lists)};
   const auto entries = lists.Values<list_entry_t>();
   irs::geo::ResultColumn<string_t> out{result};
@@ -253,22 +259,24 @@ void UniteLists(const Vector& lists, idx_t count, Vector& result,
   ShapeLayers shapes;
   for (idx_t row = 0; row != count; ++row) {
     const auto entry = entries[row];
-    shapes.Clear();
-    bool found = false;
-    if (entry.IsValid()) {
-      const auto [offset, length] = entry.GetValue();
-      for (auto at = offset; at != offset + length; ++at) {
-        if (rows.IsValid(at)) {
-          GeometryRow{rows, at}.Read(shapes);
-          found = true;
-        }
-      }
+    const auto [offset, length] =
+      entry.IsValid() ? entry.GetValue() : list_entry_t{};
+    auto first = offset;
+    while (first != offset + length && !rows.IsValid(first)) {
+      ++first;
     }
-    if (found) {
-      out.Set(row, overlay.Unite(shapes, grid_size, writer));
-    } else {
+    if (first == offset + length) {
       out.SetNull(row);
+      continue;
     }
+    shapes.Clear();
+    shapes.Read(offset + length - first, parallel,
+                [&](ShapeLayers& part, size_t at) {
+                  if (rows.IsValid(first + at)) {
+                    GeometryRow{rows, first + at}.Read(part);
+                  }
+                });
+    out.Set(row, overlay.Unite(shapes, grid_size, writer, parallel));
   }
 }
 
@@ -316,11 +324,16 @@ void IntersectLists(const Vector& lists, idx_t count, Vector& result,
   }
 }
 
+std::unique_ptr<FunctionData> BindUnion(BindAggregateFunctionInput& input) {
+  GeoTypes::PropagateCRS(input);
+  return std::make_unique<UnionData>(input.GetClientContext(), -1);
+}
+
 std::unique_ptr<FunctionData> BindGrid(BindAggregateFunctionInput& input) {
   GeoTypes::PropagateCRS(input);
   const auto grid = input.GetConstant(1);
-  return std::make_unique<GridData>(grid.IsNull() ? -1
-                                                  : grid.GetValue<double>());
+  return std::make_unique<UnionData>(
+    input.GetClientContext(), grid.IsNull() ? -1 : grid.GetValue<double>());
 }
 
 }  // namespace
@@ -352,7 +365,7 @@ ScalarFunctionSet StUnionFun::GetFunctions() {
 
 AggregateFunctionSet UnionAggregateFun::GetFunctions() {
   AggregateFunctionSet set;
-  set.AddFunction(GeoListAggregate<UniteLists>());
+  set.AddFunction(GeoListAggregate<UniteLists>(BindUnion));
   auto on_grid = GeoListAggregate<UniteLists>(BindGrid);
   on_grid.GetSignature().AddParameter("gridsize", LogicalType::DOUBLE);
   set.AddFunction(std::move(on_grid));
@@ -360,7 +373,7 @@ AggregateFunctionSet UnionAggregateFun::GetFunctions() {
 }
 
 AggregateFunction StMemunionFun::GetFunction() {
-  return GeoListAggregate<UniteLists>();
+  return GeoListAggregate<UniteLists>(BindUnion);
 }
 
 ScalarFunction StUnaryunionFun::GetFunction() {

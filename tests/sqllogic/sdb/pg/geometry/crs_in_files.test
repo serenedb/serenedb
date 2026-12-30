@@ -71,5 +71,34 @@ none	GEOMETRY('OGC:CRS84')	POINT(1 2)
 srid	GEOMETRY('EPSG:3857')	POINT(1 2)
 
 
+# Arrow names it by a code, by a number, and by one that no registry has.
+
+statement ok
+COPY (SELECT ST_AsBinary('POINT(1 2)'::geometry) AS code, ST_AsBinary('POINT(1 2)'::geometry) AS number, ST_AsBinary('POINT(1 2)'::geometry) AS other_epsg, ST_AsBinary('POINT(1 2)'::geometry) AS other_esri) TO '${__TEST_DIR__}/cif_codes.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+  'code': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"EPSG:3857","crs_type":"authority_code"}'},
+  'number': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"3857","crs_type":"srid"}'},
+  'other_epsg': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"EPSG:999999","crs_type":"authority_code"}'},
+  'other_esri': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"ESRI:999999","crs_type":"authority_code"}'}});
+
+
+query
+SELECT typeof(code) AS code, typeof(number) AS number, typeof(other_epsg) AS other_epsg, typeof(other_esri) AS other_esri, ST_AsText(code) AS shape FROM read_arrow('${__TEST_DIR__}/cif_codes.arrows');
+----
+code	number	other_epsg	other_esri	shape
+GEOMETRY('EPSG:3857')	GEOMETRY('EPSG:3857')	GEOMETRY('EPSG:999999')	GEOMETRY('ESRI:999999')	POINT(1 2)
+
+
+statement ok
+COPY (SELECT '\x010100000000000000'::bytea AS cut) TO '${__TEST_DIR__}/cif_cut.arrows' (FORMAT ARROWS, FIELD_METADATA {'cut': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{}'}});
+
+
+statement error
+SELECT cut FROM read_arrow('${__TEST_DIR__}/cif_cut.arrows');
+----
+db error: ERROR: Skipping beyond end of binary data at position 5
+
+
+
 statement ok
 DROP TABLE cif_shapes;

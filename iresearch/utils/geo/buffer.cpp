@@ -79,6 +79,31 @@ bool MayInvert(std::span<const Point> ring, double distance,
          nearest.low.y - nearest.high.y <= 2 * distance;
 }
 
+bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
+  const auto corners = ring.size - 1;
+  const auto corner = [&](uint32_t at) {
+    return lines.At(ring.first + (at < corners ? at : at - corners));
+  };
+  int turns = 0;
+  int heading = 0;
+  for (uint32_t at = 0; at != corners; ++at) {
+    const auto from = corner(at);
+    const auto here = corner(at + 1);
+    const auto to = corner(at + 2);
+    const auto side = Side(from, here, to) * ring.source.area_on_right;
+    if (side > 0 || (side == 0 && (here.x - from.x) * (to.x - here.x) +
+                                      (here.y - from.y) * (to.y - here.y) <=
+                                    0)) {
+      return false;
+    }
+    if (const int east = (here.x > from.x) - (here.x < from.x); east != 0) {
+      turns += heading != 0 && east != heading;
+      heading = east;
+    }
+  }
+  return turns <= 2;
+}
+
 template<typename T, typename OnRun>
 void ForEachRun(std::span<const T> line, OnRun&& on_run) {
   constexpr size_t kVertices = 17;
@@ -315,6 +340,16 @@ void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {
   _curves.EndElement();
 }
 
+void Buffer::AddRingOf(const Line& curve, PlaneResult& result) const {
+  auto& rings = result.Rings();
+  for (uint32_t at = 0; at != curve.size; ++at) {
+    const auto step = curve.source.area_on_right > 0 ? at : curve.size - 1 - at;
+    rings.Add(_curves.lines.At(curve.first + step), 0);
+  }
+  rings.Close({.area_on_right = 1, .is_ring = true});
+  result.ClosePolygon(1);
+}
+
 void Buffer::Compute(const PlaneShape& shape, double distance,
                      const BufferStyle& style, PlaneResult& result) {
   _distance = distance;
@@ -329,8 +364,11 @@ void Buffer::Compute(const PlaneShape& shape, double distance,
   if (_curves.lines.Lines().empty()) {
     return;
   }
+  const auto curves = _curves.lines.Lines();
   if (runs == 1 && !_side.IsEmpty()) {
     std::swap(result, _side);
+  } else if (curves.size() == 1 && IsConvexArea(_curves.lines, curves[0])) {
+    AddRingOf(curves[0], result);
   } else {
     _dissolver.UniteCurves(_curves.lines, _curves.elements,
                            /*are_apart=*/distance < 0, result);

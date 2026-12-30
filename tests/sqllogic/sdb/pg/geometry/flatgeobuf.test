@@ -452,3 +452,77 @@ DROP VIEW fgb_grid_plain_view CASCADE;
 
 statement ok
 DROP TABLE fgb_all, fgb_grid, fgb_copy;
+
+
+# What COPY tells about the file it wrote.
+query
+COPY (SELECT i AS id, ST_Point(i, i) AS geom FROM generate_series(1, 5) AS s(i)) TO '${__TEST_DIR__}/fgb_stats.fgb' (RETURN_STATS);
+----
+filename	count	file_size_bytes	footer_size_bytes	column_statistics	partition_keys	extra_info
+<slt:ignore>/fgb_stats.fgb	5	960	NULL	{}	NULL	{}
+
+
+query
+SELECT octet_length(content) AS bytes, (SELECT count(*) FROM '${__TEST_DIR__}/fgb_stats.fgb') AS features FROM read_blob('${__TEST_DIR__}/fgb_stats.fgb');
+----
+bytes	features
+960	5
+
+
+# As an aggregate over the rows around each row, and over the parts of a union, each of which has other groups, or no rows: the
+# features are those of the same rows alone.
+statement ok
+CREATE TABLE fgb_stops AS SELECT i AS id, (i // 25)::TINYINT AS zone, 'stop ' || i % 5 AS name, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom FROM generate_series(0, 99) AS s(i);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE features <> (SELECT ST_AsFlatGeobuf(p) FROM (SELECT id, name, geom FROM fgb_stops WHERE id BETWEEN w.id - 20 AND w.id + 20 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsFlatGeobuf(q) OVER (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING) AS features FROM (SELECT id, name, geom FROM fgb_stops) AS q) AS w;
+----
+rows	others
+100	0
+
+
+query
+SELECT zone, ST_AsFlatGeobuf(q) = (SELECT ST_AsFlatGeobuf(p) FROM (SELECT * FROM fgb_stops WHERE fgb_stops.zone = q.zone ORDER BY id) AS p) AS same FROM (SELECT * FROM fgb_stops WHERE id < 50 UNION ALL SELECT * FROM fgb_stops WHERE id >= 50) AS q GROUP BY zone ORDER BY zone;
+----
+zone	same
+0	t
+1	t
+2	t
+3	t
+
+
+query
+SELECT ST_AsFlatGeobuf(q) = (SELECT ST_AsFlatGeobuf(p) FROM (SELECT * FROM fgb_stops WHERE id < 40 ORDER BY id) AS p) AS same FROM (SELECT * FROM fgb_stops WHERE id + zone < 0 UNION ALL SELECT * FROM fgb_stops WHERE id < 40 UNION ALL SELECT * FROM fgb_stops WHERE id + zone > 1000) AS q;
+----
+same
+t
+
+
+query
+SELECT ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, false) AS without_index, ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, true) AS with_index, ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, false, 'geom') AS named FROM (SELECT id, name, geom FROM fgb_stops) AS q;
+----
+without_index	with_index	named
+t	f	t
+
+
+# A row that is missing is no feature.
+query
+SELECT ST_AsFlatGeobuf(stop) = (SELECT ST_AsFlatGeobuf(s) FROM fgb_stops AS s WHERE id = 1) AS same FROM (VALUES (1), (-1)) AS wanted (id) LEFT JOIN fgb_stops AS stop USING (id);
+----
+same
+t
+
+
+# Numbers of 8 bits as a property and as an id, also in Geobuf and tiles.
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') = encode(ST_AsGeobuf(r), 'hex') AS geobuf, ST_AsMVT(q, 'stops', 4096, 'geom', 'id') = ST_AsMVT(r, 'stops', 4096, 'geom', 'id') AS tile
+FROM (SELECT 7::TINYINT AS n, 3::TINYINT AS id, 'POINT(1 2)'::geometry AS geom) AS q, (SELECT 7 AS n, 3 AS id, 'POINT(1 2)'::geometry AS geom) AS r;
+----
+geobuf	tile
+t	t
+
+
+statement ok
+DROP TABLE fgb_stops;

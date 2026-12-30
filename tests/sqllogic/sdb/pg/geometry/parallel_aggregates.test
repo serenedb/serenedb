@@ -128,3 +128,20 @@ rows	ids
 
 statement ok
 DROP TABLE cells, answers_of_one, answers_of_many, files_of_one, files_of_many, features CASCADE;
+
+
+# A tile of the rows around each row, with other keys in every row, is that of the same rows alone. PostGIS makes none.
+statement ok
+CREATE TABLE tile_stops AS SELECT i AS id, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom, ('{"key ' || i % 7 || '": ' || i || ', "name": "stop ' || i % 5 || '"}')::jsonb AS props FROM generate_series(1, 200) s(i);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE tile <> (SELECT ST_AsMVT(p) FROM (SELECT * FROM tile_stops WHERE id BETWEEN w.id - 40 AND w.id + 40 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsMVT(q) OVER (ORDER BY id ROWS BETWEEN 40 PRECEDING AND 40 FOLLOWING) AS tile FROM (SELECT * FROM tile_stops) AS q) AS w;
+----
+rows	others
+200	0
+
+
+statement ok
+DROP TABLE tile_stops;

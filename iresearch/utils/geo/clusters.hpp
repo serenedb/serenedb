@@ -25,6 +25,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -32,10 +33,10 @@
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
-#include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/point_clusters.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/utils/geo/triangulation.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
@@ -51,17 +52,10 @@ class NearShapes {
                                    double distance, int64_t fewest);
 
  private:
-  static constexpr uint32_t kNone = static_cast<uint32_t>(-1);
+  class Probe;
 
   bool HasPlace(uint32_t row) const noexcept { return !_boxes[row].IsEmpty(); }
-  void Load(uint32_t row, PlaneShape& shape) const;
-  bool AreNear(uint32_t row, uint32_t other);
-  template<typename OnNear>
-  void ForEachCandidate(uint32_t row, OnNear&& on_near);
-
-  void ClusterShapes(duckdb::ClientContext& context);
-  void ClusterPoints(duckdb::ClientContext& context);
-  void UniteDensePoints();
+  void ClusterShapes(size_t fewest, Parallel parallel);
   void AddNowhere(bool is_shape);
   void Number();
 
@@ -70,20 +64,16 @@ class NearShapes {
   std::vector<duckdb::string_t> _blobs;
   duckdb::StringHeap _heap;
   ShapeWriter _writer{_heap};
+  Box _bounds = Box::Nothing();
   bool _only_points = true;
   double _distance = 0;
-  int64_t _fewest = 0;
-  std::vector<uint8_t> _is_dense;
-  std::vector<uint32_t> _owner;
-  std::vector<int32_t> _numbers;
+  ScratchVector<uint8_t> _is_dense;
+  ScratchVector<uint32_t> _owner;
+  ScratchVector<int32_t> _numbers;
   containers::DisjointSets _clusters;
   EdgeTree _tree;
-  std::vector<EdgeTree::Node> _open;
   PlaneShape _shape;
-  PlaneShape _other;
-  uint32_t _loaded = kNone;
-  PlaneDistance _distances;
-  Triangulation _mesh;
+  PointClusters _points;
 };
 
 class CenterClusters {

@@ -272,7 +272,7 @@ class NearestPlanner {
   void Plan() {
     const auto shapes = ShapeDistance::Of(*_wanted.distance);
     const auto asking = SideThatAsks();
-    if (!shapes || !asking || !IsWorthIt(*asking)) {
+    if (!shapes || !asking || !IsWorthIt()) {
       return;
     }
     const auto& mine =
@@ -342,11 +342,7 @@ class NearestPlanner {
     return asking;
   }
 
-  bool IsWorthIt(JoinSide asking) const {
-    constexpr duckdb::idx_t kFewRows = 16;
-    if (RowsOf(asking) <= kFewRows) {
-      return false;
-    }
+  bool IsWorthIt() const {
     return _join->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
            !IsBetterByKeys(_context,
                            downCast<duckdb::LogicalComparisonJoin>(*_join));

@@ -163,6 +163,82 @@ bool FindInside(const PlaneShape& areas, const PlaneShape& other,
   return false;
 }
 
+class Closest {
+ public:
+  Closest(const PlaneShape& left, const PlaneShape& right, double enough,
+          double farthest, Nearest& nearest) noexcept
+    : _left{left}, _right{right}, _nearest{nearest}, _enough{enough} {
+    if (farthest > 0) {
+      const auto wide = farthest * (1 + 1e-12);
+      _limit = wide * wide;
+    }
+  }
+
+  double Limit() const noexcept { return _limit; }
+
+  bool Look(const EdgeTree::Leaf& left, const EdgeTree::Leaf& right,
+            bool may_cross) noexcept {
+    if (may_cross && left.connected && right.connected &&
+        FindCrossing(_left, left, _right, right, _nearest)) {
+      return true;
+    }
+    Use(NearestVertex(_left, left, _right, right, _limit), right,
+        /*vertex_is_left=*/true);
+    if (left.connected) {
+      Use(NearestVertex(_right, right, _left, left, _limit), left,
+          /*vertex_is_left=*/false);
+    }
+    return _nearest.distance <= _enough;
+  }
+
+ private:
+  void Use(const Candidate& candidate, const EdgeTree::Leaf& edges,
+           bool vertex_is_left) noexcept {
+    if (!(candidate.squared < _limit)) {
+      return;
+    }
+    _limit = candidate.squared;
+    const auto& vertices = vertex_is_left ? _left : _right;
+    const auto& other = vertex_is_left ? _right : _left;
+    const auto point = vertices.At(candidate.vertex);
+    const auto foot =
+      FootOf(point, other.At(candidate.edge),
+             other.At(candidate.edge + (edges.connected ? 1 : 0)));
+    _nearest = {.distance = foot.distance,
+                .left = vertex_is_left ? point : foot.at,
+                .right = vertex_is_left ? foot.at : point};
+    if (foot.distance == 0) {
+      _limit = 0;
+    }
+  }
+
+  const PlaneShape& _left;
+  const PlaneShape& _right;
+  Nearest& _nearest;
+  double _enough;
+  double _limit = kInfinity;
+};
+
+template<typename OnLeaf>
+bool AnyLeaf(const PlaneShape& shape, OnLeaf&& on_leaf) {
+  for (uint32_t at = 0; at != shape.Runs().size(); ++at) {
+    const auto& run = shape.Runs()[at];
+    const bool connected = run.role != Role::Point;
+    const auto edges = connected ? run.size - 1 : run.size;
+    for (uint32_t edge = 0; edge < edges; edge += EdgeTree::kFanout) {
+      if (on_leaf(EdgeTree::Leaf{
+            .first = run.first + edge,
+            .run = at,
+            .edges = std::min(EdgeTree::kFanout, edges - edge),
+            .connected = connected,
+          })) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
@@ -172,13 +248,19 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
       FindInside(right, left, nearest)) {
     return nearest;
   }
+  Closest closest{left, right, enough, farthest, nearest};
+  constexpr uint64_t kFewPairs = 256;
+  if (uint64_t{left.VertexCount()} * right.VertexCount() <= kFewPairs) {
+    const bool may_cross = left.Bounds().Meets(right.Bounds());
+    AnyLeaf(left, [&](const EdgeTree::Leaf& own) {
+      return AnyLeaf(right, [&](const EdgeTree::Leaf& other) {
+        return closest.Look(own, other, may_cross);
+      });
+    });
+    return nearest;
+  }
   const auto& left_tree = left.Tree();
   const auto& right_tree = right.Tree();
-  auto limit = kInfinity;
-  if (farthest > 0) {
-    const auto wide = farthest * (1 + 1e-12);
-    limit = wide * wide;
-  }
   const auto farther = [](const Pair& a, const Pair& b) {
     return a.bound > b.bound;
   };
@@ -186,7 +268,7 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
                         const EdgeTree::Node& right_node) {
     const auto bound =
       left_tree.BoxOf(left_node).SquaredDistance(right_tree.BoxOf(right_node));
-    if (bound < limit || bound == 0) {
+    if (bound < closest.Limit() || bound == 0) {
       _pairs.push_back({bound, left_node, right_node});
       absl::c_push_heap(_pairs, farther);
     }
@@ -197,7 +279,7 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
     absl::c_pop_heap(_pairs, farther);
     const auto pair = _pairs.back();
     _pairs.pop_back();
-    if (pair.bound >= limit) {
+    if (pair.bound >= closest.Limit()) {
       break;
     }
     if (pair.left.level != 0 || pair.right.level != 0) {
@@ -212,38 +294,9 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
       }
       continue;
     }
-    const auto& left_leaf = left_tree.LeafOf(pair.left);
-    const auto& right_leaf = right_tree.LeafOf(pair.right);
-    if (pair.bound == 0 && left_leaf.connected && right_leaf.connected &&
-        FindCrossing(left, left_leaf, right, right_leaf, nearest)) {
-      return nearest;
-    }
-    const auto use = [&](const PlaneShape& vertices, const PlaneShape& edges,
-                         const EdgeTree::Leaf& edge_leaf,
-                         const Candidate& candidate, bool vertex_is_left) {
-      if (!(candidate.squared < limit)) {
-        return;
-      }
-      limit = candidate.squared;
-      const auto point = vertices.At(candidate.vertex);
-      const auto foot =
-        FootOf(point, edges.At(candidate.edge),
-               edges.At(candidate.edge + (edge_leaf.connected ? 1 : 0)));
-      nearest = {.distance = foot.distance,
-                 .left = vertex_is_left ? point : foot.at,
-                 .right = vertex_is_left ? foot.at : point};
-      if (foot.distance == 0) {
-        limit = 0;
-      }
-    };
-    use(left, right, right_leaf,
-        NearestVertex(left, left_leaf, right, right_leaf, limit), true);
-    if (left_leaf.connected) {
-      use(right, left, left_leaf,
-          NearestVertex(right, right_leaf, left, left_leaf, limit), false);
-    }
-    if (nearest.distance <= enough) {
-      return nearest;
+    if (closest.Look(left_tree.LeafOf(pair.left), right_tree.LeafOf(pair.right),
+                     /*may_cross=*/pair.bound == 0)) {
+      break;
     }
   }
   return nearest;

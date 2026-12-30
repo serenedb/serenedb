@@ -30,9 +30,6 @@ namespace irs::flatgeobuf {
 void SetSystem(const duckdb::LogicalType& type, Header& header) {
   using duckdb::CoordinateReferenceSystem;
   header.srid = duckdb::GeoType::GetSrid(type);
-  if (header.srid == 0 && type.id() == duckdb::LogicalTypeId::GEOGRAPHY) {
-    header.srid = CoordinateReferenceSystem::kWgs84;
-  }
   if (const auto* crs = duckdb::GeoType::GetCRS(type);
       crs &&
       crs->GetType() == duckdb::CoordinateReferenceSystemType::WKT2_2019) {

@@ -34,6 +34,10 @@ using duckdb::GeometryShape;
 using duckdb::GeometryType;
 using duckdb::idx_t;
 
+void ShapeWriter::Expect(size_t bytes) {
+  containers::ReserveMore(_bytes, bytes);
+}
+
 char* ShapeWriter::Reserve(size_t bytes) {
   const auto size = _bytes.size();
   if (size + bytes > _bytes.capacity()) {

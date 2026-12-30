@@ -154,3 +154,10 @@ array_agg
 
 statement ok
 DROP TABLE geo_arrays_all_types;
+
+# A list of one system is a list of it, also when the type gives its length.
+query
+SELECT ST_SRID((ARRAY['SRID=4326;POINT(1 2)', 'SRID=4326;POINT(3 4)']::geometry[2])[1]) AS srid_of_two, ST_SRID((ARRAY['SRID=4326;POINT(1 2)']::geometry[])[1]) AS srid, ST_AsText((ARRAY['SRID=4326;POINT(1 2)', 'SRID=4326;POINT(3 4)']::geometry[2])[2]) AS second;
+----
+srid_of_two	srid	second
+4326	4326	POINT(3 4)

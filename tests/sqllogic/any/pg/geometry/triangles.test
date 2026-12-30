@@ -50,6 +50,7 @@ db error: ERROR: ST_DelaunayTriangles cannot return a TIN
 HINT: flags 0 returns the triangles as polygons.
 
 
+
 # PostGIS overlooks some vertices that are nearer than the tolerance.
 onlyif postgres
 query
@@ -195,9 +196,20 @@ SELECT ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 5, 0);
 db error: ERROR: ST_GeneratePoints takes a seed above 0, not 0
 
 
+
 # Points that are the same have no border between them.
 query
 SELECT ST_AsText(ST_VoronoiPolygons('MULTIPOINT(1 1, 1 1)'::geometry)) AS cells, ST_AsText(ST_VoronoiLines('LINESTRING(1 1, 1 1, 1 1)'::geometry)) AS of_a_line, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1, 1 1)'::geometry)) AS of_points, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1)'::geometry)) AS of_one, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1.0001)'::geometry, 0.1)) AS too_near;
 ----
 cells	of_a_line	of_points	of_one	too_near
 GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY
+
+
+# A row without points has no cells.
+query
+SELECT id, ST_AsText(ST_Normalize(ST_VoronoiLines(points))) AS border, ST_NumGeometries(ST_VoronoiPolygons(points)) AS cells FROM (VALUES (1, 'MULTIPOINT(0 0, 10 0)'::geometry), (2, NULL), (3, 'MULTIPOINT(0 0, 0 10)')) AS t (id, points) ORDER BY id;
+----
+id	border	cells
+1	MULTILINESTRING((5 -10,5 10))	2
+2	NULL	NULL
+3	MULTILINESTRING((-10 5,10 5))	2

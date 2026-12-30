@@ -42,6 +42,8 @@ class ShapeWriter {
  public:
   explicit ShapeWriter(duckdb::StringHeap& heap) noexcept : _heap{heap} {}
 
+  void Expect(size_t bytes);
+
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
   void Part(const Vertices& vertices);
   void End() noexcept {}

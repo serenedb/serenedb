@@ -95,3 +95,12 @@ SELECT ST_AsText(ST_CoverageUnion(ARRAY['POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::ge
 ----
 twice_the_same	overlapping
 POLYGON((1 0,0 0,0 1,1 1,1 0))	POLYGON((0 0,0 1,1 1,2 1,2 0,1 0,0 0))
+
+
+# A gap width, a distance or a strategy that is missing gives no result.
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom, NULL) OVER ()) AS no_gap_width, ST_AsText(ST_CoverageClean(geom, 0, NULL) OVER ()) AS no_distance, ST_AsText(ST_CoverageClean(geom, 0, -1, NULL) OVER ()) AS no_strategy FROM parts WHERE id < 3 ORDER BY id
+----
+id	no_gap_width	no_distance	no_strategy
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL

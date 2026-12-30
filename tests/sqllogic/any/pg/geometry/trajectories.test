@@ -143,3 +143,44 @@ SELECT round(ST_Length2DSpheroid('LINESTRING Z (0 0 0, 1 1 100000)'::geometry, '
 ----
 without_heights
 156899.568289
+
+
+# A track of one vertex or without vertices. PostGIS needs two vertices.
+onlyif postgres
+statement error
+SELECT ST_ClosestPointOfApproach(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry);
+----
+db error: ERROR: Both input lines must have at least 2 points
+
+
+
+skipif postgres
+query
+SELECT ST_ClosestPointOfApproach(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry) AS time, round(ST_DistanceCPA(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry)::numeric, 6) AS distance;
+----
+time	distance
+5	5.830952
+
+
+onlyif postgres
+statement error
+SELECT ST_CPAWithin('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry, 5);
+----
+db error: ERROR: Both input lines must have at least 2 points
+
+
+
+skipif postgres
+query
+SELECT ST_ClosestPointOfApproach('LINESTRING M EMPTY'::geometry, 'LINESTRING M (0 0 0, 10 0 10)'::geometry) AS time, ST_DistanceCPA('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry) AS distance, ST_CPAWithin('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry, 5) AS near;
+----
+time	distance	near
+NULL	NULL	f
+
+
+# Only a point can be inside a circle.
+query
+SELECT ST_PointInsideCircle('LINESTRING(0 0, 1 1)'::geometry, 0, 0, 5) AS line, ST_PointInsideCircle('POINT EMPTY'::geometry, 0, 0, 5) AS nowhere, ST_PointInsideCircle('POINT(1 1)'::geometry, 0, 0, 5) AS inside;
+----
+line	nowhere	inside
+NULL	NULL	t

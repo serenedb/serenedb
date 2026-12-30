@@ -543,6 +543,74 @@ db error: ERROR: Only lon/lat coordinate systems are supported in geography
 
 
 
+statement error
+SELECT 'POINT(1 2)'::geometry(Pointy);
+----
+db error: ERROR: Invalid geometry type modifier: pointy
+
+
+
+# PostGIS takes another number in place of one above the largest.
+onlyif postgres
+statement ok
+CREATE TEMP TABLE wrong (g geometry(Point, 1000000));
+
+
+onlyif postgres
+query
+SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'wrong'::regclass AND attname = 'g';
+----
+type
+geometry(Point,999001)
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geometry(Point, 1000000));
+----
+db error: ERROR: SRID 1000000 is above the largest one, 999999
+
+
+
+# A cast to another limit still checks every row that a filter looks at.
+statement ok
+CREATE TABLE mixed (id INTEGER, shape GEOMETRY, place GEOMETRY(Point, 4326));
+
+
+statement ok
+INSERT INTO mixed VALUES (1, 'POINT(1 2)', 'SRID=4326;POINT(1 2)'), (2, 'LINESTRING(0 0, 1 1)', 'SRID=4326;POINT(3 4)'), (3, 'POINT(3 4)', NULL);
+
+
+query
+SELECT id FROM mixed WHERE place::geometry = 'SRID=4326;POINT(1 2)'::geometry OR place::geometry(Geometry, 4326) = 'SRID=4326;POINT(3 4)'::geometry ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM mixed WHERE place::geography = 'SRID=4326;POINT(3 4)'::geography ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id FROM mixed WHERE id <> 2 AND shape::geometry(Geometry) = 'POINT(1 2)'::geometry ORDER BY id;
+----
+id
+1
+
+
+statement error Geometry type \(LineString\) does not match column type \(Point\)
+SELECT id FROM mixed WHERE shape::geometry(Point) = 'POINT(1 2)'::geometry ORDER BY id;
+
+
+statement ok
+DROP TABLE mixed;
+
+
 query
 SELECT postgis_version() LIKE '3.%' AS version, postgis_lib_version() LIKE '3.%' AS lib, postgis_full_version() LIKE 'POSTGIS="3.%' AS full_version, postgis_full_version() LIKE '% PGSQL="180" %' AS postgresql;
 ----

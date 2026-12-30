@@ -148,10 +148,8 @@ class BoxTree {
   static void Fill(Node* nodes, uint32_t count, uint32_t children,
                    BoxAt&& box_at, Parallel parallel) {
     constexpr uint32_t kNodesPerTask = 1024;
-    parallel((count - 1) / kNodesPerTask + 1, [&](size_t task) {
-      const auto begin = static_cast<uint32_t>(task) * kNodesPerTask;
-      const auto end = std::min(count, begin + kNodesPerTask);
-      for (auto at = begin; at != end; ++at) {
+    ForEachRange(parallel, count, kNodesPerTask, [&](size_t begin, size_t end) {
+      for (auto at = static_cast<uint32_t>(begin); at != end; ++at) {
         const auto first = at * kFanout;
         const auto size = std::min(kFanout, children - first);
         auto& node = nodes[at];

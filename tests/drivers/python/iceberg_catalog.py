@@ -20,6 +20,7 @@ class Catalog:
         self.metadata = metadata or self.without_manifests()
         self.replies: dict[tuple[str, str], list[tuple[int, dict]]] = {}
         self.requests: list[tuple[str, str, dict]] = []
+        self.on_commit = lambda: None
         catalog = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -75,6 +76,7 @@ class Catalog:
         if method == "POST" and path == TABLE:
             for update in body["updates"]:
                 self.commit(update)
+            self.on_commit()
         if path == TABLE:
             return 200, self.table()
         return 404, {"error": {"message": f"no {method} {path}", "type": "NotFoundException", "code": 404}}

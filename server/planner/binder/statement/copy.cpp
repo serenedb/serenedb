@@ -954,8 +954,10 @@ bool IsDataFileFormat(const std::string& format) {
   return false;
 }
 
-const CopyFunction& FormatOf(const sdb::catalog::Lookup& lookup,
-                             const CopyInfo& info) {
+}  // namespace
+
+const CopyFunction& Binder::ResolveCopyFunction(const CopyInfo& info) {
+  const auto& lookup = GetLookup();
   using sdb::catalog::CopyFormatDefinition;
   using sdb::catalog::NameSet;
   const QualifiedName name{Identifier{info.format}};
@@ -970,12 +972,6 @@ const CopyFunction& FormatOf(const sdb::catalog::Lookup& lookup,
                 : sdb::catalog::Builtins::Get()
                     .Get<CopyFormatDefinition>("text")
                     .function;
-}
-
-}  // namespace
-
-const CopyFunction& Binder::ResolveCopyFunction(const CopyInfo& info) {
-  return FormatOf(GetLookup(), info);
 }
 
 void Binder::BindCopyOptions(CopyInfo& info) {

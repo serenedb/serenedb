@@ -113,6 +113,9 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
       }
     }
     for (auto& kv : input.named_parameters) {
+      if (IsReadCompressionOption(kv.first, true)) {
+        continue;
+      }
       if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
         continue;
       }

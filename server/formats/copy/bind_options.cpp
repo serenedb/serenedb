@@ -24,7 +24,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "server/formats/copy/options.hpp"
-#include "server/formats/multi_file/table_function.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
@@ -42,19 +41,19 @@ std::unique_ptr<duckdb::CopyInfo> BindCopyOptions(
 duckdb::FileCompressionType BindCopyFromStdin(
   duckdb::ClientContext& context, duckdb::CopyInfo& info,
   std::optional<duckdb::CopyFormat> native) {
-  bool alias = native && *native != duckdb::CopyFormat::BINARY;
+  bool alias = native && duckdb::HasFileCompressionAlias(*native);
   ConnectionContext::Get(context).RunFunctionInTransaction([&] {
     auto binder = duckdb::Binder::CreateBinder(context);
     binder->BindCopyOptions(info);
     if (!native && info.options.contains("compression")) {
-      alias = duckdb::TableFunctionMultiFileWrapper::UsesFileCompressionAlias(
-        binder->ResolveCopyFunction(info));
+      alias = binder->ResolveCopyFunction(info).compression_is_file_compression;
     }
   });
   auto& fs = duckdb::FileSystem::GetFileSystem(context);
   auto compression = duckdb::TakeReadCompression(info.options, alias, fs);
   if (native) {
-    auto options = duckdb::ParseCopyFormatOptions(*native, fs, info.options);
+    auto options =
+      duckdb::ParseCopyFormatOptions(*native, true, info.options, fs);
     duckdb::CheckCopyFormatOptions(options, true);
   }
   return std::move(compression)

@@ -78,8 +78,9 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
                           input.table_function.GetName().GetIdentifierName());
   }
   OpenFileInfo file(StringValue::Get(input.inputs[0]));
-  if (auto mode = TakeReadCompression(input.named_parameters, compression_alias,
-                                      FileSystem::GetFileSystem(context))) {
+  if (auto mode =
+        ParseReadCompression(input.named_parameters, compression_alias,
+                             FileSystem::GetFileSystem(context))) {
     file.SetReadCompression(*mode);
   }
   sdb::ConnectionContext::Get(context).CheckFileAccess(

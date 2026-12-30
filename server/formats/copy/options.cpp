@@ -1274,16 +1274,16 @@ void ThrowCopyError(std::string_view sqlstate, std::string_view message,
 }
 
 CopyFormatOptions ParseCopyFormatOptions(
-  CopyFormat format, optional_ptr<FileSystem> input_fs,
-  const identifier_map_t<std::vector<Value>>& options) {
-  const bool from = input_fs != nullptr;
+  CopyFormat format, bool from,
+  const identifier_map_t<std::vector<Value>>& options,
+  optional_ptr<FileSystem> codecs) {
   const auto dialect = CopyDialect::ForPostgres(format, from);
   CopyFormatOptions result;
   result.format = format;
   result.delimiter = dialect.default_delimiter;
   result.null_str = dialect.default_null;
   bool escape_set = false;
-  const bool alias = format != CopyFormat::BINARY;
+  const bool alias = HasFileCompressionAlias(format);
   const auto apply = [&](const auto& entry) {
     if (from && IsReadCompressionOption(entry.first, alias)) {
       return;
@@ -1304,7 +1304,7 @@ CopyFormatOptions ParseCopyFormatOptions(
     }
   }
   if (from && result.foreign.empty()) {
-    result.compression = ParseReadCompression(options, alias, *input_fs)
+    result.compression = ParseReadCompression(options, alias, *codecs)
                            .value_or(FileCompressionType::AUTO_DETECT);
   }
   if (format == CopyFormat::CSV && !escape_set) {

@@ -1352,7 +1352,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, info);
   const auto options = duckdb::ParseCopyFormatOptions(
-    NativeCopyFormat(format), nullptr, bound_info->options);
+    NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
   auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
   query->query = std::move(statement->query);

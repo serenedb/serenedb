@@ -323,6 +323,7 @@ static BoundStatement CopyToGeoJSONPlan(Binder& binder, CopyStatement& stmt) {
 //! reader binds every file against those columns instead of auto-detecting a
 //! schema
 static void SetJSONCopyFromFunction(CopyFunction& function, Identifier name) {
+  function.compression_is_file_compression = true;
   function.copy_from_bind = TableFunctionMultiFileWrapper::MultiFileBindCopy;
   function.copy_from_function = JSONFunctions::GetJSONTableFunction(
     std::move(name), std::make_shared<JSONScanInfo>(
@@ -449,7 +450,7 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
     }
   }
   const auto options =
-    ParseCopyFormatOptions(CopyFormat::CSV, nullptr, file_options);
+    ParseCopyFormatOptions(CopyFormat::CSV, false, file_options);
   CheckCopyCompression(options.compression, options.compression_level);
   result->compression = options.compression;
   result->compression_level = options.compression_level;

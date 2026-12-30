@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/file_columns.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/parquet/multi_file_info.hpp"
@@ -142,6 +143,9 @@ static std::unique_ptr<FunctionData> ReadSingleParquetFileBind(
   // reader
   ParquetOptions options(context);
   for (auto& kv : input.named_parameters) {
+    if (IsReadCompressionOption(kv.first, false)) {
+      continue;
+    }
     ParquetScanFunction::ParseOption(context, kv.first, kv.second, options);
   }
   result->options = std::move(options);

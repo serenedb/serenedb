@@ -47,6 +47,10 @@ enum class CopyFormat : uint8_t {
   BINARY,
 };
 
+constexpr bool HasFileCompressionAlias(CopyFormat format) {
+  return format != CopyFormat::BINARY;
+}
+
 enum class CopyLogVerbosity : uint8_t {
   DEFAULT,
   VERBOSE,
@@ -288,8 +292,9 @@ InvalidInputException CopyError(std::string_view sqlstate,
                                  std::string_view hint = {});
 
 CopyFormatOptions ParseCopyFormatOptions(
-  CopyFormat format, optional_ptr<FileSystem> input_fs,
-  const identifier_map_t<std::vector<Value>>& options);
+  CopyFormat format, bool from,
+  const identifier_map_t<std::vector<Value>>& options,
+  optional_ptr<FileSystem> codecs = nullptr);
 
 void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 

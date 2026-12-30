@@ -690,8 +690,8 @@ TEST(CopyFieldsTest, BinaryRejectsTextAndCsvOptionSpellings) {
     duckdb::identifier_map_t<std::vector<duckdb::Value>> options;
     options[key].emplace_back("x");
     return ErrorOf([&] {
-      duckdb::ParseCopyFormatOptions(CopyFormat::BINARY,
-                                     irs::Runtime::Get().Files(), options);
+      duckdb::ParseCopyFormatOptions(CopyFormat::BINARY, true, options,
+                                     irs::Runtime::Get().Files());
     });
   };
   for (const auto key : {"delim", "sep", "separator"}) {

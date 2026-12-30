@@ -57,11 +57,11 @@ namespace sdb::connector {
 namespace {
 
 duckdb::CopyFormatOptions CheckBinaryOptions(
-  const duckdb::CopyInfo& info,
-  duckdb::optional_ptr<duckdb::FileSystem> input_fs) {
+  const duckdb::CopyInfo& info, bool from,
+  duckdb::optional_ptr<duckdb::FileSystem> codecs = nullptr) {
   auto options = duckdb::ParseCopyFormatOptions(duckdb::CopyFormat::BINARY,
-                                                input_fs, info.options);
-  duckdb::CheckCopyFormatOptions(options, input_fs != nullptr);
+                                                from, info.options, codecs);
+  duckdb::CheckCopyFormatOptions(options, from);
   return options;
 }
 
@@ -115,7 +115,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   const std::vector<duckdb::LogicalType>& sql_types) {
   irs::pg::CheckColumnCount(sql_types.size());
   return std::make_unique<PgBinaryCopyBindData>(
-    sql_types, CheckBinaryOptions(input.info, nullptr).compression_level);
+    sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }
 
 struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
@@ -256,8 +256,8 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
   std::vector<duckdb::Identifier>& expected_names,
   std::vector<duckdb::LogicalType>& expected_types) {
   auto rules = std::make_shared<duckdb::CopyFromRules>();
-  rules->options =
-    CheckBinaryOptions(input.info, duckdb::FileSystem::GetFileSystem(context));
+  rules->options = CheckBinaryOptions(
+    input.info, true, duckdb::FileSystem::GetFileSystem(context));
   rules->table = input.info.table.name.GetIdentifierName();
   rules->names = CopyNames(expected_names);
   return duckdb::TableFunctionMultiFileWrapper::MultiFileBindCopyRules(

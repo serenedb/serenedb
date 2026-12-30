@@ -244,6 +244,7 @@ class CopyFunction : public Function {
   copy_desired_batch_size_t desired_batch_size = nullptr;
   copy_from_bind_t copy_from_bind = nullptr;
   TableFunction copy_from_function;
+  bool compression_is_file_compression = false;
   std::string extension;
   bool parallel_sink = false;
 };

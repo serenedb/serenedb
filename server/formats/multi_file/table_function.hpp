@@ -597,8 +597,6 @@ class TableFunctionMultiFileWrapper {
     TableFunction single_file_function,
     TableFunctionMultiFileSettings settings);
 
-  static bool UsesFileCompressionAlias(const CopyFunction& function);
-
   //! Binds a COPY ... FROM over the wrapped function - assign this to
   //! CopyFunction::copy_from_bind, together with the wrapped multi-file
   //! function as CopyFunction::copy_from_function

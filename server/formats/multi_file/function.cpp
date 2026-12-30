@@ -2649,13 +2649,6 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBind(
     WrapAs(input.table_function.function_info));
 }
 
-bool TableFunctionMultiFileWrapper::UsesFileCompressionAlias(
-  const CopyFunction& function) {
-  auto info = dynamic_cast<const TableFunctionMultiFileInfo*>(
-    function.copy_from_function.function_info.get());
-  return info && info->settings.compression_is_file_compression;
-}
-
 std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(
   ClientContext& context, CopyFromFunctionBindInput& input,
   std::vector<Identifier>& expected_names,

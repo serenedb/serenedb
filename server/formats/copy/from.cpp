@@ -80,10 +80,10 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   bool end_marker_stripped) {
   const bool infer_csv =
     format == CopyFormat::CSV && input.info.is_format_auto_detected;
-  auto options = infer_csv ? CopyFormatOptions{}
-                           : ParseCopyFormatOptions(
-                               format, FileSystem::GetFileSystem(context),
-                               input.info.options);
+  auto options = infer_csv
+                   ? CopyFormatOptions{}
+                   : ParseCopyFormatOptions(format, true, input.info.options,
+                                            FileSystem::GetFileSystem(context));
   if (infer_csv || !options.foreign.empty()) {
     auto info = input.info.Copy();
     DuckDBDefaults(*info);

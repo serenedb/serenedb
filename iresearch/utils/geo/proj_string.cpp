@@ -1037,7 +1037,7 @@ void Writer::Datum(const ProjectionSpec& spec) {
   }
   const auto* shift = datum.MainShift(spec.area);
   if (!shift) {
-    if (ellipsoid != std::end(kEllipsoids) && ellipsoid->name == "GRS80") {
+    if (ellipsoid && ellipsoid->name == "GRS80") {
       Add("towgs84", "0,0,0,0,0,0,0");
     }
     return;

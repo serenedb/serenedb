@@ -104,9 +104,20 @@ ListIngest::ListIngest(const duckdb::LogicalType& type, bool borrow,
 }
 
 void ListIngest::AddNulls(duckdb::idx_t count) {
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    _codes.push_back(NullCode());
+  const auto base = _codes.size();
+  _codes.resize(base + count);
+  NumberNulls(std::span{_codes}.subspan(base));
+}
+
+void ListIngest::NumberNulls(std::span<uint64_t> codes) {
+  if (!_sequence) {
+    absl::c_fill(codes, _last_code);
+    return;
   }
+  absl::c_iota(codes, _next_code);
+  _ends.insert(_ends.end(), codes.size(), _running);
+  _next_code += codes.size();
+  _last_code = _next_code - 1;
 }
 
 void ListIngest::Add(const duckdb::Vector& vec, duckdb::idx_t off,
@@ -251,22 +262,30 @@ void ListIngest::AddTrackedRows(const duckdb::Vector& vec,
   _sequence = _sequence && _lookups.size() == lists;
 }
 
-size_t ListIngest::ReadRows(const duckdb::UnifiedVectorFormat& parent,
-                            const duckdb::list_entry_t* entries,
-                            bool is_tracked, duckdb::idx_t off,
-                            std::span<RowKind> kinds, duckdb::sel_t* lookups) {
-  size_t count = 0;
-  const duckdb::list_entry_t* previous = nullptr;
-  for (auto& kind : kinds) {
-    const auto row = off++;
-    const auto idx = parent.sel->get_index(row);
+void ListIngest::ReadRuns(const duckdb::UnifiedVectorFormat& parent,
+                          const duckdb::list_entry_t* entries, bool is_tracked,
+                          duckdb::idx_t off, size_t count, Block& block) {
+  size_t runs = 0;
+  size_t lookups = 0;
+  size_t nulls = 0;
+  auto last_kind = RunKind::Null;
+  const auto* last_list = block.last_list;
+  const auto open = [&](size_t begin, RunKind kind) {
+    block.runs[runs++] = {.begin = static_cast<uint16_t>(begin), .kind = kind};
+    last_kind = kind;
+  };
+  for (size_t i = 0; i < count; ++i) {
+    const auto idx = parent.sel->get_index(off + i);
     if (!parent.validity.RowIsValid(idx)) {
-      kind = RowKind::Null;
+      ++nulls;
+      if (runs == 0 || (_sequence && last_kind != RunKind::Null)) {
+        open(i, RunKind::Null);
+      }
       continue;
     }
     if (is_tracked) {
       if (IsKnown(idx)) {
-        kind = RowKind::Known;
+        open(i, RunKind::Known);
         continue;
       }
       if (idx >= _source_codes.size()) {
@@ -275,19 +294,23 @@ size_t ListIngest::ReadRows(const duckdb::UnifiedVectorFormat& parent,
       _source_codes[idx].source = _source_number;
     }
     const auto& entry = entries[idx];
-    const auto* before = std::exchange(previous, &entry);
+    const auto* before = std::exchange(last_list, &entry);
     if (entry.length > STANDARD_VECTOR_SIZE) {
-      kind = RowKind::TooLong;
-    } else if (!is_tracked && before && before->length == entry.length &&
-               _keys.Equal(ListKeys::kSource, before->offset, entry.offset,
-                           entry.length)) {
-      kind = RowKind::Repeats;
-    } else {
-      kind = RowKind::LookUp;
-      lookups[count++] = static_cast<duckdb::sel_t>(row);
+      open(i, RunKind::TooLong);
+    } else if (is_tracked || !before || before->length != entry.length ||
+               !_keys.Equal(ListKeys::kSource, before->offset, entry.offset,
+                            entry.length)) {
+      block.lookups[lookups++] = static_cast<duckdb::sel_t>(off + i);
+      open(i, RunKind::LookUp);
+    } else if (last_kind == RunKind::Null) {
+      open(i, RunKind::Repeats);
     }
   }
-  return count;
+  block.runs[runs].begin = static_cast<uint16_t>(count);
+  block.run_count = runs;
+  block.lookup_count = lookups;
+  block.null_count = nulls;
+  block.last_list = last_list;
 }
 
 std::span<const duckdb::hash_t> ListIngest::HashRows(
@@ -347,36 +370,47 @@ void ListIngest::AddRows(const duckdb::Vector& vec,
     AddTrackedRows(vec, parent, entries, off, codes);
     return;
   }
-  std::array<RowKind, kHashedTogether> kinds;
-  std::array<duckdb::sel_t, kHashedTogether> lookups;
-  for (duckdb::idx_t at = 0; at < count;) {
-    const auto block =
-      std::span{kinds}.first(std::min(kinds.size(), count - at));
-    const auto looked_up =
-      ReadRows(parent, entries, is_tracked, off + at, block, lookups.data());
-    auto hash = HashRows(vec, std::span{lookups}.first(looked_up)).begin();
-    uint64_t list_code = 0;
-    for (const auto kind : block) {
-      const auto idx = parent.sel->get_index(off + at);
-      auto& code = codes[at++];
-      if (kind == RowKind::Null) {
-        code = NullCode();
-        continue;
+  Block block;
+  uint64_t list_code = 0;
+  for (duckdb::idx_t at = 0; at < count; at += kHashedTogether) {
+    const auto rows = std::min<size_t>(kHashedTogether, count - at);
+    ReadRuns(parent, entries, is_tracked, off + at, rows, block);
+    _window_rows += rows - block.null_count;
+    auto hash =
+      HashRows(vec, std::span{block.lookups}.first(block.lookup_count)).begin();
+    for (size_t i = 0; i < block.run_count; ++i) {
+      const auto [begin, kind] = block.runs[i];
+      const auto run =
+        codes.subspan(at + begin, block.runs[i + 1].begin - begin);
+      const auto idx = parent.sel->get_index(off + at + begin);
+      switch (kind) {
+        case RunKind::Null:
+          NumberNulls(run);
+          continue;
+        case RunKind::Known:
+          _last_code = KnownCode(idx);
+          _sequence = false;
+          break;
+        case RunKind::Repeats:
+          _last_code = list_code;
+          _sequence = false;
+          break;
+        case RunKind::TooLong:
+        case RunKind::LookUp:
+          list_code = kind == RunKind::TooLong ? NewCode(entries[idx], kNoRep)
+                                               : CodeOf(entries[idx], *hash++);
+          _last_code = list_code;
+          if (is_tracked) {
+            _source_codes[idx].code =
+              static_cast<uint32_t>(list_code - _code_base);
+          }
+          break;
       }
-      ++_window_rows;
-      if (kind == RowKind::Known || kind == RowKind::Repeats) {
-        _last_code = kind == RowKind::Known ? KnownCode(idx) : list_code;
+      run.front() = _last_code;
+      if (run.size() > 1) {
+        absl::c_fill(run.subspan(1), _last_code);
         _sequence = false;
-      } else {
-        list_code = kind == RowKind::TooLong ? NewCode(entries[idx], kNoRep)
-                                             : CodeOf(entries[idx], *hash++);
-        _last_code = list_code;
-        if (is_tracked) {
-          _source_codes[idx].code =
-            static_cast<uint32_t>(list_code - _code_base);
-        }
       }
-      code = _last_code;
     }
   }
 }

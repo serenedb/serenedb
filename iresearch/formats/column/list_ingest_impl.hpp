@@ -110,8 +110,8 @@ bool ListKeys::Node::EqualRange(uint64_t e, const Node& other, uint64_t f,
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,
                                       uint64_t source_offset,
                                       uint64_t length) const {
-  return _chunks[chunk].EqualRange(offset, _chunks[kSource], source_offset,
-                                   length);
+  return length == 0 || _chunks[chunk].EqualRange(offset, _chunks[kSource],
+                                                  source_offset, length);
 }
 
 IRS_FORCE_INLINE uint64_t ListIngest::NullCode() {
@@ -126,8 +126,7 @@ IRS_FORCE_INLINE bool ListIngest::Matches(
   uint32_t rep, const duckdb::list_entry_t& entry) const {
   const auto& r = _reps[rep];
   return r.length == entry.length &&
-         (entry.length == 0 ||
-          _keys.Equal(r.chunk, r.offset, entry.offset, entry.length));
+         _keys.Equal(r.chunk, r.offset, entry.offset, entry.length);
 }
 
 }  // namespace irs

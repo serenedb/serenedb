@@ -4721,6 +4721,106 @@ TEST_F(ColumnReaderTest, EqualTextListsShareACodeInEveryElementVectorForm) {
     });
 }
 
+TEST_F(ColumnReaderTest, ListsAddedTogetherGetTheCodesOfListsAddedOneByOne) {
+  constexpr duckdb::idx_t kRows = STANDARD_VECTOR_SIZE;
+  constexpr std::array<duckdb::idx_t, 6> kLengths{
+    0, 1, 1, 2, 7, STANDARD_VECTOR_SIZE + 1};
+  constexpr size_t kLongList = kLengths.size() - 1;
+  constexpr size_t kNullList = kLengths.size();
+  constexpr std::array<size_t, 7> kRuns{1, 2, 3, 100, 511, 512, 513};
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  const auto first_of = [](size_t list) {
+    return static_cast<int64_t>(list * 10'000);
+  };
+
+  duckdb::Vector lists{type, 2 * kLengths.size() + 1};
+  auto* entries =
+    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(lists);
+  duckdb::idx_t elements = 0;
+  for (size_t i = 0; i < 2 * kLengths.size(); ++i) {
+    const auto list = i % kLengths.size();
+    const auto length = kLengths[list];
+    duckdb::ListVector::Reserve(lists, elements + length);
+    auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(
+      duckdb::ListVector::GetChildMutable(lists));
+    std::iota(values + elements, values + elements + length, first_of(list));
+    entries[i] = duckdb::list_entry_t{elements, length};
+    elements += length;
+    duckdb::ListVector::SetListSize(lists, elements);
+  }
+  duckdb::FlatVector::SetNull(lists, 2 * kLengths.size(), true);
+  duckdb::FlatVector::SetSize(lists, 2 * kLengths.size() + 1);
+
+  for (uint32_t seed = 0; seed < 40; ++seed) {
+    const bool flat = seed % 2 == 0;
+    SCOPED_TRACE(seed);
+    std::mt19937_64 rng{seed};
+    const auto pick = [&](size_t n) { return static_cast<size_t>(rng() % n); };
+    irs::ListIngest together{type, /*borrow=*/false};
+    irs::ListIngest one_by_one{type, /*borrow=*/false};
+    std::vector<size_t> rows;
+    for (size_t round = 1; round <= 3; ++round) {
+      while (rows.size() < round * kRows) {
+        const auto kind = pick(3);
+        const auto list = pick(kLongList);
+        const auto run =
+          std::min(kRuns[pick(kRuns.size())], round * kRows - rows.size());
+        for (size_t i = 0; i < run; ++i) {
+          rows.push_back(kind == 0   ? kNullList
+                         : kind == 1 ? list
+                                     : (list + i) % kLongList);
+        }
+      }
+      if (pick(2) == 0) {
+        rows[(round - 1) * kRows + pick(kRows)] = kLongList;
+      }
+      duckdb::SelectionVector sel{kRows};
+      for (duckdb::idx_t i = 0; i < kRows; ++i) {
+        const auto list = rows[(round - 1) * kRows + i];
+        sel.set_index(i, list == kNullList ? 2 * kLengths.size()
+                                           : list + i % 2 * kLengths.size());
+      }
+      duckdb::Vector selected{type};
+      selected.Slice(lists, sel, kRows);
+      if (flat) {
+        selected.Flatten();
+      }
+      together.Add(selected, 0, kRows);
+      for (duckdb::idx_t i = 0; i < kRows; ++i) {
+        one_by_one.Add(selected, i, 1);
+      }
+    }
+
+    const auto parts = together.Take();
+    const auto expected = one_by_one.Take();
+    EXPECT_EQ(parts.codes, expected.codes);
+    EXPECT_EQ(parts.ends, expected.ends);
+    EXPECT_EQ(parts.distinct, expected.distinct);
+    EXPECT_EQ(parts.next_code, expected.next_code);
+    EXPECT_EQ(parts.running, expected.running);
+
+    std::vector<int64_t> values;
+    for (const auto& chunk : parts.elems) {
+      for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
+        values.push_back(chunk.data.GetValue(i).GetValue<int64_t>());
+      }
+    }
+    ASSERT_EQ(values.size(), parts.elem_count);
+    ASSERT_EQ(parts.codes.size(), rows.size());
+    for (size_t row = 0; row < rows.size(); ++row) {
+      if (rows[row] == kNullList) {
+        continue;
+      }
+      const auto code = parts.codes[row];
+      const auto begin = code == 0 ? 0 : parts.ends[code - 1];
+      ASSERT_EQ(parts.ends[code] - begin, kLengths[rows[row]]) << row;
+      if (parts.ends[code] != begin) {
+        ASSERT_EQ(values[begin], first_of(rows[row])) << row;
+      }
+    }
+  }
+}
+
 void OpenWithCorruptedFooter(const char* error, auto corrupt) {
   constexpr irs::field_id kId = 1;
   constexpr duckdb::idx_t kRows = 100;

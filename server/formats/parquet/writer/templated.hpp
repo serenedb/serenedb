@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <span>
 
@@ -102,7 +103,7 @@ class StandardWriterPageState : public ColumnWriterPageState {
     const idx_t total_value_count, const idx_t estimated_page_size,
     duckdb_parquet::Encoding::type encoding_p,
     const PrimitiveDictionary<SRC, TGT, OP>& dictionary_p,
-    const uint32_t* dictionary_indices_p)
+    std::span<const uint32_t> dictionary_indices_p)
     : encoding(encoding_p),
       dbp_encoder(total_value_count),
       dlba_encoder(total_value_count, estimated_page_size),
@@ -124,7 +125,7 @@ class StandardWriterPageState : public ColumnWriterPageState {
   BssEncoder bss_encoder;
 
   const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
-  const uint32_t* dictionary_indices;
+  std::span<const uint32_t> dictionary_indices;
   bool dict_written_value{false};
   uint32_t dict_bit_width;
   RleBpEncoder dict_encoder;
@@ -146,6 +147,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   static constexpr bool STATS_PER_OCCURRENCE =
     std::is_same_v<OP, FloatingPointOperator>;
 
+  static constexpr size_t KEPT_INDICES_PER_ROW = 8;
+
  public:
   std::unique_ptr<ColumnWriterState> InitializeWriteState(
     duckdb_parquet::RowGroup& row_group) override {
@@ -162,16 +165,16 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     PrimitiveColumnWriterState& state_p, idx_t page_idx) override {
     auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     const auto& page_info = state_p.page_info[page_idx];
-    const uint32_t* dictionary_indices = nullptr;
-    if (!state.dictionary_indices.empty()) {
+    std::span<const uint32_t> dictionary_indices{state.dictionary_indices};
+    if (!dictionary_indices.empty()) {
       idx_t first_value = 0;
       for (idx_t i = 0; i < page_idx; i++) {
         const auto& previous = state_p.page_info[i];
         first_value +=
           previous.row_count - (previous.empty_count + previous.null_count);
       }
-      D_ASSERT(first_value <= state.dictionary_indices.size());
-      dictionary_indices = state.dictionary_indices.data() + first_value;
+      dictionary_indices = dictionary_indices.subspan(
+        std::min<size_t>(first_value, dictionary_indices.size()));
     }
     // The prepared page size bounds the string payload for
     // DELTA_LENGTH_BYTE_ARRAY.
@@ -245,21 +248,18 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     const auto* data_ptr = FlatVector::GetData<SRC>(vector);
     const auto& validity = FlatVector::Validity(vector);
     auto& indices = state.dictionary_indices;
-    // a row can hold any number of values in a list, too many to keep their
-    // indices until they are written
-    const bool keeps_indices = MaxRepeat() == 0;
+    const auto num_rows = NumericCast<size_t>(state.row_group.num_rows);
+    indices.reserve(num_rows);
     const auto insert = [&](std::span<const SRC> values) {
-      if (!keeps_indices) {
-        state.dictionary.template Insert<true>(values, [](uint32_t) {});
-        return;
-      }
       const auto first_index = indices.size();
-      indices.reserve(NumericCast<size_t>(state.row_group.num_rows));
-      indices.resize(first_index + values.size());
+      const auto kept =
+        std::min(values.size(), num_rows * KEPT_INDICES_PER_ROW - first_index);
+      indices.resize(first_index + kept);
       state.dictionary.template Insert<true>(
-        values, [next = indices.data() + first_index](uint32_t index) mutable {
-          *next++ = index;
-        });
+        values.first(kept), [next = indices.data() + first_index](
+                              uint32_t index) mutable { *next++ = index; });
+      state.dictionary.template Insert<true>(values.subspan(kept),
+                                             [](uint32_t) {});
     };
 
     ForValidValues(data_ptr, validity, 0, count, insert);
@@ -444,20 +444,20 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
         const auto write = [&](uint32_t value_index) {
           page_state.dict_encoder.WriteValue(temp_writer, value_index);
         };
-        if (!page_state.dictionary_indices) {
-          ForValidValues(data_ptr, mask, r, chunk_end,
-                         [&](std::span<const SRC> values) {
-                           page_state.dictionary.GetIndices(values, write);
-                         });
-          break;
-        }
-        for (; r < chunk_end; r++) {
+        auto kept = page_state.dictionary_indices;
+        for (; r < chunk_end && !kept.empty(); r++) {
           if (ALL_VALID || mask.RowIsValid(r)) {
-            D_ASSERT(*page_state.dictionary_indices ==
+            D_ASSERT(kept.front() ==
                      page_state.dictionary.GetIndex(data_ptr[r]));
-            write(*page_state.dictionary_indices++);
+            write(kept.front());
+            kept = kept.subspan(1);
           }
         }
+        page_state.dictionary_indices = kept;
+        ForValidValues(data_ptr, mask, r, chunk_end,
+                       [&](std::span<const SRC> values) {
+                         page_state.dictionary.GetIndices(values, write);
+                       });
         break;
       }
       case duckdb_parquet::Encoding::DELTA_BINARY_PACKED: {

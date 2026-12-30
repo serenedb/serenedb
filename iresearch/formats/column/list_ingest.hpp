@@ -163,12 +163,26 @@ class ListIngest {
     uint32_t code = 0;
   };
 
-  enum class RowKind : uint8_t {
+  enum class RunKind : uint8_t {
     Null,
     Known,
     Repeats,
     TooLong,
     LookUp,
+  };
+
+  struct Run {
+    uint16_t begin;
+    RunKind kind;
+  };
+
+  struct Block {
+    std::array<Run, kHashedTogether + 1> runs;
+    std::array<duckdb::sel_t, kHashedTogether> lookups;
+    size_t run_count = 0;
+    size_t lookup_count = 0;
+    size_t null_count = 0;
+    const duckdb::list_entry_t* last_list = nullptr;
   };
 
   void Reset(uint64_t code_base, uint64_t running);
@@ -191,10 +205,9 @@ class ListIngest {
                       const duckdb::list_entry_t* entries, duckdb::idx_t off,
                       std::span<uint64_t> codes);
 
-  size_t ReadRows(const duckdb::UnifiedVectorFormat& parent,
-                  const duckdb::list_entry_t* entries, bool is_tracked,
-                  duckdb::idx_t off, std::span<RowKind> kinds,
-                  duckdb::sel_t* lookups);
+  void ReadRuns(const duckdb::UnifiedVectorFormat& parent,
+                const duckdb::list_entry_t* entries, bool is_tracked,
+                duckdb::idx_t off, size_t count, Block& block);
 
   std::span<const duckdb::hash_t> HashRows(const duckdb::Vector& vec,
                                            std::span<duckdb::sel_t> rows);
@@ -218,6 +231,8 @@ class ListIngest {
                   duckdb::idx_t count);
 
   inline uint64_t NullCode();
+
+  void NumberNulls(std::span<uint64_t> codes);
 
   void AddDistinct(const duckdb::UnifiedVectorFormat& parent,
                    const duckdb::list_entry_t* entries,

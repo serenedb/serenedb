@@ -96,7 +96,9 @@ class SingleIterator : public SeekTermIterator {
 };
 
 template<typename A>
-SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
+SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a,
+                                const TermWalk& walk) {
+  SDB_ASSERT(walk.blocks == TermBlocks{});
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
@@ -133,29 +135,31 @@ SeekTermIterator::ptr SingleTermReader::iterator() const {
   return std::make_unique<SingleIterator<false>>(*this);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpAcceptor& a) const {
-  return SingleFor(*this, a);
+SeekTermIterator::ptr SingleTermReader::iterator(const RegexpAcceptor& a,
+                                                 const TermWalk& walk) const {
+  return SingleFor(*this, a, walk);
+}
+
+SeekTermIterator::ptr SingleTermReader::iterator(const LevenshteinAcceptor& a,
+                                                 const TermWalk& walk) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, walk); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, const TermWalk& walk) const {
+  return a.Visit(
+    [&](const auto& typed) { return SingleFor(*this, typed, walk); });
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+SeekTermIterator::ptr SingleTermReader::iterator(const RegexpConjunction& a,
+                                                 const TermWalk& walk) const {
+  return SingleFor(*this, a, walk);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpConjunction& a) const {
-  return SingleFor(*this, a);
-}
-
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const FuzzyConjunction& a) const {
-  return SingleFor(*this, a);
+SeekTermIterator::ptr SingleTermReader::iterator(const FuzzyConjunction& a,
+                                                 const TermWalk& walk) const {
+  return SingleFor(*this, a, walk);
 }
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,

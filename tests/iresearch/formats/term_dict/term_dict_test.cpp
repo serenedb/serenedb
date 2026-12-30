@@ -3240,7 +3240,7 @@ TEST_P(TermDictTest, walks_stay_inside_their_field) {
     const auto description = irs::MakeParametricDescription(1, false);
     const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character> acceptor{
       description, {}, next.min()};
-    auto it = walked.iterator(acceptor);
+    auto it = walked.iterator(acceptor, {});
     ASSERT_FALSE(it->next());
   }
 }

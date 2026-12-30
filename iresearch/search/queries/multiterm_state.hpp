@@ -31,6 +31,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/rearrange.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -71,20 +72,9 @@ class MultiTermState {
     _positions.push_back(positions);
   }
 
-  void Append(std::span<const MultiTermState> parts) {
-    size_t terms = _terms.size();
-    size_t positions = _positions.size();
-    for (const auto& part : parts) {
-      terms += part._terms.size();
-      positions += part._positions.size();
-    }
-    _terms.reserve(terms);
-    _positions.reserve(positions);
-    for (const auto& part : parts) {
-      _terms.insert(_terms.end(), part._terms.begin(), part._terms.end());
-      _positions.insert(_positions.end(), part._positions.begin(),
-                        part._positions.end());
-    }
+  void Append(std::span<MultiTermState> parts) {
+    containers::AppendParts(_terms, parts, &MultiTermState::_terms);
+    containers::AppendParts(_positions, parts, &MultiTermState::_positions);
   }
 
   auto& Terms() noexcept { return _terms; }

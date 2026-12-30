@@ -32,7 +32,6 @@
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/docs/root.hpp"
@@ -55,11 +54,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace irs {
 
 struct PreparedStateVisitor;

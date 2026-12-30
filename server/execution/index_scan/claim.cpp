@@ -1068,8 +1068,12 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (!g.units.Finish(l.unit)) {
     return false;
   }
-  if (auto& folds = g.segments[l.unit.seg].folds) {
-    folds->Clear();
+  auto& segment = g.segments[l.unit.seg];
+  if (!segment.prepare.Done()) {
+    g.unprepared.fetch_sub(1, std::memory_order_relaxed);
+  }
+  if (segment.folds) {
+    segment.folds->Clear();
   }
   return true;
 }

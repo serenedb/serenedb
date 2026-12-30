@@ -27,6 +27,7 @@
 #include <span>
 
 #include "iresearch/formats/term_dict/index.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -242,17 +243,10 @@ bool UsesTrie(const DictIndex& index, const A& a) noexcept {
          index.MayHoldAny(a.Bytes().dead);
 }
 
-struct BlockRange {
-  static constexpr uint32_t kLast = std::numeric_limits<uint32_t>::max();
-
-  uint32_t begin = 0;
-  uint32_t end = kLast;
-};
-
 template<typename A>
 class BlockMasks {
  public:
-  BlockMasks(const DictIndex& index, const A& a, BlockRange part) noexcept
+  BlockMasks(const DictIndex& index, const A& a, TermBlocks part) noexcept
     : _index{&index},
       _a{&a},
       _part{
@@ -260,10 +254,9 @@ class BlockMasks {
         .end = std::min(part.end, index.Blocks()),
       } {}
 
-  uint32_t End() const noexcept { return _part.end; }
-
   void StopAt(uint32_t block) noexcept {
-    _part.end = std::min(_part.end, block);
+    SDB_ASSERT(block < _part.end);
+    _part.end = block;
   }
 
   bool Holds(uint32_t block) noexcept {
@@ -301,7 +294,7 @@ class BlockMasks {
 
   const DictIndex* _index;
   const A* _a;
-  BlockRange _part;
+  TermBlocks _part;
   BlockNeed _need;
   bool _needed = false;
 };

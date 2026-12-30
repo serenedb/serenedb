@@ -35,40 +35,44 @@
 
 namespace irs {
 
-template<typename Words, typename Walk>
+template<typename Words, typename Collect>
 void SplitWalk(const PrepareContext& ctx, const AutomatonOptions& pattern,
-               const TermReader& field, Words& words, Walk&& walk) {
+               const TermReader& field, Words& words, Collect&& collect) {
   constexpr size_t kMaxPattern = 2048;
   constexpr uint32_t kAskLoads = 64;
   constexpr uint32_t kPartLoads = 256;
-  SDB_ASSERT(pattern.source);
-  const auto terms = pattern.source->Iterator(field);
-  SDB_ASSERT(terms);
+  SDB_ASSERT(!ctx.client == !ctx.unprepared);
   uint64_t loads = 0;
   uint64_t parts = 0;
-  const auto splits = [&](uint32_t passed, uint32_t left) {
+  TermBlocks rest;
+  const auto splits = [&](uint32_t passed, TermBlocks left) {
     loads += kAskLoads;
-    const auto rest = loads * left / passed;
-    if (rest >= 2 * kPartLoads &&
-        ctx.unprepared->load(std::memory_order_relaxed) <
-          duckdb::TaskScheduler::QueryThreads(*ctx.client) &&
-        Runtime::Get().Scheduler().HasFreeWorkers()) {
-      parts = rest / kPartLoads;
+    const auto more = loads * (left.end - left.begin) / passed;
+    if (more < 2 * kPartLoads ||
+        ctx.unprepared->load(std::memory_order_relaxed) >=
+          duckdb::TaskScheduler::QueryThreads(*ctx.client) ||
+        !Runtime::Get().Scheduler().HasFreeWorkers()) {
+      return false;
     }
-    return parts != 0;
+    parts = more / kPartLoads;
+    rest = left;
+    return true;
   };
+  TermWalk walk;
   if (ctx.client && pattern.pattern.size() <= kMaxPattern &&
       (!ctx.collector || !ctx.collector->Counts())) {
-    terms->AskEvery(kAskLoads, splits);
+    walk.stops = splits;
+    walk.ask_loads = kAskLoads;
   }
-  walk(*terms, words);
+  collect(*pattern.source->Iterator(field, walk), words);
   if (parts == 0) {
     return;
   }
   std::vector<Words> found(parts);
   On(ctx.client)(parts, [&](size_t i) {
     Words part;
-    walk(*terms->Part(i, parts), part);
+    collect(*pattern.source->Iterator(field, {.blocks = rest.Part(i, parts)}),
+            part);
     found[i] = std::move(part);
   });
   words.Append(found);

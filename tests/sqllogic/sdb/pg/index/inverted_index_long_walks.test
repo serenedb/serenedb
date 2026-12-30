@@ -61,6 +61,9 @@ SELECT
   (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
      WHERE regexp_full_match(word, '.*(abc|1f3|77e).*') AND id < 60000
         OR regexp_full_match(word, '.*(5a5|c3c).*')) AS two_patterns,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_plain
+     WHERE regexp_full_match(word, '.*(abc|1f3|77e).*')
+       AND word LIKE '%5a%') AS joined,
   (SELECT count(*) FROM lwalk_plain
      WHERE regexp_full_match(word, '.*(ghi|xyz).*')) AS nothing;
 
@@ -79,6 +82,9 @@ SELECT
   (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
      WHERE word @@ ts_regexp('.*(abc|1f3|77e).*') AND id < 60000
         OR word @@ ts_regexp('.*(5a5|c3c).*')) AS two_patterns,
+  (SELECT count(*) || ' ' || sum(id) FROM lwalk_idx
+     WHERE word @@ ts_regexp('.*(abc|1f3|77e).*')
+       AND word @@ ts_like('%5a%')) AS joined,
   (SELECT count(*) FROM lwalk_idx
      WHERE word @@ ts_regexp('.*(ghi|xyz).*')) AS nothing;
 
@@ -86,8 +92,8 @@ SELECT
 query
 SELECT * FROM lwalk_expected;
 ----
-infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
-4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	0
+infixes	literal	some_prefixes	one_prefix	two_patterns	joined	nothing
+4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	519 52718700	0
 
 
 statement ok
@@ -97,8 +103,8 @@ SET threads = 1;
 query
 SELECT * FROM lwalk_found;
 ----
-infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
-4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	0
+infixes	literal	some_prefixes	one_prefix	two_patterns	joined	nothing
+4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	519 52718700	0
 
 
 statement ok
@@ -108,8 +114,8 @@ SET threads = 8;
 query
 SELECT * FROM lwalk_found;
 ----
-infixes	literal	some_prefixes	one_prefix	two_patterns	nothing
-4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	0
+infixes	literal	some_prefixes	one_prefix	two_patterns	joined	nothing
+4321 432870199	90 9375351	11471 1149727998	2451 243271033	4197 332800198	519 52718700	0
 
 
 query

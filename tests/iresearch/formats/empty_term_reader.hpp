@@ -33,30 +33,33 @@ class EmptyTermReader final : public irs::TermReader {
   constexpr explicit EmptyTermReader(uint64_t docs_count) noexcept
     : _docs_count{docs_count} {}
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator() const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&,
+                                 const TermWalk&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&,
+                                 const TermWalk&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor&) const noexcept final {
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&,
+                                 const TermWalk&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(
-    const RegexpConjunction&) const noexcept final {
+  SeekTermIterator::ptr iterator(const RegexpConjunction&,
+                                 const TermWalk&) const noexcept final {
     return SeekTermIterator::empty();
   }
 
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&) const noexcept final {
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&,
+                                 const TermWalk&) const noexcept final {
     return SeekTermIterator::empty();
   }
 

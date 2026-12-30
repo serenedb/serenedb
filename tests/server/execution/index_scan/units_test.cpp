@@ -25,6 +25,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -83,6 +84,33 @@ class ScanUnitsTest : public ::testing::Test {
   SegmentRowGroups _groups;
   ScanUnits _units;
 };
+
+TEST_F(ScanUnitsTest, ASegmentThatEndsWithoutAQueryIsNotUnprepared) {
+  constexpr uint32_t kSegments = 2;
+  constexpr uint32_t kUnits = 3;
+  ScanGlobalState g;
+  g.segments = std::make_unique<ScanSegment[]>(kSegments);
+  g.units.Reserve(kSegments);
+  for (uint32_t seg = 0; seg != kSegments; ++seg) {
+    auto& groups = g.segments[seg].groups;
+    groups.row_group_size = 100;
+    groups.docs = groups.row_group_size * kUnits;
+    g.units.Add(seg, groups, {.end = groups.docs}, {}, false, 0);
+  }
+  g.units.Seal(kSegments, 1);
+  g.unprepared = kSegments;
+  g.segments[0].prepare.Call([&] { --g.unprepared; });
+
+  ScanLocalState l;
+  std::vector<uint32_t> unprepared;
+  for (uint32_t unit = 0; unit != g.units.Size(); ++unit) {
+    l.unit = g.units.At(g.units.RunOf(unit), unit);
+    l.has_unit = true;
+    FinishUnit(g, l);
+    unprepared.push_back(g.unprepared);
+  }
+  EXPECT_EQ((std::vector<uint32_t>{1, 1, 1, 1, 1, 0}), unprepared);
+}
 
 TEST_F(ScanUnitsTest, ThreadsWaitWhileTheOnlySegmentIsOrdered) {
   absl::Notification ordering;

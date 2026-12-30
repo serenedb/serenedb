@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -258,8 +259,8 @@ class ColdPlan final : public ColdBlocks {
 };
 
 template<typename A>
-BlockRange WalkBlocks(const TermReaderImpl& field, const A& a,
-                      BlockRange part) {
+TermBlocks WalkBlocks(const TermReaderImpl& field, const A& a,
+                      TermBlocks part) {
   if (field.OneBlock()) {
     return {.begin = 0, .end = 1};
   }
@@ -272,7 +273,7 @@ BlockRange WalkBlocks(const TermReaderImpl& field, const A& a,
 }
 
 template<typename A>
-void Readahead(Cursor& cursor, ColdPlan<A>& plan, BlockRange blocks) {
+void Readahead(Cursor& cursor, ColdPlan<A>& plan, TermBlocks blocks) {
   if (blocks.begin >= blocks.end) {
     cursor.ReadaheadUntil(0, false);
     return;
@@ -291,17 +292,21 @@ class AcceptorIterator : public SeekTermIterator {
   using State = typename A::State;
 
   AcceptorIterator(const TermReaderImpl& field, const A& a,
-                   const KeyFilter* filter = nullptr, BlockRange part = {})
+                   const TermWalk& walk)
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
       _by_literal{MatchesByLiteral(a)},
       _cursor{field},
-      _masks{field.Index(), a, part},
+      _masks{field.Index(), a, walk.blocks},
       _plan{field, _masks, a, _trie},
-      _filter{filter ? filter->Fork() : MakeFilter(a)},
+      _filter{MakeFilter(a)},
       _targets{a, field.KeyPrefix().size()},
-      _blocks{WalkBlocks(field, a, part)} {
+      _blocks{WalkBlocks(field, a, walk.blocks)},
+      _stops{walk.stops},
+      _ask_loads{walk.ask_loads},
+      _loads{walk.stops ? walk.ask_loads - 1
+                        : std::numeric_limits<uint32_t>::max()} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -349,25 +354,6 @@ class AcceptorIterator : public SeekTermIterator {
 
   bool seek(bytes_view target) final {
     return seek_ge(target) == SeekResult::Found;
-  }
-
-  void AskEvery(uint32_t loads, Splits splits) final {
-    _every = _loads = loads;
-    _splits = splits;
-  }
-
-  ptr Part(size_t part, size_t parts) const final {
-    SDB_ASSERT(part < parts);
-    const auto stop = _masks.End();
-    const auto cut = [&](size_t i) {
-      return stop + static_cast<uint32_t>(i * (_blocks.end - stop) / parts);
-    };
-    return std::make_unique<AcceptorIterator>(
-      _cursor.Field(), *_a, &_filter,
-      BlockRange{
-        .begin = cut(part),
-        .end = part + 1 == parts ? BlockRange::kLast : cut(part + 1),
-      });
   }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
@@ -450,9 +436,10 @@ class AcceptorIterator : public SeekTermIterator {
 
   IRS_NO_INLINE bool StopsAt(uint32_t block) {
     SDB_ASSERT(block >= _blocks.begin);
-    _loads = _every;
+    _loads = _ask_loads;
     if (block >= _blocks.end ||
-        !(*_splits)(block - _blocks.begin + 1, _blocks.end - block)) {
+        !(*_stops)(block - _blocks.begin + 1,
+                   {.begin = block, .end = _blocks.end})) {
       return false;
     }
     _masks.StopAt(block);
@@ -1315,41 +1302,43 @@ class AcceptorIterator : public SeekTermIterator {
   bool _check = true;
   bool _in_region = false;
   bool _prunes = false;
-  BlockRange _blocks;
-  std::optional<Splits> _splits;
-  uint32_t _every = 0;
-  uint32_t _loads = std::numeric_limits<uint32_t>::max();
+  TermBlocks _blocks;
+  std::optional<TermWalk::Stops> _stops;
+  uint32_t _ask_loads;
+  uint32_t _loads;
 };
 
 template<typename A>
-SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return std::make_unique<AcceptorIterator<A>>(field, a);
+SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a,
+                           const TermWalk& walk) {
+  return std::make_unique<AcceptorIterator<A>>(field, a, walk);
 }
 
 }  // namespace
 
-SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
+}
+
+SeekTermIterator::ptr TermReaderImpl::iterator(const LevenshteinAcceptor& a,
+                                               const TermWalk& walk) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, const TermWalk& walk) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpConjunction& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const RegexpConjunction& a) const {
-  return Walk(*this, a);
-}
-
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const FuzzyConjunction& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const FuzzyConjunction& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
 }
 
 }  // namespace irs::term_dict

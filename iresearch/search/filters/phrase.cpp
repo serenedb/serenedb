@@ -290,22 +290,11 @@ struct GetVisitor {
 };
 
 struct PhraseWords {
-  void Append(std::span<const PhraseWords> parts) {
-    const auto join = [&](auto PhraseWords::* values) {
-      auto& all = this->*values;
-      size_t size = all.size();
-      for (const auto& part : parts) {
-        size += (part.*values).size();
-      }
-      all.reserve(size);
-      for (const auto& part : parts) {
-        all.insert(all.end(), (part.*values).begin(), (part.*values).end());
-      }
-    };
-    join(&PhraseWords::metas);
-    join(&PhraseWords::positions);
-    join(&PhraseWords::boosts);
-    join(&PhraseWords::terms);
+  void Append(std::span<PhraseWords> parts) {
+    containers::AppendParts(metas, parts, &PhraseWords::metas);
+    containers::AppendParts(positions, parts, &PhraseWords::positions);
+    containers::AppendParts(boosts, parts, &PhraseWords::boosts);
+    containers::AppendParts(terms, parts, &PhraseWords::terms);
   }
 
   std::vector<PostingMeta> metas;
@@ -625,15 +614,15 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
         if (const auto* pattern = std::get_if<AutomatonOptions>(&word.part)) {
           const auto separator = options.word_separator();
           SplitWalk(ctx, *pattern, *reader, words,
-                    [&](SeekTermIterator& terms, PhraseWords& words) {
-                      PhraseTermVisitor visitor{words, expanded, boosted,
+                    [&](SeekTermIterator& matches, PhraseWords& found) {
+                      PhraseTermVisitor visitor{found, expanded, boosted,
                                                 keeps_terms};
                       if (separator.empty()) {
-                        VisitTerms(segment, *reader, terms, visitor);
+                        VisitTerms(segment, *reader, matches, visitor);
                         return;
                       }
                       WordTermsVisitor whole{visitor, separator};
-                      VisitTerms(segment, *reader, terms, whole);
+                      VisitTerms(segment, *reader, matches, whole);
                     });
         } else {
           PhraseTermVisitor visitor{words, expanded, boosted, keeps_terms};

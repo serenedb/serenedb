@@ -497,6 +497,7 @@ class ConnectionContext final
     prepared_statements;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
+  bool replays_rows = false;
 
  private:
   class NestedQuery;

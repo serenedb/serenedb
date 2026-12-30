@@ -37,6 +37,7 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/store.hpp"
@@ -78,6 +79,9 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     _patch{!update.update_is_del_and_insert},
     _rules{std::move(rules)},
     _row_id{child.GetTypes().size() - 1} {
+  if (_rules.parallel_unsafe) {
+    plan.SetParallelUnsafe();
+  }
   const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
     RowColumns(definition) |

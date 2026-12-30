@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -69,7 +69,7 @@ class FunctionBinder {
   optional_idx BindFunction(const Identifier& name,
                             const FunctionSet<T>& functions,
                             std::span<const LogicalType> arguments,
-                            ErrorData& error,
+                            std::unique_ptr<irs::pg::SqlErrorData>& error,
                             bool infer_parameters = false) const {
     return ChooseOverload(_context, name, functions, ArgumentTypesOf(arguments),
                           error, infer_parameters);
@@ -82,7 +82,7 @@ class FunctionBinder {
     const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
       named,
     std::vector<Value>& parameters, named_argument_map_t& named_parameters,
-    ErrorData& error) const {
+    std::unique_ptr<irs::pg::SqlErrorData>& error) const {
     ArgumentTypes arguments;
     arguments.reserve(positional.size() + named.size());
     for (const auto& argument : positional) {
@@ -116,18 +116,21 @@ class FunctionBinder {
 
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
-    ErrorData& error, bool is_operator = false) const;
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
     bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     const sdb::catalog::Object& function,
-    std::vector<std::unique_ptr<Expression>> children, ErrorData& error,
+    std::vector<std::unique_ptr<Expression>> children,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
     bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, bool is_operator = false) const;
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     std::shared_ptr<const ScalarFunction> function,
     std::vector<std::unique_ptr<Expression>> children,
@@ -157,7 +160,8 @@ class FunctionBinder {
   std::unique_ptr<BoundAggregateExpression> BindAggregateFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, std::unique_ptr<Expression> filter = nullptr,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    std::unique_ptr<Expression> filter = nullptr,
     AggregateType type = AggregateType::NON_DISTINCT) const;
 
   std::unique_ptr<BoundWindowExpression> BindWindowFunction(
@@ -168,7 +172,8 @@ class FunctionBinder {
   std::unique_ptr<BoundWindowExpression> BindWindowFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, const std::vector<LogicalType>& order_types,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    const std::vector<LogicalType>& order_types,
     const std::vector<LogicalType>& argument_order_types) const;
   std::unique_ptr<Expression> BindScalarWindowFunction(
     BoundWindowExpression& window,

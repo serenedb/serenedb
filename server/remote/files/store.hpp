@@ -32,7 +32,9 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/http/client.hpp"
 
 namespace irs::httpfs {
@@ -159,12 +161,6 @@ struct UploadPolicy {
 struct UploadPart {
   std::string id;
   uint32_t crc = 0;
-};
-
-class AmbiguousUpload : public duckdb::IOException {
- public:
-  explicit AmbiguousUpload(const std::string& message)
-    : duckdb::IOException{message} {}
 };
 
 using Body = std::span<const std::span<const char>>;
@@ -335,7 +331,8 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                   .budget = &attempts.budget},
                  attempts.options ? *attempts.options : _options, capture);
     if (result.interrupted) {
-      throw duckdb::InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG(irs::pg::kCanceledByUser));
     }
     if (result.status == 0) {
       failure.status = 0;

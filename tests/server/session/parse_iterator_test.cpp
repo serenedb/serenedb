@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/common_table_expression_info.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -93,7 +93,7 @@ TEST(ParseIteratorTest, EmbeddedSemicolonsAndSkippedSeparators) {
   ParseIterator bad{*con.context, "SELECT 1; SELECT * FROM"};
   ASSERT_TRUE(bad.Peek());
   ASSERT_TRUE(bad.GetStatement());
-  EXPECT_THROW(bad.Peek(), ParserException);
+  EXPECT_THROW(bad.Peek(), irs::SyntaxError);
 }
 
 TEST(ParseIteratorTest, TokensIncludeCommentsButNoEndSentinel) {

@@ -18,6 +18,8 @@
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/list.hpp"
@@ -35,9 +37,9 @@ static const Identifier& BoundFunctionName(ExpressionState& state) {
 
 [[noreturn]] static void ThrowNullElements(const Identifier& func_name,
                                            const char* argument) {
-  throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(func_name),
-                                           ": ", argument,
-                                           " can not contain NULL values"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                  ERR_MSG(SQLIdentifier::ToString(func_name), ": ", argument,
+                          " can not contain NULL values"));
 }
 
 namespace {
@@ -178,10 +180,11 @@ static void ListBinaryFold(DataChunk& args, ExpressionState& state,
     [&](const list_entry_t& left,
         const list_entry_t& right) -> std::optional<TYPE> {
       if (left.length != right.length) {
-        throw InvalidInputException(
-          "%s: list dimensions must be equal, got left length '%d' and right "
-          "length '%d'",
-          SQLIdentifier::ToString(func_name), left.length, right.length);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+          ERR_MSG(SQLIdentifier::ToString(func_name),
+                  ": list dimensions must be equal, got left length '",
+                  left.length, "' and right length '", right.length, "'"));
       }
       if (!OP::ALLOW_EMPTY && left.length == 0) {
         return std::nullopt;
@@ -218,9 +221,10 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
   };
   const auto shape = multi ? "lists of arrays" : "arrays";
   const auto invalid = [&] {
-    throw InvalidInputException(
-      absl::StrCat(SQLIdentifier::ToString(function.GetName()),
-                   ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(SQLIdentifier::ToString(function.GetName()),
+              ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
   };
   optional_idx size;
   const auto element = [&](const LogicalType& type) -> const LogicalType& {
@@ -236,8 +240,9 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
     }
     const auto dim = ArrayType::GetSize(vector);
     if (size.IsValid() && size.GetIndex() != dim) {
-      throw BinderException("%s: Array arguments must be of the same size",
-                            SQLIdentifier::ToString(function.GetName()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG(SQLIdentifier::ToString(function.GetName()),
+                              ": Array arguments must be of the same size"));
     }
     size = dim;
     return ArrayType::GetChildType(vector);
@@ -250,15 +255,18 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
   LogicalType common;
   if (!LogicalType::TryGetMaxLogicalType(input.GetClientContext(), left, right,
                                          common)) {
-    throw BinderException(
-      "%s: Cannot infer common element type (left = '%s', right = '%s')",
-      SQLIdentifier::ToString(function.GetName()), left.ToString(),
-      right.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(SQLIdentifier::ToString(function.GetName()),
+              ": Cannot infer common element type (left = '", left.ToString(),
+              "', right = '", right.ToString(), "')"));
   }
   if (common.id() != LogicalTypeId::FLOAT &&
       common.id() != LogicalTypeId::DOUBLE) {
-    throw BinderException("%s: Arguments must be %s of FLOAT or DOUBLE",
-                          SQLIdentifier::ToString(function.GetName()), shape);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(SQLIdentifier::ToString(function.GetName()),
+              ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
   }
   auto target = LogicalType::ARRAY(common, size.GetIndex());
   types[0] = multi ? LogicalType::LIST(target) : std::move(target);

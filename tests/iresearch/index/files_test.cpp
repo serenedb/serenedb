@@ -44,7 +44,8 @@
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/hook_file_system.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
@@ -116,7 +117,7 @@ TEST_P(DirectoryTestCase, rename) {
   ASSERT_TRUE(_dir->Has("foo"));
   ASSERT_TRUE(_dir->Has("bar"));
   if (_dir->Kind() == tests::StorageKind::Memory) {
-    ASSERT_THROW(_dir->Rename("foo", "foo1"), duckdb::NotImplementedException);
+    ASSERT_THROW(_dir->Rename("foo", "foo1"), irs::FeatureNotSupported);
     return;
   }
 
@@ -143,7 +144,7 @@ TEST_P(DirectoryTestCase, rename) {
     ASSERT_EQ(2, stream1.Read<int32_t>());
   }
 
-  ASSERT_THROW(_dir->Rename("invalid", "foo1"), duckdb::IOException);
+  ASSERT_THROW(_dir->Rename("invalid", "foo1"), irs::UndefinedFile);
   _dir->Rename("bar1", "foo1");
 
   ASSERT_TRUE(_dir->Has("foo1"));
@@ -4075,7 +4076,7 @@ TEST_P(DirectoryTestCase, smoke_store) {
   try {
     dir.Open("invalid_file_name", duckdb::MappedFileAccess::NORMAL);
     FAIL() << "opening a missing file must throw";
-  } catch (const duckdb::IOException& e) {
+  } catch (const irs::UndefinedFile& e) {
     const std::string_view what = e.what();
     EXPECT_NE(std::string_view::npos, what.find("invalid_file_name")) << what;
     EXPECT_NE(std::string_view::npos, what.find("No such file or directory"))
@@ -4577,7 +4578,7 @@ TEST_P(DirectoryTestCase, write_whole) {
   };
   if (_dir->Kind() == tests::StorageKind::Memory) {
     ASSERT_THROW(irs::WriteWhole(fs, path, "file", false),
-                 duckdb::NotImplementedException);
+                 irs::FeatureNotSupported);
     return;
   }
 
@@ -4631,8 +4632,8 @@ TEST_P(DirectoryTestCase, create_truncates_existing_file) {
 
 TEST_P(DirectoryTestCase, open_missing_file) {
   ASSERT_THROW(_dir->Open("missing", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
-  ASSERT_THROW(_dir->ReadWhole("missing"), duckdb::IOException);
+               irs::UndefinedFile);
+  ASSERT_THROW(_dir->ReadWhole("missing"), irs::UndefinedFile);
 }
 
 TEST_P(DirectoryTestCase, remove_released) {
@@ -4942,8 +4943,7 @@ TEST(DirectoryTest, private_memory) {
   EXPECT_EQ(data, Bytes(other_stable));
   EXPECT_EQ(data, Bytes(stable));
 
-  ASSERT_THROW(files.Rename("file", "renamed"),
-               duckdb::NotImplementedException);
+  ASSERT_THROW(files.Rename("file", "renamed"), irs::FeatureNotSupported);
   ASSERT_TRUE(files.Remove("file"));
   ASSERT_FALSE(files.Has("file"));
   ASSERT_FALSE(files.Remove("file"));
@@ -4953,8 +4953,8 @@ TEST(DirectoryTest, private_memory_open_missing_file) {
   duckdb::MemoryFileSystem fs;
   const tests::IndexDir files{fs, TestEnv::MemoryRoot()};
   ASSERT_THROW(files.Open("missing", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
-  ASSERT_THROW(files.ReadWhole("missing"), duckdb::IOException);
+               irs::UndefinedFile);
+  ASSERT_THROW(files.ReadWhole("missing"), irs::UndefinedFile);
 }
 
 TEST(DirectoryTest, private_memory_roots_are_separate) {
@@ -5050,7 +5050,7 @@ TEST_F(DirectoryHookTest, file_tracker_failures) {
     using tests::HookFileSystem::HookFileSystem;
 
     void OnCreate(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
   } fs{irs::Runtime::Get().Files()};
 
@@ -5060,7 +5060,7 @@ TEST_F(DirectoryHookTest, file_tracker_failures) {
 
   irs::FileTracker tracker{hooked.Fs(), hooked.Root(), "seg"};
   irs::IndexWriter idx{tracker};
-  ASSERT_THROW(idx.BlocksOut(), duckdb::IOException);
+  ASSERT_THROW(idx.BlocksOut(), irs::IoError);
   ASSERT_EQ(0, tracker.Kinds());
   ASSERT_EQ(0, tracker.Bytes());
 }
@@ -5071,7 +5071,7 @@ TEST_F(DirectoryHookTest, remove_failures) {
 
     void OnRemove(std::string_view name) final {
       if (name == failing) {
-        throw duckdb::IOException("injected");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
       }
     }
 
@@ -5090,7 +5090,7 @@ TEST_F(DirectoryHookTest, remove_failures) {
   }
   auto hooked = local->Over(fs);
 
-  ASSERT_THROW(hooked.Remove(fs.failing), duckdb::IOException);
+  ASSERT_THROW(hooked.Remove(fs.failing), irs::IoError);
   ASSERT_TRUE(local->Has(fs.failing));
 
   const auto& released = hooked.Released();
@@ -5118,7 +5118,7 @@ TEST_F(DirectoryHookTest, failed_close_aborts_the_write) {
     using tests::HookFileSystem::HookFileSystem;
 
     void OnClose(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
 
     void OnAbort(std::string_view) noexcept final { ++aborted; }
@@ -5132,7 +5132,7 @@ TEST_F(DirectoryHookTest, failed_close_aborts_the_write) {
   {
     auto out = hooked.Create("abc");
     out->Write<uint32_t>(42);
-    EXPECT_THROW(out->Close(), duckdb::IOException);
+    EXPECT_THROW(out->Close(), irs::IoError);
   }
   EXPECT_EQ(1, fs.aborted);
 }

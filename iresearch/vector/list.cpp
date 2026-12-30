@@ -288,6 +288,14 @@ T& ListVector::GetEntryInternal(T& vector) {
   return downCast<VectorListBuffer>(*vector.GetBufferRef()).GetChild();
 }
 
+const Vector& ListVector::GetChild(const Vector& vector) {
+  return GetEntryInternal<const Vector>(vector);
+}
+
+Vector& ListVector::GetChildMutable(Vector& vector) {
+  return GetEntryInternal<Vector>(vector);
+}
+
 void ListVector::Reserve(Vector& vector, idx_t required_capacity) {
   D_ASSERT(vector.GetType().id() == LogicalTypeId::LIST ||
            vector.GetType().id() == LogicalTypeId::MAP);

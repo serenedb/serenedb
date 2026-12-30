@@ -485,6 +485,12 @@ void Store::SyncSegments() const {
   }
 }
 
+void Store::PruneVersions(std::span<const Tick> running, Tick published) {
+  Versions().Prune(running, published);
+}
+
+bool Store::FreeVersions() { return Versions().FreeRetired(); }
+
 void Store::Settle() {
   if (!Unsettled()) {
     return;

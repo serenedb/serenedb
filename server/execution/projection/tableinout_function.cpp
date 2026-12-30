@@ -11,6 +11,10 @@
 
 #include "server/execution/projection/tableinout_function.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -55,16 +59,13 @@ std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(
       function.init_local(context, input, gstate.global_state.get());
   }
   if (!projected_input.empty()) {
-    std::vector<LogicalType> input_types;
-    auto& child_types = children[0].get().GetTypes();
-    idx_t input_length = child_types.size() - projected_input.size();
-    for (idx_t k = 0; k < input_length; k++) {
-      input_types.push_back(child_types[k]);
-    }
-    for (const auto column : projected_input) {
-      D_ASSERT(column >= input_length);
-    }
-    result->input_chunk.Initialize(context.client, input_types);
+    const std::span child_types = children[0].get().GetTypes();
+    const auto input_length = child_types.size() - projected_input.size();
+    D_ASSERT(absl::c_all_of(projected_input, [&](const column_t column) {
+      return column >= input_length;
+    }));
+    result->input_chunk.Initialize(context.client,
+                                   child_types.first(input_length));
   }
   return std::move(result);
 }

@@ -108,6 +108,12 @@ void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
   }
 }
 
+void ExpandedSlotsCollector::VisitExpanded(
+  absl::FunctionRef<void(bytes_view term, const TermCollector& counts)> visitor)
+  const {
+  WalkExpanded(visitor);
+}
+
 void ExpandedSlotsCollector::Finish(StatsArena& stats) {
   SlotsCollector::Finish(stats);
   const auto field = _counters.TotalField();

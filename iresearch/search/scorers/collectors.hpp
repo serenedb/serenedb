@@ -286,9 +286,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 
   void VisitExpanded(
     absl::FunctionRef<void(bytes_view term, const TermCollector& counts)>
-      visitor) const {
-    WalkExpanded(visitor);
-  }
+      visitor) const;
 
   void Finish(StatsArena& stats) final;
 

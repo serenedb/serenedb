@@ -53,7 +53,6 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
   seen_field_ids.insert(field_id);
   seen_field_tags.insert(tag);
   seen_fields.emplace_back(tag, field_id);
-#else
 #endif
 }
 

@@ -11,6 +11,8 @@
 
 #include "server/formats/parquet/variant_decoder.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/utils/helper.hpp"
 
 static constexpr uint8_t VERSION_MASK = 0xF;
@@ -44,12 +46,13 @@ idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
     case 1:
       return *ptr;
     case 2:
-      return Load<uint16_t>(ptr);
+      return absl::little_endian::Load16(ptr);
     case 3:
-      return Load<uint16_t>(ptr) | static_cast<idx_t>(ptr[2]) << 16;
+      return absl::little_endian::Load16(ptr) | static_cast<idx_t>(ptr[2])
+                                                  << 16;
     default:
       D_ASSERT(size == 4);
-      return Load<uint32_t>(ptr);
+      return absl::little_endian::Load32(ptr);
   }
 }
 

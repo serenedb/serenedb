@@ -84,9 +84,7 @@ struct TextQuotedFraming {
 class TextQuotedColumn {
  public:
   TextColumn BindStrings(const UnifiedVectorFormat& strings,
-                         const TextQuotedFraming& framing_p) {
-    return Bind<false>(strings, framing_p);
-  }
+                         const TextQuotedFraming& framing);
   TextColumn BindRendered(const TextColumn& raw,
                           const UnifiedVectorFormat& rows,
                           const TextQuotedFraming& framing);

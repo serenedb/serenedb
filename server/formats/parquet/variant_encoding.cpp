@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -71,11 +72,11 @@ IRS_FORCE_INLINE static inline data_ptr_t StoreVarLE(uint32_t value, idx_t size,
       target[2] = static_cast<uint8_t>(value >> 16);
       [[fallthrough]];
     case 2:
-      Store<uint16_t>(static_cast<uint16_t>(value), target);
+      absl::little_endian::Store16(target, static_cast<uint16_t>(value));
       break;
     default:
       D_ASSERT(size == 4);
-      Store<uint32_t>(value, target);
+      absl::little_endian::Store32(target, value);
   }
   return target + size;
 }

@@ -74,7 +74,7 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 - Async code is C++20 coroutines over `yaclib::Future`; no raw threads or callbacks in database logic.
 - Locks are `absl::Mutex` (`ReaderLock` for shared access), waiting with `Await`/`LockWhen`; never `std::mutex`, `std::shared_mutex`, `std::condition_variable(_any)` or yield loops.
 - Work runs on the existing pools: query work on DuckDB's task scheduler, blocking or background work on `BackgroundScheduler`; the io threads only do socket IO. No new `thread_local`.
-- A race only TSan can see (benign by design) uses `duckdb::StoreRacy`/`LoadRacy`/`FillRacy`, atomics only under TSan; a real race gets real atomics with the right ordering.
+- A race only TSan can see (benign by design) uses `duckdb::StoreRacy`/`LoadRacy`, atomics only under TSan; a real race gets real atomics with the right ordering.
 
 ## Engine code
 

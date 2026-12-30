@@ -726,6 +726,14 @@ uint32_t PrefixTrie::Descend(bytes_view key, Finger* finger,
   return DescendFrom<kExact>(key, step, finger);
 }
 
+uint32_t PrefixTrie::BlockOf(bytes_view key) const noexcept {
+  return Descend<false>(key, nullptr, nullptr);
+}
+
+uint32_t PrefixTrie::BlockHolding(bytes_view key) const noexcept {
+  return Descend<true>(key, nullptr, nullptr);
+}
+
 uint32_t PrefixTrie::BlockHolding(bytes_view key,
                                   Finger& finger) const noexcept {
   const size_t shared = Mismatch(finger.key, key);

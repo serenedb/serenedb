@@ -71,13 +71,9 @@ class VectorArrayBuffer : public VectorBuffer {
 
 struct ArrayVector {
   //! Gets a reference to the underlying child-vector of an array
-  static const Vector& GetChild(const Vector& vector) {
-    return GetEntryInternal<const Vector>(vector);
-  }
+  static const Vector& GetChild(const Vector& vector);
   //! Gets a mutable reference to the underlying child-vector of an array
-  static Vector& GetChildMutable(Vector& vector) {
-    return GetEntryInternal<Vector>(vector);
-  }
+  static Vector& GetChildMutable(Vector& vector);
   //! Gets the total size of the underlying child-vector of an array
   static idx_t GetTotalSize(const Vector& vector);
 

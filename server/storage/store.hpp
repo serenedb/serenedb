@@ -144,10 +144,8 @@ class Store final : public catalog::Running,
   [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context,
                                           bool waits);
 
-  void PruneVersions(std::span<const Tick> running, Tick published) {
-    Versions().Prune(running, published);
-  }
-  bool FreeVersions() { return Versions().FreeRetired(); }
+  void PruneVersions(std::span<const Tick> running, Tick published);
+  bool FreeVersions();
 
   std::shared_ptr<const StoreVersion> State() const;
   const search::Version<StoreVersion>& VersionAt(

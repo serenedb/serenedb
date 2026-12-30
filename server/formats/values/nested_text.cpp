@@ -192,6 +192,11 @@ TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat& rows_p,
   return column;
 }
 
+TextColumn TextQuotedColumn::BindStrings(const UnifiedVectorFormat& strings,
+                                         const TextQuotedFraming& framing_p) {
+  return Bind<false>(strings, framing_p);
+}
+
 TextColumn TextQuotedColumn::BindRendered(const TextColumn& raw_p,
                                           const UnifiedVectorFormat& rows_p,
                                           const TextQuotedFraming& framing_p) {

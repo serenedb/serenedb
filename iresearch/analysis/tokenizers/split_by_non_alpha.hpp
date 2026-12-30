@@ -66,9 +66,7 @@ class SplitByNonAlphaTokenizer final
   }
 
   bool Scan(const duckdb::string_t& value, ScanSink& sink,
-            BlockTraits known) final {
-    return ScanWithProgress(value, sink, known);
-  }
+            BlockTraits known) final;
 
   template<TokenLayout Layout, Case C, Options::Chars W, bool KnownAscii,
            typename Progress = classify::NoProgress>

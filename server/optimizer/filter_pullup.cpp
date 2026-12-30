@@ -167,13 +167,10 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupCrossProduct(
 std::unique_ptr<LogicalOperator> FilterPullup::GeneratePullupFilter(
   std::unique_ptr<LogicalOperator> child,
   std::vector<std::unique_ptr<Expression>>& expressions) {
-  std::unique_ptr<LogicalFilter> filter = std::make_unique<LogicalFilter>();
-  for (idx_t i = 0; i < expressions.size(); ++i) {
-    filter->expressions.push_back(std::move(expressions[i]));
-  }
-  expressions.clear();
+  auto filter = std::make_unique<LogicalFilter>();
+  filter->expressions.swap(expressions);
   filter->children.push_back(std::move(child));
-  return std::move(filter);
+  return filter;
 }
 
 std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(

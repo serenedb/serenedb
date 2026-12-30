@@ -37,3 +37,21 @@ SELECT id, body FROM setop_idx WHERE body @@ ts_phrase('alpha beta') EXCEPT ALL 
 ----
 id	body
 1	alpha beta
+
+query
+SELECT body, id FROM setop_idx WHERE body @@ 'alpha' AND id <> 2
+INTERSECT
+SELECT body, id FROM setop
+ORDER BY id;
+----
+body	id
+alpha beta	1
+
+query
+SELECT body FROM setop_idx WHERE id = 2 AND body @@ 'alpha'
+EXCEPT
+SELECT body FROM setop WHERE id = 3
+ORDER BY body;
+----
+body
+alpha

@@ -20,12 +20,12 @@
 
 #include "server/optimizer/compressed_materialization/bucket_composition.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <ranges>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
@@ -54,8 +54,8 @@ namespace duckdb {
 
 bool TryFoldConstant(ClientContext& context, const Expression& expr,
                      Value& value) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    value = downCast<BoundConstantExpression>(expr).GetValue();
+  if (const auto* constant = BoundConstantExpression::TryGet(expr)) {
+    value = *constant;
     return true;
   }
   return expr.IsFoldable() &&
@@ -80,7 +80,7 @@ std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext& context,
   auto& function = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsCast(function)) {
     return BoundCastExpression::GetBoundCast(function).UsesFunction(
-             ICUMakeDate::CastToDate)
+             ICUMakeDate::CastToDate<timestamp_tz_t>)
              ? ICUDateCastBucketRewrite(context, function)
              : nullptr;
   }
@@ -353,27 +353,12 @@ class NumericBucketRewrite : public BucketRewrite {
 
 bool DateTyped(const Expression& expr) {
   const auto& type = expr.GetReturnType();
-  return type.id() == LogicalTypeId::DATE || LogicalType::TypeIsTimestamp(type);
+  return type.id() == LogicalTypeId::DATE || type.IsTimestamp();
 }
 
 bool ZonedTyped(const LogicalType& type) {
   return type.id() == LogicalTypeId::TIMESTAMP_TZ ||
          type.id() == LogicalTypeId::TIMESTAMP_TZ_NS;
-}
-
-optional_ptr<Expression> UnwrapDateCasts(optional_ptr<Expression> expr) {
-  while (expr && BoundCastExpression::IsCast(*expr)) {
-    auto& cast = downCast<BoundFunctionExpression>(*expr);
-    auto& child = BoundCastExpression::ChildMutable(cast);
-    if (BoundCastExpression::IsTryCast(cast) || !DateTyped(cast) ||
-        !DateTyped(*child) ||
-        ZonedTyped(cast.GetReturnType()) !=
-          ZonedTyped(child->GetReturnType())) {
-      return nullptr;
-    }
-    expr = child.get();
-  }
-  return expr;
 }
 
 bool IsEpochBase(const Folder& folder, Expression& expr,
@@ -393,14 +378,22 @@ bool IsEpochBase(const Folder& folder, Expression& expr,
       argument = children[1].get();
     }
   }
-  argument = UnwrapDateCasts(argument);
-  if (!argument ||
-      argument->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-      !DateTyped(*argument)) {
+  if (!argument) {
+    return false;
+  }
+  auto& below = BoundCastExpression::BelowCasts(
+    *argument, [](const auto& cast, const auto& child) {
+      return !BoundCastExpression::IsTryCast(cast) && DateTyped(cast) &&
+             DateTyped(child) &&
+             ZonedTyped(cast.GetReturnType()) ==
+               ZonedTyped(child.GetReturnType());
+    });
+  if (below.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      !DateTyped(below)) {
     return false;
   }
   columns++;
-  column = argument;
+  column = below;
   return true;
 }
 
@@ -939,7 +932,7 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
       context(context_p),
       shell(group.Copy()),
       path(std::move(path_p)),
-      leaf(std::move(leaf_p)),
+      leaf(leaf_p),
       value_limit(info.ValueLimit()),
       crosses_clocks(info.crosses_clocks) {}
 
@@ -977,9 +970,9 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
     auto group = Unbucket(
       std::make_unique<BoundConstantExpression>(Value::BIGINT(bucket)));
     const auto nodes = Nodes(group);
-    for (auto node = nodes.rbegin(); node != nodes.rend(); ++node) {
+    for (auto node : std::views::reverse(nodes)) {
       Value value;
-      if (!TryFoldConstant(context, *node->get(), value) || value.IsNull()) {
+      if (!TryFoldConstant(context, *node.get(), value) || value.IsNull()) {
         return false;
       }
       if (value.type().id() == LogicalTypeId::TIMESTAMP_TZ) {
@@ -990,7 +983,7 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
         first = std::min(first, instant);
         last = std::max(last, instant);
       }
-      node->get() = std::make_unique<BoundConstantExpression>(std::move(value));
+      node.get() = std::make_unique<BoundConstantExpression>(std::move(value));
     }
     return true;
   }
@@ -1030,28 +1023,12 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
   bool crosses_clocks;
 };
 
-struct LabelPart {
-  enum class Kind : uint8_t {
-    CONSTANT,
-    NUMERIC,
-    ALPHA,
-    MIXED,
-  };
-  Kind kind = Kind::CONSTANT;
-  std::string text;
-  optional_ptr<Expression> input;
-};
-
 Expression& StripVarcharCasts(Expression& expr) {
-  std::reference_wrapper<Expression> current(expr);
-  while (BoundCastExpression::IsCast(current.get()) &&
-         current.get().GetReturnType().id() == LogicalTypeId::VARCHAR &&
-         !BoundCastExpression::IsTryCast(
-           downCast<BoundFunctionExpression>(current.get()))) {
-    current = *BoundCastExpression::ChildMutable(
-      downCast<BoundFunctionExpression>(current.get()));
-  }
-  return current.get();
+  return BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto&) {
+      return cast.GetReturnType().id() == LogicalTypeId::VARCHAR &&
+             !BoundCastExpression::IsTryCast(cast);
+    });
 }
 
 bool IsConcat(const Expression& expr) {
@@ -1068,7 +1045,7 @@ void FlattenConcat(Expression& expr,
     }
     return;
   }
-  parts.push_back(expr);
+  parts.emplace_back(expr);
 }
 
 bool DateInput(const Expression& expr) {
@@ -1092,8 +1069,18 @@ bool PartFunctionSpecifier(std::string_view name, DatePartSpecifier& part) {
   return TryGetDatePartSpecifier(name, part);
 }
 
-bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
-                       DateCoordinates& coordinates, LabelPart& out) {
+void AddPart(LabelText& label, DatePartSpecifier part) {
+  const bool has_one_digit = part == DatePartSpecifier::QUARTER ||
+                             part == DatePartSpecifier::DOW ||
+                             part == DatePartSpecifier::ISODOW;
+  if (!has_one_digit) {
+    label.AddFreeNumber();
+  }
+}
+
+bool AddLabelPart(const Folder& folder, Expression& part_expr,
+                  DateCoordinates& coordinates, LabelText& label,
+                  optional_ptr<Expression>& input) {
   auto& expr = StripVarcharCasts(part_expr);
   Value value;
   if (folder.IsNonNullConstant(expr) && folder.TryValue(expr, value)) {
@@ -1101,8 +1088,7 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
     if (!text) {
       return false;
     }
-    out.kind = LabelPart::Kind::CONSTANT;
-    out.text = StringValue::Get(*text);
+    label.AddConstant(StringValue::Get(*text));
     return true;
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -1116,16 +1102,15 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
     Value format;
     if (!folder.TryValue(*children[constant_index], format) ||
         format.type().id() != LogicalTypeId::VARCHAR ||
-        !coordinates.AddFormat(StringValue::Get(format))) {
+        !coordinates.AddFormat(StringValue::Get(format), label)) {
       return false;
     }
-    out.kind = LabelPart::Kind::MIXED;
-    out.input = children[1 - constant_index].get();
+    input = children[1 - constant_index].get();
   } else if (NameIn(name, {"monthname", "dayname"}) && children.size() == 1) {
     coordinates.AddPart(name == "monthname" ? DatePartSpecifier::MONTH
                                             : DatePartSpecifier::DOW);
-    out.kind = LabelPart::Kind::ALPHA;
-    out.input = children[0].get();
+    label.AddName();
+    input = children[0].get();
   } else if (NameIn(name, {"date_part", "datepart", "extract"}) &&
              children.size() == 2) {
     Value part_name;
@@ -1135,35 +1120,18 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
         !coordinates.AddPart(part)) {
       return false;
     }
-    out.kind = LabelPart::Kind::NUMERIC;
-    out.input = children[1].get();
+    AddPart(label, part);
+    input = children[1].get();
   } else if (children.size() == 1 && PartFunctionSpecifier(name, part)) {
     if (!coordinates.AddPart(part)) {
       return false;
     }
-    out.kind = LabelPart::Kind::NUMERIC;
-    out.input = children[0].get();
+    AddPart(label, part);
+    input = children[0].get();
   } else {
     return false;
   }
-  return DateInput(*out.input);
-}
-
-bool SeparatorFits(const LabelPart& separator, const LabelPart& leaf,
-                   bool leaf_before) {
-  if (separator.text.empty()) {
-    return false;
-  }
-  const char boundary =
-    leaf_before ? separator.text.front() : separator.text.back();
-  switch (leaf.kind) {
-    case LabelPart::Kind::NUMERIC:
-      return !absl::ascii_isdigit(boundary);
-    case LabelPart::Kind::ALPHA:
-      return !absl::ascii_isalpha(boundary);
-    default:
-      return !absl::ascii_isalnum(boundary);
-  }
+  return DateInput(*input);
 }
 
 class DateLabelRewrite : public WrappedBucketRewrite {
@@ -1198,39 +1166,26 @@ std::unique_ptr<BucketRewrite> TryDateLabel(const Folder& folder,
       group.GetReturnType().id() != LogicalTypeId::VARCHAR) {
     return nullptr;
   }
-  std::vector<std::reference_wrapper<Expression>> flat;
-  FlattenConcat(group, flat);
-  std::vector<LabelPart> parts;
+  std::vector<std::reference_wrapper<Expression>> parts;
+  FlattenConcat(group, parts);
   DateCoordinates coordinates;
+  LabelText label;
   optional_ptr<Expression> input;
-  for (auto& part_expr : flat) {
-    LabelPart part;
-    if (!ClassifyLabelPart(folder, part_expr.get(), coordinates, part)) {
+  for (auto& part : parts) {
+    optional_ptr<Expression> part_input;
+    if (!AddLabelPart(folder, part.get(), coordinates, label, part_input)) {
       return nullptr;
     }
-    if (part.input) {
-      if (input && !input->Equals(*part.input)) {
-        return nullptr;
-      }
-      input = part.input;
+    if (!part_input) {
+      continue;
     }
-    parts.push_back(std::move(part));
+    if (input && !input->Equals(*part_input)) {
+      return nullptr;
+    }
+    input = part_input;
   }
-  if (!input || coordinates.two_digit_year) {
+  if (!input || coordinates.two_digit_year || !label.ReadsOneWay()) {
     return nullptr;
-  }
-  for (idx_t i = 0; i + 1 < parts.size(); i++) {
-    const bool leaf = parts[i].kind != LabelPart::Kind::CONSTANT;
-    const bool next_leaf = parts[i + 1].kind != LabelPart::Kind::CONSTANT;
-    if (leaf && next_leaf) {
-      return nullptr;
-    }
-    if (leaf && i + 2 < parts.size() &&
-        parts[i + 2].kind != LabelPart::Kind::CONSTANT &&
-        (!SeparatorFits(parts[i + 1], parts[i], true) ||
-         !SeparatorFits(parts[i + 1], parts[i + 2], false))) {
-      return nullptr;
-    }
   }
   DatePartSpecifier part;
   if (!coordinates.TryResolve(
@@ -1244,12 +1199,13 @@ bool DatePartGroup(ClientContext& context, Expression& group,
                    DateCoordinates& coordinates,
                    optional_ptr<Expression>& input) {
   Folder folder(context);
-  LabelPart part;
-  if (!ClassifyLabelPart(folder, group, coordinates, part) ||
-      part.kind == LabelPart::Kind::CONSTANT || !part.input) {
+  LabelText label;
+  optional_ptr<Expression> group_input;
+  if (!AddLabelPart(folder, group, coordinates, label, group_input) ||
+      !group_input || !label.ReadsOneWay()) {
     return false;
   }
-  input = part.input;
+  input = group_input;
   return true;
 }
 
@@ -1289,6 +1245,9 @@ std::unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder& folder,
     return nullptr;
   }
   auto& inner = *BoundCastExpression::ChildMutable(cast);
+  if (!inner.GetReturnType().IsTemporal()) {
+    return nullptr;
+  }
   auto inner_rewrite = GetHookedBucketRewrite(folder.context, inner);
   if (!inner_rewrite) {
     return nullptr;
@@ -1358,7 +1317,7 @@ std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
       if (WrapperAllowed(folder, group, index, candidate.info)) {
         result.push_back(std::make_unique<CompositeBucketRewrite>(
           context, std::move(candidate.leaf.rewrite), *candidate.leaf.input,
-          group, std::move(candidate.path), std::move(candidate.leaf.info),
+          group, std::move(candidate.path), candidate.leaf.info,
           candidate.info));
       }
     }

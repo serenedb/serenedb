@@ -52,7 +52,6 @@ namespace duckdb {
 class Binder;
 class ClientContext;
 class DataChunk;
-class Expression;
 class BuiltinFunctions;
 
 }  // namespace duckdb

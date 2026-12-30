@@ -18,6 +18,7 @@
 #include "iresearch/formats/column/filter/compare_values.hpp"
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 
@@ -37,7 +38,6 @@ class InFilterExecutor final : public FilterExecutor {
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final {
-    (void)scan_count;
     if (approved_tuple_count == 0) {
       return 0;
     }
@@ -93,16 +93,17 @@ class InFilterExecutor final : public FilterExecutor {
     } else {
       const uint64_t size = lookup.lookup_size;
       if (!lookup.sorted ||
-          (!literals.empty() &&
-           literals.front().type().id() != LogicalTypeId::VARCHAR) ||
           literals.size() * PROBE_COST * std::bit_width(size) > size) {
         return false;
       }
       irs::codecs::text::EntryRanges ranges;
       ranges.reserve(literals.size());
       for (const auto& literal : literals) {
-        const std::string_view key = StringValue::Get(literal);
-        ranges.emplace_back(lookup.Lower(key), lookup.Upper(key));
+        const auto key = lookup.KeyOf(literal);
+        if (!key) {
+          return false;
+        }
+        ranges.push_back(lookup.Equal(*key));
       }
       out = Normalize(std::move(ranges));
       return true;
@@ -237,8 +238,8 @@ class InFilterExecutor final : public FilterExecutor {
 
 std::unique_ptr<FilterExecutor> MakeInFilter(PhysicalType type,
                                              std::vector<Value> literals) {
-  return VisitPhysicalType<true>(
-    type, [&]<typename T>() -> std::unique_ptr<FilterExecutor> {
+  return irs::Resolve<PrimitiveTypes>(
+    type, [&]<typename T> -> std::unique_ptr<FilterExecutor> {
       return std::make_unique<InFilterExecutor<T>>(std::move(literals));
     });
 }

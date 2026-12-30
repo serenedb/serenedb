@@ -54,7 +54,7 @@
 namespace {
 
 using namespace irs;
-using namespace ::tests::fuzz;
+using namespace tests::fuzz;
 using Clock = std::chrono::steady_clock;
 
 constexpr field_id kKey = 1;
@@ -149,7 +149,7 @@ void CollectKeys(const SegmentView& segment, std::map<doc_id_t, size_t>& out) {
     const auto value = terms->value();
     const std::string key{reinterpret_cast<const char*>(value.data()),
                           value.size()};
-    auto docs = ::tests::Docs(*reader, terms->cookie(), IndexFeatures::Freq);
+    auto docs = tests::Docs(*reader, terms->cookie(), IndexFeatures::Freq);
     ASSERT_TRUE(docs);
     size_t seen = 0;
     for (auto doc = docs->Next(); !doc_limits::eof(doc); doc = docs->Next()) {
@@ -199,8 +199,8 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
     has_previous = true;
     ++nterms;
 
-    auto docs = ::tests::Docs(*reader, terms->cookie(), field.features,
-                              terms->positions());
+    auto docs =
+      tests::Docs(*reader, terms->cookie(), field.features, terms->positions());
     ASSERT_TRUE(docs);
     auto* positions = docs->Positions();
     ASSERT_EQ(want_pos, positions != nullptr) << "term=" << term;
@@ -292,19 +292,19 @@ class StoreCollector final : public StoreSink {
 
 class IndexUnderTest {
  public:
-  ::tests::IndexDir& dir() noexcept { return _dir; }
+  tests::IndexDir& dir() noexcept { return _dir; }
 
   SegmentSession Open() { return _dir.Session(_options); }
   void Commit(SegmentSession& session) { _dir.Commit(session); }
-  const ::tests::IndexOptions& Options() const noexcept { return _options; }
+  const tests::IndexOptions& Options() const noexcept { return _options; }
 
-  ::tests::Reader Read() { return _dir.Read(); }
+  tests::Reader Read() { return _dir.Read(); }
 
  private:
-  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
-  ::tests::IndexOptions _options{
-    .fields = ::tests::FieldOptions(
-      {}, DEFAULT_ROW_GROUP_SIZE, {},
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
+  tests::IndexOptions _options{
+    .fields = tests::FieldOptions(
+      {}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
       [](field_id id) -> field_id { return static_cast<field_id>(id + 1000); }),
   };
 };
@@ -674,7 +674,7 @@ bool FillDocument(const SegmentWriter::Batch& doc,
 
 std::shared_ptr<const DocRemoval> ByKey(std::span<const SegmentView> snapshot,
                                         std::string_view key) {
-  return ::tests::RemovalOf(snapshot, {kKey, {std::string{key}}});
+  return tests::RemovalOf(snapshot, {kKey, {std::string{key}}});
 }
 
 double Seconds(Clock::time_point from) {

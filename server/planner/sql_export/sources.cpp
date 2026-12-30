@@ -47,12 +47,7 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   optional_ptr<const LogicalPlanSQLExportField> ordinality) {
   auto& get = *this;
   D_ASSERT(get.children.size() <= 1);
-  if (get.has_pushed_projection) {
-    return LogicalPlanSQLExportResult::Failure(
-      {LogicalPlanSQLExportHelpers::UnsupportedSource(
-        path, LogicalPlanSQLExportHelpers::LogicalSourceIdentity(get),
-        "pushed_projection")});
-  }
+  D_ASSERT(!get.has_pushed_projection);
   auto fields = LogicalPlanSQLExportHelpers::CreateFields(get, path);
   if (fields.HasError()) {
     return LogicalPlanSQLExportResult::Failure(fields);
@@ -233,10 +228,8 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(
   auto source_alias = export_context.NextRelationAlias();
   auto table = std::make_unique<BaseTableRef>(view.source_name);
   table->alias = source_alias;
-  for (idx_t i = 0; i < view.source_types.size(); i++) {
-    table->column_name_alias.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  table->column_name_alias =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(view.source_types.size());
   if (view.has_at_clause) {
     table->at_clause = std::make_unique<AtClause>(
       view.at_unit, ConstantExpression::FromValue(view.at_value));

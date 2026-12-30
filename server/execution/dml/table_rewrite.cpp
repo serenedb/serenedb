@@ -26,8 +26,8 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +40,7 @@
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -198,7 +199,7 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
     }
     for (const auto& key : sink.ConstraintKeys()) {
       plan.scanned.insert(key.Key().columns.begin(), key.Key().columns.end());
-      absl::c_move(key.ExpressionReads(), std::back_inserter(reads));
+      reads.append_range(std::views::as_rvalue(key.ExpressionReads()));
     }
     for (const auto& read : reads) {
       plan.scanned.insert(read.column);
@@ -217,7 +218,7 @@ void AddComputed(const Rewrite& rewrite, RowSource& source,
   auto& allocator = duckdb::Allocator::Get(rewrite.context);
   const auto visible = types.size();
   auto input_types = types;
-  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  input_types.emplace_back(duckdb::LogicalType::BOOLEAN);
   source.input.InitializeEmpty(input_types);
   source.executor.emplace(rewrite.context);
   std::vector<duckdb::LogicalType> added_types;
@@ -891,7 +892,7 @@ class GroupRewrite {
 
   void Feed() {
     auto& context = _rewrite.context;
-    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    auto& scheduler = irs::Runtime::Get().Scheduler();
     duckdb::TaskExecutor executor{
       scheduler, _in_order
                    ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)

@@ -24,11 +24,15 @@
 #include <bit>
 #include <cstdlib>
 #include <memory>
+#include <span>
+#include <utility>
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/memory.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs::detail {
 
@@ -66,6 +70,25 @@ class BitsetStorage {
 
   doc_id_t End() const noexcept { return _end; }
 
+  struct Windows {
+    uint32_t used = 0;
+    uint32_t count = 0;
+    std::unique_ptr<uint64_t[]> filled;
+  };
+
+  const Windows* FilledWindows() const {
+    return _windows ? &_windows->Get([&] { return FindFilledWindows(); })
+                    : nullptr;
+  }
+
+  static std::shared_ptr<const BitsetStorage> Share(BitsetStorage&& set,
+                                                    bool finds_windows) {
+    if (finds_windows) {
+      set._windows = std::make_unique<Lazy<Windows>>();
+    }
+    return std::make_shared<const BitsetStorage>(std::move(set));
+  }
+
   void Trim() noexcept {
     auto* const words = Words();
     if (const auto tail = _end % kBits; tail != 0) {
@@ -75,10 +98,34 @@ class BitsetStorage {
   }
 
  private:
+  Windows FindFilledWindows() const {
+    const auto* const words = Words();
+    auto used = _words;
+    while (used != 0 && words[used - 1] == 0) {
+      --used;
+    }
+    Windows found{
+      .used = used,
+      .count = static_cast<uint32_t>(used / kWindowWords / kBits + 1)};
+    found.filled = std::make_unique<uint64_t[]>(found.count);
+    for (uint32_t w = 0, i = 0; w < used; w += kWindowWords, ++i) {
+      uint64_t any = 0;
+      for (const auto word :
+           std::span{words + w, std::min<uint32_t>(kWindowWords, used - w)}) {
+        any |= word;
+      }
+      if (any != 0) {
+        SetBit(found.filled[i / kBits], i % kBits);
+      }
+    }
+    return found;
+  }
+
   doc_id_t _end = 0;
   uint32_t _words = 0;
   uint32_t _alloc = 0;
   std::unique_ptr<uint64_t[]> _bits;
+  std::unique_ptr<Lazy<Windows>> _windows;
 };
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {

@@ -29,7 +29,7 @@ Set all values of `i` to 1 and all values of `j` to 2:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-`UPDATE` changes the values of the specified columns in all rows that satisfy the condition. Only the columns to be modified need be mentioned in the `SET` clause; columns not explicitly modified retain their previous values. A list of columns takes a list of values at once, and the two forms mix: `SET (a, b) = (1, 2), c = 3`. `INSERT ... ON CONFLICT DO UPDATE SET` and the `UPDATE SET` of `MERGE` take the same lists.
+`UPDATE` changes the values of the specified columns in all rows that satisfy the condition. Only the columns to be modified need be mentioned in the `SET` clause; columns not explicitly modified retain their previous values. A list of columns takes a list of values at once, and the two forms mix: `SET (a, b) = (1, 2), c = 3`. It also takes the columns of a sub-select in their order, `SET (a, b) = (SELECT x, y FROM s WHERE s.id = t.id)`, and is set to `NULL` where that finds no row. A single value, also the only column of a sub-select, goes into every column of the list. `INSERT ... ON CONFLICT DO UPDATE SET` and the `UPDATE SET` of `MERGE` take the same lists.
 
 ## Update from Other Table
 

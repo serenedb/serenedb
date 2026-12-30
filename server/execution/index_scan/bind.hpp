@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -222,9 +223,21 @@ struct ViewSpec {
   std::optional<ViewFastPath> fast_path;
 };
 
+struct PushedOutput {
+  irs::ScanColumn output;
+  std::string name;
+
+  bool operator==(const PushedOutput&) const = default;
+};
+
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
+  std::vector<PushedOutput> pushed;
+
+  irs::ScanColumn Output(duckdb::idx_t column) const {
+    return column < pushed.size() ? pushed[column].output : irs::ScanColumn{};
+  }
 };
 
 struct RelationSpec {
@@ -247,7 +260,8 @@ struct RelationSpec {
   }
 
   uint64_t RowGroupSize() const noexcept {
-    return row_group_size != 0 ? row_group_size : DEFAULT_ROW_GROUP_SIZE;
+    return row_group_size != 0 ? row_group_size
+                               : duckdb::DEFAULT_ROW_GROUP_SIZE;
   }
   bool IsIndex() const noexcept { return kind != ScanKind::Table; }
   bool OnTable() const noexcept { return kind != ScanKind::ViewIndex; }
@@ -260,6 +274,10 @@ struct RelationSpec {
   }
   bool StoresExpression(ColumnId field) const noexcept {
     return config->StoredExpression(field) != nullptr;
+  }
+  bool Reads(ColumnId column) const noexcept {
+    return column > kMaxRealColumnIdValue ? StoresExpression(column)
+                                          : Stores(column);
   }
 };
 
@@ -297,7 +315,7 @@ struct ScanBindData final : duckdb::FunctionData {
     return relation.OnTable() && !score.vector;
   }
   bool IsMatchAll() const noexcept {
-    return search.MatchAll() && !score.vector.has_value();
+    return search.MatchAll() && !score.vector;
   }
   bool ReadsEveryRow() const noexcept {
     return IsMatchAll() && search.deferred.empty() &&

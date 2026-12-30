@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -32,6 +31,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -74,9 +74,6 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
-  std::vector<std::string_view> text_elements;
-  std::deque<std::string> text_scratch;
-  size_t text_depth = 0;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
@@ -138,14 +135,19 @@ struct VectorSink {
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         vec, params)) {
-      return false;
-    }
+    const auto text = duckdb::string_t::Unsafe(bits);
+    auto result =
+      duckdb::StringVector::EmptyString(vec, duckdb::Bit::BitStringSize(text));
+    duckdb::Bit::ToBit(text, result, nullptr);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
     return true;
+  }
+
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    auto target = duckdb::StringVector::EmptyString(
+      vec, duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
   }
 
   template<typename Read>
@@ -194,20 +196,17 @@ struct ValueSink {
 
   duckdb::TextParsed ByteaText(std::string_view text);
 
-  // The bitstring cast needs a Vector for its heap; bind BIT is rare, so pack
-  // through a one-slot scratch and lift out the Value rather than duplicating
-  // the bit-packing logic non-throwing here.
   bool Bit(std::string_view bits) {
-    duckdb::Vector scratch{duckdb::LogicalType::BIT, 1};
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         scratch, params)) {
-      return false;
-    }
-    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
-                             result.GetSize());
+    out = duckdb::Value::BIT(bits);
     return true;
+  }
+
+  void BitBytes(const uint8_t* bytes, duckdb::idx_t bits) {
+    duckdb::StringHeap heap;
+    auto target = heap.EmptyString(duckdb::Bit::ComputeBitstringLen(bits));
+    duckdb::Bit::FromLeftAligned(bytes, bits, target);
+    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(target.GetData()),
+                             target.GetSize());
   }
 
   template<typename Read>
@@ -266,7 +265,7 @@ struct DecoderOf<ElementsSink> {
 };
 
 template<typename Sink>
-using DeserializationFunction = typename DecoderOf<Sink>::Type;
+using DeserializationFunction = DecoderOf<Sink>::Type;
 
 template<typename Sink>
 DeserializationFunction<Sink> GetDeserialization(

@@ -18,18 +18,10 @@
 
 namespace duckdb {
 
-FileNameSegment::FileNameSegment(std::string data)
-  : type(FileNameSegmentType::LITERAL), data(std::move(data)) {}
-
-FileNameSegment::FileNameSegment(FileNameSegmentType type) : type(type) {}
-
 FilenamePattern::FilenamePattern() {
   segments.emplace_back("data_");
   segments.emplace_back(FileNameSegmentType::OFFSET);
 }
-
-FilenamePattern::FilenamePattern(std::vector<FileNameSegment> segments_p)
-  : segments(std::move(segments_p)) {}
 
 void FilenamePattern::SetFilenamePattern(const std::string& pattern) {
   struct StringPattern {

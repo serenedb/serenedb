@@ -9,20 +9,24 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
 #include "absl/strings/str_format.h"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/executor/variadic.hpp"
 #include "server/function/scalar/date/functions.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 namespace {
@@ -30,7 +34,23 @@ namespace {
 void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
                        Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
+  UnaryExecutor::Execute<int32_t, date_t>(
+    input.data[0], result,
+    [](int32_t days) { return std::max(date_t{days}, date_t::ninfinity()); });
+}
+
+void MakeDateWithinRange(DataChunk& input, ExpressionState&, Vector& result) {
   result.Reinterpret(input.data[0]);
+}
+
+std::unique_ptr<BaseStatistics> MakeDateFromEpochStatistics(
+  ClientContext&, FunctionStatisticsInput& input) {
+  const auto& days = input.child_stats[0];
+  if (NumericStats::HasMin(days) &&
+      NumericStats::GetMin<int32_t>(days) >= date_t::ninfinity().days) {
+    input.expr.FunctionMutable().SetFunctionCallback(MakeDateWithinRange);
+  }
+  return nullptr;
 }
 
 template<typename T>
@@ -122,11 +142,6 @@ void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
     });
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("timestamp out of range"));
-}
-
 struct MakeTimestampOperator {
   template<typename T>
   static timestamp_t Operation(T year, T month, T day, T hour, T minute,
@@ -135,7 +150,7 @@ struct MakeTimestampOperator {
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {
-      ThrowTimestampOutOfRange();
+      Timestamp::ThrowOutOfRange();
     }
     return result;
   }
@@ -155,8 +170,9 @@ template<typename T>
 void ExecuteMakeTimestamp(DataChunk& input, ExpressionState& state,
                           Vector& result) {
   if (input.ColumnCount() == 1) {
-    auto func = MakeTimestampOperator::Operation<T, timestamp_t>;
-    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, func);
+    UnaryExecutor::Execute<T, timestamp_t>(input.data[0], result, [](T value) {
+      return MakeTimestampOperator::Operation<T, timestamp_t>(value);
+    });
     return;
   }
 
@@ -175,9 +191,9 @@ void ExecuteMakeTimestampNs(DataChunk& input, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
 
-  auto func = MakeTimestampOperator::Operation<T, timestamp_ns_t>;
-  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, func);
-  return;
+  UnaryExecutor::Execute<T, timestamp_ns_t>(input.data[0], result, [](T value) {
+    return MakeTimestampOperator::Operation<T, timestamp_ns_t>(value);
+  });
 }
 
 }  // namespace
@@ -186,6 +202,7 @@ ScalarFunctionSet MakeDateFun::GetFunctions() {
   ScalarFunctionSet make_date("make_date");
   ScalarFunction epoch_fun({}, LogicalType::DATE, MakeDateFromEpoch);
   epoch_fun.GetSignature().AddParameter("days", LogicalType::INTEGER);
+  epoch_fun.SetStatisticsCallback(MakeDateFromEpochStatistics);
   make_date.AddFunction(epoch_fun);
   ScalarFunction ymd_fun({}, LogicalType::DATE, ExecuteMakeDate<int64_t>);
   ymd_fun.GetSignature()

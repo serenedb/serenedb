@@ -33,18 +33,10 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
-namespace irs {
-namespace hits {
-
-template<template<typename...> typename Shape, typename... Parts,
-         typename... Args>
-Root::ptr MakeShape(const Context&, Args&&... args) {
-  return std::make_unique<Shape<Parts...>>(std::forward<Args>(args)...);
-}
+namespace irs::hits {
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);
 
 Root::ptr MakeEmpty();
 
-}  // namespace hits
-}  // namespace irs
+}  // namespace irs::hits

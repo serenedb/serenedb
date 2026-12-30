@@ -30,6 +30,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -73,16 +74,16 @@ bool Attains(const duckdb::BaseStatistics& segment,
     case duckdb::StatisticsType::NUMERIC_STATS:
       if (bound == Bound::Min) {
         return NumericStats::HasMin(segment) && NumericStats::HasMin(table) &&
-               duckdb::VisitPhysicalType(
-                 table.GetType().InternalType(), [&]<typename T>() {
+               irs::Resolve<duckdb::FixedWidthTypes>(
+                 table.GetType().InternalType(), [&]<typename T> {
                    return duckdb::LessThanEquals::Operation(
                      NumericStats::GetMinUnsafe<T>(segment),
                      NumericStats::GetMinUnsafe<T>(table));
                  });
       }
       return NumericStats::HasMax(segment) && NumericStats::HasMax(table) &&
-             duckdb::VisitPhysicalType(
-               table.GetType().InternalType(), [&]<typename T>() {
+             irs::Resolve<duckdb::FixedWidthTypes>(
+               table.GetType().InternalType(), [&]<typename T> {
                  return duckdb::GreaterThanEquals::Operation(
                    NumericStats::GetMaxUnsafe<T>(segment),
                    NumericStats::GetMaxUnsafe<T>(table));
@@ -203,18 +204,6 @@ std::shared_ptr<const RowRuns> OneRun(uint64_t place) {
   return std::make_shared<const RowRuns>(1, RowRun{.place = place});
 }
 
-StoreVersion::StoreVersion(const StoreVersion& other)
-  : entries{other.entries},
-    moved{other.moved},
-    layout{other.layout},
-    manifest{other.manifest},
-    tick{other.tick},
-    written{other.written},
-    arranged{other.arranged},
-    memory_end{other.memory_end},
-    first_place{other.first_place},
-    insertion_order{other.insertion_order} {}
-
 void StoreVersion::SealView() {
   _views.clear();
   _views.reserve(entries.size());
@@ -277,8 +266,12 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   for (const auto& [id, i] : before) {
     removed.push_back(prev._views[i]);
   }
-  if (const auto* prev_terms = prev._terms.TryGet()) {
+  if (prev._terms.Done()) {
     _terms.Get([&] {
+      const auto& prev_terms = prev.LoadedTerms();
+      if (added.empty() && removed.empty()) {
+        return prev_terms;
+      }
       Terms terms;
       terms.reserve(prev_terms->size());
       for (const auto& [key, stats] : *prev_terms) {
@@ -291,7 +284,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
         AddTerms(terms, segment, /*keep_sorted=*/true);
       }
       PublishTerms(terms);
-      return terms;
+      return std::make_shared<const Terms>(std::move(terms));
     });
   }
   if (const auto* prev_columns = prev._columns.TryGet()) {
@@ -456,8 +449,10 @@ const StoreVersion::Columns& StoreVersion::LoadedColumns() const {
   return _columns.Get([&] { return BuildColumns(); });
 }
 
-const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
-  return _terms.Get([&] { return BuildTerms(); });
+const std::shared_ptr<const StoreVersion::Terms>& StoreVersion::LoadedTerms()
+  const {
+  return _terms.Get(
+    [&] { return std::make_shared<const Terms>(BuildTerms()); });
 }
 
 void StoreVersion::LoadStats() const {
@@ -580,7 +575,7 @@ const duckdb::BaseStatistics* StoreVersion::ColumnStats(
 
 const FieldTermRange* StoreVersion::TermRange(irs::field_id field,
                                               irs::DictRef dict) const {
-  const auto& terms = LoadedTerms();
+  const auto& terms = *LoadedTerms();
   const auto it = terms.find(std::pair{field, dict});
   return it == terms.end() ? nullptr : &it->second.range;
 }

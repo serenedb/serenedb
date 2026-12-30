@@ -46,19 +46,17 @@ std::string ThrowPathError(const char* ptr, const char* end,
 
 struct JSONKeyReadResult {
  public:
-  static inline JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
+  static JSONKeyReadResult Empty() { return {idx_t(0), false, false}; }
 
-  static inline JSONKeyReadResult WildCard() { return {1, false, true}; }
+  static JSONKeyReadResult WildCard() { return {1, false, true}; }
 
-  static inline JSONKeyReadResult RecWildCard() { return {2, true, true}; }
+  static JSONKeyReadResult RecWildCard() { return {2, true, true}; }
 
-  static inline JSONKeyReadResult RecWildCardShortcut() {
-    return {1, true, true};
-  }
+  static JSONKeyReadResult RecWildCardShortcut() { return {1, true, true}; }
 
-  inline bool IsValid() { return (chars_read != 0); }
+  bool IsValid() { return (chars_read != 0); }
 
-  inline bool IsWildCard() { return wildcard; }
+  bool IsWildCard() { return wildcard; }
 
  public:
   idx_t chars_read;
@@ -103,7 +101,7 @@ static inline JSONKeyReadResult ReadString(const char* ptr,
     }
     key.assign(before, NumericCast<idx_t>(ptr - before));
   }
-  return {idx_t(ptr - before), false, key == "*"};
+  return {idx_t(ptr - before), false, !escaped && key == "*"};
 }
 
 static inline idx_t ReadInteger(const char* ptr, const char* const end,
@@ -316,7 +314,7 @@ const JSONNode* JSONCommon::GetPath(const JSONNode* val, const char* ptr,
   // Path has been validated at this point
   JSONPathIterator iterator(ptr, len, false);
   JSONPathElement element;
-  while (val != nullptr && iterator.Next(element)) {
+  while (val && iterator.Next(element)) {
     val = GetPathElement(val, element);
   }
   return val;
@@ -342,16 +340,10 @@ static JSONCommon::JSONPathType ReadPathElements(const char* ptr, idx_t len,
   return type;
 }
 
-static void ReadPointerElements(const char* ptr, const char* end, bool slashed,
+static void ReadPointerElements(const char* ptr, const char* end,
                                 JSONPath& path) {
-  while (slashed || ptr < end) {
-    if (!slashed) {
-      if (*ptr != '/') {
-        break;
-      }
-      ptr++;
-    }
-    slashed = false;
+  while (ptr < end && *ptr == '/') {
+    ptr++;
     auto& element = NextPathElement(path);
     if (!JSONCommon::ReadPointerToken(ptr, end, element.key)) {
       element.type = JSONPathElementType::APPEND;
@@ -388,26 +380,18 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
       }
       break;
     }
-    case JSONPathForm::POINTER_KEY:
-      ReadPointerElements(ptr, ptr + len, true, path);
+    case JSONPathForm::KEY: {
+      auto& element = NextPathElement(path);
+      element.type = JSONPathElementType::KEY;
+      element.key.assign(ptr, len);
       break;
-    case JSONPathForm::QUOTED_KEY:
-      if (!memchr(ptr, '\\', len)) {
-        auto& element = NextPathElement(path);
-        element.type = JSONPathElementType::KEY;
-        element.key.assign(ptr, len);
-      } else {
-        const auto quoted =
-          absl::StrCat("$.\"", std::string_view(ptr, len), "\"");
-        type = ReadPathElements(quoted.c_str(), quoted.size(), binder, path);
-      }
-      break;
+    }
     default:
       if (len == 0) {
         break;
       }
       if (*ptr == '/') {
-        ReadPointerElements(ptr, ptr + len, false, path);
+        ReadPointerElements(ptr, ptr + len, path);
         break;
       }
       type = ReadPathElements(ptr, len, binder, path);

@@ -44,7 +44,9 @@ struct IcebergAvroMultiFileReader : public MultiFileReader {
 
  public:
   static std::unique_ptr<MultiFileReader> CreateInstance(
-    const BoundTableFunction& table);
+    const BoundTableFunction& table) {
+    return std::make_unique<IcebergAvroMultiFileReader>(table.function_info);
+  }
 
  private:
   std::shared_ptr<TableFunctionInfo> function_info;

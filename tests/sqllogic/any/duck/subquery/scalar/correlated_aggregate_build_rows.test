@@ -1,0 +1,86 @@
+statement ok
+CREATE TEMP TABLE visits AS
+SELECT * FROM (VALUES (1, 10), (2, 20), (3, 30), (4, 40), (5, NULL), (6, 10), (7, 50)) t(id, site);
+
+statement ok
+CREATE TEMP TABLE readings AS
+SELECT * FROM (VALUES (10, 4), (10, 9), (10, NULL), (20, 4), (20, 4), (30, NULL), (NULL, 5), (50, 14)) t(site, reading);
+
+statement ok
+CREATE TEMP TABLE scores AS
+SELECT * FROM (VALUES (4, 10), (9, 20), (9, 30), (5, 40), (NULL, 100), (NULL, 200), (99, 500)) t(reading, points);
+
+query
+SELECT v.id,
+       (SELECT sum(s.points) FROM scores s SEMI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r WHERE r.site IS NOT DISTINCT FROM v.site) p
+           ON s.reading = p.peak) AS equal_points,
+       (SELECT sum(s.points) FROM scores s SEMI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r WHERE r.site IS NOT DISTINCT FROM v.site) p
+           ON s.reading IS NOT DISTINCT FROM p.peak) AS null_safe_points
+FROM visits v ORDER BY v.id;
+----
+id	equal_points	null_safe_points
+1	50	50
+2	10	10
+3	NULL	300
+4	NULL	300
+5	40	40
+6	50	50
+7	NULL	NULL
+
+query
+SELECT v.id,
+       (SELECT sum(s.points) FROM scores s ANTI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r WHERE r.site IS NOT DISTINCT FROM v.site) p
+           ON s.reading = p.peak) AS equal_points,
+       (SELECT sum(s.points) FROM scores s ANTI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r WHERE r.site IS NOT DISTINCT FROM v.site) p
+           ON s.reading IS NOT DISTINCT FROM p.peak) AS null_safe_points
+FROM visits v ORDER BY v.id;
+----
+id	equal_points	null_safe_points
+1	850	850
+2	890	890
+3	900	600
+4	900	600
+5	860	860
+6	850	850
+7	900	900
+
+query
+SELECT v.id,
+       (SELECT sum(s.points) FROM scores s SEMI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r
+            WHERE r.site IS NOT DISTINCT FROM v.site GROUP BY r.site) p
+           ON s.reading IS NOT DISTINCT FROM p.peak) AS grouped_points,
+       (SELECT sum(s.points) FROM scores s ANTI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r
+            WHERE r.site IS NOT DISTINCT FROM v.site HAVING count(*) > 0) p
+           ON s.reading IS NOT DISTINCT FROM p.peak) AS remaining_points
+FROM visits v ORDER BY v.id;
+----
+id	grouped_points	remaining_points
+1	50	850
+2	10	890
+3	300	600
+4	NULL	900
+5	40	860
+6	50	850
+7	NULL	900
+
+query
+SELECT v.id,
+       (SELECT sum(s.points) FROM scores s SEMI JOIN
+           (SELECT max(r.reading) AS peak FROM readings r WHERE r.site IS NOT DISTINCT FROM v.site) p
+           ON s.reading IS NOT DISTINCT FROM p.peak AND (s.points = 100 OR p.peak = 9)) AS bonus
+FROM visits v ORDER BY v.id;
+----
+id	bonus
+1	50
+2	NULL
+3	100
+4	100
+5	NULL
+6	50
+7	NULL

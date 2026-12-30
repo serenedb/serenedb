@@ -18,6 +18,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -195,13 +196,13 @@ void Executor::ScheduleEvents(
 
 void Executor::VerifyScheduledEvents(
   std::span<const std::shared_ptr<Event>> events) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
   std::vector<std::reference_wrapper<Event>> vertices;
   vertices.reserve(count);
   for (const auto& event : events) {
-    vertices.push_back(*event);
+    vertices.emplace_back(*event);
   }
   std::vector<bool> visited(count, false);
   std::vector<bool> recursion_stack(count, false);
@@ -252,10 +253,6 @@ void Executor::VerifyScheduledEventsInternal(
   recursion_stack[vertex] = false;
 }
 
-void Executor::AddRecursiveCTE(PhysicalOperator& rec_cte) {
-  recursive_ctes.push_back(rec_cte);
-}
-
 bool Executor::NextExecutor() {
   if (root_pipeline_idx >= root_pipelines.size()) {
     return false;
@@ -272,11 +269,10 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
   auto operators = pipeline.GetOperators();
   for (auto& other_pipeline : pipelines) {
     auto other_operators = other_pipeline->GetOperators();
-    for (idx_t op_idx = 0; op_idx < operators.size(); op_idx++) {
-      for (idx_t other_idx = 0; other_idx < other_operators.size();
-           other_idx++) {
-        auto& left = operators[op_idx].get();
-        auto& right = other_operators[other_idx].get();
+    for (const auto op : operators) {
+      for (const auto other : other_operators) {
+        auto& left = op.get();
+        auto& right = other.get();
         if (left.Equals(right)) {
           D_ASSERT(right.Equals(left));
         } else {
@@ -288,7 +284,7 @@ void Executor::VerifyPipeline(Pipeline& pipeline) {
 }
 
 void Executor::VerifyPipelines() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   for (auto& pipeline : pipelines) {
     VerifyPipeline(*pipeline);
@@ -303,7 +299,7 @@ void Executor::Initialize(std::unique_ptr<PhysicalOperator> physical_plan_p) {
 }
 
 void Executor::InitializeInternal(PhysicalOperator& plan) {
-  auto& scheduler = TaskScheduler::GetScheduler(context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   // Initialize runs synchronously on the query driver's thread; events it
   // schedules may skip the worker wake (Event::SetTasks).
   DriverScope driver_scope(*this);
@@ -400,7 +396,7 @@ void Executor::CancelTasks() {
   // Drain all tasks first -- they hold references to pipelines/events/states,
   // so those must stay alive until all tasks have completed
   if (producer) {
-    auto& scheduler = TaskScheduler::GetScheduler(context);
+    auto& scheduler = irs::Runtime::Get().Scheduler();
     std::shared_ptr<Task> task_from_producer;
     std::vector<std::shared_ptr<Task>> woken;
     while (true) {
@@ -491,8 +487,8 @@ void Executor::WaitForTask() {
       // here is pointless
       return;
     }
-    if (TaskScheduler::GetScheduler(context).GetTaskCountForProducer(
-          *producer) > 0) {
+    if (irs::Runtime::Get().Scheduler().GetTaskCountForProducer(*producer) >
+        0) {
       // A new task is available for the calling thread, the next step will make
       // progress without waiting
       return;
@@ -532,8 +528,8 @@ void Executor::RescheduleTask(std::shared_ptr<Task> task_p) {
       return;
     }
     to_be_rescheduled_tasks.erase(entry);
-    TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(
-      GetToken(), std::move(task_p));
+    irs::Runtime::Get().Scheduler().ScheduleConcurrentTask(GetToken(),
+                                                           std::move(task_p));
     wake = TakeListener(Listener::Driver);
   }
   if (wake) {
@@ -549,8 +545,8 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task>& task_p) {
       return;
     }
     if (rescheduled_early.erase(*task_p) != 0) {
-      TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(),
-                                                                  task_p);
+      irs::Runtime::Get().Scheduler().ScheduleConcurrentTask(GetToken(),
+                                                             task_p);
       wake = TakeListener(Listener::Driver);
     } else {
       if (to_be_rescheduled_tasks.find(*task_p) !=
@@ -614,10 +610,6 @@ void Executor::NotifyFinished() {
   }
 }
 
-bool Executor::ExecutionIsFinished() {
-  return completed_pipelines >= total_pipelines || HasError();
-}
-
 QueryResultState Executor::ExecuteTask(
   std::function<void()> on_reschedule_arg) {
   DriverScope driver_scope(*this);
@@ -634,8 +626,7 @@ QueryResultState Executor::ExecuteTask(
         task = std::move(inline_task);
       }
       if (!task) {
-        TaskScheduler::GetScheduler(context).GetTaskFromProducer(*producer,
-                                                                 task);
+        irs::Runtime::Get().Scheduler().GetTaskFromProducer(*producer, task);
       }
     }
     if (!task && !HasError()) {
@@ -666,7 +657,7 @@ QueryResultState Executor::ExecuteTask(
       // give back control to the caller
       if (task && TaskScheduler::ShouldYield()) {
         auto& token = *task->token;
-        TaskScheduler::GetScheduler(context).ScheduleTask(token, task);
+        irs::Runtime::Get().Scheduler().ScheduleTask(token, task);
         task.reset();
       }
       return QueryResultState::NOT_READY;
@@ -687,8 +678,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
     }
   }
   if (driver_only &&
-      TaskScheduler::GetScheduler(context).GetTaskCountForProducer(*producer) !=
-        0) {
+      irs::Runtime::Get().Scheduler().GetTaskCountForProducer(*producer) != 0) {
     return QueryResultState::NOT_READY;
   }
   if (to_be_rescheduled_tasks.empty()) {
@@ -796,7 +786,7 @@ void Executor::PushError(ErrorData exception) {
   // push the exception onto the stack
   error_manager.PushError(std::move(exception));
   // interrupt execution of any other pipelines that belong to this executor
-  context.interrupt_state = ClientInterruptState::INTERRUPTED;
+  context.Interrupt();
   for (auto& pipeline : pipelines) {
     pipeline->FinishSourceAndPreventBlocking(context);
     pipeline->PreventSinkBlocking();
@@ -807,10 +797,6 @@ void Executor::PushError(ErrorData exception) {
   // completion/result-ready wakes would never fire).
   NotifyFinished();
 }
-
-bool Executor::HasError() { return error_manager.HasError(); }
-
-ErrorData Executor::GetError() { return error_manager.GetError(); }
 
 void Executor::ThrowException() { error_manager.ThrowException(); }
 
@@ -844,10 +830,6 @@ idx_t Executor::GetPipelinesProgress(
   }
   return count_invalid;
 }  // LCOV_EXCL_STOP
-
-bool Executor::HasResultCollector() {
-  return physical_plan->type == PhysicalOperatorType::RESULT_COLLECTOR;
-}
 
 bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {

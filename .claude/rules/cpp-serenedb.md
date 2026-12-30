@@ -23,9 +23,9 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 
 ## Files
 
-- Headers: `#pragma once`; `.hpp` everywhere (`check-cpp-extensions`), template implementations in a header of their own (`<name>_impl.hpp`) included. A header compiles on its own: it includes what it uses.
+- Headers: `#pragma once`; `.hpp` everywhere (`check-cpp-extensions`), template implementations in a header of their own (`<name>_impl.hpp`) included. A file includes everything it uses, also what its precompiled header brings ([CONTRIBUTING.md](../../CONTRIBUTING.md), "Precompiled headers"), so a header compiles on its own.
 - Every file starts with a license block (`check-disclaimer`): ours, copied from a sibling, or that of the project the code comes from, which stays while a good part of its code does.
-- Code lives in its real namespace, never the global one; no `using namespace`; namespace aliases and `using enum` only in sources; one anonymous namespace instead of `static` functions.
+- Code lives in its real namespace, never the global one, and test helpers in `tests`; no `using namespace`; namespace aliases and `using enum` only in sources; one anonymous namespace instead of `static` functions.
 - `constexpr` over `const`; `constinit`, a function-local static or an `inline static` against static-init order problems.
 - No pimpl, except over several library backends; no manual template instantiation in a `.cpp`; `inline` only for linkage (`IRS_FORCE_INLINE` for a hint). Templates and inlining cost icache and build time: use them where they pay.
 
@@ -74,7 +74,7 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 - Async code is C++20 coroutines over `yaclib::Future`; no raw threads or callbacks in database logic.
 - Locks are `absl::Mutex` (`ReaderLock` for shared access), waiting with `Await`/`LockWhen`; never `std::mutex`, `std::shared_mutex`, `std::condition_variable(_any)` or yield loops.
 - Work runs on the existing pools: query work on DuckDB's task scheduler, blocking or background work on `BackgroundScheduler`; the io threads only do socket IO. No new `thread_local`.
-- A race only TSan can see (benign by design) uses `duckdb::StoreRacy`/`LoadRacy`/`FillRacy`, atomics only under TSan; a real race gets real atomics with the right ordering.
+- A race only TSan can see (benign by design) uses `duckdb::StoreRacy`/`LoadRacy`, atomics only under TSan; a real race gets real atomics with the right ordering.
 
 ## Engine code
 
@@ -106,7 +106,7 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 - **A new C++ file:** it goes where the README of its directory says (a new directory gets a row there, which `check-directories` checks), and into the list of the nearest `CMakeLists.txt` (`scripts/find_unused_sources.py` lists the files nothing builds). `sdb_unity_sources` compiles a group of files as one: use it for groups that change rarely.
 - **Where files are:** files move and get other names in a commit of its own, made from a map by `scripts/layout/move.py`, whose head says how. It points includes, CMake lists and mentions at the new places, and `move.py merge` brings an open branch over every move it missed.
 - **A new template instantiation** (a query kind, phrase match, input type, deletion-mask kind, codec): add a value to its `sdb_instantiation_axis`, or a new `sdb_instantiate` over the axes it varies on, in its target's `CMakeLists.txt` (`cmake/SereneDBUtils.cmake`); never a hand-written `.cpp` per instantiation or a macro list.
-- **A runtime choice between template arguments:** `Resolve(value, f)` over an axis from `iresearch/utils/meta/dispatch.hpp` (a `bool`, an enum, or your own axis with `Of` and `Call`); never a hand-written switch or if-chain that calls a template. The lambda is `IRS_FORCE_INLINE` where it runs during execution (per block, doc, batch or value), plain in one-time paths such as plan building and factories.
+- **A runtime choice between template arguments:** `Resolve(value, f)` over an axis from `iresearch/utils/meta/dispatch.hpp` (a `bool`, an enum, or your own axis with `Of` and `Call`); never a hand-written switch or if-chain that calls a template. The lambda is `IRS_FORCE_INLINE` where it runs during execution (per block, doc, batch or value), plain in one-time paths such as plan building and factories. The axes over a column's physical type are in `iresearch/types/physical_type_axis.hpp`; `ResolveOr` takes what to do for a value the axis lacks.
 - **A setting:** one that the library reads through `duckdb::Settings::Get` goes into `iresearch/runtime/settings.json`, another one into `server/session/settings/specs/` or, with a check of its own, `server/session/settings/config_variables.cpp`; document it in its group's table under All settings in `docs/reference/settings.md`.
 - **A serened flag:** `python3 tests/drivers/python/cli_help.py override --bin <build>/bin/serened` regenerates the CLI reference the docs render.
 - **What pg_catalog and information_schema support:** update `docs/reference/system-catalogs/pg-catalog.md`; a test generated from it checks its claims.

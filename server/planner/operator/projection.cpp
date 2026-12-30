@@ -23,30 +23,24 @@
 namespace duckdb {
 
 LogicalProjection::LogicalProjection(
-  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_PROJECTION,
-                    std::move(select_list)),
-    table_index(table_index) {}
+  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list,
+  std::unique_ptr<LogicalOperator> child)
+  : LogicalProjection(table_index, std::move(select_list)) {
+  children.push_back(std::move(child));
+}
 
 static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
   LogicalOperator& child) {
-  auto bindings = child.GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    expressions.push_back(
-      std::make_unique<BoundColumnRefExpression>(child.types[i], bindings[i]));
-  }
+  AppendColumnRefs(expressions, child.GetColumnBindings(), child.types);
   return expressions;
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child) {
   child->ResolveOperatorTypes();
-  auto projection = std::make_unique<LogicalProjection>(
-    table_index, IdentityExpressions(*child));
-  projection->children.push_back(std::move(child));
-  return projection;
+  return std::make_unique<LogicalProjection>(
+    table_index, IdentityExpressions(*child), std::move(child));
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
@@ -58,8 +52,28 @@ std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
   return projection;
 }
 
-std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
-  return GenerateColumnBindings(table_index, expressions.size());
+bool LogicalProjection::RebindToInput(Expression& expression) const {
+  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    auto& column = downCast<BoundColumnRefExpression>(expression);
+    const auto binding = column.Binding();
+    if (column.Depth() != 0 || binding.table_index != table_index ||
+        binding.column_index.GetIndex() >= expressions.size()) {
+      return false;
+    }
+    const auto& source = *expressions[binding.column_index.GetIndex()];
+    if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+        source.GetReturnType() != column.GetReturnType()) {
+      return false;
+    }
+    const auto& input = downCast<BoundColumnRefExpression>(source);
+    if (input.Depth() != 0) {
+      return false;
+    }
+    column.BindingMutable() = input.Binding();
+    return true;
+  }
+  return ExpressionIterator::AllChild(
+    expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
 void LogicalProjection::ResolveTypes() {
@@ -90,18 +104,13 @@ const Expression& LogicalProjection::GetExpression(
   return *expressions[binding.column_index];
 }
 
-const Expression& LogicalProjection::GetExpression(
-  ProjectionIndex proj_index) const {
-  return GetExpression(ColumnBinding(table_index, proj_index));
-}
-
 optional_ptr<LogicalProjection> LogicalProjection::Writable(
   optional_ptr<LogicalOperator> op) {
   if (!op || op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return nullptr;
   }
   auto& projection = downCast<LogicalProjection>(*op);
-  if (projection.ReachesExpressionPushdown()) {
+  if (projection.ReachesCastPushdown()) {
     return nullptr;
   }
   return projection;
@@ -196,12 +205,11 @@ bool LogicalProjection::TryInlineChild(
  * See tests/sqllogic/any/duck/copy/csv/test_insert_into_types.test (cast not
  * pushed past a join)
  */
-bool LogicalProjection::ReachesExpressionPushdown() const {
+bool LogicalProjection::ReachesCastPushdown() const {
   for (const LogicalOperator* op = children[0].get();;
        op = op->children[0].get()) {
     if (op->type == LogicalOperatorType::LOGICAL_GET) {
-      return downCast<LogicalGet>(*op)
-               .function.projection_expression_pushdown != nullptr;
+      return downCast<LogicalGet>(*op).function.TakesPushedCasts();
     }
     if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
       return false;

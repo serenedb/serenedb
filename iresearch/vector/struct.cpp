@@ -12,6 +12,7 @@
 #include "iresearch/vector/struct.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -80,8 +81,6 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
     }
   }
 }
-
-VectorStructBuffer::~VectorStructBuffer() = default;
 
 void VectorStructBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
@@ -184,8 +183,8 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
 std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i], offset, end);
+  for (auto& child : children) {
+    result_children.emplace_back(child, offset, end);
   }
   auto count = count_t(end - offset);
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
@@ -195,17 +194,12 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   return result;
 }
 
-std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
-  const LogicalType& type, const SelectionVector& sel, idx_t count) {
-  return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
-}
-
 std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i],
-                                 *ConstantVector::ZeroSelectionVector(), count);
+  for (auto& child : children) {
+    result_children.emplace_back(child, *ConstantVector::ZeroSelectionVector(),
+                                 count);
   }
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
                                                      capacity_t(1ULL));
@@ -276,8 +270,8 @@ Value VectorStructBuffer::GetValue(const LogicalType& type, idx_t index) const {
     }
     default: {
       std::vector<Value> child_values;
-      for (idx_t i = 0; i < children.size(); i++) {
-        child_values.push_back(children[i].GetValue(index));
+      for (const auto& child : children) {
+        child_values.push_back(child.GetValue(index));
       }
       return Value::STRUCT(type, std::move(child_values));
     }
@@ -296,13 +290,13 @@ void VectorStructBuffer::ReserveInternal(idx_t new_size) {
 
 void VectorStructBuffer::CopyInternal(const Vector& source,
                                       const SelectionVector& source_sel,
-                                      idx_t source_count, idx_t source_offset,
-                                      idx_t target_offset, idx_t copy_count) {
+                                      idx_t source_offset, idx_t target_offset,
+                                      idx_t copy_count) {
   auto& source_children = StructVector::GetEntries(source);
   D_ASSERT(source_children.size() == children.size());
   for (idx_t i = 0; i < source_children.size(); i++) {
-    children[i].Copy(source_children[i], source_sel, source_count,
-                     source_offset, target_offset, copy_count);
+    children[i].Copy(source_children[i], source_sel, source_offset,
+                     target_offset, copy_count);
   }
 }
 
@@ -336,6 +330,7 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(
 }
 
 std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::STRUCT ||
            vector.GetType().id() == LogicalTypeId::TUPLE ||
            vector.GetType().id() == LogicalTypeId::UNION ||
@@ -355,10 +350,6 @@ std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::STRUCT_BUFFER);
   return downCast<VectorStructBuffer>(vector.BufferMutable()).GetChildren();
-}
-
-const std::vector<Vector>& StructVector::GetEntries(const Vector& vector) {
-  return GetEntries((Vector&)vector);
 }
 
 const std::vector<Vector>& VectorIteratorGetStructEntries(

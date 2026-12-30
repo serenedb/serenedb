@@ -15,15 +15,12 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/session/log_types.hpp"
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-#include "server/execution/sleep_async_task.hpp"
-#endif
 
 namespace duckdb {
 
@@ -142,7 +139,7 @@ void AsyncResult::ScheduleTasks(InterruptState& interrupt_state,
   std::shared_ptr<AsyncBatchCompletion> completion =
     std::make_shared<AsyncBatchCompletion>(async_tasks.size());
 
-  auto& scheduler = TaskScheduler::GetScheduler(executor.context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   for (auto& async_task : async_tasks) {
     auto task = std::make_unique<AsyncExecutionTask>(
       executor, std::move(async_task), interrupt_state, completion);
@@ -227,35 +224,6 @@ bool AsyncResult::HasTasks() const {
   D_ASSERT(result_type == AsyncResultType::BLOCKED);
   return true;
 }
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-bool AsyncResult::TryGenerateTestResult(AsyncResult& result) {
-  std::vector<std::unique_ptr<AsyncTask>> tasks;
-  auto random_number = rand() % 16;
-  switch (random_number) {
-    case 0:
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-      tasks.push_back(std::make_unique<SleepAsyncTask>(rand() % 32));
-#ifndef AVOID_DUCKDB_DEBUG_ASYNC_THROW
-    case 1:
-      tasks.push_back(std::make_unique<ThrowAsyncTask>(rand() % 32));
-#endif
-    default:
-      break;
-  }
-  if (tasks.empty()) {
-    return false;
-  }
-  result = AsyncResult(std::move(tasks));
-  return true;
-}
-#endif
 
 AsyncResultsExecutionMode AsyncResult::ConvertToAsyncResultExecutionMode(
   const PhysicalTableScanExecutionStrategy& execution_mode) {

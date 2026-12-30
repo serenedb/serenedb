@@ -265,7 +265,20 @@ query
 SELECT stats(geom) AS bounds FROM nan_bounds LIMIT 1;
 ----
 bounds
-{"extent":{"x_max":Infinity,"x_min":-Infinity,"y_max":5.0,"y_min":2.0,"z_max":Infinity,"z_min":-Infinity},"has_empty_geom":false,"has_empty_part":false,"has_non_empty_geom":true,"has_non_empty_part":true,"null_count":0,"value_count":2}
+{"extent":{"x_max":"Infinity","x_min":"-Infinity","y_max":5.0,"y_min":2.0,"z_max":"Infinity","z_min":"-Infinity"},"has_empty_geom":false,"has_empty_part":false,"has_non_empty_geom":true,"has_non_empty_part":true,"null_count":0,"value_count":2}
 
 statement ok
 DROP TABLE nan_bounds;
+
+statement ok
+CREATE TABLE places AS SELECT * FROM (VALUES (1, 'POINT(3 4)'::GEOMETRY), (2, 'POINT(95 3)'), (3, 'LINESTRING(80 0, 84 0)'), (4, 'POINT(nan 5)'), (5, 'LINESTRING(80 0, nan nan, 10 10, 11 11)')) t(id, geom);
+
+query
+SELECT id, ST_Distance(geom, ('LINESTRING(' || repeat('0 0,nan nan,', 30) || '20 0)')::GEOMETRY) AS lone_vertices, round(ST_Distance(geom, ('LINESTRING(' || repeat('0 0,5 5,nan nan,', 20) || '90 0,99 0)')::GEOMETRY), 6) AS gaps, round(ST_Distance(geom, ('LINESTRING(' || repeat('0 0,5 5,', 20) || 'inf 0,90 0,99 0)')::GEOMETRY), 6) AS far_vertex FROM places ORDER BY id;
+----
+id	lone_vertices	gaps	far_vertex
+1	Infinity	0.707107	0.707107
+2	Infinity	3	3
+3	Infinity	6	6
+4	Infinity	Infinity	Infinity
+5	Infinity	7.071068	7.071068

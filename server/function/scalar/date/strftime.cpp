@@ -23,9 +23,6 @@
 #include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
-
-StrpTimeFormat::StrpTimeFormat() {}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
@@ -50,7 +47,7 @@ struct StrfTimeBindData : public FunctionData {
 };
 
 template<bool REVERSED>
-static std::unique_ptr<FunctionData> StrfTimeBindFunction(
+std::unique_ptr<FunctionData> StrfTimeBindFunction(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto format_idx = REVERSED ? 0U : 1U;
@@ -72,8 +69,8 @@ static std::unique_ptr<FunctionData> StrfTimeBindFunction(
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
-                                 Vector& result) {
+void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -85,8 +82,8 @@ static void StrfTimeFunctionDate(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
-                                      Vector& result) {
+void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
+                               Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -103,8 +100,8 @@ static void StrfTimeFunctionTimestamp(DataChunk& args, ExpressionState& state,
 }
 
 template<bool REVERSED>
-static void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
-                                        Vector& result) {
+void StrfTimeFunctionTimestampNS(DataChunk& args, ExpressionState& state,
+                                 Vector& result) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& info = downCast<StrfTimeBindData>(*func_expr.BindInfo());
 
@@ -149,15 +146,14 @@ inline timestamp_ns_t StrpTimeResult(StrpTimeFormat::ParseResult& parsed) {
 }
 
 template<typename T>
-inline bool StrpTimeTryResult(StrpTimeFormat& format, string_t& input,
-                              T& result, std::string& error) {
-  return format.TryParseTimestamp(input, result, error);
+inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed, T& result) {
+  return parsed.TryToTimestamp(result);
 }
 
 template<>
-inline bool StrpTimeTryResult(StrpTimeFormat& format, string_t& input,
-                              timestamp_ns_t& result, std::string& error) {
-  return format.TryParseTimestampNS(input, result, error);
+inline bool StrpTimeTryResult(StrpTimeFormat::ParseResult& parsed,
+                              timestamp_ns_t& result) {
+  return parsed.TryToTimestampNS(result);
 }
 
 struct StrpTimeFunction {
@@ -200,12 +196,13 @@ struct StrpTimeFunction {
       return;
     }
 
+    StrpTimeFormat::ParseResult parsed;
     UnaryExecutor::Execute<string_t, T>(
       args.data[0], result, [&](string_t input) -> std::optional<T> {
         T result;
-        std::string error;
         for (auto& format : info.formats) {
-          if (StrpTimeTryResult(format, input, result, error)) {
+          if (format.Parse(input, parsed) &&
+              StrpTimeTryResult(parsed, result)) {
             return result;
           }
         }

@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -149,13 +150,8 @@ static const bool* GetNullMask(const ListSegment* segment) {
                                        sizeof(ListSegment));
 }
 
-static uint16_t GetCapacityForNewSegment(uint16_t capacity) {
-  auto next_power_of_two = idx_t(capacity) * 2;
-  if (next_power_of_two >= std::numeric_limits<uint16_t>::max()) {
-    return capacity;
-  }
-  return uint16_t(next_power_of_two);
-}
+static constexpr idx_t MAX_SEGMENT_CAPACITY =
+  std::numeric_limits<uint16_t>::max();
 
 //===--------------------------------------------------------------------===//
 // Create
@@ -217,7 +213,7 @@ static ListSegment* CreateStructSegment(const ListSegmentFunctions& functions,
   // vector
   auto child_segments = GetStructData(segment);
   for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    auto child_function = functions.child_functions[i];
+    const auto& child_function = functions.child_functions[i];
     auto child_segment =
       child_function.create_segment(child_function, allocator, capacity);
     Store<ListSegment*>(child_segment, data_ptr_cast(child_segments + i));
@@ -245,33 +241,25 @@ static ListSegment* CreateArraySegment(const ListSegmentFunctions&,
   return segment;
 }
 
-static ListSegment* GetSegment(const ListSegmentFunctions& functions,
+static bool HasRoom(const LinkedList& linked_list) {
+  const auto* last = linked_list.last_segment;
+  return last && last->count < last->capacity;
+}
+
+static ListSegment* AddSegment(const ListSegmentFunctions& functions,
                                ArenaAllocator& allocator,
-                               LinkedList& linked_list) {
-  ListSegment* segment;
-
-  // determine segment
-  if (!linked_list.last_segment) {
-    // empty linked list, create the first (and last) segment
-    segment = functions.create_segment(functions, allocator,
-                                       functions.initial_capacity);
-    linked_list.first_segment = segment;
-    linked_list.last_segment = segment;
-  } else if (linked_list.last_segment->capacity ==
-             linked_list.last_segment->count) {
-    // the last segment of the linked list is full, create a new one and append
-    // it
-    auto capacity =
-      GetCapacityForNewSegment(linked_list.last_segment->capacity);
-    segment = functions.create_segment(functions, allocator, capacity);
-    linked_list.last_segment->next = segment;
-    linked_list.last_segment = segment;
-  } else {
-    // the last segment of the linked list is not full, append the data to it
-    segment = linked_list.last_segment;
-  }
-
-  D_ASSERT(segment);
+                               LinkedList& linked_list, idx_t expected_values) {
+  static constexpr idx_t MAX_GROWN_CAPACITY = 32768;
+  auto* last = linked_list.last_segment;
+  const auto grown = last
+                       ? std::min(idx_t(last->capacity) * 2, MAX_GROWN_CAPACITY)
+                       : idx_t(functions.initial_capacity);
+  const auto capacity =
+    std::max(grown, std::min(expected_values, MAX_SEGMENT_CAPACITY));
+  auto* segment =
+    functions.create_segment(functions, allocator, uint16_t(capacity));
+  (last ? last->next : linked_list.first_segment) = segment;
+  linked_list.last_segment = segment;
   return segment;
 }
 
@@ -311,6 +299,17 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
   auto str_length_data = GetListLengthData(segment);
   auto input_strings =
     UnifiedVectorFormat::GetData<string_t>(input_data.unified);
+  const auto expected_bytes = [&](idx_t from, idx_t written) {
+    idx_t bytes = 0;
+    for (idx_t i = from; i < count && bytes < MAX_SEGMENT_CAPACITY + written;
+         i++) {
+      const auto idx = input_data.unified.sel->get_index(offset + i);
+      if (input_data.unified.validity.RowIsValid(idx)) {
+        bytes += input_strings[idx].GetSize();
+      }
+    }
+    return bytes - written;
+  };
 
   // load the linked list of child segments once, and store it back after
   // writing all strings
@@ -340,7 +339,10 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
     idx_t current_offset = 0;
     while (current_offset < str_size) {
       auto child_segment =
-        GetSegment(functions.child_functions.back(), allocator, child_segments);
+        HasRoom(child_segments)
+          ? child_segments.last_segment
+          : AddSegment(functions.child_functions.back(), allocator,
+                       child_segments, expected_bytes(i, current_offset));
       auto data = GetStringData(child_segment);
       idx_t copy_count =
         std::min<idx_t>(str_size - current_offset,
@@ -464,7 +466,10 @@ void ListSegmentFunctions::AppendRows(ArenaAllocator& allocator,
   while (appended < count) {
     // write into the last segment, filling it up to its capacity before moving
     // to a new one
-    auto segment = GetSegment(write_data_to_segment, allocator, linked_list);
+    auto segment = HasRoom(linked_list)
+                     ? linked_list.last_segment
+                     : AddSegment(write_data_to_segment, allocator, linked_list,
+                                  count - appended);
     auto append_count =
       std::min<idx_t>(count - appended, segment->capacity - segment->count);
     write_data_to_segment.write_data(write_data_to_segment, allocator, segment,
@@ -828,11 +833,6 @@ void ListSegmentFunctions::InitializeScan(const LinkedList& linked_list,
   state.children.clear();
 }
 
-idx_t ListSegmentFunctions::Scan(ListSegmentScanState& state,
-                                 Vector& result) const {
-  return scan_data(*this, state, STANDARD_VECTOR_SIZE, result, 0);
-}
-
 void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
                                            Vector& result,
                                            idx_t total_count) const {
@@ -892,61 +892,16 @@ void SegmentPrimitiveFunction(ListSegmentFunctions& functions) {
   functions.write_data = WriteDataToPrimitiveSegment<T>;
   functions.scan_data = ScanPrimitiveData<T>;
   functions.value_bytes = sizeof(T);
+  if constexpr (sizeof(T) == 1) {
+    functions.initial_capacity = 8;
+  }
 }
 
-void GetSegmentDataFunctions(ListSegmentFunctions& functions,
-                             const LogicalType& type) {
-  if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
-
-  auto physical_type = type.InternalType();
-  switch (physical_type) {
+static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
+                                     const LogicalType& type) {
+  switch (type.InternalType()) {
     case PhysicalType::BIT:
-    case PhysicalType::BOOL:
       SegmentPrimitiveFunction<bool>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::INT8:
-      SegmentPrimitiveFunction<int8_t>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::INT16:
-      SegmentPrimitiveFunction<int16_t>(functions);
-      break;
-    case PhysicalType::INT32:
-      SegmentPrimitiveFunction<int32_t>(functions);
-      break;
-    case PhysicalType::INT64:
-      SegmentPrimitiveFunction<int64_t>(functions);
-      break;
-    case PhysicalType::UINT8:
-      SegmentPrimitiveFunction<uint8_t>(functions);
-      functions.initial_capacity = 8;
-      break;
-    case PhysicalType::UINT16:
-      SegmentPrimitiveFunction<uint16_t>(functions);
-      break;
-    case PhysicalType::UINT32:
-      SegmentPrimitiveFunction<uint32_t>(functions);
-      break;
-    case PhysicalType::UINT64:
-      SegmentPrimitiveFunction<uint64_t>(functions);
-      break;
-    case PhysicalType::FLOAT:
-      SegmentPrimitiveFunction<float>(functions);
-      break;
-    case PhysicalType::DOUBLE:
-      SegmentPrimitiveFunction<double>(functions);
-      break;
-    case PhysicalType::INT128:
-      SegmentPrimitiveFunction<hugeint_t>(functions);
-      break;
-    case PhysicalType::UINT128:
-      SegmentPrimitiveFunction<uhugeint_t>(functions);
-      break;
-    case PhysicalType::INTERVAL:
-      SegmentPrimitiveFunction<interval_t>(functions);
       break;
     case PhysicalType::VARCHAR: {
       functions.create_segment = CreateListSegment;
@@ -955,13 +910,12 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       functions.nested_bytes = NestedBytesOfList;
       functions.value_bytes = sizeof(string_t);
 
-      ListSegmentFunctions child_function;
+      auto& child_function = functions.child_functions.emplace_back();
       child_function.create_segment = CreateVarcharDataSegment;
       child_function.write_data = nullptr;
       child_function.scan_data = nullptr;
       child_function.value_bytes = 1;
       child_function.initial_capacity = 16;
-      functions.child_functions.push_back(child_function);
       break;
     }
     case PhysicalType::LIST: {
@@ -983,11 +937,12 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       functions.scan_data = ScanStructData;
 
       // recurse
-      auto child_types = StructType::GetChildTypes(type);
-      for (idx_t i = 0; i < child_types.size(); i++) {
+      const auto& child_types = StructType::GetChildTypes(type);
+      functions.child_functions.reserve(child_types.size());
+      for (const auto& child_type : child_types) {
         functions.child_functions.emplace_back();
         auto& child_functions = functions.child_functions.back();
-        GetSegmentDataFunctions(child_functions, child_types[i].second);
+        GetSegmentDataFunctions(child_functions, child_type.second);
         functions.value_bytes += child_functions.value_bytes;
         if (child_functions.nested_bytes) {
           functions.nested_bytes = NestedBytesOfStruct;
@@ -1011,6 +966,18 @@ void GetSegmentDataFunctions(ListSegmentFunctions& functions,
       throw InternalException(absl::StrCat(
         "LIST aggregate not yet implemented for ", type.ToString()));
   }
+}
+
+void GetSegmentDataFunctions(ListSegmentFunctions& functions,
+                             const LogicalType& type) {
+  if (type.id() == LogicalTypeId::UNKNOWN) {
+    throw ParameterNotResolvedException();
+  }
+
+  irs::ResolveOr<FixedWidthTypes>(
+    type.InternalType(),
+    [&]<typename T> { SegmentPrimitiveFunction<T>(functions); },
+    [&] { GetVariableSizeFunctions(functions, type); });
 }
 
 }  // namespace duckdb

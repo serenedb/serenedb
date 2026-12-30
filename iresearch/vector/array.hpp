@@ -22,7 +22,6 @@ class VectorArrayBuffer : public VectorBuffer {
   explicit VectorArrayBuffer(
     const LogicalType& array,
     capacity_t initial = capacity_t(STANDARD_VECTOR_SIZE));
-  ~VectorArrayBuffer() override;
 
  public:
   ValidityMask& GetValidityMask() override { return validity; }
@@ -30,9 +29,11 @@ class VectorArrayBuffer : public VectorBuffer {
   idx_t Capacity() const override { return capacity; }
   void ResetCapacity(idx_t capacity) override;
   const ValidityMask& GetValidityMask() const override { return validity; }
-  Vector& GetChild();
-  idx_t GetChildSize() const;
-  void SetVectorType(VectorType vector_type) override;
+  Vector& GetChild() { return *child; }
+  idx_t GetChildSize() const { return capacity * array_size; }
+  void SetVectorType(VectorType new_vector_type) override {
+    vector_type = new_vector_type;
+  }
 
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
@@ -49,8 +50,8 @@ class VectorArrayBuffer : public VectorBuffer {
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
-                    idx_t source_count, idx_t source_offset,
-                    idx_t target_offset, idx_t copy_count) override;
+                    idx_t source_offset, idx_t target_offset,
+                    idx_t copy_count) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;

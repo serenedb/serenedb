@@ -25,7 +25,7 @@ class RandomEngine;
 //! The BaseUUID class contains UUID related common and util functions.
 class BaseUUID {
  public:
-  constexpr static const uint8_t STRING_SIZE = 36;
+  static constexpr uint8_t STRING_SIZE = 36;
   //! Convert a uuid string to a hugeint object
   static bool FromString(std::string_view str, hugeint_t& result,
                          bool strict = false);
@@ -77,6 +77,8 @@ class UUID : public BaseUUID {
   //! Generate a random UUID v4 value.
   static hugeint_t GenerateRandomUUID(RandomEngine& engine);
   static hugeint_t GenerateRandomUUID();
+  static void GenerateRandomUUIDs(RandomEngine& engine, hugeint_t* uuids,
+                                  idx_t count);
 };
 
 using UUIDv4 = UUID;

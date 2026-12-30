@@ -31,11 +31,11 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/stats_arena.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -170,7 +170,8 @@ class PrepareCollector {
   using ptr = std::unique_ptr<PrepareCollector>;
   using TermAt = absl::FunctionRef<bytes_view(size_t i)>;
 
-  explicit PrepareCollector(const Scorer* scorer) noexcept : _scorer{scorer} {
+  PrepareCollector(const Scorer* scorer, bool counts) noexcept
+    : _scorer{scorer}, _counts{counts} {
     SDB_ASSERT(_scorer);
   }
 
@@ -185,11 +186,14 @@ class PrepareCollector {
 
   const Scorer* GetScorer() const noexcept { return _scorer; }
 
+  bool Counts() const noexcept { return _counts; }
+
   detail::StatsRecord Record() const noexcept { return {_stats, _scorer}; }
 
  protected:
   const byte_type* _stats = nullptr;
   const Scorer* _scorer = nullptr;
+  bool _counts = false;
 };
 
 class FieldPrepareCollector : public PrepareCollector {
@@ -211,7 +215,7 @@ class FieldPrepareCollector : public PrepareCollector {
  protected:
   FieldPrepareCollector(const Scorer* scorer, StatsArena& stats,
                         uint32_t threads, size_t terms, bool own_slot)
-    : PrepareCollector{scorer}, _counters{threads, terms} {
+    : PrepareCollector{scorer, true}, _counters{threads, terms} {
     if (own_slot) {
       _stats = stats.Allocate(StatsSlot(scorer));
     }
@@ -300,7 +304,7 @@ class ExpandedSlotsCollector final : public SlotsCollector {
 class AllCollector final : public PrepareCollector {
  public:
   AllCollector(const Scorer* scorer, StatsArena& stats)
-    : PrepareCollector{scorer} {
+    : PrepareCollector{scorer, false} {
     _stats = stats.Allocate(StatsSlot(scorer));
   }
 
@@ -310,9 +314,10 @@ class AllCollector final : public PrepareCollector {
 class CompoundCollector final : public PrepareCollector {
  public:
   explicit CompoundCollector(const Scorer* scorer) noexcept
-    : PrepareCollector{scorer} {}
+    : PrepareCollector{scorer, false} {}
 
   void Add(PrepareCollector::ptr child) {
+    _counts |= child && child->Counts();
     _children.emplace_back(std::move(child));
   }
 

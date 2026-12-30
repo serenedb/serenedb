@@ -11,11 +11,13 @@
 
 #include "server/execution/operator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -41,10 +43,6 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan& physical_plan,
     types(std::move(types)),
     estimated_cardinality(estimated_cardinality) {}
 
-std::string PhysicalOperator::GetName() const {
-  return std::string(PhysicalOperatorToString(type));
-}
-
 std::string PhysicalOperator::ToString(
   optional_ptr<ClientContext> context,
   const ProfilerPrintFormat& format) const {
@@ -68,7 +66,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalOperator::GetChildren() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
-    result.push_back(child.get());
+    result.emplace_back(child.get());
   }
   return result;
 }
@@ -177,21 +175,6 @@ OperatorFinalResultType PhysicalOperator::OperatorFinalize(
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-std::unique_ptr<LocalSourceState> PhysicalOperator::GetLocalSourceState(
-  ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<LocalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSourceState>();
-}
-
-std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(
-  ClientContext& context, const OperatorPartitionInfo& partition_info) const {
-  (void)partition_info;
-  return GetGlobalSourceState(context);
-}
 
 // LCOV_EXCL_START
 SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
@@ -214,15 +197,9 @@ OperatorPartitionData PhysicalOperator::GetPartitionData(
     "Calling GetPartitionData on a node that does not support it");
 }
 
-TableFunctionParallelism PhysicalOperator::SourceParallelism() const {
-  return TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
-}
-
 ProgressData PhysicalOperator::GetProgress(ClientContext& context,
                                            GlobalSourceState& gstate) const {
-  ProgressData res;
-  res.SetInvalid();
-  return res;
+  return ProgressData::Unknown();
 }
 
 void PhysicalOperator::SourceFinished(ClientContext& context,
@@ -246,40 +223,6 @@ SinkResultType PhysicalOperator::Sink(ExecutionContext& context,
 }
 
 // LCOV_EXCL_STOP
-
-SinkCombineResultType PhysicalOperator::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  return SinkCombineResultType::FINISHED;
-}
-
-void PhysicalOperator::PrepareFinalize(ClientContext& context,
-                                       GlobalSinkState& sink_state) const {}
-
-SinkFinalizeType PhysicalOperator::Finalize(
-  Pipeline& pipeline, Event& event, ClientContext& context,
-  OperatorSinkFinalizeInput& input) const {
-  return SinkFinalizeType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::NextBatch(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-SinkNextBatchType PhysicalOperator::UpdateMinBatchIndex(
-  ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  return SinkNextBatchType::READY;
-}
-
-std::unique_ptr<LocalSinkState> PhysicalOperator::GetLocalSinkState(
-  ExecutionContext& context) const {
-  return std::make_unique<LocalSinkState>();
-}
-
-std::unique_ptr<GlobalSinkState> PhysicalOperator::GetGlobalSinkState(
-  ClientContext& context) const {
-  return std::make_unique<GlobalSinkState>();
-}
 
 idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext& context) {
   // Memory usage per thread should scale with max mem / num threads
@@ -360,7 +303,7 @@ PhysicalOperator::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   if (!IsSink() && children.empty()) {
     // Operator is a source.
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 
@@ -369,7 +312,7 @@ PhysicalOperator::GetSources() const {
   }
 
   if (IsSink()) {
-    result.push_back(*this);
+    result.emplace_back(*this);
     return result;
   }
 
@@ -389,7 +332,7 @@ bool PhysicalOperator::AllSourcesSupport(
 }
 
 void PhysicalOperator::Verify() {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   auto sources = GetSources();
   D_ASSERT(!sources.empty());
@@ -399,40 +342,13 @@ void PhysicalOperator::Verify() {
 #endif
 }
 
-bool CachingPhysicalOperator::CanCacheType(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::VARIANT:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto& entries = StructType::GetChildTypes(type);
-      for (auto& entry : entries) {
-        if (!CanCacheType(entry.second)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    default:
-      return true;
-  }
-}
-
 CachingPhysicalOperator::CachingPhysicalOperator(
   PhysicalPlan& physical_plan, PhysicalOperatorType type,
   std::vector<LogicalType> types_p, idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, type, std::move(types_p),
                      estimated_cardinality) {
-  caching_supported = true;
-  for (auto& col_type : types) {
-    if (!CanCacheType(col_type)) {
-      caching_supported = false;
-      break;
-    }
-  }
+  caching_supported =
+    absl::c_none_of(types, TypeVisitor::HoldsLists<LogicalTypeId::ARRAY>);
 }
 
 enum class CachingPhysicalOperatorExecuteMode : uint8_t {
@@ -644,16 +560,6 @@ static void AppendToCache(CachingOperatorState& state, DataChunk& source,
           slot.accumulated_sel.set_index(base + row, source_sel.get_index(row));
         }
         continue;
-      }
-      // A global dictionary wraps the same entry for the producer's lifetime,
-      // so a change is a producer bug that would desync the downstream sink
-      // layout -> fail loudly. A non-global dict rotating is normal.
-      if (slot.entry->global_dictionary) {
-        throw InternalException(
-          "dict-surviving cache: global dictionary column %llu changed "
-          "identity "
-          "after being seeded for dictionary caching",
-          static_cast<uint64_t>(col_idx));
       }
       FlattenDictColumn(state, cache, col_idx, base);
     }

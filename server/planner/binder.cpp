@@ -32,6 +32,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -45,8 +46,45 @@
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/parser.hpp"
-#include "server/parser/statement/list.hpp"
-#include "server/parser/tableref/list.hpp"
+#include "server/parser/statement/alter.hpp"
+#include "server/parser/statement/attach.hpp"
+#include "server/parser/statement/call.hpp"
+#include "server/parser/statement/checkpoint.hpp"
+#include "server/parser/statement/copy.hpp"
+#include "server/parser/statement/copy_database.hpp"
+#include "server/parser/statement/create.hpp"
+#include "server/parser/statement/deallocate.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/discard.hpp"
+#include "server/parser/statement/drop.hpp"
+#include "server/parser/statement/execute.hpp"
+#include "server/parser/statement/execute_job.hpp"
+#include "server/parser/statement/explain.hpp"
+#include "server/parser/statement/export.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/logical_plan.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/pragma.hpp"
+#include "server/parser/statement/prepare.hpp"
+#include "server/parser/statement/reindex.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/statement/set.hpp"
+#include "server/parser/statement/truncate.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/statement/use.hpp"
+#include "server/parser/statement/vacuum.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/bound_ref_wrapper.hpp"
+#include "server/parser/tableref/column_data.hpp"
+#include "server/parser/tableref/empty.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/join.hpp"
+#include "server/parser/tableref/match_recognize.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -201,8 +239,6 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
   }
 }
 
-BoundStatement Binder::Bind(QueryNode& node) { return BindNode(node); }
-
 BoundStatement Binder::Bind(TableRef& ref) {
   StackDepth::Check();
   auto result = [&] {
@@ -331,7 +367,7 @@ optional_ptr<LogicalGet> Binder::GetPassthroughTableFunctionGet(
 
 void Binder::BeginSubqueryBind(Binder& parent, ExpressionBinder& binder) {
   active_binders = parent.active_binders;
-  active_binders.push_back(binder);
+  active_binders.emplace_back(binder);
   outside_body = cte_barrier ? active_binders.size() : parent.outside_body;
 }
 
@@ -371,11 +407,6 @@ std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(
   return saved;
 }
 
-void Binder::RestoreScopes(
-  const std::vector<std::reference_wrapper<ExpressionBinder>>& scopes) {
-  absl::c_copy(scopes, std::back_inserter(active_binders));
-}
-
 SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
   const auto type = duckdb::ResolveOrder(context, order.type);
   const SortOrder result{
@@ -386,10 +417,6 @@ SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
     recorder->Order(order.expression->node, result);
   }
   return result;
-}
-
-void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
-  global_binder_state->using_column_sets.push_back(std::move(set));
 }
 
 void Binder::TakeTables(Binder& planned) {
@@ -572,8 +599,7 @@ sdb::catalog::NamedType Binder::GetType(const QualifiedName& name,
 
 const Object* Binder::ViewAt(TableIndex index) const {
   const auto& views = global_binder_state->bound_views;
-  const auto it = views.find(index);
-  return it == views.end() ? nullptr : it->second;
+  return irs::FindIn(views, index);
 }
 
 void Binder::NoteText(const ConstantExpression& constant) {

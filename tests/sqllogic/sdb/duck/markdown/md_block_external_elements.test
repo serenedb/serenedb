@@ -1,0 +1,60 @@
+query
+SELECT id, md_block_to_md({
+    kind: 'inline', element_type: tag, content: value_text, level: 1,
+    encoding: 'text', attributes: attrs, element_order: 0
+}) AS rendered
+FROM (VALUES
+    (1, 'underline', 'emphasized text', MAP{}),
+    (2, 'quoted', 'single', MAP{'quote_type': 'single'}),
+    (3, 'quoted', 'double', MAP{}),
+    (4, 'cite', 'citation label', MAP{'key': 'source2024'}),
+    (5, 'cite', 'citation without a key', MAP{}),
+    (6, 'note', 'reference', MAP{}),
+    (7, 'span', 'plain span', MAP{}),
+    (8, 'custom', 'unknown element', MAP{})
+) AS v(id, tag, value_text, attrs)
+ORDER BY id;
+----
+id	rendered
+1	<u>emphasized text</u>
+2	'single'
+3	"double"
+4	[@source2024]
+5	citation without a key
+6	[^reference]
+7	plain span
+8	unknown element
+
+query
+SELECT id, replace(md_block_to_md({
+    kind: 'block', element_type: tag, content: payload, level: 1,
+    encoding: 'json', attributes: MAP{}, element_order: 0
+}), chr(10), '|') AS rendered
+FROM (VALUES
+    (1, 'table', ''),
+    (2, 'deflist', ''),
+    (3, 'blockquote', ''),
+    (4, 'blockquote', '[{"t":"Para","c":[{"t":"Str","c":"First"}]},{"t":"Plain","c":[]},{"t":"Para","c":[{"t":"Str","c":"Last"}]}]')
+) AS v(id, tag, payload)
+ORDER BY id;
+----
+id	rendered
+1	||
+2	||
+3	>||
+4	> First|>|> Last||
+
+query
+SELECT id, replace(md_block_to_md({
+    kind: 'block', element_type: tag, content: value_text, level: 1,
+    encoding: 'text', attributes: attrs, element_order: 0
+}), chr(10), '|') AS rendered
+FROM (VALUES
+    (1, 'caption', 'Photo', MAP{}),
+    (2, 'generic', '', MAP{'source_type': E'unknown\nblock\r-->'})
+) AS v(id, tag, value_text, attrs)
+ORDER BY id;
+----
+id	rendered
+1	*Photo*||
+2	<!-- unsupported block: unknown block -> -->||

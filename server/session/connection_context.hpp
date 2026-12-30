@@ -213,7 +213,7 @@ class ConnectionContext final
 
   catalog::Session& Session() const noexcept { return *_session; }
   catalog::Transaction& Transaction() const;
-  const catalog::CatalogView& View() const;
+  const catalog::CatalogView& View() const { return Transaction().View(); }
   const catalog::RoleAccess& Role(catalog::Oid bound = 0,
                                   catalog::Oid database = 0) const;
 
@@ -283,6 +283,7 @@ class ConnectionContext final
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
 
+  void NameTimeout(duckdb::ErrorData& error) const;
   void ProcessError(duckdb::ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
@@ -370,6 +371,8 @@ class ConnectionContext final
   }
 
   bool IsActiveResult(ConnectionLock& lock, duckdb::BaseQueryResult& result);
+  std::shared_ptr<const duckdb::PreparedStatementData> StatementOf(
+    const duckdb::BaseQueryResult& result) const;
   bool HasActiveQuery() const noexcept { return !!_active_query; }
   void ResumeQuery(bool failure_keeps_block);
   duckdb::Executor& GetExecutor();

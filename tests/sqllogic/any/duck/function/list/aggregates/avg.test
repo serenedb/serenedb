@@ -57,7 +57,8 @@ CREATE TABLE bigints(n HUGEINT[]);
 statement ok
 INSERT INTO bigints (n) VALUES (['9007199254740992'::HUGEINT, 1::HUGEINT, 0::HUGEINT]);
 
-# this would give the wrong result with 'double' precision
+# this would give the wrong result with 'double' precision, which is all that a long double has on macOS
+onlyif linux
 query
 SELECT list_avg(n)::DOUBLE - '3002399751580331'::DOUBLE FROM bigints;
 ----

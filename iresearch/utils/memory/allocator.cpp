@@ -23,13 +23,13 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX
+#if defined(__linux__)
 #include <fast_float/fast_float.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include <cstdio>
 #endif
 
 #include <absl/cleanup/cleanup.h>
@@ -44,11 +44,6 @@ AllocatedData::AllocatedData(Allocator& allocator, data_ptr_t pointer,
   SDB_ASSERT(pointer);
 }
 AllocatedData::~AllocatedData() { Reset(); }
-
-AllocatedData::AllocatedData(AllocatedData&& other) noexcept
-  : budget(std::exchange(other.budget, nullptr)),
-    pointer(std::exchange(other.pointer, nullptr)),
-    size(std::exchange(other.size, {})) {}
 
 AllocatedData& AllocatedData::operator=(AllocatedData&& other) noexcept {
   std::swap(budget, other.budget);
@@ -76,15 +71,11 @@ void AllocatedData::Reallocate(idx_t new_size) {
 //===--------------------------------------------------------------------===//
 // Allocator
 //===--------------------------------------------------------------------===//
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX && defined(MADV_HUGEPAGE)
+#if defined(__linux__)
 static idx_t GetHugePageSize() {
-  auto file = fopen("/sys/kernel/mm/transparent_hugepage/hpage_pmd_size", "r");
-  if (!file) {
-    return 0;
-  }
-  char buffer[32];
-  const std::string_view text(buffer, fread(buffer, 1, sizeof(buffer), file));
-  fclose(file);
+  const auto text =
+    irs::ReadFile("/sys/kernel/mm/transparent_hugepage/hpage_pmd_size")
+      .value_or("");
   int64_t huge_page_size = 0;
   const auto parsed = fast_float::from_chars(
     text.data(), text.data() + text.size(), huge_page_size);
@@ -101,7 +92,7 @@ static idx_t GetHugePageSize() {
 
 AllocatedData Allocator::TryAllocateHuge(idx_t size) {
   auto result = Allocate(size);
-#if defined(__linux__) && INTPTR_MAX == INT64_MAX && defined(MADV_HUGEPAGE)
+#if defined(__linux__)
   static constexpr idx_t MIN_ADVISE_SIZE = 8ULL * 1024 * 1024;
   if (size >= MIN_ADVISE_SIZE) {
     static const idx_t huge_page_size = GetHugePageSize();

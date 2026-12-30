@@ -1,0 +1,13 @@
+statement ok
+CREATE TYPE cents AS DECIMAL(10, 2);
+
+
+statement ok
+CREATE FUNCTION in_cents() RETURNS cents LANGUAGE sql AS 'SELECT 1.5';
+
+
+query
+SELECT in_cents()::VARCHAR AS amount, typeof(in_cents()) AS currency;
+----
+amount	currency
+1.50	cents

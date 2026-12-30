@@ -1,0 +1,55 @@
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (
+  VALUES (NULL::INTEGER, 0)
+  UNION ALL
+  SELECT n.k, r.v + 1
+  FROM t n JOIN recurring.t r ON r.k = n.k
+  WHERE n.v < 2
+)
+SELECT k, v FROM t;
+----
+k	v
+NULL	0
+
+query
+WITH RECURSIVE t(a, b, v) USING KEY (a, b) AS (
+  VALUES (NULL::INTEGER, 1, 0), (NULL, 2, 0)
+  UNION ALL
+  SELECT n.a, n.b, n.v + 1
+  FROM t n JOIN recurring.t r ON r.a = n.a
+  WHERE n.v < 2
+)
+SELECT a, b, v FROM t ORDER BY b;
+----
+a	b	v
+NULL	1	0
+NULL	2	0
+
+query
+WITH RECURSIVE t(a, b, v) USING KEY (a, b) AS (
+  VALUES (NULL::INTEGER, 1, 0), (NULL, 2, 0)
+  UNION ALL
+  SELECT n.a, n.b, n.v + 1
+  FROM t n JOIN recurring.t r ON r.a IS NOT DISTINCT FROM n.a
+  WHERE n.v < 2
+)
+SELECT a, b, v FROM t ORDER BY b;
+----
+a	b	v
+NULL	1	2
+NULL	2	2
+
+query
+WITH RECURSIVE t(a, b, v) USING KEY (a, b) AS (
+  VALUES (1, 1, 0), (1, 2, 0), (2, 2, 0)
+  UNION ALL
+  SELECT n.a, n.b, n.v + 1
+  FROM t n JOIN recurring.t r ON r.a = n.a AND r.a IS NOT DISTINCT FROM n.b
+  WHERE n.v < 2
+)
+SELECT a, b, v FROM t ORDER BY a, b;
+----
+a	b	v
+1	1	2
+1	2	0
+2	2	2

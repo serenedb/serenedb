@@ -118,6 +118,10 @@ ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(
   res.column_index = column_index;
   res.schema_type = schema_type;
   res.type = ParquetReader::DeriveLogicalType(element, options, res);
+  if (res.type.id() == LogicalTypeId::VARCHAR &&
+      options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
+    res.schema_type = ParquetColumnSchemaType::REPAIRED_TEXT;
+  }
   return res;
 }
 
@@ -181,57 +185,41 @@ ParquetColumnSchema ParquetColumnSchema::FileRowGroupNumber() {
 }
 
 std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(
-  const duckdb_parquet::FileMetaData& file_meta_data,
-  const ParquetOptions& parquet_options, idx_t row_group_idx_p,
-  const ArenaSpan<ColumnChunk>& columns) const {
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx,
+  const ParquetOptions& parquet_options) const {
   if (schema_type == ParquetColumnSchemaType::EXPRESSION) {
     return nullptr;
   }
-  D_ASSERT(row_group_idx_p < file_meta_data.row_groups.size());
-  auto& row_group = file_meta_data.row_groups[row_group_idx_p];
-  if (row_group.num_rows < 0) {
-    throw InvalidInputException(
-      "Parquet metadata is corrupt. Row group has invalid number of rows "
-      "(%lld)",
-      row_group.num_rows);
-  }
   if (schema_type == ParquetColumnSchemaType::COLUMN &&
-      column_index < columns.size()) {
-    ValidateColumnMetadata(columns[column_index], row_group.num_rows, true);
+      column_index < row_group.columns.size()) {
+    ValidateColumnMetadata(row_group.columns[column_index], row_group.num_rows,
+                           true);
   }
   if (schema_type == ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER) {
     // the row group number is constant within a row group - set min and max to
     // the row group index
     auto stats = NumericStats::CreateUnknown(type);
     NumericStats::SetMin(
-      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx_p)));
+      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx)));
     NumericStats::SetMax(
-      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx_p)));
+      stats, Value::UBIGINT(UnsafeNumericCast<uint64_t>(row_group_idx)));
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
     return stats.ToUnique();
   }
   if (schema_type == ParquetColumnSchemaType::FILE_ROW_NUMBER) {
-    auto& row_groups = file_meta_data.row_groups;
-    if (row_groups[row_group_idx_p].num_rows == 0) {
+    if (row_group.num_rows == 0) {
       return NumericStats::CreateEmpty(type).ToUnique();
     }
-
-    idx_t row_group_offset_min = 0;
-    for (idx_t i = 0; i < row_group_idx_p; i++) {
-      row_group_offset_min += row_groups[i].num_rows;
-    }
-
+    const auto first_row = UnsafeNumericCast<int64_t>(row_group.first_row);
     auto stats = NumericStats::CreateUnknown(type);
-    NumericStats::SetMin(
-      stats, Value::BIGINT(UnsafeNumericCast<int64_t>(row_group_offset_min)));
-    NumericStats::SetMax(stats, Value::BIGINT(UnsafeNumericCast<int64_t>(
-                                  row_group_offset_min +
-                                  row_groups[row_group_idx_p].num_rows - 1)));
+    NumericStats::SetMin(stats, Value::BIGINT(first_row));
+    NumericStats::SetMax(stats,
+                         Value::BIGINT(first_row + row_group.num_rows - 1));
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
     return stats.ToUnique();
   }
   return ParquetStatisticsUtils::TransformColumnStatistics(
-    *this, columns, parquet_options.can_have_nan);
+    *this, row_group.columns, parquet_options.can_have_nan);
 }
 
 }  // namespace duckdb

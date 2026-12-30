@@ -138,7 +138,7 @@ class MergeCharacterizationTest : public ::testing::Test {
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
   std::shared_ptr<const irs::IndexFieldOptions> _field_options =
-    tests::FieldOptions(PlainColumns, DEFAULT_ROW_GROUP_SIZE);
+    tests::FieldOptions(PlainColumns, duckdb::DEFAULT_ROW_GROUP_SIZE);
 };
 
 TEST_F(MergeCharacterizationTest, CompleteMergeMatchesTheInputs) {
@@ -193,7 +193,7 @@ TEST_F(MergeCharacterizationTest, ScoredMergeReadsTheMergedNorms) {
 
 TEST_F(MergeCharacterizationTest, InvalidNormColumnIdIsRefused) {
   const auto no_norm_ids = tests::FieldOptions(
-    PlainColumns, DEFAULT_ROW_GROUP_SIZE, {},
+    PlainColumns, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
     [](irs::field_id) { return irs::field_limits::invalid(); });
   const auto merge = [&] { Merge({}, no_norm_ids.get()); };
 #ifdef SDB_DEV
@@ -217,7 +217,7 @@ std::unique_ptr<Writer> MakeWriter(const tests::IndexDir& dir,
                                    irs::ColumnOptionsProvider columns,
                                    irs::AnnFieldsByColumn anns = {}) {
   return OpenWriter(
-    dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, std::move(columns), {},
+    dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(columns), {},
                        std::move(anns)));
 }
 
@@ -241,11 +241,10 @@ TEST(MergeColumnsTest, InputWithoutColumnsIsPaddedWithNulls) {
   ASSERT_NE(nullptr, reader[1].Column(kFirstColumn));
   const WithoutColumnStore storeless{reader[0]};
 
-  irs::FunctionFieldOptions field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{SketchedColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const irs::SegmentView* firsts[] = {&reader[0], &storeless};
   for (const auto* first : firsts) {
     const irs::SegmentView* inputs[] = {first, &reader[1]};
@@ -282,11 +281,10 @@ TEST(MergeNormsTest, InputsWithoutNormColumnsGiveZeroNorms) {
   const WithoutColumnStore storeless{reader[0]};
   const WithoutColumnStore storeless_deleted{*deleted};
 
-  irs::FunctionFieldOptions field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{PlainColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const std::vector<std::vector<const irs::SegmentView*>> cases{
     {first_merged.reader.get(), &reader[1]},
     {first_merged.reader.get(), second_merged.reader.get()},
@@ -322,11 +320,10 @@ TEST(MergeColumnsTest, SketchesStartAtTheMerge) {
     ASSERT_EQ(nullptr, input->Column(kFirstColumn)->Distinct());
   }
 
-  irs::FunctionFieldOptions field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{SketchedColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);
@@ -354,7 +351,7 @@ TEST(MergeColumnsTest, EachColumnEndsBeforeTheNextOneStarts) {
   ASSERT_EQ(3, inputs.size());
 
   irs::FunctionFieldOptions field_options{
-    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kRowGroup, {}};
+    PlainColumns, tests::MakeNormColumnIdProvider(), kRowGroup, {}};
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);
@@ -434,11 +431,10 @@ TEST(MergeColumnsTest, DictionarySamplingStopsAtTheWindowBytes) {
   ASSERT_EQ(1, inputs.size());
   ASSERT_EQ(kRows, inputs.front()->Docs());
 
-  irs::FunctionFieldOptions field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{PlainColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);
@@ -460,11 +456,10 @@ TEST(MergeColumnsTest, DictionarySamplingStopsAtTheWindowVectors) {
   ASSERT_EQ(1, inputs.size());
   ASSERT_EQ(kRows, inputs.front()->Docs());
 
-  irs::FunctionFieldOptions field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{PlainColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);
@@ -531,8 +526,8 @@ void WriteVectors(const Writer& writer, size_t docs, uint64_t seed) {
 void ExpectIvfMerge(std::span<const irs::SegmentView* const> inputs,
                     size_t threads) {
   irs::FunctionFieldOptions field_options{
-    IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
-    IvfAnns()};
+    IvfColumns, tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE, IvfAnns()};
   const auto out = MemoryDir();
   const auto merged =
     RunMerge(out, inputs, &field_options, {}, nullptr, threads);
@@ -610,8 +605,8 @@ TEST(MergeIvfTest, OnlyDeletedVectorsGiveNoSegment) {
   }
   ASSERT_EQ(2, inputs.size());
   irs::FunctionFieldOptions field_options{
-    IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
-    IvfAnns()};
+    IvfColumns, tests::MakeNormColumnIdProvider(),
+    duckdb::DEFAULT_ROW_GROUP_SIZE, IvfAnns()};
   const auto out = MemoryDir();
   EXPECT_FALSE(RunMerge(out, inputs, &field_options).flushed);
 }
@@ -626,11 +621,10 @@ TEST(MergeIvfTest, ClusterFieldsWithoutIvfOptionsAreDropped) {
   ASSERT_EQ(2, inputs.size());
   ASSERT_NE(nullptr, inputs.front()->Field(kLowVector));
 
-  irs::FunctionFieldOptions field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions field_options{PlainColumns,
+                                          tests::MakeNormColumnIdProvider(),
+                                          duckdb::DEFAULT_ROW_GROUP_SIZE,
+                                          {}};
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);

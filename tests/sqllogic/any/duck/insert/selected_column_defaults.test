@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE defaults_test(i INTEGER, j INTEGER DEFAULT 5);
+
+statement ok
+INSERT INTO defaults_test VALUES (2, DEFAULT), (DEFAULT, 5);
+
+query
+SELECT * FROM defaults_test ORDER BY i NULLS LAST;
+----
+i	j
+2	5
+NULL	5
+
+statement ok
+CREATE TABLE required(i INTEGER NOT NULL);
+
+statement error (?i)(NOT NULL constraint failed|violates not-null constraint)
+INSERT INTO required VALUES (DEFAULT);
+
+query
+SELECT i FROM required;
+----
+i
+
+statement ok
+CREATE TABLE unsigned_vals(a BOOLEAN, b UTINYINT, c USMALLINT, d UINTEGER, e UBIGINT, f FLOAT);
+
+statement ok
+INSERT INTO unsigned_vals VALUES (true, 1, 2, 3, 4, 5);
+
+query
+SELECT * FROM unsigned_vals;
+----
+a	b	c	d	e	f
+t	1	2	3	4	5
+
+statement error (?i)(has 6 columns but 7 values were supplied|INSERT has more expressions than target columns)
+INSERT INTO unsigned_vals VALUES (true, 1, 2, 3, 4, 5, NULL);
+
+query
+SELECT COUNT(*) AS n FROM unsigned_vals;
+----
+n
+1

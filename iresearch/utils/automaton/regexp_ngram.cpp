@@ -27,14 +27,15 @@
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "re2/regexp.h"
@@ -51,23 +52,11 @@ constexpr size_t kMaxVisits = 100000;
 constexpr char32_t kEdge = re2::Runemax + 1;
 constexpr byte_type kFirstByteNotInUtf8 = 0xF5;
 
-struct TreeDeleter {
-  void operator()(re2::Regexp* re) const noexcept { re->Decref(); }
-};
-
-using Tree = std::unique_ptr<re2::Regexp, TreeDeleter>;
-
-Tree ParseTree(bytes_view pattern, RegexpSyntax syntax, bool bytes) {
-  const absl::string_view sv{reinterpret_cast<const char*>(pattern.data()),
-                             pattern.size()};
-  const auto flags = static_cast<re2::Regexp::ParseFlags>(
-    RegexpOptions(syntax, bytes).ParseFlags());
-  re2::RegexpStatus status;
-  const Tree parsed{re2::Regexp::Parse(sv, flags, &status)};
-  if (!parsed) {
-    return {};
-  }
-  return Tree{parsed->Simplify()};
+ParsedRegexp ParseSimplified(bytes_view pattern, RegexpSyntax syntax,
+                             bool bytes) {
+  const auto parsed =
+    ParseRegexp(ViewCast<char>(pattern), RegexpOptions(syntax, bytes));
+  return ParsedRegexp{parsed ? parsed->Simplify() : nullptr};
 }
 
 // What is known about the strings a subexpression matches: either the exact
@@ -153,7 +142,7 @@ void Clean(RuneSet& set, bool suffix) {
   } else {
     absl::c_sort(set);
   }
-  set.erase(std::ranges::unique(set).begin(), set.end());
+  containers::Unique(set);
 }
 
 RuneSet Cross(std::span<const std::u32string> x,
@@ -170,7 +159,7 @@ RuneSet Cross(std::span<const std::u32string> x,
 }
 
 RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
-  x.insert(x.end(), y.begin(), y.end());
+  x.append_range(y);
   Clean(x, suffix);
   return x;
 }
@@ -877,7 +866,7 @@ GramPlan ExtractGramQuery(bytes_view pattern, RegexpSyntax syntax,
                           const GramQueryLimits& limits, bool bytes) {
   SDB_ASSERT(gram_size != 0);
   SDB_ASSERT(boundary >= kFirstByteNotInUtf8);
-  const auto tree = ParseTree(pattern, syntax, bytes);
+  const auto tree = ParseSimplified(pattern, syntax, bytes);
   if (!tree) {
     return {.query = {.kind = Kind::None}};
   }

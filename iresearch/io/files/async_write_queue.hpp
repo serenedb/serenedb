@@ -71,10 +71,14 @@ using AsyncWriteCompletionCallback = std::function<void(
 class AsyncWriteRequest {
  public:
   AsyncWriteRequest() = default;
-  AsyncWriteRequest(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
-                    AsyncWriteCompletionCallback completion = nullptr);
+  AsyncWriteRequest(std::unique_ptr<AsyncWritePayload> payload_p,
+                    idx_t offset_p,
+                    AsyncWriteCompletionCallback completion_p = nullptr)
+    : payload(std::move(payload_p)),
+      offset(offset_p),
+      completion(std::move(completion_p)) {}
 
-  idx_t Size() const;
+  idx_t Size() const { return payload ? payload->Size() : 0; }
 
   std::unique_ptr<AsyncWritePayload> payload;
   idx_t offset = 0;
@@ -107,7 +111,7 @@ class AsyncWriteQueue {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! Submit writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return executor != nullptr; }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Submit one owned positional request to the configured sync/async write
@@ -129,9 +133,10 @@ class AsyncWriteQueue {
  private:
   struct PendingRequest {
     PendingRequest() = default;
-    PendingRequest(AsyncWriteRequest request, idx_t size) noexcept;
+    PendingRequest(AsyncWriteRequest request_p, idx_t size_p) noexcept
+      : request(std::move(request_p)), size(size_p) {}
 
-    idx_t Size() const;
+    idx_t Size() const { return size; }
 
     AsyncWriteRequest request;
     idx_t size;
@@ -141,7 +146,7 @@ class AsyncWriteQueue {
   //! Schedule pending requests until max_active_tasks is reached.
   void ScheduleTasksInternal(bool force = false);
   //! Return the byte budget for one task.
-  idx_t TaskByteBudget() const;
+  idx_t TaskByteBudget() const { return task_byte_budget; }
   //! Return how many bytes one task should reserve after skipping already
   //! scheduled bytes.
   idx_t SelectPendingRequestBytes(idx_t skip_bytes) const;
@@ -152,7 +157,7 @@ class AsyncWriteQueue {
   void FinishTask(idx_t task_size);
   //! Release a task slot for a scheduled task that never entered the queue
   //! because another task failed.
-  void CancelScheduledTask();
+  void CancelScheduledTask() { CancelScheduledTasks(1); }
   //! Release multiple reserved task slots that were never scheduled.
   void CancelScheduledTasks(idx_t task_count);
 
@@ -265,9 +270,9 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
-  bool HasError();
+  bool HasError() { return write_queue->HasError(); }
   //! Schedule as many drain requests as the pending queue allows.
   void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
   //! Help drain async writes when pending bytes exceed the current memory
@@ -282,9 +287,9 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! requests.
   void AbortWrites();
   //! Release the queue's TemporaryMemoryState reservation.
-  void ReleaseMemoryReservation();
+  void ReleaseMemoryReservation() { memory_governor.Release(); }
   //! Surface an error thrown by an async drain task.
-  void RethrowTaskError();
+  void RethrowTaskError() { write_queue->RethrowTaskError(); }
 
  private:
   enum class AccountedWriteAdoption : uint8_t {
@@ -321,12 +326,14 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
 
   //! Return the current async backlog budget after applying the fixed queue
   //! cap.
-  idx_t BackpressureBudget();
+  idx_t BackpressureBudget() { return memory_governor.BackpressureBudget(); }
   //! Effective byte budget for one managed drain request.
-  idx_t DrainTaskByteBudget() const;
+  idx_t DrainTaskByteBudget() const { return drain_task_byte_budget; }
   //! Return queued/submitted/external bytes that have not reached the target
   //! yet. Caller must hold lock.
-  idx_t TotalPendingBytes() const;
+  idx_t TotalPendingBytes() const {
+    return pending_bytes + external_pending_bytes + submitted_bytes;
+  }
   //! Return how many physical bytes can be submitted to the low-level queue
   //! before refilling should pause.
   idx_t SubmittedByteWindow() const;
@@ -426,9 +433,15 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
-  bool HasError();
+  bool HasError() {
+    if (write_queue->HasError()) {
+      return true;
+    }
+    const absl::MutexLock guard(lock);
+    return static_cast<bool>(local_error);
+  }
   //! Add an owned payload at the next contiguous logical offset to the
   //! configured sync/async write path.
   void RegisterWrite(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
@@ -437,9 +450,23 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! left.
   void BeginBatch();
   //! Leave a registration batch without scheduling, blocking, or throwing.
-  void LeaveBatch() noexcept;
+  void LeaveBatch() noexcept {
+    if (!write_queue->IsAsync()) {
+      return;
+    }
+    const absl::MutexLock guard(lock);
+    if (batch_depth != 0) {
+      --batch_depth;
+    }
+  }
   //! Return whether a registration batch is currently open.
-  bool HasOpenBatch();
+  bool HasOpenBatch() {
+    if (!write_queue->IsAsync()) {
+      return false;
+    }
+    const absl::MutexLock guard(lock);
+    return batch_depth > 0;
+  }
   //! Schedule as many drain requests as the pending queue allows.
   void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
   //! Help drain async writes when pending bytes exceed the current memory
@@ -459,7 +486,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! drained.
   void ResetNextOffset(idx_t offset);
   //! Release the queue's TemporaryMemoryState reservation.
-  void ReleaseMemoryReservation();
+  void ReleaseMemoryReservation() { write_queue->ReleaseMemoryReservation(); }
   //! Surface an error thrown by an async drain task.
   void RethrowTaskError();
 
@@ -483,10 +510,12 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
 
   //! Effective byte budget for one managed drain request, never smaller than
   //! the coalescing threshold.
-  idx_t DrainTaskByteBudget() const;
+  idx_t DrainTaskByteBudget() const {
+    return std::max(drain_task_byte_budget, coalesce_threshold);
+  }
   //! Return queued/submitted bytes that have not reached the target yet. Caller
   //! must hold lock.
-  idx_t TotalPendingBytes() const;
+  idx_t TotalPendingBytes() const { return pending_bytes + submitted_bytes; }
   //! Select the pending write range one primitive task would claim. Caller must
   //! hold lock.
   idx_t SelectPendingWriteEnd(idx_t start, idx_t& selected_bytes) const;

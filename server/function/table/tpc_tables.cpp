@@ -100,6 +100,33 @@ QualifiedName PlaceOf(const catalog::Lookup& lookup,
   return place;
 }
 
+void RequireColumns(std::string_view benchmark, const catalog::Object& table,
+                    std::span<const ParsedColumn> expected) {
+  const auto refuse = [&](const auto&... reason) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG(benchmark, " table \"", table.header.name,
+                            "\" has an incompatible schema: ", reason...));
+  };
+  const auto& columns = table.As<catalog::TableDefinition>().columns;
+  if (columns.size() != expected.size()) {
+    refuse("expected ", expected.size(), " columns but found ", columns.size());
+  }
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto& column = columns[i];
+    if (column.name != expected[i].name) {
+      refuse("expected column \"", expected[i].name, "\" at position ", i,
+             " but found \"", column.name, "\"");
+    }
+    if (column.type != expected[i].type) {
+      refuse("column \"", column.name, "\" has type ", column.type.ToString(),
+             " but expected ", expected[i].type.ToString());
+    }
+    if (column.IsGenerated()) {
+      refuse("column \"", column.name, "\" is a generated column");
+    }
+  }
+}
+
 }  // namespace
 
 QualifiedName TpcOptions::TableNamed(std::string_view table) const {
@@ -174,10 +201,12 @@ std::unique_ptr<CreateTableInfo> NewTpcTable(
   return table;
 }
 
-void CreateTpcTable(ClientContext& context,
+void CreateTpcTable(ClientContext& context, std::string_view benchmark,
                     std::unique_ptr<CreateTableInfo> table) {
   if (table->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT &&
       catalog::SessionLookup(context).FindRelation({.name = table->name})) {
+    RequireColumns(benchmark, TpcTableNamed(context, table->name),
+                   table->columns);
     return;
   }
   RunStatement(context, nullptr, CreateStatement{std::move(table)});

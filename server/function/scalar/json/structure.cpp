@@ -12,6 +12,7 @@
 #include "server/function/scalar/json/structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -71,10 +72,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode&& other) noexcept {
 static void DetachChildren(JSONStructureNode& node,
                            std::vector<JSONStructureNode>& pending) {
   for (auto& description : node.descriptions) {
-    irs::containers::ReserveMore(pending, description.children.size());
-    for (auto& child : description.children) {
-      pending.push_back(std::move(child));
-    }
+    pending.append_range(std::views::as_rvalue(description.children));
     description.children.clear();
   }
 }
@@ -133,6 +131,7 @@ JSONStructureDescription& JSONStructureNode::GetOrCreateDescription(
 }
 
 bool JSONStructureNode::ContainsVarchar() const {
+  StackDepth::Check();
   if (descriptions.size() != 1) {
     // We can't refine types if we have more than 1 description (yet), defaults
     // to JSON type for now
@@ -154,6 +153,7 @@ bool JSONStructureNode::ContainsVarchar() const {
 void JSONStructureNode::InitializeCandidateTypes(
   const idx_t max_depth, const bool convert_strings_to_integers,
   const bool user_specified_timestamp_format, const idx_t depth) {
+  StackDepth::Check();
   if (depth >= max_depth) {
     return;
   }
@@ -203,6 +203,7 @@ void JSONStructureNode::RefineCandidateTypes(
   const JSONNode* vals[], const idx_t val_count, Vector& string_vector,
   ArenaAllocator& allocator, MutableDateFormatMap& date_format_map,
   const bool user_specified_timestamp_format) {
+  StackDepth::Check();
   if (descriptions.size() != 1) {
     // We can't refine types if we have more than 1 description (yet), defaults
     // to JSON type for now
@@ -531,7 +532,7 @@ bool JSONStructureNode::EliminateCandidateFormats(
       continue;
     }
 
-    const auto success = [&]() -> bool {
+    const auto success = [&] -> bool {
       switch (type) {
         case LogicalTypeId::DATE:
           return TryParse<TryParseDate, date_t>(string_vector, format,
@@ -552,9 +553,6 @@ bool JSONStructureNode::EliminateCandidateFormats(
 
   return false;
 }
-
-JSONStructureDescription::JSONStructureDescription(const LogicalTypeId type_p)
-  : type(type_p) {}
 
 static void SwapJSONStructureDescription(JSONStructureDescription& a,
                                          JSONStructureDescription& b) noexcept {
@@ -577,11 +575,6 @@ JSONStructureNode& JSONStructureDescription::GetOrCreateChild() {
   }
   D_ASSERT(children.size() == 1);
   return children.back();
-}
-
-JSONStructureNode& JSONStructureDescription::GetOrCreateChild(
-  const char* key_ptr, const size_t key_size) {
-  return children[GetOrCreateChildIndex(key_ptr, key_size, children.size())];
 }
 
 optional_idx JSONStructureDescription::FindChild(const char* key_ptr,
@@ -680,6 +673,7 @@ JSONStructureNode ExtractStructureInternal(const JSONNode& val) {
 
 static void WriteStructure(const JSONStructureNode& node,
                            JSONStringWriter& writer) {
+  StackDepth::Check();
   if (node.descriptions.empty()) {
     writer.String(JSONCommon::TYPE_STRING_NULL);
     return;
@@ -837,6 +831,7 @@ static void MergeNodeVal(JSONStructureNode& merged,
 void JSONStructure::MergeNodes(JSONStructureNode& merged,
                                const JSONStructureNode& node,
                                bool ignores_case) {
+  StackDepth::Check();
   merged.count += node.count;
   merged.null_count += node.null_count;
   for (const auto& child_desc : node.descriptions) {
@@ -885,6 +880,7 @@ static double CalculateTypeSimilarity(const LogicalType& merged,
                                       const LogicalType& type,
                                       const idx_t max_depth,
                                       const idx_t depth) {
+  StackDepth::Check();
   if (depth >= max_depth || merged.id() == LogicalTypeId::SQLNULL ||
       type.id() == LogicalTypeId::SQLNULL) {
     return 1;
@@ -1093,6 +1089,7 @@ LogicalType JSONStructure::StructureToType(
   ClientContext& context, const JSONStructureNode& node, const idx_t max_depth,
   const double field_appearance_threshold, const idx_t map_inference_threshold,
   const idx_t depth, const LogicalType& null_type) {
+  StackDepth::Check();
   if (depth >= max_depth) {
     return LogicalType::JSON();
   }
@@ -1120,7 +1117,7 @@ LogicalType JSONStructure::StructureToType(
     case LogicalTypeId::UBIGINT:
       return LogicalTypeId::HUGEINT;
     case LogicalTypeId::SQLNULL:
-      return LogicalType::SQLNULL;
+      return null_type;
     case LogicalTypeId::GEOMETRY:
       return LogicalType::GEOMETRY();
     default:

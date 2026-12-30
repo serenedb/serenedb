@@ -36,6 +36,8 @@ class ClientContext;
 class ColumnDataCollection;
 class PipelineBroadcastExchange;
 class PhysicalRecursiveCTEStateScan;
+class RandomEngine;
+class SampleOptions;
 
 struct RecursiveCTEPlanningInfo {
   bool using_key = false;
@@ -64,7 +66,7 @@ class PhysicalPlan {
  public:
   template<typename T, typename... ARGS>
   PhysicalOperator& Make(ARGS&&... args) {
-    static_assert(std::is_base_of<PhysicalOperator, T>::value,
+    static_assert(std::is_base_of_v<PhysicalOperator, T>,
                   "T must be a physical operator");
     auto ptr = arena.Make<T>(*this, std::forward<ARGS>(args)...);
     ops.push_back(*ptr);
@@ -84,12 +86,19 @@ class PhysicalPlan {
   //! Get a reference to the arena.
   ArenaAllocator& ArenaRef() { return arena; }
 
+  void AddSample(SampleOptions& sample);
+  void AddSamplesOf(const PhysicalPlan& other) {
+    samples.append_range(other.samples);
+  }
+  void SeedSamples(RandomEngine& random);
+
  private:
   const std::shared_ptr<SessionMemory> memory;
   //! The arena allocator storing the physical operator memory.
   ArenaAllocator arena;
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
+  std::vector<std::reference_wrapper<SampleOptions>> samples;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;
 };
@@ -98,8 +107,7 @@ class PhysicalPlan {
 //! logical query plan.
 class PhysicalPlanGenerator {
  public:
-  explicit PhysicalPlanGenerator(ClientContext& context);
-  ~PhysicalPlanGenerator();
+  explicit PhysicalPlanGenerator(ClientContext& context) : context(context) {}
 
   //! Recursive CTEs require at least one ChunkScan, referencing the
   //! working_table. This data structure is used to establish it.
@@ -240,8 +248,12 @@ class PhysicalPlanGenerator {
   PhysicalOperator& ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
   std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator& logical);
   void DropUnusedCTEOrders();
-  bool PreserveInsertionOrder(PhysicalOperator& plan);
-  bool UseBatchIndex(PhysicalOperator& plan);
+  bool PreserveInsertionOrder(PhysicalOperator& plan) {
+    return PreserveInsertionOrder(context, plan);
+  }
+  bool UseBatchIndex(PhysicalOperator& plan) {
+    return UseBatchIndex(context, plan);
+  }
   optional_ptr<PhysicalOperator> TryConsumeTopN(
     LogicalOperator& child, idx_t order_count,
     std::span<const ProjectionIndex> projection_map,

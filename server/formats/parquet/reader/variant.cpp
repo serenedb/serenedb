@@ -73,18 +73,11 @@ VariantColumnReader::VariantColumnReader(
   const ParquetColumnSchema& schema,
   std::vector<std::unique_ptr<ColumnReader>> child_readers_p,
   const struct ColumnIndex& index)
-  : ColumnReader(reader, schema),
+  : GroupColumnReader(reader, schema, std::move(child_readers_p)),
     context(context),
     index(index),
-    extract_path(GetVariantExtractPath(index)),
-    child_readers(std::move(child_readers_p)) {
+    extract_path(GetVariantExtractPath(index)) {
   D_ASSERT(Type().InternalType() == PhysicalType::STRUCT);
-
-  for (auto& child : child_readers) {
-    if (child) {
-      child->SetParent(*this);
-    }
-  }
 
   if (child_readers[0]->Schema().name == "metadata" &&
       child_readers[1]->Schema().name == "value") {
@@ -98,19 +91,6 @@ VariantColumnReader::VariantColumnReader(
     throw InternalException(
       "The Variant column must have 'metadata' and 'value' as the first two "
       "columns");
-  }
-}
-
-void VariantColumnReader::InitializeRead(idx_t row_group_idx_p,
-                                         idx_t row_group_num_rows,
-                                         const ArenaSpan<ColumnChunk>& columns,
-                                         ThriftFileTransport& transport_p) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->InitializeRead(row_group_idx_p, row_group_num_rows, columns,
-                          transport_p);
   }
 }
 
@@ -210,44 +190,6 @@ idx_t VariantColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   }
 
   return value_values;
-}
-
-void VariantColumnReader::Skip(idx_t num_values) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->Skip(num_values);
-  }
-}
-
-void VariantColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
-                                           bool allow_merge) {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    child->RegisterPrefetch(transport, allow_merge);
-  }
-}
-
-void VariantColumnReader::GatherColumnChunks(
-  irs::containers::FlatHashSet<idx_t>& column_chunks) const {
-  for (const auto& child : child_readers) {
-    if (child) {
-      child->GatherColumnChunks(column_chunks);
-    }
-  }
-}
-
-idx_t VariantColumnReader::GroupRowsAvailable() {
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
-    }
-    return child->GroupRowsAvailable();
-  }
-  throw InternalException("No projected columns in struct?");
 }
 
 bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,

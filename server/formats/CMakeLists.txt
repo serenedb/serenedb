@@ -209,6 +209,7 @@ sdb_unity_sources(
     parquet/reader/byte_array_length.cpp
     parquet/reader/decimal.cpp
     parquet/reader/expression.cpp
+    parquet/reader/group.cpp
     parquet/reader/list.cpp
     parquet/reader/row_number.cpp
     parquet/reader/string.cpp

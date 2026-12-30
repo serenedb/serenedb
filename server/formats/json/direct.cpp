@@ -867,7 +867,8 @@ bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
     return false;
   }
   state.validity->SetValid(row);
-  const idx_t offset = state.list_size;
+  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
+  entry.offset = state.list_size;
   for (auto element_result : array) {
     ondemand::value element;
     if (std::move(element_result).get(element)) {
@@ -881,9 +882,7 @@ bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
     }
     state.list_size++;
   }
-  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
-  entry.offset = offset;
-  entry.length = state.list_size - offset;
+  entry.length = state.list_size - entry.offset;
   return true;
 }
 
@@ -903,7 +902,8 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
     return false;
   }
   state.validity->SetValid(row);
-  const idx_t offset = state.list_size;
+  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
+  entry.offset = state.list_size;
   for (auto field_result : object) {
     ondemand::field field;
     if (std::move(field_result).get(field)) {
@@ -942,9 +942,7 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
     }
     state.list_size++;
   }
-  auto& entry = reinterpret_cast<list_entry_t*>(state.data)[row];
-  entry.offset = offset;
-  entry.length = state.list_size - offset;
+  entry.length = state.list_size - entry.offset;
   return true;
 }
 
@@ -1545,6 +1543,22 @@ void JsonDirectDecoder::Null(idx_t id, idx_t row) {
       state.validity->SetInvalid(row);
       for (idx_t i = 0; i < node.size; i++) {
         Null(node.child, row * node.size + i);
+      }
+      return;
+    case JsonDirectKind::LIST:
+    case JsonDirectKind::MAP:
+      if (state.validity->RowIsValid(row)) {
+        const auto first =
+          reinterpret_cast<const list_entry_t*>(state.data)[row].offset;
+        const auto end = std::min(state.list_size + 1, state.list_capacity);
+        for (auto element = first; element < end; element++) {
+          Null(node.child, element);
+          if (node.key != DConstants::INVALID_INDEX) {
+            Null(node.key, element);
+          }
+        }
+        state.list_size = first;
+        state.validity->SetInvalid(row);
       }
       return;
     default:

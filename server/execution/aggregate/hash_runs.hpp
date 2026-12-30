@@ -124,7 +124,7 @@ class HashRunDivider {
   static size_t BytesFor(size_t runs, size_t parts, size_t joined_bins,
                          size_t threads) {
     return (runs + threads * JoinSlotsFor(joined_bins)) * sizeof(uint64_t) +
-           threads * parts * (sizeof(Line) + kChunk * sizeof(uint64_t));
+           threads * parts * kChunkBytes;
   }
 
   void Divide(HashRuns runs);
@@ -133,27 +133,18 @@ class HashRunDivider {
 
   template<typename Use>
   IRS_FORCE_INLINE void ForEachChunk(size_t part, const Use& use) const {
-    const auto& from = _parts[part];
-    for (size_t i = 0; i < from.chunks.size(); ++i) {
-      const uint64_t* const begin = from.chunks[i];
-      use(HashRuns{begin,
-                   i + 1 == from.chunks.size() ? from.next : begin + kChunk});
+    const auto& chunks = _chunks[part];
+    for (size_t i = 0; i < chunks.size(); ++i) {
+      const uint64_t* const begin = chunks[i];
+      use(
+        HashRuns{begin, i + 1 == chunks.size() ? _open[part] : begin + kChunk});
     }
   }
 
  private:
-  static constexpr size_t kLine = 8;
   static constexpr size_t kChunk = 128;
+  static constexpr size_t kChunkBytes = kChunk * sizeof(uint64_t);
   static constexpr size_t kArena = size_t{1} << 15;
-
-  struct alignas(64) Line {
-    std::array<uint64_t, kLine> runs;
-  };
-  struct Part {
-    uint64_t* next = nullptr;
-    uint64_t* end = nullptr;
-    std::vector<uint64_t*> chunks;
-  };
 
   static size_t JoinSlotsFor(size_t joined_bins) {
     static constexpr size_t kSlotsPerBin = 32;
@@ -165,19 +156,16 @@ class HashRunDivider {
 
   HashRuns OfPass(HashRuns runs);
   void Put(uint64_t run, uint64_t** open, size_t mask);
-  uint64_t* Empty(size_t part);
-  void Write(Part& to, const Line& line, size_t runs);
-  void Extend(Part& part);
+  uint64_t* NewChunk(size_t part);
 
   duckdb::Allocator& _allocator;
   const size_t _pass;
   const size_t _passes;
   const size_t _pass_shift;
   ScratchVector<uint64_t> _own;
-  ScratchVector<Line> _lines;
   std::vector<uint64_t*> _open;
   std::vector<uint64_t> _join_slots;
-  std::vector<Part> _parts;
+  std::vector<std::vector<uint64_t*>> _chunks;
   std::vector<duckdb::AllocatedData> _arenas;
   uint64_t* _room = nullptr;
   uint64_t* _room_end = nullptr;

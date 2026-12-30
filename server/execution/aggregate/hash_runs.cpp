@@ -21,7 +21,9 @@
 #include "server/execution/aggregate/hash_runs.hpp"
 
 #include <bit>
-#include <cstring>
+#include <utility>
+
+#include "iresearch/utils/helper.hpp"
 
 namespace irs {
 
@@ -39,14 +41,9 @@ HashRunDivider::HashRunDivider(duckdb::Allocator& allocator, size_t parts,
     _pass{pass},
     _passes{passes},
     _pass_shift{static_cast<size_t>(std::countr_zero(parts))},
-    _lines(parts),
     _open(parts),
     _join_slots(JoinSlotsFor(joined_bins)),
-    _parts(parts) {
-  for (size_t part = 0; part < parts; ++part) {
-    _open[part] = _lines[part].runs.data();
-  }
-}
+    _chunks(parts) {}
 
 HashRuns HashRunDivider::OfPass(HashRuns runs) {
   if (_passes == 1) {
@@ -67,18 +64,18 @@ HashRuns HashRunDivider::OfPass(HashRuns runs) {
 IRS_FORCE_INLINE void HashRunDivider::Put(uint64_t run, uint64_t** open,
                                           size_t mask) {
   const size_t part = HashRun::PartOf(run) & mask;
-  uint64_t* const at = open[part];
+  uint64_t* at = open[part];
+  if (reinterpret_cast<uintptr_t>(at) % kChunkBytes == 0) [[unlikely]] {
+    at = NewChunk(part);
+  }
   *at = run;
   open[part] = at + 1;
-  if (reinterpret_cast<uintptr_t>(at + 1) % sizeof(Line) == 0) [[unlikely]] {
-    open[part] = Empty(part);
-  }
 }
 
 void HashRunDivider::Divide(HashRuns runs) {
   runs = OfPass(runs);
   uint64_t** const open = _open.data();
-  const size_t mask = _parts.size() - 1;
+  const size_t mask = _chunks.size() - 1;
   for (const uint64_t run : runs) {
     Put(run, open, mask);
   }
@@ -88,7 +85,7 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& joined,
                             bool takes_others) {
   runs = OfPass(runs);
   uint64_t** const open = _open.data();
-  const size_t mask = _parts.size() - 1;
+  const size_t mask = _chunks.size() - 1;
   uint64_t* const slots = _join_slots.data();
   const size_t slot_mask = _join_slots.size() - 1;
   const auto join = [&](uint64_t run) IRS_FORCE_INLINE {
@@ -117,38 +114,21 @@ void HashRunDivider::Divide(HashRuns runs, const BinSet& joined,
 void HashRunDivider::Finish() {
   for (const uint64_t run : _join_slots) {
     if (run != 0) {
-      Put(run, _open.data(), _parts.size() - 1);
-    }
-  }
-  for (size_t part = 0; part < _parts.size(); ++part) {
-    if (const auto left = _open[part] - _lines[part].runs.data(); left != 0) {
-      Write(_parts[part], _lines[part], static_cast<size_t>(left));
+      Put(run, _open.data(), _chunks.size() - 1);
     }
   }
 }
 
-IRS_NO_INLINE uint64_t* HashRunDivider::Empty(size_t part) {
-  Write(_parts[part], _lines[part], kLine);
-  return _lines[part].runs.data();
-}
-
-void HashRunDivider::Write(Part& to, const Line& line, size_t runs) {
-  if (to.next == to.end) {
-    Extend(to);
-  }
-  std::memcpy(to.next, line.runs.data(), sizeof(Line));
-  to.next += runs;
-}
-
-void HashRunDivider::Extend(Part& part) {
+IRS_NO_INLINE uint64_t* HashRunDivider::NewChunk(size_t part) {
   if (_room == _room_end) {
-    _arenas.push_back(_allocator.Allocate(kArena * sizeof(uint64_t)));
-    _room = reinterpret_cast<uint64_t*>(_arenas.back().get());
+    _arenas.push_back(
+      _allocator.Allocate(kArena * sizeof(uint64_t) + kChunkBytes));
+    _room = std::bit_cast<uint64_t*>(duckdb::AlignValue<uintptr_t, kChunkBytes>(
+      std::bit_cast<uintptr_t>(_arenas.back().get())));
     _room_end = _room + kArena;
   }
-  part.next = _room;
-  part.end = _room += kChunk;
-  part.chunks.push_back(part.next);
+  _chunks[part].push_back(std::exchange(_room, _room + kChunk));
+  return _chunks[part].back();
 }
 
 void TopKeys::Loads::Restart(size_t runs, size_t shift) {

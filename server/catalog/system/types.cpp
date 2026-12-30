@@ -38,7 +38,7 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
   const auto info = irs::pg::CatalogLogical2Pg(type);
   int16_t ndims = 0;
   const auto* element = &type;
-  while (element->id() != TypeId::MAP && irs::pg::IsArrayDimension(*element)) {
+  while (element->id() != TypeId::MAP && irs::pg::IsInnerDimension(*element)) {
     ++ndims;
     element = &duckdb::ListOrArrayChildType(*element);
   }

@@ -39,13 +39,15 @@ class GroupingSetTable {
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
+  bool HashHoldsKey() const;
   void DropKey();
   std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
   const TupleDataLayout& GetLayout() const { return *layout_ptr; }
   std::vector<column_t> ReadGroupColumns() const;
-  bool ReadsValues() const;
+  bool ReadsValues() const {
+    return op.ReadOf(*grouping_set.begin()) == GroupRead::VALUES;
+  }
   bool StoresHashOnly() const { return layout_ptr->ColumnCount() == 1; }
-  bool CountsGroups() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
@@ -67,7 +69,6 @@ class GroupingSetTable {
  private:
   void SetGroupingValues();
   void InitializeLayout(std::vector<LogicalType> types);
-  bool HashHoldsKey() const;
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
 };

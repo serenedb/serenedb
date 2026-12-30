@@ -323,14 +323,6 @@ idx_t GroupedAggregateHashTable::GetRoomyCapacity(const idx_t count,
   return capacity;
 }
 
-idx_t GroupedAggregateHashTable::CapacityForChunk(
-  const idx_t chunk_size) const {
-  const auto new_count = Count() + chunk_size;
-  return new_count > ResizeThreshold()
-           ? std::max(capacity * 2, MinimumCapacityForCount(new_count))
-           : capacity;
-}
-
 void GroupedAggregateHashTable::Verify() {
 #ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
@@ -361,11 +353,6 @@ idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
   return found;
 }
 
-void GroupedAggregateHashTable::RestartHLL() {
-  enable_hll = true;
-  hll = HyperLogLog();
-}
-
 idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
   D_ASSERT(enable_hll);
   return LossyNumericCast<idx_t>((1 + HyperLogLog::GetErrorRate()) *
@@ -380,9 +367,6 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
   auto old_hash_map = std::move(hash_map);
-  if (!adopted_rows) {
-    old_hash_map.Reset();
-  }
   const auto old_entries = entries;
   const auto old_capacity = capacity;
   capacity = size;
@@ -952,7 +936,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,
     sink_count += groups.size();
     return result.GetIndex();
   }
-  state.runs.Hash(groups, payload, state.hashes);
+  state.runs.Hash(groups, state.hashes);
   return AddChunk(groups, state.runs, state.hashes, payload, filter);
 }
 
@@ -1173,8 +1157,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
   SelectionVector& new_groups_out, const data_ptr_t* adopt_rows) {
   D_ASSERT(state.initialized && state.owner.get() == this);
-  D_ASSERT(layout_ptr->ColumnCount() == 1 ||
-           groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
+  const auto key_count = layout_ptr->ColumnCount() - 1;
+  D_ASSERT(key_count == 0 || key_count == groups.ColumnCount());
   D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
   D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
   D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
@@ -1184,10 +1168,11 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();
   lookup_count += chunk_size;
-  if (const auto new_capacity = CapacityForChunk(chunk_size);
-      new_capacity != capacity) {
+  if (Count() + chunk_size > capacity ||
+      Count() + chunk_size > ResizeThreshold()) {
     Verify();
-    Resize(new_capacity);
+    Resize(
+      std::max(capacity * 2, MinimumCapacityForCount(Count() + chunk_size)));
   }
   D_ASSERT(
     capacity - Count() >=
@@ -1202,10 +1187,10 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     state.group_chunk.InitializeEmpty(layout_ptr->GetTypes());
   }
   D_ASSERT(state.group_chunk.ColumnCount() == layout_ptr->GetTypes().size());
-  for (idx_t grp_idx = 0; grp_idx + 1 < layout_ptr->ColumnCount(); grp_idx++) {
+  for (idx_t grp_idx = 0; grp_idx < key_count; grp_idx++) {
     state.group_chunk.data[grp_idx].Reference(groups.data[grp_idx]);
   }
-  state.group_chunk.data.back().Reference(group_hashes_v);
+  state.group_chunk.data[key_count].Reference(group_hashes_v);
 
   // convert all vectors to unified format
   auto& chunk_state = partitioned_append.chunk_state;

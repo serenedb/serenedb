@@ -131,6 +131,21 @@ def test_last_shows_the_rows_that_maxrows_hid(shell):
     assert result.stdout.count("(4 shown)") == 1, result.stdout
     assert result.stdout.count("│    50 │") == 1, result.stdout
 
+def test_prepared_statement_reads_the_last_result(shell):
+    test = (
+        ShellTest(shell)
+        .statement("SELECT 42 AS a")
+        .statement("PREPARE next AS SELECT a + 1 AS a FROM _")
+        .statement("EXECUTE next")
+        .statement("EXECUTE next")
+        .statement("SELECT 700 AS a")
+        .statement("EXECUTE next")
+    )
+    result = test.run()
+    result.check_stderr(None)
+    values = [line.strip("│ ") for line in result.stdout.splitlines()]
+    assert [v for v in values if v.isdigit()] == ["42", "43", "44", "700", "701"], result.stdout
+
 def test_last_without_a_result(shell):
     result = ShellTest(shell).statement(".last").statement("SELECT 42 AS a").run()
     result.check_stderr(None)

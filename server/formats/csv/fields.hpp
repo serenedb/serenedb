@@ -48,12 +48,17 @@ std::string CopyInvalidUtf8(std::string_view bytes);
 
 struct CsvNullMatcher {
   CsvNullMatcher() = default;
-  CsvNullMatcher(std::vector<std::string> strings, bool quoted_p,
-                 bool unquoted_p = true)
-    : unquoted(unquoted_p ? strings : std::vector<std::string>()),
-      quoted(quoted_p ? std::move(strings) : std::vector<std::string>()),
-      empty_only(unquoted.size() == 1 && unquoted[0].empty()),
-      empty_always(empty_only && quoted_p) {}
+  CsvNullMatcher(const std::vector<std::string>& strings, bool quoted_p,
+                 bool unquoted_p = true) {
+    if (unquoted_p) {
+      unquoted = strings;
+    }
+    if (quoted_p) {
+      quoted = strings;
+    }
+    empty_only = unquoted.size() == 1 && unquoted[0].empty();
+    empty_always = empty_only && quoted_p;
+  }
 
   static bool AnyOf(const std::vector<std::string>& strings, const char* value,
                     idx_t size) {

@@ -329,7 +329,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position,
                    optional_idx byte_position_p,
                    const CSVReaderOptions& reader_options,
-                   const std::string& fixes, std::string_view current_path)
+                   std::string_view fixes, std::string_view current_path)
   : error_message(std::move(error_message_p)),
     type(type_p),
     column_idx(column_idx_p),
@@ -383,7 +383,7 @@ void CSVError::RemoveNewLine(std::string& error) {
 }
 
 CSVError CSVError::CastError(const CSVReaderOptions& options,
-                             const std::string& column_name,
+                             std::string_view column_name,
                              std::string& cast_error, idx_t column_idx,
                              std::string& csv_row, LinesPerBoundary error_info,
                              idx_t row_byte_position,
@@ -457,7 +457,7 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
 }
 CSVError CSVError::HeaderSniffingError(
   const CSVReaderOptions& options, std::span<const HeaderValue> best_header_row,
-  const idx_t column_count, const std::string& delimiter) {
+  const idx_t column_count, std::string_view delimiter) {
   return CSVError(
     absl::StrCat(
       "Error when sniffing file \"", options.file_path,
@@ -482,7 +482,7 @@ CSVError CSVError::HeaderSniffingError(
 }
 
 CSVError CSVError::SniffingError(const CSVReaderOptions& options,
-                                 const std::string& search_space,
+                                 std::string_view search_space,
                                  idx_t max_columns_found,
                                  SetColumns& set_columns, bool type_detection) {
   const auto& marks = options.dialect_options.state_machine_options;

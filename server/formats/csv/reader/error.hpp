@@ -63,7 +63,7 @@ class CSVError {
   CSVError(std::string error_message, CSVErrorType type, idx_t column_idx,
            std::string csv_row, LinesPerBoundary error_info,
            idx_t row_byte_position, optional_idx byte_position,
-           const CSVReaderOptions& reader_options, const std::string& fixes,
+           const CSVReaderOptions& reader_options, std::string_view fixes,
            std::string_view current_path);
   CSVError(std::string error_message_p, CSVErrorType type_p,
            LinesPerBoundary error_info_p)
@@ -76,7 +76,7 @@ class CSVError {
     std::span<const Identifier> names);
   //! Produces error messages for casting errors
   static CSVError CastError(const CSVReaderOptions& options,
-                            const std::string& column_name,
+                            std::string_view column_name,
                             std::string& cast_error, idx_t column_idx,
                             std::string& csv_row, LinesPerBoundary error_info,
                             idx_t row_byte_position, optional_idx byte_position,
@@ -95,14 +95,14 @@ class CSVError {
                                std::string_view current_path);
   //! Produces an error message for a dialect sniffing error.
   static CSVError SniffingError(const CSVReaderOptions& options,
-                                const std::string& search_space,
+                                std::string_view search_space,
                                 idx_t max_columns_found,
                                 SetColumns& set_columns, bool type_detection);
   //! Produces an error message for a header sniffing error.
   static CSVError HeaderSniffingError(
     const CSVReaderOptions& options,
     std::span<const HeaderValue> best_header_row, idx_t column_count,
-    const std::string& delimiter);
+    std::string_view delimiter);
   //! Produces error messages for unterminated quoted values
   static CSVError UnterminatedQuotesError(
     const CSVReaderOptions& options, idx_t current_column,
@@ -217,9 +217,9 @@ class CSVErrorHandler {
   bool ignore_errors = false;
   bool ignore_malformed = true;
   bool print_line = true;
+  bool skipped_malformed = false;
   idx_t reject_tolerance = 0;
   idx_t skipped_rows = 0;
-  bool skipped_malformed = false;
   //! Set of errors
   std::vector<CSVError> errors;
   std::vector<CSVError> failures;

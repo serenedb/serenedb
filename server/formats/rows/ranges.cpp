@@ -50,7 +50,7 @@ constexpr idx_t INTAKE_OWNERS = 2;
 constexpr idx_t CUT_SEARCH_BYTES = 1 << 16;
 constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
-[[noreturn]] void ThrowRowTooLong(idx_t at, const std::string& path) {
+[[noreturn]] void ThrowRowTooLong(idx_t at, std::string_view path) {
   throw InvalidInputException(
     "The row at byte %llu of \"%s\" is longer than %llu bytes, the longest row "
     "that can be read",

@@ -309,9 +309,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   if (!file_options.union_by_name) {
     ReplaceNullTypes(return_types);
   }
-  if (!options.copy || options.auto_detect) {
-    result->Finalize();
-  }
+  result->Finalize();
   result->csv_names = names;
   result->csv_types = return_types;
   return std::move(result);

@@ -22,7 +22,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <optional>
 #include <span>
 
 #include "iresearch/utils/sync/atomic.hpp"
@@ -172,15 +171,18 @@ class CsvScanGlobal {
   idx_t num_columns = 0;
   bool count_only = false;
   bool lean_batches = false;
-  std::vector<CsvScanColumn> columns;
-  std::vector<CsvScanFilter> filters;
-  std::vector<bool> filtered;
   bool late_materialization = false;
-  char decimal_separator = '.';
   bool empty_is_null = false;
   bool ignore_errors = false;
   bool print_line = true;
   bool skip_bom = false;
+  bool postgres_fields = false;
+  bool copy_end_marker = false;
+  bool copy_tail_fails = false;
+  char decimal_separator = '.';
+  std::vector<CsvScanColumn> columns;
+  std::vector<CsvScanFilter> filters;
+  std::vector<bool> filtered;
   StrpTimeFormat date_format;
   StrpTimeFormat timestamp_format;
   CsvNullMatcher extra_nulls;
@@ -189,16 +191,13 @@ class CsvScanGlobal {
   idx_t start_lines = 0;
   optional_ptr<const CopyFromRules> copy;
   CopyFieldRules rules;
-  bool postgres_fields = false;
-  bool copy_end_marker = false;
-  bool copy_tail_fails = false;
   std::atomic<idx_t> copy_marker_range{DConstants::INVALID_INDEX};
   std::atomic<idx_t> copy_data_range{0};
 
  private:
-  std::optional<CsvPosition> SkipRows(const RowSource& rows, idx_t size,
-                                      const RowDialect& dialect, idx_t count,
-                                      CsvPosition from) const;
+  CsvPosition SkipRows(const RowSource& rows, idx_t size,
+                       const RowDialect& dialect, idx_t count,
+                       CsvPosition from) const;
   CsvPosition FindStart(idx_t size, const RowSource& rows);
   NewLineIdentifier CopyInputLineEnds(const RowSource& rows) const;
   void MatchHeader(RowSource& rows, CsvPosition header) const;
@@ -335,6 +334,14 @@ class CsvScan {
   bool counting = false;
   bool chunk_open = false;
   bool used_unstrictness = false;
+  bool lean_errors = false;
+  bool rows_failed = false;
+  bool kept_sliced = false;
+  bool prepared = false;
+  bool fused_casts = false;
+  bool decoded_text_shared = false;
+  bool copy_ended = false;
+  bool copy_tail_reported = false;
   idx_t lean_rows = DConstants::INVALID_INDEX;
   idx_t chunk_rows = 0;
   idx_t chunk_decoded = 0;
@@ -348,10 +355,6 @@ class CsvScan {
   std::vector<bool> failed;
   std::vector<bool> selected;
   std::vector<idx_t> retry;
-  bool lean_errors = false;
-  bool rows_failed = false;
-  bool kept_sliced = false;
-  bool prepared = false;
   PushedFilters pushed_filters;
   SelectionVector filter_selection;
   SelectionVector filter_candidates;
@@ -366,10 +369,6 @@ class CsvScan {
   std::vector<idx_t> parse_slots;
   idx_t parse_slot_count = 0;
   idx_t shared_parse_slot = DConstants::INVALID_INDEX;
-  bool fused_casts = false;
-  bool decoded_text_shared = false;
-  bool copy_ended = false;
-  bool copy_tail_reported = false;
   std::vector<std::vector<idx_t>> copy_defaulted;
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;

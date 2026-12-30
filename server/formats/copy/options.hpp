@@ -105,14 +105,16 @@ enum class CopyOptionId : uint8_t {
 };
 
 struct CsvOption {
-  static constexpr uint8_t READ_CSV = 1 << 0;
-  static constexpr uint8_t TEXT_FROM = 1 << 1;
-  static constexpr uint8_t CSV_FROM = 1 << 2;
-  static constexpr uint8_t TEXT_TO = 1 << 3;
-  static constexpr uint8_t CSV_TO = 1 << 4;
-  static constexpr uint8_t WIRE = 1 << 5;
-  static constexpr uint8_t FROM = TEXT_FROM | CSV_FROM;
-  static constexpr uint8_t TO = TEXT_TO | CSV_TO;
+  enum Use : uint8_t {
+    READ_CSV = 1 << 0,
+    TEXT_FROM = 1 << 1,
+    CSV_FROM = 1 << 2,
+    TEXT_TO = 1 << 3,
+    CSV_TO = 1 << 4,
+    WIRE = 1 << 5,
+    FROM = TEXT_FROM | CSV_FROM,
+    TO = TEXT_TO | CSV_TO,
+  };
 
   std::string_view name;
   CopyOptionId id;
@@ -142,7 +144,6 @@ struct CsvOptionValue {
 
 struct CopyFormatOptions {
   CopyFormat format = CopyFormat::TEXT;
-  std::string delimiter = "\t";
   char quote = '"';
   char escape = '"';
   char comment = '\0';
@@ -155,6 +156,7 @@ struct CopyFormatOptions {
   bool detect = false;
   CopyLogVerbosity log_verbosity = CopyLogVerbosity::DEFAULT;
   ValueRendering rendering = ValueRendering::POSTGRES;
+  std::string delimiter = "\t";
   std::vector<std::string> nulls{"\\N"};
   std::string default_str;
   std::optional<int64_t> reject_limit;
@@ -184,7 +186,7 @@ enum class CopyDialectKind : uint8_t {
 
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value);
 
-std::string ParseDateFormatOption(LogicalTypeId type, const std::string& text);
+std::string ParseDateFormatOption(LogicalTypeId type, std::string text);
 bool CopyOptionBool(const Value& value, const Identifier& key);
 bool CopyOptionBool(std::span<const Value> values, const Identifier& key);
 std::string CopyOptionString(const Value& value, const Identifier& key);
@@ -210,7 +212,7 @@ void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
                                  std::initializer_list<BlockCodec> block_codecs,
                                  std::string_view format);
 std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
-  const Value& kv_struct, const std::string& what, bool text);
+  const Value& kv_struct, std::string_view what, bool text);
 int64_t CopyOptionInteger(const Value& value, const Identifier& key);
 
 InvalidInputException CopyError(std::string_view sqlstate,
@@ -256,9 +258,9 @@ std::vector<bool> CopyColumnMask(const CopyColumns& columns,
                                  CopyDialectKind dialect,
                                  bool require_all = true);
 
-std::string CopyEncodingName(const std::string& name, bool postgres);
+std::string CopyEncodingName(std::string_view name, bool postgres);
 
-std::string CopyEncodingTitle(const std::string& name);
+std::string CopyEncodingTitle(std::string_view name);
 
 class ClientContext;
 class Expression;

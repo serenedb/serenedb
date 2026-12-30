@@ -53,69 +53,44 @@ void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
   }
 }
 
-void Disjoint(char a, char b, const std::string& a_name,
-              const std::string& b_name) {
-  if (a == '\0' || b == '\0') {
-    return;
-  }
-  if (a == b) {
+void NotInside(std::string_view mark, std::string_view text,
+               std::string_view mark_name, std::string_view text_name) {
+  if (!mark.empty() && text.contains(mark)) {
     throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
+      "%s must not appear in the %s specification and vice versa", mark_name,
+      text_name);
   }
 }
 
-void NotInside(char a, std::string_view b, const std::string& a_name,
-               const std::string& b_name) {
-  if (a == '\0' || b.empty()) {
-    return;
-  }
-  if (b.contains(a)) {
-    throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
-  }
-}
-
-void NotInside(std::string_view a, std::string_view b,
-               const std::string& a_name, const std::string& b_name) {
-  if (a.empty() || b.empty()) {
-    return;
-  }
-  if (b.contains(a)) {
-    throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
-  }
+std::string_view MarkText(const char& mark) {
+  return {&mark, mark == '\0' ? 0UZ : 1UZ};
 }
 
 }  // namespace
 
 void CSVReaderOptions::CheckMarks() const {
+  NotInside(MarkText(thousands_separator), decimal_separator, "THOUSANDS",
+            "DECIMAL_SEPARATOR");
+  if (copy && !auto_detect) {
+    return;
+  }
   const auto& marks = dialect_options.state_machine_options;
-  const auto& delimiter = marks.delimiter.GetValue();
-  const auto quote = marks.quote.GetValue();
-  const auto escape = marks.escape.GetValue();
-  const auto comment = marks.comment.GetValue();
+  const std::string_view delimiter = marks.delimiter.GetValue();
+  const auto quote = MarkText(marks.quote.GetValue());
+  const auto escape = MarkText(marks.escape.GetValue());
+  const auto comment = MarkText(marks.comment.GetValue());
   NotInside(quote, delimiter, "QUOTE", "DELIMITER");
   NotInside(escape, delimiter, "ESCAPE", "DELIMITER");
-  if (quote != escape) {
-    Disjoint(quote, escape, "QUOTE", "ESCAPE");
-  }
-  Disjoint(comment, quote, "COMMENT", "QUOTE");
+  NotInside(comment, quote, "COMMENT", "QUOTE");
   NotInside(comment, delimiter, "COMMENT", "DELIMITER");
-  for (const auto& null : null_str) {
-    if (null.empty()) {
-      continue;
-    }
+  for (const std::string_view null : null_str) {
     NotInside(delimiter, null, "DELIMITER", "NULL");
     NotInside(quote, null, "QUOTE", "NULL");
-    if (escape_sequences ||
-        (!marks.strict_mode.GetValue() && null.size() == 2 &&
-         null[0] == escape && null[1] != '\0')) {
-      continue;
+    const bool sequence = !marks.strict_mode.GetValue() && null.size() == 2 &&
+                          null.starts_with(escape) && null[1] != '\0';
+    if (!escape_sequences && !sequence) {
+      NotInside(escape, null, "ESCAPE", "NULL");
     }
-    NotInside(escape, null, "ESCAPE", "NULL");
   }
 }
 
@@ -132,7 +107,7 @@ idx_t CSVReaderOptions::RejectTolerance() const {
 }
 
 void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
-                                     const std::string& format) {
+                                     std::string_view format) {
   if (format.empty()) {
     return;
   }
@@ -417,8 +392,6 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
     throw InvalidInputException(
       "The comment option cannot be a newline character.");
   }
-  NotInside(thousands_separator, decimal_separator, "THOUSANDS",
-            "DECIMAL_SEPARATOR");
   if (rejects_table_name.IsSetByUser() && !store_rejects.GetValue() &&
       store_rejects.IsSetByUser()) {
     throw BinderException(

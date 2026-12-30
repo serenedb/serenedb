@@ -53,10 +53,9 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(
     "options", [](TypedKwargs& options) {
       for (const auto& option : CsvOptions()) {
         if (option.uses & CsvOption::READ_CSV) {
-          options.Add(Identifier{option.name},
-                      option.type == LogicalTypeId::LIST
-                        ? LogicalType::LIST(LogicalType::VARCHAR)
-                        : LogicalType{option.type});
+          options.Add(option.name, option.type == LogicalTypeId::LIST
+                                     ? LogicalType::LIST(LogicalType::VARCHAR)
+                                     : LogicalType{option.type});
         }
       }
       options.Add("columns", LogicalType::ANY)

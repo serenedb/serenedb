@@ -640,11 +640,9 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
   }
 }
 
-std::optional<CsvPosition> CsvScanGlobal::SkipRows(const RowSource& rows,
-                                                   idx_t size,
-                                                   const RowDialect& dialect,
-                                                   idx_t count,
-                                                   CsvPosition from) const {
+CsvPosition CsvScanGlobal::SkipRows(const RowSource& rows, idx_t size,
+                                    const RowDialect& dialect, idx_t count,
+                                    CsvPosition from) const {
   if (count == 0) {
     return from;
   }
@@ -654,9 +652,9 @@ std::optional<CsvPosition> CsvScanGlobal::SkipRows(const RowSource& rows,
       return skip.Feed(chunk.data(), at, at + chunk.size(), last);
     });
   if (skip.Start() == DConstants::INVALID_INDEX && source.sniffing) {
-    return std::nullopt;
+    return {};
   }
-  return CsvPosition{
+  return {
     .offset = std::min(
       skip.Start() == DConstants::INVALID_INDEX ? offset : skip.Start(), size),
     .lines = from.lines + skip.Lines(),
@@ -676,16 +674,11 @@ CsvPosition CsvScanGlobal::FindStart(idx_t size, const RowSource& rows) {
     !source.sniffing && (postgres_fields || options.header_match);
   const idx_t headers =
     apart && options.dialect_options.header.GetValue() ? 1 : 0;
-  auto data =
+  header =
     SkipRows(rows, size, dialect.SkippedLines(), skip_rows - headers, header);
-  if (data) {
-    header = *data;
-    data = SkipRows(rows, size, dialect, headers, header);
-  }
-  if (data) {
-    start = data->offset;
-    start_lines = data->lines;
-  }
+  const auto data = SkipRows(rows, size, dialect, headers, header);
+  start = data.offset;
+  start_lines = data.lines;
   return header;
 }
 
@@ -2114,7 +2107,9 @@ idx_t CsvScan::CopyEndMarker(idx_t first, idx_t count, idx_t& tail) {
   if (!copy_ended) {
     const idx_t marker = marker_row();
     if (data_row(first) < marker) {
-      global.copy_data_range.fetch_max(range);
+      if (global.copy_data_range.load() < range) {
+        global.copy_data_range.fetch_max(range);
+      }
       if (global.copy_marker_range.load() < range) {
         copy_ended = true;
       }

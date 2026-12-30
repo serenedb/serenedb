@@ -537,8 +537,8 @@ std::string StrfTimeFormat::Format(timestamp_t timestamp,
   return result;
 }
 
-std::string StrTimeFormat::ParseFormatSpecifier(
-  const std::string& format_string, StrTimeFormat& format) {
+std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
+                                                StrTimeFormat& format) {
   if (format_string.empty()) {
     return "Empty format string";
   }

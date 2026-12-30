@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
@@ -60,72 +61,69 @@ constexpr std::string_view UNSUPPORTED_POSTGRES_ENCODINGS[] = {
   "win1257",      "win1258",  "win866",     "win874",
 };
 
-constexpr auto READ = CsvOption::READ_CSV;
-constexpr auto FROM = CsvOption::FROM;
-constexpr auto TO = CsvOption::TO;
-constexpr auto CSV_FROM = CsvOption::CSV_FROM;
-constexpr auto CSV_TO = CsvOption::CSV_TO;
-constexpr auto WIRE = CsvOption::WIRE;
-
+using enum CsvOption::Use;
 using enum CopyOptionId;
 
 constexpr CsvOption OPTIONS[] = {
   {"format", IGNORED, LogicalTypeId::VARCHAR, FROM | TO | WIRE},
-  {"delimiter", DELIMITER, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"delim", DELIMITER, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"sep", DELIMITER, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"separator", DELIMITER, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"null", NULL_STR, LogicalTypeId::ANY, READ | FROM | TO | WIRE},
-  {"nullstr", NULL_STR, LogicalTypeId::ANY, READ | FROM | TO | WIRE},
-  {"header", HEADER, LogicalTypeId::ANY, READ | FROM | TO | WIRE},
+  {"delimiter", DELIMITER, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"delim", DELIMITER, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"sep", DELIMITER, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"separator", DELIMITER, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"null", NULL_STR, LogicalTypeId::ANY, READ_CSV | FROM | TO | WIRE},
+  {"nullstr", NULL_STR, LogicalTypeId::ANY, READ_CSV | FROM | TO | WIRE},
+  {"header", HEADER, LogicalTypeId::ANY, READ_CSV | FROM | TO | WIRE},
   {"default", DEFAULT_STR, LogicalTypeId::VARCHAR, FROM | TO},
-  {"ignore_errors", IGNORE_ERRORS, LogicalTypeId::BOOLEAN, READ | FROM},
-  {"rejects_limit", REJECTS_LIMIT, LogicalTypeId::BIGINT, READ | FROM},
-  {"reject_limit", REJECT_LIMIT, LogicalTypeId::BIGINT, READ | FROM | TO},
-  {"compression", COMPRESSION, LogicalTypeId::VARCHAR, READ | FROM | TO},
-  {"quote", QUOTE, LogicalTypeId::VARCHAR, READ | CSV_FROM | CSV_TO | WIRE},
-  {"escape", ESCAPE, LogicalTypeId::VARCHAR, READ | CSV_FROM | CSV_TO | WIRE},
+  {"ignore_errors", IGNORE_ERRORS, LogicalTypeId::BOOLEAN, READ_CSV | FROM},
+  {"rejects_limit", REJECTS_LIMIT, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"reject_limit", REJECT_LIMIT, LogicalTypeId::BIGINT, READ_CSV | FROM | TO},
+  {"compression", COMPRESSION, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO},
+  {"quote", QUOTE, LogicalTypeId::VARCHAR, READ_CSV | CSV_FROM | CSV_TO | WIRE},
+  {"escape", ESCAPE, LogicalTypeId::VARCHAR,
+   READ_CSV | CSV_FROM | CSV_TO | WIRE},
   {"force_quote", FORCE_QUOTE, LogicalTypeId::LIST, CSV_TO | WIRE},
-  {"force_not_null", FORCE_NOT_NULL, LogicalTypeId::LIST, READ | CSV_FROM},
-  {"force_null", FORCE_NULL, LogicalTypeId::LIST, READ | CSV_FROM},
-  {"on_error", ON_ERROR, LogicalTypeId::VARCHAR, READ | FROM},
+  {"force_not_null", FORCE_NOT_NULL, LogicalTypeId::LIST, READ_CSV | CSV_FROM},
+  {"force_null", FORCE_NULL, LogicalTypeId::LIST, READ_CSV | CSV_FROM},
+  {"on_error", ON_ERROR, LogicalTypeId::VARCHAR, READ_CSV | FROM},
   {"log_verbosity", LOG_VERBOSITY, LogicalTypeId::VARCHAR,
-   READ | FROM | TO | WIRE},
+   READ_CSV | FROM | TO | WIRE},
   {"freeze", FREEZE, LogicalTypeId::BOOLEAN, FROM | TO | WIRE},
-  {"encoding", ENCODING, LogicalTypeId::VARCHAR, READ | FROM | TO},
-  {"rendering", RENDERING, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
+  {"encoding", ENCODING, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO},
+  {"rendering", RENDERING, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
   {"compression_level", COMPRESSION_LEVEL, LogicalTypeId::BIGINT, TO},
-  {"comment", COMMENT, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"strict_mode", STRICT_MODE, LogicalTypeId::BOOLEAN, READ | FROM | TO | WIRE},
-  {"quoting", QUOTING, LogicalTypeId::VARCHAR, READ | CSV_FROM},
+  {"comment", COMMENT, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"strict_mode", STRICT_MODE, LogicalTypeId::BOOLEAN,
+   READ_CSV | FROM | TO | WIRE},
+  {"quoting", QUOTING, LogicalTypeId::VARCHAR, READ_CSV | CSV_FROM},
   {"allow_quoted_nulls", ALLOW_QUOTED_NULLS, LogicalTypeId::BOOLEAN,
-   READ | CSV_FROM},
-  {"auto_detect", AUTO_DETECT, LogicalTypeId::BOOLEAN, READ | FROM},
-  {"buffer_size", BUFFER_SIZE, LogicalTypeId::BIGINT, READ | FROM},
-  {"date_format", DATE_FORMAT, LogicalTypeId::VARCHAR, READ | FROM | TO},
-  {"dateformat", DATE_FORMAT, LogicalTypeId::VARCHAR, READ | FROM | TO},
-  {"decimal_separator", DECIMAL_SEPARATOR, LogicalTypeId::VARCHAR, READ | FROM},
-  {"escape_sequences", ESCAPE_SEQUENCES, LogicalTypeId::BOOLEAN, READ},
-  {"max_line_size", MAX_LINE_SIZE, LogicalTypeId::BIGINT, READ | FROM},
-  {"maximum_line_size", MAX_LINE_SIZE, LogicalTypeId::BIGINT, READ | FROM},
-  {"new_line", NEW_LINE, LogicalTypeId::VARCHAR, READ | FROM | TO | WIRE},
-  {"null_padding", NULL_PADDING, LogicalTypeId::BOOLEAN, READ | FROM},
-  {"parallel", PARALLEL, LogicalTypeId::BOOLEAN, READ | FROM},
+   READ_CSV | CSV_FROM},
+  {"auto_detect", AUTO_DETECT, LogicalTypeId::BOOLEAN, READ_CSV | FROM},
+  {"buffer_size", BUFFER_SIZE, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"date_format", DATE_FORMAT, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO},
+  {"dateformat", DATE_FORMAT, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO},
+  {"decimal_separator", DECIMAL_SEPARATOR, LogicalTypeId::VARCHAR,
+   READ_CSV | FROM},
+  {"escape_sequences", ESCAPE_SEQUENCES, LogicalTypeId::BOOLEAN, READ_CSV},
+  {"max_line_size", MAX_LINE_SIZE, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"maximum_line_size", MAX_LINE_SIZE, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"new_line", NEW_LINE, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO | WIRE},
+  {"null_padding", NULL_PADDING, LogicalTypeId::BOOLEAN, READ_CSV | FROM},
+  {"parallel", PARALLEL, LogicalTypeId::BOOLEAN, READ_CSV | FROM},
   {"prefix", PREFIX, LogicalTypeId::VARCHAR, TO},
   {"rejects_line_size_limit", REJECTS_LINE_SIZE_LIMIT, LogicalTypeId::BIGINT,
-   READ | FROM},
-  {"rejects_scan", REJECTS_SCAN, LogicalTypeId::VARCHAR, READ | FROM},
-  {"rejects_table", REJECTS_TABLE, LogicalTypeId::VARCHAR, READ | FROM},
-  {"sample_size", SAMPLE_SIZE, LogicalTypeId::BIGINT, READ | FROM},
-  {"skip", SKIP, LogicalTypeId::BIGINT, READ | FROM},
-  {"store_rejects", STORE_REJECTS, LogicalTypeId::BOOLEAN, READ | FROM},
+   READ_CSV | FROM},
+  {"rejects_scan", REJECTS_SCAN, LogicalTypeId::VARCHAR, READ_CSV | FROM},
+  {"rejects_table", REJECTS_TABLE, LogicalTypeId::VARCHAR, READ_CSV | FROM},
+  {"sample_size", SAMPLE_SIZE, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"skip", SKIP, LogicalTypeId::BIGINT, READ_CSV | FROM},
+  {"store_rejects", STORE_REJECTS, LogicalTypeId::BOOLEAN, READ_CSV | FROM},
   {"suffix", SUFFIX, LogicalTypeId::VARCHAR, TO},
-  {"thousands", THOUSANDS, LogicalTypeId::VARCHAR, READ | FROM},
+  {"thousands", THOUSANDS, LogicalTypeId::VARCHAR, READ_CSV | FROM},
   {"timestamp_format", TIMESTAMP_FORMAT, LogicalTypeId::VARCHAR,
-   READ | FROM | TO},
+   READ_CSV | FROM | TO},
   {"timestampformat", TIMESTAMP_FORMAT, LogicalTypeId::VARCHAR,
-   READ | FROM | TO},
-  {"utf8_validation", UTF8_VALIDATION, LogicalTypeId::VARCHAR, READ | FROM},
+   READ_CSV | FROM | TO},
+  {"utf8_validation", UTF8_VALIDATION, LogicalTypeId::VARCHAR, READ_CSV | FROM},
 };
 
 constexpr idx_t MAX_DELIMITER_BYTES = 4;
@@ -134,8 +132,9 @@ constexpr const char* ISO_DATE_FORMAT = "%Y-%m-%d";
 constexpr const char* ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
 
 [[noreturn]] void ThrowRequiresCsv(std::string_view option) {
-  ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
-                 absl::StrCat("COPY ", option, " requires CSV mode"));
+  ThrowCopyError(
+    SQLSTATE_FEATURE_NOT_SUPPORTED,
+    absl::StrCat("COPY ", absl::AsciiStrToUpper(option), " requires CSV mode"));
 }
 
 [[noreturn]] void ThrowNotRecognized(std::string_view option) {
@@ -143,7 +142,7 @@ constexpr const char* ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
                  absl::StrCat("COPY option \"", option, "\" not recognized"));
 }
 
-[[noreturn]] void ThrowInvalid(const std::string& message) {
+[[noreturn]] void ThrowInvalid(std::string_view message) {
   ThrowCopyError(SQLSTATE_INVALID_PARAMETER_VALUE, message);
 }
 
@@ -184,9 +183,9 @@ int64_t ParseRejectLimit(std::span<const Value> values) {
 CopyColumns ParseColumns(std::span<const Value> values,
                          std::string_view option) {
   if (values.empty()) {
-    ThrowCopyError(
-      SQLSTATE_SYNTAX_ERROR,
-      absl::StrCat(option, " expects a column list or * as parameter"));
+    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+                   absl::StrCat(absl::AsciiStrToUpper(option),
+                                " expects a column list or * as parameter"));
   }
   CopyColumns columns;
   for (auto& value : values) {
@@ -220,17 +219,14 @@ bool ParseOnError(std::span<const Value> values) {
 
 CopyLogVerbosity ParseLogVerbosity(std::span<const Value> values) {
   const auto text = OptionText(values);
-  for (const auto verbosity : magic_enum::enum_values<CopyLogVerbosity>()) {
-    if (absl::EqualsIgnoreCase(text, magic_enum::enum_name(verbosity))) {
-      return verbosity;
-    }
+  if (const auto verbosity = TryEnumFromString<CopyLogVerbosity>(text)) {
+    return *verbosity;
   }
   ThrowInvalid(
     absl::StrCat("COPY LOG_VERBOSITY \"", text, "\" not recognized"));
 }
 
 void CheckUse(const CsvOption& option, CopyFormat format, bool from) {
-  const auto name = absl::AsciiStrToUpper(option.name);
   if (format == CopyFormat::BINARY) {
     switch (option.id) {
       case IGNORED:
@@ -244,29 +240,26 @@ void CheckUse(const CsvOption& option, CopyFormat format, bool from) {
       case DELIMITER:
       case NULL_STR:
       case DEFAULT_STR:
-        ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
-                       absl::StrCat("cannot specify ",
-                                    option.id == DELIMITER  ? "DELIMITER"
-                                    : option.id == NULL_STR ? "NULL"
-                                                            : "DEFAULT",
-                                    " in BINARY mode"));
       case HEADER:
-        ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
-                       "cannot specify HEADER in BINARY mode");
+        ThrowCopyError(
+          option.id == HEADER ? SQLSTATE_FEATURE_NOT_SUPPORTED
+                              : SQLSTATE_SYNTAX_ERROR,
+          absl::StrCat("cannot specify ", absl::AsciiStrToUpper(option.name),
+                       " in BINARY mode"));
       case QUOTE:
       case ESCAPE:
       case FORCE_QUOTE:
       case FORCE_NOT_NULL:
       case FORCE_NULL:
-        ThrowRequiresCsv(name);
+        ThrowRequiresCsv(option.name);
       default:
         ThrowNotRecognized(option.name);
     }
   }
   const auto takes = [&](uint8_t uses) { return (option.uses & uses) != 0; };
   if (format == CopyFormat::TEXT && takes(CSV_FROM | CSV_TO) &&
-      !takes(CsvOption::TEXT_FROM | CsvOption::TEXT_TO)) {
-    ThrowRequiresCsv(name);
+      !takes(TEXT_FROM | TEXT_TO)) {
+    ThrowRequiresCsv(option.name);
   }
   if (takes(from ? FROM : TO)) {
     return;
@@ -274,11 +267,12 @@ void CheckUse(const CsvOption& option, CopyFormat format, bool from) {
   if (!takes(FROM | TO)) {
     ThrowNotRecognized(option.name);
   }
-  ThrowInvalid(absl::StrCat("COPY ", name, " cannot be used with COPY ",
+  ThrowInvalid(absl::StrCat("COPY ", absl::AsciiStrToUpper(option.name),
+                            " cannot be used with COPY ",
                             from ? "FROM" : "TO"));
 }
 
-std::string UnescapeNewLine(const std::string& text) {
+std::string UnescapeNewLine(std::string_view text) {
   return absl::StrReplaceAll(absl::StrReplaceAll(text, {{"\\r", "\r"}}),
                              {{"\\n", "\n"}});
 }
@@ -408,10 +402,10 @@ std::vector<std::string> CopyNulls(const Identifier& key,
 }
 
 std::string DuckDBRejectsName(const Value& value, const Identifier& key,
-                              const std::string& empty_message) {
+                              std::string_view empty_message) {
   auto table_name = CopyOptionString(value, key);
   if (table_name.empty()) {
-    throw BinderException(empty_message);
+    throw BinderException("%s", empty_message);
   }
   if (sdb::pg::RequiresQuotes(table_name)) {
     throw BinderException(
@@ -569,10 +563,12 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
       option.text = CopyEncodingName(text(), copy);
       break;
     case RENDERING:
+      option.rendering =
+        ValueRenderingFromString(text(), copy ? "RENDERING" : "rendering");
+      break;
     case QUOTING:
-      option.rendering = copy ? ValueRenderingFromString(
-                                  text(), absl::AsciiStrToUpper(known.name))
-                              : ValueRenderingFromString(text(), known.name);
+      option.rendering =
+        ValueRenderingFromString(text(), copy ? "QUOTING" : "quoting");
       break;
     case PREFIX:
     case SUFFIX:
@@ -582,8 +578,7 @@ CsvOptionValue ParseCsvOption(const CsvOption& known, const Identifier& key,
     case FORCE_NOT_NULL:
     case FORCE_NULL:
       option.columns =
-        copy ? ParseColumns(values, absl::AsciiStrToUpper(known.name))
-             : DuckDBColumns(values[0], key);
+        copy ? ParseColumns(values, known.name) : DuckDBColumns(values[0], key);
       break;
     case IGNORE_ERRORS:
     case STRICT_MODE:
@@ -738,7 +733,7 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
   if (from && has_newline(delimiter)) {
     ThrowInvalid("COPY delimiter cannot be newline or carriage return");
   }
-  if (!options.prefix.empty() != !options.suffix.empty()) {
+  if (options.prefix.empty() != options.suffix.empty()) {
     ThrowInvalid(absl::StrCat("COPY ... (FORMAT ", format,
                               ") must have both PREFIX and SUFFIX, or none at "
                               "all"));
@@ -818,20 +813,27 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
 std::span<const CsvOption> CsvOptions() { return OPTIONS; }
 
 optional_ptr<const CsvOption> FindCsvOption(const Identifier& name) {
-  const auto* const found = absl::c_find_if(
-    OPTIONS, [&](const CsvOption& option) { return name == option.name; });
-  return found == std::end(OPTIONS) ? nullptr : found;
+  static const auto kByName = [] {
+    irs::containers::FlatHashMap<std::string_view, const CsvOption*> options;
+    options.reserve(std::size(OPTIONS));
+    for (const auto& option : OPTIONS) {
+      options.emplace(option.name, &option);
+    }
+    return options;
+  }();
+  const auto it = kByName.find(name.GetIdentifierName());
+  return it == kByName.end() ? nullptr : it->second;
 }
 
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value) {
   const auto option = FindCsvOption(key);
-  if (!option || !(option->uses & READ)) {
+  if (!option || !(option->uses & READ_CSV)) {
     throw BinderException("Unrecognized option for CSV reader %s", key);
   }
   return ParseCsvOption(*option, key, {&value, 1}, OptionSyntax::READ_CSV);
 }
 
-std::string ParseDateFormatOption(LogicalTypeId type, const std::string& text) {
+std::string ParseDateFormatOption(LogicalTypeId type, std::string text) {
   if (absl::EqualsIgnoreCase(text, "auto")) {
     return {};
   }
@@ -896,7 +898,7 @@ std::string CopyOptionString(const Value& value, const Identifier& key) {
 }
 
 std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
-  const Value& kv_struct, const std::string& what, bool text) {
+  const Value& kv_struct, std::string_view what, bool text) {
   auto& kv_struct_type = kv_struct.type();
   if (kv_struct.IsNull() || kv_struct_type.id() != LogicalTypeId::STRUCT) {
     throw BinderException("Expected %s to be a STRUCT", what);
@@ -1067,22 +1069,29 @@ CopyFormatOptions ParseCopyFormatOptions(
     result.delimiter = ",";
     result.nulls = {""};
   }
-  std::vector<std::pair<const CsvOption*, decltype(&*options.begin())>> known;
+  struct Known {
+    const CsvOption* option;
+    const Identifier* key;
+    const std::vector<Value>* values;
+  };
+  std::vector<Known> known;
   known.reserve(options.size());
   optional_ptr<const Identifier> unknown;
-  for (const auto& entry : options) {
-    if (const auto option = FindCsvOption(entry.first)) {
-      known.emplace_back(option.get(), &entry);
-    } else if (!unknown || entry.first < *unknown) {
-      unknown = entry.first;
+  for (const auto& [name, values] : options) {
+    if (const auto option = FindCsvOption(name)) {
+      known.emplace_back(option.get(), &name, &values);
+    } else if (!unknown || name < *unknown) {
+      unknown = name;
     }
   }
-  absl::c_sort(known);
+  absl::c_sort(known, [](const Known& lhs, const Known& rhs) {
+    return lhs.option < rhs.option;
+  });
   result.given.reserve(known.size());
-  for (const auto& [option, entry] : known) {
+  for (const auto& [option, key, values] : known) {
     CheckUse(*option, format, from);
     auto parsed =
-      ParseCsvOption(*option, entry->first, entry->second,
+      ParseCsvOption(*option, *key, *values,
                      from ? OptionSyntax::COPY_FROM : OptionSyntax::COPY_TO);
     if (format == CopyFormat::BINARY && parsed.flag &&
         (parsed.id == ON_ERROR || parsed.id == IGNORE_ERRORS)) {
@@ -1178,7 +1187,7 @@ std::vector<bool> CopyColumnMask(const CopyColumns& columns,
   return mask;
 }
 
-std::string CopyEncodingName(const std::string& name, bool postgres) {
+std::string CopyEncodingName(std::string_view name, bool postgres) {
   std::string key;
   key.reserve(name.size());
   for (auto c : name) {
@@ -1217,7 +1226,7 @@ std::string CopyEncodingName(const std::string& name, bool postgres) {
   ThrowInvalid("argument to option \"encoding\" must be a valid encoding name");
 }
 
-std::string CopyEncodingTitle(const std::string& name) {
+std::string CopyEncodingTitle(std::string_view name) {
   std::string title;
   title.reserve(name.size());
   for (auto c : name) {

@@ -63,15 +63,31 @@ struct CSVReaderOptions {
   bool header_match = false;
   bool has_default = false;
   bool skip_bad_values = false;
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
+  //! Whether header names shall be normalized
+  bool normalize_names = false;
+  bool escape_sequences = false;
+  //! Consider all columns to be of type varchar
+  bool all_varchar = false;
+  //! Whether to automatically detect dialect and datatypes
+  bool auto_detect = true;
+  //! Whether  to pad rows that do not have enough columns with NULL values
+  bool null_padding = false;
+  //! If we should attempt to run parallel scanning over one file
+  bool parallel = true;
+  //! If this reader is a multifile reader
+  bool multi_file_reader = false;
+  Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
+  //! Thousands separator option (to be able to accept "100,000.220" as a double
+  //! or decimal.
+  char thousands_separator = '\0';
   CopyLogVerbosity log_verbosity = CopyLogVerbosity::SILENT;
   std::string default_str;
   idx_t reject_limit = 0;
   static_assert(magic_enum::enum_count<CopyOptionId>() <= 64);
   uint64_t given = 0;
 
-  //! Thousands separator option (to be able to accept "100,000.220" as a double
-  //! or decimal.
-  char thousands_separator = '\0';
   //! Rejects table name (Name of the table the store rejects errors)
   CSVOption<std::string> rejects_table_name = {"reject_errors"};
   //! Rejects Scan name  (Name of the table the store rejects scans)
@@ -98,8 +114,6 @@ struct CSVReaderOptions {
   std::vector<LogicalType> sql_type_list;
   //! User-defined name list
   std::vector<Identifier> name_list;
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
   //! Types considered as candidates for auto-detection ordered by ascending
   //! specificity (~ from low to high)
   std::vector<LogicalType> auto_type_candidates = {
@@ -144,20 +158,6 @@ struct CSVReaderOptions {
     CSVBuffer::ROWS_PER_BUFFER * max_line_size_default;
   //! Decimal separator when reading as numeric
   std::string decimal_separator = ".";
-  //! Whether header names shall be normalized
-  bool normalize_names = false;
-  bool escape_sequences = false;
-  //! Consider all columns to be of type varchar
-  bool all_varchar = false;
-  //! Whether to automatically detect dialect and datatypes
-  bool auto_detect = true;
-  //! Whether  to pad rows that do not have enough columns with NULL values
-  bool null_padding = false;
-  //! If we should attempt to run parallel scanning over one file
-  bool parallel = true;
-  //! If this reader is a multifile reader
-  bool multi_file_reader = false;
-  Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
   //! By default, our encoding is always UTF-8
   std::string encoding = "utf-8";
@@ -188,7 +188,7 @@ struct CSVReaderOptions {
 
   void ApplyOption(const CsvOptionValue& option,
                    std::span<const Identifier> expected_names);
-  void SetDateFormat(LogicalTypeId type, const std::string& format);
+  void SetDateFormat(LogicalTypeId type, std::string_view format);
   void CheckMarks() const;
   void FromNamedParameters(const named_argument_map_t& in,
                            ClientContext& context,

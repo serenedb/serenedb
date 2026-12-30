@@ -132,7 +132,7 @@ std::string DialectCandidates::Print() {
   return absl::StrCat(
     "Delimiter Candidates: ",
     absl::StrJoin(delim_candidates, ", ",
-                  [](std::string* out, const std::string& delimiter) {
+                  [](std::string* out, std::string_view delimiter) {
                     absl::StrAppend(out, "'", delimiter, "'");
                   }),
     "\nQuote/Escape Candidates: ",

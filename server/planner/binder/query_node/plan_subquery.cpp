@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <iterator>
@@ -1723,7 +1724,7 @@ class SubqueryPlanner final {
 
   Binder& _binder;
   std::unique_ptr<LogicalOperator>& _root;
-  std::vector<EarlierAnswer> _answers;
+  absl::InlinedVector<EarlierAnswer, 8> _answers;
 };
 
 void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr,

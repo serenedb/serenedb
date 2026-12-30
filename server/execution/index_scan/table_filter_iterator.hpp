@@ -344,6 +344,13 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
+  void OrderFilters();
+  duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
+                      duckdb::SelectionVector& sel, duckdb::idx_t survivors,
+                      duckdb::DataChunk* output);
+  duckdb::idx_t ApplyAgain(Col& f, duckdb::idx_t span,
+                           duckdb::SelectionVector& sel,
+                           duckdb::idx_t survivors, duckdb::DataChunk* output);
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -361,6 +368,8 @@ class ColFilterChain {
   // the full-capacity `_sel_data` store before refilling.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
+  std::vector<uint32_t> _order;
+  duckdb::idx_t _movable = 0;
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.

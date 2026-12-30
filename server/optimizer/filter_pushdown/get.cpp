@@ -22,6 +22,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
@@ -96,6 +97,14 @@ void FilterPushdown::PushdownBarrierFilters(
       }
     }
     if (!single_column) {
+      continue;
+    }
+    const auto pushed =
+      get.table_filters.TryGetFilterByColumnIndex(bindings[0].column_index);
+    if (pushed &&
+        !ExpressionBarrier::Contains(*ExpressionFilter::GetExpressionFilter(
+                                        *pushed, "PushdownBarrierFilters")
+                                        .expr)) {
       continue;
     }
     if (combiner.TryPushdownGenericExpression(get, expr) !=

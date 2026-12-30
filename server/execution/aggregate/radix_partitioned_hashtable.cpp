@@ -1825,9 +1825,13 @@ static void ChoosePartitions(ExecutionContext& context,
   const auto partitions =
     RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
   const idx_t tables_per_partition = pruning ? 4 : layout.AllConstant() ? 1 : 3;
+  static const bool cured = irs::ProbeSide().starts_with("part") ||
+                            irs::ProbeSide().starts_with("keep");
+  const idx_t tables_per_thread =
+    cured && !pruning && !layout.AllConstant() ? 2 : 1;
   const auto least_rows = std::max(
     tables_per_partition * partitions * config.sink_capacity,
-    gstate.number_of_threads *
+    tables_per_thread * gstate.number_of_threads *
       GroupedAggregateHashTable::ResizeThreshold(config.sink_capacity));
   if (RowsOfAllThreads(context, gstate, lstate, partitions, grows) <=
       static_cast<double>(least_rows)) {

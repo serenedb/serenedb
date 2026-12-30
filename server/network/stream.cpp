@@ -820,18 +820,9 @@ int Stream::ReadCipher(char* out, int size, BIO* bio) {
 int Stream::WriteCipher(const char* in, int size) {
   const auto total = static_cast<size_t>(size);
   size_t written = 0;
-  if (!_corked && !_write_armed.load(std::memory_order_acquire)) {
-    const auto waiting = PendingOutput();
-    iovec pieces[]{{_output.data() + _output_sent, waiting},
-                   {const_cast<char*>(in), total}};
-    msghdr message{};
-    message.msg_iov = pieces;
-    message.msg_iovlen = std::size(pieces);
-    const auto sent = waiting == 0
-                        ? ::send(_socket.native_handle(), in, total,
-                                 MSG_DONTWAIT | MSG_NOSIGNAL)
-                        : ::sendmsg(_socket.native_handle(), &message,
-                                    MSG_DONTWAIT | MSG_NOSIGNAL);
+  if (_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
+    const auto sent =
+      ::send(_socket.native_handle(), in, total, MSG_DONTWAIT | MSG_NOSIGNAL);
     if (sent < 0) {
       if (!WouldBlock(errno)) {
         _io_errno = errno;
@@ -839,14 +830,8 @@ int Stream::WriteCipher(const char* in, int size) {
         return -1;
       }
     } else {
-      _sent += static_cast<size_t>(sent);
-      if (static_cast<size_t>(sent) < waiting) {
-        _output_sent += static_cast<size_t>(sent);
-      } else {
-        written = static_cast<size_t>(sent) - waiting;
-        _output = std::string{};
-        _output_sent = 0;
-      }
+      written = static_cast<size_t>(sent);
+      _sent += written;
     }
   }
   _output.append(in + written, total - written);
@@ -969,14 +954,12 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
     char gathered[SSL3_RT_MAX_PLAIN_LENGTH];
     Advance(rest, skip, 0);
     size_t left = asio_ns::buffer_size(rest) - skip;
-    bool corked = false;
-    while (left != 0 && (corked || _output.empty())) {
+    while (left != 0 && _output.empty()) {
       size_t size = std::min(left, sizeof(gathered));
       if (size == left && size > _last_record) {
         size -= _last_record;
       }
       left -= size;
-      corked = left != 0 && left <= _last_record;
       auto record = rest.front() + skip;
       if (record.size() < size) {
         const asio_ns::mutable_buffer target{gathered, size};
@@ -987,9 +970,7 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
       ERR_clear_error();
       _io_errno = 0;
       size_t written = 0;
-      _corked = corked;
       const int result = SSL_write_ex(_ssl, record.data(), size, &written);
-      _corked = false;
       if (result != 1) {
         const auto status = RunTls(result);
         if (status != Status::End) {

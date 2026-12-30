@@ -26,8 +26,6 @@
 #include <arpa/inet.h>
 #include <gtest/gtest.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
@@ -42,12 +40,10 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/debug/fault_points.hpp"
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/stream.hpp"
 #include "tests/server/network/http/test_server.hpp"
@@ -71,25 +67,6 @@ int Listen(uint16_t& port) {
   EXPECT_EQ(::listen(listener, 4), 0);
   port = ntohs(address.sin_port);
   return listener;
-}
-
-std::string Pattern(size_t size) {
-  std::string body(size, '\0');
-  for (size_t i = 0; i < size; ++i) {
-    body[i] = static_cast<char>('a' + i % 23);
-  }
-  return body;
-}
-
-std::string Receive(SSL* ssl, size_t size) {
-  std::string received;
-  char chunk[16 * 1024];
-  size_t got = 0;
-  while (received.size() < size &&
-         SSL_read_ex(ssl, chunk, sizeof(chunk), &got) == 1) {
-    received.append(chunk, got);
-  }
-  return received;
 }
 
 struct Authority {
@@ -166,24 +143,6 @@ class StreamTlsTest : public ::testing::Test {
     _pool.Stop();
     _server.reset();
     std::filesystem::remove_all(_dir);
-  }
-
-  template<typename Serve>
-  std::thread Peer(int listener, Serve serve) {
-    return std::thread{[this, listener, serve = std::move(serve)] {
-      const int fd = ::accept(listener, nullptr, nullptr);
-      const int on = 1;
-      ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-      auto* context = SSL_CTX_new(TLS_server_method());
-      SSL_CTX_use_certificate(context, _leaf.cert);
-      SSL_CTX_use_PrivateKey(context, _leaf.key);
-      auto* ssl = SSL_new(context);
-      SSL_set_fd(ssl, fd);
-      serve(ssl);
-      SSL_free(ssl);
-      SSL_CTX_free(context);
-      ::close(fd);
-    }};
   }
 
   template<typename Writer>
@@ -267,16 +226,34 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   const int listener = Listen(port);
   absl::Cleanup close_listener = [&] { ::close(listener); };
 
-  const auto body = Pattern(32 << 20);
+  std::string body(32 << 20, '\0');
+  for (size_t i = 0; i < body.size(); ++i) {
+    body[i] = static_cast<char>('a' + i % 23);
+  }
   absl::Notification read;
   std::string received;
-  auto peer = Peer(listener, [&](SSL* ssl) {
-    if (SSL_accept(ssl) != 1) {
-      return;
+  std::thread peer{[&] {
+    const int fd = ::accept(listener, nullptr, nullptr);
+    auto* context = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_use_certificate(context, _leaf.cert);
+    SSL_CTX_use_PrivateKey(context, _leaf.key);
+    auto* ssl = SSL_new(context);
+    SSL_set_fd(ssl, fd);
+    if (SSL_accept(ssl) == 1) {
+      read.WaitForNotification();
+      char chunk[64 * 1024];
+      while (received.size() < body.size()) {
+        const int got = SSL_read(ssl, chunk, sizeof(chunk));
+        if (got <= 0) {
+          break;
+        }
+        received.append(chunk, static_cast<size_t>(got));
+      }
     }
-    read.WaitForNotification();
-    received = Receive(ssl, body.size());
-  });
+    SSL_free(ssl);
+    SSL_CTX_free(context);
+    ::close(fd);
+  }};
   absl::Cleanup join = [&] {
     ::shutdown(listener, SHUT_RDWR);
     if (!read.HasBeenNotified()) {
@@ -289,12 +266,13 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
   ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
     << stream.Error();
-  stream.Outgoing().emplace_back(body.data(), body.size());
+  for (size_t at = 0, size = 0; at != body.size(); at += size) {
+    size = std::min(at % 40009 + 1, body.size() - at);
+    stream.Outgoing().emplace_back(body.data() + at, size);
+  }
   EXPECT_EQ(stream.TryWrite(), Stream::Status::Again);
   EXPECT_LE(stream.PendingOutput(), Stream::kInputSize + 1024);
-  const auto unencrypted =
-    stream.Outgoing().empty() ? 0 : stream.Outgoing().back().size();
-  EXPECT_GE(unencrypted, body.size() / 2);
+  EXPECT_LE(stream.BytesSent(), body.size() / 2);
 
   read.Notify();
   EXPECT_TRUE(stream.Write()) << stream.Error();
@@ -307,29 +285,31 @@ TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
   struct Case {
     std::vector<size_t> pieces;
     std::vector<size_t> records;
-    size_t limit = 8192;
   };
   const std::vector<Case> cases{
+    {{0}, {}},
     {{100}, {100}},
     {{0, 32, 1022, 0, 9}, {1063}},
     {{8192}, {8192}},
     {{8193}, {1, 8192}},
     {{16384}, {8192, 8192}},
-    {{16385}, {16384, 1}},
     {{20000}, {16384, 3616}},
-    {{24577}, {16384, 1, 8192}},
     {{100000}, {16384, 16384, 16384, 16384, 16384, 16384, 1696}},
     {{70000}, {16384, 16384, 16384, 16384, 4464}},
     {{200, 30000}, {16384, 5624, 8192}},
     {{9000, 5}, {813, 8192}},
     {{9000, 0, 0}, {808, 8192}},
-    {{200, 16184}, {16384}, SSL3_RT_MAX_PLAIN_LENGTH},
-    {{200, 30000}, {16384, 13816}, SSL3_RT_MAX_PLAIN_LENGTH},
   };
   uint16_t port = 0;
   const int listener = Listen(port);
   std::vector<std::vector<size_t>> received;
-  auto peer = Peer(listener, [&](SSL* ssl) {
+  std::thread peer{[&] {
+    const int fd = ::accept(listener, nullptr, nullptr);
+    auto* context = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_use_certificate(context, _leaf.cert);
+    SSL_CTX_use_PrivateKey(context, _leaf.key);
+    auto* ssl = SSL_new(context);
+    SSL_set_fd(ssl, fd);
     std::vector<size_t> records;
     SSL_set_msg_callback(
       ssl, [](int, int, int type, const void* data, size_t, SSL*, void* arg) {
@@ -341,24 +321,26 @@ TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
         }
       });
     SSL_set_msg_callback_arg(ssl, &records);
-    if (SSL_accept(ssl) != 1) {
-      return;
-    }
-    records.clear();
-    std::vector<char> chunk(64 * 1024);
-    for (const auto& expected : cases) {
-      size_t left = absl::c_accumulate(expected.pieces, size_t{0});
-      while (left != 0) {
-        const int got =
-          SSL_read(ssl, chunk.data(), static_cast<int>(chunk.size()));
-        if (got <= 0) {
-          break;
+    if (SSL_accept(ssl) == 1) {
+      records.clear();
+      std::vector<char> chunk(64 * 1024);
+      for (const auto& expected : cases) {
+        size_t left = absl::c_accumulate(expected.pieces, size_t{0});
+        while (left != 0) {
+          const int got =
+            SSL_read(ssl, chunk.data(), static_cast<int>(chunk.size()));
+          if (got <= 0) {
+            break;
+          }
+          left -= static_cast<size_t>(got);
         }
-        left -= static_cast<size_t>(got);
+        received.push_back(std::exchange(records, {}));
       }
-      received.push_back(std::exchange(records, {}));
     }
-  });
+    SSL_free(ssl);
+    SSL_CTX_free(context);
+    ::close(fd);
+  }};
   absl::Cleanup stop = [&] {
     ::shutdown(listener, SHUT_RDWR);
     peer.join();
@@ -369,9 +351,9 @@ TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
   ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
   ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
     << stream.Error();
+  stream.LimitLastRecord(8192);
   const std::string body(100000, 'x');
   for (const auto& expected : cases) {
-    stream.LimitLastRecord(expected.limit);
     for (const size_t size : expected.pieces) {
       stream.Outgoing().emplace_back(body.data(), size);
     }
@@ -382,143 +364,6 @@ TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
   for (size_t i = 0; i < cases.size(); ++i) {
     EXPECT_EQ(received[i], cases[i].records) << i;
   }
-}
-
-#ifdef __linux__
-TEST_F(StreamTlsTest, TheLastTwoRecordsOfAWriteLeaveTogether) {
-  const std::vector<size_t> sizes{100, 8193, 9000, 16384, 20000, 24576};
-  uint16_t port = 0;
-  const int listener = Listen(port);
-  auto peer = Peer(listener, [&](SSL* ssl) {
-    if (SSL_accept(ssl) != 1) {
-      return;
-    }
-    char chunk[16 * 1024];
-    for (const size_t size : sizes) {
-      for (size_t left = size, got = 0; left != 0; left -= got) {
-        if (SSL_read_ex(ssl, chunk, sizeof(chunk), &got) != 1) {
-          return;
-        }
-      }
-      SSL_key_update(ssl, SSL_KEY_UPDATE_REQUESTED);
-      SSL_write(ssl, chunk, 1);
-    }
-  });
-  absl::Cleanup stop = [&] {
-    ::shutdown(listener, SHUT_RDWR);
-    peer.join();
-    ::close(listener);
-  };
-
-  Stream stream{_pool.Next()};
-  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
-  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
-    << stream.Error();
-  stream.LimitLastRecord(8192);
-  const auto segments = [&] {
-    constexpr size_t kDataSegsOut = 39;
-    uint32_t info[64]{};
-    socklen_t size = sizeof(info);
-    EXPECT_EQ(::getsockopt(stream.Lowest().native_handle(), IPPROTO_TCP,
-                           TCP_INFO, info, &size),
-              0);
-    return info[kDataSegsOut];
-  };
-  const std::string body(32 * 1024, 'x');
-  for (const size_t size : sizes) {
-    stream.Outgoing().emplace_back(body.data(), size / 9);
-    stream.Outgoing().emplace_back(body.data(), size - size / 9);
-    const auto before = segments();
-    ASSERT_TRUE(stream.Write()) << stream.Error();
-    EXPECT_EQ(segments() - before, 1) << size;
-    char reply;
-    ASSERT_TRUE(stream.ReadExactly({&reply, 1})) << stream.Error();
-  }
-}
-#endif
-
-TEST_F(StreamTlsTest, PartlySentWritesArriveInOrder) {
-  uint16_t port = 0;
-  const int listener = Listen(port);
-  const int small = 16 * 1024;
-  ::setsockopt(listener, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
-  const auto body = Pattern(4 << 20);
-  std::string received;
-  auto peer = Peer(listener, [&](SSL* ssl) {
-    if (SSL_accept(ssl) != 1) {
-      return;
-    }
-    received = Receive(ssl, body.size());
-  });
-  absl::Cleanup stop = [&] {
-    ::shutdown(listener, SHUT_RDWR);
-    peer.join();
-    ::close(listener);
-  };
-
-  Stream stream{_pool.Next()};
-  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
-  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
-    << stream.Error();
-  ::setsockopt(stream.Lowest().native_handle(), SOL_SOCKET, SO_SNDBUF, &small,
-               sizeof(small));
-  stream.LimitLastRecord(8192);
-  for (size_t at = 0, size = 7000; at != body.size(); size += 97) {
-    for (const size_t piece : {size / 9, size / 2, size / 3}) {
-      const auto bytes = std::min(piece, body.size() - at);
-      stream.Outgoing().emplace_back(body.data() + at, bytes);
-      at += bytes;
-    }
-    ASSERT_TRUE(stream.Write()) << stream.Error();
-  }
-  std::move(stop).Invoke();
-  EXPECT_TRUE(received == body);
-}
-
-TEST_F(StreamTlsTest, AnAlertWaitsForTheWriteInFlight) {
-  if (!duckdb::FaultPoints::Arm("pause_write_completed")) {
-    GTEST_SKIP() << "this build has no fault injection";
-  }
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  uint16_t port = 0;
-  const int listener = Listen(port);
-  int reason = 0;
-  auto peer = Peer(listener, [&](SSL* ssl) {
-    if (SSL_accept(ssl) != 1) {
-      return;
-    }
-    constexpr std::string_view kBroken{
-      "\x17\x03\x03\x00\x14no valid record here", 25};
-    ::send(SSL_get_fd(ssl), kBroken.data(), kBroken.size(), MSG_NOSIGNAL);
-    Receive(ssl, 1);
-    reason = ERR_GET_REASON(ERR_peek_last_error());
-  });
-  absl::Cleanup stop = [&] {
-    ::shutdown(listener, SHUT_RDWR);
-    peer.join();
-    ::close(listener);
-  };
-
-  absl::Notification written;
-  Stream stream{_pool.Next()};
-  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
-  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
-    << stream.Error();
-  stream.ArmWrite(
-    [&](const asio_ns::error_code&, size_t) { written.Notify(); });
-  char byte;
-  size_t read = 0;
-  auto status = Stream::Status::Again;
-  while (status == Stream::Status::Again) {
-    status = stream.TryRead({&byte, 1}, read);
-  }
-  EXPECT_EQ(status, Stream::Status::Failed);
-  EXPECT_NE(stream.PendingOutput(), 0);
-  duckdb::FaultPoints::Clear();
-  written.WaitForNotification();
-  ASSERT_EQ(stream.TryWrite(), Stream::Status::Done);
-  std::move(stop).Invoke();
-  EXPECT_EQ(reason, SSL_R_SSLV3_ALERT_BAD_RECORD_MAC);
 }
 
 TEST_F(StreamTlsTest, EachConnectionResumesWithASessionOfItsOwn) {

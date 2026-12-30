@@ -68,6 +68,11 @@
         "id": 104,
         "name": "target",
         "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 105,
+        "name": "constraint",
+        "type": "Identifier"
       }
     ]
   },

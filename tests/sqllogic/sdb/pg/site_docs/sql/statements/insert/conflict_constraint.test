@@ -1,0 +1,18 @@
+# DOCS_TEST: example_033
+
+statement ok
+CREATE TABLE prices (item TEXT, currency TEXT, amount INTEGER, CONSTRAINT one_price UNIQUE (item, currency));
+
+statement ok
+INSERT INTO prices VALUES ('coffee', 'EUR', 3);
+
+# DOCS_TEST_BODY
+
+query
+INSERT INTO prices VALUES ('coffee', 'EUR', 4), ('coffee', 'USD', 5)
+    ON CONFLICT ON CONSTRAINT one_price DO UPDATE SET amount = excluded.amount
+    RETURNING item, currency, amount;
+----
+item	currency	amount
+coffee	EUR	4
+coffee	USD	5

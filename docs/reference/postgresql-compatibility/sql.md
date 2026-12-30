@@ -120,7 +120,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | RETURNING    | Yes           |  |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
-| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
+| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions, the predicate of a partial index and the name of a constraint. The condition after a target has to contain the predicate of an index as it is written |
 
 ## Queries
 | Feature                    | Support State | Details        |

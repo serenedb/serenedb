@@ -160,6 +160,7 @@ std::unique_ptr<OnConflictInfo> OnConflictInfo::Copy() const {
   auto copy = std::make_unique<OnConflictInfo>();
   copy->action_type = action_type;
   copy->target = CopyOf(target);
+  copy->constraint = constraint;
   copy->condition = CopyOf(condition);
   copy->set_info = CopyOf(set_info);
   return copy;
@@ -172,6 +173,7 @@ bool OnConflictInfo::Equals(const std::unique_ptr<OnConflictInfo>& left,
   }
   return left->action_type == right->action_type &&
          AreEqual(left->target, right->target) &&
+         left->constraint == right->constraint &&
          ParsedExpression::Equals(left->condition, right->condition) &&
          UpdateSetInfo::Equals(left->set_info, right->set_info);
 }

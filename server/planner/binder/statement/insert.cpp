@@ -32,12 +32,15 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
+#include "server/catalog/statement/table.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/collate.hpp"
@@ -94,6 +97,12 @@ std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
   return columns;
 }
 
+[[noreturn]] void ThrowDeferred() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                  ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
+                          "be ON CONFLICT targets"));
+}
+
 std::vector<RelationKey> ArbitersOf(const CatalogView& view,
                                     const OnConflictInfo& conflict,
                                     const WriteTarget& target,
@@ -134,14 +143,36 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
     return arbiters;
   }
   if (deferred != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
-                            "be ON CONFLICT targets"));
+    ThrowDeferred();
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
     ERR_MSG("The specified columns as conflict target are not referenced by a "
             "UNIQUE/PRIMARY KEY CONSTRAINT or INDEX"));
+}
+
+RelationKey KeyNamed(const WriteTarget& target, std::string_view constraint) {
+  const auto* local = std::get_if<LocalRelation>(&target.relation);
+  if (!local) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("ON CONFLICT ON CONSTRAINT is not supported for a table of "
+              "another server, specify the ON CONFLICT columns"));
+  }
+  const auto oid =
+    sdb::catalog::RequireConstraint(*local->object, constraint, "for table")
+      .oid;
+  auto keys = sdb::connector::KeysOf(target.relation);
+  auto* key = irs::FindBy(keys, &RelationKey::constraint, oid);
+  if (!key) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("constraint in ON CONFLICT clause has no associated index"));
+  }
+  if (key->deferred) {
+    ThrowDeferred();
+  }
+  return std::move(*key);
 }
 
 void SpellClause(const WriteTarget& target, OnConflictInfo& clause) {
@@ -972,7 +1003,22 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
                           std::span<const uint32_t> columns,
                           std::vector<RelationKey>& arbiters,
                           LogicalInsert& insert) {
-  const auto& conflict = *node.on_conflict_info;
+  auto& conflict = *node.on_conflict_info;
+  if (!conflict.constraint.empty()) {
+    const auto key = KeyNamed(target, conflict.constraint);
+    for (const auto column : key.columns) {
+      conflict.target.push_back(
+        std::make_unique<ColumnRefExpression>(target.names.bound[column]));
+    }
+    if (auto recorder = GetRecorder(); recorder && target.node != 0) {
+      for (const auto& column : conflict.target) {
+        column->node = recorder->NextNode();
+      }
+      recorder->ConflictTarget(target.node,
+                               irs::utils::CopyOf(conflict.target));
+    }
+    conflict.constraint = {};
+  }
   const auto written = WrittenColumns(node, target, columns);
   auto named = BindConflictTarget(node, target);
   if (const auto* remote = std::get_if<RemoteRelation>(&target.relation)) {

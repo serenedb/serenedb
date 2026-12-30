@@ -20,9 +20,15 @@ select * from index_tbl;
 ----
 5	3
 
-# TODO: Indexes are only checked as part of committing a transaction, not in the Insert, so we currently can't support the
-# ON CONFLICT ON CONSTRAINT <constraint_name> syntax
+onlyif duckdb
 statement error
 insert into index_tbl values (5, 10) on conflict on constraint other_index do update set j = excluded.j;
 ----
 <REGEX>:.*ON CONSTRAINT conflict target is not supported yet.*
+
+
+skipif duckdb
+statement error
+insert into index_tbl values (5, 10) on conflict on constraint other_index do update set j = excluded.j;
+----
+db error: ERROR: constraint "other_index" for table "index_tbl" does not exist

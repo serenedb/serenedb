@@ -53,14 +53,12 @@ struct AggregateHTProbeState {
   AggregateHTProbeState()
     : hashes(LogicalType::HASH),
       ht_offsets(LogicalType::UBIGINT),
-      hash_salts(LogicalType::HASH),
       addresses(LogicalType::POINTER),
       group_compare_vector(STANDARD_VECTOR_SIZE),
       no_match_vector(STANDARD_VECTOR_SIZE) {}
 
   Vector hashes;
   Vector ht_offsets;
-  Vector hash_salts;
   Vector addresses;
   SelectionVector group_compare_vector;
   SelectionVector no_match_vector;
@@ -511,6 +509,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void AppendGroups(const SelectionVector& sel, idx_t count);
   //! Apply bitmask to get the entry in the HT
   inline idx_t ApplyBitMask(hash_t hash) const { return hash & bitmask; }
+  template<bool CREATE_MISSING>
+  void FindSlots(const hash_t hashes[], const SelectionVector& rows,
+                 idx_t row_count, uint64_t ht_offsets[],
+                 SelectionVector& empty_vector, SelectionVector& compare_vector,
+                 idx_t& empty_count, idx_t& compare_count) const;
   void InsertRow(data_ptr_t row_location);
   struct RowKeys {
     explicit RowKeys(const TupleDataLayout& layout);

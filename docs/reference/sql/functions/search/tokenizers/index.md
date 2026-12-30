@@ -90,6 +90,6 @@ messages are on the page each row links to.
 | [`expand_wordnet_synonyms(value, synonyms)`](./expand-wordnet-synonyms.md) | Synonym expansion from WordNet prolog text |
 | [`classify_text(value, model_location := '', top_k := 1, threshold := 0)`](./classify-text.md) | The labels a fastText model assigns to the value |
 | [`find_nearest_words(value, model_location := '', top_k := 1)`](./find-nearest-words.md) | The nearest word vectors of a fastText model |
-| [`encode_geopoint(value, latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)`](./encode-geopoint.md) | The S2 cell terms of a `JSON` point, as `BLOB[]`; there is no list form |
-| [`encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)`](./encode-geojson.md) | The S2 cell terms of a shape in `JSON`, a `GEOMETRY` or a `GEOGRAPHY`, as `BLOB[]`; there is no list form |
+| [`encode_geopoint(value, latitude := [], longitude := [], max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)`](./encode-geopoint.md) | The S2 cell terms of a `JSON` point, as `BLOB[]`; there is no list form |
+| [`encode_geojson(value, type := 'shape', coding := 'source', max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)`](./encode-geojson.md) | The S2 cell terms of a shape in `JSON`, a `GEOMETRY` or a `GEOGRAPHY`, as `BLOB[]`; there is no list form |
 | [`minhash(tokens, num_hashes)`](./minhash.md) | Reduce a token list to a MinHash signature; it has no template |

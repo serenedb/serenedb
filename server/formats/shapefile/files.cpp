@@ -247,8 +247,11 @@ ShpFile::ShpFile(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file) {
   std::string shx_path;
   if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
     _path = file.path;
-    _shp = fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ);
-  } else {
+    _shp =
+      fs.OpenFile(file, duckdb::FileFlags::FILE_FLAGS_READ |
+                          duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
+  }
+  if (!_shp) {
     _shp = OpenSibling(fs, file.path, ".shp", _path);
   }
   _shx = OpenSibling(fs, file.path, ".shx", shx_path);

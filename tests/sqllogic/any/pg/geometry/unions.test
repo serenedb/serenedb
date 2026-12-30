@@ -281,5 +281,17 @@ HINT: Such a shape is not valid. ST_MakeValid repairs it.
 
 
 
+# Turned squares that touch their neighbours at the corners, some of them by a rounding error too far or too near.
+query
+SELECT turn, ST_IsValid(united) AS valid, round(ST_Area(united)::numeric, 6) AS area
+FROM (SELECT turn, ST_Union(ST_Rotate(ST_MakeEnvelope(x, y, x + 1, y + 1), turn)) AS united FROM generate_series(0, 39) AS x, generate_series(0, 39) AS y, (VALUES (0.1), (0.7), (1.3), (2.9)) AS turns (turn) WHERE (x + y) % 2 = 0 GROUP BY turn) AS u ORDER BY turn;
+----
+turn	valid	area
+0.1	t	800.000000
+0.7	t	800.000000
+1.3	t	800.000000
+2.9	t	800.000000
+
+
 statement ok
 DROP TABLE squares;

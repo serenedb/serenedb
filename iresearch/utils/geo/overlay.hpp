@@ -29,6 +29,8 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/geo/dissolve.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_window.hpp"
 #include "iresearch/utils/geo/line_graph.hpp"
 #include "iresearch/utils/geo/noder.hpp"
@@ -90,8 +92,17 @@ class EdgeOverlay {
 
   static bool IsInResult(OverlayKind kind, Where left, Where right) noexcept;
 
+  static LineSource SourceOf(const PlaneShape& shape, uint32_t run,
+                             uint8_t input);
+
   void AddShape(const PlaneShape& shape, uint8_t input);
   void AddRing(const PlaneShape& shape, uint32_t run, uint8_t input);
+  void AddThroughTree(const PlaneShape& shape, uint8_t input);
+  void AddNearEdges(const PlaneShape& shape, uint32_t run, uint32_t first,
+                    uint32_t edges, const Box& box);
+  void AddNearEdges(const PlaneShape& shape, uint32_t run, const Box& box);
+  void AddNearThroughTree(const PlaneShape& shape, const Box& box);
+  void AddChains(const PlaneShape& shape, uint8_t input);
   void AddLine(const PlaneShape& shape, const Run& run, uint8_t input);
   void FindClip(OverlayKind kind, const Noding& noding);
 
@@ -119,7 +130,10 @@ class EdgeOverlay {
   std::array<bool, 2> _is_area{};
   std::array<bool, 2> _is_line{};
   std::array<bool, 2> _has_edges{};
+  std::array<bool, 2> _is_cut{};
   std::optional<Box> _clip;
+  std::vector<EdgeAt> _near;
+  std::vector<EdgeTree::Node> _open_nodes;
   LineSet _lines;
   LineSet _pieces;
   Noder _noder;
@@ -136,6 +150,10 @@ class EdgeOverlay {
 class ShapeLayers {
  public:
   void Clear();
+  void Read(const GeometryRow& row) {
+    Clear();
+    row.Read(*this);
+  }
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
   void Part(const Vertices& vertices) { _target->Part(vertices); }
@@ -143,6 +161,7 @@ class ShapeLayers {
 
   void Read(size_t shapes, Parallel parallel,
             absl::FunctionRef<void(ShapeLayers&, size_t)> read);
+  void PrepareToReuse() const;
 
   const std::array<PlaneShapeZ, 3>& All() const noexcept { return _layers; }
   const PlaneShape& Points() const noexcept { return _layers[0]; }
@@ -167,6 +186,11 @@ class ShapeLayers {
   bool _is_collection = false;
 };
 
+struct OverlaySide {
+  const GeometryRow& row;
+  ShapeLayers& shapes;
+};
+
 class Overlay {
  public:
   explicit Overlay(const char* function) : _function{function} {}
@@ -177,13 +201,11 @@ class Overlay {
     PartOrder order;
   };
 
-  duckdb::string_t Compute(OverlayKind kind, const GeometryRow& left,
-                           const GeometryRow& right, double grid_size,
+  duckdb::string_t Compute(OverlayKind kind, const OverlaySide& left,
+                           const OverlaySide& right, double grid_size,
                            ShapeWriter& writer);
-
-  ShapeLayers& Left() noexcept { return _left; }
-  ShapeLayers& Right() noexcept { return _right; }
-  Outcome ComputeSides(OverlayKind kind, double grid_size);
+  Outcome ComputeSides(OverlayKind kind, ShapeLayers& left, ShapeLayers& right,
+                       double grid_size);
 
   void SetWindow(const GlobeWindow* window) noexcept { _window = window; }
 
@@ -222,7 +244,8 @@ class Overlay {
 
   void Subtract(const ShapeLayers& from, const ShapeLayers& what,
                 double grid_size);
-  void ComputeLayers(OverlayKind kind, double grid_size);
+  void ComputeLayers(OverlayKind kind, ShapeLayers& left, ShapeLayers& right,
+                     double grid_size);
 
   static void CollectPoints(const PlaneShape& shape, double grid_size,
                             std::vector<PointAt>& points);
@@ -233,8 +256,6 @@ class Overlay {
   const GlobeWindow* _window = nullptr;
   EdgeOverlay _edges;
   Dissolver _dissolver;
-  ShapeLayers _left;
-  ShapeLayers _right;
   ShapeLayers _parts;
   ShapeLayers _rest;
   PlaneShapeZ _areas;

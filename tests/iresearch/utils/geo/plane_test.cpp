@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 #include <array>
 #include <bitset>
@@ -162,8 +163,8 @@ std::string Show(const PlaneShape& shape) {
   for (const auto& run : shape.Runs()) {
     absl::StrAppend(&text, magic_enum::enum_name(run.role), "(");
     for (auto at = run.first; at != run.first + run.size; ++at) {
-      absl::StrAppend(&text, at == run.first ? "" : ",", shape.At(at).x, " ",
-                      shape.At(at).y);
+      absl::StrAppendFormat(&text, "%s%.17g %.17g", at == run.first ? "" : ",",
+                            shape.At(at).x, shape.At(at).y);
     }
     absl::StrAppend(&text, ") ");
   }

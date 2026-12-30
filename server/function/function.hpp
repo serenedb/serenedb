@@ -363,6 +363,7 @@ struct FunctionProperties {
   bool parallel_unsafe = false;
   bool lazy_arguments = false;
   bool planner_only = false;
+  bool defined_by_callbacks = false;
 };
 
 template<typename Properties>
@@ -395,6 +396,13 @@ class WithProperties {
   }
   void SetFallible() noexcept {
     SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  }
+
+  bool IsDefinedByCallbacks() const noexcept {
+    return properties.defined_by_callbacks;
+  }
+  void SetDefinedByCallbacks() noexcept {
+    properties.defined_by_callbacks = true;
   }
 
   GeometryAxes GetReadAxes() const noexcept { return properties.read_axes; }

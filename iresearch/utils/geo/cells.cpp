@@ -96,12 +96,43 @@ struct IndexRange {
   int j_high;
 };
 
+int LevelFor(const IndexRange& range, const CellOptions& options) noexcept {
+  const auto most = static_cast<uint64_t>(options.max_cells());
+  int level = options.true_max_level();
+  while (level - options.level_mod() >= options.min_level() &&
+         range.CountAt(kDepth - level) > most) {
+    level -= options.level_mod();
+  }
+  return level;
+}
+
 IndexRange RangeOf(int scale, const Box& box) noexcept {
   return {.scale = scale,
           .i_low = IndexOf(scale, box.low.x),
           .j_low = IndexOf(scale, box.low.y),
           .i_high = IndexOf(scale, box.high.x),
           .j_high = IndexOf(scale, box.high.y)};
+}
+
+std::optional<IndexRange> RangeOnFace(
+  std::span<const S2Point> points) noexcept {
+  constexpr double kRounding = 1e-15;
+  const auto face = S2::GetFace(points.front());
+  auto box = Box::Nothing();
+  for (const auto& point : points) {
+    if (S2::GetFace(point) != face) {
+      return std::nullopt;
+    }
+    Point at;
+    S2::ValidFaceXYZtoUV(face, point, &at.x, &at.y);
+    box.Add(at);
+  }
+  const auto index = [](double at) { return S2::STtoIJ(S2::UVtoST(at)); };
+  return IndexRange{.scale = face,
+                    .i_low = index(box.low.x - kRounding),
+                    .j_low = index(box.low.y - kRounding),
+                    .i_high = index(box.high.x + kRounding),
+                    .j_high = index(box.high.y + kRounding)};
 }
 
 std::optional<Box> FiniteBoxOf(const RangesSink<2>& sink) noexcept {
@@ -141,8 +172,7 @@ Box Widened(const Box& box, double distance) noexcept {
   }
   const auto wide = distance + 4 * std::numeric_limits<double>::epsilon() *
                                  (distance + box.Magnitude());
-  return {{box.low.x - wide, box.low.y - wide},
-          {box.high.x + wide, box.high.y + wide}};
+  return box.Grown(wide);
 }
 
 constexpr double kBulge = 1e-5;
@@ -675,12 +705,7 @@ StoredCells::Kind StoredCells::ReadOnPlane(const GeometryRow& row) {
     return Kind::Point;
   }
   const auto range = RangeOf(scale, *box);
-  const auto most = static_cast<uint64_t>(_options.max_cells());
-  int level = _options.true_max_level();
-  while (level - _options.level_mod() >= _options.min_level() &&
-         range.CountAt(kDepth - level) > most) {
-    level -= _options.level_mod();
-  }
+  const auto level = LevelFor(range, _options);
   if (range.CountAt(kDepth - level) > MostCells()) {
     return Kind::Anywhere;
   }
@@ -713,6 +738,17 @@ StoredCells::Kind StoredCells::ReadOnGlobe(const GeometryRow& row) {
   if (const auto centroid = CentroidOnGlobe(_shape)) {
     const auto point = PointAt(*centroid);
     _point = _shape.Contains(point) ? S2CellId::None() : S2CellId{point};
+  }
+  constexpr int kSmallLevel = 10;
+  if (const auto range = RangeOnFace(_shape.Points())) {
+    const auto level = LevelFor(*range, _options);
+    if (level >= std::max(kSmallLevel, _options.min_level()) &&
+        range->CountAt(kDepth - level) <= MostCells()) {
+      _cells.clear();
+      range->AddTo(_cells, level);
+      ordering::UnstableSort(std::span{_cells});
+      return Kind::Cells;
+    }
   }
   _coverer.GetCovering(MakeS2ShapeIndexRegion(&_shape.Index()), &_cells);
   return _cells.size() > MostCells() ? Kind::Anywhere : Kind::Cells;

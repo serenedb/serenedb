@@ -66,13 +66,22 @@ constexpr const char* NameOf(OverlayKind kind) {
 }
 
 template<OverlayKind Kind>
-void OverlayShapes(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+struct OverlayState final : FunctionLocalState {
+  ShapeArgument<ShapeLayers> left;
+  ShapeArgument<ShapeLayers> right;
   Overlay overlay{NameOf(Kind)};
+};
+
+template<OverlayKind Kind>
+void OverlayShapes(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<OverlayState<Kind>>(args, state);
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
   Evaluate<string_t, GeometryRow, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right, double grid_size) {
-      return overlay.Compute(Kind, left, right, grid_size, writer);
+      return own.overlay.Compute(Kind, {left, own.left.Of(left)},
+                                 {right, own.right.Of(right)}, grid_size,
+                                 writer);
     });
 }
 
@@ -87,8 +96,10 @@ ScalarFunction OverlayFunction() {
     GeoParameter{"geom2", LogicalType::GEOMETRY()},
     GridSize(),
   };
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(),
-                         OverlayShapes<Kind>, GeoTypes::PropagateCRS);
+  auto function = MakeGeoFunction(parameters, LogicalType::GEOMETRY(),
+                                  OverlayShapes<Kind>, GeoTypes::PropagateCRS);
+  function.SetInitStateCallback(InitGeoState<OverlayState<Kind>>);
+  return function;
 }
 
 void IntersectOnGlobe(DataChunk& args, ExpressionState&, Vector& result) {
@@ -289,7 +300,8 @@ void IntersectLists(const Vector& lists, idx_t count, Vector& result,
   irs::geo::ResultColumn<string_t> out{result};
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{NameOf(OverlayKind::Intersection)};
-  Vector shared{LogicalType::GEOMETRY(), 1};
+  ShapeLayers left;
+  ShapeLayers right;
   std::vector<idx_t> smallest_first;
   for (idx_t row = 0; row != count; ++row) {
     smallest_first.clear();
@@ -315,10 +327,12 @@ void IntersectLists(const Vector& lists, idx_t count, Vector& result,
     GeometryRow{rows, smallest_first.front()}.Read(writer);
     auto common = writer.Finish();
     for (const auto at : std::span{smallest_first}.subspan(1)) {
-      FlatVector::GetDataMutable<string_t>(shared)[0] = common;
-      const irs::geo::GeometryRows before{shared};
-      common = overlay.Compute(OverlayKind::Intersection, {before, 0},
-                               {rows, at}, -1, writer);
+      const GeometryRow before{common};
+      const GeometryRow next{rows, at};
+      left.Read(before);
+      right.Read(next);
+      common = overlay.Compute(OverlayKind::Intersection, {before, left},
+                               {next, right}, -1, writer);
     }
     out.Set(row, common);
   }

@@ -104,6 +104,7 @@ void PlaneShape::Clear() {
   _zs.clear();
   _bounds = Box::Nothing();
   _turns.clear();
+  _area.reset();
   _locator.Clear();
   _elements = 0;
   _polygonals = 0;
@@ -293,7 +294,10 @@ void PlaneShape::PrepareToShare() const {
   }
 }
 
-double PlaneShape::Area() const noexcept {
+double PlaneShape::Area() const {
+  if (_area) {
+    return *_area;
+  }
   double area = 0;
   for (const auto& run : _runs) {
     if (run.IsRing()) {
@@ -306,6 +310,7 @@ double PlaneShape::Area() const noexcept {
       area += run.role == Role::Hole ? -ring : ring;
     }
   }
+  _area = area;
   return area;
 }
 

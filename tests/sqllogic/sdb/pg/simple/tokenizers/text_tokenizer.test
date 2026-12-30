@@ -1781,23 +1781,23 @@ CREATE TEXT SEARCH DICTIONARY geopoint_nested AS
     encode_geopoint('location/lat', 'location/lng')
 
 
-# --- ts_lexize: geopoint with defaults produces 20 S2 tokens for a single point ---
-# Point at (lat=0, lng=0): one S2 cell per level from min_level=4 to max_level=23 -> 20 tokens.
+# --- ts_lexize: geopoint with defaults produces 10 S2 tokens for a single point ---
+# Point at (lat=0, lng=0): one S2 cell for every second level from min_level=4 to max_level=23 -> 10 tokens.
 
 query
 SELECT count(*) FROM unnest(ts_lexize('geopoint_basic', '{"lat":0,"lng":0}')) AS t;
 ----
 count
-20
+10
 
 
-# --- ts_lexize: geopoint_custom produces 14 tokens (min_level=2, max_level=15) ---
+# --- ts_lexize: geopoint_custom produces 7 tokens (min_level=2, max_level=15) ---
 
 query
 SELECT count(*) FROM unnest(ts_lexize('geopoint_custom', '{"lat":0,"lng":0}')) AS t;
 ----
 count
-14
+7
 
 
 # --- ts_lexize: geopoint with nested path ---
@@ -1806,7 +1806,7 @@ query
 SELECT count(*) FROM unnest(ts_lexize('geopoint_nested', '{"location":{"lat":0,"lng":0}}')) AS t;
 ----
 count
-20
+10
 
 
 # GEOJSON TEMPLATE
@@ -1880,13 +1880,13 @@ CREATE TEXT SEARCH DICTIONARY geojson_centroid AS
     encode_geojson(type := 'centroid', coding := 'wkb', max_cells := 5, min_level := 2, max_level := 10, level_mod := 2, optimize_for_space := true)
 
 
-# --- ts_lexize: geojson with defaults produces 20 tokens for a GeoJSON Point ---
+# --- ts_lexize: geojson with defaults produces 10 tokens for a GeoJSON Point ---
 
 query
 SELECT count(*) FROM unnest(ts_lexize('geojson_basic', '{"type":"Point","coordinates":[0,0]}')) AS t;
 ----
 count
-20
+10
 
 
 # --- ts_lexize: geojson_centroid with level_mod=2 produces 5 tokens ---
@@ -1906,13 +1906,13 @@ CREATE TEXT SEARCH DICTIONARY copy_geopoint AS
     geopoint_custom
 
 
-# --- copy_geopoint takes geopoint_custom's settings (min_level=2, max_level=15 -> 14 tokens) ---
+# --- copy_geopoint takes geopoint_custom's settings (min_level=2, max_level=15 -> 7 tokens) ---
 
 query
 SELECT count(*) FROM unnest(ts_lexize('copy_geopoint', '{"lat":0,"lng":0}')) AS t;
 ----
 count
-14
+7
 
 
 statement ok
@@ -1924,7 +1924,7 @@ query
 SELECT count(*) FROM unnest(ts_lexize('copy_geojson', '{"type":"Point","coordinates":[0,0]}')) AS t;
 ----
 count
-20
+10
 
 
 # --- the source's settings are copied when the new dictionary is created ---
@@ -1947,7 +1947,7 @@ query
 SELECT count(*) FROM unnest(ts_lexize('copy_geopoint_snapshot', '{"x":0,"y":0}')) AS t;
 ----
 count
-14
+7
 
 
 # HELP
@@ -2047,8 +2047,8 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
 [<analyzer>, <analyzer>, ...]
   union: every branch analyzes the same input, the tokens are merged
 
-encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geopoint(value, latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
+encode_geopoint(latitude := [], longitude := [], max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)
+  as a function: encode_geopoint(value, latitude := [], longitude := [], max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)
   latitude            Path to the latitude field, slash-separated ('lat', 'loc/lat') or a list of segments (['loc', 'lat']); empty (the default) treats the indexed JSON value as a [lat, lng] array directly. latitude and longitude must both be set or both left empty.
   longitude           Path to the longitude field, slash-separated ('lng', 'loc/lng') or a list of segments; see latitude for empty-default semantics.
   max_cells           Maximum number of S2 cells
@@ -2057,8 +2057,8 @@ encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4
   level_mod           S2 level modifier (1, 2, or 3)
   optimize_for_space  Optimize S2 index for space rather than speed
 
-encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
+encode_geojson(type := 'shape', coding := 'source', max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)
+  as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)
   type                GeoJson shape type: shape, centroid, point
   coding              What a found row is checked against: source (the GeoJSON) or wkb (the shape, stored in the index)
   max_cells           Maximum number of S2 cells

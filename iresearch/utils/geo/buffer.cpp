@@ -79,18 +79,20 @@ bool MayInvert(std::span<const Point> ring, double distance,
          nearest.low.y - nearest.high.y <= 2 * distance;
 }
 
-bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
-  const auto corners = ring.size - 1;
+template<typename CornerAt>
+bool IsConvex(uint32_t corners, bool is_clockwise,
+              CornerAt&& corner_at) noexcept {
   const auto corner = [&](uint32_t at) {
-    return lines.At(ring.first + (at < corners ? at : at - corners));
+    return corner_at(at < corners ? at : at - corners);
   };
+  const int outward = is_clockwise ? 1 : -1;
   int turns = 0;
   int heading = 0;
   for (uint32_t at = 0; at != corners; ++at) {
     const auto from = corner(at);
     const auto here = corner(at + 1);
     const auto to = corner(at + 2);
-    const auto side = Side(from, here, to) * ring.source.area_on_right;
+    const auto side = Side(from, here, to) * outward;
     if (side > 0 || (side == 0 && (here.x - from.x) * (to.x - here.x) +
                                       (here.y - from.y) * (to.y - here.y) <=
                                     0)) {
@@ -102,6 +104,16 @@ bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
     }
   }
   return turns <= 2;
+}
+
+bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
+  return IsConvex(ring.size - 1, ring.source.area_on_right > 0,
+                  [&](uint32_t at) { return lines.At(ring.first + at); });
+}
+
+bool IsConvexRing(std::span<const Point> ring) noexcept {
+  return IsConvex(static_cast<uint32_t>(ring.size()) - 1, SignedArea(ring) < 0,
+                  [&](uint32_t at) { return ring[at]; });
 }
 
 template<typename T, typename OnRun>
@@ -174,7 +186,7 @@ void Buffer::AddLine() {
   if (turns_left || has_hole) {
     AddRingSide(_distance, /*on_left=*/false, -1);
   }
-  if (!has_hole && !is_round) {
+  if (!has_hole && !is_round && !IsConvexRing(_line)) {
     _curves.EndElement();
     _line.push_back(_line[1]);
     AddStripsOnBothSides(_line);
@@ -229,9 +241,7 @@ void Buffer::AddStripsOnBothSides(std::span<const Point> line) {
 }
 
 void Buffer::AddStrips(std::span<const Point> line, CurveSet& into) {
-  constexpr double kSimplifyFactor = 1e-3;
-  OffsetCurves{_style, _distance}.Keep(
-    line, -kSimplifyFactor * std::abs(_distance), _kept);
+  OffsetCurves{_style, std::abs(_distance)}.Keep(line, _kept);
   ForEachRun(std::span<const uint32_t>{_kept},
              [&](std::span<const uint32_t> run) {
                _path.clear();

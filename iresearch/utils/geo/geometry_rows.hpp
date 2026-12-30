@@ -241,6 +241,20 @@ class GeometryRows {
                                          : std::nullopt;
   }
 
+  bool AreSame(duckdb::idx_t left, duckdb::idx_t right) const {
+    const bool in_lists = _rows && _rows->HasShape(left);
+    if (in_lists != (_rows && _rows->HasShape(right))) {
+      return false;
+    }
+    if (in_lists) {
+      return _rows->PlaceOf(left) == _rows->PlaceOf(right);
+    }
+    const auto one = _blobs[left].GetValueUnsafe();
+    const auto other = _blobs[right].GetValueUnsafe();
+    return !one.IsInlined() && !other.IsInlined() &&
+           one.GetPointer() == other.GetPointer();
+  }
+
   std::optional<duckdb::GeometryShape> OnlyShape() const;
 
   const ShapeArrays* Points() const;
@@ -258,8 +272,12 @@ class GeometryRows {
 
     bool HaveSameAxes() const;
 
+    duckdb::idx_t PlaceOf(duckdb::idx_t row) const {
+      return arrays.rows.sel->get_index(row);
+    }
+
     bool HasShape(duckdb::idx_t row) const {
-      return arrays.rows.validity.RowIsValid(arrays.rows.sel->get_index(row));
+      return arrays.rows.validity.RowIsValid(PlaceOf(row));
     }
 
     duckdb::GeometryShape ShapeAt(duckdb::idx_t row) const {

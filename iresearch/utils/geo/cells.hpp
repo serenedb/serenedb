@@ -48,10 +48,10 @@ struct GeoOptions {
   void Validate(std::string_view analyzer) const;
   CellOptions Cells(bool points_only) const;
 
-  int32_t max_cells{20};
+  int32_t max_cells{8};
   int32_t min_level{4};
   int32_t max_level{23};
-  int8_t level_mod{1};
+  int8_t level_mod{2};
   bool optimize_for_space{false};
 };
 

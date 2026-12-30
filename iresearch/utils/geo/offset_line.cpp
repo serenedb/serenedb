@@ -58,9 +58,7 @@ void OffsetLine::AddSections(std::span<const Point> ring,
   for (size_t at = 0; at + 1 < curve.size(); ++at) {
     const auto& from = curve[at];
     const auto& to = curve[at + 1];
-    auto box = Box::Of(from, to);
-    box.low = {box.low.x - most_gap, box.low.y - most_gap};
-    box.high = {box.high.x + most_gap, box.high.y + most_gap};
+    const auto box = Box::Of(from, to).Grown(most_gap);
     std::optional<uint32_t> nearest;
     double own_least = 0;
     _tree.ForEachLeaf(

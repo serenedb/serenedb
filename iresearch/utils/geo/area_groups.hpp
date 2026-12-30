@@ -52,7 +52,7 @@ class AreaGroups {
                        Parallel parallel);
 
   bool Find(const PlaneShape& areas, std::span<const AreaItem> items,
-            Parallel parallel);
+            double margin, Parallel parallel);
 
   uint32_t GroupOf(uint32_t item) noexcept { return _groups.Find(item); }
 
@@ -70,6 +70,8 @@ class AreaGroups {
   std::unique_ptr<const Index> IndexOf(const AreaItem& item) const;
   size_t UniteMeeting(std::span<const ShapePair> pairs, Open& open);
   bool Meet(uint32_t one, uint32_t other, Open& open) const;
+  bool AreNear(const Point& from, const Point& to, const Point& other_from,
+               const Point& other_to) const noexcept;
   bool Covers(uint32_t item, uint32_t other) const noexcept;
   template<typename OnEdge>
   bool AnyEdge(uint32_t first, uint32_t edges, const Box& box,
@@ -89,6 +91,7 @@ class AreaGroups {
   std::vector<AreaItem> _ordered;
   std::vector<std::unique_ptr<const Index>> _indexes;
   containers::DisjointSets _groups;
+  double _margin = 0;
 };
 
 }  // namespace irs::geo

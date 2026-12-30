@@ -155,6 +155,7 @@ class ShapeArgument {
  public:
   void Begin(const Vector& rows) {
     _constant = rows.GetVectorType() == VectorType::CONSTANT_VECTOR;
+    _row.reset();
     if (!_constant || ConstantVector::IsNull(rows)) {
       return;
     }
@@ -170,16 +171,22 @@ class ShapeArgument {
   uint64_t Changes() const noexcept { return _changes; }
 
   Shape& Of(const irs::geo::GeometryRow& row) {
-    if (!_read || !_constant) {
-      _shape.Read(row);
-      _read = _constant;
+    if (_constant ? _read : _row && row.IsSame(*_row)) {
+      if constexpr (requires { _shape.PrepareToReuse(); }) {
+        _shape.PrepareToReuse();
+      }
+      return _shape;
     }
+    _shape.Read(row);
+    _read = _constant;
+    _row = row;
     return _shape;
   }
 
  private:
   Shape _shape;
   std::string _blob;
+  std::optional<irs::geo::GeometryRow> _row;
   uint64_t _changes = 0;
   bool _constant = false;
   bool _read = false;

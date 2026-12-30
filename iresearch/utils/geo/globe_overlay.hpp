@@ -41,6 +41,8 @@ class GlobeOverlay {
   Overlay _overlay;
   GlobeShape _left;
   GlobeShape _right;
+  ShapeLayers _left_drawing;
+  ShapeLayers _right_drawing;
 };
 
 }  // namespace irs::geo

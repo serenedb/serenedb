@@ -100,16 +100,16 @@ duckdb::string_t GlobeOverlay::Intersect(const GeometryRow& left,
               "the globe"));
   }
   GlobeWindow window{center};
-  _overlay.Left().Clear();
-  window.Draw(_left, _overlay.Left());
-  _overlay.Right().Clear();
-  window.Draw(_right, _overlay.Right());
-  if (_overlay.Left().IsEmpty() || _overlay.Right().IsEmpty()) {
+  _left_drawing.Clear();
+  window.Draw(_left, _left_drawing);
+  _right_drawing.Clear();
+  window.Draw(_right, _right_drawing);
+  if (_left_drawing.IsEmpty() || _right_drawing.IsEmpty()) {
     return empty();
   }
   _overlay.SetWindow(&window);
-  const auto [result, dimension, order] =
-    _overlay.ComputeSides(OverlayKind::Intersection, -1);
+  const auto [result, dimension, order] = _overlay.ComputeSides(
+    OverlayKind::Intersection, _left_drawing, _right_drawing, -1);
   _overlay.SetWindow(nullptr);
   if (result.IsEmpty()) {
     return empty();

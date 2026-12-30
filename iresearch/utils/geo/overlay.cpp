@@ -20,6 +20,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/validity.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -34,7 +35,7 @@ Box Grown(const Box& box, const Noding& noding) noexcept {
     const auto least = std::min(width, height);
     return 0.1 * (least > 0 ? least : std::max(width, height));
   }();
-  return {{box.low.x - by, box.low.y - by}, {box.high.x + by, box.high.y + by}};
+  return box.Grown(by);
 }
 
 bool Covers(const PlaneShape& shape, const Point& point) {
@@ -161,49 +162,107 @@ void EdgeOverlay::FindClip(OverlayKind kind, const Noding& noding) {
               {std::min(target.high.x, other.high.x),
                std::min(target.high.y, other.high.y)}};
   }
-  auto clip = target;
+  _clip = target;
   for (const auto* shape : _shapes) {
-    for (const auto& run : shape->Runs()) {
-      if (!run.IsRing() || !run.box.Meets(target)) {
-        continue;
+    _near.clear();
+    if (shape->HasTree()) {
+      AddNearThroughTree(*shape, target);
+    } else {
+      for (uint32_t at = 0; at != shape->Runs().size(); ++at) {
+        AddNearEdges(*shape, at, target);
       }
-      for (auto at = run.first; at + 1 != run.first + run.size; ++at) {
-        const auto box = Box::Of(shape->At(at), shape->At(at + 1));
-        if (box.Meets(target)) {
-          clip.Add(box);
-        }
+    }
+    for (const auto& [edge, run] : _near) {
+      if (shape->Runs()[run].IsRing()) {
+        _clip->Add(Box::Of(shape->At(edge), shape->At(edge + 1)));
       }
     }
   }
-  _clip = Grown(clip, noding);
+}
+
+LineSource EdgeOverlay::SourceOf(const PlaneShape& shape, uint32_t at,
+                                 uint8_t input) {
+  const bool is_hole = shape.Runs()[at].role == Role::Hole;
+  return {.area_on_right = shape.IsCounterClockwise(at) == is_hole ? 1 : -1,
+          .input = input,
+          .is_ring = true,
+          .is_hole = is_hole};
 }
 
 void EdgeOverlay::AddRing(const PlaneShape& shape, uint32_t at, uint8_t input) {
   const auto& run = shape.Runs()[at];
-  if (_clip && !_clip->Meets(run.box)) {
+  if (_clip && !_clip->Covers(run.box)) {
+    _is_cut[input] = true;
+    if (_clip->Meets(run.box)) {
+      _near.clear();
+      AddNearEdges(shape, at, *_clip);
+      AddChains(shape, input);
+    }
     return;
   }
-  const bool is_hole = run.role == Role::Hole;
-  const LineSource source{
-    .area_on_right = shape.IsCounterClockwise(at) == is_hole ? 1 : -1,
-    .input = input,
-    .is_ring = true,
-    .is_hole = is_hole};
-  if (_clip && !_clip->Covers(run.box)) {
-    for (const auto& vertex : _clipper.Clip(shape, run, *_clip)) {
-      _lines.Add(vertex.at, vertex.z);
-    }
-  } else {
-    _lines.Add(shape.Xs() + run.first, shape.Ys() + run.first,
-               shape.Zs() ? shape.Zs() + run.first : nullptr, run.size);
-  }
-  if (_lines.OpenSize() < 2 ||
-      (_lines.OpenSize() == 2 &&
-       shape.At(run.first) == shape.At(run.first + 1))) {
+  _lines.Add(shape.Xs() + run.first, shape.Ys() + run.first,
+             shape.Zs() ? shape.Zs() + run.first : nullptr, run.size);
+  if (_lines.OpenSize() == 2 &&
+      shape.At(run.first) == shape.At(run.first + 1)) {
     _lines.DropOpen();
   } else {
-    _lines.Close(source);
+    _lines.Close(SourceOf(shape, at, input));
   }
+}
+
+void EdgeOverlay::AddNearEdges(const PlaneShape& shape, uint32_t run,
+                               uint32_t first, uint32_t edges, const Box& box) {
+  for (auto edge = first; edge != first + edges; ++edge) {
+    const auto from = shape.At(edge);
+    const auto to = shape.At(edge + 1);
+    if (from != to && box.Meets(Box::Of(from, to))) {
+      _near.push_back({.edge = edge, .run = run});
+    }
+  }
+}
+
+void EdgeOverlay::AddNearEdges(const PlaneShape& shape, uint32_t at,
+                               const Box& box) {
+  const auto& run = shape.Runs()[at];
+  if (run.role != Role::Point && box.Meets(run.box)) {
+    AddNearEdges(shape, at, run.first, run.size - 1, box);
+  }
+}
+
+void EdgeOverlay::AddNearThroughTree(const PlaneShape& shape, const Box& box) {
+  shape.Tree().ForEachLeaf(
+    _open_nodes, [&](const Box& part) { return part.Meets(box); },
+    [&](const EdgeTree::Leaf& leaf) {
+      AddNearEdges(shape, leaf.run, leaf.first, leaf.edges, box);
+    });
+}
+
+void EdgeOverlay::AddChains(const PlaneShape& shape, uint8_t input) {
+  const auto add = [&](uint32_t vertex) {
+    _lines.Add(shape.At(vertex), shape.ZAt(vertex));
+  };
+  for (size_t at = 0; at != _near.size(); ++at) {
+    const auto& [edge, run] = _near[at];
+    if (_lines.OpenSize() == 0) {
+      add(edge);
+    }
+    add(edge + 1);
+    if (at + 1 == _near.size() || _near[at + 1].edge != edge + 1 ||
+        _near[at + 1].run != run) {
+      _lines.Close(SourceOf(shape, run, input));
+    }
+  }
+}
+
+void EdgeOverlay::AddThroughTree(const PlaneShape& shape, uint8_t input) {
+  _is_cut[input] = true;
+  _near.clear();
+  AddNearThroughTree(shape, *_clip);
+  ordering::UnstableSort(std::span{_near},
+                         [](const EdgeAt& left, const EdgeAt& right) {
+                           return left.edge < right.edge;
+                         });
+  AddChains(shape, input);
 }
 
 void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
@@ -268,6 +327,11 @@ void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
 }
 
 void EdgeOverlay::AddShape(const PlaneShape& shape, uint8_t input) {
+  if (_is_area[input] && _clip && shape.HasTree() &&
+      !_clip->Covers(shape.Bounds())) {
+    AddThroughTree(shape, input);
+    return;
+  }
   for (uint32_t at = 0; at != shape.Runs().size(); ++at) {
     const auto& run = shape.Runs()[at];
     if (run.IsRing()) {
@@ -280,7 +344,9 @@ void EdgeOverlay::AddShape(const PlaneShape& shape, uint8_t input) {
 
 bool EdgeOverlay::LabelAround(uint32_t node, size_t input) {
   const auto halves = _graph.Around(node);
-  if (halves.size() == 1) {
+  if (halves.size() == 1 ||
+      (_is_cut[input] &&
+       !_clip->Covers(_pieces.At(_graph.OriginOf(halves[0]))))) {
     return true;
   }
   size_t start = 0;
@@ -569,6 +635,7 @@ bool EdgeOverlay::Prepare(const Noding& noding) {
     has_z |= shape && shape->HasZ();
   }
   _lines.Clear(has_z);
+  _is_cut = {};
   for (uint8_t input = 0; input != 2; ++input) {
     if (_shapes[input]) {
       AddShape(*_shapes[input], input);
@@ -577,7 +644,7 @@ bool EdgeOverlay::Prepare(const Noding& noding) {
   if (!_noder.Split(_lines, noding, _pieces)) {
     return false;
   }
-  _has_edges = {};
+  _has_edges = _is_cut;
   for (const auto& piece : _pieces.Lines()) {
     _has_edges[piece.source.input] = true;
   }
@@ -756,6 +823,14 @@ void ShapeLayers::Read(size_t shapes, Parallel parallel,
   for (const auto& part : parts) {
     _dimension = std::max(_dimension, part._dimension);
     _is_collection |= part._is_collection;
+  }
+}
+
+void ShapeLayers::PrepareToReuse() const {
+  constexpr uint32_t kFewVertices = 64;
+  const auto& highest = Highest();
+  if (highest.VertexCount() > kFewVertices && !highest.HasTree()) {
+    highest.PrepareToShare();
   }
 }
 
@@ -1039,10 +1114,11 @@ void Overlay::Subtract(const ShapeLayers& from, const ShapeLayers& what,
   }
 }
 
-void Overlay::ComputeLayers(OverlayKind kind, double grid_size) {
+void Overlay::ComputeLayers(OverlayKind kind, ShapeLayers& left,
+                            ShapeLayers& right, double grid_size) {
   _parts.Clear();
   if (kind == OverlayKind::Union) {
-    for (const auto* shapes : {&_left, &_right}) {
+    for (const auto* shapes : {&left, &right}) {
       for (const auto& layer : shapes->All()) {
         _result.Clear(layer.HasZ());
         _result.Add(layer, layer.Runs());
@@ -1050,7 +1126,7 @@ void Overlay::ComputeLayers(OverlayKind kind, double grid_size) {
       }
     }
   } else {
-    for (auto* shapes : {&_left, &_right}) {
+    for (auto* shapes : {&left, &right}) {
       if (shapes->IsCollection() && !shapes->Areas().IsEmpty()) {
         UniteAreas(shapes->Areas(), grid_size, _result);
         shapes->Areas().Clear();
@@ -1059,64 +1135,62 @@ void Overlay::ComputeLayers(OverlayKind kind, double grid_size) {
     }
   }
   if (kind == OverlayKind::Intersection) {
-    for (const auto& own : _left.All()) {
-      for (const auto& other : _right.All()) {
+    for (const auto& own : left.All()) {
+      for (const auto& other : right.All()) {
         ComputePair(kind, own, other, grid_size, _result);
         _result.Write(_parts, PartOrder::AreasLinesPoints);
       }
     }
   } else if (kind != OverlayKind::Union) {
-    Subtract(_left, _right, grid_size);
+    Subtract(left, right, grid_size);
     if (kind == OverlayKind::SymmetricDifference) {
-      Subtract(_right, _left, grid_size);
+      Subtract(right, left, grid_size);
     }
   }
   UniteLayers(_parts, grid_size, /*splits_areas=*/false, _result);
   std::array<const PlaneShape*, 6> known;
   for (size_t at = 0; at != 3; ++at) {
-    known[at] = &_left.All()[at];
-    known[at + 3] = &_right.All()[at];
+    known[at] = &left.All()[at];
+    known[at + 3] = &right.All()[at];
   }
   FillHeights(known, _result);
 }
 
-duckdb::string_t Overlay::Compute(OverlayKind kind, const GeometryRow& left,
-                                  const GeometryRow& right, double grid_size,
+duckdb::string_t Overlay::Compute(OverlayKind kind, const OverlaySide& left,
+                                  const OverlaySide& right, double grid_size,
                                   ShapeWriter& writer) {
-  _left.Clear();
-  left.Read(_left);
-  _right.Clear();
-  right.Read(_right);
-  if (_left.IsEmpty() || _right.IsEmpty()) {
+  if (left.shapes.IsEmpty() || right.shapes.IsEmpty()) {
     const bool takes_right = [&] {
       switch (kind) {
         case OverlayKind::Intersection:
-          return _right.IsEmpty();
+          return right.shapes.IsEmpty();
         case OverlayKind::Union:
-          return _left.IsEmpty();
+          return left.shapes.IsEmpty();
         case OverlayKind::Difference:
           return false;
         case OverlayKind::SymmetricDifference:
-          return !_right.IsEmpty();
+          return !right.shapes.IsEmpty();
       }
     }();
-    (takes_right ? right : left).Read(writer);
+    (takes_right ? right : left).row.Read(writer);
     return writer.Finish();
   }
-  const auto [result, dimension, order] = ComputeSides(kind, grid_size);
+  const auto [result, dimension, order] =
+    ComputeSides(kind, left.shapes, right.shapes, grid_size);
   return Finish(result, dimension, order, writer);
 }
 
-Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, double grid_size) {
+Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, ShapeLayers& left,
+                                       ShapeLayers& right, double grid_size) {
   const bool is_symmetric =
     kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
-  _left.CheckCoordinates(_function);
-  _right.CheckCoordinates(_function);
-  const auto& own = _left.Highest();
-  const auto& other = _right.Highest();
+  left.CheckCoordinates(_function);
+  right.CheckCoordinates(_function);
+  const auto& own = left.Highest();
+  const auto& other = right.Highest();
   auto order = PartOrder::AreasLinesPoints;
-  if (_left.IsCollection() || _right.IsCollection()) {
-    ComputeLayers(kind, grid_size);
+  if (left.IsCollection() || right.IsCollection()) {
+    ComputeLayers(kind, left, right, grid_size);
     order = PartOrder::PointsLinesAreas;
   } else if (is_symmetric && grid_size < 0 &&
              !own.Bounds().Meets(other.Bounds())) {
@@ -1126,7 +1200,7 @@ Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, double grid_size) {
     if (own.HasZ() != other.HasZ()) {
       FillHeights(std::array{&own, &other}, _result);
     }
-    if (_left.Dimension() < _right.Dimension()) {
+    if (left.Dimension() < right.Dimension()) {
       order = PartOrder::PointsLinesAreas;
     }
   } else {
@@ -1135,12 +1209,12 @@ Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, double grid_size) {
   const auto dimension = [&] {
     switch (kind) {
       case OverlayKind::Intersection:
-        return std::min(_left.Dimension(), _right.Dimension());
+        return std::min(left.Dimension(), right.Dimension());
       case OverlayKind::Difference:
-        return _left.Dimension();
+        return left.Dimension();
       case OverlayKind::Union:
       case OverlayKind::SymmetricDifference:
-        return std::max(_left.Dimension(), _right.Dimension());
+        return std::max(left.Dimension(), right.Dimension());
     }
   }();
   return {_result, dimension, order};

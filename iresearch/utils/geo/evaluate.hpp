@@ -54,6 +54,10 @@ class GeometryRow {
 
   bool IsPoint() const { return Shape().type == duckdb::GeometryType::POINT; }
 
+  bool IsSame(const GeometryRow& other) const {
+    return _rows && _rows == other._rows && _rows->AreSame(_row, other._row);
+  }
+
   std::optional<uint32_t> LineVertices() const {
     return _rows ? _rows->LineVertices(_row) : std::nullopt;
   }

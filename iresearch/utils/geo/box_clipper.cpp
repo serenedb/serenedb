@@ -201,8 +201,7 @@ bool Subdivider::Halve(const ShapeLayers& shapes, uint32_t most_vertices,
     }
   }
   const auto margin = std::max(width, height);
-  low = {{bounds.low.x - margin, bounds.low.y - margin},
-         {bounds.high.x + margin, bounds.high.y + margin}};
+  low = bounds.Grown(margin);
   high = low;
   low.high.*axis = cut;
   high.low.*axis = cut;

@@ -292,3 +292,55 @@ i	reduced
 7	MULTIPOLYGON EMPTY
 8	LINESTRING EMPTY
 9	MULTILINESTRING((5 5,9 9))
+
+
+# A table cut by one large shape with a hole: most shapes lie inside or outside it, some touch or cross its border.
+statement ok
+CREATE TABLE cut_shapes AS SELECT x * 100 + y AS id, x % 4 AS kind, CASE x % 4 WHEN 0 THEN ST_MakeEnvelope(x, y, x + 1, y + 1) WHEN 1 THEN ST_MakePolygon(ST_MakeLine(ARRAY[ST_Point(x, y), ST_Point(x + 2, y + 0.5), ST_Point(x + 0.5, y + 2), ST_Point(x, y)])) WHEN 2 THEN ST_MakeLine(ARRAY[ST_Point(x, y), ST_Point(x + 1.5, y + 1), ST_Point(x + 3, y - 1)]) ELSE ST_Buffer(ST_Point(x + 0.5, y + 0.5), 1.7) END AS shape FROM generate_series(0, 24) AS x, generate_series(0, 24) AS y;
+
+
+statement ok
+CREATE TABLE cut_region AS SELECT ST_Difference(ST_Buffer('POINT(12 12)'::geometry, 10, 64), ST_SnapToGrid(ST_Buffer('POINT(13 12)'::geometry, 4, 32), 0.5)) AS region;
+
+
+query
+SELECT kind, count(*) AS shapes, sum(ST_IsEmpty(shared)::int) AS outside, sum(ST_Equals(shared, shape)::int) AS inside, round(sum(ST_Area(shared))::numeric, 6) AS area, round(sum(ST_Length(shared))::numeric, 6) AS length, sum(ST_NPoints(shared)) AS corners, sum(ST_NumGeometries(shared)) AS parts, bool_and(ST_IsValid(shared)) AS valid
+FROM (SELECT kind, shape, ST_Intersection(shape, region) AS shared FROM cut_shapes, cut_region) AS c GROUP BY kind ORDER BY kind;
+----
+kind	shapes	outside	inside	area	length	corners	parts	valid
+0	175	91	56	68.460975	5.000000	470	86	t
+1	150	58	45	119.759885	0.000000	545	96	t
+2	150	63	41	0.000000	284.827430	248	96	t
+3	150	48	28	596.068929	0.000000	3028	104	t
+
+
+query
+SELECT kind, round(sum(ST_Area(ST_Difference(shape, region)))::numeric, 6) AS area, round(sum(ST_Length(ST_Difference(shape, region)))::numeric, 6) AS length, sum(ST_NPoints(ST_Difference(shape, region))) AS corners, sum(ST_NumGeometries(ST_Difference(shape, region))) AS parts,
+       round(sum(ST_Area(ST_Intersection(region, shape)))::numeric, 6) AS area_the_other_way FROM cut_shapes, cut_region GROUP BY kind ORDER BY kind;
+----
+kind	area	length	corners	parts	area_the_other_way
+0	106.539025	0.000000	653	119	68.460975
+1	161.490115	0.000000	602	105	119.759885
+2	0.000000	360.588915	314	115	0.000000
+3	757.077545	0.000000	3638	122	596.068929
+
+
+query
+SELECT kind, round(sum(ST_Area(ST_Union(shape, region)))::numeric, 6) AS united, round(sum(ST_Area(ST_SymDifference(region, shape)))::numeric, 6) AS in_one, round(sum(ST_Area(ST_Difference(region, shape)))::numeric, 6) AS region_only FROM cut_shapes, cut_region WHERE id % 11 = 0 GROUP BY kind ORDER BY kind;
+----
+kind	united	in_one	region_only
+0	4218.471649	4210.899697	4202.471649
+1	3696.716380	3683.394609	3670.466380
+2	3683.788151	3683.788151	3683.788151
+3	3483.574108	3429.215096	3366.301414
+
+
+query
+SELECT round(sum(ST_Area(ST_Intersection(shape, region)))::numeric, 6) AS area FROM cut_shapes, (SELECT ST_Collect(region, 'POLYGON((0 0, 1.5 0, 1.5 1.5, 0 0))'::geometry) AS region FROM cut_region) AS r;
+----
+area
+785.310622
+
+
+statement ok
+DROP TABLE cut_shapes, cut_region;

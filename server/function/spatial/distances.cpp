@@ -455,11 +455,17 @@ ScalarFunctionSet NearestEnds() {
   return set;
 }
 
+ScalarFunction DistanceOnPlane() {
+  auto function = NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances));
+  function.SetDefinedByCallbacks();
+  return function;
+}
+
 }  // namespace
 
 ScalarFunctionSet StDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances)));
+  set.AddFunction(DistanceOnPlane());
   set.AddFunction(NeverFailing(
     OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()})));
   AddOverJson(set, LogicalType::DOUBLE, std::array{UseSpheroid()});
@@ -468,7 +474,7 @@ ScalarFunctionSet StDistanceFun::GetFunctions() {
 
 ScalarFunctionSet GeoDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances)));
+  set.AddFunction(DistanceOnPlane());
   set.AddFunction(NeverFailing(OfGlobe(LogicalType::DOUBLE, SphereDistances)));
   return AsOperator(std::move(set));
 }

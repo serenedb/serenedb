@@ -147,6 +147,11 @@ struct Box {
            box.low.y <= high.y;
   }
 
+  constexpr Box Grown(double margin) const noexcept {
+    return {{low.x - margin, low.y - margin},
+            {high.x + margin, high.y + margin}};
+  }
+
   constexpr double SquaredDistance(const Box& box) const noexcept {
     const auto dx = std::max({0.0, box.low.x - high.x, low.x - box.high.x});
     const auto dy = std::max({0.0, box.low.y - high.y, low.y - box.high.y});

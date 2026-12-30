@@ -15,7 +15,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 The `encode_geopoint` template is a geospatial analyzer for the common case where each row is a single point whose coordinates are already stored as latitude and longitude. Rather than requiring [GeoJSON](https://geojson.org/), it reads the two coordinates straight from a JSON value and emits the [S2](http://s2geometry.io/) cell-ID terms that the [inverted index](../../../../../search/index.md) stores and matches — so the column can be queried by region and distance just like a [`encode_geojson`](./encode-geojson.md) column.
 
-**As a function:** `encode_geopoint(value, latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)` — the value first, then the options in the order below. See [tokenizer functions](./index.md) for how a value, a list and a chain of calls behave.
+**As a function:** `encode_geopoint(value, latitude := [], longitude := [], max_cells := 8, min_level := 4, max_level := 23, level_mod := 2, optimize_for_space := false)` — the value first, then the options in the order below. See [tokenizer functions](./index.md) for how a value, a list and a chain of calls behave.
 
 <SqlLogicTest id="reference/sql/functions/search/tokenizers/encode-geopoint/function_form" />
 
@@ -30,7 +30,7 @@ The analyzer pulls a latitude and a longitude out of each indexed JSON value, bu
 
 The indexed column must be `JSON`. A `GEOMETRY` or `GEOGRAPHY` column, or such a value given to `ts_lexize`, is rejected for `encode_geopoint`, because the latitude and longitude paths are JSON-only — such a column [is indexed without a dictionary](../../../../../search/geospatial-search.md#creating-a-geospatial-index), and [`encode_geojson`](./encode-geojson.md) analyzes such a value.
 
-A point needs no covering, so `encode_geopoint` emits only ancestor terms: one per S2 level, walking from `MIN_LEVEL` to `MAX_LEVEL` in steps of `LEVEL_MOD`, coarsest first. That is `floor((MAX_LEVEL - MIN_LEVEL) / LEVEL_MOD) + 1` terms — 20 with the defaults. Each term is a `BLOB` of exactly 8 bytes, the big-endian S2 cell ID of the point's ancestor cell at that level, and the level is part of the cell ID, so all the terms of one value are distinct. Because no covering is built, `MAX_CELLS` and `OPTIMIZE_FOR_SPACE` are accepted and range-checked but have no effect. `encode_geopoint` has no `CODING` option: a found row is checked against the original column value, which the index stores.
+A point needs no covering, so `encode_geopoint` emits only ancestor terms: one per S2 level, walking from `MIN_LEVEL` to `MAX_LEVEL` in steps of `LEVEL_MOD`, coarsest first. That is `floor((MAX_LEVEL - MIN_LEVEL) / LEVEL_MOD) + 1` terms — 10 with the defaults. Each term is a `BLOB` of exactly 8 bytes, the big-endian S2 cell ID of the point's ancestor cell at that level, and the level is part of the cell ID, so all the terms of one value are distinct. Because no covering is built, `MAX_CELLS` and `OPTIMIZE_FOR_SPACE` are accepted and range-checked but have no effect. `encode_geopoint` has no `CODING` option: a found row is checked against the original column value, which the index stores.
 
 Geo dictionaries support no [feature flags](../../../statements/create-text-search-dictionary/index.md#feature-flags) — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` are all rejected at `CREATE TEXT SEARCH DICTIONARY` — and no text options such as `CASE` or `LOCALE` apply.
 
@@ -48,8 +48,8 @@ Use `encode_geopoint` when each row is one point held as separate lat/lng fields
 | `LONGITUDE` | string | `''` _(array input)_ | Field name, slash path or list of path segments holding the longitude; must be set together with `LATITUDE` |
 | `MIN_LEVEL` | integer | `4` | Coarsest S2 cell level indexed (0–30); must be ≤ `MAX_LEVEL` |
 | `MAX_LEVEL` | integer | `23` | Finest S2 cell level indexed (0–30); ~1 m precision at level 23 |
-| `MAX_CELLS` | integer | `20` | Maximum number of S2 cells in a covering (0–2147483647); no effect on `encode_geopoint` |
-| `LEVEL_MOD` | integer | `1` | Level step between the emitted cells, counted up from `MIN_LEVEL` (1, 2 or 3) |
+| `MAX_CELLS` | integer | `8` | Maximum number of S2 cells in a covering (0–2147483647); no effect on `encode_geopoint` |
+| `LEVEL_MOD` | integer | `2` | Level step between the emitted cells, counted up from `MIN_LEVEL` (1, 2 or 3) |
 | `OPTIMIZE_FOR_SPACE` | boolean | `false` | Optimize the S2 covering for space rather than speed; no effect on `encode_geopoint` |
 
 ## Usage

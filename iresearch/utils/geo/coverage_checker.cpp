@@ -151,9 +151,7 @@ bool CoverageChecker::Interferes(uint32_t vertex, uint32_t other) const {
 void CoverageChecker::CompareWithNear(uint32_t row, const Run& run,
                                       uint32_t vertex) {
   const auto& shape = _coverage->Shape();
-  auto box = Box::Of(shape.At(vertex), shape.At(vertex + 1));
-  box = {{box.low.x - _gap, box.low.y - _gap},
-         {box.high.x + _gap, box.high.y + _gap}};
+  const auto box = Box::Of(shape.At(vertex), shape.At(vertex + 1)).Grown(_gap);
   bool found = false;
   shape.Tree().ForEachLeaf(
     _open, [&](const Box& other) { return !found && box.Meets(other); },

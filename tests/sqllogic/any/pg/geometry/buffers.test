@@ -269,3 +269,45 @@ SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 en
 ----
 same_as_default	round_ends	flat_ends
 t	22.000000	20.000000
+
+
+# The inner side of a bend is exact, near the radius of the bend too, and for bevels and mitres beyond it.
+query
+SELECT d AS distance, round(ST_Area(ST_Buffer(bend, d))::numeric, 7) AS round, round(ST_Area(ST_Buffer(bend, d, 'join=bevel'))::numeric, 7) AS bevel, CASE WHEN d < 10 THEN round(ST_Area(ST_Buffer(bend, d, 'endcap=flat join=mitre'))::numeric, 7) END AS mitre
+FROM (SELECT ST_MakeLine(ST_Point(10 * cos(k * 0.05), 10 * sin(k * 0.05)) ORDER BY k) AS bend FROM generate_series(0, 60) AS k) AS b, (VALUES (1), (5), (9), (30)) AS t (d) ORDER BY d;
+----
+distance	round	bevel	mitre
+1	63.1142735	63.1142735	59.9937502
+5	377.9818329	377.9818329	299.9687510
+9	792.7061372	792.7061372	539.9437518
+30	4445.4764275	4445.4764275	NULL
+
+
+query
+SELECT d AS distance, join_style, ST_NPoints(ring) AS corners, round(ST_Area(ring)::numeric, 6) AS area
+FROM (SELECT d, join_style, ST_Buffer(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 100, 32)), d, join_style) AS ring FROM (VALUES (50), (90), (130), (300)) AS a (d), (VALUES ('join=round'), ('join=bevel'), ('join=mitre')) AS b (join_style)) AS rings ORDER BY 1, 2;
+----
+distance	join_style	corners	area
+50	join=bevel	386	62820.813836
+50	join=mitre	258	62825.545019
+50	join=round	386	62820.813836
+90	join=bevel	386	113070.652002
+90	join=mitre	258	113085.981034
+90	join=round	386	113070.652002
+130	join=bevel	257	166148.116646
+130	join=mitre	129	166180.099440
+130	join=round	257	166148.116646
+300	join=bevel	257	502509.750751
+300	join=mitre	129	502680.073320
+300	join=round	257	502509.750751
+
+
+query
+SELECT d AS distance, round(ST_Area(ST_Buffer(zigzag, d))::numeric, 2) AS area
+FROM (SELECT ST_MakeLine(ST_Point(k * 5, 300 * sin(k / 40.0) + (k * 7919 % 13)) ORDER BY k) AS zigzag FROM generate_series(1, 500) AS k) AS z, (VALUES (5), (20), (50), (200)) AS t (d) ORDER BY d;
+----
+distance	area
+5	39751.30
+20	154250.80
+50	380271.46
+200	1570686.47

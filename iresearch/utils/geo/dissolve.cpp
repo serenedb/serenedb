@@ -246,6 +246,7 @@ bool Dissolver::ComputeRobustly(const Box& bounds, double grid_size,
                                 PlaneResult& result) {
   return TryNodings(grid_size, bounds, [&](const Noding& noding) {
     if (Compute(noding, result)) {
+      _coarsest = std::max(_coarsest, noding.size);
       return true;
     }
     if (!_first_conflict) {
@@ -338,6 +339,7 @@ bool Dissolver::Run(const PlaneShape& from, const Dissolver& plan,
                     const Job& job, size_t level, double grid_size,
                     PlaneResult& result) {
   _first_conflict.reset();
+  _coarsest = 0;
   _rule = FillRule::Covered;
   const std::span<const AreaItem> items{plan._items};
   if (!job.finishes) {
@@ -383,10 +385,12 @@ bool Dissolver::RunJobs(const PlaneShape& from, size_t level, double grid_size,
         _first_conflict = _worker->_first_conflict;
         return false;
       }
+      _coarsest = std::max(_coarsest, _worker->_coarsest);
     }
     return true;
   }
   std::vector<std::optional<Point>> conflicts(jobs);
+  std::vector<double> coarsest(jobs);
   std::atomic<size_t> next = 0;
   std::atomic<size_t> end = jobs;
   parallel(jobs, [&](size_t) {
@@ -402,10 +406,12 @@ bool Dissolver::RunJobs(const PlaneShape& from, size_t level, double grid_size,
         while (at < first && !end.compare_exchange_weak(first, at)) {
         }
       }
+      coarsest[at] = worker._coarsest;
     }
     std::move(stop).Cancel();
   });
   if (end == jobs) {
+    _coarsest = std::max(_coarsest, *absl::c_max_element(coarsest));
     return true;
   }
   _first_conflict = conflicts[end];
@@ -464,11 +470,29 @@ bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
     return UniteItems(areas, _items, grid_size, result);
   }
   _groups.OrderAlongCurve(areas, _items, parallel);
-  if (grid_size <= 0 && _groups.Find(areas, _items, parallel)) {
+  const auto snapping = SmallestSnapping(areas.Bounds());
+  constexpr double kMargin = 4;
+  if (grid_size <= 0 &&
+      _groups.Find(areas, _items, kMargin * snapping, parallel)) {
     SortByGroup();
-  } else {
-    _group_ends.assign(1, static_cast<uint32_t>(_items.size()));
+    const bool are_apart = _group_ends.size() > 1;
+    if (!UniteGroups(areas, grid_size, parallel, result)) {
+      return false;
+    }
+    if (!are_apart || _coarsest <= snapping) {
+      return true;
+    }
+    _items.clear();
+    AddItems(areas, _items);
+    _groups.OrderAlongCurve(areas, _items, parallel);
   }
+  _group_ends.assign(1, static_cast<uint32_t>(_items.size()));
+  return UniteGroups(areas, grid_size, parallel, result);
+}
+
+bool Dissolver::UniteGroups(const PlaneShape& areas, double grid_size,
+                            Parallel parallel, PlaneResult& result) {
+  _coarsest = 0;
   _united.Clear(areas.HasZ());
   const PlaneShape* from = &areas;
   for (size_t level = 0; !_items.empty(); ++level) {

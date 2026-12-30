@@ -69,8 +69,7 @@ class OffsetCurves {
   std::span<const Point> Curve() const noexcept { return _curve; }
   bool MissesPartsAtEnds() const noexcept { return _misses_parts; }
 
-  void Keep(std::span<const Point> line, double tolerance,
-            std::vector<uint32_t>& kept);
+  void Keep(std::span<const Point> line, std::vector<uint32_t>& kept);
 
  private:
   struct Edge {
@@ -79,8 +78,10 @@ class OffsetCurves {
   };
 
   bool Drop(std::span<const Point> line, double tolerance, bool is_ring);
-  std::span<const Point> Simplified(std::span<const Point> line,
-                                    double tolerance, bool is_ring);
+  double ToleranceFor(std::span<const Point> line,
+                      double when_crowded) const noexcept;
+  std::span<const Point> Simplified(std::span<const Point> line, bool on_left,
+                                    bool is_ring);
 
   Edge Moved(const Point& from, const Point& to, bool on_left) const noexcept;
 

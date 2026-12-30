@@ -86,11 +86,12 @@ class PlaneShape {
 
   uint32_t PolygonalCount() const noexcept { return _polygonals; }
 
-  double Area() const noexcept;
+  double Area() const;
 
   void CheckCoordinates(const char* function) const;
 
   const EdgeTree& Tree() const;
+  bool HasTree() const noexcept { return _has_tree; }
 
   void PrepareToShare() const;
 
@@ -132,6 +133,7 @@ class PlaneShape {
   mutable std::vector<Turn> _turns;
   mutable EdgeTree _tree;
   mutable AreaLocator _locator;
+  mutable std::optional<double> _area;
   uint32_t _elements = 0;
   uint32_t _polygonals = 0;
   uint32_t _polygons_left = 0;

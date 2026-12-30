@@ -29,16 +29,20 @@ using namespace std::string_view_literals;
 
 // Geo (shared S2 options)
 
-inline constexpr OptionInfo kGeoMaxCells{"max_cells", 20,
+inline constexpr irs::geo::GeoOptions kGeoDefaults;
+inline constexpr OptionInfo kGeoMaxCells{"max_cells", kGeoDefaults.max_cells,
                                          "Maximum number of S2 cells"};
-inline constexpr OptionInfo kGeoMinLevel{"min_level", 4,
+inline constexpr OptionInfo kGeoMinLevel{"min_level", kGeoDefaults.min_level,
                                          "Minimum S2 cell level (0-30)"};
 inline constexpr OptionInfo kGeoMaxLevel{
-  "max_level", 23, "Maximum S2 cell level (0-30), ~1m precision at level 23"};
-inline constexpr OptionInfo kGeoLevelMod{"level_mod", 1,
+  "max_level", kGeoDefaults.max_level,
+  "Maximum S2 cell level (0-30), ~1m precision at level 23"};
+inline constexpr OptionInfo kGeoLevelMod{"level_mod",
+                                         int32_t{kGeoDefaults.level_mod},
                                          "S2 level modifier (1, 2, or 3)"};
 inline constexpr OptionInfo kGeoOptimizeForSpace{
-  "optimize_for_space", false, "Optimize S2 index for space rather than speed"};
+  "optimize_for_space", kGeoDefaults.optimize_for_space,
+  "Optimize S2 index for space rather than speed"};
 
 // GeoPoint
 

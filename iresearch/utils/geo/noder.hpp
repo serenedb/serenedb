@@ -45,10 +45,14 @@ struct Noding {
 inline constexpr std::string_view kNotNoded =
   "lines still cross each other after they were split where they cross";
 
+inline double SmallestSnapping(const Box& bounds) noexcept {
+  constexpr double kSnapsPerMagnitude = 1e12;
+  return bounds.Magnitude() / kSnapsPerMagnitude;
+}
+
 template<typename Try>
 bool TryNodings(double grid_size, const Box& bounds, Try&& try_noding) {
   constexpr uint32_t kSnappings = 5;
-  constexpr double kSnapsPerMagnitude = 1e12;
   constexpr int kSafeDigits = 14;
   if (grid_size > 0) {
     return try_noding(Noding{.kind = Noding::Kind::Grid, .size = grid_size});
@@ -56,15 +60,14 @@ bool TryNodings(double grid_size, const Box& bounds, Try&& try_noding) {
   if (try_noding(Noding{})) {
     return true;
   }
-  const auto magnitude = bounds.Magnitude();
   Noding noding{.kind = Noding::Kind::Snapped,
-                .size = magnitude / kSnapsPerMagnitude};
+                .size = SmallestSnapping(bounds)};
   for (uint32_t at = 0; at != kSnappings; ++at, noding.size *= 10) {
     if (try_noding(noding)) {
       return true;
     }
   }
-  const auto digits = static_cast<int>(std::log10(magnitude) + 1);
+  const auto digits = static_cast<int>(std::log10(bounds.Magnitude()) + 1);
   return try_noding(Noding{.kind = Noding::Kind::Grid,
                            .size = std::pow(10.0, digits - kSafeDigits)});
 }

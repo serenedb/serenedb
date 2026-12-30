@@ -84,6 +84,8 @@ class Dissolver {
   void AddResult(const PlaneResult& result, PlaneShape& next);
   bool UniteTogether(const PlaneShape* from, double grid_size,
                      PlaneResult& result);
+  bool UniteGroups(const PlaneShape& areas, double grid_size, Parallel parallel,
+                   PlaneResult& result);
   void PlanJobs(size_t level);
   bool RunJobs(const PlaneShape& from, size_t level, double grid_size,
                Parallel parallel);
@@ -141,6 +143,7 @@ class Dissolver {
   EdgeTree _tree;
   std::vector<EdgeTree::Pair> _open_pairs;
   std::optional<Point> _conflict;
+  double _coarsest = 0;
   FillRule _rule = FillRule::Covered;
 };
 

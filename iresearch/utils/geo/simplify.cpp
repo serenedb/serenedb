@@ -241,8 +241,7 @@ bool TopologySimplifier::Crosses(uint32_t path, uint32_t from, uint32_t to,
   const auto start = At(from);
   const auto end = At(to);
   const auto box = Box::Of(start, end);
-  const Box reach{{box.low.x - _tolerance, box.low.y - _tolerance},
-                  {box.high.x + _tolerance, box.high.y + _tolerance}};
+  const auto reach = box.Grown(_tolerance);
   const auto& own = _paths[path];
   const auto meets = [&](uint32_t run, const Point& other_start,
                          const Point& other_end) {

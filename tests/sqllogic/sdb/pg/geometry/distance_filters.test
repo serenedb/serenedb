@@ -358,3 +358,48 @@ DEALLOCATE around_shape
 
 statement ok
 DROP TABLE a, b
+
+
+# The operator <-> and ST_Distance are one calculation on the plane: a query that names both measures once.
+statement ok
+CREATE TABLE measured_once AS SELECT i AS id, ST_Point(i % 100, i / 100) AS g FROM generate_series(1, 2000) AS i;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ST_Distance(g, 'POINT(50.2 10.1)'::geometry) AS distance FROM measured_once ORDER BY g <-> 'POINT(50.2 10.1)'::geometry LIMIT 3
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: id, distance
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: #0 ASC
+      PROJECTION (est=2000) Projections: distance, rowid, g
+        IRESEARCH_SCAN (est=2000) Table: measured_once; Projections: g (x, y), rowid
+    IRESEARCH_SCAN (est=3) Index: measured_once; Projections: id
+
+
+query
+SELECT id, round(ST_Distance(g, 'POINT(50.2 10.1)'::geometry)::numeric, 4) AS distance FROM measured_once ORDER BY g <-> 'POINT(50.2 10.1)'::geometry LIMIT 3;
+----
+id	distance
+1050	0.2236
+1051	0.8062
+1150	0.9220
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE ST_Distance(g, 'POINT(3 4)'::geometry) = (g <-> 'POINT(3 4)'::geometry)) AS same FROM measured_once;
+----
+rows	same
+2000	2000
+
+
+# On the globe <-> measures on the sphere, ST_Distance on the spheroid.
+query
+SELECT round((g::geography <-> 'POINT(3 4)'::geography)::numeric) AS sphere, round(ST_Distance(g::geography, 'POINT(3 4)'::geography)::numeric) AS spheroid FROM measured_once WHERE id = 1550;
+----
+sphere	spheroid
+5285056	5289663
+
+
+statement ok
+DROP TABLE measured_once;

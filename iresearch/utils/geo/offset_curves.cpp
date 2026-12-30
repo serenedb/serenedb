@@ -150,9 +150,22 @@ bool OffsetCurves::Drop(std::span<const Point> line, double tolerance,
   return has_dropped;
 }
 
-void OffsetCurves::Keep(std::span<const Point> line, double tolerance,
+double OffsetCurves::ToleranceFor(std::span<const Point> line,
+                                  double when_crowded) const noexcept {
+  constexpr double kNearlyExact = 1e-6;
+  constexpr double kCrowd = 64;
+  double length = 0;
+  for (size_t at = 1; at < line.size(); ++at) {
+    length += Gap(line[at - 1], line[at]);
+  }
+  const bool is_crowded = _distance * line.size() > kCrowd * length;
+  return _distance * (is_crowded ? when_crowded : kNearlyExact);
+}
+
+void OffsetCurves::Keep(std::span<const Point> line,
                         std::vector<uint32_t>& kept) {
-  Drop(line, tolerance, /*is_ring=*/false);
+  constexpr double kWhenCrowded = 1e-3;
+  Drop(line, -ToleranceFor(line, kWhenCrowded), /*is_ring=*/false);
   kept.clear();
   for (uint32_t at = 0; at != line.size(); ++at) {
     if (_dropped[at] == 0) {
@@ -162,9 +175,13 @@ void OffsetCurves::Keep(std::span<const Point> line, double tolerance,
 }
 
 std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
-                                                double tolerance,
-                                                bool is_ring) {
-  if (_is_exact || !Drop(line, tolerance, is_ring)) {
+                                                bool on_left, bool is_ring) {
+  constexpr double kWhenCrowded = 1e-2;
+  if (_is_exact) {
+    return line;
+  }
+  const auto tolerance = ToleranceFor(line, kWhenCrowded);
+  if (!Drop(line, on_left ? tolerance : -tolerance, is_ring)) {
     return line;
   }
   _simplified.clear();
@@ -416,12 +433,6 @@ void OffsetCurves::FollowBack(std::span<const Point> line) {
   Add(_outgoing.to);
 }
 
-namespace {
-
-constexpr double kSimplifyFactor = 0.01;
-
-}  // namespace
-
 void OffsetCurves::AroundPoint(const Point& center) {
   switch (_style.cap) {
     case EndCap::Round:
@@ -443,12 +454,11 @@ void OffsetCurves::AroundPoint(const Point& center) {
 void OffsetCurves::AroundLine(std::span<const Point> line) {
   _ends = {line.front(), line.back()};
   _has_flat_ends = _style.cap == EndCap::Flat;
-  const auto tolerance = _distance * kSimplifyFactor;
-  const auto there = Simplified(line, tolerance, /*is_ring=*/false);
+  const auto there = Simplified(line, /*on_left=*/true, /*is_ring=*/false);
   Start(there[0], there[1], /*on_left=*/true);
   Follow(there);
   AddEndCap(there[there.size() - 2], there.back());
-  const auto back = Simplified(line, -tolerance, /*is_ring=*/false);
+  const auto back = Simplified(line, /*on_left=*/false, /*is_ring=*/false);
   Start(back.back(), back[back.size() - 2], /*on_left=*/true);
   FollowBack(back);
   AddEndCap(back[1], back[0]);
@@ -456,9 +466,7 @@ void OffsetCurves::AroundLine(std::span<const Point> line) {
 }
 
 void OffsetCurves::AlongLine(std::span<const Point> line, bool on_right) {
-  const auto tolerance = _distance * kSimplifyFactor;
-  const auto path =
-    Simplified(line, on_right ? -tolerance : tolerance, /*is_ring=*/false);
+  const auto path = Simplified(line, !on_right, /*is_ring=*/false);
   if (on_right) {
     Start(path.back(), path[path.size() - 2], /*on_left=*/true);
     Add(_outgoing.from);
@@ -472,9 +480,8 @@ void OffsetCurves::AlongLine(std::span<const Point> line, bool on_right) {
 
 void OffsetCurves::BesideRing(std::span<const Point> ring, bool on_left,
                               bool is_exact) {
-  const auto tolerance = _distance * kSimplifyFactor;
   const auto path =
-    Simplified(ring, on_left ? tolerance : -tolerance,
+    Simplified(ring, on_left,
                /*is_ring=*/ring.size() > 3 && ring.front() == ring.back());
   _is_exact = is_exact;
   const auto last = path.size() - 1;

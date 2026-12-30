@@ -106,17 +106,18 @@ void AreaGroups::OrderAlongCurve(const PlaneShape& areas,
 }
 
 bool AreaGroups::Find(const PlaneShape& areas, std::span<const AreaItem> items,
-                      Parallel parallel) {
+                      double margin, Parallel parallel) {
   const auto count = static_cast<uint32_t>(items.size());
   _areas = &areas;
   _items = items;
+  _margin = margin;
   _groups.Reset(count);
   _boxes.resize(count);
   _indexes.clear();
   _indexes.resize(count);
   ForEachRange(parallel, count, kItemsPerTask, [&](size_t begin, size_t end) {
     for (auto at = begin; at != end; ++at) {
-      _boxes[at] = RoundedOut(items[at].box);
+      _boxes[at] = RoundedOut(items[at].box.Grown(margin));
       if (items[at].vertices > kFewVertices) {
         _indexes[at] = IndexOf(items[at]);
       }
@@ -161,7 +162,7 @@ size_t AreaGroups::UniteMeeting(std::span<const ShapePair> pairs, Open& open) {
   size_t work = pairs.size();
   for (const auto [item, other] : pairs) {
     if (item < other && _groups.Find(item) != _groups.Find(other) &&
-        _items[item].box.Meets(_items[other].box)) {
+        _items[item].box.Grown(_margin).Meets(_items[other].box)) {
       work += kWorkPerTest;
       if (Meet(item, other, open)) {
         _groups.UniteShared(item, other);
@@ -202,35 +203,49 @@ bool AreaGroups::AnyEdgeOf(uint32_t item, const Box& box,
   });
 }
 
+bool AreaGroups::AreNear(const Point& from, const Point& to,
+                         const Point& other_from,
+                         const Point& other_to) const noexcept {
+  return EdgesMeet(from, to, other_from, other_to) ||
+         GapToEdge(from, other_from, other_to) <= _margin ||
+         GapToEdge(to, other_from, other_to) <= _margin ||
+         GapToEdge(other_from, from, to) <= _margin ||
+         GapToEdge(other_to, from, to) <= _margin;
+}
+
 bool AreaGroups::Meet(uint32_t one, uint32_t other, Open& open) const {
   const auto [small, large] = _items[one].vertices < _items[other].vertices
                                 ? std::pair{one, other}
                                 : std::pair{other, one};
   bool meet = false;
   if (_indexes[small]) {
+    const auto reach = _items[large].box.Grown(_margin);
     EdgeTree::Join(
       _indexes[small]->tree, _indexes[large]->tree, open.pairs,
-      [](const Box& left, const Box& right) { return left.Meets(right); },
+      [&](const Box& left, const Box& right) {
+        return left.Grown(_margin).Meets(right);
+      },
       [&](const EdgeTree::Leaf& left, const EdgeTree::Leaf& right) {
         meet =
-          AnyEdge(left.first, left.edges, _items[large].box,
+          AnyEdge(left.first, left.edges, reach,
                   [&](const Point& from, const Point& to) {
-                    return AnyEdge(right.first, right.edges, Box::Of(from, to),
+                    return AnyEdge(right.first, right.edges,
+                                   Box::Of(from, to).Grown(_margin),
                                    [&](const Point& start, const Point& end) {
-                                     return EdgesMeet(from, to, start, end);
+                                     return AreNear(from, to, start, end);
                                    });
                   });
         return !meet;
       });
   } else {
-    meet =
-      AnyEdgeOf(large, _items[small].box, open.nodes,
-                [&](const Point& from, const Point& to) {
-                  return AnyEdgeOf(small, Box::Of(from, to), open.nodes,
-                                   [&](const Point& start, const Point& end) {
-                                     return EdgesMeet(from, to, start, end);
-                                   });
-                });
+    meet = AnyEdgeOf(large, _items[small].box.Grown(_margin), open.nodes,
+                     [&](const Point& from, const Point& to) {
+                       return AnyEdgeOf(
+                         small, Box::Of(from, to).Grown(_margin), open.nodes,
+                         [&](const Point& start, const Point& end) {
+                           return AreNear(from, to, start, end);
+                         });
+                     });
   }
   return meet || Covers(large, small) || Covers(small, large);
 }

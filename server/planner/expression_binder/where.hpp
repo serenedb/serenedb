@@ -28,7 +28,9 @@ class WhereBinder : public ExpressionBinder {
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
 
-  std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override {
+    return "WHERE clause cannot contain aggregates!";
+  }
 
   bool TryResolveAliasReference(
     ColumnRefExpression& colref, idx_t depth, bool root_expression,

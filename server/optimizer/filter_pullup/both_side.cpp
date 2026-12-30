@@ -21,9 +21,8 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupBothSide(
   right_pullup.RewriteChild(*op, 1);
 
   // merging filter expressions
-  for (idx_t i = 0; i < right_pullup.filters_expr_pullup.size(); ++i) {
-    left_pullup.filters_expr_pullup.push_back(
-      std::move(right_pullup.filters_expr_pullup[i]));
+  for (auto& filter : right_pullup.filters_expr_pullup) {
+    left_pullup.filters_expr_pullup.push_back(std::move(filter));
   }
 
   if (!left_pullup.filters_expr_pullup.empty()) {

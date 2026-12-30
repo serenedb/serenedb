@@ -73,6 +73,42 @@ Node::ptr MakeSparse(Score score, Args&&... args) {
                                       std::forward<Args>(args)..., score);
 }
 
+template<template<typename, size_t, bool> typename Leaves, typename Term,
+         typename Scoring, typename... Args>
+Node::ptr MakeSparseLeaves(std::span<const Term> terms,
+                           std::span<const QueryBuilder::ptr> filters,
+                           const TermReader* field, const SegmentView& segment,
+                           uint64_t interrogations, const Scoring& scoring,
+                           const detail::ScoredCtx& ctx, score_t absorbed,
+                           Node::ptr folded, const Args&... args) {
+  return detail::BuildProbeLeaves<Node::ptr>(
+    terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
+    scoring, ClauseFor(segment, ctx, scoring),
+    [&]<typename Leaf, bool Notes = false>(size_t size,
+                                           auto&& init) -> Node::ptr {
+      const auto make = [&]<typename Any> -> Node::ptr {
+        return MakeSparse<utils::Empty, Any, utils::Empty>(
+          detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
+          std::forward_as_tuple(size, std::forward<decltype(init)>(init),
+                                args...),
+          std::forward_as_tuple());
+      };
+      if constexpr (Notes &&
+                    std::is_same_v<Leaves<Leaf, 0, false>, OrLeaves<Erased>>) {
+        if (size > kFewLeaves) {
+          return make.template
+          operator()<OrLeaves<Erased, 0, detail::kScores<Scoring>, true>>();
+        }
+      }
+      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
+        size, [&]<size_t N> -> Node::ptr {
+          return make
+            .template operator()<Leaves<Leaf, N, detail::kScores<Scoring>>>();
+        });
+    },
+    std::move(folded));
+}
+
 template<typename Term, typename Scoring>
 Node::ptr MakeSparseDisjunction(std::span<const Term> terms,
                                 std::span<const QueryBuilder::ptr> filters,
@@ -82,21 +118,9 @@ Node::ptr MakeSparseDisjunction(std::span<const Term> terms,
                                 const detail::ScoredCtx& ctx, score_t absorbed,
                                 Node::ptr folded = {}) {
   SDB_ASSERT(terms.size() + filters.size() > (folded ? 0 : 1));
-  return detail::BuildProbeLeaves<Node::ptr>(
-    terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
-    scoring, ClauseFor(segment, ctx, scoring),
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
-        size, [&]<size_t N> -> Node::ptr {
-          return MakeSparse<utils::Empty,
-                            OrLeaves<Leaf, N, detail::kScores<Scoring>>,
-                            utils::Empty>(
-            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
-            std::forward_as_tuple(size, std::forward<decltype(init)>(init)),
-            std::forward_as_tuple());
-        });
-    },
-    std::move(folded));
+  return MakeSparseLeaves<OrLeaves>(terms, filters, field, segment,
+                                    interrogations, scoring, ctx, absorbed,
+                                    std::move(folded));
 }
 
 template<typename Term>
@@ -188,21 +212,9 @@ Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
   if (terms.size() + filters.size() < min_match) {
     return {};
   }
-  return detail::BuildProbeLeaves<Node::ptr>(
-    terms, filters, nullptr, segment, interrogations,
-    detail::ProbeOrder::Densest, scoring, ClauseFor(segment, ctx, scoring),
-    [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
-        size, [&]<size_t N> -> Node::ptr {
-          return MakeSparse<utils::Empty,
-                            ThresholdLeaves<Leaf, N, detail::kScores<Scoring>>,
-                            utils::Empty>(
-            detail::ScoreOf(scoring, absorbed), std::forward_as_tuple(),
-            std::forward_as_tuple(size, std::forward<decltype(init)>(init),
-                                  min_match),
-            std::forward_as_tuple());
-        });
-    });
+  return MakeSparseLeaves<ThresholdLeaves>(terms, filters, nullptr, segment,
+                                           interrogations, scoring, ctx,
+                                           absorbed, {}, min_match);
 }
 
 }  // namespace irs::probe

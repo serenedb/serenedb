@@ -204,7 +204,7 @@ struct NumericStats {
     }
   }
   template<typename T>
-  static inline void Update(NumericStatsData& nstats, T new_value) {
+  static void Update(NumericStatsData& nstats, T new_value) {
     UpdateValue<T>(new_value, nstats.min.GetReferenceUnsafe<T>(),
                    nstats.max.GetReferenceUnsafe<T>());
   }
@@ -231,12 +231,12 @@ struct NumericStats {
   template<typename T>
   static T GetMinUnsafe(const BaseStatistics& stats) {
     return Load<T>(const_data_ptr_cast(
-      &GetBoundUnsafe(stats, true, GetTypeId<T>(), sizeof(T)).value_));
+      GetBoundUnsafe(stats, true, GetTypeId<T>(), sizeof(T)).bytes));
   }
   template<typename T>
   static T GetMaxUnsafe(const BaseStatistics& stats) {
     return Load<T>(const_data_ptr_cast(
-      &GetBoundUnsafe(stats, false, GetTypeId<T>(), sizeof(T)).value_));
+      GetBoundUnsafe(stats, false, GetTypeId<T>(), sizeof(T)).bytes));
   }
 
  private:

@@ -34,7 +34,7 @@ class GroupRuns {
  public:
   bool Find(DataChunk& chunk, idx_t most);
   DataChunk& Reduce(DataChunk& chunk);
-  void Hash(DataChunk& chunk, Vector& hashes);
+  void Hash(DataChunk& chunk, Vector& hashes) { Reduce(chunk).Hash(hashes); }
 
   template<typename T>
   void Expand(Vector& vector) const {

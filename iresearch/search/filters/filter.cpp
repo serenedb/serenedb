@@ -24,7 +24,6 @@
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/queries/query_builder_plans.hpp"
-#include "iresearch/utils/meta/singleton.hpp"
 
 namespace irs {
 
@@ -43,19 +42,10 @@ QueryBuilder::ptr QueryBuilder::Empty() {
   return ptr{&query};
 }
 
-bool QueryBuilder::IsEmpty(const QueryBuilder& query) noexcept {
-  return query.Kind() == QueryKind::Empty;
-}
-
-PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
-                                                uint32_t) const {
-  return nullptr;
-}
-
 Filter::ptr Filter::empty() { return std::make_unique<Empty>(); }
 
 TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
-  auto predicate = CompileTermPredicate();
+  auto predicate = CompileTermPredicateOver(reader);
   if (!predicate) {
     return nullptr;
   }
@@ -63,11 +53,6 @@ TermIterator::ptr Filter::CompileTermIterator(const TermReader& reader) const {
   SDB_ASSERT(it);
   return std::make_unique<FilteredTermIterator>(std::move(it),
                                                 std::move(predicate));
-}
-
-QueryBuilder::ptr Empty::PrepareSegment(const SegmentView&,
-                                        const PrepareContext&) const {
-  return QueryBuilder::Empty();
 }
 
 }  // namespace irs

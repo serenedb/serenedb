@@ -33,7 +33,7 @@ struct JoinRelationSet {
   explicit JoinRelationSet(std::span<const RelationIndex> relations);
 
  public:
-  bool Empty() const;
+  bool Empty() const { return count == 0; }
   std::span<const RelationIndex> AsSpan() const {
     return {relations.get(), count};
   }

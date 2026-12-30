@@ -13,7 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
@@ -145,8 +145,8 @@ PEGTransformerFactory::TransformUpdateSetClauseList(
   result->expressions.reserve(count);
   for (idx_t i = 1; i < update_set_clause.size(); i++) {
     auto& info = *update_set_clause[i];
-    absl::c_move(info.columns, std::back_inserter(result->columns));
-    absl::c_move(info.expressions, std::back_inserter(result->expressions));
+    result->columns.append_range(std::views::as_rvalue(info.columns));
+    result->expressions.append_range(std::views::as_rvalue(info.expressions));
   }
   return std::move(result);
 }

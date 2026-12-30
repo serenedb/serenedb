@@ -37,14 +37,16 @@ class ResultStreamBase {
 
  public:
   //! Ends the stream. Idempotent; the destructor calls it
-  void Close();
+  void Close() { handle->Close(); }
 
-  bool HasError() const;
-  const std::string& GetError() const;
+  bool HasError() const { return handle->HasError(); }
+  const std::string& GetError() const { return handle->GetError(); }
   const ErrorData& GetErrorObject() const { return handle->GetErrorObject(); }
 
-  const std::vector<LogicalType>& GetTypes() const;
-  const std::vector<Identifier>& GetNames() const;
+  const std::vector<LogicalType>& GetTypes() const {
+    return handle->GetTypes();
+  }
+  const std::vector<Identifier>& GetNames() const { return handle->GetNames(); }
 
   //! Test hook: the buffer this stream drains
   BufferedData& GetBufferedData() { return handle->GetBufferedData(); }

@@ -1,0 +1,37 @@
+query
+SELECT id, s GLOB pattern AS matched
+FROM (VALUES (1, 'a', NULL),
+             (2, 'file]', 'file[]]'),
+             (3, 'file]', 'file[!]]'),
+             (4, 'file[', 'file[!]]'),
+             (5, 'file*', 'f*[!a-z]'),
+             (6, 'file9', 'f*[!0-9]'),
+             (7, 'bin42', '*[a-z][0-2][2-5]'),
+             (8, 'bin25', '*[a-z][0-2][2-5]'),
+             (9, 'a[]ab', '*[[]*[]]??'),
+             (10, 'a*?b', '*\*\?[ab]'),
+             (11, 'x*?B', '*\*\?[ab]'),
+             (12, 'x', '[!'),
+             (13, 'xyz', '*[!'),
+             (14, 'xyz', '*[a-z'),
+             (15, '#', '[!#'),
+             (16, NULL, '[!*]')) AS v(id, s, pattern)
+ORDER BY id
+----
+id	matched
+1	NULL
+2	t
+3	f
+4	t
+5	t
+6	f
+7	f
+8	t
+9	t
+10	t
+11	f
+12	f
+13	f
+14	f
+15	f
+16	NULL

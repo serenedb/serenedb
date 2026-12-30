@@ -25,10 +25,6 @@
 
 namespace duckdb {
 
-std::string FileRef::ToString() const {
-  return BaseToString(SQLString::ToString(path), column_name_alias);
-}
-
 bool FileRef::Equals(const TableRef& other_ref) const {
   return TableRef::Equals(other_ref) &&
          path == downCast<FileRef>(other_ref).path;

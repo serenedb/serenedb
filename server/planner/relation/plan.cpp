@@ -252,8 +252,8 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
   }
   std::vector<catalog::Oid> sorted_by;
   for (const auto& key : table.sort) {
-    absl::c_move(catalog::UsesOf(*key.expression),
-                 std::back_inserter(sorted_by));
+    sorted_by.append_range(
+      std::views::as_rvalue(catalog::UsesOf(*key.expression)));
   }
   const auto row = RowOf(table);
   const auto layout = StoreOf(local).CurrentLayout();
@@ -410,8 +410,8 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
             value->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(value));
       }
-      absl::c_move(RowIdReferences(merge, input),
-                   std::back_inserter(result->expressions));
+      result->expressions.append_range(
+        std::views::as_rvalue(RowIdReferences(merge, input)));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
       update.return_chunk = merge.return_chunk;
@@ -567,10 +567,14 @@ RelationScan ScanOf(duckdb::ClientContext& context,
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        RelationScan scan{
-          .function = CreateIResearchScanFunction(),
-          .bind_data = BindScan(context, local),
-        };
+        auto bound = BindScan(context, local);
+        RelationScan scan{.function = CreateIResearchScanFunction()};
+        if (const auto& view = bound->view;
+            view && view->fast_path && !view->fast_path->args.empty()) {
+          scan.files_of_view =
+            duckdb::StringValue::Get(view->fast_path->args.front());
+        }
+        scan.bind_data = std::move(bound);
         if (TableOf(local) &&
             duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(
               context)) {

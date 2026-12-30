@@ -1,0 +1,66 @@
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+INSERT INTO strings VALUES ('abc'), ('abcde'), ('cab'), ('xabc'), (NULL);
+
+statement ok
+CREATE TABLE reuse_dim(id INTEGER, label VARCHAR);
+
+statement ok
+INSERT INTO reuse_dim VALUES (10, 'x'), (20, 'b'), (30, 'x'), (40, 'd');
+
+statement ok
+CREATE TABLE reuse_owner(k INTEGER, dim_id INTEGER);
+
+statement ok
+INSERT INTO reuse_owner VALUES (1, 10), (2, 20), (3, 30), (4, 40);
+
+statement ok
+CREATE TABLE reuse_fact(k INTEGER, v INTEGER, w INTEGER);
+
+statement ok
+INSERT INTO reuse_fact VALUES (1,10,1), (1,20,2), (2,5,3), (3,40,4), (3,50,5), (4,NULL,6);
+
+statement ok
+CREATE TABLE measures AS SELECT i::INTEGER AS v, (i * 1.5)::DECIMAL(10,2) AS d FROM range(50) x(i);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT s, s NOT LIKE 'abc%' AS negated, s GLOB 'abc*' AS globbed, regexp_matches(s, 'abc') AS anywhere,
+       regexp_matches(s, '^abc') AS anchored, left(s, 3) = 'abc' AS starts, instr(s, 'abc') = 1 AS pos
+FROM strings ORDER BY s NULLS LAST;
+----
+s	negated	globbed	anywhere	anchored	starts	pos
+abc	f	t	t	t	t	t
+abcde	f	t	t	t	t	t
+cab	t	f	f	f	f	f
+xabc	t	f	t	f	f	f
+NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT o.k, d.label, sum(f.v) AS total
+FROM reuse_owner o JOIN reuse_dim d ON o.dim_id = d.id JOIN reuse_fact f USING (k)
+WHERE o.k IN (SELECT k FROM reuse_fact GROUP BY k HAVING sum(v) > 25)
+GROUP BY o.k, d.label ORDER BY o.k;
+----
+k	label	total
+1	x	30
+3	x	90
+
+query
+SELECT sum(v) AS total, min(v) AS low, max(v) AS high FROM measures WHERE v % 2 = 0;
+----
+total	low	high
+600	0	48
+
+query
+SELECT quantile(v, 0.5) AS median_, first(v ORDER BY v) AS first_, arg_min(v, d) AS arg FROM measures;
+----
+median_	first_	arg
+24	0	0
+
+statement ok
+RESET sdb_faults;

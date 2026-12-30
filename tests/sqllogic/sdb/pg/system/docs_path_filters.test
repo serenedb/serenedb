@@ -1,0 +1,38 @@
+statement error
+SELECT * FROM sdb_docs.search(NULL::text, 1);
+----
+db error: ERROR: sdb_docs.search argument must not be NULL
+
+
+statement error
+SELECT * FROM sdb_docs.object(NULL::text);
+----
+db error: ERROR: sdb_docs.object argument must not be NULL
+
+
+query
+SELECT count(category) > 0 AS categorized,
+       count(*) FILTER (WHERE category = '') AS blank_categories
+FROM sdb_docs.objects;
+----
+categorized	blank_categories
+t	0
+
+query
+SELECT path FROM sdb_docs.docs
+WHERE path IN ('reference/limits.md', NULL::text, 'reference/limits.md',
+               'reference/sql/statements/create-table.md#CREATE_TABLE')
+ORDER BY path;
+----
+path
+reference/limits.md
+reference/sql/statements/create-table.md#CREATE_TABLE
+
+query
+SELECT path, depth FROM sdb_docs.docs
+WHERE starts_with(path, 'reference/limits.md') AND depth IN (0, -1)
+  AND path = split_part(path, '#', 1)
+ORDER BY path;
+----
+path	depth
+reference/limits.md	0

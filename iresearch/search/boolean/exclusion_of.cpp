@@ -25,6 +25,7 @@
 #include <limits>
 
 #include "iresearch/search/bitset/build.hpp"
+#include "iresearch/search/leaf/probe.hpp"
 #include "iresearch/search/plan/collect.hpp"
 
 namespace irs::detail {
@@ -40,23 +41,24 @@ bool TakeProbes(std::span<const PostingClause> terms,
                 std::span<const QueryBuilder::ptr> filters,
                 const SegmentView& segment, uint64_t candidates,
                 std::vector<probe::Erased>& probes) {
-  probes.reserve(terms.size() + filters.size());
-  const auto take = [&](ProbeNode::ptr node) {
-    if (!node) {
-      return false;
-    }
-    probes.emplace_back(std::move(node));
-    return true;
-  };
-  return VisitOrderedOf(
-    terms, filters, false, 0, std::numeric_limits<size_t>::max(),
+  const bool taken = CollectNodes(
+    terms, filters, false, probes,
     [&](const PostingClause& term) {
-      return take(ProbeOf(term, nullptr, segment, candidates));
+      return ProbeOf(term, nullptr, segment, candidates);
     },
     [&](const QueryBuilder& child) {
-      return take(ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}},
-                          &child, segment, candidates));
+      return ProbeOf(PostingClause{TermState{nullptr, PostingMeta{}}}, &child,
+                     segment, candidates);
     });
+  if (probes.size() > probe::kFewLeaves &&
+      KeepsNotes(terms, filters, candidates)) {
+    using Any = probe::OrLeaves<probe::Erased, 0, false, true>;
+    auto any = std::make_unique<probe::Impl<Any>>(probes.size(),
+                                                  probe::TakeLeaves{probes});
+    probes.clear();
+    probes.emplace_back(std::move(any));
+  }
+  return taken;
 }
 
 FoldPtr FoldExcludes(std::span<const PostingClause> terms,
@@ -356,22 +358,12 @@ bool CollectFills(std::span<const PostingClause> terms,
                   std::span<const QueryBuilder::ptr> filters,
                   const SegmentView& segment,
                   std::vector<FillNode::ptr>& nodes) {
-  nodes.reserve(terms.size() + filters.size());
-  const auto take = [&](FillNode::ptr node) {
-    if (!node) {
-      return false;
-    }
-    nodes.emplace_back(std::move(node));
-    return true;
-  };
-  return VisitOrderedOf(
-    terms, filters, false, 0, std::numeric_limits<size_t>::max(),
-    [&](const PostingClause& term) {
-      return take(FillOf(term, nullptr, segment));
-    },
+  return CollectNodes(
+    terms, filters, false, nodes,
+    [&](const PostingClause& term) { return FillOf(term, nullptr, segment); },
     [&](const QueryBuilder& child) {
-      return take(FillOf(PostingClause{TermState{nullptr, PostingMeta{}}},
-                         &child, segment));
+      return FillOf(PostingClause{TermState{nullptr, PostingMeta{}}}, &child,
+                    segment);
     });
 }
 

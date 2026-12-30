@@ -30,7 +30,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -48,6 +47,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/app/docs/builder/data.hpp"
 #include "server/app/docs/index_data.hpp"
 #include "server/catalog/definition.hpp"
@@ -459,12 +459,7 @@ std::string Pack(const Image& image) {
 }
 
 bool WriteImage(std::string_view packed, const std::string& out) {
-  std::unique_ptr<std::FILE, decltype(&std::fclose)> file{
-    std::fopen(out.c_str(), "wb"), &std::fclose};
-  if (!file ||
-      std::fwrite(packed.data(), 1, packed.size(), file.get()) !=
-        packed.size() ||
-      std::fclose(file.release()) != 0) {
+  if (!irs::WriteFile(out, packed, 0644)) {
     SDB_ERROR(STARTUP, "cannot build the docs index: writing ", out,
               " failed: ", std::strerror(errno));
     return false;

@@ -1,0 +1,57 @@
+statement ok
+CREATE VIEW readings AS
+SELECT * FROM (VALUES
+    (1, 'a', 1, 20, 1), (2, 'a', 1, NULL, 30), (3, 'a', 2, 5, 20),
+    (4, 'a', 2, 30, 4), (5, 'a', 2, NULL, 7), (6, 'a', 3, NULL, 11),
+    (7, 'a', 4, 15, 12), (8, 'a', 4, 10, 6), (9, 'b', 1, NULL, 15),
+    (10, 'b', 2, NULL, 8), (11, 'b', 2, 90, NULL), (12, 'c', 1, NULL, 24)
+) AS t(id, sensor, day_no, v, priority);
+
+query
+SELECT id,
+       first_value(v ORDER BY priority DESC NULLS LAST) OVER w AS top_value,
+       first_value(v ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS first_known,
+       last_value(v ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS last_known,
+       nth_value(v, 2 ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS second_known
+FROM readings
+WINDOW w AS (PARTITION BY sensor ORDER BY day_no
+             GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE TIES)
+ORDER BY id;
+----
+id	top_value	first_known	last_known	second_known
+1	5	5	20	30
+2	NULL	5	30	30
+3	NULL	5	20	20
+4	NULL	30	20	20
+5	NULL	20	20	NULL
+6	5	5	30	15
+7	15	15	15	NULL
+8	NULL	10	10	NULL
+9	NULL	90	90	NULL
+10	NULL	NULL	NULL	NULL
+11	NULL	90	90	NULL
+12	NULL	NULL	NULL	NULL
+
+query
+SELECT id,
+       first_value(v ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS first_known,
+       last_value(v ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS last_known,
+       nth_value(v, id % 3 ORDER BY priority DESC NULLS LAST IGNORE NULLS) OVER w AS requested
+FROM readings
+WINDOW w AS (PARTITION BY sensor ORDER BY day_no
+             GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE GROUP)
+ORDER BY id;
+----
+id	first_known	last_known	requested
+1	5	30	5
+2	5	30	30
+3	20	20	NULL
+4	20	20	20
+5	20	20	NULL
+6	5	30	NULL
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+9	90	90	NULL
+10	NULL	NULL	NULL
+11	NULL	NULL	NULL
+12	NULL	NULL	NULL

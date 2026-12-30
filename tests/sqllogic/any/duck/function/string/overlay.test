@@ -57,27 +57,32 @@ SELECT overlay('33333rce' placing 'resou' from 1);
 ----
 resource
 
+onlyif duckdb
 query
 SELECT overlay('33333rce' placing 'resou' from 0);
 ----
 resou3rce
 
+onlyif duckdb
 query
 SELECT overlay('33333rce' placing 'resou' from -1);
 ----
 resou33rce
 
+onlyif duckdb
 query
 SELECT overlay('33333rce' placing 'resou' from -100);
 ----
 resou33333rce
 
 # Test negative FOR (should be the same as noarg)
+onlyif duckdb
 query
 SELECT overlay('33333rce' placing 'resou' from 1 FOR -1);
 ----
 resource
 
+onlyif duckdb
 query
 SELECT overlay('33333rce' placing 'resou' from 1 FOR -100);
 ----
@@ -153,11 +158,13 @@ SELECT overlay('abc' placing 'X' from 2 for cast(null as bigint))
 NULL
 
 # Negative/zero start with explicit FOR
+onlyif duckdb
 query
 SELECT overlay('abcdef' placing 'XY' from 0 for 2)
 ----
 XYbcdef
 
+onlyif duckdb
 query
 SELECT overlay('abcdef' placing 'XY' from -1 for 2)
 ----

@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -263,8 +264,7 @@ class IndexBuilder final {
 
   void Finish() {
     auto& used = _definition.used;
-    absl::c_sort(used);
-    used.erase(std::ranges::unique(used).begin(), used.end());
+    irs::containers::SortUnique(used);
     if (_session_object && !sdb::catalog::IsSession(_index.header.oid)) {
       ThrowUsesTemporary(_binder, *_session_object,
                          absl::StrCat("index \"", _index.header.name, "\""));

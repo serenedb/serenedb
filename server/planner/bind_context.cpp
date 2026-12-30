@@ -24,15 +24,16 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iterator>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <tuple>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -217,8 +218,7 @@ class StarList final {
           item.binding ? item.binding->GetColumnDisplayNames()[item.position]
                        : item.column);
       }
-      absl::c_sort(names);
-      names.erase(std::unique(names.begin(), names.end()), names.end());
+      irs::containers::SortUnique(names);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
         ERR_MSG(
@@ -516,7 +516,7 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
   std::vector<std::reference_wrapper<Binding>> result;
   for (const auto& binding : bindings_list) {
     if (binding->HasMatchingBinding(column_name)) {
-      result.push_back(*binding);
+      result.emplace_back(*binding);
     }
   }
   return result;
@@ -642,11 +642,11 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
     candidates.push_back(NameLike(table, NameOf(*binding)));
   }
   const auto name = NameLike(table, table);
-  return ErrorData(ExceptionType::BINDER,
-                   absl::StrCat("Referenced table \"", name, "\" not found!",
-                                StringUtil::CandidatesMessage(
-                                  StringUtil::TopNJaroWinkler(candidates, name),
-                                  "Candidate tables")));
+  return ErrorData(BinderException::MissingName(
+    "42P01", absl::StrCat("Referenced table \"", name, "\" not found!",
+                          StringUtil::CandidatesMessage(
+                            StringUtil::TopNJaroWinkler(candidates, name),
+                            "Candidate tables"))));
 }
 
 ErrorData BindContext::NotFound(const QualifiedNameView& table,
@@ -732,10 +732,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
-  const auto binding = absl::c_find_if(
-    bindings_list,
-    [&](const auto& candidate) { return candidate->GetIndex() == index; });
-  return binding == bindings_list.end() ? nullptr : binding->get();
+  return irs::FindIf(bindings_list, [&](const auto& candidate) {
+    return candidate->GetIndex() == index;
+  });
 }
 
 optional_ptr<Binding> BindContext::FindInScopes(
@@ -782,12 +781,10 @@ Identifier BindContext::GetColumnDisplayName(
   const auto& table = parts[parts.size() - 2];
   const auto binding =
     FindInScopes([&](BindContext& scope) -> optional_ptr<Binding> {
-      const auto found =
-        absl::c_find_if(scope.bindings_list, [&](const auto& candidate) {
-          return candidate->GetAlias() == table &&
-                 candidate->HasMatchingBinding(name);
-        });
-      return found == scope.bindings_list.end() ? nullptr : found->get();
+      return irs::FindIf(scope.bindings_list, [&](const auto& candidate) {
+        return candidate->GetAlias() == table &&
+               candidate->HasMatchingBinding(name);
+      });
     });
   SDB_ASSERT(binding);
   return Identifier{binding->NameInTree(binding->GetBindingIndex(name))};
@@ -1057,26 +1054,14 @@ void BindContext::GetTypesAndNames(
   std::vector<Identifier>& result_names,
   std::vector<LogicalType>& result_types) const {
   for (const auto& binding : bindings_list) {
-    absl::c_copy(binding->GetColumnNames(), std::back_inserter(result_names));
-    absl::c_copy(binding->GetColumnTypes(), std::back_inserter(result_types));
+    result_names.append_range(binding->GetColumnNames());
+    result_types.append_range(binding->GetColumnTypes());
   }
 }
 
 Binding& BindContext::AddBinding(std::unique_ptr<Binding> binding) {
   output.push_back({.table = binding.get()});
   return *bindings_list.emplace_back(std::move(binding));
-}
-
-void BindContext::AddTableFunction(TableIndex index, const Identifier& alias,
-                                   const std::vector<Identifier>& names,
-                                   const std::vector<LogicalType>& types,
-                                   std::vector<ColumnIndex>& bound_column_ids,
-                                   virtual_column_map_t virtual_columns,
-                                   std::vector<column_t> row_id_columns) {
-  AddBinding(std::make_unique<TableBinding>(
-    alias, types, ColumnNames{.bound = names}, index, bound_column_ids,
-    std::nullopt, std::vector<sdb::connector::RelationColumn>{},
-    std::move(virtual_columns), std::move(row_id_columns)));
 }
 
 ColumnNames NamesOf(const BoundStatement& statement) {
@@ -1163,10 +1148,9 @@ optional_ptr<CTEBinding> BindContext::GetCTEBinding(const QualifiedName& name,
     return cte && EndsWithIgnoringCase(cte->GetBindingAlias(), name) ? cte
                                                                      : nullptr;
   }
-  const auto binding = absl::c_find_if(cte_bindings, [&](const auto& cte) {
+  return irs::FindIf(cte_bindings, [&](const auto& cte) {
     return cte->GetBindingAlias().EndsWith(name);
   });
-  return binding == cte_bindings.end() ? nullptr : binding->get();
 }
 
 void BindContext::AddCTEBinding(std::unique_ptr<CTEBinding> binding) {
@@ -1190,13 +1174,13 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
 }
 
 void BindContext::AddContext(BindContext other) {
-  absl::c_move(other.bindings_list, std::back_inserter(bindings_list));
+  bindings_list.append_range(std::views::as_rvalue(other.bindings_list));
   output.append_range(other.output);
   for (auto& [column, sets] : other.using_columns) {
     using_columns[column].insert(sets.begin(), sets.end());
   }
   plans.append_range(other.plans);
-  absl::c_move(other.row_marks, std::back_inserter(row_marks));
+  row_marks.append_range(std::views::as_rvalue(other.row_marks));
 }
 
 std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(
@@ -1242,8 +1226,8 @@ std::unique_ptr<ParsedExpression> BindContext::PresenceOf(
     std::vector<std::unique_ptr<Expression>> values;
     values.push_back(
       std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
-    auto row = std::make_unique<LogicalProjection>(added, std::move(values));
-    row->children.push_back(
+    auto row = std::make_unique<LogicalProjection>(
+      added, std::move(values),
       std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
     *side.plan =
       LogicalCrossProduct::Create(std::move(*side.plan), std::move(row));
@@ -1275,7 +1259,7 @@ void BindContext::RemoveContext(const std::vector<QualifiedName>& aliases) {
     std::vector<std::reference_wrapper<UsingColumnSet>> sets;
     for (const auto& item : output) {
       if (item.merged) {
-        sets.push_back(*item.merged);
+        sets.emplace_back(*item.merged);
       }
     }
     for (UsingColumnSet& set : sets) {

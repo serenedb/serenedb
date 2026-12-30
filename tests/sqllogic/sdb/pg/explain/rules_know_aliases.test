@@ -161,7 +161,7 @@ day	year
 
 # Every overload of an alias knows its primary name. Only gcd and lcm of a NUMERIC and position in a BYTEA are functions of their own.
 query
-SELECT function_name FROM sdb_functions() WHERE function_name ~ '^[a-z_]+$' GROUP BY function_name HAVING count(alias_of) BETWEEN 1 AND count(*) - 1 ORDER BY function_name;
+SELECT function_name FROM sdb_functions() WHERE internal AND function_name ~ '^[a-z_]+$' GROUP BY function_name HAVING count(alias_of) BETWEEN 1 AND count(*) - 1 ORDER BY function_name;
 ----
 function_name
 gcd

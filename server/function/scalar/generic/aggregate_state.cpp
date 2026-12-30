@@ -10,9 +10,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+
+#include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/fidelity.hpp"
@@ -86,8 +89,8 @@ struct ExportAggregateBindData : public FunctionData {
   }
 };
 
-static AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
-                                      optional_ptr<FunctionData> bind_data) {
+AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
+                               optional_ptr<FunctionData> bind_data) {
   return aggr.GetStateType(bind_data);
 }
 
@@ -174,12 +177,9 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   bind_data.aggr.GetStateFinalizeCallback()(local_state.addresses,
                                             aggr_input_data, result, count, 0);
 
-  auto validity = input.data[0].Validity();
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.IsValid(i)) {
-      FlatVector::SetNull(result, i, true);
-    }
-  }
+  ValidityMask valid(count);
+  valid.Combine(input.data[0], count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
@@ -267,10 +267,10 @@ std::vector<LogicalType> ArgumentsWithoutBindKeys(
 // arguments that must be re-bound with a specific constant (e.g. string_agg's
 // separator), keyed by argument index - all other arguments are bound with a
 // NULL value
-std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
+std::unique_ptr<ExportAggregateBindData> TryBindExportedAggregate(
   ClientContext& context, const std::string& function_name,
   std::span<const LogicalType> argument_types,
-  const std::map<idx_t, Value>& constant_parameters) {
+  const std::map<idx_t, Value>& constant_parameters, ErrorData& error) {
   const auto* aggregate = sdb::catalog::Builtins::Get().Find(
     sdb::catalog::Kind::Aggregate, function_name);
   if (!aggregate) {
@@ -280,13 +280,11 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   auto& functions =
     aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
-  ErrorData error;
   FunctionBinder function_binder(context);
   auto best_function = function_binder.BindFunction(functions.name, functions,
                                                     argument_types, error);
   if (!best_function.IsValid()) {
-    throw InternalException("Could not re-bind exported aggregate %s: %s",
-                            function_name, error.Message());
+    return nullptr;
   }
   const auto& aggr = functions.GetFunctionByOffset(best_function.GetIndex());
 
@@ -320,15 +318,32 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
     }
   }
   if (!signature_matches) {
-    throw InternalException(
-      "Type mismatch for exported aggregate %s: bound=[%s] requested=[%s]",
-      function_name, absl::StrJoin(bound_args, ", ", ToStringFormatter()),
-      absl::StrJoin(argument_types, ", ", ToStringFormatter()));
+    error = ErrorData(
+      ExceptionType::BINDER,
+      absl::StrCat(
+        "bound=[", absl::StrJoin(bound_args, ", ", ToStringFormatter()),
+        "] requested=[",
+        absl::StrJoin(argument_types, ", ", ToStringFormatter()), "]"));
+    return nullptr;
   }
 
   const auto state_size = bound_aggr.GetStateSize(bind_info.get());
   return std::make_unique<ExportAggregateBindData>(
     bound_aggr, std::move(bind_info), state_size);
+}
+
+std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
+  ClientContext& context, const std::string& function_name,
+  std::span<const LogicalType> argument_types,
+  const std::map<idx_t, Value>& constant_parameters) {
+  ErrorData error;
+  auto bound = TryBindExportedAggregate(context, function_name, argument_types,
+                                        constant_parameters, error);
+  if (!bound) {
+    error.Throw(absl::StrCat("Could not re-bind exported aggregate ",
+                             function_name, ": "));
+  }
+  return bound;
 }
 
 // parses the "parameters" property of an AGGREGATE_STATE type
@@ -951,7 +966,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   }
 
   auto state_layout = aggr.GetStateType(bind_data->bind_data.get()).type;
-  bound_function.GetArguments()[0] = state_layout;
+  bound_function.GetArguments()[0] = std::move(state_layout);
   bound_function.SetReturnType(
     CreateAggregateStateType(aggr, bind_data->bind_data.get()));
   return std::move(bind_data);
@@ -1073,7 +1088,8 @@ class StateSource {
     return cast;
   }
 
-  LogicalType Widened(ClientContext& context, const StateSource& other) const {
+  std::optional<LogicalType> Widened(ClientContext& context,
+                                     const StateSource& other) const {
     const auto widen = [&](LogicalType& type, const LogicalType& other_type) {
       type = LogicalType::ForceMaxLogicalType(context, type, other_type);
     };
@@ -1085,8 +1101,12 @@ class StateSource {
         widen(arguments[at], other._arguments[at]);
       }
     }
+    ErrorData error;
     const auto bound =
-      BindExportedAggregate(context, _name, arguments, _constants);
+      TryBindExportedAggregate(context, _name, arguments, _constants, error);
+    if (!bound) {
+      return std::nullopt;
+    }
     if (_orders.empty()) {
       return CreateAggregateStateType(bound->aggr, bound->bind_data.get());
     }
@@ -1138,7 +1158,9 @@ class StateSource {
   };
 
   static std::string TypeName(const LogicalType& type) {
-    return TypeExpression::FromLogicalType(type)->ToString();
+    return TypeExpression::CanRepresent(type)
+             ? TypeExpression::FromLogicalType(type)->ToString()
+             : absl::AsciiStrToLower(type.ToString());
   }
 
   const child_list_t<LogicalType>& Columns() const {
@@ -1228,7 +1250,9 @@ bool PickState(LogicalTypeResolver& resolver, const LogicalType& left,
   consider(right);
   if (best != StateCast::Succeeds && resolver.context &&
       first.IsSameAggregate(second)) {
-    consider(first.Widened(*resolver.context, second));
+    if (const auto widened = first.Widened(*resolver.context, second)) {
+      consider(*widened);
+    }
   }
   return true;
 }

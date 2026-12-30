@@ -45,6 +45,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"
@@ -222,8 +223,7 @@ double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
   }
   const auto read = irs::utils::downCast<ScanState>(*global).rows.load(
     std::memory_order_relaxed);
-  return std::min(
-    100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
+  return duckdb::Percent(read, *rows);
 }
 
 bool Renders(const RemoteScanData& data, duckdb::column_t column,
@@ -319,7 +319,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitFetch(
     all ? input.column_ids.size() : input.projection_ids.size();
   state->columns.reserve(count);
   state->types.reserve(count + 1);
-  state->types.push_back(duckdb::LogicalType::BIGINT);
+  state->types.emplace_back(duckdb::LogicalType::BIGINT);
   for (duckdb::idx_t i = 0; i != count; ++i) {
     const auto column = input.column_ids[all ? i : input.projection_ids[i]];
     state->columns.push_back(static_cast<uint32_t>(column));
@@ -577,7 +577,7 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
   }
   if (object->columns.empty()) {
     query.plain = true;
-    types.push_back(duckdb::LogicalType::BIGINT);
+    types.emplace_back(duckdb::LogicalType::BIGINT);
     names.emplace_back("rowcount");
   } else {
     ColumnsOf(*object, types, names);
@@ -641,10 +641,6 @@ duckdb::TableFunction ScanFunction(const SourceKind& kind,
 }
 
 }  // namespace
-
-std::unique_ptr<duckdb::FunctionData> RemoteScanData::Copy() const {
-  return std::make_unique<RemoteScanData>(*this);
-}
 
 bool RemoteScanData::Equals(const duckdb::FunctionData& other_data) const {
   const auto& other = DataOf(other_data);

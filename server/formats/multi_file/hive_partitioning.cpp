@@ -111,10 +111,6 @@ static void ConvertKnownColRefToConstants(
   }
 }
 
-std::string HivePartitioning::Escape(std::string_view input) {
-  return StringUtil::URLEncode(input);
-}
-
 std::string HivePartitioning::EscapeValue(std::string_view input) {
   auto result = Escape(input);
   // the comparison is case-insensitive because on a case-insensitive file
@@ -132,10 +128,6 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
   return absl::StrCat(
     std::string_view(percent_encoded, sizeof(percent_encoded)),
     std::string_view(result).substr(1));
-}
-
-std::string HivePartitioning::Unescape(std::string_view input) {
-  return StringUtil::URLDecode(input);
 }
 
 bool HivePartitioning::IsNull(std::string_view input) {
@@ -166,7 +158,7 @@ absl::btree_map<std::string, std::string> HivePartitioning::Parse(
           filename.substr(partition_start, equality_sign - partition_start));
         std::string value(
           filename.substr(equality_sign + 1, c - equality_sign - 1));
-        result.insert(std::make_pair(std::move(key), std::move(value)));
+        result.emplace(std::move(key), std::move(value));
       }
       partition_start = c + 1;
       candidate_partition = true;
@@ -241,13 +233,7 @@ void HivePartitioning::ApplyFiltersToFileList(
     return;
   }
 
-  if (!info.extra_info.total_files.IsValid()) {
-    info.extra_info.file_filter_expressions =
-      std::vector<std::unique_ptr<Expression>>();
-  }
-
-  for (idx_t i = 0; i < files.size(); i++) {
-    auto& file = files[i];
+  for (auto& file : files) {
     bool should_prune_file = false;
     auto known_values = GetKnownColumnValues(file.path, filter_info);
 
@@ -287,38 +273,6 @@ void HivePartitioning::ApplyFiltersToFileList(
   }
 
   D_ASSERT(filters.size() >= pruned_filters.size());
-
-  for (idx_t i = 0;
-       i < filters.size() && info.extra_info.file_filter_expressions; i++) {
-    if (have_preserved_filter[i]) {
-      continue;
-    }
-    auto retained = filters[i]->Copy();
-    bool representable = true;
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      retained, [&](auto& column, std::unique_ptr<Expression>&) {
-        auto binding = column.Binding();
-        if (column.Depth() != 0 || binding.table_index != table_index ||
-            binding.column_index.GetIndex() >= info.column_indexes.size()) {
-          representable = false;
-          return;
-        }
-        auto& index = info.column_indexes[binding.column_index.GetIndex()];
-        if (index.IsVirtualColumn() || index.IsPushdownExtract() ||
-            index.HasType()) {
-          representable = false;
-          return;
-        }
-        column.BindingMutable() =
-          ColumnBinding(TableIndex(ExtraOperatorInfo::FILE_FILTER_TABLE_INDEX),
-                        ProjectionIndex(index.GetPrimaryIndex()));
-      });
-    if (!representable) {
-      info.extra_info.file_filter_expressions.reset();
-      break;
-    }
-    info.extra_info.file_filter_expressions->push_back(std::move(retained));
-  }
 
   info.extra_info.total_files = files.size();
   info.extra_info.filtered_files = pruned_files.size();

@@ -28,15 +28,6 @@ struct interval_t;  // NOLINT
 //! Combine two hashes by XORing them
 inline hash_t CombineHash(hash_t left, hash_t right) { return left ^ right; }
 
-#ifdef DUCKDB_HASH_ZERO
-template<typename T>
-hash_t Hash(T value) {
-  return 0;
-}
-
-hash_t Hash(const char* val, size_t size);
-hash_t Hash(uint8_t* val, size_t size);
-#else
 //! Efficient hash function that maximizes the avalanche effect and minimizes
 //! bias See: https://nullprogram.com/blog/2018/07/31/
 inline hash_t MurmurHash64(uint64_t x) {
@@ -89,6 +80,5 @@ template<>
 hash_t Hash(dtime_tz_t val);
 hash_t Hash(const char* val, size_t size);
 hash_t Hash(uint8_t* val, size_t size);
-#endif
 
 }  // namespace duckdb

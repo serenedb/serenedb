@@ -72,20 +72,20 @@ id	flag
 
 # An expression keeps its own type, so a wider column takes all of its values.
 statement ok
-CREATE TABLE atkd_expressions (id int, half int DEFAULT 5.0 / 2, series int DEFAULT 2147483647);
+CREATE TABLE atkd_expressions (id int, part int DEFAULT 7.0 / 5, series int DEFAULT 2147483647);
 
 statement ok
 INSERT INTO atkd_expressions (id) VALUES (1);
 
 statement ok
-ALTER TABLE atkd_expressions ALTER COLUMN half TYPE numeric(4, 1), ALTER COLUMN series TYPE bigint;
+ALTER TABLE atkd_expressions ALTER COLUMN part TYPE numeric(4, 1), ALTER COLUMN series TYPE bigint;
 
 statement ok
 INSERT INTO atkd_expressions (id) VALUES (2);
 
 query
-SELECT id, half, series FROM atkd_expressions ORDER BY id;
+SELECT id, part, series FROM atkd_expressions ORDER BY id;
 ----
-id	half	series
-1	3.0	2147483647
-2	2.5	2147483647
+id	part	series
+1	1.0	2147483647
+2	1.4	2147483647

@@ -1304,6 +1304,19 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
+    "sdb_filter_cache",
+    {
+      kUserSetting,
+      LogicalTypeId::BOOLEAN,
+      "When true, a scan remembers the parts of a table where a filter found "
+      "no row, and later scans with the same filter skip them. When false, a "
+      "scan neither remembers such parts nor skips remembered ones. Default: "
+      "true.",
+      [] { return duckdb::Value::BOOLEAN(true); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+    },
+  },
+  {
     "sdb_index_profile_nodes",
     {
       kUserSetting,

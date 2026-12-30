@@ -604,6 +604,7 @@ Planning, join methods and the order of query results.
 | `prefer_range_joins` | Uses range joins for join conditions that mix equality and range comparisons. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `preserve_insertion_order` | Whether the results of queries without `ORDER BY` keep the order of their input, and whether a table stores the rows written to it in the order of their source. Off, rows may come back and be stored in any order; see [Order preservation](./postgresql-compatibility/behavior-differences.md#insertion-order). | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `read_ahead_depth` | How many scan jobs are prepared ahead of decoding. `-1` picks the number within a memory budget, and `0` turns read-ahead off. | `BIGINT` | `GLOBAL` | `superuser` | `-1` |
+| `sdb_filter_cache` | When on, a scan remembers the parts of a table in which a filter found no row, and later scans with the same filter skip them. Off, a scan neither remembers such parts nor skips remembered ones. See [Repeated filters](../analytics/performance/schema-and-indexes.md#repeated-filters). | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `sdb_job_max_depth` | The most job runs one chain of `EXECUTE JOB` calls may hold, where a job's body runs another job. A run that would go deeper fails. | `UINTEGER` | `GLOBAL` | `superuser` | `16` |
 | `standard_vector_size` | The number of rows the engine processes as one vector, fixed when the server is built. | `UBIGINT` | read-only | `superuser` | `2048` |
 

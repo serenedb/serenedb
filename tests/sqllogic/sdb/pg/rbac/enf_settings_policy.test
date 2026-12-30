@@ -526,6 +526,7 @@ sdb_ann_force_exact
 sdb_ann_rescore_width
 sdb_compact_target_segments
 sdb_disable_top_k_optimization
+sdb_filter_cache
 sdb_hnsw_column_filter
 sdb_hnsw_ef_search
 sdb_hnsw_filter_mode

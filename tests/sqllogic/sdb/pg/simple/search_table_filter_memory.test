@@ -433,6 +433,124 @@ connection fm_older
 statement ok
 COMMIT;
 
+# Switched off, a scan remembers nothing and skips nothing. What is remembered stays for the sessions that have it on.
+
+statement ok
+CREATE TABLE fm_switch (id BIGINT, line TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fm_switch SELECT i, CASE WHEN i = 10000 THEN 'needle' ELSE 'hay ' || i END FROM range(40960) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_switch;
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET sdb_filter_cache = off;
+
+foreach run 1 2
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_a_off_${run}.json';
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+endloop
+
+statement ok
+SET sdb_filter_cache = on;
+
+foreach run 1 2
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_b_on_${run}.json';
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+endloop
+
+connection fm_without
+statement ok
+SET sdb_filter_cache = off;
+
+connection fm_without
+statement ok
+SET enable_profiling = 'json';
+
+connection fm_without
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_c_other_session_off.json';
+
+connection fm_without
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_d_on.json';
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+statement ok
+SET sdb_filter_cache = off;
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_e_off.json';
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+statement ok
+RESET sdb_filter_cache;
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_switch_f_reset.json';
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fm_switch WHERE line LIKE '%needle%';
+----
+n	ids
+1	10000
+
+statement ok
+RESET enable_profiling;
+
+statement ok
+RESET profiling_output;
+
+query
+SELECT parse_filename(filename, true) AS step, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned')::INT AS scanned
+FROM read_text('${__TEST_DIR__}/fm_switch_*.json') ORDER BY step;
+----
+step	scanned
+fm_switch_a_off_1	10
+fm_switch_a_off_2	10
+fm_switch_b_on_1	10
+fm_switch_b_on_2	1
+fm_switch_c_other_session_off	10
+fm_switch_d_on	1
+fm_switch_e_off	10
+fm_switch_f_reset	1
+
 # A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
 
 statement ok

@@ -117,6 +117,85 @@ ids	n
 
 endloop
 
+# Switched off for the whole server: an open session and a new one follow, and a session's own value wins.
+
+statement ok
+SET GLOBAL sdb_filter_cache = off;
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmg_a_open_session.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39595;
+----
+ids	n
+5	1
+
+connection fms_new
+query
+SHOW sdb_filter_cache;
+----
+sdb_filter_cache
+off
+
+connection fms_new
+statement ok
+SET enable_profiling = 'json';
+
+connection fms_new
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmg_b_new_session.json';
+
+connection fms_new
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39595;
+----
+ids	n
+5	1
+
+connection fms_new
+statement ok
+SET sdb_filter_cache = on;
+
+connection fms_new
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmg_c_own_value.json';
+
+connection fms_new
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39595;
+----
+ids	n
+5	1
+
+statement ok
+RESET GLOBAL sdb_filter_cache;
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fmg_d_switched_on_again.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39595;
+----
+ids	n
+5	1
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned')::INT AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/fmg_*.json') ORDER BY 1;
+----
+run	row_groups_scanned
+fmg_a_open_session	64
+fmg_b_new_session	64
+fmg_c_own_value	1
+fmg_d_switched_on_again	1
+
 # A window with a deleted row stays unknown: an older snapshot still finds the row.
 
 connection fms_older

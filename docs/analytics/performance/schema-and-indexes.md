@@ -128,6 +128,10 @@ A scan skips the parts of a table in which an earlier scan found no row for the 
 
 A filter that finds rows in every part of the table gains nothing, and neither does one whose result depends on more than the row, such as `random() < 0.5` or a `TIMESTAMPTZ` cast to `TEXT`, which follows the `TimeZone` setting.
 
+What a scan remembers is where a filter found nothing, never rows or results. It takes at most one bit of memory per row of the table: once that is full, the filters that weren't used for the longest time go first. A restart of the server forgets all of it.
+
+`SET sdb_filter_cache = off` turns this off for a session, and `SET GLOBAL sdb_filter_cache = off` for every session that doesn't set it itself. A scan then remembers nothing and skips nothing on account of an earlier scan. What other scans have remembered stays, for the sessions that have the setting on.
+
 ## Indexes
 
 `PRIMARY KEY`, `FOREIGN KEY` and `UNIQUE` [constraints](#constraints) are enforced by the table itself and need no index.

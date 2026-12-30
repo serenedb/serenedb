@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/explain/plan.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -312,6 +313,8 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       state.score_dynamic_filter = std::move(dyn);
     }
   };
+  const bool remembers =
+    duckdb::Settings::Get<"sdb_filter_cache", bool>(*state.client_context);
   for (const auto& entry : filters) {
     const duckdb::idx_t proj_idx = entry.GetIndex();
     if (proj_idx == state.score_output_idx) {
@@ -358,7 +361,9 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
               .column_indexes));
         cf.filter = per_row.get();
       }
-      cf.lasting = ToLastingFilter(expr);
+      if (remembers) {
+        cf.lasting = ToLastingFilter(expr);
+      }
     }
   }
 }

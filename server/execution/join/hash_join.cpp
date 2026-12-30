@@ -33,6 +33,8 @@
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
@@ -2266,7 +2268,8 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState& sink,
     case HashJoinSourceStage::DONE:
       break;
     default:
-      throw InternalException("Unexpected HashJoinSourceStage in AssignTask!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected HashJoinSourceStage in AssignTask!"));
   }
   return false;
 }
@@ -2308,7 +2311,9 @@ void HashJoinLocalSourceState::ExecuteTask(HashJoinGlobalSinkState& sink,
       ExternalScanHT(sink, gstate, chunk);
       break;
     default:
-      throw InternalException("Unexpected HashJoinSourceStage in ExecuteTask!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected HashJoinSourceStage in ExecuteTask!"));
   }
 }
 
@@ -2322,8 +2327,9 @@ bool HashJoinLocalSourceState::TaskFinished() const {
     case HashJoinSourceStage::SCAN_HT:
       return full_outer_scan_state == nullptr;
     default:
-      throw InternalException(
-        "Unexpected HashJoinSourceStage in TaskFinished!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected HashJoinSourceStage in TaskFinished!"));
   }
 }
 

@@ -15,19 +15,18 @@
 #include <string>
 
 #include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-class TextHashes final : public ObjectCacheEntry {
+class TextHashes final {
  public:
   explicit TextHashes(idx_t size);
   explicit TextHashes(const Vector& texts);
 
-  idx_t GetEstimatedCacheMemory() const final {
-    return hashes.size() * sizeof(hash_t);
-  }
   const Vector& GetAll(const Vector& texts);
   const Vector& Get(const Vector& texts, const SelectionVector& entries,
                     const SelectionVector* rows, idx_t count);
@@ -37,17 +36,27 @@ class TextHashes final : public ObjectCacheEntry {
   std::atomic<bool> complete{false};
 };
 
-struct CachedTexts {
-  GlobalObjectCache::Handle cache;
-  std::string key;
-  idx_t cached_size = 0;
-  idx_t row_count = 0;
-  idx_t mean_length = 0;
-  mutable idx_t holders = 0;
-
+class CachedTexts : public ObjectCacheEntry {
+ public:
   idx_t VectorCount() const {
     return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
   }
+  std::shared_ptr<TextHashes> GetHashes() const {
+    return has_hashes.load(std::memory_order_acquire) ? hashes : nullptr;
+  }
+  void KeepHashes(std::shared_ptr<TextHashes> made);
+
+  GlobalObjectCache::Handle cache;
+  object_cache::Key key;
+  idx_t size_with_hashes = 0;
+  idx_t row_count = 0;
+  idx_t mean_length = 0;
+  std::atomic<idx_t> holders{0};
+
+ private:
+  std::shared_ptr<TextHashes> hashes;
+  std::atomic<bool> keeps_hashes{false};
+  std::atomic<bool> has_hashes{false};
 };
 
 //! The DictionaryEntry holds a child Vector for dictionary-encoded vectors
@@ -67,7 +76,7 @@ class DictionaryEntry {
   //! const)
   mutable absl::Mutex cached_hashes_lock;
   mutable std::shared_ptr<TextHashes> cached_hashes;
-  std::weak_ptr<const CachedTexts> cached_texts;
+  std::weak_ptr<CachedTexts> cached_texts;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -154,9 +163,9 @@ class SelectionDataHolder : public AuxiliaryDataHolder {
 struct DictionaryVector {
   static void VerifyDictionary(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      throw InternalException(
-        "Operation requires a dictionary vector but a non-dictionary vector "
-        "was encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a dictionary vector but a "
+                              "non-dictionary vector was encountered"));
     }
   }
   static const SelectionVector& SelVector(const Vector& vector) {

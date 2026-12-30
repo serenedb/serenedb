@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/collection/tuple_data_states.hpp"
 #include "server/execution/pipeline/executor.hpp"
@@ -87,7 +89,7 @@ static optional_ptr<const DictionaryEntry> DictionaryOf(const Vector& vector) {
   return downCast<DictionaryBuffer>(vector.Buffer()).GetEntry();
 }
 
-static std::shared_ptr<const CachedTexts> TextsOf(const Vector& vector) {
+static std::shared_ptr<CachedTexts> TextsOf(const Vector& vector) {
   const auto dictionary = DictionaryOf(vector);
   return dictionary ? dictionary->cached_texts.lock() : nullptr;
 }
@@ -112,7 +114,8 @@ static bool FitsIntoRows(const Vector& vector,
 void StringReferences::Enable(TupleDataChunkState& chunk_state,
                               const TupleDataLayout& layout,
                               StringReferenceLimits& limits_p,
-                              const optional_ptr<Pipeline> pipeline_p) {
+                              const optional_ptr<Pipeline> pipeline_p,
+                              const bool copies) {
   if (layout.AllConstant() || !pipeline_p) {
     return;
   }
@@ -120,7 +123,9 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
   pipeline = pipeline_p;
   session = pipeline->GetClientContext().memory;
   row_width = layout.GetRowWidth();
-  chunk_state.string_references = this;
+  if (!copies) {
+    chunk_state.string_references = this;
+  }
 }
 
 bool StringReferences::EnterBlock(const DataChunk& chunk) {
@@ -129,9 +134,9 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
         return dictionary && !dictionary->cached_texts.expired() &&
                dictionary->cached_texts.owner_equal(current_block);
       })) {
-    return may_refer;
+    return true;
   }
-  std::shared_ptr<const CachedTexts> first;
+  std::shared_ptr<CachedTexts> first;
   TextsSample block;
   for (const auto& vector : chunk.data) {
     if (const auto texts = TextsOf(vector)) {
@@ -145,22 +150,28 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
   current_block = first;
   block.scanned_rows = first->row_count;
   block.added_rows = first->row_count;
-  may_refer = limits->AllRowsFit(
-    *pipeline, seen.scanned_rows == 0 ? block : seen, row_width);
+  may_refer = limits->AllRowsFit(*pipeline, seen.added_rows == 0 ? block : seen,
+                                 row_width);
   seen.scanned_rows += block.scanned_rows;
-  return may_refer;
+  return true;
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,
                                 const TupleDataChunkState& chunk_state,
                                 const SelectionVector& append_sel,
-                                const idx_t rows, const idx_t copied_size) {
+                                const idx_t rows) {
+  if (!EnterBlock(chunk)) {
+    return false;
+  }
+  const std::span heap_sizes{FlatVector::GetData<idx_t>(chunk_state.heap_sizes),
+                             rows};
+  const auto copied_size = absl::c_accumulate(heap_sizes, idx_t{0});
   seen.added_rows += rows;
   seen.texts_size += copied_size;
   if (copied_size == 0) {
     return false;
   }
-  std::vector<std::shared_ptr<const CachedTexts>> added;
+  std::vector<std::shared_ptr<CachedTexts>> added;
   bool any_cached = false;
   bool all_cached = true;
   for (const auto column : chunk_state.column_ids) {
@@ -189,7 +200,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
     return false;
   }
   if (!added.empty()) {
-    if (!EnterBlock(chunk)) {
+    if (!may_refer) {
       return false;
     }
     absl::c_for_each(added, [&](const auto& texts) { Hold(*texts); });
@@ -224,14 +235,22 @@ void StringReferences::Clear() {
   referred_size = 0;
 }
 
-void StringReferences::Hold(const CachedTexts& texts) {
-  held_size += texts.cached_size;
-  GlobalObjectCache::Get().Hold(texts.holders, texts.cached_size, *session);
+void StringReferences::Disable(TupleDataChunkState& chunk_state) {
+  chunk_state.string_references = nullptr;
+  limits = nullptr;
+  Clear();
 }
 
-void StringReferences::Release(const CachedTexts& texts) {
-  held_size -= texts.cached_size;
-  GlobalObjectCache::Get().Release(texts.holders, texts.cached_size, *session);
+void StringReferences::Hold(CachedTexts& texts) {
+  held_size += texts.size_with_hashes;
+  GlobalObjectCache::Get().Hold(texts.holders, texts.size_with_hashes,
+                                *session);
+}
+
+void StringReferences::Release(CachedTexts& texts) {
+  held_size -= texts.size_with_hashes;
+  GlobalObjectCache::Get().Release(texts.holders, texts.size_with_hashes,
+                                   *session);
 }
 
 }  // namespace duckdb

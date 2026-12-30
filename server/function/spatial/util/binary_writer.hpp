@@ -16,7 +16,9 @@
 #include <cstring>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -71,7 +73,8 @@ class BinaryWriter {
  private:
   void CheckSize(const size_t size) const {
     if (ptr + size > end) {
-      throw InternalException("Buffer overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Buffer overflow"));
     }
   }
 

@@ -340,7 +340,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     return aggregate_allocator;
   }
   void ReferToStrings(StringReferenceLimits& limits,
-                      optional_ptr<Pipeline> pipeline);
+                      optional_ptr<Pipeline> pipeline, bool copies);
   void KeepTextHashes(const DataChunk& groups);
   void DropStringReferences();
   StringReferences& GetStringReferences() { return string_references; }

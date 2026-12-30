@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 
@@ -140,7 +142,8 @@ class RleBpEncoder {
         writer.Write<uint32_t>(rle_value);
         break;
       default:
-        throw InternalException("unsupported byte width for RLE encoding");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unsupported byte width for RLE encoding"));
     }
     rle_count = 0;
   }

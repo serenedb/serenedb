@@ -14,7 +14,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -131,7 +132,8 @@ void VariantShredding::WriteTypedPrimitiveValues(
     WriteShreddedBoolean(variant, result, sel, value_index_sel, result_sel,
                          count);
   } else {
-    throw InvalidInputException("Can't shred on type: %s", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't shred on type: ", type.ToString()));
   }
 }
 
@@ -208,8 +210,9 @@ void VariantShredding::WriteTypedObjectValues(
             FlatVector::SetNull(*typed_value_vector, result_sel[i], true);
           }
           if (!untyped_value_vector) {
-            throw InternalException(
-              "Field is missing but untyped_value_index is not set");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Field is missing but untyped_value_index is not set"));
           }
           WriteMissingField(*untyped_value_vector, result_sel[i]);
           continue;
@@ -320,8 +323,9 @@ VariantShreddingState::VariantShreddingState(const LogicalType& type,
     values_index_sel(total_count),
     result_sel(total_count) {
   if (!variant_types && type.id() != LogicalTypeId::ANY) {
-    throw BinderException("Type '%s' can't be translated to a VARIANT type",
-                          type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Type '", type.ToString(),
+                            "' can't be translated to a VARIANT type"));
   }
   if (type.id() == LogicalTypeId::STRUCT) {
     const auto& children = StructType::GetChildTypes(type);

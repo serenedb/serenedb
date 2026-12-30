@@ -603,10 +603,8 @@ std::shared_ptr<DecodedDictionary> DecodeWhole(const ColumnSegment& segment) {
   typename Scan::Entries whole{segment, segment.Pin()};
   whole.EnsureDictionary();
   auto& entries = whole.entries;
-  const auto bytes = entries.CacheBytes();
   return std::make_shared<DecodedDictionary>(
-    std::move(entries.dictionary), duckdb::CachedTexts{.cached_size = bytes},
-    entries.heap);
+    std::move(entries.dictionary), entries.CacheBytes(), entries.heap);
 }
 
 template<typename Fetch>

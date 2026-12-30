@@ -670,23 +670,23 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
-    entries.dictionary->cached_texts =
-      std::shared_ptr<const duckdb::CachedTexts>{cached, &cached->Texts()};
+    entries.dictionary->cached_texts = cached;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     entries.heap = cached->Heap();
     entries.full = true;
   }
 
-  duckdb::CachedTexts DescribeTexts(idx_t bytes) const {
+  void Describe(DecodedDictionary& decoded) const {
     const auto& h = entries.header;
-    return {
-      .cache = cache_slot.cache,
-      .key = SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-      .cached_size = bytes,
-      .row_count = h.row_count,
-      .mean_length = h.raw_bytes / h.entry_count,
-    };
+    decoded.cache = cache_slot.cache;
+    decoded.key = {
+      irs::Type<DecodedDictionary>::id(),
+      SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset)};
+    decoded.size_with_hashes = decoded.GetEstimatedCacheMemory() +
+                               h.entry_count * sizeof(duckdb::hash_t);
+    decoded.row_count = h.row_count;
+    decoded.mean_length = h.raw_bytes / h.entry_count;
   }
 
   void EnsureDictionary() {
@@ -713,8 +713,9 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     auto& cache = duckdb::GlobalObjectCache::Get();
     if (cache.CanAdmit(cache_slot.cache, bytes)) {
       const auto decoded = std::make_shared<DecodedDictionary>(
-        entries.dictionary, DescribeTexts(bytes), entries.heap);
-      cache.Put(cache_slot.cache, decoded->Texts().key, decoded);
+        entries.dictionary, bytes, entries.heap);
+      Describe(*decoded);
+      cache.Put(cache_slot.cache, decoded->key.second, decoded);
       AdoptDictionary(decoded);
     }
   }

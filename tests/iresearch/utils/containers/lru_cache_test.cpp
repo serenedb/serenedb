@@ -161,6 +161,18 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   EXPECT_EQ(_cache.Size(), 0);
 }
 
+TEST_F(SharedLruCacheTest, AnEntryThatGrewIsEvictedWithItsNewWeight) {
+  Put("key1", 1);
+  Put("key2", 2);
+  const auto first = _cache.Get("key1");
+  EXPECT_TRUE(_cache.Grow("key1", *first, 50));
+  EXPECT_FALSE(_cache.Grow("key2", *first, 50));
+  EXPECT_FALSE(_cache.Grow("key3", *first, 50));
+  EXPECT_EQ(_cache.Delete("key2", _removed), 100);
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed), 150);
+  EXPECT_FALSE(_cache.Grow("key1", *first, 50));
+}
+
 TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {
   Put("key1", 1);
   Put("key2", 2);

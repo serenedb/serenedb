@@ -28,8 +28,10 @@
 #include "fast_float/fast_float.h"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -39,12 +41,6 @@
 
 namespace duckdb {
 namespace {
-
-constexpr const char* SQLSTATE_FEATURE_NOT_SUPPORTED = "0A000";
-constexpr const char* SQLSTATE_SYNTAX_ERROR = "42601";
-constexpr const char* SQLSTATE_INVALID_PARAMETER_VALUE = "22023";
-constexpr const char* SQLSTATE_INVALID_TEXT_REPRESENTATION = "22P02";
-constexpr const char* SQLSTATE_INVALID_COLUMN_REFERENCE = "42P10";
 
 constexpr std::string_view TEXT_RESERVED_DELIMITERS =
   "\\.abcdefghijklmnopqrstuvwxyz0123456789";
@@ -73,17 +69,17 @@ constexpr const char* ISO_DATE_FORMAT = "%Y-%m-%d";
 constexpr const char* ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
 
 [[noreturn]] void ThrowRequiresCsv(std::string_view option) {
-  ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+  ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                  absl::StrCat("COPY ", option, " requires CSV mode"));
 }
 
 [[noreturn]] void ThrowNotRecognized(std::string_view option) {
-  ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+  ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                  absl::StrCat("COPY option \"", option, "\" not recognized"));
 }
 
 [[noreturn]] void ThrowInvalid(const std::string& message) {
-  ThrowCopyError(SQLSTATE_INVALID_PARAMETER_VALUE, message);
+  ThrowCopyError(ERRCODE_INVALID_PARAMETER_VALUE, message);
 }
 
 std::string OptionText(std::span<const Value> values) {
@@ -94,7 +90,7 @@ char OptionChar(std::span<const Value> values, std::string_view what) {
   const auto text = OptionText(values);
   if (text.size() != 1) {
     ThrowCopyError(
-      SQLSTATE_FEATURE_NOT_SUPPORTED,
+      ERRCODE_FEATURE_NOT_SUPPORTED,
       absl::StrCat("COPY ", what, " must be a single one-byte character"));
   }
   return text[0];
@@ -102,7 +98,7 @@ char OptionChar(std::span<const Value> values, std::string_view what) {
 
 int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
   if (values.empty()) {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
   }
   const auto text = OptionText(values);
@@ -111,7 +107,7 @@ int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
   const auto parsed = fast_float::from_chars(text.data(), end, result);
   if (parsed.ec != std::errc() || parsed.ptr != end) {
     ThrowCopyError(
-      SQLSTATE_INVALID_TEXT_REPRESENTATION,
+      ERRCODE_INVALID_TEXT_REPRESENTATION,
       absl::StrCat("invalid input syntax for type bigint: \"", text, "\""));
   }
   return result;
@@ -139,7 +135,8 @@ void ParseHeader(CsvOptionValue& option, std::span<const Value> values) {
     return;
   }
   if (!ParsePostgresBool(text, option.flag)) {
-    ThrowInvalid("header requires a Boolean value or \"match\"");
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
+                   "header requires a Boolean value or \"match\"");
   }
 }
 
@@ -147,7 +144,7 @@ CopyColumns ParseColumns(std::span<const Value> values,
                          std::string_view option) {
   if (values.empty()) {
     ThrowCopyError(
-      SQLSTATE_SYNTAX_ERROR,
+      ERRCODE_SYNTAX_ERROR,
       absl::StrCat(option, " expects a column list or * as parameter"));
   }
   CopyColumns columns;
@@ -240,24 +237,24 @@ CsvOptionValue ParsePostgresBinaryOption(const CopyDialect& dialect,
   if (common.id != CopyOptionId::IGNORED) {
     if (common.id == CopyOptionId::IGNORE_ERRORS && dialect.from &&
         common.flag) {
-      ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+      ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                      "only ON_ERROR STOP is allowed in BINARY mode");
     }
     return common;
   }
   if (IsDelimiterKey(key)) {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    "cannot specify DELIMITER in BINARY mode");
   }
   if (key == "null" || key == "nullstr") {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR, "cannot specify NULL in BINARY mode");
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR, "cannot specify NULL in BINARY mode");
   }
   if (key == "default") {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    "cannot specify DEFAULT in BINARY mode");
   }
   if (key == "header") {
-    ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+    ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                    "cannot specify HEADER in BINARY mode");
   }
   if (key == "quote" || key == "escape" || key == "force_quote" ||
@@ -356,7 +353,7 @@ CsvOptionValue ParsePostgresOption(const CopyDialect& dialect,
   }
   if (key == "default") {
     if (values.empty()) {
-      ThrowCopyError(SQLSTATE_SYNTAX_ERROR, "default requires a parameter");
+      ThrowCopyError(ERRCODE_SYNTAX_ERROR, "default requires a parameter");
     }
     return TextOption(CopyOptionId::DEFAULT_STR, values[0].ToString());
   }
@@ -413,8 +410,9 @@ char DuckDBByte(const Value& value, const Identifier& key,
                 const std::string& name) {
   const auto text = CopyOptionString(value, key);
   if (text.size() > 1) {
-    throw InvalidInputException("The %s option cannot exceed a size of 1 byte.",
-                                name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("The ", name, " option cannot exceed a size of 1 byte."));
   }
   return text.empty() ? '\0' : text[0];
 }
@@ -428,15 +426,19 @@ CopyColumns DuckDBColumns(const Value& value, const Identifier& key) {
   CopyColumns columns;
   if (value.type().id() != LogicalTypeId::LIST) {
     if (!IsStar(value)) {
-      throw BinderException("%s expects a column list or * as parameter", key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                              " expects a column list or * as parameter"));
     }
     columns.all = true;
     return columns;
   }
   if (value.IsNull()) {
-    throw BinderException(
-      "%s expects a column list or * as parameter, it can't be a NULL value",
-      key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG(
+        SQLQuotedIdentifier::ToString(key),
+        " expects a column list or * as parameter, it can't be a NULL value"));
   }
   auto& children = ListValue::GetChildren(value);
   if (children.size() == 1 && IsStar(children[0])) {
@@ -444,7 +446,9 @@ CopyColumns DuckDBColumns(const Value& value, const Identifier& key) {
     return columns;
   }
   if (children.empty()) {
-    throw BinderException("%s expects a column list or * as parameter", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                            " expects a column list or * as parameter"));
   }
   for (auto& child : children) {
     columns.names.push_back(child.ToString());
@@ -459,9 +463,10 @@ std::vector<std::string> DuckDBNulls(const CopyDialect& dialect,
   auto& child_type = value.type();
   if (child_type.id() != LogicalTypeId::LIST &&
       child_type.id() != LogicalTypeId::VARCHAR) {
-    throw BinderException(
-      "CSV Reader function option %s requires a string or a list as input",
-      key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("CSV Reader function option ", SQLQuotedIdentifier::ToString(key),
+              " requires a string or a list as input"));
   }
   if (child_type.id() == LogicalTypeId::LIST) {
     auto& list_child = ListType::GetChildType(child_type);
@@ -471,36 +476,37 @@ std::vector<std::string> DuckDBNulls(const CopyDialect& dialect,
       auto& children_ref = ListValue::GetChildren(value);
       if (list_grandchild.id() != LogicalTypeId::VARCHAR ||
           children_ref.size() != 1) {
-        throw BinderException(
-          "CSV Reader function option %s requires a non-empty list of possible "
-          "null "
-          "strings (varchar) as input",
-          key);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("CSV Reader function option ",
+                                SQLQuotedIdentifier::ToString(key),
+                                " requires a non-empty list of possible null "
+                                "strings (varchar) as input"));
       }
       children = &ListValue::GetChildren(children_ref.back());
     } else if (list_child.id() != LogicalTypeId::VARCHAR) {
-      throw BinderException(
-        "CSV Reader function option %s requires a non-empty list of possible "
-        "null "
-        "strings (varchar) as input",
-        key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("CSV Reader function option ",
+                              SQLQuotedIdentifier::ToString(key),
+                              " requires a non-empty list of possible null "
+                              "strings (varchar) as input"));
     }
     if (!children) {
       children = &ListValue::GetChildren(value);
     }
     if (children->empty()) {
-      throw BinderException(
-        "CSV Reader function option %s requires a non-empty list of possible "
-        "null "
-        "strings (varchar) as input",
-        key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("CSV Reader function option ",
+                              SQLQuotedIdentifier::ToString(key),
+                              " requires a non-empty list of possible null "
+                              "strings (varchar) as input"));
     }
     for (auto& child : *children) {
       if (child.IsNull()) {
-        throw BinderException(
-          "CSV Reader function option %s does not accept NULL values as a "
-          "valid nullstr option",
-          key);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("CSV Reader function option ",
+                  SQLQuotedIdentifier::ToString(key),
+                  " does not accept NULL values as a valid nullstr option"));
       }
       result.push_back(StringValue::Get(child));
     }
@@ -508,8 +514,10 @@ std::vector<std::string> DuckDBNulls(const CopyDialect& dialect,
     result.push_back(CopyOptionString(value, key));
   }
   if (result.size() > 1 && !dialect.from) {
-    throw BinderException(
-      "CSV Writer function option %s only accepts one nullstr value.", key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("CSV Writer function option ", SQLQuotedIdentifier::ToString(key),
+              " only accepts one nullstr value."));
   }
   return result;
 }
@@ -523,9 +531,9 @@ bool ParseDuckDBBaseOption(const CopyDialect& dialect, const Identifier& key,
       absl::StrReplaceAll({{"\\t", "\t"}}, &option.text);
     }
     if (option.text.size() > dialect.max_delimiter_bytes) {
-      throw InvalidInputException(
-        "The delimiter option cannot exceed a size of %d bytes.",
-        dialect.max_delimiter_bytes);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("The delimiter option cannot exceed a size of ",
+                              dialect.max_delimiter_bytes, " bytes."));
     }
   } else if (key == "quote" || key == "comment" || key == "escape") {
     option.id = key == "quote"     ? CopyOptionId::QUOTE
@@ -544,8 +552,8 @@ bool ParseDuckDBBaseOption(const CopyDialect& dialect, const Identifier& key,
     } else if (text == "\\r\\n") {
       option.new_line = NewLineIdentifier::CARRY_ON;
     } else {
-      throw InvalidInputException(
-        absl::StrCat("This is not accepted as a newline: ", text));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("This is not accepted as a newline: ", text));
     }
   } else if (FormatOptionId(key) != CopyOptionId::IGNORED) {
     const auto id = FormatOptionId(key);
@@ -574,12 +582,13 @@ std::string DuckDBRejectsName(const Value& value, const Identifier& key,
                               const std::string& empty_message) {
   auto table_name = CopyOptionString(value, key);
   if (table_name.empty()) {
-    throw BinderException(empty_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(empty_message));
   }
   if (sdb::pg::RequiresQuotes(table_name)) {
-    throw BinderException(
-      "rejects_scan option: %s requires quotes to be used as an identifier",
-      table_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("rejects_scan option: ", table_name,
+                            " requires quotes to be used as an identifier"));
   }
   return table_name;
 }
@@ -602,38 +611,43 @@ CsvOptionValue ParseDuckDBReadOption(const Identifier& key,
     option.id = CopyOptionId::SAMPLE_SIZE;
     option.number = CopyOptionInteger(value, key);
     if (option.number < 1 && option.number != -1) {
-      throw BinderException(
-        "Unsupported parameter for SAMPLE_SIZE: cannot be smaller than 1");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Unsupported parameter for SAMPLE_SIZE: cannot be smaller than 1"));
     }
   } else if (key == "skip") {
     option.id = CopyOptionId::SKIP;
     option.number = CopyOptionInteger(value, key);
     if (option.number < 0) {
-      throw InvalidInputException(
-        "skip_rows option from read_csv scanner, must be equal or higher than "
-        "0");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("skip_rows option from read_csv scanner, must be "
+                              "equal or higher than 0"));
     }
   } else if (key == "max_line_size" || key == "maximum_line_size") {
     option.id = CopyOptionId::MAX_LINE_SIZE;
     option.number = CopyOptionInteger(value, key);
     if (option.number < 0) {
-      throw BinderException(
-        "Invalid value for MAX_LINE_SIZE parameter: it cannot be smaller than "
-        "0");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid value for MAX_LINE_SIZE parameter: it "
+                              "cannot be smaller than 0"));
     }
   } else if (key == "buffer_size") {
     option.id = CopyOptionId::BUFFER_SIZE;
     const auto size = NumericCast<idx_t>(CopyOptionInteger(value, key));
     if (size == 0) {
-      throw InvalidInputException("Buffer Size option must be higher than 0");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Buffer Size option must be higher than 0"));
     }
     option.number = static_cast<int64_t>(size);
   } else if (key == "decimal_separator") {
     option =
       TextOption(CopyOptionId::DECIMAL_SEPARATOR, CopyOptionString(value, key));
     if (option.text != "." && option.text != ",") {
-      throw BinderException(
-        "Unsupported parameter for DECIMAL_SEPARATOR: should be '.' or ','");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Unsupported parameter for DECIMAL_SEPARATOR: should be '.' or ','"));
     }
   } else if (key == "rendering") {
     option.id = CopyOptionId::RENDERING;
@@ -655,16 +669,17 @@ CsvOptionValue ParseDuckDBReadOption(const Identifier& key,
     option.id = CopyOptionId::REJECTS_LIMIT;
     option.number = CopyOptionInteger(value, key);
     if (option.number < 0) {
-      throw BinderException(
-        "Unsupported parameter for REJECTS_LIMIT: cannot be negative");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unsupported parameter for REJECTS_LIMIT: cannot be negative"));
     }
   } else if (key == "rejects_line_size_limit") {
     option.id = CopyOptionId::REJECTS_LINE_SIZE_LIMIT;
     option.number = CopyOptionInteger(value, key);
     if (option.number < 0) {
-      throw BinderException(
-        "Unsupported parameter for REJECTS_LINE_SIZE_LIMIT: cannot be "
-        "negative");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Unsupported parameter for "
+                              "REJECTS_LINE_SIZE_LIMIT: cannot be negative"));
     }
   } else if (key == "encoding") {
     option = TextOption(CopyOptionId::ENCODING,
@@ -677,8 +692,9 @@ CsvOptionValue ParseDuckDBReadOption(const Identifier& key,
     if (!value.IsNull()) {
       const auto text = CopyOptionString(value, key);
       if (text.size() > 1) {
-        throw BinderException(
-          "Unsupported parameter for THOUSANDS: should be max one character");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Unsupported parameter for THOUSANDS: should "
+                                "be max one character"));
       }
       if (!text.empty()) {
         option.flag = true;
@@ -686,7 +702,9 @@ CsvOptionValue ParseDuckDBReadOption(const Identifier& key,
       }
     }
   } else {
-    throw BinderException("Unrecognized option for CSV reader %s", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Unrecognized option for CSV reader ",
+                            SQLQuotedIdentifier::ToString(key)));
   }
   return option;
 }
@@ -705,7 +723,9 @@ CsvOptionValue ParseDuckDBWriteOption(const Identifier& key,
     option.id = CopyOptionId::COMPRESSION_LEVEL;
     option.number = CopyOptionInteger(value, key);
   } else {
-    throw BinderException("Unrecognized option CSV writer %s", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Unrecognized option CSV writer ",
+                            SQLQuotedIdentifier::ToString(key)));
   }
   return option;
 }
@@ -729,9 +749,9 @@ void Disjoint(char a, char b, const std::string& a_name,
     return;
   }
   if (a == b) {
-    throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(a_name, " must not appear in the ", b_name,
+                            " specification and vice versa"));
   }
 }
 
@@ -741,9 +761,9 @@ void NotInside(char a, std::string_view b, const std::string& a_name,
     return;
   }
   if (b.contains(a)) {
-    throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(a_name, " must not appear in the ", b_name,
+                            " specification and vice versa"));
   }
 }
 
@@ -753,9 +773,9 @@ void NotInside(std::string_view a, std::string_view b,
     return;
   }
   if (b.contains(a)) {
-    throw BinderException(
-      "%s must not appear in the %s specification and vice versa", a_name,
-      b_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(a_name, " must not appear in the ", b_name,
+                            " specification and vice versa"));
   }
 }
 
@@ -794,9 +814,11 @@ void CheckDuckDB(const CopyOptionView& view) {
     }
     NotInside(view.escape, null_str, "ESCAPE", "NULL");
   }
-  CheckPrefixSuffix(
-    view.prefix, view.suffix, view.header,
-    [](const char* message) { throw BinderException(message); });
+  CheckPrefixSuffix(view.prefix, view.suffix, view.header,
+                    [](const char* message) {
+                      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                                      ERR_MSG(message));
+                    });
 }
 
 void CheckPostgresDirection(bool from, const CopyFormatOptions& options) {
@@ -841,7 +863,7 @@ void CheckPostgres(const CopyDialect& dialect,
                               std::string_view(&options.delimiter, 1), "\""));
   }
   if (options.header_match && !from) {
-    ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+    ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                    "cannot use \"match\" with HEADER in COPY TO");
   }
   if (csv && options.quote != '\0' && options.delimiter == options.quote) {
@@ -868,19 +890,22 @@ void CheckPostgres(const CopyDialect& dialect,
   }
   if (options.has_default) {
     if (!from) {
-      ThrowInvalid("COPY DEFAULT cannot be used with COPY TO");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY DEFAULT cannot be used with COPY TO");
     }
     if (options.default_str.contains(options.delimiter)) {
-      ThrowInvalid(
-        "COPY delimiter character must not appear in the DEFAULT "
-        "specification");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY delimiter character must not appear in the DEFAULT "
+                     "specification");
     }
     if (csv && options.default_str.contains(options.quote)) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "CSV quote character must not appear in the DEFAULT specification");
     }
     if (options.default_str == options.null_str) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "NULL specification and DEFAULT specification cannot be the same");
     }
   }
@@ -929,8 +954,10 @@ std::string ParseDateFormatOption(LogicalTypeId type, const std::string& text) {
 
 bool CopyOptionBool(const Value& value, const Identifier& key) {
   if (value.IsNull()) {
-    throw BinderException(
-      "%s expects a non-null boolean value (e.g. TRUE or 1)", key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG(SQLQuotedIdentifier::ToString(key),
+              " expects a non-null boolean value (e.g. TRUE or 1)"));
   }
   if (value.type().id() == LogicalTypeId::LIST) {
     auto& children = ListValue::GetChildren(value);
@@ -938,16 +965,20 @@ bool CopyOptionBool(const Value& value, const Identifier& key) {
       return true;
     }
     if (children.size() > 1) {
-      throw BinderException(
-        "%s expects a single argument as a boolean value (e.g. TRUE or 1)",
-        key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(
+          SQLQuotedIdentifier::ToString(key),
+          " expects a single argument as a boolean value (e.g. TRUE or 1)"));
     }
     return CopyOptionBool(children[0], key);
   }
   if (value.type() == LogicalType::FLOAT ||
       value.type() == LogicalType::DOUBLE ||
       value.type().id() == LogicalTypeId::DECIMAL) {
-    throw BinderException("%s expects a boolean value (e.g. TRUE or 1)", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                            " expects a boolean value (e.g. TRUE or 1)"));
   }
   return BooleanValue::Get(value.DefaultCastAs(LogicalType::BOOLEAN));
 }
@@ -957,8 +988,11 @@ bool CopyOptionBool(std::span<const Value> values, const Identifier& key) {
     return true;
   }
   if (values.size() > 1) {
-    throw BinderException(
-      "%s expects a single argument as a boolean value (e.g. TRUE or 1)", key);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(
+        SQLQuotedIdentifier::ToString(key),
+        " expects a single argument as a boolean value (e.g. TRUE or 1)"));
   }
   return CopyOptionBool(values[0], key);
 }
@@ -970,13 +1004,16 @@ std::string CopyOptionString(const Value& value, const Identifier& key) {
   if (value.type().id() == LogicalTypeId::LIST) {
     auto& children = ListValue::GetChildren(value);
     if (children.size() != 1) {
-      throw BinderException("%s expects a single argument as a string value",
-                            key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                              " expects a single argument as a string value"));
     }
     return CopyOptionString(children[0], key);
   }
   if (value.type().id() != LogicalTypeId::VARCHAR) {
-    throw BinderException("%s expects a string argument!", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                            " expects a string argument!"));
   }
   return value.GetValue<std::string>();
 }
@@ -985,7 +1022,8 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
   const Value& kv_struct, const std::string& what, bool text) {
   auto& kv_struct_type = kv_struct.type();
   if (kv_struct.IsNull() || kv_struct_type.id() != LogicalTypeId::STRUCT) {
-    throw BinderException("Expected %s to be a STRUCT", what);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected ", what, " to be a STRUCT"));
   }
   std::vector<std::pair<std::string, std::string>> result;
   auto& values = StructValue::GetChildren(kv_struct);
@@ -995,19 +1033,22 @@ std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(
     const auto& key =
       StructType::GetChildName(kv_struct_type, i).GetIdentifierName();
     if (value.IsNull()) {
-      throw BinderException("Metadata value for key \"%s\" must not be NULL",
-                            key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("Metadata value for key \"", key, "\" must not be NULL"));
     }
     auto bytes = value.type().id() == LogicalTypeId::BLOB
                    ? StringValue::Get(value)
                    : value.ToString();
     if (text && !irs::utf8_utils::IsValid(bytes.data(), bytes.size())) {
-      throw BinderException("Metadata value for key \"%s\" is not valid UTF-8",
-                            key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+        ERR_MSG("Metadata value for key \"", key, "\" is not valid UTF-8"));
     }
     if (text && bytes.contains('\0')) {
-      throw BinderException(
-        "Metadata value for key \"%s\" must not contain NUL bytes", key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG("Metadata value for key \"", key,
+                              "\" must not contain NUL bytes"));
     }
     result.emplace_back(key, std::move(bytes));
   }
@@ -1024,8 +1065,9 @@ void CheckCopyCompression(const FileCompressionType& compression,
   } else if (compression == FileCompressionType::ZSTD) {
     BlockCompressor::CheckLevel(BlockCodec::ZSTD, level);
   } else {
-    throw BinderException(
-      "COMPRESSION_LEVEL needs a gzip or zstd compressed file");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("COMPRESSION_LEVEL needs a gzip or zstd compressed file"));
   }
 }
 
@@ -1060,8 +1102,9 @@ static optional_ptr<const Value> SingleCompressionOption(
     return nullptr;
   }
   if (it->second.size() != 1) {
-    throw BinderException("%s requires exactly one argument",
-                          absl::AsciiStrToUpper(key));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(absl::AsciiStrToUpper(key), " requires exactly one argument"));
   }
   return it->second.data();
 }
@@ -1081,9 +1124,10 @@ CopyCompression ParseCompressionOptions(
       ParseCompressionOptions(codec, nullptr, block_codecs, default_block,
                               format)
           .block != result.block) {
-    throw BinderException(
-      "COMPRESSION '%s' and CODEC '%s' name different codecs",
-      compression->ToString(), codec->ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("COMPRESSION '", compression->ToString(), "' and CODEC '",
+              codec->ToString(), "' name different codecs"));
   }
   return result;
 }
@@ -1098,13 +1142,17 @@ void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
 
 int64_t CopyOptionInteger(const Value& value, const Identifier& key) {
   if (value.IsNull()) {
-    throw BinderException("%s expects a non-null integer value", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                            " expects a non-null integer value"));
   }
   if (value.type().id() == LogicalTypeId::LIST) {
     auto& children = ListValue::GetChildren(value);
     if (children.size() != 1) {
-      throw BinderException("%s expects a single argument as an integer value",
-                            key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(SQLQuotedIdentifier::ToString(key),
+                " expects a single argument as an integer value"));
     }
     return CopyOptionInteger(children[0], key);
   }
@@ -1211,33 +1259,11 @@ void CheckCopyOptions(const CopyDialect& dialect, const CopyOptionView& view) {
   }
 }
 
-void ThrowCopyError(std::string_view sqlstate, std::string_view message) {
-  ThrowCopyError(sqlstate, message, {});
-}
-
-InvalidInputException CopyError(std::string_view sqlstate,
-                                std::string_view message,
-                                std::string_view context,
-                                std::string_view detail,
-                                std::string_view hint) {
-  irs::containers::FlatHashMap<std::string, std::string> extra_info{
-    {"sqlstate", std::string{sqlstate}}};
-  if (!context.empty()) {
-    extra_info.emplace("context", context);
-  }
-  if (!detail.empty()) {
-    extra_info.emplace("detail", detail);
-  }
-  if (!hint.empty()) {
-    extra_info.emplace("hint", hint);
-  }
-  return InvalidInputException(extra_info, message);
-}
-
-void ThrowCopyError(std::string_view sqlstate, std::string_view message,
+void ThrowCopyError(int errcode, std::string_view message,
                     std::string_view context, std::string_view detail,
                     std::string_view hint) {
-  throw CopyError(sqlstate, message, context, detail, hint);
+  THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(message), ERR_CONTEXT(context),
+                  ERR_DETAIL(detail), ERR_HINT(hint));
 }
 
 CopyFormatOptions ParseCopyFormatOptions(
@@ -1339,13 +1365,14 @@ std::vector<bool> CopyColumnMask(const CopyColumns& columns,
         continue;
       }
       if (dialect == CopyDialectKind::PG_COPY) {
-        ThrowCopyError(SQLSTATE_INVALID_COLUMN_REFERENCE,
+        ThrowCopyError(ERRCODE_INVALID_COLUMN_REFERENCE,
                        absl::StrCat(option.GetIdentifierName(), " column \"",
                                     name, "\" not referenced by COPY"));
       }
-      throw BinderException(
-        "%s expected to find %s, but it was not found in the table", option,
-        name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG(SQLQuotedIdentifier::ToString(option), " expected to find ",
+                name, ", but it was not found in the table"));
     }
     mask[found.position] = true;
   }
@@ -1384,7 +1411,7 @@ std::string CopyEncodingName(const std::string& name, bool postgres) {
   for (auto unsupported : UNSUPPORTED_POSTGRES_ENCODINGS) {
     if (key == unsupported) {
       ThrowCopyError(
-        SQLSTATE_FEATURE_NOT_SUPPORTED,
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         absl::StrCat("COPY ENCODING \"", name, "\" is not supported"));
     }
   }

@@ -886,11 +886,9 @@ struct ParserContext {
 
   irs::Filter& EndFnMaxWidth(int width) {
     RequireTerms("fn:maxwidth");
-    RequirePair("fn:maxwidth");
-    if (width < 2) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth` needs a width of at least two"));
-    }
-    return FnPhrase(1, static_cast<size_t>(width) - 1);
+    auto& f = FnPhrase(1, irs::pos_limits::kOpenGap);
+    f.mutable_options()->LimitWidth(static_cast<irs::PosAttr::value_t>(width));
+    return f;
   }
 
   void Unsupported(std::string_view name) {

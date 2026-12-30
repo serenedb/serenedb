@@ -373,12 +373,14 @@ SlotCounts CountSlots(const ByPhraseOptions& options) {
 PhraseQuery::Positions MakePositions(const ByPhraseOptions& options) {
   PhraseQuery::Positions positions(options.size());
   auto position = positions.begin();
-  PosAttr::value_t look_back = 0;
+  uint64_t look_back = 0;
   for (const auto& word : options) {
     position->offs_max = word.offs_max;
     position->offs_min = word.offs_min;
-    position->lead_offset = look_back += ByPhraseOptions::WidthOf(word);
-    SDB_ASSERT(look_back <= pos_limits::max());
+    look_back += ByPhraseOptions::WidthOf(word);
+    SDB_ASSERT(options.max_width() != 0 || look_back <= pos_limits::max());
+    position->lead_offset = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(look_back, pos_limits::max()));
     ++position;
   }
   return positions;
@@ -641,13 +643,15 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto boost = ctx.boost;
   if (state.Fixed()) {
     auto query = std::make_unique<FixedPhraseQuery>(
-      segment, std::move(state), std::move(positions), boost, options.slop());
+      segment, std::move(state), std::move(positions), boost, options.slop(),
+      options.max_width());
     query->SetStats(ctx.Record());
     return query;
   }
 
   auto query = std::make_unique<VariadicPhraseQuery>(
-    segment, std::move(state), std::move(positions), boost, options.slop());
+    segment, std::move(state), std::move(positions), boost, options.slop(),
+    options.max_width());
   query->SetStats(ctx.Record());
   query->client = ctx.client;
   return query;
@@ -656,6 +660,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 }  // namespace
 
 void ByPhraseOptions::CheckWidth() const {
+  if (_max_width != 0) {
+    return;
+  }
   uint64_t width = 0;
   for (const auto& info : _phrase) {
     width += WidthOf(info);
@@ -669,6 +676,36 @@ void ByPhraseOptions::CheckWidth() const {
   }
 }
 
+uint64_t ByPhraseOptions::LeastWidth() const noexcept {
+  uint64_t width = !_phrase.empty();
+  for (const auto& info : _phrase) {
+    width += info.offs_min;
+  }
+  return width;
+}
+
+void ByPhraseOptions::LimitWidth(PosAttr::value_t width) {
+  const auto least = LeastWidth();
+  if (width < least) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("maxwidth ", width,
+              " is narrower than the phrase, which spans at least ", least,
+              " positions"),
+      ERR_HINT("Positions are counted after analysis: a removed stop word "
+               "takes none, and a word split into several tokens takes one "
+               "per token."));
+  }
+  const auto slack = width - least;
+  bool exact = true;
+  for (auto& info : _phrase) {
+    info.offs_max = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(info.offs_max, uint64_t{info.offs_min} + slack));
+    exact &= info.offs_min == info.offs_max;
+  }
+  _max_width = exact ? 0 : width;
+}
+
 QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -678,6 +715,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
+  SDB_ASSERT(options().slop() == 0 || options().max_width() == 0);
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }
 

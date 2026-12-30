@@ -601,6 +601,9 @@ struct FilterPrinter {
       if (const auto slop = f.options().slop(); slop > 0) {
         node.attributes["Slop"] = absl::StrCat(slop);
       }
+      if (const auto width = f.options().max_width(); width > 0) {
+        node.attributes["MaxWidth"] = absl::StrCat(width);
+      }
       if (field_limits::valid(f.options().text())) {
         node.attributes["Verify"] = "inline";
       }

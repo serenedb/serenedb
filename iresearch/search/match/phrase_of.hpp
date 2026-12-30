@@ -50,7 +50,8 @@ auto ResolveMatcher(const Query& query, F&& f) {
     operator()<PhraseSlopMatcher<Slot, Offs, HasFreq, N, HasBoost>>(query.slop);
   } else if constexpr (M == PhraseMatch::OpenGap) {
     return f.template
-    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, N, HasBoost>>();
+    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, N, HasBoost>>(
+      query.max_width);
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template

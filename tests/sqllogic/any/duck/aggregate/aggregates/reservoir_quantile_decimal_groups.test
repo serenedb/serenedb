@@ -41,16 +41,16 @@ middle	positions
 statement error
 SELECT reservoir_quantile(v, 0.5, 0) FROM readings;
 ----
-<REGEX>:(?s).*Size of the RESERVOIR_QUANTILE sample must be bigger than 0.*
+<REGEX>:^(db error: ERROR|Binder Error): Size of the RESERVOIR_QUANTILE sample must be bigger than 0\n$
 
 
 statement error
 SELECT reservoir_quantile(v, [0.1, NULL, 0.9], 4) FROM readings;
 ----
-<REGEX>:(?s).*RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL.*
+<REGEX>:^(db error: ERROR|Binder Error): RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL\n$
 
 
 statement error
 SELECT approx_quantile(v, [0.1, NULL, 0.9]) FROM readings;
 ----
-<REGEX>:(?s).*APPROXIMATE QUANTILE parameter cannot be NULL.*
+<REGEX>:^(db error: ERROR|Binder Error): APPROXIMATE QUANTILE parameter cannot be NULL\n$

@@ -21,7 +21,7 @@ SELECT finalize(to_aggregate_state({
                       THEN [{'mean': 5::DOUBLE, 'weight': 1::DOUBLE}] END
 }, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
 ----
-<REGEX>:(?s).*Invalid approx_quantile state - the state fields cannot be NULL.*
+<REGEX>:^(db error: ERROR|Invalid Input Error): Invalid approx_quantile state - the state fields cannot be NULL\n$
 
 
 endloop
@@ -40,7 +40,7 @@ SELECT finalize(to_aggregate_state({
     ]
 }, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]));
 ----
-<REGEX>:(?s).*Invalid approx_quantile state - the centroids cannot be NULL.*
+<REGEX>:^(db error: ERROR|Invalid Input Error): Invalid approx_quantile state - the centroids cannot be NULL\n$
 
 
 endloop

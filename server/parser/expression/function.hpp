@@ -127,6 +127,9 @@ class FunctionExpression : public ParsedExpression {
   bool IsBuiltin() const noexcept {
     return reference.builtin != sdb::catalog::Kind::None;
   }
+  bool IsDivisionBySetting() const {
+    return is_operator && !reference && qualified_name.name == "/";
+  }
   bool Distinct() const noexcept { return distinct; }
   bool& DistinctMutable() noexcept { return distinct; }
   bool ExportState() const noexcept { return export_state; }

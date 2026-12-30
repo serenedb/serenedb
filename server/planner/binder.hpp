@@ -389,6 +389,7 @@ struct GlobalBinderState {
   }
 
   bool follows_types = false;
+  bool integer_division = false;
   BindingMode mode = BindingMode::STANDARD_BINDING;
   uint32_t open_calls = 0;
   idx_t bound_tables = 0;
@@ -510,6 +511,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
     global_binder_state->recorder = recorder;
   }
   void FollowTypes() { global_binder_state->follows_types = true; }
+  bool DividesIntegers() const { return global_binder_state->integer_division; }
+  void DivideIntegers(bool divides) {
+    global_binder_state->integer_division = divides;
+  }
   void Create(const sdb::catalog::Object& object) {
     global_binder_state->created = &object;
   }

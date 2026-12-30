@@ -282,6 +282,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       planner.parameter_data = *given;
     }
     planner.parameter_type_hints = stored->parameter_type_hints;
+    planner.binder->DivideIntegers(stored->integer_division);
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
     if (!planned->properties.bound_all_parameters) {

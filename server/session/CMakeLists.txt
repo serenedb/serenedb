@@ -19,7 +19,6 @@ sdb_unity_sources(
     file_opener.cpp
     log_types.cpp
     parse_iterator.cpp
-    parser_context.cpp
     prepared_statement.cpp
     prepared_statement_data.cpp
     profiler/query_profiler.cpp

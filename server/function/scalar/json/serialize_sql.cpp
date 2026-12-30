@@ -17,11 +17,14 @@
 #include "iresearch/utils/json/deserializer.hpp"
 #include "iresearch/utils/json/serializer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/tree.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/json/functions.hpp"
+#include "server/parser/expression/function.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/tableref/subquery.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -113,11 +116,17 @@ static void JsonSerializeFunction(DataChunk& args, ExpressionState& state,
   JSONBuilder builder(local_state.arena);
   JSONStringWriter writer(info.format ? JSONCommon::WRITE_PRETTY_FLAG
                                       : JSONCommon::WRITE_FLAG);
+  const ParserOptions options{
+    .division = Settings::Get<IntegerDivisionSetting>(state.GetContext())
+                  ? Division::Whole
+                  : Division::BySetting,
+    .context = state.GetContext(),
+  };
   UnaryExecutor::Execute<string_t, string_t>(
     inputs, result, [&](string_t input) {
       return JSONCommon::WriteTo(result, input.GetSize(), writer, [&] {
         try {
-          Parser parser(state.GetContext());
+          Parser parser{options};
           parser.ParseQuery(input.AsView());
 
           writer.StartObject();
@@ -204,7 +213,23 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
       throw ParserException("Error parsing json: no select node found in json");
     }
     JsonDeserializer deserializer(&stmt_json);
-    result.push_back(SelectStatement::Deserialize(deserializer));
+    auto& statement =
+      result.emplace_back(SelectStatement::Deserialize(deserializer));
+    sdb::catalog::VisitTree(
+      *statement->node,
+      {
+        .expression =
+          [](ParsedExpression& node) {
+            if (node.GetExpressionClass() == ExpressionClass::FUNCTION) {
+              auto& call = downCast<FunctionExpression>(node);
+              if (call.IsDivisionBySetting()) {
+                call.reference.builtin = sdb::catalog::Kind::ScalarFunction;
+              }
+            }
+          },
+        .relation = [](std::unique_ptr<TableRef>&) {},
+        .query = [](QueryNode&) {},
+      });
   }
 
   return result;

@@ -88,7 +88,6 @@ class RowSource;
 class SQLStatement;
 struct ActiveQueryContext;
 struct BoundStatement;
-struct ParserOptions;
 
 }  // namespace duckdb
 namespace irs::httpfs {
@@ -376,7 +375,6 @@ class ConnectionContext final
   uint64_t CurrentQueryNumber() const;
   duckdb::QueryProgress GetQueryProgress();
   duckdb::ClientProperties GetClientProperties();
-  duckdb::ParserOptions GetParserOptions();
 
   std::string_view User() const noexcept { return _user; }
   std::string_view SystemUser() const noexcept { return _system_user; }

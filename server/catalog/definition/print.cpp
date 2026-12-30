@@ -79,11 +79,11 @@
 #include "server/parser/info/create_view.hpp"
 #include "server/parser/info/grant.hpp"
 #include "server/parser/info/object_name.hpp"
-#include "server/parser/options.hpp"
 #include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -1027,9 +1027,9 @@ Printer::Printer(const Lookup& reader, bool pretty)
     _caller{&reader},
     _home{reader.Scope().place},
     _pretty{pretty},
-    _divides_integers{ConnectionContext::Get(reader.Context())
-                        .GetParserOptions()
-                        .integer_division} {}
+    _divides_integers{
+      duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(reader.Context())} {
+}
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;

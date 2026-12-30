@@ -394,14 +394,16 @@ idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
 std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   const auto tree = lambda.Copy();
   ReferToTypes(binder, *tree);
-  if (auto recorder = binder.GetRecorder()) {
-    ParsedExpressionIterator::VisitExpression<FunctionExpression>(
-      *tree, [&](const FunctionExpression& call) {
-        if (const auto* builtin = FindBuiltinCall(call)) {
-          recorder->Found(call.node, *builtin);
-        }
-      });
-  }
+  auto recorder = binder.GetRecorder();
+  ParsedExpressionIterator::VisitExpressionMutable<FunctionExpression>(
+    *tree, [&](FunctionExpression& call) {
+      if (call.IsDivisionBySetting()) {
+        SpellCall(call, binder.FindFunctions(call));
+      }
+      if (const auto* builtin = recorder ? FindBuiltinCall(call) : nullptr) {
+        recorder->Found(call.node, *builtin);
+      }
+    });
   return sdb::catalog::Printer{binder.View(), 0}.Expression(*tree);
 }
 

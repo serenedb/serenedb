@@ -1619,8 +1619,19 @@ static std::unique_ptr<ParsedExpression> TransformOperatorFunction(
   return result;
 }
 
-static std::string_view DivisionSymbol(const PEGTransformer& transformer) {
-  return transformer.options.integer_division ? "//" : "/";
+static void SettleDivision(const PEGTransformer& transformer,
+                           ParsedExpression& division) {
+  auto& call = downCast<FunctionExpression>(division);
+  switch (transformer.options.division) {
+    case Division::Exact:
+      call.reference.builtin = sdb::catalog::Kind::ScalarFunction;
+      break;
+    case Division::Whole:
+      call.SetFunctionName(Identifier{"//"});
+      break;
+    case Division::BySetting:
+      break;
+  }
 }
 
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
@@ -1636,11 +1647,10 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
     return std::make_unique<ComparisonExpression>(
       comparison, std::move(children[0]), std::move(children[1]));
   }
-  auto name = operator_name;
+  auto result = TransformOperatorFunction(operator_name, std::move(children));
   if (op == "/") {
-    name.replace(name.size() - 1, 1, DivisionSymbol(transformer));
+    SettleDivision(transformer, *result);
   }
-  auto result = TransformOperatorFunction(name, std::move(children));
   if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
     transformer.AddDepth(1);
   }
@@ -1862,11 +1872,11 @@ PEGTransformerFactory::TransformMultiplicativeExpression(
   }
   transformer.AddDepth(multiplicative_expression_tail->size());
   for (auto& factor_expr : *multiplicative_expression_tail) {
-    const auto symbol = factor_expr.op == "/"
-                          ? DivisionSymbol(transformer)
-                          : std::string_view(factor_expr.op);
-    expr =
-      InfixCall(symbol, std::move(expr), std::move(factor_expr.expression));
+    expr = InfixCall(factor_expr.op, std::move(expr),
+                     std::move(factor_expr.expression));
+    if (factor_expr.op == "/") {
+      SettleDivision(transformer, *expr);
+    }
   }
   return expr;
 }

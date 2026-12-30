@@ -138,6 +138,7 @@ class DefinitionRecorder final {
   struct Answer {
     Reference reference;
     std::string_view builtin_schema;
+    std::string_view builtin_name;
     SeenRelation seen;
     std::vector<bool> read;
     std::vector<SeenColumn> virtual_columns;

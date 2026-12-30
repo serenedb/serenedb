@@ -57,8 +57,6 @@ class Parser {
     TokenIterator& token_iterator, std::string_view query,
     idx_t& next_statement_offset);
 
-  void SetOptions(const ParserOptions& options_p) { options = options_p; }
-
   QueryCompleteness CheckCompleteness(std::string_view query);
 
   //! Tokenize a query, returning the raw tokens together with their locations

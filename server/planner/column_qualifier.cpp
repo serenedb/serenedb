@@ -848,7 +848,8 @@ void SpellCall(FunctionExpression& call, const FoundFunctions& found) {
                                                 : found.routines.front();
   const auto& name = function->header.name;
   if (call.FunctionName() != name &&
-      absl::EqualsIgnoreCase(call.FunctionName(), name)) {
+      (call.IsOperator() ||
+       absl::EqualsIgnoreCase(call.FunctionName(), name))) {
     call.GetQualifiedNameMutable().name = Identifier{name};
   }
 }

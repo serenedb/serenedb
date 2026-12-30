@@ -222,9 +222,13 @@ void DefinitionRecorder::Found(uint32_t node,
 void DefinitionRecorder::Refer(uint32_t node, Reference reference,
                                const sdb::catalog::Object& object) {
   auto& answer = _answers[node];
-  answer.builtin_schema = reference.builtin == sdb::catalog::Kind::None
-                            ? std::string_view{}
-                            : SchemaOfBuiltin(object);
+  if (reference.builtin == sdb::catalog::Kind::None) {
+    answer.builtin_schema = {};
+    answer.builtin_name = {};
+  } else {
+    answer.builtin_schema = SchemaOfBuiltin(object);
+    answer.builtin_name = object.header.name;
+  }
   answer.reference = std::move(reference);
 }
 
@@ -421,6 +425,7 @@ void DefinitionRecorder::Share() {
     if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
       to.builtin_schema = from.builtin_schema;
+      to.builtin_name = from.builtin_name;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
@@ -594,6 +599,9 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
         TakeQualifier(function, std::move(column));
       }
       if (answer.reference) {
+        if (function.IsOperator() && !answer.builtin_name.empty()) {
+          function.SetFunctionName(Identifier{answer.builtin_name});
+        }
         TakeReference(function, answer);
       } else if (!function.reference && !answer.in_tree &&
                  !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {

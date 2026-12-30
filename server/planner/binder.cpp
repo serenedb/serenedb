@@ -97,6 +97,7 @@
 #include "server/planner/table_binding.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -159,6 +160,8 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   if (!parent) {
     scope =
       &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));
+    global_binder_state->integer_division =
+      Settings::Get<IntegerDivisionSetting>(context);
     return;
   }
   scope = parent->scope;
@@ -534,8 +537,14 @@ FoundFunctions Binder::FindFunctions(
 
 FoundFunctions Binder::FindFunctions(const FunctionExpression& call,
                                      bool any_case) {
-  return FindFunctions(call.GetQualifiedName(), call.reference,
-                       WrittenArguments{call.GetArguments()},
+  const WrittenArguments arguments{call.GetArguments()};
+  if (DividesIntegers() && call.IsDivisionBySetting()) {
+    auto name = call.GetQualifiedName();
+    name.name = Identifier{"//"};
+    return FindFunctions(name, call.reference, arguments,
+                         call.GetQueryLocation(), any_case);
+  }
+  return FindFunctions(call.GetQualifiedName(), call.reference, arguments,
                        call.GetQueryLocation(), any_case);
 }
 

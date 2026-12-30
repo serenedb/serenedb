@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Compile serenedb with ftlc, for the edit-and-test loop only: CI and releases stay on clang.
+"""Compile serenedb with ftlc for local development. CI and releases use clang.
 
   scripts/ftlc.py setup             build the patched ftlc and configure build_ftlc
   scripts/ftlc.py check [FILE...]   compile errors of these files, or of the files changed against main
   scripts/ftlc.py build             the whole server: build_ftlc/bin/serenedb
 
-EXPERIMENT. ftlc has no linker: every build compiles the program from all of its sources.
+EXPERIMENT. Unchanged builds use the FTLC cache. An edit still triggers whole-program analysis.
 """
 
 import argparse
 import concurrent.futures
+import itertools
 import json
 import os
 import re
@@ -115,9 +116,8 @@ def server_defines(entries):
     raise SystemExit("no server sources in build_ftlc/compile_commands.json")
 
 
-def convert(entry, files, defines):
-    """The clang command as an ftlc command: its own C++ library, no debug or alignment flags."""
-    args = shlex.split(entry["command"])[1:]
+def flags(command, cpp, files, defines):
+    args = shlex.split(command)[1:]
     result = [
         "-w",
         "-D_REENTRANT",
@@ -150,14 +150,32 @@ def convert(entry, files, defines):
             if not OWN_LIBRARY.search(arg):
                 result.append("-I" + overlaid(arg[2:], files))
         elif not arg.startswith(DROPPED) and not arg.startswith("@"):
-            result.append(overlaid(arg, files) if arg == entry["file"] else arg)
+            result.append(arg)
         index += 1
-    if entry["file"].endswith((".cpp", ".cc")):
+    if cpp:
         result += [define for define in defines if define not in result]
     return result
 
 
-def build_ftlc():
+def group_key(entry):
+    command, separator, tail = entry["command"].rpartition(" -o ")
+    if not separator or " -c " not in tail:
+        raise ValueError(f"unexpected CMake compile command: {entry['command']}")
+    return command, entry["file"].endswith((".cpp", ".cc"))
+
+
+def convert(entry, files, defines):
+    return [*flags(*group_key(entry), files, defines), overlaid(entry["file"], files)]
+
+
+def source_groups(units, files, defines, level):
+    for key, entries in itertools.groupby(units, group_key):
+        sources = [overlaid(entry["file"], files) for entry in entries]
+        yield [level, *flags(*key, files, defines), *sources]
+    yield [level, *flags("cc", False, files, defines), str(COMPAT / "compat.c")]
+
+
+def build_ftlc(jobs):
     """Our ftlc, compiled by the released one, which takes a few seconds."""
     bootstrap = shutil.which("ftlc") or os.path.expanduser("~/.ftlc/bin/ftlc")
     if not os.path.exists(bootstrap):
@@ -165,7 +183,7 @@ def build_ftlc():
     tools, generated = FTLC.parent, WORK / "gen"
     tools.mkdir(parents=True, exist_ok=True)
     generated.mkdir(exist_ok=True)
-    flags = ["-std=c++23", "-O3", "-w", "-Isrc", f"-I{generated}"]
+    flags = ["-std=c++23", "-O3", "-w", f"-j{jobs}", "-Isrc", f"-I{generated}"]
     run([bootstrap, *flags, "src/tools/mkembed.cpp", "-o", tools / "mkembed"], cwd=SOURCE)
     run([tools / "mkembed", "src", generated], cwd=SOURCE)
     run([bootstrap, *flags, "src/tools/mkimage.cpp", "-o", tools / "mkimage"], cwd=SOURCE)
@@ -173,9 +191,9 @@ def build_ftlc():
     run([bootstrap, *flags, "src/unity.cpp", "-static", "-o", FTLC], cwd=SOURCE)
 
 
-def setup(_):
+def setup(args):
     run(["git", "submodule", "update", "--init", "--checkout", "third_party/ftlc"], cwd=ROOT)
-    build_ftlc()
+    build_ftlc(args.jobs)
     run(["cmake", "--preset", "ftlc"], cwd=ROOT)
     generate()
     make_overlay()
@@ -220,11 +238,6 @@ def check(args):
     return 1 if failed else 0
 
 
-def object_path(entry):
-    output = entry.get("output") or re.search(r" -o (\S+)", entry["command"]).group(1)
-    return WORK / "objects" / (relative(os.path.join(entry["directory"], output)).replace("/", "%") + ".o")
-
-
 def build(args):
     make_overlay()
     entries = commands()
@@ -232,32 +245,15 @@ def build(args):
     inputs = run(["ninja", "-C", BUILD, "-t", "inputs", "bin/serenedb"], capture_output=True, text=True).stdout.split()
     needed = {os.path.normpath(os.path.join(BUILD, name)) for name in inputs if name.endswith(".o")}
     units = [entry for entry in entries if os.path.normpath(os.path.join(BUILD, entry["output"])) in needed]
-    units.append(
-        {
-            "file": str(COMPAT / "compat.c"),
-            "directory": str(BUILD),
-            "output": "compat.c.o",
-            "command": f"cc -c {COMPAT / 'compat.c'}",
-        }
-    )
-    (WORK / "objects").mkdir(parents=True, exist_ok=True)
-    environment = dict(os.environ, FTLC_UNCHECKED_OBJECTS="1")
-    settings = max(path.stat().st_mtime for path in (BUILD / "compile_commands.json", FTLC, Path(__file__)))
-
-    def one(entry):
-        target = object_path(entry)
-        if target.exists() and target.stat().st_mtime > max(settings, os.path.getmtime(entry["file"])):
-            return
-        command = [FTLC, "-c", f"-O{args.optimize}", "-o", target, *convert(entry, files, defines)]
-        run(command, cwd=entry["directory"], env=environment)
-
-    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        list(pool.map(one, units))
-    response = WORK / "objects.rsp"
-    response.write_text("\n".join(str(object_path(entry)) for entry in units))
+    level = f"-O{args.optimize}"
+    groups = [shlex.join(group).replace("\\", "\\\\") for group in source_groups(units, files, defines, level)]
+    response = WORK / "serenedb.ftlcmd"
+    content = "\n".join(groups) + "\n"
+    if not response.exists() or response.read_text() != content:
+        response.write_text(content)
     (BUILD / "bin").mkdir(exist_ok=True)
-    print(f"{len(units)} files", flush=True)
-    command = [FTLC, "-w", "--cache=off", f"-O{args.optimize}", *args.flags, "-o", BUILD / "bin/serenedb", f"@{response}"]
+    print(f"{len(units) + 1} files in {len(groups)} groups", flush=True)
+    command = [FTLC, "-w", "--cache", level, f"-j{args.jobs}", *args.flags, "-o", BUILD / "bin/serenedb", response]
     server = BUILD / "bin/serened"
     server.unlink(missing_ok=True)
     server.symlink_to("serenedb")

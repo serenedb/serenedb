@@ -206,7 +206,7 @@ void GroupedAggregateHashTable::ReferToStrings(
 
 void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
   if (partitioned_append.chunk_state.string_references &&
-      string_references.EnterBlock(groups)) {
+      string_references.MayRefer(groups)) {
     absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
   }
 }
@@ -830,15 +830,17 @@ void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
 
 static void SliceDictionary(Vector& result, Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  auto entry = downCast<DictionaryBuffer>(input.BufferMutable()).GetEntryPtr();
-  if (DictionaryVector::HasCachedHashes(input)) {
-    result.Dictionary(std::move(entry), entries, count);
+  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
+  const auto& entry = dictionary.GetEntry();
+  const auto is_cached = !entry.cached_texts.expired();
+  if (is_cached && DictionaryVector::HasCachedHashes(input)) {
+    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
     return;
   }
-  result.Slice(entry->data, entries, count);
-  if (!entry->cached_texts.expired()) {
+  result.Slice(entry.data, entries, count);
+  if (is_cached) {
     downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
-      entry->cached_texts;
+      entry.cached_texts;
   }
 }
 

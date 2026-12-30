@@ -71,10 +71,11 @@ class StringReferences {
 
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
               StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
-  bool EnterBlock(const DataChunk& chunk);
+  bool MayRefer(const DataChunk& chunk) {
+    return EnterBlock(chunk) && may_refer;
+  }
   bool TryRefer(const DataChunk& chunk, const TupleDataChunkState& chunk_state,
-                const SelectionVector& append_sel, idx_t rows,
-                idx_t copied_size);
+                const SelectionVector& append_sel, idx_t rows);
   void Combine(StringReferences& other);
   void Clear();
 
@@ -83,6 +84,7 @@ class StringReferences {
   idx_t ReferredSize() const { return referred_size; }
 
  private:
+  bool EnterBlock(const DataChunk& chunk);
   void Hold(const CachedTexts& texts);
   void Release(const CachedTexts& texts);
 

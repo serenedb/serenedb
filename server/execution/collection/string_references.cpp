@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/collection/tuple_data_states.hpp"
 #include "server/execution/pipeline/executor.hpp"
@@ -129,7 +131,7 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
         return dictionary && !dictionary->cached_texts.expired() &&
                dictionary->cached_texts.owner_equal(current_block);
       })) {
-    return may_refer;
+    return true;
   }
   std::shared_ptr<const CachedTexts> first;
   TextsSample block;
@@ -148,13 +150,19 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
   may_refer = limits->AllRowsFit(
     *pipeline, seen.scanned_rows == 0 ? block : seen, row_width);
   seen.scanned_rows += block.scanned_rows;
-  return may_refer;
+  return true;
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,
                                 const TupleDataChunkState& chunk_state,
                                 const SelectionVector& append_sel,
-                                const idx_t rows, const idx_t copied_size) {
+                                const idx_t rows) {
+  if (!EnterBlock(chunk)) {
+    return false;
+  }
+  const std::span heap_sizes{FlatVector::GetData<idx_t>(chunk_state.heap_sizes),
+                             rows};
+  const auto copied_size = absl::c_accumulate(heap_sizes, idx_t{0});
   seen.added_rows += rows;
   seen.texts_size += copied_size;
   if (copied_size == 0) {
@@ -189,7 +197,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
     return false;
   }
   if (!added.empty()) {
-    if (!EnterBlock(chunk)) {
+    if (!may_refer) {
       return false;
     }
     absl::c_for_each(added, [&](const auto& texts) { Hold(*texts); });

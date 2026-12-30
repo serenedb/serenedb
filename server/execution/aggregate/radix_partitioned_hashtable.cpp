@@ -1961,6 +1961,7 @@ SinkResultType RadixPartitionedHashTable::Sink(
   optional_ptr<Vector> hashes;
   if (op.hash_column.IsValid()) {
     hashes = chunk.data[op.hash_column.GetIndex()];
+    PrefetchTextsApart(group_chunk);
   }
   return SinkGroups(context, group_chunk, hashes, input, payload_input, filter);
 }
@@ -1979,7 +1980,6 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   }
 
   if (!GetLayout().AllConstant()) {
-    PrefetchTextsApart(groups);
     lstate.ht->KeepTextHashes(groups);
   }
   if (gstate.pruning) {

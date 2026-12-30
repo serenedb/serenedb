@@ -161,14 +161,12 @@ void TupleDataCollection::ComputeHeapSizes(TupleDataChunkState& chunk_state,
   }
 
   auto references = chunk_state.string_references;
-  const std::span heap_sizes{
-    FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes), append_count};
   chunk_state.refers_to_strings =
     references &&
-    references->TryRefer(new_chunk, chunk_state, append_sel, append_count,
-                         absl::c_accumulate(heap_sizes, idx_t{0}));
+    references->TryRefer(new_chunk, chunk_state, append_sel, append_count);
   if (chunk_state.refers_to_strings) {
-    absl::c_fill(heap_sizes, 0);
+    std::fill_n(FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes),
+                append_count, 0);
   }
 }
 

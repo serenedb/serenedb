@@ -28,6 +28,7 @@ COLUMNS = {
     "few_falling": lambda i: f"a longer step {999 - i // 290}",
     "rising": lambda i: f"{i:08}" + "x" * (i % 7),
     "falling": lambda i: f"shared start {ROWS - i:08}",
+    "climbing": lambda i: None if i % 9 == 4 else f"shared start {i:08}",
     "sparse": lambda i: spread(i, tied()),
     "bytes": lambda i: bytes(rng.choice((0, 0, 255, 255, 128)) for _ in range(rng.randrange(40))),
     "ends": lambda i: rng.choice((b"\x00", b"\xff")) * rng.randrange(11, 15),

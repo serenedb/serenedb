@@ -222,6 +222,8 @@ constexpr uint64_t kFlip = std::is_same_v<Compare, LessThan> ? ~uint64_t{0} : 0;
 struct TextRank {
   uint64_t first;
   uint64_t rest;
+
+  bool operator==(const TextRank&) const = default;
 };
 
 IRS_FORCE_INLINE inline bool IsAbove(const TextRank& left,
@@ -240,6 +242,11 @@ IRS_FORCE_INLINE TextRank RankOf(const string_t& text) {
     absl::big_endian::Load64(bytes) ^ kFlip<Compare>,
     (last << 32 | size) ^ kFlip<Compare>,
   };
+}
+
+template<typename Compare>
+IRS_FORCE_INLINE bool SharesRank(const string_t& text, const string_t& best) {
+  return !text.IsInlined() && RankOf<Compare>(text) == RankOf<Compare>(best);
 }
 
 template<typename Compare>
@@ -331,19 +338,28 @@ struct StringMinMaxOperation : public StringMinMaxBase {
                           const ValidityMask& validity, idx_t begin,
                           idx_t end) {
     constexpr idx_t kFewRows = 16;
+    const auto update = [&](const Input& text) IRS_FORCE_INLINE {
+      Op::template Operation<Input, State, Op>(state, text, input);
+    };
     bool skips_rows = true;
+    bool has_seen_last = end - begin <= kBlockTexts;
     ForEachValidBlock<kBlockTexts>(
       rows, sel, validity, begin, end,
       [&](const sel_t* block, idx_t first, idx_t count) {
         const auto text = [&](idx_t row) IRS_FORCE_INLINE -> const Input& {
           return texts[block ? block[first + row] : first + row];
         };
-        const auto update = [&](idx_t row) IRS_FORCE_INLINE {
-          Op::template Operation<Input, State, Op>(state, text(row), input);
-        };
-        if (!skips_rows || !state.is_set || count < kFewRows) {
+        const bool can_skip = state.is_set && count >= kFewRows;
+        if (can_skip && !std::exchange(has_seen_last, true)) {
+          const auto last = sel.get_index(rows ? rows[end - 1] : end - 1);
+          if (validity.RowIsValid(last)) {
+            skips_rows = !SharesRank<COMPARE>(texts[last], state.value);
+            update(texts[last]);
+          }
+        }
+        if (!can_skip || !skips_rows) {
           for (idx_t row = 0; row != count; ++row) {
-            update(row);
+            update(text(row));
           }
           return;
         }
@@ -369,14 +385,14 @@ struct StringMinMaxOperation : public StringMinMaxBase {
           const idx_t row = std::countr_zero(left);
           top = IsAbove(ranks[row], ranks[top]) ? row : top;
         }
-        update(top);
+        update(text(top));
         best = RankOf<COMPARE>(state.value);
         idx_t compared = 1;
         for (left = better & ~(uint64_t{1} << top); left != 0;
              left &= left - 1) {
           const idx_t row = std::countr_zero(left);
           if (IsAbove(ranks[row], best)) {
-            update(row);
+            update(text(row));
             best = RankOf<COMPARE>(state.value);
             ++compared;
           }

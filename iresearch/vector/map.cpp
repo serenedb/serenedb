@@ -52,17 +52,18 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
     return MapInvalidReason::VALID;
   }
   const auto [offset, length] = entry.GetValue();
-  for (idx_t i = 0; i < length; i++) {
-    if (!key_validity.IsValid(offset + i)) {
-      return MapInvalidReason::NULL_KEY;
-    }
+  idx_t valid = 0;
+  while (valid < length && key_validity.IsValid(offset + valid)) {
+    valid++;
   }
-  if (length < 2) {
-    return MapInvalidReason::VALID;
+  const auto unless_duplicate =
+    valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
+  if (valid < 2) {
+    return unless_duplicate;
   }
   const auto& texts = KeyTexts();
-  if (length <= SMALL_MAP) {
-    for (idx_t i = 1; i < length; i++) {
+  if (valid <= SMALL_MAP) {
+    for (idx_t i = 1; i < valid; i++) {
       const string_t key = texts[offset + i].GetValue();
       for (idx_t j = 0; j < i; j++) {
         if (texts[offset + j].GetValue() == key) {
@@ -70,15 +71,15 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
         }
       }
     }
-    return MapInvalidReason::VALID;
+    return unless_duplicate;
   }
   seen.clear();
-  for (idx_t i = 0; i < length; i++) {
+  for (idx_t i = 0; i < valid; i++) {
     if (!seen.insert(texts[offset + i].GetValue()).second) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }
-  return MapInvalidReason::VALID;
+  return unless_duplicate;
 }
 
 MapInvalidReason MapVector::CheckMapValidity(const Vector& map, idx_t count,

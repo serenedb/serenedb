@@ -21,7 +21,9 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -45,10 +47,19 @@ bool FitsBucketTimestamp(T t) {
   }
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("timestamp out of range"));
+}
+
 template<typename T>
 timestamp_t ToBucketTimestamp(T t) {
   if constexpr (std::is_same_v<T, date_t>) {
-    return Cast::Operation<date_t, timestamp_t>(t);
+    timestamp_t result;
+    if (!TryCast::Operation(t, result)) [[unlikely]] {
+      ThrowTimestampOutOfRange();
+    }
+    return result;
   } else {
     return timestamp_t(t.value);
   }

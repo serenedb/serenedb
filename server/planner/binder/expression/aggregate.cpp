@@ -288,27 +288,21 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // all children bound successfully - collect them (with their explicit names,
   // if any) into the full argument list. The positional/named split and (for
   // legacy calls) the alias capture are resolved later, per candidate overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+  auto arguments =
+    FunctionBinder::WithNames(aggr.GetArguments(), std::move(bound_arguments));
 
   if (ordered_set_agg) {
-    const bool order_sensitive = (aggr.FunctionName() == "mode");
-    // Inject missing ordering arguments as positional arguments
-    if (aggr.GetArguments().size() < ordered_set_agg) {
-      for (auto& bound_order : bound_orders) {
-        if (order_sensitive) {
-          arguments.emplace_back(std::string(), bound_order->Copy());
-        } else {
-          arguments.emplace_back(std::string(), std::move(bound_order));
-        }
-      }
+    const bool order_sensitive = aggr.FunctionName() == "mode";
+    // Inject the missing ordering argument as the first positional argument
+    if (arguments.size() < ordered_set_agg) {
+      auto& order = bound_orders[0];
+      arguments.emplace(arguments.begin(), std::string(),
+                        order_sensitive ? order->Copy() : std::move(order));
     }
     if (!order_sensitive) {
       aggr.OrderByMutable()->orders.clear();
     }
   }
-
-  arguments =
-    FunctionBinder::WithNames(aggr.GetArguments(), std::move(bound_arguments));
 
   // Bind any sort columns, unless the aggregate is order-insensitive
   std::unique_ptr<BoundOrderModifier> order_bys;

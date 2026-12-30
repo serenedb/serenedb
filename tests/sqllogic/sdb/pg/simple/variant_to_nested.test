@@ -121,7 +121,7 @@ id	r
 26	NULL
 
 query
-SELECT id, TRY_CAST(v AS INTEGER[][]) AS r FROM variant_documents ORDER BY id;
+SELECT id, TRY_CAST(v AS INTEGER[][])::VARCHAR AS r FROM variant_documents ORDER BY id;
 ----
 id	r
 1	NULL
@@ -285,7 +285,7 @@ id	r
 5	(1,x)
 
 query
-SELECT id, v::INTEGER[][] AS r FROM (SELECT * FROM variant_documents ORDER BY id DESC) WHERE id IN (16, 21, 22);
+SELECT id, v::INTEGER[][]::VARCHAR AS r FROM (SELECT * FROM variant_documents ORDER BY id DESC) WHERE id IN (16, 21, 22);
 ----
 id	r
 22	{{4},NULL,{}}

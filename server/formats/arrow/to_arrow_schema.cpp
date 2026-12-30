@@ -14,11 +14,14 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <cstdlib>
 #include <ranges>
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/interval.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "server/formats/arrow/extension.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/arrow/variant.hpp"
@@ -47,6 +50,18 @@ std::string DecimalFormat(const LogicalType& type, ArrowFormatVersion version) {
   }();
   return absl::StrCat("d:", DecimalType::GetWidth(type), ",",
                       DecimalType::GetScale(type), ",", bits);
+}
+
+std::string ArrowTimeZone(const std::string& name) {
+  const auto offset = datetime::TimeZone::FixedOffset(name);
+  if (!offset) {
+    return name;
+  }
+  const auto minutes = std::abs(*offset) / Interval::SECS_PER_MINUTE;
+  return absl::StrCat(
+    *offset < 0 ? "-" : "+",
+    absl::Dec(minutes / Interval::MINS_PER_HOUR, absl::kZeroPad2), ":",
+    absl::Dec(minutes % Interval::MINS_PER_HOUR, absl::kZeroPad2));
 }
 
 const char* EnumFormat(const LogicalType& type) {
@@ -124,9 +139,9 @@ std::string FormatOf(const LogicalType& type, const ArrowExtension* extension,
     case LogicalTypeId::TIMESTAMP_NS:
       return "tsn:";
     case LogicalTypeId::TIMESTAMP_TZ:
-      return absl::StrCat("tsu:", options.time_zone);
+      return absl::StrCat("tsu:", ArrowTimeZone(options.time_zone));
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return absl::StrCat("tsn:", options.time_zone);
+      return absl::StrCat("tsn:", ArrowTimeZone(options.time_zone));
     case LogicalTypeId::INTERVAL:
       return "tin";
     case LogicalTypeId::SQLNULL:

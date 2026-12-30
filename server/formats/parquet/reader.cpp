@@ -466,16 +466,16 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
       "Failed to read Parquet file \"%s\": has negative number of rows",
       file_handle.GetPath());
   }
-  int64_t rows = 0;
+  uint64_t rows = 0;
   for (auto& row_group : footer->root.row_groups) {
-    row_group.first_row = static_cast<uint64_t>(rows);
-    if (row_group.num_rows < 0 ||
-        __builtin_add_overflow(rows, row_group.num_rows, &rows)) {
+    if (row_group.num_rows < 0) {
       throw InvalidInputException(
         "Failed to read Parquet file \"%s\": a row group has an invalid number "
         "of rows (%lld)",
         file_handle.GetPath(), row_group.num_rows);
     }
+    row_group.first_row = rows;
+    rows += static_cast<uint64_t>(row_group.num_rows);
   }
 
   // Try to read the GeoParquet metadata (if present)

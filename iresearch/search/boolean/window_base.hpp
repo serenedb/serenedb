@@ -170,9 +170,9 @@ class BooleanWindowBase {
   }
 
   Scratch _mask{};
-  [[no_unique_address]] utils::Need<Scored, WindowBuf<score_t>> _window;
+  [[no_unique_address]] utils::Need<Scored, WindowBuf<score_t>> _window{};
   [[no_unique_address]] utils::Need<Scored, SlackBuf<score_t, kScoreBlock, 0>>
-    _gathered;
+    _gathered{};
   doc_id_t _min = 0;
   doc_id_t _next = doc_limits::kEOF;
   doc_id_t _doc = doc_limits::kInvalid;

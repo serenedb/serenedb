@@ -44,7 +44,7 @@ static bool CanPushToChild(JoinType type, JoinRefType ref_type, idx_t child) {
       type != JoinType::LEFT) {
     return false;
   }
-  return DropsUnmatched(type, child);
+  return type != JoinType::MARK && DropsUnmatched(type, child);
 }
 
 //! Push a filter expression to a child operator

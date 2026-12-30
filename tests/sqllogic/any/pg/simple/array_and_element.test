@@ -109,6 +109,13 @@ after	before	literal	row_after
 {a,b}	{b,a}	{a,b,c}	{{x},{a}}
 
 
+query
+SELECT cardinality(ARRAY['{a,b}'::aae_tags, '{c}'::aae_tags]) AS domains, cardinality(ARRAY['1 2'::int2vector, '3 4 5'::int2vector]) AS vectors, cardinality('{a,b}'::aae_tags) AS one, cardinality(ARRAY[['a','b'],['c','d']]) AS rows;
+----
+domains	vectors	one	rows
+2	2	2	4
+
+
 statement ok
 DROP DOMAIN aae_tags;
 

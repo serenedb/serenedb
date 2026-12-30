@@ -97,7 +97,9 @@ class ColumnMerger {
 
   bool Copyable(field_id column, size_t input) const;
 
-  void Open(field_id column, ColWriter& output) const;
+  void Open(field_id column, ColWriter& output) const {
+    output.OpenColumn(column, First(column).Type(), WriterOptions(column));
+  }
 
   std::unique_ptr<MergeItem> MergeColumn(field_id column, ColWriter& output,
                                          const StagingBudget& budget = {});

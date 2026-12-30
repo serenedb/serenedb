@@ -54,8 +54,8 @@ class PartitionedTupleData {
 
  public:
   //! Get the layout of this PartitionedTupleData
-  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
-  const TupleDataLayout& GetLayout() const;
+  std::shared_ptr<TupleDataLayout> GetLayoutPtr() const { return layout_ptr; }
+  const TupleDataLayout& GetLayout() const { return *layout_ptr; }
   idx_t GetRadixBits() const { return radix_bits; }
   //! Initializes a local state for parallel partitioning that can be merged
   //! into this PartitionedTupleData
@@ -74,7 +74,9 @@ class PartitionedTupleData {
                        *FlatVector::IncrementalSelectionVector(),
                      const idx_t append_count = DConstants::INVALID_INDEX);
   void AppendRows(PartitionedTupleDataAppendState& state,
-                  TupleDataChunkState& input, idx_t count);
+                  TupleDataChunkState& input, const idx_t count) {
+    Append(state, input, count, radix_bits);
+  }
   //! Flushes any remaining data in the append state into this
   //! PartitionedTupleData
   void FlushAppendState(PartitionedTupleDataAppendState& state);
@@ -97,14 +99,16 @@ class PartitionedTupleData {
   //! TupleDataCollection
   std::unique_ptr<TupleDataCollection> GetUnpartitioned();
   //! Get the count of this PartitionedTupleData
-  idx_t Count() const;
+  idx_t Count() const { return count; }
   //! Get the size (in bytes) of this PartitionedTupleData
-  idx_t SizeInBytes() const;
+  idx_t SizeInBytes() const {
+    return data_size + stl_allocator->AllocationSize();
+  }
   //! Bytes allocated for the partitions' blocks, including their unused
   //! capacity
   idx_t GetAllocatedSizeInBytes() const;
   //! Get the number of partitions of this PartitionedTupleData
-  idx_t PartitionCount() const;
+  idx_t PartitionCount() const { return partitions.size(); }
   //! Get the count and size of the largest partition
   void GetSizesAndCounts(std::span<idx_t> partition_sizes,
                          std::span<idx_t> partition_counts) const;
@@ -167,8 +171,8 @@ class PartitionedTupleData {
   const idx_t hash_col_idx;
   const idx_t skip_bits;
 
-  idx_t count;
-  idx_t data_size;
+  idx_t count{0};
+  idx_t data_size{0};
 
   absl::Mutex lock;
   std::vector<std::unique_ptr<TupleDataCollection>> partitions;

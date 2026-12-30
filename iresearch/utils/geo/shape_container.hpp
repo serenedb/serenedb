@@ -31,10 +31,7 @@
 #include "iresearch/utils/geo/coding.hpp"
 
 class S2Polyline;
-class S2LatLngRect;
 class S2Polygon;
-class S2RegionCoverer;
-class S2PointRegion;
 
 namespace irs::geo {
 

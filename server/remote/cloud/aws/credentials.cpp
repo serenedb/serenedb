@@ -33,13 +33,15 @@
 
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
-#include "iresearch/utils/system/read_file.hpp"
+#include "iresearch/utils/string/url.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/network/http/client.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/token.hpp"
@@ -56,14 +58,12 @@ constexpr auto kProbeTimeout = std::chrono::seconds{1};
 constexpr uint32_t kMaxRoleDepth = 10;
 
 [[noreturn]] void Fail(std::string_view message) {
-  throw duckdb::IOException(std::string{message});
+  throw duckdb::IOException(message);
 }
 
 std::string Trim(std::string_view text) {
   return std::string{absl::StripAsciiWhitespace(text)};
 }
-
-using cloud::FormEncode;
 
 Sections ParseIni(std::string_view text, bool config) {
   Sections result;
@@ -141,8 +141,7 @@ class Files {
   }
 
   const Section* Find(std::string_view section) const {
-    auto it = _config.find(section);
-    return it == _config.end() ? nullptr : &it->second;
+    return irs::FindIn(_config, section);
   }
 
  private:
@@ -159,14 +158,8 @@ http::Response Send(const http::Proxy& proxy, http::Method method,
     std::min<std::chrono::milliseconds>(timeout, std::chrono::seconds{2});
   options.retries = 0;
   options.proxy = proxy;
-  const std::span<const char> piece{body};
-  std::span<const std::span<const char>> pieces;
-  if (!body.empty()) {
-    pieces = {&piece, 1};
-  }
-  return http::Fetch(
-    {.method = method, .url = url, .headers = headers, .body = pieces},
-    options);
+  return http::Fetch({.method = method, .url = url, .headers = headers}, body,
+                     options);
 }
 
 http::Response SendLocal(http::Method method, std::string_view url,
@@ -255,9 +248,7 @@ std::optional<Credentials> Instance() {
   if (host.empty()) {
     host = "http://169.254.169.254";
   }
-  while (!host.empty() && host.back() == '/') {
-    host.pop_back();
-  }
+  host.resize(url::WithoutSlashes(host).size());
   const http::Header ttl[] = {
     {"X-aws-ec2-metadata-token-ttl-seconds", "21600"}};
   auto token =
@@ -307,11 +298,11 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                       token_file, "\""));
   }
   const auto endpoint = StsEndpoint(region, profile);
-  const auto url = absl::StrCat(
-    endpoint, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=",
-    FormEncode(role_arn),
-    "&RoleSessionName=", FormEncode(SessionName(session_name)),
-    "&WebIdentityToken=", FormEncode(Trim(*token)));
+  auto url = absl::StrCat(
+    endpoint, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15");
+  url::AppendParameter(url, "RoleArn", role_arn);
+  url::AppendParameter(url, "RoleSessionName", SessionName(session_name));
+  url::AppendParameter(url, "WebIdentityToken", Trim(*token));
   auto response = Send(proxy, http::Method::Get, url, {}, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRoleWithWebIdentity for ", role_arn,
@@ -326,14 +317,14 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                        std::string_view region, std::string_view profile,
                        const http::Proxy& proxy) {
   const auto endpoint = StsEndpoint(region, profile);
-  auto body = absl::StrCat(
-    "Action=AssumeRole&Version=2011-06-15&RoleArn=", FormEncode(role_arn),
-    "&RoleSessionName=", FormEncode(SessionName(session_name)));
+  std::string body = "Action=AssumeRole&Version=2011-06-15";
+  url::AppendParameter(body, "RoleArn", role_arn);
+  url::AppendParameter(body, "RoleSessionName", SessionName(session_name));
   if (!external_id.empty()) {
-    absl::StrAppend(&body, "&ExternalId=", FormEncode(external_id));
+    url::AppendParameter(body, "ExternalId", external_id);
   }
   if (!duration.empty()) {
-    absl::StrAppend(&body, "&DurationSeconds=", FormEncode(duration));
+    url::AppendParameter(body, "DurationSeconds", duration);
   }
   const auto scheme = endpoint.find("://");
   const auto host_begin = scheme == std::string::npos ? 0 : scheme + 3;
@@ -360,12 +351,11 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
   std::vector<http::Header> headers{
     {"Host", host},
     {"Content-Type", "application/x-www-form-urlencoded; charset=utf-8"},
-    {"x-amz-date", signature.Datetime()},
-    {"x-amz-content-sha256", hash},
-    {"Authorization", signature.authorization}};
-  if (!source.session_token.empty()) {
-    headers.push_back({"x-amz-security-token", source.session_token});
-  }
+  };
+  signature.AddHeaders(source, hash,
+                       [&](std::string_view name, std::string_view value) {
+                         headers.push_back({name, value});
+                       });
   auto url = std::string{endpoint};
   if (path_begin == std::string_view::npos) {
     url += '/';
@@ -477,16 +467,7 @@ std::string SsoToken(const Files& files, std::string_view profile,
         root.AddString("refreshToken",
                        rotated.empty() ? refresh_token : rotated);
         cache.SetRoot(root);
-        const auto temporary = absl::StrCat(path, ".", ::getpid());
-        if (auto* file = std::fopen(temporary.c_str(), "w")) {
-          const auto content = cache.ToString();
-          const bool written = std::fwrite(content.data(), 1, content.size(),
-                                           file) == content.size();
-          std::fclose(file);
-          if (!written || std::rename(temporary.c_str(), path.c_str()) != 0) {
-            std::remove(temporary.c_str());
-          }
-        }
+        ReplaceFile(path, cache.ToString(), 0600);
         return token;
       }
     }
@@ -506,10 +487,9 @@ Credentials Sso(const Files& files, std::string_view profile,
   if (endpoint.empty()) {
     endpoint = absl::StrCat("https://portal.sso.", region, ".amazonaws.com");
   }
-  const auto url = absl::StrCat(
-    endpoint, "/federation/credentials?account_id=",
-    FormEncode(files.Get(profile, "sso_account_id")),
-    "&role_name=", FormEncode(files.Get(profile, "sso_role_name")));
+  auto url = absl::StrCat(endpoint, "/federation/credentials?account_id=");
+  url::AppendEncoded(url, files.Get(profile, "sso_account_id"));
+  url::AppendParameter(url, "role_name", files.Get(profile, "sso_role_name"));
   const http::Header headers[] = {{"x-amz-sso_bearer_token", token}};
   auto response = Send(proxy, http::Method::Get, url, headers, {}, kTimeout);
   if (response.status != 200) {
@@ -944,7 +924,5 @@ std::shared_ptr<Provider> SharedProvider(const ChainOptions& options) {
   }
   return slot;
 }
-
-Provider& DefaultProvider() { return *SharedProvider({}); }
 
 }  // namespace irs::aws

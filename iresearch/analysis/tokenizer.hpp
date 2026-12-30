@@ -31,6 +31,7 @@
 #include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -252,8 +253,7 @@ class TypedTokenizer : public Tokenizer {
   using Tokenizer::Tokenizer;
 
   template<typename Self = Impl>
-  static ptr Make(const typename Self::Options& options,
-                  const MakeContext& ctx) {
+  static ptr Make(const Self::Options& options, const MakeContext& ctx) {
     if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
                                           const MakeContext&>) {
       return std::make_unique<Self>(options, ctx);

@@ -22,9 +22,15 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/cross_product.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/limit.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/query_node/select.hpp"
 
 namespace duckdb {
@@ -391,11 +397,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   if (statement.need_prune) {
     D_ASSERT(root);
     std::vector<std::unique_ptr<Expression>> prune_expressions;
-    for (idx_t i = 0; i < statement.column_count; i++) {
-      prune_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        projection.expressions[i]->GetReturnType(),
-        ColumnBinding(statement.projection_index, ProjectionIndex(i))));
-    }
+    AppendColumnRefs(
+      prune_expressions, statement.projection_index,
+      std::span{projection.expressions}.first(statement.column_count));
     auto prune = std::make_unique<LogicalProjection>(
       statement.prune_index, std::move(prune_expressions));
     prune->AddChild(std::move(root));

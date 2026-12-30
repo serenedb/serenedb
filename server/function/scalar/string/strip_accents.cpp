@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"

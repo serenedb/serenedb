@@ -56,8 +56,10 @@ struct IcebergColumnDefinition {
     std::string_view name) const;
   optional_ptr<const IcebergColumnDefinition> GetChild(idx_t index) const;
   const std::vector<std::unique_ptr<IcebergColumnDefinition>>& GetChildren()
-    const;
-  idx_t GetChildCount() const;
+    const {
+    return children;
+  }
+  idx_t GetChildCount() const { return children.size(); }
   void RewriteType();
 
  private:

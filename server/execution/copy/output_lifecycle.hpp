@@ -29,7 +29,7 @@ enum class CopyOutputOwnership : uint8_t {
 
 class CopyOutputLifecycle {
  public:
-  explicit CopyOutputLifecycle(ClientContext& context);
+  explicit CopyOutputLifecycle(ClientContext& context_p) : context(context_p) {}
   ~CopyOutputLifecycle();
 
  public:

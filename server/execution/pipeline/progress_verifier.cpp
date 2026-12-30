@@ -21,6 +21,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -94,17 +95,14 @@ static std::string FormatProgress(const ProgressData& progress) {
 ProgressVerifier::PipelineTrace& ProgressVerifier::GetTrace(
   Pipeline& pipeline) {
   absl::MutexLock guard(lock);
-  auto entry = traces.find(&pipeline);
-  if (entry != traces.end()) {
-    return *entry->second;
+  auto [entry, added] = traces.try_emplace(&pipeline);
+  auto& trace = entry->second;
+  if (added) {
+    trace.source_name = OperatorName(*pipeline.GetSource());
+    trace.sink_name =
+      pipeline.GetSink() ? OperatorName(*pipeline.GetSink()) : "NONE";
   }
-  auto trace = std::make_unique<PipelineTrace>();
-  trace->source_name = OperatorName(*pipeline.GetSource());
-  trace->sink_name =
-    pipeline.GetSink() ? OperatorName(*pipeline.GetSink()) : "NONE";
-  auto& result = *trace;
-  traces[&pipeline] = std::move(trace);
-  return result;
+  return trace;
 }
 
 void ProgressVerifier::Sample(Pipeline& pipeline, PipelineTrace& trace,
@@ -164,11 +162,10 @@ void ProgressVerifier::OnReset(Pipeline& pipeline) {
   optional_ptr<PipelineTrace> trace;
   {
     absl::MutexLock guard(lock);
-    auto entry = traces.find(&pipeline);
-    if (entry == traces.end()) {
-      return;
-    }
-    trace = entry->second.get();
+    trace = irs::FindIn(traces, &pipeline);
+  }
+  if (!trace) {
+    return;
   }
   absl::MutexLock guard(trace->lock);
   if (trace->run.samples.empty() && !trace->run.early_exit) {
@@ -384,12 +381,11 @@ std::string ProgressVerifier::Finalize(
     optional_ptr<PipelineTrace> trace;
     {
       absl::MutexLock guard(lock);
-      auto entry = traces.find(pipeline.get());
-      if (entry == traces.end()) {
-        // the source of this pipeline never produced any data
-        continue;
-      }
-      trace = entry->second.get();
+      trace = irs::FindIn(traces, pipeline.get());
+    }
+    if (!trace) {
+      // the source of this pipeline never produced any data
+      continue;
     }
     absl::MutexLock guard(trace->lock);
     Sample(*pipeline, *trace, true);
@@ -398,7 +394,7 @@ std::string ProgressVerifier::Finalize(
   {
     absl::MutexLock guard(lock);
     for (auto& entry : traces) {
-      all_traces.push_back(*entry.second);
+      all_traces.emplace_back(entry.second);
     }
   }
   for (auto& trace : all_traces) {

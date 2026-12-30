@@ -19,11 +19,6 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-struct PipelineRenderNode;
-
 class GRAPHVIZTreeRenderer : public TreeRenderer {
  public:
   explicit GRAPHVIZTreeRenderer() {}

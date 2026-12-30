@@ -70,10 +70,6 @@ std::string FunctionAttributes::SearchPath() const {
   return absl::StrCat(" ", change.ToString());
 }
 
-std::string FunctionAttributes::ToString() const {
-  return absl::StrCat(Flags(), SearchPath());
-}
-
 std::string ParsedFunction::Arguments(Type type,
                                       std::string_view before_default) const {
   using Mode = sdb::catalog::Parameter::Mode;

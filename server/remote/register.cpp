@@ -166,7 +166,7 @@ void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind) {
                     [&](const auto& known) { return known.name == name; });
   SDB_ASSERT(wrapper != pg::kForeignDataWrappers.end());
   auto definition = std::make_shared<WrapperDefinition>();
-  definition->source = std::move(kind);
+  definition->source = kind;
   loader.Add(Kind::Wrapper, name, definition, static_cast<Oid>(wrapper->oid));
   AddSourceSecret(loader, definition->source);
   if (definition->source.dialect) {

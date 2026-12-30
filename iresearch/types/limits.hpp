@@ -35,9 +35,9 @@ struct NumericLimits {
              ? std::numeric_limits<T>::infinity()
              : std::numeric_limits<T>::max();
   }
-  static constexpr bool IsSigned() { return std::is_signed<T>::value; }
+  static constexpr bool IsSigned() { return std::is_signed_v<T>; }
   static constexpr bool IsIntegral() {
-    return std::is_integral<T>::value || std::is_enum<T>::value;
+    return std::is_integral_v<T> || std::is_enum_v<T>;
   }
   static constexpr idx_t Digits();
 };

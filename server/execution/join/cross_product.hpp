@@ -59,7 +59,9 @@ class PhysicalCrossProduct : public CachingPhysicalOperator {
  public:
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
   std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources()
-    const override;
+    const override {
+    return children[0].get().GetSources();
+  }
 };
 
 class CrossProductExecutor {

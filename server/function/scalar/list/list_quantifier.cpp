@@ -33,13 +33,6 @@ std::unique_ptr<FunctionData> BindQuantifier(BindScalarFunctionInput& input) {
     input.GetClientContext(), input.GetBoundFunction(), input.GetArguments());
 }
 
-LogicalType BindQuantifierLambda(ClientContext&,
-                                 std::span<const LogicalType> child_types,
-                                 idx_t parameter_idx,
-                                 optional_ptr<BindLambdaContext>) {
-  return LambdaFunctions::BindBinaryChildren(child_types, parameter_idx);
-}
-
 std::string QuantifierToString(FunctionToStringInput& input) {
   return downCast<BoundLambdaExpression>(input.GetChild(1))
     .LambdaExpr()
@@ -47,17 +40,9 @@ std::string QuantifierToString(FunctionToStringInput& input) {
 }
 
 ScalarFunction MakeQuantifier(scalar_function_t execute) {
-  ScalarFunction function({}, LogicalType::BOOLEAN, execute, BindQuantifier,
-                          nullptr, LambdaFunctions::ListLambdaInitLocalState);
-  function.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("lambda", LogicalType::LAMBDA);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  function.SetSerializeCallback(ListLambdaBindData::Serialize);
-  function.SetDeserializeCallback(ListLambdaBindData::Deserialize);
-  function.SetBindLambdaCallback(BindQuantifierLambda);
+  auto function = LambdaFunctions::ForElements(
+    LogicalType::BOOLEAN, std::move(execute), BindQuantifier);
   function.SetToStringCallback(QuantifierToString);
-  function.SetFallible();
   return function;
 }
 

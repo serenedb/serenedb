@@ -140,7 +140,7 @@ void DisableProfiling(ClientContext& context, TableFunctionInput&, DataChunk&) {
 }  // namespace
 
 void RegisterProfiling(BuiltinFunctions& builtins) {
-  const auto enable = [](LogicalType metrics) {
+  const auto enable = [](const LogicalType& metrics) {
     FunctionSignature signature;
     if (metrics.id() == LogicalTypeId::VARCHAR) {
       signature.AddParameter("metrics", metrics, Value{metrics});

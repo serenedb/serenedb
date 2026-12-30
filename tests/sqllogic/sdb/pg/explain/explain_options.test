@@ -31,16 +31,7 @@ query
 EXPLAIN (COSTS OFF, FORMAT json) SELECT b FROM exo_t;
 ----
 QUERY PLAN
-[
-    {
-        "name": "IRESEARCH_SCAN",
-        "children": [],
-        "extra_info": {
-            "Table": "exo_t",
-            "Projections": "b"
-        }
-    }
-]
+[\n    {\n        "name": "IRESEARCH_SCAN",\n        "children": [],\n        "extra_info": {\n            "Table": "exo_t",\n            "Projections": "b"\n        }\n    }\n]
 
 
 query

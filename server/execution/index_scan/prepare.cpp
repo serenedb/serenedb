@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/cleanup/cleanup.h>
-
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/plan/profile.hpp"
@@ -73,40 +71,33 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
   if (!g.stats_stage) {
     return true;
   }
-  if (!g.stats_barrier.Released()) {
-    absl::Cleanup abandon = [&g] { g.stats_barrier.Abandon(); };
-    for (;;) {
-      const auto seg = g.prepare_next.fetch_add(1, std::memory_order_relaxed);
-      if (seg >= g.total_segments) {
-        break;
-      }
-      EnsureSegmentQuery(g, &l, seg);
-      SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
-        if (seg + 1 == g.total_segments) {
-          THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-        }
-      }
-      if (g.stats_barrier.Arrive()) {
-        if (g.collector) {
-          const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
-          g.collector->Finish();
-          if (g.profile) {
-            g.profile->AddStats(ElapsedTicks(start));
-          }
-          if (g.ScanExplain()) {
-            g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
-          }
-        }
-        g.stats_barrier.Release(input);
+  const auto prepare = [&] {
+    const auto seg = g.stats.next.fetch_add(1, std::memory_order_relaxed);
+    if (seg >= g.total_segments) {
+      return StagePiece::NoneLeft;
+    }
+    g.client_context->InterruptCheck();
+    EnsureSegmentQuery(g, &l, seg);
+    SDB_IF_FAILURE("scan_prepare_fails_last_segment") {
+      if (seg + 1 == g.total_segments) {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }
     }
-    std::move(abandon).Cancel();
-    if (g.stats_barrier.Park(input)) {
-      return false;
+    return StagePiece::Done;
+  };
+  const auto finish = [&] {
+    if (g.collector) {
+      const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
+      g.collector->Finish();
+      if (g.profile) {
+        g.profile->AddStats(ElapsedTicks(start));
+      }
+      if (g.ScanExplain()) {
+        g.filter->ExplainStats(g.collector->Get(), g.explain_stats);
+      }
     }
-    g.stats_barrier.Wait();
-  }
-  return !g.stats_barrier.Failed();
+  };
+  return RunStage(input, g.stats, l.in_stage, prepare, finish);
 }
 
 }  // namespace sdb::connector

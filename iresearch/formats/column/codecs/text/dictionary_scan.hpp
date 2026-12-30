@@ -28,6 +28,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <bitset>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -39,6 +40,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/dictionary_block.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
 #include "iresearch/formats/column/codecs/numeric/plain.hpp"
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
@@ -83,6 +85,10 @@ class RowCodes {
         _runs.emplace(codes, frames, h.codes);
       }
     });
+  }
+
+  numeric::RunsReader<uint32_t>* Runs() noexcept {
+    return _runs ? &*_runs : nullptr;
   }
 
   template<typename F>
@@ -342,6 +348,27 @@ class FilterVerdicts {
 
   bool MostlyFiltered(uint32_t entries) const noexcept {
     return _filtered * 2 >= entries;
+  }
+
+  idx_t DropRejected(std::span<uint32_t> counts) const {
+    idx_t dropped = 0;
+    if (_ranged) {
+      for (const auto part :
+           {counts.first(_range.lo), counts.subspan(_range.hi)}) {
+        dropped += absl::c_accumulate(part, idx_t{0});
+        absl::c_fill(part, 0);
+      }
+      if (_hole != kNoHole) {
+        dropped += std::exchange(counts[_hole], 0);
+      }
+      return dropped;
+    }
+    for (size_t e = 0; e < counts.size(); ++e) {
+      const uint32_t rejected = _verdicts[e] == kAccepted ? 0 : counts[e];
+      dropped += rejected;
+      counts[e] -= rejected;
+    }
+    return dropped;
   }
 
   void ListAccepted(uint32_t first, std::vector<uint32_t>& entries) const {
@@ -801,19 +828,106 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     return kMeasuresCodes<Leaf> && !Ready() && (few || !WillBeCached());
   }
 
-  template<typename Before>
-  uint32_t Bound(Before before) {
-    if constexpr (requires { entries.leaf->Bound(entries, before); }) {
-      if (!Ready() && entries.header.entry_count > kFirstEntry) {
+  EntryRange Find(std::string_view key) {
+    return Find(key, kFirstEntry, entries.header.entry_count);
+  }
+
+  EntryRange Find(std::string_view key, uint32_t first, uint32_t end) {
+    if (first >= end) {
+      return {end, end};
+    }
+    if constexpr (requires { entries.leaf->Find(entries, key, first, end); }) {
+      if (!Ready()) {
         entries.Open();
-        return entries.leaf->Bound(entries, before);
+        return entries.leaf->Find(entries, key, first, end);
       }
     } else {
       EnsureDictionary();
     }
-    return static_cast<uint32_t>(PartitionIndex(
-      1, entries.header.entry_count,
-      [&](size_t e) { return before(entries.values[e].AsView()); }));
+    const auto lower = static_cast<uint32_t>(PartitionIndex(
+      first, end, [&](size_t e) { return entries.values[e].AsView() < key; }));
+    const bool equal = lower < end && entries.values[lower].AsView() == key;
+    return {lower, lower + equal};
+  }
+
+  void FindSorted(std::span<const string_t> keys, uint32_t first, uint32_t end,
+                  uint32_t* found) {
+    if (keys.empty()) {
+      return;
+    }
+    const auto middle = keys.size() / 2;
+    const auto [lower, upper] = Find(keys[middle].AsView(), first, end);
+    found[middle] = lower != upper ? lower : 0;
+    FindSorted(keys.first(middle), first, lower, found);
+    FindSorted(keys.subspan(middle + 1), upper, end, found + middle + 1);
+  }
+
+  void FindUnsorted(std::span<const string_t> keys,
+                    std::span<const uint8_t> counts, uint8_t most,
+                    uint32_t* found) {
+    EnsureDictionary();
+    std::fill_n(found, keys.size(), 0);
+    std::bitset<256> sizes;
+    for (const auto& key : keys) {
+      sizes.set(key.GetSize() % sizes.size());
+    }
+    for (uint32_t e = kFirstEntry; e < entries.header.entry_count; ++e) {
+      const auto& value = entries.values[e];
+      if (counts[e] == 0 || counts[e] > most ||
+          !sizes.test(value.GetSize() % sizes.size())) {
+        continue;
+      }
+      const auto at = PartitionIndex(0, keys.size(),
+                                     [&](size_t i) { return keys[i] < value; });
+      if (at < keys.size() && keys[at] == value) {
+        found[at] = e;
+      }
+    }
+  }
+
+  bool TouchesHalf(std::span<const duckdb::sel_t> read) const {
+    uint64_t bytes = 0;
+    uint32_t end = kFirstEntry;
+    for (const auto e : read) {
+      if (e >= end) {
+        const auto f = entries.FrameOf(e);
+        end = entries.FrameEnd(f);
+        bytes += entries.frames[f].raw_len;
+      }
+    }
+    return 2 * bytes >= entries.header.raw_bytes;
+  }
+
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t,
+                   duckdb::Vector& result) {
+    entries.OpenFrames();
+    const auto count = read.size();
+    const uint64_t span = read.back() - read.front() + 1;
+    const bool sparse =
+      entries.decoded_count == 0 && count * kChainRestart <= span;
+    const bool singly = sparse && Sorted(Leaf::kCodec);
+    const bool decodes = !Ready() && room && !singly && TouchesHalf(read);
+    if (Ready() || decodes || !sparse) {
+      Write(
+        {.count = count, .span = count, .decodes = decodes},
+        [&](idx_t i) IRS_FORCE_INLINE { return read[i]; },
+        [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
+      return;
+    }
+    if constexpr (kReadsChains<Leaf>) {
+      entries.Open();
+    } else {
+      Allocate();
+    }
+    const idx_t nulls = read.front() == kNullEntry;
+    if (nulls != 0) {
+      duckdb::FlatVector::SetNull(result, 0, true);
+    }
+    entries.sparse_frame = kNoFrame;
+    entries.leaf->Select(entries, result, nulls, count - nulls,
+                         SelectedEntries{.first = 0,
+                                         .end = entries.header.entry_count,
+                                         .rows = read.data() + nulls});
   }
 
   uint32_t EmptyEntry() {
@@ -834,28 +948,17 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   }
 
   uint32_t Lower(std::string_view key) final {
-    if (key.empty()) {
-      return kFirstEntry;
-    }
-    return Bound([&](std::string_view v) { return v < key; });
+    return key.empty() ? kFirstEntry : Find(key).lo;
   }
 
-  uint32_t Upper(std::string_view key) final {
-    return Bound([&](std::string_view v) { return v <= key; });
-  }
+  uint32_t Upper(std::string_view key) final { return Find(key).hi; }
 
   EntryRange Equal(std::string_view key) final {
     if (key.empty()) {
       const auto empty = EmptyEntry();
       return {empty, std::min(empty + 1, entries.header.entry_count)};
     }
-    bool found = false;
-    const auto entry = Bound([&](std::string_view v) {
-      const auto order = v.compare(key);
-      found = found || order == 0;
-      return order < 0;
-    });
-    return {entry, entry + found};
+    return Find(key);
   }
 
   bool Resolve(duckdb::FilterExecutor& filter, FilterVerdicts& verdicts) {
@@ -1133,6 +1236,34 @@ struct Outputs {
             IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
   }
 
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t wanted_of_block,
+                   duckdb::Vector& result) {
+    auto& entries = strings.entries;
+    if (3 * wanted_of_block >= 2 * entries.header.entry_count) {
+      Whole();
+    }
+    if (Ready()) {
+      Write(
+        {.count = read.size(), .span = read.size()},
+        [&](idx_t i) IRS_FORCE_INLINE { return read[i]; },
+        [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
+      return;
+    }
+    if (!strings.Ready() && !kMeasuresCodes<Leaf>) {
+      strings.Allocate();
+    }
+    const idx_t nulls = read.front() == strings.kNullEntry;
+    if (nulls != 0) {
+      duckdb::FlatVector::SetNull(result, 0, true);
+    }
+    entries.template Derive<O>(
+      read.size() - nulls,
+      SelectedEntries{
+        .first = 0, .end = read.back() + 1, .rows = read.data() + nulls},
+      column.Args(), result,
+      duckdb::FlatVector::GetDataMutable<Value>(result) + nulls);
+  }
+
   IRS_NO_INLINE void DeriveAll(bool few = false) {
     if constexpr (!kFromSizes<Leaf, O>) {
       if (!strings.ReadsEncoded(few) || !HeadsSave()) {
@@ -1176,7 +1307,7 @@ struct Outputs {
 };
 
 template<typename Dictionary>
-struct DictionaryScan final : SegmentScanState {
+struct DictionaryScan final : DictionaryBlock {
   using Leaf = typename Dictionary::Leaf;
   using Fetch = DictionaryFetch<Leaf>;
   using Entries = Outputs<Leaf, ColumnOutput::Values>;
@@ -1191,26 +1322,34 @@ struct DictionaryScan final : SegmentScanState {
       dict_count{dictionary.Strings().entries.header.entry_count},
       streams{dictionary.Strings().entries.streams} {}
 
+  RowCodes& CodeFrames() {
+    if (!code_frames) {
+      const auto& entries = dictionary.Strings().entries;
+      code_frames.emplace(entries.base, entries.header);
+    }
+    return *code_frames;
+  }
+
   const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
     if (!code_sel || code_sel_size < count) {
       code_sel_size = count;
       code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
-    if (!code_frames) {
-      const auto& entries = dictionary.Strings().entries;
-      code_frames.emplace(entries.base, entries.header);
-    }
-    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
-    duckdb::sel_t max_code = 0;
+    CodeFrames().Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    batch_max = LargestCode(codes, count);
+    return *code_sel;
+  }
+
+  duckdb::sel_t LargestCode(const duckdb::sel_t* codes, idx_t count) const {
+    duckdb::sel_t largest = 0;
     for (idx_t i = 0; i < count; ++i) {
-      max_code = std::max(max_code, codes[i]);
+      largest = std::max(largest, codes[i]);
     }
-    if (max_code >= dict_count) [[unlikely]] {
+    if (largest >= dict_count) [[unlikely]] {
       ThrowCorrupted("text", "dictionary code is out of range");
     }
-    batch_max = max_code;
-    return *code_sel;
+    return largest;
   }
 
   void ScanFlat(const ColumnScanState& state, duckdb::Vector& result,
@@ -1314,11 +1453,7 @@ struct DictionaryScan final : SegmentScanState {
       [](idx_t i) { return i; }, result);
   }
 
-  void Filter(const ColumnScanState& state, duckdb::Vector& result,
-              idx_t vector_count, duckdb::SelectionVector& sel,
-              idx_t& sel_count, duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(!streams);
-    const bool dense = sel_count * 4 >= vector_count;
+  void Judge(duckdb::TableFilterState& filter_state, bool dense) {
     const bool every_entry = !filter_state.can_throw;
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
@@ -1334,6 +1469,15 @@ struct DictionaryScan final : SegmentScanState {
     } else if (every_entry && verdicts.Lazy() && dense) {
       FilterEveryEntry(filter);
     }
+  }
+
+  void Filter(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t vector_count, duckdb::SelectionVector& sel,
+              idx_t& sel_count, duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!streams);
+    const bool dense = sel_count * 4 >= vector_count;
+    auto& strings = dictionary.Strings();
+    Judge(filter_state, dense);
     const bool lazy = verdicts.Lazy();
     if (!lazy && verdicts.Matches() == 0) {
       sel_count = 0;
@@ -1409,6 +1553,91 @@ struct DictionaryScan final : SegmentScanState {
     auto& values = dictionary.Whole()->data;
     if (!dictionary.Strings().FilterContaining(filter, verdicts)) {
       FilterValues(values, dict_count, filter, verdicts);
+    }
+  }
+
+  uint32_t EntryCount() const noexcept final { return dict_count; }
+
+  uint64_t TextBytes() noexcept final {
+    return dictionary.Strings().entries.header.raw_bytes;
+  }
+
+  void CountRows(idx_t start, idx_t count, const duckdb::SelectionVector* rows,
+                 idx_t row_count, uint32_t* counts) final {
+    if (rows && row_count * (STANDARD_VECTOR_SIZE / kSparseRows) <= count) {
+      CodeFrames().Visit([&](auto& codes) {
+        for (idx_t i = 0; i < row_count; ++i) {
+          const auto next =
+            i + 1 < row_count ? start + rows->get_index(i + 1) : kNoRow;
+          const auto code = codes.Fetch(start + rows->get_index(i), next);
+          LargestCode(&code, 1);
+          ++counts[code];
+        }
+      });
+      return;
+    }
+    if (auto* runs = rows ? nullptr : CodeFrames().Runs()) {
+      CountRuns(*runs, start, start + count, counts);
+      return;
+    }
+    const auto* codes = Codes(start, count).data();
+    if (rows) {
+      for (idx_t i = 0; i < row_count; ++i) {
+        ++counts[codes[rows->get_index(i)]];
+      }
+    } else {
+#pragma clang loop unroll_count(8)
+      for (idx_t i = 0; i < count; ++i) {
+        ++counts[codes[i]];
+      }
+    }
+  }
+
+  void CountRuns(numeric::RunsReader<uint32_t>& reader, uint64_t row,
+                 uint64_t end, uint32_t* counts) const {
+    SDB_ASSERT(end - row <= STANDARD_VECTOR_SIZE);
+    duckdb::sel_t codes[STANDARD_VECTOR_SIZE];
+    while (row != end) {
+      const auto runs = reader.RunsAt(row);
+      const auto stop =
+        static_cast<uint32_t>(std::min(runs.end, end) - runs.begin);
+      const auto last = GallopIndex(0, runs.ends.size() - 1, [&](size_t run) {
+        return runs.ends[run] < stop;
+      });
+      reader.RunValues(runs.first, {}, last + 1, codes);
+      LargestCode(codes, last + 1);
+      auto begin = static_cast<uint32_t>(row - runs.begin);
+      for (size_t run = 0; run != last; ++run) {
+        counts[codes[run]] += runs.ends[run] - begin;
+        begin = runs.ends[run];
+      }
+      counts[codes[last]] += stop - begin;
+      row = runs.begin + stop;
+    }
+  }
+
+  idx_t FilterEntries(duckdb::TableFilterState& filter_state) final {
+    Judge(filter_state, true);
+    return verdicts.Matches();
+  }
+
+  idx_t DropRejected(std::span<uint32_t> counts) const final {
+    return verdicts.DropRejected(counts.first(dict_count));
+  }
+
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t wanted_of_block,
+                   duckdb::Vector& result) final {
+    dictionary.ReadEntries(read, wanted_of_block, result);
+  }
+
+  void FindEntries(std::span<const string_t> keys,
+                   std::span<const uint8_t> counts, uint8_t most,
+                   uint32_t* found) final {
+    auto& strings = dictionary.Strings();
+    if (strings.sorted) {
+      strings.FindSorted(keys, Entries::kFirstEntry, dict_count, found);
+    } else {
+      strings.FindUnsorted(keys, counts, most, found);
     }
   }
 

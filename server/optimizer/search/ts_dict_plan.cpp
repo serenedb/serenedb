@@ -60,6 +60,7 @@
 #include "server/catalog/tokenizer/pool.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index_scan/bind.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_query_codec.hpp"
@@ -981,24 +982,20 @@ struct TsDictFacetKey {
 // (indexed keyword columns/expressions of ONE scan over the target),
 // aggregates (count_star, or count(<front key column>) on a NOT NULL
 // key), WHERE claimability dry-run, then emission: scan term/count
-// columns, grouping-set collapse, aggregate rewrite, projection rebuild.
+// columns, grouping-set collapse, aggregate rewrite.
 class TsDictFacetPushdown {
  public:
-  TsDictFacetPushdown(std::unique_ptr<duckdb::LogicalOperator>& plan,
-                      duckdb::optional_ptr<duckdb::LogicalOperator> parent,
-                      duckdb::LogicalOperator& root, PlanIndex& index,
+  TsDictFacetPushdown(duckdb::LogicalAggregate& aggr,
+                      const duckdb::LogicalOperator& root, PlanIndex& index,
                       duckdb::LogicalGet& target,
                       duckdb::LogicalFilter* where_filter,
-                      duckdb::Binder& binder, duckdb::ClientContext& context)
-    : _plan{plan},
-      _parent{parent},
-      _root{root},
+                      duckdb::ClientContext& context)
+    : _root{root},
       _plan_index{index},
       _target{target},
       _where{where_filter},
-      _binder{binder},
       _context{context},
-      _aggr{irs::utils::downCast<duckdb::LogicalAggregate>(*plan)},
+      _aggr{aggr},
       _multi_set{_aggr.grouping_sets.size() > 1},
       _found{index.Scan(target.table_index)} {}
 
@@ -1026,7 +1023,6 @@ class TsDictFacetPushdown {
   void EmitScanColumns();
   void CollapseGroupingSets();
   void RewriteAggregates();
-  void RebuildProjection();
   std::unique_ptr<duckdb::Expression> MakeCountRef(size_t g) const {
     return std::make_unique<duckdb::BoundColumnRefExpression>(
       duckdb::Identifier{_cols[g].count_name}, duckdb::LogicalType::INTEGER,
@@ -1034,13 +1030,10 @@ class TsDictFacetPushdown {
   }
   bool NotNull() const { return !_keys.front().nullable; }
 
-  std::unique_ptr<duckdb::LogicalOperator>& _plan;
-  duckdb::optional_ptr<duckdb::LogicalOperator> _parent;
-  duckdb::LogicalOperator& _root;
+  const duckdb::LogicalOperator& _root;
   PlanIndex& _plan_index;
   duckdb::LogicalGet& _target;
   duckdb::LogicalFilter* _where;
-  duckdb::Binder& _binder;
   duckdb::ClientContext& _context;
   duckdb::LogicalAggregate& _aggr;
   const bool _multi_set;
@@ -1049,7 +1042,6 @@ class TsDictFacetPushdown {
   PlannedScan* _found;
   std::vector<TsDictFacetKey> _keys;
   std::vector<FacetCols> _cols;
-  std::vector<duckdb::LogicalType> _old_types;
 };
 
 // True if the expression tree contains a TSQUERY-typed node, i.e. an
@@ -1205,9 +1197,9 @@ std::unique_ptr<duckdb::Expression> BuildKeywordTsDictAggregate(
 // `SELECT col, count(*) FROM idx GROUP BY col` over a keyword NOT NULL column
 // is a facet: the groups are exactly the field's live terms and each group's
 // size is the term's live doc count. The group key is repointed at the term
-// column, every count(*) / count(col) becomes sum(term_count) (the user's own
-// GROUP BY merges the per-segment rows), and a projection above casts the sums
-// back to count's BIGINT. A bare GROUP BY with no aggregates converts too.
+// column and every count(*) / count(col) adds up term_count (the user's own
+// GROUP BY merges the per-segment rows). A bare GROUP BY with no aggregates
+// converts too.
 bool TsDictFacetPushdown::ShapeOk() const {
   if (!_multi_set) {
     return _aggr.groups.size() == 1;
@@ -1312,7 +1304,7 @@ bool TsDictFacetPushdown::ResolveKeys() {
 
 // count_star always converts; a single-set facet additionally accepts
 // count(<front key column>) on a NOT NULL key (it counts NULL rows as
-// zero, which only matches sum(term_count) when there are none).
+// zero, which only matches the added term_count when there are none).
 bool TsDictFacetPushdown::AggregatesOk() const {
   for (const auto& expr : _aggr.expressions) {
     if (expr->GetExpressionClass() !=
@@ -1391,9 +1383,7 @@ void TsDictFacetPushdown::CollapseGroupingSets() {
 }
 
 void TsDictFacetPushdown::RewriteAggregates() {
-  irs::containers::ReserveMore(_old_types, _aggr.expressions.size());
   for (auto& expr : _aggr.expressions) {
-    _old_types.push_back(expr->GetReturnType());
     std::unique_ptr<duckdb::Expression> child;
     if (_aggr.groups.size() == 1) {
       child = MakeCountRef(0);
@@ -1406,65 +1396,11 @@ void TsDictFacetPushdown::RewriteAggregates() {
       }
       child = std::move(coalesce);
     }
-    expr = BuildTsDictAggregate(_context, "sum", std::move(child));
+    expr = duckdb::CountFunctionBase::AddCounts(std::move(child));
   }
   _aggr.group_stats.clear();
   _aggr.group_stats.resize(_aggr.groups.size());
   _aggr.ResolveOperatorTypes();
-}
-
-void TsDictFacetPushdown::RebuildProjection() {
-  if (_old_types.empty()) {
-    return;
-  }
-  const auto ngroups = _aggr.groups.size();
-  std::vector<std::unique_ptr<duckdb::Expression>> proj_exprs;
-  proj_exprs.reserve(ngroups + _old_types.size());
-  proj_exprs.resize(ngroups);
-  for (size_t i = 0; i < _old_types.size(); ++i) {
-    std::unique_ptr<duckdb::Expression> sum_ref =
-      std::make_unique<duckdb::BoundColumnRefExpression>(
-        _aggr.expressions[i]->GetReturnType(),
-        duckdb::ColumnBinding{_aggr.aggregate_index,
-                              duckdb::ProjectionIndex{i}});
-    proj_exprs.push_back(duckdb::BoundCastExpression::AddCastToType(
-      _context, std::move(sum_ref), _old_types[i]));
-  }
-  if (duckdb::LogicalProjection::TryInline(
-        _parent, std::span{proj_exprs}.subspan(ngroups),
-        _aggr.aggregate_index)) {
-    return;
-  }
-  for (size_t g = 0; g < ngroups; ++g) {
-    proj_exprs[g] = std::make_unique<duckdb::BoundColumnRefExpression>(
-      duckdb::Identifier{_cols[g].term_name}, duckdb::LogicalType::VARCHAR,
-      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}});
-  }
-  const auto proj_index = _binder.GenerateTableIndex();
-  duckdb::ColumnBindingReplacer replacer;
-  replacer.replacement_bindings.reserve(proj_exprs.size());
-  for (size_t g = 0; g < ngroups; ++g) {
-    replacer.replacement_bindings.emplace_back(
-      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}},
-      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{g}});
-  }
-  for (size_t i = 0; i < _old_types.size(); ++i) {
-    replacer.replacement_bindings.emplace_back(
-      duckdb::ColumnBinding{_aggr.aggregate_index, duckdb::ProjectionIndex{i}},
-      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{ngroups + i}});
-  }
-  replacer.stop_operator = _plan.get();
-  replacer.VisitOperator(_root);
-
-  auto proj = std::make_unique<duckdb::LogicalProjection>(
-    proj_index, std::move(proj_exprs));
-  irs::containers::ReserveMore(proj->types, proj->expressions.size());
-  for (auto& e : proj->expressions) {
-    proj->types.push_back(e->GetReturnType());
-  }
-  proj->children.push_back(std::move(_plan));
-  _plan = std::move(proj);
-  _plan_index.Add(*_plan);
 }
 
 bool StopsEarly(const duckdb::LogicalOperator& op,
@@ -1512,7 +1448,7 @@ bool TsDictFacetPushdown::ReadsTermsFaster() const {
     return reads_source || !(_filters_documents || has_deletes) ||
            terms <= relation.RowGroupSize();
   }
-  if (_filters_documents || (has_deletes && StopsEarly(_root, *_plan))) {
+  if (_filters_documents || (has_deletes && StopsEarly(_root, _aggr))) {
     return false;
   }
   if (has_deletes) {
@@ -1535,19 +1471,7 @@ bool TsDictFacetPushdown::Convert() {
   EmitScanColumns();
   CollapseGroupingSets();
   RewriteAggregates();
-  RebuildProjection();
   return true;
-}
-
-bool TryPushdownTsDictFacet(
-  std::unique_ptr<duckdb::LogicalOperator>& plan,
-  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
-  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::LogicalGet& target,
-  duckdb::LogicalFilter* where_filter, duckdb::Binder& binder,
-  duckdb::ClientContext& context) {
-  return TsDictFacetPushdown{plan,   parent,       root,   index,
-                             target, where_filter, binder, context}
-    .Convert();
 }
 
 std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
@@ -1766,8 +1690,9 @@ void PushdownTsDictAggregates(
   const auto [implicit_target, implicit_filter] =
     ImplicitTsDictTarget(aggr, context);
   if (!aggr.groups.empty() && implicit_target &&
-      TryPushdownTsDictFacet(plan, parent, root, index, *implicit_target,
-                             implicit_filter, binder, context)) {
+      TsDictFacetPushdown{aggr, root, index, *implicit_target, implicit_filter,
+                          context}
+        .Convert()) {
     return;
   }
   auto* target_scan =
@@ -2134,7 +2059,7 @@ bool TsDictFacetPushdown::AnswersConditionsAbove() const {
         return !terms ||
                !IsCompilableAcceptorOn(*terms, _keys.front().field_id);
       };
-      return !AnyExpressionOutside(_root, *_plan, fails);
+      return !AnyExpressionOutside(_root, _aggr, fails);
     });
 }
 

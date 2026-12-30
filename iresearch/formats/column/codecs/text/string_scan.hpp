@@ -405,18 +405,21 @@ struct EntryScan {
     s.WriteRefs(result, result_offset, count, entry_at);
   }
 
-  template<typename Self, typename Frames, typename Before>
-  uint32_t Bound(this Self& self, Frames& s, Before before) {
-    SDB_ASSERT(!s.frames.empty());
-    return static_cast<uint32_t>(PartitionIndex(
-      s.frames[0].first_entry, s.header.entry_count, [&](size_t i) {
+  template<typename Self, typename Frames>
+  EntryRange Find(this Self& self, Frames& s, std::string_view key,
+                  uint32_t first, uint32_t end) {
+    bool equal = false;
+    const auto lower =
+      static_cast<uint32_t>(PartitionIndex(first, end, [&](size_t i) {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
-        if (s.decoded[f] || self.entry_decoded[e]) {
-          return before(s.values[e].AsView());
-        }
-        return before(self.Decode(s, e, f, self.probe));
+        const std::string_view value = s.decoded[f] || self.entry_decoded[e]
+                                         ? s.values[e].AsView()
+                                         : self.Decode(s, e, f, self.probe);
+        equal |= value == key;
+        return value < key;
       }));
+    return {lower, lower + equal};
   }
 
   ChainGroups groups;

@@ -96,6 +96,15 @@ class FullScanner {
     return _selection;
   }
 
+  irs::ColumnReader::ScanState* OnlyColumn(uint64_t row) noexcept;
+  duckdb::TableFilterState* ValueFilter() const noexcept {
+    return _filters.ValueFilter();
+  }
+  bool FiltersOutput() const noexcept { return _filters_output; }
+
+  void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }
+  bool KeepsEveryRow() const noexcept { return _keeps_every_row; }
+
   bool CanSkipRepeats(uint64_t row) const noexcept {
     return _different && !_different->IsPaused(row);
   }
@@ -135,6 +144,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  bool _filters_output = false;
+  bool _keeps_every_row = false;
   std::unique_ptr<DifferentRowsScanner> _different;
 };
 

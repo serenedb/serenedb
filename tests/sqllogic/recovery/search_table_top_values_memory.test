@@ -1,0 +1,169 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+SET GLOBAL temp_directory = ''
+
+statement ok
+CREATE TABLE tv_kept (v TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 3000000
+INSERT INTO tv_kept SELECT 'value ' || i % 16000 FROM range(3000000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_kept
+
+statement ok
+SET memory_limit = '5MB'
+
+query
+SELECT v, count(*) AS n FROM tv_kept GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+value 0	188
+value 1	188
+value 10	188
+
+statement ok
+RESET memory_limit
+
+statement ok
+RESET GLOBAL temp_directory
+
+statement ok
+CREATE TABLE tv_lists (v TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 1200000
+INSERT INTO tv_lists
+SELECT CASE WHEN i % 100 = 0 THEN 'often ' || i % 700 ELSE 'rare ' || i::BIGINT * 7919 % 800000 END FROM range(1200000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_lists
+
+statement ok
+SET memory_limit = '30MB'
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) AS n FROM tv_lists GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: n DESC, v ASC
+      PROJECTION (est=758544, rows=7, time=0.000000s) Projections: __internal_decompress_string(#0), #1
+        HASH_GROUP_BY (est=758544, rows=7, time=0.000000s) Groups: #0; Aggregates: count_star(#1); Group Limit: 3
+          PROJECTION (est=1200000, rows=7, time=0.000000s) Projections: __internal_compress_string_uhugeint(v), sdb_value_count
+            TABLE_SCAN (est=1200000, rows=7, time=0.000000s) Table: tv_lists; Value Counts: top 3; Projections: v, sdb_value_count
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+RESET profiling_renderer_settings
+
+query
+SELECT v, count(*) AS n FROM tv_lists GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	1715
+often 100	1715
+often 200	1714
+
+statement ok
+RESET memory_limit
+
+statement ok
+CREATE TABLE tv_long (v TEXT USING COMPRESSION dict_zstd) WITH (compaction_interval = 0, row_group_size = 4096)
+
+statement count 131072
+INSERT INTO tv_long
+SELECT repeat('long ', 200) || CASE WHEN i % 2560 < 3 THEN 'often ' || i % 2560 ELSE md5(i::TEXT) END FROM range(131072) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_long
+
+statement ok
+SET memory_limit = '40MB'
+
+query
+SELECT right(tv_long.v, 8) AS often, count(*) AS n FROM tv_long GROUP BY tv_long.v ORDER BY n DESC, tv_long.v LIMIT 3
+----
+often	n
+ often 0	52
+ often 1	52
+ often 2	52
+
+statement ok
+RESET memory_limit
+
+statement ok
+CREATE TABLE tv_turns (v TEXT) WITH (compaction_interval = 0, row_group_size = 4096)
+
+statement count 131072
+INSERT INTO tv_turns
+SELECT CASE WHEN i < 4096 THEN 'short ' || i % 100 ELSE repeat('long ', 1200) || i % 2 * (i // 4096) || ' ' || i % 64 END FROM range(131072) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_turns
+
+statement ok
+SET memory_limit = '25MB'
+
+query
+SELECT right(tv_turns.v, 5) AS often, count(*) AS n FROM tv_turns GROUP BY tv_turns.v ORDER BY n DESC, tv_turns.v LIMIT 3
+----
+often	n
+g 0 0	1984
+ 0 10	1984
+ 0 12	1984
+
+statement ok
+RESET memory_limit
+
+statement ok
+CREATE TABLE tv_days (day INTEGER, v TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0, row_group_size = 4096)
+
+foreach day 1 2 3 4 5 6 7 8
+
+statement count 150000
+INSERT INTO tv_days
+SELECT ${day}, CASE WHEN i % 100 = 0 THEN 'often ' || i % 700 ELSE 'rare ' || i::BIGINT * 7919 % 800000 END FROM range(150000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_days
+
+endloop
+
+statement ok
+SET memory_limit = '16MB'
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) AS n FROM tv_days WHERE day = 3 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=3, rows=3, time=0.000000s) Top: 3; Order By: n DESC, v ASC
+      PROJECTION (est=94818, rows=7, time=0.000000s) Projections: __internal_decompress_string(#0), #1
+        HASH_GROUP_BY (est=94818, rows=7, time=0.000000s) Groups: #0; Aggregates: count_star(#1); Group Limit: 3
+          PROJECTION (est=150000, rows=7, time=0.000000s) Projections: __internal_compress_string_uhugeint(v), sdb_value_count
+            TABLE_SCAN (est=150000, rows=7, time=0.000000s) Table: tv_days; Value Counts: top 3; Projections: v, sdb_value_count
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 8
+              Column Filter:
+                Column {Field: day; Check: day = 3}
+
+query
+SELECT v, count(*) AS n FROM tv_days WHERE day = 3 GROUP BY v ORDER BY n DESC, v LIMIT 3
+----
+v	n
+often 0	215
+often 100	215
+often 200	214

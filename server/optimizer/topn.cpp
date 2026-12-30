@@ -14,6 +14,7 @@
 #include <limits>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/operator/add.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
@@ -308,6 +309,11 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
   }
   const auto group = leading.GetIndex();
   if (group >= aggregate->groups.size()) {
+    if (idx_t largest;
+        op.orders[0].type == OrderType::DESCENDING &&
+        TryAddOperator::Operation(op.limit, op.offset, largest)) {
+      aggregate->group_limit.largest = largest;
+    }
     return true;
   }
   aggregate->group_limit.needs_order = aggregate->removes_duplicates;

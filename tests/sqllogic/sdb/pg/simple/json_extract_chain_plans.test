@@ -61,9 +61,9 @@ query
 EXPLAIN (FORMAT compact) SELECT doc->'n'->'m'->>'k', count(*) FROM chain_plans GROUP BY 1;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
-  PROJECTION (est=5) Projections: json_extract_path_text(doc, 'n', 'm', 'k')
-    IRESEARCH_SCAN (est=5) Table: chain_plans; Projections: doc
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star(#1)
+  PROJECTION (est=5) Projections: json_extract_path_text(doc, 'n', 'm', 'k'), sdb_value_count
+    IRESEARCH_SCAN (est=5) Table: chain_plans; Value Counts: all; Projections: doc, sdb_value_count
 
 
 query

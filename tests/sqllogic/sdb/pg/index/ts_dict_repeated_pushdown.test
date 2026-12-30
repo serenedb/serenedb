@@ -36,13 +36,12 @@ SELECT * FROM c WHERE cat = 'blue' UNION ALL SELECT * FROM c WHERE cat = 'red'
 ----
 QUERY PLAN
 CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=1) Projections: cat, CAST(#1 AS BIGINT)
-    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-      FILTER (est=1) Expression: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
-        FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
-          IRESEARCH_SCAN (est=1) Table: rp_f; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
-            Index Filter:
-              Term {Field: cat(string); Value: red}
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+    FILTER (est=1) Expression: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
+      FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$cat = 'blue') OR (sdb_inverted_index_term$cat = 'red'))
+        IRESEARCH_SCAN (est=1) Table: rp_f; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+          Index Filter:
+            Term {Field: cat(string); Value: red}
   UNION
     FILTER (est=1) Expression: (cat = 'blue')
       CTE_SCAN (est=1) CTE Index: 0
@@ -106,12 +105,11 @@ query
 EXPLAIN (FORMAT compact) SELECT opt, count(*) AS n FROM rp_t GROUP BY opt HAVING opt @@ 'p'
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    FILTER (est=1) Expression: (sdb_inverted_index_term$opt IS NOT NULL)
-      IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
-        Index Filter:
-          Term {Field: opt(string); Value: p}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  FILTER (est=1) Expression: (sdb_inverted_index_term$opt IS NOT NULL)
+    IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+      Index Filter:
+        Term {Field: opt(string); Value: p}
 
 
 query
@@ -181,14 +179,13 @@ SELECT * FROM c WHERE opt = 'p' UNION ALL SELECT * FROM c WHERE opt = 'q'
 ----
 QUERY PLAN
 CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
-    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-      FILTER (est=1) Expression: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
-        FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
-          IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
-            Index Filter:
-              Or
-                Terms {Field: opt(string); Values: 'p', 'q'}
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+    FILTER (est=1) Expression: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
+      FILTER (est=1) Expression: optional: ((sdb_inverted_index_term$opt = 'p') OR (sdb_inverted_index_term$opt = 'q'))
+        IRESEARCH_SCAN (est=1) Table: rp_t; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+          Index Filter:
+            Or
+              Terms {Field: opt(string); Values: 'p', 'q'}
   UNION
     FILTER (est=1) Expression: (opt = 'p')
       CTE_SCAN (est=1) CTE Index: 0
@@ -218,19 +215,18 @@ SELECT * FROM c WHERE color = 'red' UNION ALL SELECT * FROM c WHERE color = 'blu
 ----
 QUERY PLAN
 CTE (est=2) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=1) Projections: brand, color, CAST(#2 AS BIGINT)
-    HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: sum(#2)
-      PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
-        FILTER (est=1) Expression: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
-          FILTER (est=2) Expression: optional: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
-            IRESEARCH_SCAN (est=2) Table: rp_gs; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
-              Index Filter:
-                Term {Field: brand(string); Value: acme}
-              Index Filter(brand):
-                Term {Field: brand(string); Value: acme}
-              Index Filter(color):
-                Or
-                  Terms {Field: color(string); Values: 'blue', 'red'}
+  HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: count_star(#2)
+    PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      FILTER (est=1) Expression: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
+        FILTER (est=2) Expression: optional: ((sdb_inverted_index_term$color = 'red') OR (sdb_inverted_index_term$color = 'blue'))
+          IRESEARCH_SCAN (est=2) Table: rp_gs; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+            Index Filter:
+              Term {Field: brand(string); Value: acme}
+            Index Filter(brand):
+              Term {Field: brand(string); Value: acme}
+            Index Filter(color):
+              Or
+                Terms {Field: color(string); Values: 'blue', 'red'}
   UNION
     FILTER (est=1) Expression: (color = 'red')
       CTE_SCAN (est=1) CTE Index: 0

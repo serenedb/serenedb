@@ -34,6 +34,7 @@ struct GroupLimit {
   std::vector<OrderModifiers> order;
   std::shared_ptr<DynamicFilterData> filter;
   idx_t filter_column = 0;
+  idx_t largest = 0;
   idx_t cost_above_scan = 0;
   bool by_hash = false;
   bool keys_in_order = false;

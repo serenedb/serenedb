@@ -236,6 +236,8 @@ class ColFilterChain {
   // every AttachOutputSlot.
   void FinishBind();
 
+  duckdb::TableFilterState* ValueFilter() const noexcept;
+
   // The filter chain over one block window [anchor, anchor+span): narrows
   // sel[0..survivors) in place and returns the new survivor count. The span is
   // what gets decoded, so it -- and not just the survivor count -- is what a

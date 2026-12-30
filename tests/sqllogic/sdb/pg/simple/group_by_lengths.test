@@ -37,8 +37,8 @@ query
 EXPLAIN (FORMAT compact) SELECT octet_length(d) AS bytes, count(*) AS rows FROM gbl GROUP BY 1;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
-  IRESEARCH_SCAN (est=300000) Table: gbl; Projections: octet_length(d)
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star(#1)
+  IRESEARCH_SCAN (est=300000) Table: gbl; Value Counts: all; Projections: octet_length(d), sdb_value_count
 
 
 statement ok

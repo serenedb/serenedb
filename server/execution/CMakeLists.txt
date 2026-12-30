@@ -27,6 +27,7 @@ target_sources(
         index_scan/deferred_check.cpp
         index_scan/distance_explanation.cpp
         index_scan/explain.cpp
+        index_scan/frequent_values.cpp
         index_scan/function.cpp
         index_scan/geo_check.cpp
         index_scan/hit_batcher.cpp
@@ -47,6 +48,7 @@ target_sources(
         index_scan/table_filter_iterator.cpp
         index_scan/topk.cpp
         index_scan/tsdict.cpp
+        index_scan/value_counts.cpp
         index_scan/wildcard_check.cpp
         join/spatial_join.cpp
         plan/lower_equality_to_ilike.cpp

@@ -103,6 +103,8 @@ struct EmptyValAggregate : public ClusteredStateCopy {
 
 struct CountFunctionBase {
   static AggregateFunction GetFunction();
+  static std::unique_ptr<Expression> AddCounts(
+    std::unique_ptr<Expression> counts);
 };
 
 struct FirstFunctionGetter {};

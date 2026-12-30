@@ -290,25 +290,6 @@ IRS_FORCE_INLINE void CheckChain(uint64_t lcp, uint64_t prev_len,
   }
 }
 
-template<typename Impl, typename Visit>
-uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
-                     PackedReader& lengths, PackedReader& lcps, uint32_t first,
-                     uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                     std::string& buf, Visit&& visit) {
-  uint64_t len = 0;
-  for (auto e = first; e < end; ++e) {
-    const uint64_t lcp = e == first ? 0 : lcps.At(e);
-    const uint64_t enc = lengths.At(e);
-    CheckChain(lcp, len, enc_off + enc, enc_end);
-    len = DecodeSuffix(fsst, in + enc_off, enc, lcp, buf);
-    if (!visit(e, std::string_view{buf.data(), len})) {
-      return e;
-    }
-    enc_off += enc;
-  }
-  return end;
-}
-
 struct Chain {
   IRS_FORCE_INLINE Chain(PackedReader& lengths, PackedReader& lcps,
                          uint32_t restart, uint32_t n, uint64_t enc_off,
@@ -584,7 +565,7 @@ struct Scan {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
-    auto f = group_frame;
+    auto f = s.sparse_frame;
     for (duckdb::idx_t i = 0; i < count;) {
       const auto e = entry_at(i);
       SDB_ASSERT(f == kNoFrame || e >= s.frames[f].first_entry);
@@ -642,7 +623,7 @@ struct Scan {
         writer.WriteStringRef(window[entry_at(i) - from]);
       }
     }
-    group_frame = f;
+    s.sparse_frame = f;
   }
 
   template<typename Frames>
@@ -787,49 +768,73 @@ struct Scan {
   }
 
   template<typename Frames>
-  std::string_view DecodeHead(Frames& s, uint32_t f, uint32_t g) {
+  std::string_view Head(Frames& s, uint32_t f, uint32_t g) {
     const auto e = s.frames[f].first_entry + g * kChainRestart;
     if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
       return s.values[e].AsView();
     }
-    std::string_view head;
-    WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader, e, e + 1,
-                groups.Offset(s.length_reader, s.frames[f], f, g),
-                s.header.data_size, probe, [&](uint32_t, std::string_view v) {
-                  head = v;
-                  return true;
-                });
-    return head;
+    const auto offset = groups.Offset(s.length_reader, s.frames[f], f, g);
+    const uint64_t enc = s.length_reader.At(e);
+    CheckChain(0, 0, offset + enc, s.header.data_size);
+    const auto size = DecodeSuffix(decoder, s.Data() + offset, enc, 0, probe);
+    return {probe.data(), size};
   }
 
-  template<typename Frames, typename Before>
-  uint32_t Bound(Frames& s, Before before) {
-    SDB_ASSERT(!s.frames.empty());
-    const auto lo = PartitionIndex(0, s.frames.size(), [&](size_t f) {
-      return before(DecodeHead(s, static_cast<uint32_t>(f), 0));
-    });
-    if (lo == 0) {
-      return s.frames[0].first_entry;
-    }
-    const auto f = static_cast<uint32_t>(lo - 1);
-    const auto glo = PartitionIndex(1, groups.Groups(f), [&](size_t i) {
-      return before(DecodeHead(s, f, static_cast<uint32_t>(i)));
-    });
-    const auto g = static_cast<uint32_t>(glo - 1);
+  template<typename Frames>
+  EntryRange Find(Frames& s, std::string_view key, uint32_t first,
+                  uint32_t end) {
+    SDB_ASSERT(first < end);
+    const auto first_frame = s.FrameOf(first);
+    const auto last_frame = s.FrameOf(end - 1);
+    const auto f = static_cast<uint32_t>(
+      PartitionIndex(
+        first_frame + 1, last_frame + 1,
+        [&](size_t i) { return Head(s, static_cast<uint32_t>(i), 0) <= key; }) -
+      1);
+    const auto group_of = [&](uint32_t e) {
+      return (e - s.frames[f].first_entry) / kChainRestart;
+    };
+    const auto g = static_cast<uint32_t>(
+      PartitionIndex(
+        (f == first_frame ? group_of(first) : 0) + 1,
+        f == last_frame ? group_of(end - 1) + 1 : groups.Groups(f),
+        [&](size_t i) { return Head(s, f, static_cast<uint32_t>(i)) <= key; }) -
+      1);
+    return FindInGroup(s, f, g, key);
+  }
+
+  template<typename Frames>
+  EntryRange FindInGroup(Frames& s, uint32_t f, uint32_t g,
+                         std::string_view key) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
-    if (s.decoded[f] || group_decoded[groups.Base(f) + g]) {
-      for (auto e = first; e < end; ++e) {
-        if (!before(s.values[e].AsView())) {
-          return e;
-        }
-      }
-      return end;
+    const auto head = Head(s, f, g);
+    if (head >= key) {
+      return {first, first + (head == key)};
     }
-    return WalkInPlace(
-      decoder, s.Data(), s.length_reader, s.prefix_reader, first, end,
-      groups.Offset(s.length_reader, s.frames[f], f, g), s.header.data_size,
-      probe, [&](uint32_t, std::string_view v) { return before(v); });
+    uint64_t shared = absl::FindLongestCommonPrefix(head, key).size();
+    auto offset = groups.Offset(s.length_reader, s.frames[f], f, g) +
+                  s.length_reader.At(first);
+    for (auto e = first + 1; e < end; ++e) {
+      const uint64_t lcp = s.prefix_reader.At(e);
+      const uint64_t enc = s.length_reader.At(e);
+      CheckChain(0, 0, offset + enc, s.header.data_size);
+      if (lcp < shared) {
+        return {e, e};
+      }
+      if (lcp == shared) {
+        const auto size =
+          DecodeSuffix(decoder, s.Data() + offset, enc, 0, probe);
+        const std::string_view suffix{probe.data(), size};
+        const auto rest = key.substr(shared);
+        if (suffix >= rest) {
+          return {e, e + (suffix == rest)};
+        }
+        shared += absl::FindLongestCommonPrefix(suffix, rest).size();
+      }
+      offset += enc;
+    }
+    return {end, end};
   }
 
   template<typename Frames, typename Entry, typename Visit>
@@ -932,7 +937,6 @@ struct Scan {
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   ScratchVector<duckdb::string_t> window;
   uint64_t group_heap_bytes = 0;
-  uint32_t group_frame = kNoFrame;
   std::string probe;
   ScratchVector<char> chain;
 };

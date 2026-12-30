@@ -50,3 +50,84 @@ EXECUTE ptk_union('"INTEGER"');
 id
 1
 5
+
+# a parameter without a type decides at EXECUTE, also below another query
+statement ok
+PREPARE ptk_column AS SELECT x, x + 1 AS next FROM (SELECT $1 AS x) t WHERE x = 5;
+
+query
+EXECUTE ptk_column(5);
+----
+x	next
+5	6
+
+statement ok
+PREPARE ptk_struct AS SELECT x.a, (x).b FROM (SELECT $1 AS x) t;
+
+query
+EXECUTE ptk_struct({'a': 1, 'b': 'two'});
+----
+a	b
+1	two
+
+statement ok
+PREPARE ptk_join AS SELECT p.id, s.x FROM ptk_prices p JOIN (SELECT $1 AS x) s ON p.id = s.x;
+
+query
+EXECUTE ptk_join(1);
+----
+id	x
+1	1
+
+statement ok
+PREPARE ptk_set AS SELECT id FROM ptk_prices UNION SELECT $1 ORDER BY 1;
+
+query
+EXECUTE ptk_set(7);
+----
+id
+1
+7
+
+statement ok
+PREPARE ptk_group AS SELECT x, count(*) AS n, max(x) AS m FROM (SELECT $1 AS x FROM ptk_prices) t GROUP BY x HAVING max(x) > 1;
+
+query
+EXECUTE ptk_group(3);
+----
+x	n	m
+3	1	3
+
+statement ok
+PREPARE ptk_unnest AS SELECT unnest(x) AS e, len(x) AS n FROM (SELECT $1 AS x) t;
+
+query
+EXECUTE ptk_unnest([4, 5]);
+----
+e	n
+4	2
+5	2
+
+statement ok
+CREATE TABLE ptk_target (d DATE, l INTEGER[]);
+
+statement ok
+PREPARE ptk_insert AS INSERT INTO ptk_target SELECT $1, $2 RETURNING d + 1 AS next, l[2] AS second;
+
+query
+EXECUTE ptk_insert('2024-01-31', [1, 2]);
+----
+next	second
+2024-02-01	2
+
+statement ok
+PREPARE ptk_wrong AS SELECT round(price, $1) AS r, 'x'::INTEGER AS i FROM ptk_prices;
+
+statement error
+EXECUTE ptk_wrong(2);
+----
+<REGEX>:(?s)db error: ERROR: Could not convert string 'x' to INT32.*
+
+
+statement ok
+DROP TABLE ptk_target;

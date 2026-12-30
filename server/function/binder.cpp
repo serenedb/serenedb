@@ -221,15 +221,13 @@ bool TakesMember(const Call& call) {
   }
   const auto& member =
     downCast<BoundConstantExpression>(*call.positional[1]).GetValue();
-  if (member.IsNull()) {
-    return false;
-  }
   const auto& members = StructType::GetChildTypes(whole);
-  if (member.type().IsIntegral()) {
+  if (!member.IsNull() && member.type().IsIntegral()) {
     const auto place = member.GetValue<int64_t>();
     return place > 0 && static_cast<size_t>(place) <= members.size();
   }
-  if (member.type().InternalType() != PhysicalType::VARCHAR) {
+  if (member.IsNull() ||
+      member.type().InternalType() != PhysicalType::VARCHAR) {
     return false;
   }
   const Identifier name{StringValue::Get(member)};

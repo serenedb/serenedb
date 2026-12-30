@@ -135,6 +135,63 @@ rows	low	high
 40000	5	5
 
 
+# rows that another session adds while the check is added are checked at COMMIT
+statement ok
+CREATE TABLE scc_busy WITH (row_group_size = 2048) AS SELECT i AS a FROM range(100) t(i);
+
+
+connection adds
+statement ok
+BEGIN;
+
+
+connection adds
+statement ok
+ALTER TABLE scc_busy ADD CONSTRAINT scc_added CHECK (set_config('scc.b' || a % 100, a::text, false) IS NOT NULL);
+
+
+connection writes
+statement count 40000
+INSERT INTO scc_busy SELECT i FROM range(100, 40100) t(i);
+
+
+connection adds
+statement ok
+COMMIT;
+
+
+connection adds
+query
+SELECT current_setting('scc.b7')::BIGINT >= 100 AS checked, (current_setting('scc.b7')::BIGINT - 7) % 100 AS rest;
+----
+checked	rest
+t	0
+
+
+connection adds
+statement ok
+BEGIN;
+
+
+connection adds
+statement ok
+ALTER TABLE scc_busy ADD CONSTRAINT scc_positive CHECK (a >= 0);
+
+
+connection writes
+statement ok
+INSERT INTO scc_busy SELECT -1 - i FROM range(5000) t(i);
+
+
+connection adds
+statement error (23514)
+COMMIT;
+
+
+statement ok
+DROP TABLE scc_busy;
+
+
 statement ok
 CREATE DOMAIN scc_origin AS TEXT CHECK (pg_replication_origin_create(VALUE) IS NOT NULL);
 

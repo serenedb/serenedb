@@ -130,6 +130,14 @@ n
 statement ok
 CREATE VIEW bsy_view AS SELECT id, x BETWEEN SYMMETRIC '10' AND '7' AS b FROM bsy;
 
+skipif postgres
+query
+SELECT pg_get_viewdef('bsy_view'::regclass) AS written;
+----
+written
+SELECT id, (x BETWEEN SYMMETRIC '10' AND '7') AS b FROM bsy;
+
+
 query
 SELECT * FROM bsy_view ORDER BY id;
 ----

@@ -45,6 +45,55 @@ statement error (42703)
 PREPARE pnm AS UPDATE pnm_prices SET price = round(price, $1) RETURNING no_such_col;
 
 
+# also after a parameter that has no type yet, wherever it stands
+statement error (42703)
+PREPARE pnm AS SELECT $1, no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT coalesce($1, $2), no_such_col FROM pnm_prices;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT $1 UNION ALL SELECT id FROM no_such_table;
+
+
+statement error (42P01)
+PREPARE pnm AS SELECT * FROM (SELECT $1 AS x) s, no_such_table;
+
+
+statement error (42P01)
+PREPARE pnm AS WITH c AS (SELECT $1 AS x) SELECT * FROM c, no_such_table;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT * FROM (SELECT $1 AS x) s WHERE no_such_col = 1;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT (SELECT $1), no_such_col FROM pnm_prices;
+
+
+statement error (42703)
+PREPARE pnm AS SELECT $1 AS x FROM pnm_prices ORDER BY no_such_col;
+
+
+statement error (42703)
+PREPARE pnm AS INSERT INTO pnm_prices (id) SELECT $1 RETURNING no_such_col;
+
+
+statement error (42703)
+PREPARE pnm AS VALUES ($1), ((SELECT no_such_col FROM pnm_prices));
+
+
+statement error (42883)
+PREPARE pnm AS SELECT no_such_function(x) FROM (SELECT $1 AS x) s;
+
+
+statement error (42703)
+SELECT v.no_such_col FROM (VALUES (1), (2)) v(a);
+
+
 statement ok
 PREPARE pnm AS SELECT round(price, $1) AS r, id FROM pnm_prices;
 

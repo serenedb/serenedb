@@ -131,6 +131,44 @@ b
 50
 
 
+# also when the condition before the list can fail itself
+statement ok
+CREATE TABLE ilg_u (a INT, c INT, b INT, s TEXT);
+
+
+statement ok
+INSERT INTO ilg_u VALUES (5, 5, 0, '0'), (60, 10, 50, '50'), (110, 10, 100, '100');
+
+
+query
+SELECT b FROM ilg_u WHERE (a - c)::boolean AND 100 / (a - c) IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149);
+----
+b
+100
+
+
+query
+SELECT b FROM ilg_u WHERE s::int > c AND 100 / s::int IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149);
+----
+b
+100
+
+
+query
+SELECT b FROM ilg_u WHERE (a - c)::boolean AND 100 / (a - c) NOT IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149) AND s::int + b > 0;
+----
+b
+50
+
+
+statement error (?i)division by zero
+SELECT b FROM ilg_u WHERE 100 / (a - c) IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149) AND 7 / (a - 5) > 7;
+
+
+statement ok
+DROP TABLE ilg_u;
+
+
 query
 SELECT b FROM (SELECT b, s, count(*) AS n FROM ilg_t GROUP BY b, s HAVING count(*) = 1 AND min(b) <> 0 AND 100 / min(b) IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149)) q;
 ----

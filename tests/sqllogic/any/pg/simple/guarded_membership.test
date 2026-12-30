@@ -103,6 +103,24 @@ n
 1
 
 
+# a volatile condition can't be asked a second time, the others still guard
+query
+SELECT b, b <> 0 AND random() < 2 AND 100 / b IN (SELECT v FROM gdm_values) AS r FROM gdm_t ORDER BY b NULLS LAST;
+----
+b	r
+0	f
+4	t
+100	f
+NULL	NULL
+
+
+query
+SELECT count(*) AS n FROM gdm_t WHERE b <> 0 AND CASE WHEN random() < 2 THEN 100 / nullif(b, 0) IN (SELECT v FROM gdm_values) END;
+----
+n
+1
+
+
 query
 SELECT b FROM gdm_t ORDER BY b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) DESC NULLS LAST, b;
 ----

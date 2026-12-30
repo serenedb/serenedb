@@ -63,7 +63,7 @@ bool TemporaryMemoryState::RaiseReservation(ClientContext& context,
   return reservation >= wanted;
 }
 
-void TemporaryMemoryState::AskFor(ClientContext& context, const idx_t wanted) {
+bool TemporaryMemoryState::AskFor(ClientContext& context, const idx_t wanted) {
   D_ASSERT(wanted != 0);
   auto& manager = temporary_memory_manager;
   const absl::MutexLock guard(manager.lock);
@@ -88,6 +88,7 @@ void TemporaryMemoryState::AskFor(ClientContext& context, const idx_t wanted) {
     manager.SetRemainingSize(*this, left_by_others);
     manager.UpdateState(context, *this);
   }
+  return wanted <= left_by_others;
 }
 
 void TemporaryMemoryState::SetZero() {

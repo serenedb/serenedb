@@ -134,7 +134,7 @@ TEST_F(TemporaryMemoryManagerTest, AskingForMoreDoesNotGiveLess) {
     for (const duckdb::idx_t wanted : {8, 16, 32, 48, 57, 58, 64, 128, 1024}) {
       SCOPED_TRACE(wanted);
       auto state = manager.Register(context);
-      state->AskFor(context, wanted * kMiB);
+      EXPECT_EQ(state->AskFor(context, wanted * kMiB), wanted * kMiB <= left);
       EXPECT_GE(state->GetReservation(), before);
       EXPECT_LE(state->GetReservation(), left);
       before = state->GetReservation();

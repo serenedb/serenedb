@@ -60,7 +60,7 @@ class TemporaryMemoryState {
   void SetRemainingSizeAndUpdateReservation(ClientContext& context,
                                             idx_t new_remaining_size);
   bool RaiseReservation(ClientContext& context, idx_t wanted);
-  void AskFor(ClientContext& context, idx_t wanted);
+  bool AskFor(ClientContext& context, idx_t wanted);
   //! Set the remaining size to 0 (NOTE: updates the reservation to 0 as well)
   void SetZero();
   //! Get the remaining size that was set for this state

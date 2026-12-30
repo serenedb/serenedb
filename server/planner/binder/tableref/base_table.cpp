@@ -674,6 +674,42 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
                         std::move(bound));
 }
 
+BoundStatement Binder::BindSequence(BaseTableRef& ref, Relation relation) {
+  const auto& sequence = *std::get<LocalRelation>(relation).object;
+  const auto checks =
+    ReadChecks(relation, TableRefUse::READ, sdb::catalog::AclMode::NoRights);
+  const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
+  auto& body = binder->NewBodyScope(
+    {context,
+     View(),
+     {
+       .place = scope->lookup.Scope().place,
+       .path = std::make_shared<const sdb::catalog::SearchPath>(),
+       .session_objects = false,
+     },
+     scope->lookup.ActsAs()});
+  body.unchecked = true;
+  body.trusted = true;
+  binder->Enter(body);
+  const auto query = Parser::GetBuiltinParser().ParseSelectNode(
+    absl::StrCat("SELECT last_value, 0::BIGINT AS log_cnt, is_called FROM "
+                 "pg_get_sequence_data(",
+                 sequence.header.oid, ")"));
+  ForgetText(*query);
+  auto bound = binder->Bind(*query);
+  std::vector<RelationColumn> columns;
+  columns.reserve(bound.types.size());
+  for (size_t i = 0; i != bound.types.size(); ++i) {
+    columns.push_back({
+      .name = bound.names[i],
+      .type = &bound.types[i],
+      .not_null = true,
+    });
+  }
+  return AddViewBinding(ref, std::move(relation), std::move(columns), checks,
+                        std::move(bound));
+}
+
 BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
                                       std::vector<RelationColumn> columns,
                                       RelationChecks checks,
@@ -813,9 +849,14 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   const auto* local = std::get_if<LocalRelation>(&relation);
   const auto& object =
     local ? *local->object : *std::get<SystemRelation>(relation).object;
-  return object.header.kind == sdb::catalog::Kind::View
-           ? BindView(ref, std::move(relation), use, target, at)
-           : BindTable(ref, std::move(relation), use, target, at);
+  if (object.header.kind == sdb::catalog::Kind::View) {
+    return BindView(ref, std::move(relation), use, target, at);
+  }
+  if (object.header.kind == sdb::catalog::Kind::Sequence &&
+      use == TableRefUse::READ) {
+    return BindSequence(ref, std::move(relation));
+  }
+  return BindTable(ref, std::move(relation), use, target, at);
 }
 
 WriteTarget Binder::BindInsertTarget(InsertQueryNode& node) {

@@ -915,6 +915,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindView(BaseTableRef& ref, sdb::catalog::Relation relation,
                           TableRefUse use, sdb::catalog::AclMode target,
                           const BoundAtClause* at);
+  BoundStatement BindSequence(BaseTableRef& ref,
+                              sdb::catalog::Relation relation);
   BoundStatement BindBody(const sdb::catalog::Object& view, BodyScope& body,
                           const BoundAtClause* at);
   std::vector<sdb::connector::RelationColumn> OutputOf(

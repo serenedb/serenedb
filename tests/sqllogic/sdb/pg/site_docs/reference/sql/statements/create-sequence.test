@@ -14,6 +14,22 @@ CREATE SEQUENCE serial;
 statement ok
 CREATE SEQUENCE countdown START WITH 99 INCREMENT BY -1 MAXVALUE 99;
 
+# DOCS_TEST: select_from_001
+
+statement ok
+CREATE SEQUENCE order_numbers START 100;
+
+statement ok
+SELECT nextval('order_numbers') FROM range(3);
+
+# DOCS_TEST_BODY
+
+query
+SELECT last_value, is_called FROM order_numbers;
+----
+last_value	is_called
+102	t
+
 # DOCS_TEST: example_008
 
 statement ok

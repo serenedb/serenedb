@@ -89,6 +89,10 @@ The same sequence in an `INSERT`:
 
 <SqlLogicTest id="sql/statements/create_sequence/currval/example_015" />
 
+A sequence can also be read like a table with one row. It needs the `SELECT` privilege, and no call of `nextval` before. `last_value` is the number that any session took last, and `is_called` is `false` while `last_value` is still to come, as in a new sequence:
+
+<SqlLogicTest id="reference/sql/statements/create-sequence/select_from_001" />
+
 ### Caching Values
 
 With `CACHE`, each session takes that many numbers at once and hands them out from memory, as in PostgreSQL:

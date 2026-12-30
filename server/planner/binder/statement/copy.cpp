@@ -985,6 +985,17 @@ const CopyFunction& FormatOf(const sdb::catalog::Lookup& lookup,
                     .function;
 }
 
+void RefuseSequence(const sdb::catalog::Lookup& names,
+                    const QualifiedName& table) {
+  const auto relation = names.FindRelation({.name = table});
+  if (relation &&
+      sdb::connector::KindOf(*relation) == sdb::catalog::Kind::Sequence) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("cannot copy from sequence \"",
+                            sdb::connector::NameOf(*relation), "\""));
+  }
+}
+
 }  // namespace
 
 void Binder::BindCopyOptions(CopyInfo& info) {
@@ -1080,6 +1091,9 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   }
 
   if (!info.is_from) {
+    if (!info.select_statement) {
+      RefuseSequence(GetLookup(), info.table);
+    }
     info.select_statement = info.TakeSource();
   }
 

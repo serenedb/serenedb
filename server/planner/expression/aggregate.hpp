@@ -63,6 +63,9 @@ class BoundAggregateExpression : public Expression {
   using Expression::IsVolatile;
   bool PropagatesNullValues() const override;
   bool IsNullWithoutRows() const;
+  bool SortsItsInput() const {
+    return order_bys && !order_bys->orders.empty() && !children.empty();
+  }
 
   std::string ToString() const override;
 

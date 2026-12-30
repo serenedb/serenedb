@@ -11,7 +11,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -953,7 +952,11 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         buffer_columns[i].second = aggr_arguments[i];
       }
     }
-    const auto buffer_struct = LogicalType::STRUCT(std::move(buffer_columns));
+    std::vector<LogicalType> column_types;
+    column_types.reserve(column_count);
+    for (const auto& [name, type] : buffer_columns) {
+      column_types.push_back(type);
+    }
     std::vector<SortedAggregateStateOrder> orders;
     auto order_value = input.GetConstant(4);
     ParseOrderBys(order_value, column_count, orders);
@@ -962,9 +965,11 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         "to_aggregate_state: an ordered aggregate state must have at least one "
         "ORDER BY key");
     }
-    bound_function.GetArguments()[0] = LogicalType::LIST(buffer_struct);
+    bound_function.GetArguments()[0] =
+      LogicalType::LIST(LogicalType::STRUCT(std::move(buffer_columns)));
     bound_function.SetReturnType(CreateSortedAggregateStateType(
-      aggr, bind_data->bind_data.get(), buffer_struct, orders));
+      aggr, bind_data->bind_data.get(),
+      FunctionBinder::SortedAggregateBufferType(column_types), orders));
     return std::move(bind_data);
   }
 
@@ -1060,16 +1065,12 @@ class StateSource {
   bool IsSameAggregate(const StateSource& other) const {
     return _aggregate == other._aggregate && _orders == other._orders &&
            Separator() == other.Separator() &&
-           (_orders.empty() ||
-            absl::c_equal(Columns(), other.Columns(),
-                          [](const auto& left, const auto& right) {
-                            return absl::EqualsIgnoreCase(left.first,
-                                                          right.first);
-                          }));
+           (_orders.empty() || Columns().size() == other.Columns().size());
   }
 
   StateCast CastTo(const StateSource& target) const {
-    if (IsCount() && target.IsCount()) {
+    if (IsCount() && target.IsCount() && _orders.empty() &&
+        target._orders.empty()) {
       return StateCast::Succeeds;
     }
     if (!IsSameAggregate(target)) {
@@ -1152,6 +1153,7 @@ class StateSource {
     "arg_min",
     "arg_min_null",
     "arg_min_nulls_last",
+    "count",
     "first",
     "last",
     "list",
@@ -1201,7 +1203,8 @@ class StateSource {
     const auto& from = _arguments[at];
     const auto& to = target._arguments[at];
     const auto scale = NumberScale(from);
-    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
+    const bool same_unit = IsCount() || from == to ||
+                           (scale && scale == NumberScale(to)) ||
                            (Holds(from) && target.Holds(to));
     return same_unit ? CastOfValues(from, to, UseOf(at)) : StateCast::Refused;
   }
@@ -1368,8 +1371,7 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
   D_ASSERT(bound_function.HasStateFinalizeCallback());
   D_ASSERT(child_aggregate->Function().GetReturnType().id() !=
            LogicalTypeId::INVALID);
-  if (child_aggregate->GetOrderBys() &&
-      !child_aggregate->GetOrderBys()->orders.empty()) {
+  if (child_aggregate->SortsItsInput()) {
     // ordered aggregate: export the buffer of values. The sorted wrapper is
     // built later (physical planning); here we only fix the AGGREGATE_STATE
     // type so downstream binding (finalize/combine) sees it
@@ -1384,6 +1386,7 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
                      buffer_struct, orders));
     return child_aggregate;
   }
+  child_aggregate->GetOrderBysMutable().reset();
   SetStateExport(*child_aggregate,
                  CreateAggregateStateType(bound_function,
                                           child_aggregate->BindInfo().get()));

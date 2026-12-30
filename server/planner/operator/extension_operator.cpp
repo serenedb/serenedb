@@ -38,8 +38,4 @@ void LogicalExtensionOperator::Serialize(Serializer& serializer) const {
   serializer.WriteProperty(200, "extension_name", GetExtensionName());
 }
 
-std::string LogicalExtensionOperator::GetExtensionName() const {
-  return GetName();
-}
-
 }  // namespace duckdb

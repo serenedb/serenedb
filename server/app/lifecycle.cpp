@@ -62,8 +62,8 @@ int OpenShutdownFd() noexcept {
   if (!irs::OpenPipe(fds)) {
     static constexpr char msg[] =
       "fatal: pipe() failed during lifecycle init\n";
-    ssize_t unused = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
-    (void)unused;
+    [[maybe_unused]] ssize_t unused =
+      ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
     ::_exit(EXIT_FAILURE);
   }
   ::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK);
@@ -76,8 +76,8 @@ int OpenShutdownFd() noexcept {
     // a setup failure that the operator needs to see.
     static constexpr char msg[] =
       "fatal: eventfd() failed during lifecycle init\n";
-    ssize_t unused = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
-    (void)unused;
+    [[maybe_unused]] ssize_t unused =
+      ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
     ::_exit(EXIT_FAILURE);
   }
   gShutdownWriteFd = fd;

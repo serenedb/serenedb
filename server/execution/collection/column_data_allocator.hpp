@@ -96,8 +96,6 @@ class ColumnDataAllocator {
   void PinOnly(ChunkManagementState& state, const BLOCK_IDS& block_ids,
                CONTAINS&& contains);
 
-  bool HasBlocks() const { return !blocks.empty(); }
-
  private:
   void AllocateBuffer(idx_t size, uint32_t& block_id, uint32_t& offset,
                       ChunkManagementState* chunk_state);

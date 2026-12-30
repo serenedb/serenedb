@@ -75,24 +75,10 @@ std::string NounOf(ObjectType type) {
 }
 
 int MissingCode(ObjectType type) noexcept {
-  switch (type) {
-    case ObjectType::Table:
-    case ObjectType::View:
-    case ObjectType::Sequence:
-      return ERRCODE_UNDEFINED_TABLE;
-    case ObjectType::Schema:
-      return ERRCODE_UNDEFINED_SCHEMA;
-    case ObjectType::Database:
-      return ERRCODE_UNDEFINED_DATABASE;
-    case ObjectType::Function:
-    case ObjectType::Procedure:
-    case ObjectType::Routine:
-    case ObjectType::Macro:
-    case ObjectType::TableMacro:
-      return ERRCODE_UNDEFINED_FUNCTION;
-    default:
-      return ERRCODE_UNDEFINED_OBJECT;
-  }
+  const bool is_plain = type == ObjectType::Index || type == ObjectType::Server;
+  return is_plain
+           ? ERRCODE_UNDEFINED_OBJECT
+           : sdb::catalog::MissingCodeOf(sdb::catalog::SetOf(KindOf(type)));
 }
 
 std::string ArgumentsOf(const sdb::catalog::Lookup& names,
@@ -752,6 +738,18 @@ const Object* FindRole(Binder& binder, const RoleSpec& role, bool if_exists) {
   const auto& lookup = binder.GetLookup();
   return if_exists ? lookup.Find(NameSet::Roles, asked)
                    : &lookup.Get(NameSet::Roles, asked);
+}
+
+std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles,
+                        absl::FunctionRef<void(const Object&)> check) {
+  std::vector<Oid> oids;
+  oids.reserve(roles.size());
+  for (const auto& spec : roles) {
+    const auto& role = *FindRole(binder, spec);
+    check(role);
+    oids.push_back(role.header.oid);
+  }
+  return oids;
 }
 
 std::vector<Oid> GranteesOf(Binder& binder,

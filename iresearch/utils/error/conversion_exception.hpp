@@ -20,14 +20,16 @@ namespace duckdb {
 
 class ConversionException : public Exception {
  public:
-  explicit ConversionException(const std::string& msg);
+  explicit ConversionException(const std::string& msg)
+    : Exception(ExceptionType::CONVERSION, msg) {}
 
   explicit ConversionException(QueryLocation error_location,
                                const std::string& msg);
 
   explicit ConversionException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    const std::string& msg);
+    const std::string& msg)
+    : Exception(extra_info, ExceptionType::CONVERSION, msg) {}
 
   template<typename... ARGS>
   explicit ConversionException(const std::string& msg, ARGS&&... params)

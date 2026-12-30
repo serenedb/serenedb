@@ -273,15 +273,7 @@ struct ICUDatePart : public ICUDateFunc {
       ConstantVector::SetNull(result, ConstantVector::IsNull(input));
     } else {
       result.SetVectorType(VectorType::FLAT_VECTOR);
-      const auto validity = input.Validity();
-      if (validity.CanHaveNull()) {
-        auto& result_validity = FlatVector::ValidityMutable(result);
-        for (idx_t i = 0; i < validity.size(); ++i) {
-          if (!validity.IsValid(i)) {
-            result_validity.SetInvalid(i);
-          }
-        }
-      }
+      FlatVector::ValidityMutable(result).Combine(input, args.size());
     }
 
     auto& child_entries = StructVector::GetEntries(result);

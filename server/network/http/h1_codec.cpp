@@ -26,22 +26,26 @@
 namespace sdb::network {
 namespace {
 
-HttpMethod MapMethod(uint8_t method) {
+using irs::http::Method;
+
+Method MapMethod(uint8_t method) {
   switch (method) {
     case HTTP_GET:
-      return HttpMethod::Get;
+      return Method::Get;
     case HTTP_POST:
-      return HttpMethod::Post;
+      return Method::Post;
     case HTTP_PUT:
-      return HttpMethod::Put;
+      return Method::Put;
     case HTTP_DELETE:
-      return HttpMethod::Delete;
+      return Method::Delete;
     case HTTP_HEAD:
-      return HttpMethod::Head;
+      return Method::Head;
     case HTTP_OPTIONS:
-      return HttpMethod::Options;
+      return Method::Options;
+    case HTTP_PATCH:
+      return Method::Patch;
     default:
-      return HttpMethod::Other;
+      return Method::Other;
   }
 }
 
@@ -126,7 +130,7 @@ int H1Codec::OnBody(llhttp_t* parser, const char* at, size_t length) {
   if (self->_body_bytes > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
   }
-  if (self->_body_out == nullptr) {
+  if (!self->_body_out) {
     return HPE_OK;
   }
   self->_body_out->Write({at, length});

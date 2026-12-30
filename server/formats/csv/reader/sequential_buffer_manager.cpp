@@ -214,8 +214,6 @@ void CSVSequentialBufferManager::Recycle(std::shared_ptr<CSVBuffer>& buffer) {
   buffer.reset();
 }
 
-bool CSVSequentialBufferManager::Done() const { return done; }
-
 void CSVSequentialBufferManager::ResetBufferManager() {
   if (!file_handle->IsPipe()) {
     // If this is not a pipe we reset the buffer manager and restart it when

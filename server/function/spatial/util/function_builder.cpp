@@ -11,6 +11,7 @@
 
 #include "server/function/spatial/util/function_builder.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_replace.h>
 
 namespace duckdb {
@@ -30,7 +31,7 @@ std::string FunctionBuilder::RemoveIndentAndTrailingWhitespace(
 
   // Track indent length
   auto indent_start = text;
-  while (isspace(*text) && *text != '\n') {
+  while (absl::ascii_isspace(*text) && *text != '\n') {
     text++;
   }
   auto indent_len = text - indent_start;

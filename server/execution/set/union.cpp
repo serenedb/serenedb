@@ -81,7 +81,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
   for (idx_t i = 0; i + 1 < children.size(); i++) {
     auto& union_pipeline =
       meta_pipeline.CreateUnionPipeline(current, order_matters);
-    union_pipelines.push_back(union_pipeline);
+    union_pipelines.emplace_back(union_pipeline);
   }
   // continue with the current pipeline
   auto child = children.begin();
@@ -138,7 +138,7 @@ PhysicalUnion::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
     auto child_sources = child.get().GetSources();
-    result.insert(result.end(), child_sources.begin(), child_sources.end());
+    result.append_range(child_sources);
   }
   return result;
 }

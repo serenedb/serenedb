@@ -20,10 +20,8 @@
 
 #pragma once
 
-#include <functional>
 #include <span>
 
-#include "iresearch/parallel/task_scheduler_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
@@ -43,11 +41,5 @@ struct LookupTaskOutput {
   idx_t AppendFound(DataChunk& output, const idx_t* column_map,
                     idx_t* survivors, idx_t w);
 };
-
-//! Calls `step(task, index)` for every index in [0, count) on `tasks` tasks,
-//! each taking the next index
-void RunLookupTasks(ClientContext& context, idx_t tasks, idx_t count,
-                    const std::function<void(idx_t, idx_t)>& step,
-                    TaskSchedulerType pool = TaskSchedulerType::REGULAR);
 
 }  // namespace duckdb

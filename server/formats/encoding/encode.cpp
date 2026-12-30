@@ -24,7 +24,8 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "simdutf.h"
@@ -33,7 +34,7 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] void ThrowInvalidUtf8(std::string_view utf8) {
-  ThrowCopyError("22021", CopyInvalidUtf8(utf8));
+  ThrowCopyError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE, CopyInvalidUtf8(utf8));
 }
 
 [[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
@@ -50,7 +51,7 @@ namespace {
           absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
       }
       ThrowCopyError(
-        "22P05",
+        ERRCODE_UNTRANSLATABLE_CHARACTER,
         absl::StrCat(
           "character with byte sequence ", bytes,
           " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
@@ -81,7 +82,8 @@ std::optional<TextEncoding> CopyOutputEncoding(const std::string& name) {
   if (name == "utf-32be") {
     return TextEncoding::UTF32_BE;
   }
-  throw InternalException("COPY has no encoder for \"%s\"", name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("COPY has no encoder for \"", name, "\""));
 }
 
 void CopyEncoder::Encode(std::string_view input, std::string& out) {

@@ -17,7 +17,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #endif
 
 namespace duckdb {
@@ -29,7 +30,8 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
 #ifdef DEBUG
   // First of check that we are inside an object
   if (debug_stack.empty()) {
-    throw InternalException("OnPropertyBegin called outside of object");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OnPropertyBegin called outside of object"));
   }
 
   // Check that the tag is unique
@@ -40,14 +42,17 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id,
 
   if (seen_field_ids.find(field_id) != seen_field_ids.end() ||
       seen_field_tags.find(tag) != seen_field_tags.end()) {
-    throw InternalException(
-      "Duplicate field id/tag in field: \"%s\":%d, other fields: %s", tag,
-      field_id,
-      absl::StrJoin(
-        seen_fields, "",
-        [](std::string* out, const std::pair<const char*, field_id_t>& field) {
-          absl::StrAppend(out, "\"", field.first, "\":", field.second, " ");
-        }));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Duplicate field id/tag in field: \"", tag, "\":", field_id,
+        ", other fields: ",
+        absl::StrJoin(seen_fields, "",
+                      [](std::string* out,
+                         const std::pair<const char*, field_id_t>& field) {
+                        absl::StrAppend(out, "\"", field.first,
+                                        "\":", field.second, " ");
+                      })));
   }
 
   seen_field_ids.insert(field_id);

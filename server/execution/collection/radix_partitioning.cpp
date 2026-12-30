@@ -11,6 +11,8 @@
 
 #include "server/execution/collection/radix_partitioning.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -58,9 +60,10 @@ RETURN_TYPE RadixBitsSwitch(const idx_t radix_bits, ARGS&&... args) {
     case 12:
       return OP::template Operation<12>(std::forward<ARGS>(args)...);
     default:
-      throw InternalException(
-        "radix_bits higher than RadixPartitioning::MAX_RADIX_BITS encountered "
-        "in RadixBitsSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("radix_bits higher than RadixPartitioning::MAX_RADIX_BITS "
+                "encountered in RadixBitsSwitch"));
   }  // LCOV_EXCL_STOP
 }
 

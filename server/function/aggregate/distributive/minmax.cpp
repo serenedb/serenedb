@@ -16,7 +16,7 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -402,7 +402,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
   }
 
   if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   auto name = function.GetName();
 
@@ -535,7 +535,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   for (const auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   FunctionBinder::DropDomain(context, arguments[0]);

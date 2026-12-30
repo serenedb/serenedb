@@ -11,6 +11,8 @@
 
 #include "server/parser/expression/case.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -21,7 +23,7 @@ namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<
     std::pair<std::unique_ptr<Expression>, std::unique_ptr<Expression>>>
     checks;
@@ -43,7 +45,7 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
     checks.emplace_back(std::move(when_expr), std::move(then_expr));
   }
   auto else_expr = BindChild(expr.ElseMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   // the children have been successfully resolved
@@ -53,10 +55,12 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
     auto then_type = ExpressionBinder::GetExpressionReturnType(*check.second);
     if (!LogicalType::TryGetMaxLogicalType(context, return_type, then_type,
                                            return_type)) {
-      throw BinderException(expr,
-                            "Cannot mix values of type %s and %s in CASE "
-                            "expression - an explicit cast is required",
-                            return_type.ToString(), then_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Cannot mix values of type ", return_type.ToString(), " and ",
+                then_type.ToString(),
+                " in CASE expression - an explicit cast is required"),
+        CURSOR_POS(expr.GetQueryLocation()));
     }
   }
 

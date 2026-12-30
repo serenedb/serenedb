@@ -52,6 +52,13 @@ statement ok
 COPY gcw_t FROM '${__TEST_DIR__}/gcw_t.csv' WITH (FORMAT csv, HEADER false);
 
 
+statement error
+COPY gcw_t (id, b) FROM '${__TEST_DIR__}/gcw_t.csv' WITH (FORMAT csv, HEADER false);
+----
+db error: ERROR: column "b" is a generated column
+DETAIL: Generated columns cannot be used in COPY.
+
+
 query
 SELECT id, a, b FROM gcw_t ORDER BY id;
 ----

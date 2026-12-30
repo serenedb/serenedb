@@ -49,7 +49,12 @@ struct SampledKey {
   uint8_t last_place;
 };
 
-double RareKeys(std::span<const int64_t> keys_in, size_t looks) {
+struct KeyEstimate {
+  double groups;
+  double rare_keys;
+};
+
+KeyEstimate EstimateKeys(std::span<const int64_t> keys_in, size_t looks) {
   static constexpr double kGroupsOfTable = 43690;
   const auto places = static_cast<double>(looks);
   const auto once = static_cast<double>(keys_in[1]);
@@ -57,14 +62,16 @@ double RareKeys(std::span<const int64_t> keys_in, size_t looks) {
   const auto thrice = static_cast<double>(std::max<int64_t>(keys_in[3], 1));
   const auto known =
     static_cast<double>(absl::c_accumulate(keys_in.subspan(1), int64_t{0}));
-  const double unknown = (places - 1) / places * once * once / (2 * twice);
-  if (known + unknown >= kGroupsOfTable) {
-    return once;
+  const double groups =
+    known + (places - 1) / places * once * once / (2 * twice);
+  if (groups >= kGroupsOfTable) {
+    return {.groups = groups, .rare_keys = once};
   }
   const double as_rare_as_twice = 2 * (places - 2) / (3 * (places - 1)) *
                                   twice * twice / thrice *
                                   (1 + 2 / std::sqrt(thrice));
-  return std::max(once - as_rare_as_twice, 0.0);
+  return {.groups = groups,
+          .rare_keys = std::max(once - as_rare_as_twice, 0.0)};
 }
 
 }  // namespace
@@ -168,11 +175,16 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
                              &SampledKey::rows);
     frequent.resize(limit);
   }
-  for (const auto* const key : frequent) {
-    sample.rows_of_winners += key->rows;
-  }
   sample.runs = static_cast<double>(runs);
-  sample.rare_keys = RareKeys(keys_in, looks.size());
+  const auto [groups, rare_keys] = EstimateKeys(keys_in, looks.size());
+  sample.rare_keys = rare_keys;
+  sample.rows_of_winners =
+    sample.rows * std::min(static_cast<double>(limit) / groups, 1.0);
+  double rows_of_frequent = 0;
+  for (const auto* const key : frequent) {
+    rows_of_frequent += key->rows;
+  }
+  sample.rows_of_winners = std::max(sample.rows_of_winners, rows_of_frequent);
   for (size_t i = 0; i < 3; ++i) {
     sample.raw[i] = static_cast<double>(keys_in[i + 1]);
   }

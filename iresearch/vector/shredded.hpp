@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -56,9 +58,9 @@ class ShreddedVectorBuffer : public VectorBuffer {
 struct ShreddedVector {
   static void VerifyShreddedVector(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::SHREDDED_VECTOR) {
-      throw InternalException(
-        "Operation requires a shredded vector but a non-shredded vector was "
-        "encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a shredded vector but a "
+                              "non-shredded vector was encountered"));
     }
   }
   //! Get the underlying vector holding the unshredded data

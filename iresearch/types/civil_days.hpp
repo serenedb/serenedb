@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -33,7 +35,7 @@ namespace irs::civil {
 inline constexpr size_t kMaxRows = 256;
 
 template<typename T>
-struct alignas(64) Column : std::array<T, kMaxRows> {};
+struct ABSL_CACHELINE_ALIGNED Column : std::array<T, kMaxRows> {};
 
 using Words = Column<uint32_t>;
 

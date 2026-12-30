@@ -289,6 +289,9 @@ void WindowDistinctAggregatorGlobalState::AddToRun(
     run.values_differ =
       input_idx + input_count - run.begin < 2 * run.linked.size();
     Split(run);
+    if (!run.values_differ) {
+      run.linked.reserve(MAX_MAP_KEYS);
+    }
   }
 }
 

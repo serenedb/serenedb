@@ -151,7 +151,6 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       auto& projection = downCast<LogicalProjection>(op);
-      irs::containers::FlatHashMap<idx_t, std::vector<idx_t>> reference_records;
       // for select distinct * from table, first projection then distinct.
       // distinct_groups has record projection table id for select * from table
       // group by col, first aggregate then projection. projection has aggregate

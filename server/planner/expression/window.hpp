@@ -123,6 +123,7 @@ class BoundWindowExpression : public Expression {
   }
 
   bool IsWindow() const override { return true; }
+  bool IsNodeVolatile() const override;
   std::string ToString() const override;
 
   //! The number of ordering clauses the functions share
@@ -137,9 +138,6 @@ class BoundWindowExpression : public Expression {
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  bool IsNodeVolatile() const override;
 
  private:
   //! The bound aggregate function

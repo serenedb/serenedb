@@ -52,6 +52,7 @@ class BoundFunctionExpression : public Expression {
     scope = std::move(scope_p);
   }
 
+  bool IsNodeVolatile() const override;
   bool IsConsistent() const override;
   bool CanThrow() const override;
   //! Whether the function itself can throw, apart from its arguments
@@ -70,9 +71,6 @@ class BoundFunctionExpression : public Expression {
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
-
- protected:
-  bool IsNodeVolatile() const override;
 
  private:
   static ExpressionType GetFunctionExpressionType(

@@ -328,12 +328,6 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
   }
 }
 
-struct KeyedRow {
-  irs::field_id field = 0;
-  duckdb::string_t key;
-  irs::doc_id_t doc = 0;
-};
-
 struct Duplicate {
   std::string key;
   bool repeated = false;
@@ -1969,9 +1963,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
                                conflict != KeyConflict::Unique);
     }
   }
-  for (const auto& row : keyed) {
-    w.buffered_keys.Add(row.field, HashedKey{row.key}, row.doc);
-  }
+  w.buffered_keys.Add(keyed);
   w.keyed_rows = rows;
   w.checked_segments = w.own_segments.size();
   if (replica) {

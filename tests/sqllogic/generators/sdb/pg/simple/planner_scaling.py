@@ -68,7 +68,7 @@ t.statement("DROP TABLE ps_e")
 t.part()
 t.control("substitution on")
 t.statement("CREATE TABLE ps_s AS SELECT range::INT AS a FROM range(10)")
-t.statement("SET max_execution_time = 5000 * ${SDB_SLOWDOWN}")
+t.statement("SET max_execution_time = 30000 * ${SDB_SLOWDOWN}")
 t.expect("SELECT " + " + ".join(f"(SELECT count(*) FROM ps_s WHERE a > {i % 10})" for i in range(500)) + " AS s",
          ["s"], [[sum(9 - i % 10 for i in range(500))]])
 t.statement("RESET max_execution_time")

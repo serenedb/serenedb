@@ -46,6 +46,7 @@
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -423,9 +424,9 @@ void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}
 
 void Codec::Reset() {
-  _ids.clear();
+  containers::EmptyFor(_ids, _ids.size());
   _tokens.clear();
-  _pairs.clear();
+  containers::EmptyFor(_pairs, _pairs.size());
   _lengths->fill(0);
   for (uint32_t b = 0; b < kSingles; ++b) {
     const auto byte = static_cast<char>(b);
@@ -529,11 +530,9 @@ void Codec::Finalize() {
     sorted.emplace_back(std::move(_tokens[t]));
   }
   _tokens = std::move(sorted);
-  _ids.clear();
   for (uint32_t id = 0; id < _tokens.size(); ++id) {
-    _ids.try_emplace(_tokens[id], id);
+    _ids[_tokens[id]] = id;
   }
-  _pairs.clear();
   _bits =
     static_cast<uint8_t>(std::max<int>(1, std::bit_width(_tokens.size() - 1)));
   const auto n = static_cast<uint32_t>(_tokens.size());

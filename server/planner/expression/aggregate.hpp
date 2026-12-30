@@ -59,6 +59,7 @@ class BoundAggregateExpression : public Expression {
   }
 
   bool IsAggregate() const override { return true; }
+  bool IsNodeVolatile() const override;
   bool PropagatesNullValues() const override;
   bool IsNullWithoutRows() const;
 
@@ -70,9 +71,6 @@ class BoundAggregateExpression : public Expression {
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
-
- protected:
-  bool IsNodeVolatile() const override;
 
  private:
   //! The bound function expression

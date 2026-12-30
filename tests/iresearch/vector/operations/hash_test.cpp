@@ -391,12 +391,17 @@ TEST(Hash, EqualWhateverTheVectorShape) {
     }
 
     duckdb::Vector hashes{duckdb::LogicalType::HASH, kRows};
-    duckdb::VectorOperations::Hash(keys, hashes, every_other, selected);
     const auto* at_rows = duckdb::FlatVector::GetData<duckdb::hash_t>(hashes);
-    for (duckdb::idx_t i = 0; i < selected; ++i) {
-      ASSERT_EQ(at_rows[every_other.get_index(i)],
-                expected[every_other.get_index(i)])
-        << width << " " << i;
+    for (const duckdb::idx_t step : {2, 9}) {
+      duckdb::SelectionVector some{kRows};
+      duckdb::idx_t count = 0;
+      for (duckdb::idx_t row = 0; row < kRows; row += step) {
+        some.set_index(count++, row);
+      }
+      duckdb::VectorOperations::Hash(keys, hashes, some, count);
+      for (duckdb::idx_t row = 0; row < kRows; row += step) {
+        ASSERT_EQ(at_rows[row], expected[row]) << width << " " << row;
+      }
     }
 
     for (const duckdb::idx_t row :
@@ -633,26 +638,27 @@ TEST(Hash, ListsHashAlikeHoweverTheyAreStored) {
 }
 
 TEST(Hash, RepeatedTextsHashLikeOnesThatAreNot) {
-  constexpr size_t kTexts = 30;
-  duckdb::Vector texts{duckdb::LogicalType::VARCHAR, kTexts};
-  duckdb::FlatVector::SetSize(texts, kTexts);
-  for (size_t i = 0; i < kTexts; ++i) {
+  duckdb::Vector texts{duckdb::LogicalType::VARCHAR, kRows};
+  duckdb::FlatVector::SetSize(texts, kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
     texts.SetValue(i, i % 7 == 3
                         ? duckdb::Value{duckdb::LogicalType::VARCHAR}
                         : duckdb::Value{absl::StrCat(
                             i % 2 == 0 ? "" : "longer than twelve bytes ", i)});
   }
-  duckdb::SelectionVector in_runs{kRows};
-  duckdb::Vector flat{duckdb::LogicalType::VARCHAR, kRows};
-  duckdb::FlatVector::SetSize(flat, kRows);
-  for (duckdb::idx_t i = 0; i < kRows; ++i) {
-    in_runs.set_index(i, i / 5 % kTexts);
-    flat.SetValue(i, texts.GetValue(in_runs.get_index(i)));
+  for (const duckdb::idx_t in_runs : {kRows, duckdb::idx_t{300}}) {
+    duckdb::SelectionVector rows{kRows};
+    duckdb::Vector flat{duckdb::LogicalType::VARCHAR, kRows};
+    duckdb::FlatVector::SetSize(flat, kRows);
+    for (duckdb::idx_t i = 0; i < kRows; ++i) {
+      rows.set_index(i, i < in_runs ? i / 5 : i);
+      flat.SetValue(i, texts.GetValue(rows.get_index(i)));
+    }
+    const duckdb::Vector repeated{texts, rows, kRows};
+    ASSERT_EQ(repeated.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+    ASSERT_FALSE(duckdb::DictionaryVector::CanCacheHashes(repeated));
+    EXPECT_EQ(HashAll({&repeated, 1}, kRows), HashAll({&flat, 1}, kRows));
   }
-  const duckdb::Vector repeated{texts, in_runs, kRows};
-  ASSERT_EQ(repeated.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
-  ASSERT_FALSE(duckdb::DictionaryVector::CanCacheHashes(repeated));
-  EXPECT_EQ(HashAll({&repeated, 1}, kRows), HashAll({&flat, 1}, kRows));
 }
 
 TEST(Hash, NestedValuesKeepEmptyAndNullApart) {

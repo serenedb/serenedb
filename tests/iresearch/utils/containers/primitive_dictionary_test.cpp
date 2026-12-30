@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -31,7 +32,10 @@
 
 #include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -59,6 +63,12 @@ FloatBits FloatOf(int64_t number) {
     default:
       return std::bit_cast<FloatBits>(static_cast<double>(number));
   }
+}
+
+duckdb::interval_exact_t OfOneLength(int32_t days) {
+  return {{.months = 0,
+           .days = days,
+           .micros = -days * duckdb::Interval::MICROS_PER_DAY}};
 }
 
 template<bool kAddToTarget, typename T>
@@ -101,12 +111,14 @@ TEST(PrimitiveDictionaryTest, InsertsBlocksLikeSingleValues) {
   std::vector<int64_t> numbers(kValues);
   std::vector<FloatBits> floats(kValues);
   std::vector<duckdb::hugeint_t> large(kValues);
+  std::vector<duckdb::interval_exact_t> intervals(kValues);
   std::vector<std::string> storage(kValues);
   std::vector<duckdb::string_t> texts;
   for (size_t i = 0; i < kValues; ++i) {
     numbers[i] = static_cast<int64_t>(random() % kDistinct);
     floats[i] = FloatOf(numbers[i]);
     large[i] = duckdb::hugeint_t{numbers[i], 0};
+    intervals[i] = OfOneLength(static_cast<int32_t>(numbers[i]));
     storage[i] = absl::StrCat(
       numbers[i] % 2 == 0 ? "" : "longer than twelve bytes ", numbers[i]);
     texts.emplace_back(storage[i]);
@@ -117,7 +129,18 @@ TEST(PrimitiveDictionaryTest, InsertsBlocksLikeSingleValues) {
     ExpectBlocksLikeSingleValues<true, FloatBits>(floats, maximum_size, full);
     ExpectBlocksLikeSingleValues<true, duckdb::hugeint_t>(large, maximum_size,
                                                           full);
+    ExpectBlocksLikeSingleValues<true, duckdb::interval_exact_t>(
+      intervals, maximum_size, full);
     ExpectBlocksLikeSingleValues<false, duckdb::string_t>(texts, maximum_size,
                                                           full);
+  }
+}
+
+TEST(PrimitiveDictionaryTest, IntervalsOfOneLengthHaveDifferentHashes) {
+  irs::containers::FlatHashSet<uint64_t> hashes;
+  for (int32_t days = 0; days < 1000; ++days) {
+    const auto interval = OfOneLength(days);
+    EXPECT_EQ(interval.TotalMicros(), OfOneLength(0).TotalMicros());
+    EXPECT_TRUE(hashes.insert(absl::StableHash(interval)).second) << days;
   }
 }

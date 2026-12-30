@@ -176,13 +176,6 @@ bool IcebergFilePruner::FileMatchesFilter(
   const IcebergManifestFile& manifest_file,
   const IcebergManifestEntry& manifest_entry) const {
   D_ASSERT(table_filters.HasFilters());
-  irs::containers::FlatHashSet<int32_t> mapping_field_ids;
-  for (auto& mapping : metadata.mappings) {
-    if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
-      mapping_field_ids.insert(mapping.field_id);
-    }
-  }
-
   auto& data_file = manifest_entry.data_file;
   if (!FilePartitionMatchesFilter(data_file, manifest_file)) {
     return false;
@@ -203,7 +196,10 @@ bool IcebergFilePruner::FileMatchesFilter(
 
     auto& column_id = column.id;
     if (!metadata.mappings.empty() &&
-        mapping_field_ids.find(column_id) == mapping_field_ids.end()) {
+        absl::c_none_of(metadata.mappings,
+                        [&](const IcebergFieldMapping& mapping) {
+                          return mapping.field_id == column_id;
+                        })) {
       continue;
     }
 

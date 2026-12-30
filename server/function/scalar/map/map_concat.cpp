@@ -128,6 +128,7 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
   std::vector<MapConcatSource> key_sources;
   std::vector<MapConcatSource> value_sources;
   irs::containers::RowKeys<string_t> row_keys;
+  std::vector<idx_t> positions;
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     const auto row_start = key_sources.size();
@@ -155,10 +156,14 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       if (!indexed) {
         indexed = true;
         row_keys.Start(KeysOfRow(inputs, row));
+        positions.clear();
         auto& first_keys = inputs[first.GetIndex()].SortKeys();
         for (idx_t position = row_start; position < key_sources.size();
              position++) {
-          row_keys.Add(first_keys[key_sources[position].index].GetValue());
+          const auto& key = first_keys[key_sources[position].index].GetValue();
+          if (row_keys.Add(key).second) {
+            positions.push_back(position);
+          }
         }
       }
       auto& keys = inputs[i].SortKeys();
@@ -166,10 +171,11 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
         const auto index = list.offset + k;
         const auto [number, is_new] = row_keys.Add(keys[index].GetValue());
         if (is_new) {
+          positions.push_back(key_sources.size());
           key_sources.push_back({i, index});
           value_sources.push_back({i, index});
         } else {
-          value_sources[row_start + number] = {i, index};
+          value_sources[positions[number]] = {i, index};
         }
       }
     }

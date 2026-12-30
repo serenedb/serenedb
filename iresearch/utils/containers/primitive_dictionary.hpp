@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "iresearch/types/float_bits.hpp"
+#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -71,6 +72,8 @@ class PrimitiveDictionary {
       type = PhysicalType::UINT32;
     } else if constexpr (std::is_same_v<SRC, FloatBits<double>>) {
       type = PhysicalType::UINT64;
+    } else if constexpr (std::is_same_v<SRC, interval_exact_t>) {
+      type = PhysicalType::UINT128;
     }
     VectorOperations::Hash(type, const_data_ptr_cast(values.data()),
                            values.size(), hashes);

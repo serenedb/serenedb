@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -51,7 +53,12 @@ class QueryGraphEdges {
  public:
   //! Contains a node with info about neighboring relations and child edge infos
   struct QueryEdge {
-    std::vector<std::unique_ptr<NeighborInfo>> neighbors;
+    struct Neighbor {
+      RelationIndex first_relation;
+      std::unique_ptr<NeighborInfo> info;
+    };
+
+    std::vector<Neighbor> neighbors;
     irs::containers::FlatHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
       children;
   };
@@ -90,9 +97,7 @@ class QueryGraphEdges {
       if (child == edge.children.end()) {
         continue;
       }
-      for (const auto& neighbor : child->second->neighbors) {
-        visit(*neighbor);
-      }
+      absl::c_for_each(child->second->neighbors, visit);
       EnumerateNeighbors(relations.subspan(i + 1), *child->second, visit);
     }
   }

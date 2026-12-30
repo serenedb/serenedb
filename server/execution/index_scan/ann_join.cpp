@@ -37,6 +37,7 @@
 #include "iresearch/search/filters/vector_exact.hpp"
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -433,7 +434,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
       l.row_hits.insert(l.row_hits.end(), hits.begin(), hits.end());
     }
   }
-  l.answer_row.clear();
+  irs::containers::EmptyFor(l.answer_row, l.row_hits.size());
   for (uint32_t r = 0; r < l.row_hits.size(); ++r) {
     l.answer_row.emplace(AddressOf(l.row_hits[r]), r);
   }

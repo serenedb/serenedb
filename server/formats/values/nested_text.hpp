@@ -26,7 +26,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {

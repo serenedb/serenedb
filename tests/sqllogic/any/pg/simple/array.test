@@ -96,6 +96,15 @@ id	joined
 
 
 query
+SELECT array_to_string(ARRAY[1, -22, 333333333333, -4, 55, -6666666666666666, 7, 9223372036854775807, -9223372036854775808]::bigint[], ',') AS signs,
+       array_to_string(ARRAY[1, NULL, 333333333333, 4, 55555]::bigint[], ',', '*') AS nulls,
+       array_to_string(ARRAY[1, 22, 333333333333, 4]::bigint[], ',') AS positive;
+----
+signs	nulls	positive
+1,-22,333333333333,-4,55,-6666666666666666,7,9223372036854775807,-9223372036854775808	1,*,333333333333,4,55555	1,22,333333333333,4
+
+
+query
 SELECT id, array_to_string(a, ',') = '' AS is_empty
 FROM (VALUES (1, ARRAY[1, 2]), (2, NULL), (3, ARRAY[]::int[]), (4, ARRAY[NULL]::int[])) t(id, a)
 ORDER BY id;

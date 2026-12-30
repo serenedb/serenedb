@@ -15,9 +15,11 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/copy/rows_writer.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/function/scalar/markdown/block_functions.hpp"

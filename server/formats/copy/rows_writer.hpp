@@ -44,8 +44,6 @@ class CopyRowsBindData : public TableFunctionData {
     ClientContext& context) const = 0;
   virtual void WriteHeader(ClientContext& context, message::Buffer& out) const {
   }
-  virtual void WriteHeaderRows(ClientContext& context,
-                               message::Buffer& out) const {}
   virtual void WriteTrailer(bool rows, message::Buffer& out) const {}
   virtual FileCompressionType Compression() const {
     return FileCompressionType::AUTO_DETECT;

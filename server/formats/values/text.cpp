@@ -38,7 +38,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 
 namespace duckdb {
 namespace {
@@ -548,16 +548,18 @@ struct ValueBinder {
   ValueTextState& state;
   TextRenderedColumn& rendered;
 
-  template<typename CORE>
+  template<typename FORM, typename CORE>
   TextColumn Bind() {
-    SDB_ASSERT(!state.framing.quote_specials);
-    if (state.framing.csv) {
-      return irs::Resolve(state.framing.csv->force, [&]<bool FORCE> {
-        return BindCore<CsvQuotedText<CORE, FORCE>>();
-      });
-    }
-    if (state.framing.escaped_delimiter != '\0') {
-      return BindCore<DelimiterEscaped<CORE>>();
+    if constexpr (IS_POSTGRES<FORM>) {
+      SDB_ASSERT(!state.framing.quote_specials);
+      if (state.framing.csv) {
+        return irs::Resolve(state.framing.csv->force, [&]<bool FORCE> {
+          return BindCore<CsvQuotedText<CORE, FORCE>>();
+        });
+      }
+      if (state.framing.escaped_delimiter != '\0') {
+        return BindCore<DelimiterEscaped<CORE>>();
+      }
     }
     return BindCore<CORE>();
   }
@@ -580,18 +582,13 @@ struct ValueBinder {
 
   template<typename FORM, typename T>
   TextColumn BindFloat() {
-    if constexpr (IS_JSON<FORM>) {
-      return BindCore<FloatText<FORM, T>>();
-    } else {
-      if constexpr (IS_POSTGRES<FORM>) {
-        if (!PostgresFloatShortest(state.framing.extra_float_digits)) {
-          state.digits =
-            PostgresFloatDigits<T>(state.framing.extra_float_digits);
-          return Bind<ReducedFloatText<T>>();
-        }
+    if constexpr (IS_POSTGRES<FORM>) {
+      if (!PostgresFloatShortest(state.framing.extra_float_digits)) {
+        state.digits = PostgresFloatDigits<T>(state.framing.extra_float_digits);
+        return Bind<FORM, ReducedFloatText<T>>();
       }
-      return Bind<FloatText<FORM, T>>();
     }
+    return Bind<FORM, FloatText<FORM, T>>();
   }
 
   template<typename FORM, typename CORE>
@@ -599,7 +596,7 @@ struct ValueBinder {
     if constexpr (IS_JSON<FORM>) {
       return BindCore<Quoted<CORE>>();
     } else {
-      return Bind<CORE>();
+      return Bind<FORM, CORE>();
     }
   }
 
@@ -620,39 +617,39 @@ struct ValueBinder {
   TextColumn Dispatch(const LogicalType& type) {
     switch (type.id()) {
       case LogicalTypeId::BOOLEAN:
-        return Bind<BooleanText<TextOf<FORM>>>();
+        return Bind<FORM, BooleanText<TextOf<FORM>>>();
       case LogicalTypeId::TINYINT:
-        return Bind<IntegerText<int8_t>>();
+        return Bind<FORM, IntegerText<int8_t>>();
       case LogicalTypeId::SMALLINT:
-        return Bind<IntegerText<int16_t>>();
+        return Bind<FORM, IntegerText<int16_t>>();
       case LogicalTypeId::INTEGER:
-        return Bind<IntegerText<int32_t>>();
+        return Bind<FORM, IntegerText<int32_t>>();
       case LogicalTypeId::BIGINT:
-        return Bind<IntegerText<int64_t>>();
+        return Bind<FORM, IntegerText<int64_t>>();
       case LogicalTypeId::UTINYINT:
-        return Bind<IntegerText<uint8_t>>();
+        return Bind<FORM, IntegerText<uint8_t>>();
       case LogicalTypeId::USMALLINT:
-        return Bind<IntegerText<uint16_t>>();
+        return Bind<FORM, IntegerText<uint16_t>>();
       case LogicalTypeId::UINTEGER:
-        return Bind<IntegerText<uint32_t>>();
+        return Bind<FORM, IntegerText<uint32_t>>();
       case LogicalTypeId::UBIGINT:
-        return Bind<IntegerText<uint64_t>>();
+        return Bind<FORM, IntegerText<uint64_t>>();
       case LogicalTypeId::HUGEINT:
-        return Bind<HugeText<hugeint_t>>();
+        return Bind<FORM, HugeText<hugeint_t>>();
       case LogicalTypeId::UHUGEINT:
-        return Bind<HugeText<uhugeint_t>>();
+        return Bind<FORM, HugeText<uhugeint_t>>();
       case LogicalTypeId::DECIMAL:
         state.width = DecimalType::GetWidth(type);
         state.scale = DecimalType::GetScale(type);
         switch (type.InternalType()) {
           case PhysicalType::INT16:
-            return Bind<DecimalText<int16_t>>();
+            return Bind<FORM, DecimalText<int16_t>>();
           case PhysicalType::INT32:
-            return Bind<DecimalText<int32_t>>();
+            return Bind<FORM, DecimalText<int32_t>>();
           case PhysicalType::INT64:
-            return Bind<DecimalText<int64_t>>();
+            return Bind<FORM, DecimalText<int64_t>>();
           default:
-            return Bind<HugeDecimalText>();
+            return Bind<FORM, HugeDecimalText>();
         }
       case LogicalTypeId::FLOAT:
         return BindFloat<FORM, float>();
@@ -691,11 +688,10 @@ struct ValueBinder {
 
 }  // namespace
 
-template<typename FORM>
 std::string_view ValueTextColumn::Alphabet(LogicalTypeId id) {
   switch (id) {
     case LogicalTypeId::BOOLEAN:
-      return IS_POSTGRES<FORM> ? "tf" : "truefals";
+      return "tf";
     case LogicalTypeId::TINYINT:
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
@@ -708,12 +704,10 @@ std::string_view ValueTextColumn::Alphabet(LogicalTypeId id) {
     case LogicalTypeId::UHUGEINT:
       return "-0123456789";
     case LogicalTypeId::DECIMAL:
-      return IS_JSON<FORM> ? "-+.0123456789e" : "-.0123456789";
+      return "-.0123456789";
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
-      return std::is_same<FORM, TextForm::DuckDB>::value
-               ? "-+.0123456789enaif"
-               : "-+.0123456789eNaInfity";
+      return "-+.0123456789eNaInfity";
     case LogicalTypeId::DATE:
       return "-0123456789infty (BC)";
     case LogicalTypeId::TIME:
@@ -744,28 +738,28 @@ TextColumn ValueTextColumn::Bind(const LogicalType& type,
                                  const ValueTextFraming& framing) {
   state.data = &data;
   state.framing = framing;
-  const auto alphabet = Alphabet<FORM>(type.id());
-  if (framing.escaped_delimiter != '\0' &&
-      alphabet.find(framing.escaped_delimiter) == std::string_view::npos) {
-    state.framing.escaped_delimiter = '\0';
-  }
-  if (framing.csv && !CsvMayQuote(*framing.csv, alphabet)) {
-    state.framing.csv = nullptr;
-  }
-  if (framing.quote_specials && !framing.quote_specials->In(alphabet)) {
-    state.framing.quote_specials = nullptr;
-    state.framing.wrap = {};
+  if constexpr (IS_POSTGRES<FORM>) {
+    const auto alphabet = Alphabet(type.id());
+    if (framing.escaped_delimiter != '\0' &&
+        alphabet.find(framing.escaped_delimiter) == std::string_view::npos) {
+      state.framing.escaped_delimiter = '\0';
+    }
+    if (framing.csv && !CsvMayQuote(*framing.csv, alphabet)) {
+      state.framing.csv = nullptr;
+    }
+    if (framing.quote_specials && !framing.quote_specials->In(alphabet)) {
+      state.framing.quote_specials = nullptr;
+      state.framing.wrap = {};
+    }
+  } else {
+    SDB_ASSERT(framing.escaped_delimiter == '\0');
+    SDB_ASSERT(!framing.csv);
+    SDB_ASSERT(!framing.quote_specials);
   }
   ValueBinder binder{state, rendered};
   return binder.Dispatch<FORM>(type);
 }
 
-template std::string_view ValueTextColumn::Alphabet<TextForm::DuckDB>(
-  LogicalTypeId id);
-template std::string_view ValueTextColumn::Alphabet<TextForm::Postgres>(
-  LogicalTypeId id);
-template std::string_view ValueTextColumn::Alphabet<TextForm::Json>(
-  LogicalTypeId id);
 template TextColumn ValueTextColumn::Bind<TextForm::DuckDB>(
   const LogicalType& type, const UnifiedVectorFormat& data,
   const ValueTextFraming& framing);

@@ -26,7 +26,6 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -81,16 +80,6 @@ IRS_FORCE_INLINE inline uint8_t CsvClassify(const CsvQuoting& quoting,
   const idx_t escapes = CsvEscapes(field, quoting.quote, quoting.escape);
   field_size = NumericCast<uint32_t>(field.size() + 2 + escapes);
   return escapes ? CSV_FIELD_QUOTED | CSV_FIELD_ESCAPED : CSV_FIELD_QUOTED;
-}
-
-inline uint8_t CsvClassify(const CsvQuoting& quoting, const ByteSet& specials,
-                           std::string_view field, uint32_t& field_size) {
-  if (quoting.force && quoting.quote != '\0') {
-    return CsvClassify<true, false>(quoting, specials, field, field_size);
-  }
-  return irs::Resolve(quoting.end_marker, [&]<bool EndMarker> IRS_FORCE_INLINE {
-    return CsvClassify<false, EndMarker>(quoting, specials, field, field_size);
-  });
 }
 
 inline char* CsvWriteClassified(const CsvQuoting& quoting, char* out,

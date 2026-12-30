@@ -413,7 +413,7 @@ TEST(NumberTextTest, BatchWriterFollowsDigitLengthsAndSigns) {
   CheckBatch(
     std::array<uint64_t, 4>{0, 9, 10, std::numeric_limits<uint64_t>::max()});
   CheckBatch(std::array<int8_t, 5>{-128, -1, 0, 1, 127});
-  CheckBatch(std::array<int8_t, 3>{0, 10, 127});
+  CheckBatch(std::array<int8_t, 5>{0, 1, 9, 10, 127});
 }
 
 template<typename Form>

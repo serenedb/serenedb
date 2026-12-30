@@ -25,7 +25,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/session/result/box_renderer.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"

@@ -52,10 +52,6 @@ struct ReadCSVData : public BaseCSVData {
   CSVSchema csv_schema;
 };
 
-struct CSVCopyFunction {
-  static void RegisterFunction(BuiltinFunctions& set);
-};
-
 struct ReadCSVTableFunction {
   static TableFunction GetFunction();
   static TableFunction GetAutoFunction();

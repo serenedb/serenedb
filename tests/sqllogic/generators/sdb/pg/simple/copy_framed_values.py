@@ -41,6 +41,7 @@ OTHERS = {
     "TIMESTAMP_MS": STAMPS,
     "TIMESTAMP_NS": ["2024-01-15 12:30:45.123456789", "1960-01-11 00:00:00"],
     "TIMESTAMPTZ": ["2024-01-15 12:30:45+00", "0044-03-15 00:00:00+00 BC", "infinity"],
+    "TIMESTAMPTZ_NS": ["2024-01-15 12:30:45.123456789+00", "1960-01-11 00:00:00+00"],
     "INTERVAL": ["1 day 02:03:04", "-1 mons", "-00:00:01"],
     "UUID": ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "00000000-0000-0000-0000-000000000001"],
 }
@@ -62,6 +63,9 @@ FRAMINGS = {
     "delimiter": Framing("FORMAT csv, DELIMITER '-'", "-", "",
                          "CASE WHEN {x} LIKE '%-%' THEN '\"' || {x} || '\"' ELSE {x} END",
                          lambda text: f'"{text}"' if "-" in text else text),
+    "letter": Framing("FORMAT csv, DELIMITER 't'", "t", "",
+                      "CASE WHEN {x} LIKE '%t%' THEN '\"' || {x} || '\"' ELSE {x} END",
+                      lambda text: f'"{text}"' if "t" in text else text),
     "escaped": Framing("FORMAT text, DELIMITER '-'", "-", "\\N", "replace({x}, '-', '\\-')",
                        lambda text: text.replace("-", "\\-")),
 }
@@ -73,6 +77,7 @@ NESTED = {
     "TIMESTAMP_MS": '{"2024-01-15 12:30:45.5"}',
     "TIMESTAMP_NS": '{"2024-01-15 12:30:45.123456789",NULL}',
     "TIMESTAMPTZ": '{"2024-01-15 12:30:45+00"}',
+    "TIMESTAMPTZ_NS": '{"2024-01-15 12:30:45.123456789+00"}',
     "INTERVAL": '{"1 day 02:03:04",-00:00:01}',
 }
 

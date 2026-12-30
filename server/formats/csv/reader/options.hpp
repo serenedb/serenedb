@@ -79,7 +79,6 @@ struct CSVReaderOptions {
   //! Whether file is compressed or not, and if so which compression type
   //! AUTO_DETECT (default; infer from file extension)
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
 
   //===--------------------------------------------------------------------===//
   // CSVAutoOptions
@@ -159,24 +158,6 @@ struct CSVReaderOptions {
   //! Returns a list of user-defined parameters in string format
   std::string GetUserDefinedParameters() const;
 
-  //===--------------------------------------------------------------------===//
-  // WriteCSVOptions
-  //===--------------------------------------------------------------------===//
-  //! True, if column with that index must be quoted
-  std::vector<bool> force_quote;
-  //! Prefix/suffix/custom newline the entire file once (enables writing of
-  //! files as JSON arrays)
-  std::string prefix;
-  std::string suffix;
-  std::string write_newline;
-
-  //! The date format to use for writing (if any is specified)
-  std::map<LogicalTypeId, Value> write_date_format = {
-    {LogicalTypeId::DATE, Value()}, {LogicalTypeId::TIMESTAMP, Value()}};
-  //! Whether  a type format is specified
-  std::map<LogicalTypeId, bool> has_format = {
-    {LogicalTypeId::DATE, false}, {LogicalTypeId::TIMESTAMP, false}};
-
   void SetHeader(bool has_header);
 
   idx_t GetSkipRows() const;
@@ -192,17 +173,12 @@ struct CSVReaderOptions {
 
   void SetRFC4180(bool rfc4180);
 
-  void ApplyOption(const CsvOptionValue& option, const Identifier& key,
-                   std::span<const Identifier> expected_names, bool write);
-
   //! loption - lowercase string
   //! set - argument(s) to the option
   //! expected_names - names expected if the option is "columns"
   void SetReadOption(const Identifier& loption, const Value& value,
                      std::span<const Identifier> expected_names);
-  void SetWriteOption(const Identifier& loption, const Value& value);
-  void SetDateFormat(LogicalTypeId type, const std::string& format,
-                     bool read_format);
+  void SetDateFormat(LogicalTypeId type, const std::string& format);
   void FromNamedParameters(const named_argument_map_t& in,
                            ClientContext& context,
                            MultiFileOptions& file_options);

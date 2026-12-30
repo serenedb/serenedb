@@ -29,13 +29,12 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/timestamp.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
-
-struct CsvQuoting;
-class ByteSet;
 
 struct ValueTextFraming {
   std::string_view null_text;
@@ -84,11 +83,8 @@ enum class ValueTextSource : uint8_t {
 
 class ValueTextColumn {
  public:
-  template<typename FORM>
   static std::string_view Alphabet(LogicalTypeId id);
-  static bool HasText(LogicalTypeId id) {
-    return !Alphabet<TextForm::DuckDB>(id).empty();
-  }
+  static bool HasText(LogicalTypeId id) { return !Alphabet(id).empty(); }
   static bool Supports(const LogicalType& type) {
     return !type.Base().IsNamed() && HasText(type.id());
   }

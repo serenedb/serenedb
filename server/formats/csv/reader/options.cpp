@@ -94,36 +94,24 @@ idx_t CSVReaderOptions::RejectTolerance() const {
 }
 
 void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
-                                     const std::string& format,
-                                     bool read_format) {
-  std::string error;
-  if (!format.empty()) {
-    if (read_format) {
-      StrpTimeFormat strpformat;
-      error = StrTimeFormat::ParseFormatSpecifier(format, strpformat);
-      dialect_options.date_format[type].Set(strpformat);
-    } else {
-      write_date_format[type] = Value(format);
-    }
-    if (!error.empty()) {
-      throw InvalidInputException("Could not parse DATEFORMAT: %s",
-                                  error.c_str());
-    }
+                                     const std::string& format) {
+  if (format.empty()) {
+    return;
   }
+  StrpTimeFormat parsed;
+  const auto error = StrTimeFormat::ParseFormatSpecifier(format, parsed);
+  if (!error.empty()) {
+    throw InvalidInputException("Could not parse DATEFORMAT: %s",
+                                error.c_str());
+  }
+  dialect_options.date_format[type].Set(parsed);
 }
 
 void CSVReaderOptions::SetReadOption(
   const Identifier& loption, const Value& value,
   std::span<const Identifier> expected_names) {
-  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption,
-                              std::span(&value, 1)),
-              loption, expected_names, false);
-}
-
-void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
-                                   const Identifier& key,
-                                   std::span<const Identifier> expected_names,
-                                   bool write) {
+  const auto option =
+    ParseCopyOption(CopyDialect::ForDuckDB(), loption, std::span(&value, 1));
   auto& state = dialect_options.state_machine_options;
   switch (option.id) {
     case CopyOptionId::DELIMITER:
@@ -139,11 +127,7 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
       state.comment.Set(option.byte);
       break;
     case CopyOptionId::NEW_LINE:
-      if (write) {
-        write_newline = option.text;
-      } else {
-        state.new_line.Set(option.new_line);
-      }
+      state.new_line.Set(option.new_line);
       break;
     case CopyOptionId::HEADER:
       SetHeader(option.flag);
@@ -185,13 +169,10 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
       }
       break;
     case CopyOptionId::DATE_FORMAT:
-      SetDateFormat(LogicalTypeId::DATE, option.text, !write);
+      SetDateFormat(LogicalTypeId::DATE, option.text);
       break;
     case CopyOptionId::TIMESTAMP_FORMAT:
-      SetDateFormat(LogicalTypeId::TIMESTAMP, option.text, !write);
-      if (write) {
-        SetDateFormat(LogicalTypeId::TIMESTAMP_TZ, option.text, false);
-      }
+      SetDateFormat(LogicalTypeId::TIMESTAMP, option.text);
       break;
     case CopyOptionId::IGNORE_ERRORS:
       ignore_errors.Set(option.flag);
@@ -230,17 +211,13 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
       const bool not_null = option.id == CopyOptionId::FORCE_NOT_NULL;
       if (!expected_names.empty()) {
         (not_null ? force_not_null : force_null) = CopyColumnMask(
-          option.columns, expected_names, key, CopyDialectKind::DUCKDB_CSV);
+          option.columns, expected_names, loption, CopyDialectKind::DUCKDB_CSV);
       } else {
         (not_null ? force_not_null_columns : force_null_columns) =
           option.columns;
       }
       break;
     }
-    case CopyOptionId::FORCE_QUOTE:
-      force_quote = CopyColumnMask(option.columns, name_list, key,
-                                   CopyDialectKind::DUCKDB_CSV);
-      break;
     case CopyOptionId::ESCAPE_SEQUENCES:
       escape_sequences = option.flag;
       break;
@@ -267,24 +244,9 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue& option,
         thousands_separator = option.byte;
       }
       break;
-    case CopyOptionId::PREFIX:
-      prefix = option.text;
-      break;
-    case CopyOptionId::SUFFIX:
-      suffix = option.text;
-      break;
-    case CopyOptionId::COMPRESSION_LEVEL:
-      compression_level = option.number;
-      break;
     default:
       break;
   }
-}
-
-void CSVReaderOptions::SetWriteOption(const Identifier& loption,
-                                      const Value& value) {
-  ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(false), loption, {value}),
-              loption, name_list, true);
 }
 
 bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {

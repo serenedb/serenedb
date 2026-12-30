@@ -117,7 +117,8 @@ class CsvLine {
   void Put(std::string_view field) {
     Separate();
     uint32_t size = 0;
-    const auto flags = CsvClassify(_quoting, *_quoting.specials, field, size);
+    const auto flags =
+      CsvClassify<false, false>(_quoting, *_quoting.specials, field, size);
     const auto at = _out.size();
     _out.resize_and_overwrite(at + size, [&](char* data, size_t total) {
       CsvWriteClassified(_quoting, data + at, field, flags);

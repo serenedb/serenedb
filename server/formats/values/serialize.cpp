@@ -2441,8 +2441,24 @@ void SetCopyCsv(SerializationContext& context, char delim, char quote,
 void SerializeCopyCsvHeader(SerializationContext& context,
                             std::span<const duckdb::Identifier> names) {
   auto& writer = *context.writer;
-  duckdb::CsvWriteHeader(CsvQuotingOf(context, false), context.copy_delim, {},
-                         names, writer);
+  const auto quoting = CsvQuotingOf(context, false);
+  bool first = true;
+  for (const auto& name : names) {
+    if (!std::exchange(first, false)) {
+      writer.Write({&context.copy_delim, 1});
+    }
+    const std::string_view text = name.GetIdentifierName();
+    uint32_t size = 0;
+    const auto flags = irs::Resolve(quoting.end_marker, [&]<bool END_MARKER> {
+      return duckdb::CsvClassify<false, END_MARKER>(quoting, *quoting.specials,
+                                                    text, size);
+    });
+    writer.Write(size, [&](uint8_t* out) {
+      auto* begin = reinterpret_cast<char*>(out);
+      return static_cast<size_t>(
+        duckdb::CsvWriteClassified(quoting, begin, text, flags) - begin);
+    });
+  }
   writer.Write(context.copy_newline);
 }
 

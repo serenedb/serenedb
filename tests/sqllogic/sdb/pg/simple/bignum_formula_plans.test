@@ -181,9 +181,16 @@ id	x	y
 1	NULL	NULL
 2	NULL	NULL
 
-# More rows than distinct numbers, and more distinct numbers than a few batches have rows.
+# More rows than distinct numbers, and more distinct numbers in one segment than a few batches have rows.
 statement ok
-CREATE TABLE formula_repeats AS SELECT (i % 10000)::BIGNUM AS a FROM generate_series(0, 29999) AS i;
+SET threads = 1;
+
+statement ok
+CREATE TABLE formula_repeats AS
+SELECT (i % 10000)::BIGNUM * 1000000000000000000000000::BIGNUM AS a, i::BIGNUM AS b FROM generate_series(0, 99999) AS i;
+
+statement ok
+RESET threads;
 
 statement ok
 CHECKPOINT;
@@ -192,7 +199,13 @@ query
 SELECT sum(a * a + 1) AS s, count(DISTINCT a * a + 1) AS d FROM formula_repeats;
 ----
 s	d
-999850035000	10000
+3332833350000000000000000000000000000000000000000000000100000	10000
+
+query
+SELECT sum(a * a + b) AS s, count(DISTINCT a * a + b) AS d FROM formula_repeats;
+----
+s	d
+3332833350000000000000000000000000000000000000000004999950000	100000
 
 statement ok
 DROP TABLE formula_repeats;

@@ -18,7 +18,13 @@ class ReplyCatalog(Catalog):
         if source.exists():
             replies = json.loads(source.read_text())
             if path in replies:
-                return 200, replies[path]
+                reply = replies[path]
+                if path == "/v1/oauth/tokens":
+                    reply = reply[body["grant_type"]]
+                if isinstance(reply, list):
+                    status, payload = reply
+                    return status, payload
+                return 200, reply
         return super().answer(method, path, body)
 
 

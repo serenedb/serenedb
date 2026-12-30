@@ -1,0 +1,78 @@
+# description: With more threads than partitions a GROUP BY goes to 64 partitions when its table brings many new rows for each thread, although no thread fills its blocks
+
+statement ok
+CREATE TABLE many_visits WITH (row_group_size = 8192, compaction_interval = 0) AS SELECT hash(i) AS visitor FROM range(2400000) r(i);
+
+
+statement ok
+CREATE TABLE few_visits WITH (compaction_interval = 0) AS SELECT hash(i) AS visitor FROM range(120000) r(i);
+
+
+statement ok
+SET GLOBAL memory_limit = '16GB';
+
+
+statement ok
+SET GLOBAL threads = 32;
+
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+
+query
+SELECT count(*) AS visitors FROM (SELECT DISTINCT visitor FROM many_visits) v;
+----
+visitors
+2400000
+
+
+query
+SELECT info.partitions AS for_many_rows FROM sdb_logs_parsed('PhysicalOperator') WHERE class = 'RadixPartitionedHashTable';
+----
+for_many_rows
+64
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+query
+SELECT count(*) AS visitors FROM (SELECT DISTINCT visitor FROM few_visits) v;
+----
+visitors
+120000
+
+
+query
+SELECT info.partitions AS for_few_rows FROM sdb_logs_parsed('PhysicalOperator') WHERE class = 'RadixPartitionedHashTable';
+----
+for_few_rows
+16
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+query
+SELECT count(*) AS visitors FROM (SELECT visitor, count(*) AS visits FROM many_visits GROUP BY visitor LIMIT 2000) v;
+----
+visitors
+2000
+
+
+query
+SELECT info.partitions AS for_a_limit FROM sdb_logs_parsed('PhysicalOperator') WHERE class = 'RadixPartitionedHashTable';
+----
+for_a_limit
+4
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+DROP TABLE many_visits, few_visits;

@@ -133,3 +133,42 @@ statement error
 CREATE TABLE ues_empty (U&"" UESCAPE '!' INT);
 ----
 db error: ERROR: zero-length delimited identifier<slt:ignore>
+
+
+# a string that goes on in the next line is one string: its escapes and UESCAPE apply to all of it
+query
+SELECT U&'d!0061'
+  '!0062' UESCAPE '!' AS escape_after_both, U&'\D83D'
+  '\DE00' AS pair, U&'\00'
+  '61\0062' AS split_escape, U&'it'''
+  '''s \0061' AS quotes, U&'a' -- comment
+  '\0062'
+  'c' AS three;
+----
+escape_after_both	pair	split_escape	quotes	three
+dab	😀	ab	it''s a	abc
+
+
+statement error
+SELECT U&'a' UESCAPE '!'
+  'b';
+----
+<REGEX>:.*(invalid Unicode escape character|syntax error).*
+
+
+# a quoted name is never a function
+statement ok
+CREATE TABLE ues_words ("current_date" DATE, "session_user" TEXT, "current_schema" TEXT, "user" TEXT);
+
+statement ok
+INSERT INTO ues_words VALUES ('2000-01-01', 'alice', 'elsewhere', 'bob');
+
+query
+SELECT U&"current_date" AS d, U&"session_user" AS s, U&"current\005Fschema" AS c, U&"!0075ser" UESCAPE '!' AS u FROM ues_words;
+----
+d	s	c	u
+2000-01-01	alice	elsewhere	bob
+
+
+statement ok
+DROP TABLE ues_words;

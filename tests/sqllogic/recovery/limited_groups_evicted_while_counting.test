@@ -1,0 +1,34 @@
+control substitution on
+
+# description: A LIMIT over groups counts every row when memory gets short right after a thread put its first groups into partitions
+
+statement ok
+CREATE TABLE visits AS SELECT i % 20000 AS page, i % 7 AS length FROM range(100000) t(i);
+
+statement ok
+SET sdb_faults = 'evict_taken_groups';
+
+foreach threads 2 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE visits <> 5) AS incomplete
+FROM (SELECT 'page ' || page AS name, count(*) AS visits FROM visits GROUP BY name LIMIT 10000) q;
+----
+groups	incomplete
+10000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE v.visits <> 5 OR v.lengths <> t.lengths OR v.middle <> t.middle) AS incomplete
+FROM (SELECT 'page ' || page AS name, count(*) AS visits, sum(length) AS lengths, median(length) AS middle FROM visits GROUP BY name LIMIT 10000) v
+JOIN (SELECT 'page ' || page AS name, sum(length) AS lengths, median(length) AS middle FROM visits GROUP BY name) t USING (name);
+----
+groups	incomplete
+10000	0
+
+endloop
+
+statement ok
+RESET sdb_faults;

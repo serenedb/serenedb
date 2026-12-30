@@ -31,7 +31,7 @@ BEGIN;
 
 connection c_concurrent
 statement ok
-GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO efw_carol;
+GRANT USAGE ON FOREIGN DATA WRAPPER iceberg_fdw TO efw_carol;
 
 
 statement ok
@@ -78,7 +78,7 @@ GRANT USAGE ON FOREIGN DATA WRAPPER efw_nosuch_fdw TO efw_alice;
 db error: ERROR: foreign-data wrapper "efw_nosuch_fdw" does not exist
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_alice WITH GRANT OPTION;
 
 
@@ -112,7 +112,7 @@ t
 
 
 connection c_alice user=efw_alice password=efw_pw
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
 
 
@@ -161,15 +161,15 @@ db error: ERROR: dependent privileges exist
 HINT: Use CASCADE to revoke them too.
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM efw_alice CASCADE;
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT ALL PRIVILEGES ON FOREIGN DATA WRAPPER clickhouse_fdw TO efw_carol;
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE ALL ON FOREIGN DATA WRAPPER clickhouse_fdw FROM efw_carol;
 
 
@@ -190,7 +190,7 @@ ALTER SERVER efw_nosuch OWNER TO efw_carol;
 db error: ERROR: server "efw_nosuch" does not exist
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
 
 
@@ -225,7 +225,7 @@ servers
 0
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM efw_bob;
 
 

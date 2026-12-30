@@ -25,6 +25,9 @@
 #include <absl/strings/str_join.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/types/name/quoting.hpp"
 
@@ -45,12 +48,15 @@ std::string VacuumInfo::ToString() const {
   } else if (options.vacuum && options.analyze) {
     absl::StrAppend(&sql, " ANALYZE");
   }
-  if (!target.empty()) {
-    absl::StrAppend(&sql, " ", target.ToString());
-  }
-  if (!columns.empty()) {
-    absl::StrAppend(
-      &sql, " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter{}), ")");
+  std::string_view separator = " ";
+  for (const auto& target : targets) {
+    absl::StrAppend(&sql, std::exchange(separator, ", "),
+                    target.name.ToString());
+    if (!target.columns.empty()) {
+      absl::StrAppend(
+        &sql, " (",
+        absl::StrJoin(target.columns, ", ", SQLIdentifierFormatter{}), ")");
+    }
   }
   return absl::StrCat(sql, ";");
 }

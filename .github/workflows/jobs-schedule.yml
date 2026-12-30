@@ -49,6 +49,7 @@ jobs:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
+      PRECOMPILED_HEADERS: true
       TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
@@ -250,12 +251,13 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COVERAGE_WARNINGS: ${{ steps.coverage.outputs.warnings }}
           BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
+          HEADER_WARNINGS: ${{ needs.dev.outputs.precompiled_headers }}
         run: ./scripts/send_notification.bash
 
   rerun-lost:
     name: Rerun the jobs that lost their AWS VM
-    needs: report
-    if: failure()
+    needs: [report, macos]
+    if: failure() || needs.macos.result == 'abandoned'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

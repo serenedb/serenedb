@@ -72,6 +72,7 @@ struct PrepareContext {
   uint32_t thread = 0;
   bool needs_terms = false;
   bool counts_only = false;
+  bool columnar_offsets = false;
   QueryProfile* profile = nullptr;
   duckdb::ClientContext* client = nullptr;
 

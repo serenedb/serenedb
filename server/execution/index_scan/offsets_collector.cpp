@@ -62,9 +62,8 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
   entry.absent = entry.root == nullptr;
 }
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits) {
-  hits.clear();
+void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
+                      std::vector<highlight::HitRange>& hits) {
   if (max_pairs == 0) {
     return;
   }
@@ -95,7 +94,11 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
       }
     }
   }
-  if (state.entries.size() > 1) {
+}
+
+void FinishRowOffsets(std::vector<highlight::HitRange>& hits, size_t sources,
+                      size_t max_pairs) {
+  if (sources > 1 && hits.size() > 1) {
     irs::containers::SortUnique(hits);
   }
   if (hits.size() > max_pairs) {

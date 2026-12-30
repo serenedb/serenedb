@@ -78,8 +78,11 @@ struct FieldEntry {
 
 void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
+                      std::vector<highlight::HitRange>& hits);
+
+void FinishRowOffsets(std::vector<highlight::HitRange>& hits, size_t sources,
+                      size_t max_pairs);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

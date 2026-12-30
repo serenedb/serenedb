@@ -172,7 +172,7 @@ struct DictionaryVector {
       .GetEntry()
       .global_dictionary;
   }
-  static const Vector& GetCachedHashes(const Vector& input);
+  static const Vector* GetCachedHashes(const Vector& input, idx_t count);
 };
 
 }  // namespace duckdb

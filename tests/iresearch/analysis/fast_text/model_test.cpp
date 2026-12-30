@@ -32,6 +32,7 @@
 #include "iresearch/analysis/fast_text/model.hpp"
 #include "iresearch/analysis/tokenizers/classification.hpp"
 #include "iresearch/analysis/tokenizers/nearest_neighbors.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/analysis/fast_text/writer.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -505,10 +506,10 @@ TEST_F(FastTextModelTest, rejects_damaged_files) {
     const auto damaged = (test_dir() / "damaged.bin").string();
     std::ofstream{damaged, std::ios::binary}.write(
       bytes.data(), static_cast<std::streamsize>(size));
-    EXPECT_THROW(Model{damaged}, std::invalid_argument) << size;
+    EXPECT_THROW(Model{damaged}, irs::ConfigFileError) << size;
   }
   EXPECT_THROW(Model{(test_dir() / "missing.bin").string()},
-               std::invalid_argument);
+               irs::ConfigFileError);
 }
 
 }  // namespace

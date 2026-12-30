@@ -15,6 +15,8 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
@@ -39,8 +41,9 @@ void InterruptState::Callback() const {
     // Signal the caller, who is currently blocked
     signal_state_l->Signal();
   } else {
-    throw InternalException(
-      "Callback made on InterruptState without valid interrupt mode specified");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Callback made on InterruptState without valid "
+                            "interrupt mode specified"));
   }
 }
 

@@ -34,7 +34,7 @@
 #include "iresearch/types/operator/convert_to_string.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -48,8 +48,7 @@ using duckdb::TryCast;
 template<typename To, typename From>
 void CheckRejected(From value) {
   To result;
-  EXPECT_THROW((Cast::Operation<From, To>(value)),
-               duckdb::InvalidInputException);
+  EXPECT_THROW((Cast::Operation<From, To>(value)), irs::DataException);
   EXPECT_FALSE(TryCast::Operation(value, result));
 }
 

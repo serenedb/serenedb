@@ -11,6 +11,9 @@
 
 #include "server/planner/expression_binder/update.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 BindResult UpdateBinder::BindExpression(
@@ -19,8 +22,9 @@ BindResult UpdateBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::WINDOW:
-      return BindResult(BinderException::Unsupported(
-        expr, "window functions are not allowed in UPDATE"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                        ERR_MSG("window functions are not allowed in UPDATE"),
+                        CURSOR_POS(expr));
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

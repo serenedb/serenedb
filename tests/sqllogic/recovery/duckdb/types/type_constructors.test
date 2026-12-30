@@ -15,7 +15,7 @@ SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()
 WHERE type_name = 'decimal' ORDER BY 1;
 ----
 {}	{}	NULL
-{width,scale}	{UTINYINT,UTINYINT}	NULL
+{width,scale}	{BIGINT,BIGINT}	NULL
 
 query
 SELECT DISTINCT parameters, parameter_types, varargs FROM sdb_types()

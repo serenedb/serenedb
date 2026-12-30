@@ -37,17 +37,67 @@ foreach key (i-50)::TINYINT i::USMALLINT i*1000000007 i::HUGEINT*100000000000000
 
 query
 SELECT count(*) AS rows, count(*) FILTER (WHERE between_known IS DISTINCT FROM i) AS between_known, count(*) FILTER (WHERE down IS DISTINCT FROM i) AS down,
+       count(*) FILTER (WHERE steep IS DISTINCT FROM i * 123456789012) AS steep,
        count(*) FILTER (WHERE past IS DISTINCT FROM i::DECIMAL(38,10)) AS past, count(*) FILTER (WHERE before IS DISTINCT FROM i::DECIMAL(38,10)) AS before
 FROM (SELECT i, fill(CASE WHEN i % 100 = 0 THEN i END) OVER (ORDER BY ${key}) AS between_known,
              fill(CASE WHEN i % 100 = 0 THEN i END) OVER (ORDER BY ${key} DESC) AS down,
+             fill(CASE WHEN i % 100 = 0 THEN i * 123456789012 END) OVER (ORDER BY ${key}) AS steep,
              fill(CASE WHEN i IN (0, 7) THEN i::DECIMAL(38,10) END) OVER (ORDER BY ${key}) AS past,
              fill(CASE WHEN i IN (93, 100) THEN i::DECIMAL(38,10) END) OVER (ORDER BY ${key}) AS before
       FROM range(101) t(i)) t;
 ----
-rows	between_known	down	past	before
-101	0	0	0	0
+rows	between_known	down	steep	past	before
+101	0	0	0	0	0
 
 endloop
+
+# Whole numbers count as exactly as DOUBLE or REAL keys as they do as integers.
+foreach key k::BIGINT k::DOUBLE k::REAL (1700000000+k)::DOUBLE
+
+query
+SELECT k, fill(v) OVER (ORDER BY ${key}) AS filled, fill(v::DECIMAL(38,10)) OVER (ORDER BY ${key}) AS decimals
+FROM (VALUES (0, 0), (29, NULL), (57, NULL), (100, 1000000000000000000), (129, NULL)) t(k, v) ORDER BY k;
+----
+k	filled	decimals
+0	0	0.0000000000
+29	290000000000000000	290000000000000000.0000000000
+57	570000000000000000	570000000000000000.0000000000
+100	1000000000000000000	1000000000000000000.0000000000
+129	1290000000000000000	1290000000000000000.0000000000
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filled IS DISTINCT FROM expected) AS wrong
+FROM (SELECT fill(v) OVER (ORDER BY ${key}) AS filled, fill(v) OVER (ORDER BY k) AS expected
+      FROM (SELECT k, CASE WHEN k % 49 = 0 THEN k * k * 10007030021 END AS v FROM range(9801) t(k)) t) t;
+----
+rows	wrong
+9801	0
+
+endloop
+
+# Other numbers land on the line as long as a DOUBLE tells its steps apart, also at a small part of the way.
+foreach key 1000+k*0.001::DOUBLE k*0.7::DOUBLE-300 k*1e-20
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE filled IS DISTINCT FROM k * 1000003) AS wrong
+FROM (SELECT k, fill(CASE WHEN k % 49 = 0 THEN k * 1000003 END) OVER (ORDER BY ${key}) AS filled FROM range(981) t(k)) t;
+----
+rows	wrong
+981	0
+
+endloop
+
+query
+SELECT k, fill(v) OVER (ORDER BY k) AS filled, fill(v::HUGEINT * 100000000000000000000) OVER (ORDER BY k) AS wide
+FROM (VALUES (0::DOUBLE, 0), (1e-30, NULL), (3e-25, NULL), (3e-18, NULL), (1e-17, NULL), (1, 1000000000000000000)) t(k, v) ORDER BY k;
+----
+k	filled	wide
+0	0	0
+1e-30	0	100000000
+3e-25	0	30000000000000
+3e-18	3	300000000000000000000
+1e-17	10	1000000000000000000000
+1	1000000000000000000	100000000000000000000000000000000000000
 
 # Keys and values that are both 100 bits wide.
 query

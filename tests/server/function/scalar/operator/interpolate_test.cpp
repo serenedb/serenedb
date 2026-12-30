@@ -434,6 +434,9 @@ TEST(InterpolateTest, EstimatesOfARatioFallOnItsRows) {
   EXPECT_EQ(interpolate(4, 1.5, 1), -1);
   EXPECT_EQ(interpolate(-1, 1.5, 4611686018427387904), 6917529027641081857);
   EXPECT_EQ(interpolate(-1, 1e-30, 4611686018427387904), -1);
+  EXPECT_EQ(interpolate(0, 3e-18, 1000000000000000000), 3);
+  EXPECT_EQ(interpolate(0, 1e-17, 1000000000000000000), 10);
+  EXPECT_EQ(interpolate(0, 0.29, 1000000000000000), 290000000000000);
   EXPECT_EQ(interpolate(0, 1e-6, std::numeric_limits<int64_t>::max()),
             9223372036855);
 }

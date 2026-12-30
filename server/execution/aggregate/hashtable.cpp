@@ -199,21 +199,20 @@ void GroupedAggregateHashTable::Repartition(
 }
 
 void GroupedAggregateHashTable::ReferToStrings(
-  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline) {
+  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline,
+  const bool copies) {
   string_references.Enable(partitioned_append.chunk_state, *layout_ptr, limits,
-                           pipeline);
+                           pipeline, copies);
 }
 
 void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
-  if (partitioned_append.chunk_state.string_references &&
-      string_references.MayRefer(groups)) {
+  if (string_references.MayRefer(groups)) {
     absl::c_for_each(groups.data, DictionaryVector::KeepHashes);
   }
 }
 
 void GroupedAggregateHashTable::DropStringReferences() {
-  partitioned_append.chunk_state.string_references = nullptr;
-  string_references.Clear();
+  string_references.Disable(partitioned_append.chunk_state);
 }
 
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }

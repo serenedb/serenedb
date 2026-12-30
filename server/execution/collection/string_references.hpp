@@ -70,14 +70,16 @@ class StringReferences {
   ~StringReferences() { Clear(); }
 
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
-              StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
+              StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline,
+              bool copies = false);
   bool MayRefer(const DataChunk& chunk) {
-    return EnterBlock(chunk) && may_refer;
+    return limits && EnterBlock(chunk) && may_refer;
   }
   bool TryRefer(const DataChunk& chunk, const TupleDataChunkState& chunk_state,
                 const SelectionVector& append_sel, idx_t rows);
   void Combine(StringReferences& other);
   void Clear();
+  void Disable(TupleDataChunkState& chunk_state);
 
   bool Empty() const { return dictionaries.empty(); }
   idx_t HeldSize() const { return held_size; }

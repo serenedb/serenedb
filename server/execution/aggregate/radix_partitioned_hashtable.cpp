@@ -12,7 +12,6 @@
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/optimization.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
@@ -22,7 +21,6 @@
 #include <limits>
 #include <optional>
 #include <ranges>
-#include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
@@ -33,7 +31,6 @@
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/system/cpu_groups.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -929,7 +926,8 @@ void RadixHTLocalSinkState::CreateTable(
 
 void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
-  ht->ReferToStrings(gstate.string_reference_limits, pipeline);
+  ht->ReferToStrings(gstate.string_reference_limits, pipeline,
+                     gstate.radix_ht.op.hashed_groups != 0);
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
   planned_groups = 0;
   least_capacity = local_sink_capacity;
@@ -1788,38 +1786,6 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
                    : TupleDataPinProperties::UNPIN_AFTER_DONE);
 }
 
-static bool LieApart(const std::span<const string_t> texts,
-                     const ValidityMask& validity) {
-  uintptr_t end = 0;
-  int apart = 0;
-  for (idx_t i = 0; i < texts.size(); i++) {
-    if (validity.RowIsValid(i) && !texts[i].IsInlined()) {
-      const auto begin = reinterpret_cast<uintptr_t>(texts[i].GetData());
-      apart += begin - end > ABSL_CACHELINE_SIZE ? 1 : -1;
-      end = begin + texts[i].GetSize();
-    }
-  }
-  return apart > 0;
-}
-
-static void PrefetchTextsApart(const DataChunk& chunk) {
-  for (const auto& vector : chunk.data) {
-    if (vector.GetType().InternalType() != PhysicalType::VARCHAR ||
-        vector.GetVectorType() != VectorType::FLAT_VECTOR) {
-      continue;
-    }
-    const auto texts = FlatVector::GetData<string_t>(vector);
-    const auto& validity = FlatVector::Validity(vector);
-    if (LieApart({texts, std::min<idx_t>(chunk.size(), 16)}, validity)) {
-      for (idx_t i = 0; i < chunk.size(); i++) {
-        if (validity.RowIsValid(i)) {
-          irs::PrefetchTwoLines(texts[i].GetData());
-        }
-      }
-    }
-  }
-}
-
 static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
                         RadixHTLocalSinkState& lstate) {
   auto& ht = *lstate.ht;
@@ -1961,7 +1927,6 @@ SinkResultType RadixPartitionedHashTable::Sink(
   optional_ptr<Vector> hashes;
   if (op.hash_column.IsValid()) {
     hashes = chunk.data[op.hash_column.GetIndex()];
-    PrefetchTextsApart(group_chunk);
   }
   return SinkGroups(context, group_chunk, hashes, input, payload_input, filter);
 }

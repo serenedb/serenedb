@@ -114,7 +114,8 @@ static bool FitsIntoRows(const Vector& vector,
 void StringReferences::Enable(TupleDataChunkState& chunk_state,
                               const TupleDataLayout& layout,
                               StringReferenceLimits& limits_p,
-                              const optional_ptr<Pipeline> pipeline_p) {
+                              const optional_ptr<Pipeline> pipeline_p,
+                              const bool copies) {
   if (layout.AllConstant() || !pipeline_p) {
     return;
   }
@@ -122,7 +123,9 @@ void StringReferences::Enable(TupleDataChunkState& chunk_state,
   pipeline = pipeline_p;
   session = pipeline->GetClientContext().memory;
   row_width = layout.GetRowWidth();
-  chunk_state.string_references = this;
+  if (!copies) {
+    chunk_state.string_references = this;
+  }
 }
 
 bool StringReferences::EnterBlock(const DataChunk& chunk) {
@@ -147,8 +150,8 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
   current_block = first;
   block.scanned_rows = first->row_count;
   block.added_rows = first->row_count;
-  may_refer = limits->AllRowsFit(
-    *pipeline, seen.scanned_rows == 0 ? block : seen, row_width);
+  may_refer = limits->AllRowsFit(*pipeline, seen.added_rows == 0 ? block : seen,
+                                 row_width);
   seen.scanned_rows += block.scanned_rows;
   return true;
 }
@@ -230,6 +233,12 @@ void StringReferences::Clear() {
   absl::c_for_each(dictionaries, [&](const auto& texts) { Release(*texts); });
   dictionaries.clear();
   referred_size = 0;
+}
+
+void StringReferences::Disable(TupleDataChunkState& chunk_state) {
+  chunk_state.string_references = nullptr;
+  limits = nullptr;
+  Clear();
 }
 
 void StringReferences::Hold(CachedTexts& texts) {

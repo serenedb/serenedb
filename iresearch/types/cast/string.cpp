@@ -213,20 +213,6 @@ static bool CastParts(const BoundCastInfo& cast,
 }
 
 template<bool CUSTOM_DELIMITER>
-static bool SplitListParts(const string_t& input, idx_t& child_end,
-                           Vector& child, const CastParameters& parameters) {
-  if (CUSTOM_DELIMITER) {
-    return VectorStringToList::SplitStringList(
-      input,
-      downCast<StringToListBoundCastData>(*parameters.cast_data)
-        .array_delimiter,
-      child_end, child, parameters);
-  }
-  return VectorStringToList::SplitStringList(input, child_end, child,
-                                             parameters);
-}
-
-template<bool CUSTOM_DELIMITER>
 static bool StringToListCastLoop(const Vector& source,
                                  const string_t* source_data,
                                  ValidityMask& source_mask, Vector& result,
@@ -235,6 +221,11 @@ static bool StringToListCastLoop(const Vector& source,
                                  const SelectionVector* sel) {
   Vector varchar_vector(LogicalType::VARCHAR, PARTS_PER_ROW * count);
   StringVector::AddHeapReference(varchar_vector, source);
+  const char delimiter =
+    CUSTOM_DELIMITER
+      ? downCast<StringToListBoundCastData>(*parameters.cast_data)
+          .array_delimiter
+      : ',';
 
   auto list_data = FlatVector::GetDataMutable<list_entry_t>(result);
 
@@ -251,8 +242,9 @@ static bool StringToListCastLoop(const Vector& source,
     }
 
     list_data[i].offset = total;
-    if (!SplitListParts<CUSTOM_DELIMITER>(source_data[idx], total,
-                                          varchar_vector, parameters)) {
+    if (!VectorStringToList::SplitStringList(source_data[idx], total,
+                                             varchar_vector, parameters,
+                                             delimiter)) {
       auto error =
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),
@@ -268,9 +260,12 @@ static bool StringToListCastLoop(const Vector& source,
         .offset;  // length is the amount of parts coming from this string
   }
 
-  ListVector::Reserve(result, total);
-  auto& result_child = ListVector::GetChildMutable(result);
   auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
+  if (!cast_data.child_cast_info.IsNopCast() &&
+      !cast_data.child_cast_info.UsesFunction(DefaultCasts::ReinterpretCast)) {
+    ListVector::Reserve(result, total);
+  }
+  auto& result_child = ListVector::GetChildMutable(result);
   const bool parts_converted =
     CastParts(cast_data.child_cast_info, parameters.local_state, varchar_vector,
               result_child, total, result, count, parameters.nullify_parent,

@@ -470,10 +470,8 @@ struct VectorCastHelpers {
 
 struct VectorStringToList {
   static bool SplitStringList(const string_t& input, idx_t& child_end,
-                              Vector& child, const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, char array_delimiter,
-                              idx_t& child_end, Vector& child,
-                              const CastParameters& parameters);
+                              Vector& child, const CastParameters& parameters,
+                              char array_delimiter = ',');
   static bool StringToNestedTypeCastLoop(
     const Vector& source, const string_t* source_data,
     ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,

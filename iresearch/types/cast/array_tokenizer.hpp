@@ -55,6 +55,7 @@ struct DuckDBListGrammar {
     return c == '[' ? ']' : c == '{' ? '}' : c == '(' ? ')' : '\0';
   }
 
+  template<bool EscapeUnquoted = true>
   static idx_t SkipGroup(std::string_view text, idx_t pos) {
     char inline_closers[MAX_DEPTH];
     std::string spilled;
@@ -69,7 +70,7 @@ struct DuckDBListGrammar {
       }
       const char c = text[pos];
       if (c == '"' || c == '\'') {
-        if (escape_at == pos) {
+        if (EscapeUnquoted && escape_at == pos) {
           pos++;
           continue;
         }

@@ -12,10 +12,12 @@
 #include "server/optimizer/expression_heuristics.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/inlined_vector.h>
+#include <absl/container/fixed_array.h>
 
 #include <algorithm>
 #include <ranges>
+#include <span>
+#include <utility>
 
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -76,38 +78,40 @@ std::vector<ExpressionCosts> ReorderSafe(
 }
 
 void ReorderFast(std::span<std::unique_ptr<Expression>> expressions) {
-  struct FailingExpression {
-    std::unique_ptr<Expression> expr;
-    idx_t required_cost;
-  };
-
-  absl::InlinedVector<ExpressionCosts, 8> non_failing;
-  absl::InlinedVector<FailingExpression, 4> failing;
+  while (expressions.back()->CanThrow()) {
+    expressions = expressions.first(expressions.size() - 1);
+    if (expressions.size() == 1) {
+      return;
+    }
+  }
+  absl::FixedArray<ExpressionCosts, 12> costs(expressions.size());
+  auto non_failing = costs.begin();
+  auto failing = costs.end();
   idx_t max_cost = 0;
   for (auto& expr : expressions) {
-    if (expr->CanThrow()) {
-      failing.push_back({std::move(expr), max_cost});
-      max_cost = 0;
+    if (&expr != &expressions.back() && expr->CanThrow()) {
+      *--failing = {std::move(expr), std::exchange(max_cost, 0)};
     } else {
       const auto cost = ExpressionHeuristics::Cost(*expr);
-      non_failing.push_back({std::move(expr), cost});
+      *non_failing++ = {std::move(expr), cost};
       max_cost = std::max(max_cost, cost);
     }
   }
-  absl::c_sort(non_failing);
+  absl::c_sort(std::span{costs.begin(), failing});
 
   auto out = expressions.begin();
-  auto next = non_failing.begin();
-  for (auto& [expr, required_cost] : failing) {
-    const auto cost = ExpressionHeuristics::Cost(*expr);
-    while (next != non_failing.end() &&
+  auto next = costs.begin();
+  for (auto it = costs.end(); it != failing;) {
+    auto& [expr, required_cost] = *--it;
+    const auto cost = next == failing ? 0 : ExpressionHeuristics::Cost(*expr);
+    while (next != failing &&
            (next->cost <= required_cost || next->cost < cost)) {
-      *out++ = std::move(next++->expr);
+      out++->swap(next++->expr);
     }
-    *out++ = std::move(expr);
+    out++->swap(expr);
   }
-  while (next != non_failing.end()) {
-    *out++ = std::move(next++->expr);
+  while (next != failing) {
+    out++->swap(next++->expr);
   }
 }
 

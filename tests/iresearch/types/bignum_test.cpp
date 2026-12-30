@@ -138,8 +138,13 @@ TEST(BignumTest, AddsAndSubtractsNumbersOfEveryLength) {
     }
     arena.Reset();
   }
-  for (size_t left = 1; left != 60; ++left) {
-    for (size_t right = 1; right != 60; ++right) {
+  std::vector<size_t> lengths(60);
+  absl::c_iota(lengths, 1);
+  while (lengths.back() < 175) {
+    lengths.push_back(lengths.back() + 1 + numbers.Below(8));
+  }
+  for (const auto left : lengths) {
+    for (const auto right : lengths) {
       const auto first = numbers.Next(left);
       const auto second = numbers.Next(right);
       ASSERT_NO_FATAL_FAILURE(check(first, second));
@@ -152,7 +157,7 @@ TEST(BignumTest, AddsAndSubtractsNumbersOfEveryLength) {
 }
 
 TEST(BignumTest, SumsNumbersOfEveryLength) {
-  constexpr std::array<size_t, 5> kLongest{2, 15, 16, 17, 90};
+  constexpr std::array<size_t, 6> kLongest{2, 15, 16, 17, 90, 180};
   ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
   WideNumbers numbers{3};
   for (int round = 0; round != 3000; ++round) {

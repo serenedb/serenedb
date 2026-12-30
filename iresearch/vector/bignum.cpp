@@ -803,44 +803,54 @@ IRS_FORCE_INLINE void MultiplyWords(const uint64_t* __restrict lefts,
   }
 }
 
-template<typename V, size_t N>
+template<typename V, uint32_t Bits>
 struct Magnitudes {
-  std::array<V, N> words;
+  std::array<V, irs::math::DivCeil64(Bits, 64)> words;
   V sign;
 };
 
-template<typename V, size_t N>
-IRS_FORCE_INLINE Magnitudes<V, N> MagnitudesAt(const Column* __restrict columns,
-                                               size_t row) {
-  Magnitudes<V, N> rows;
-  rows.sign = V{} - (simd::Load<V>(&columns[N - 1][row]) >> 63);
+template<typename V, uint32_t Bits>
+IRS_FORCE_INLINE Magnitudes<V, Bits> MagnitudesAt(
+  const Column* __restrict columns, size_t row) {
+  Magnitudes<V, Bits> rows;
+  rows.sign = V{} - (simd::Load<V>(&columns[Bits / 64][row]) >> 63);
 #pragma clang loop unroll(full)
-  for (size_t i = 0; i != N; ++i) {
+  for (size_t i = 0; i != rows.words.size(); ++i) {
     rows.words[i] = simd::Load<V>(&columns[i][row]) ^ rows.sign;
   }
   return rows;
 }
 
-using FactorAxis =
-  CoveringAxis<uint32_t{52}, uint32_t{63}, uint32_t{104}, uint32_t{127},
-               uint32_t{208}, uint32_t{255}, kDivisorBits, kRunBits>;
+using FactorAxis = CoveringAxis<uint32_t{52}, uint32_t{63}, uint32_t{104},
+                                uint32_t{127}, uint32_t{208}, uint32_t{255},
+                                uint32_t{256}, kDivisorBits, kRunBits>;
 using ProductAxis = CoveringAxis<kDivisorBits, kRunBits>;
 
-consteval bool AreFactorsOf(uint32_t bits, uint32_t left, uint32_t right) {
-  const auto most = left + right;
-  return right <= std::min(left, kDivisorBits) && most < 2 * bits &&
-         (bits == kDivisorBits || most > kDivisorBits);
+consteval uint32_t MostBitsOfWords(uint32_t bits) {
+  return bits % 64 == 0 ? bits : bits | 63;
 }
 
-template<size_t N, size_t M, uint32_t Bits>
+consteval uint32_t LeastBitsOf(uint32_t most) {
+  const auto key = absl::c_find(FactorAxis::kKeys, most);
+  return key == FactorAxis::kKeys.begin() ? 0 : key[-1] + 1;
+}
+
+consteval bool AreFactorsOf(uint32_t bits, uint32_t left, uint32_t right) {
+  return right <= left && LeastBitsOf(left) + LeastBitsOf(right) <= bits &&
+         (bits == kDivisorBits || left + right > kDivisorBits);
+}
+
+template<uint32_t LeftBits, uint32_t RightBits, uint32_t Bits>
 size_t MultiplyRows(const Column* __restrict lefts,
                     const Column* __restrict rights, size_t count,
                     Column* __restrict words, uint64_t* __restrict signs) {
-  constexpr auto kWritten = std::min(N + M, WordsFor(Bits));
+  constexpr auto kWritten = std::min(
+    irs::math::DivCeil64(LeftBits, 64) + irs::math::DivCeil64(RightBits, 64),
+    WordsFor(Bits));
 #pragma clang loop vectorize(disable) interleave(disable)
   for (size_t row = 0; row != count; ++row) {
-    const auto left = MagnitudesAt<uint64_t, N>(lefts, row);
-    const auto right = MagnitudesAt<uint64_t, M>(rights, row);
+    const auto left = MagnitudesAt<uint64_t, LeftBits>(lefts, row);
+    const auto right = MagnitudesAt<uint64_t, RightBits>(rights, row);
     const auto product =
       limbs::Multiply(std::span{left.words}, std::span{right.words});
 #pragma clang loop unroll(full)
@@ -912,8 +922,8 @@ IRS_TARGET_AVX512_IFMA size_t MultiplyRowsIfma(const Column* __restrict lefts,
   constexpr auto kWritten =
     std::min(irs::math::DivCeil64(kPieceBits * kProduct, 64), WordsFor(Bits));
   for (size_t row = 0; row < count; row += simd::kLanes<V>) {
-    const auto left = MagnitudesAt<V, WordsFor(LeftBits)>(lefts, row);
-    const auto right = MagnitudesAt<V, WordsFor(RightBits)>(rights, row);
+    const auto left = MagnitudesAt<V, LeftBits>(lefts, row);
+    const auto right = MagnitudesAt<V, RightBits>(rights, row);
     const auto left_pieces = DigitsOf<kPieceBits, kLeft>(left.words);
     const auto right_pieces = DigitsOf<kPieceBits, kRight>(right.words);
     std::array<V, kProduct> sums{};
@@ -968,7 +978,7 @@ IRS_FORCE_INLINE void ToDigits(const Column* __restrict words, size_t count,
   constexpr double kShift = 0x1p52;
   for (size_t row = 0; row != count; ++row) {
     const auto number = DigitsOf<kDigitBits, kDigitsOfWords<N>>(
-      MagnitudesAt<uint64_t, N>(words, row).words);
+      MagnitudesAt<uint64_t, 64 * N - 1>(words, row).words);
 #pragma clang loop unroll(full)
     for (size_t i = 0; i != number.size(); ++i) {
       digits[i][row] =
@@ -1311,7 +1321,8 @@ void MultiplyRun(const Operand& left, const Operand& right, size_t count,
                       lefts.data(), rights.data(), count, words, signs);
                   }
 #endif
-                  return MultiplyRows<WordsFor(Left), WordsFor(Right), Bits>(
+                  return MultiplyRows<MostBitsOfWords(Left),
+                                      MostBitsOfWords(Right), Bits>(
                     lefts.data(), rights.data(), count, words, signs);
                 } else {
                   SDB_UNREACHABLE();

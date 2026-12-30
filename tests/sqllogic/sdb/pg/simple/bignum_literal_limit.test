@@ -34,3 +34,16 @@ SELECT TRY_CAST(repeat('1', 20201780) AS BIGNUM) AS n;
 ----
 n
 NULL
+
+
+query
+SELECT repeat('1', 20201779)::BIGNUM > 0 AS positive;
+----
+positive
+t
+
+
+statement error
+SELECT repeat('9', 20201779)::BIGNUM;
+----
+db error: ERROR: Could not convert a string of 20201779 characters to BIGNUM: it can hold max 8388607 data bytes

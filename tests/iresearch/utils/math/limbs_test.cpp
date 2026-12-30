@@ -31,6 +31,8 @@
 
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/utils/math/limbs.hpp"
+#include "iresearch/utils/math/transform.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace {
 
@@ -57,6 +59,16 @@ class Numbers {
     }
     number.back() = std::max(number.back() >> Below(64), uint64_t{1});
     return number;
+  }
+
+  Limbs NextParts(size_t count) {
+    auto parts = Next(count);
+    for (auto& part : parts) {
+      part = part == ~uint64_t{0} ? limbs::kDecimalBase - 1
+                                  : part % limbs::kDecimalBase;
+    }
+    parts.back() = std::max(parts.back(), uint64_t{1});
+    return parts;
   }
 
  private:
@@ -91,24 +103,55 @@ bool IsLess(const Limbs& left, const Limbs& right) {
                                               right | std::views::reverse);
 }
 
-Limbs DecimalPartsOf(Limbs number, size_t count) {
-  Limbs parts(count);
-  for (auto& part : parts) {
-    for (auto& limb : number | std::views::reverse) {
-      const auto next = absl::MakeUint128(part, limb);
-      limb = absl::Uint128Low64(next / limbs::kDecimalBase);
-      part = absl::Uint128Low64(next % limbs::kDecimalBase);
-    }
+Limbs OfDecimalParts(const Limbs& parts) {
+  Limbs number;
+  for (const auto part : parts | std::views::reverse) {
+    number = Product(number, Limbs{limbs::kDecimalBase});
+    AddTo(number, Limbs{part});
+    number.resize(limbs::Significant(number));
   }
+  return number;
+}
+
+Limbs Split(limbs::DecimalConverter& converter, Limbs number) {
+  Limbs parts(limbs::DecimalParts(number.size()), ~uint64_t{0});
+  parts.resize(converter.Split(parts.data(), number));
   return parts;
 }
 
-void CheckMultiply(const Limbs& left, const Limbs& right) {
+Limbs Joined(limbs::DecimalConverter& converter, const Limbs& parts) {
+  Limbs number(parts.size());
+  number.resize(converter.Join(number.data(), parts));
+  return number;
+}
+
+Limbs Multiplied(const Limbs& left, const Limbs& right) {
   irs::InterruptBudget budget{nullptr};
-  Limbs room(limbs::MultiplyRoom(left.size(), right.size()));
+  Limbs room(limbs::MultiplyRoom(left.size() + right.size()));
   Limbs product(left.size() + right.size());
   limbs::Multiply(product.data(), left, right, room, budget);
-  ASSERT_EQ(Product(left, right), product)
+  return product;
+}
+
+Limbs Transformed(const Limbs& left, const Limbs& right) {
+  irs::InterruptBudget budget{nullptr};
+  const limbs::Transform transform{left.size() + right.size()};
+  Limbs room(transform.Room());
+  Limbs product(left.size() + right.size());
+  transform.Multiply(product.data(), left, right, room, budget);
+  return product;
+}
+
+uint64_t Modulo(const Limbs& number, uint64_t modulus) {
+  uint64_t rest = 0;
+  for (const auto limb : number | std::views::reverse) {
+    rest = absl::Uint128Low64(absl::MakeUint128(rest, limb) % modulus);
+  }
+  return rest;
+}
+
+void CheckMultiply(const Limbs& left, const Limbs& right) {
+  ASSERT_EQ(Product(left, right), Multiplied(left, right))
     << left.size() << " by " << right.size();
 }
 
@@ -126,6 +169,9 @@ void CheckDivide(const Limbs& number, const Limbs& divisor) {
   AddTo(whole, remainder);
   whole.resize(limbs::Significant(whole));
   ASSERT_EQ(number, whole) << number.size() << " by " << divisor.size();
+  Limbs alone(quotient.size());
+  by.Divide(alone.data(), nullptr, number, room, budget);
+  ASSERT_EQ(quotient, alone) << number.size() << " by " << divisor.size();
 }
 
 template<size_t N, size_t M>
@@ -141,11 +187,14 @@ void CheckFixedMultiply(Numbers& numbers) {
 
 void CheckDivideAround(const Limbs& quotient, const Limbs& divisor) {
   const auto multiple = Product(quotient, divisor);
+  const Limbs minus_one(multiple.size(), ~uint64_t{0});
   auto above = multiple;
   AddTo(above, Limbs{1});
   auto below = multiple;
-  AddTo(below, Limbs(below.size(), ~uint64_t{0}));
-  for (auto number : {multiple, above, below}) {
+  AddTo(below, minus_one);
+  auto last = below;
+  AddTo(last, divisor);
+  for (auto number : {multiple, above, below, last}) {
     number.resize(limbs::Significant(number));
     if (number.size() >= divisor.size()) {
       ASSERT_NO_FATAL_FAILURE(CheckDivide(number, divisor));
@@ -153,11 +202,33 @@ void CheckDivideAround(const Limbs& quotient, const Limbs& divisor) {
   }
 }
 
+class LongNumberTest : public ::testing::TestWithParam<bool> {
+ protected:
+  void SetUp() final {
+    if (GetParam() > _features.avx512) {
+      GTEST_SKIP() << "not on this CPU";
+    }
+    irs::gCpuFeatures.avx512 = GetParam();
+  }
+
+  void TearDown() final { irs::gCpuFeatures = _features; }
+
+ private:
+  const irs::CpuFeatures _features = irs::gCpuFeatures;
+};
+
+INSTANTIATE_TEST_SUITE_P(Simd, LongNumberTest, ::testing::Bool(),
+                         [](const auto& info) {
+                           return info.param ? "Avx512" : "Baseline";
+                         });
+
 TEST(LimbsTest, MultipliesNumbersOfFixedLengths) {
   Numbers numbers{7};
+  ASSERT_NO_FATAL_FAILURE((CheckFixedMultiply<1, 1>(numbers)));
   ASSERT_NO_FATAL_FAILURE((CheckFixedMultiply<2, 2>(numbers)));
   ASSERT_NO_FATAL_FAILURE((CheckFixedMultiply<4, 2>(numbers)));
   ASSERT_NO_FATAL_FAILURE((CheckFixedMultiply<4, 4>(numbers)));
+  ASSERT_NO_FATAL_FAILURE((CheckFixedMultiply<8, 4>(numbers)));
 }
 
 TEST(LimbsTest, DividesByOneAndTwoLimbs) {
@@ -194,7 +265,7 @@ TEST(LimbsTest, DividesByOneAndTwoLimbs) {
   }
 }
 
-TEST(LimbsTest, MultipliesNumbersOfEveryLength) {
+TEST_P(LongNumberTest, MultipliesNumbersOfEveryLength) {
   Numbers numbers{1};
   for (size_t left = 1; left != 130; ++left) {
     for (size_t right = 1; right < 130; right += 1 + numbers.Below(6)) {
@@ -202,29 +273,61 @@ TEST(LimbsTest, MultipliesNumbersOfEveryLength) {
         CheckMultiply(numbers.Next(left), numbers.Next(right)));
     }
   }
-  for (const size_t size : {300, 511, 1025}) {
-    ASSERT_NO_FATAL_FAILURE(
-      CheckMultiply(numbers.Next(size), numbers.Next(size)));
-    ASSERT_NO_FATAL_FAILURE(
-      CheckMultiply(numbers.Next(size), numbers.Next(77)));
+  for (const size_t size : {150, 157, 160, 200, 300, 511, 1025}) {
+    for (const size_t other : {size_t{5}, size_t{77}, size_t{140}, size}) {
+      ASSERT_NO_FATAL_FAILURE(
+        CheckMultiply(numbers.Next(size), numbers.Next(other)));
+    }
   }
 }
 
-TEST(LimbsTest, MultipliesNumbersWithEqualHalves) {
+TEST_P(LongNumberTest, TransformsNumbersOfEveryLength) {
   Numbers numbers{2};
-  for (size_t size = 28; size != 60; ++size) {
-    auto left = numbers.Next(size);
-    const auto low = size - size / 2;
-    std::copy_n(left.begin(), size / 2, left.begin() + low);
-    left[low - 1] = size % 2 == 0 ? left[low - 1] : 0;
-    left.back() |= 1;
-    left[size / 2 - 1] = left.back();
-    ASSERT_NO_FATAL_FAILURE(CheckMultiply(left, numbers.Next(size)));
-    ASSERT_NO_FATAL_FAILURE(CheckMultiply(left, left));
+  for (size_t size = 2; size != 600; ++size) {
+    const auto left = numbers.Next(1 + numbers.Below(size - 1));
+    const auto right = numbers.Next(size - left.size());
+    ASSERT_EQ(Product(left, right), Transformed(left, right))
+      << left.size() << " by " << right.size();
   }
 }
 
-TEST(LimbsTest, DividesNumbersOfEveryLength) {
+TEST_P(LongNumberTest, MultipliesVeryLongNumbers) {
+  constexpr uint64_t kModulus = ~uint64_t{0} - 58;
+  Numbers numbers{9};
+  for (const size_t size : {1200, 2100, 4200, 5000, 9000, 40'000, 170'000}) {
+    for (const size_t other : {size / 8, size}) {
+      const auto left = numbers.Next(size);
+      const auto right = numbers.Next(other);
+      const auto expected = absl::uint128{Modulo(left, kModulus)} *
+                            Modulo(right, kModulus) % kModulus;
+      ASSERT_EQ(absl::Uint128Low64(expected),
+                Modulo(Multiplied(left, right), kModulus))
+        << size << " by " << other;
+    }
+  }
+}
+
+TEST_P(LongNumberTest, TransformsTheLargestNumbers) {
+  constexpr size_t kPoints = size_t{1} << 21;
+  for (const size_t size : {40, 64, 80, 128, 640, 1024, 1280, 2048}) {
+    const Limbs largest(size / 2, ~uint64_t{0});
+    ASSERT_EQ(Product(largest, largest), Transformed(largest, largest)) << size;
+  }
+  for (const auto size : {kPoints / 16 * 5, kPoints / 8 * 5, kPoints}) {
+    for (const auto right : {size / 2, size / 5}) {
+      const auto left = size - right;
+      Limbs expected(size, ~uint64_t{0});
+      std::fill_n(expected.begin(), right, 0);
+      --expected[left];
+      ++expected[0];
+      ASSERT_TRUE(expected == Transformed(Limbs(left, ~uint64_t{0}),
+                                          Limbs(right, ~uint64_t{0})))
+        << left << " by " << right;
+    }
+  }
+}
+
+TEST_P(LongNumberTest, DividesNumbersOfEveryLength) {
   Numbers numbers{3};
   for (size_t size = 1; size != 130; ++size) {
     for (size_t extra = 0; extra < 260; extra += 1 + numbers.Below(12)) {
@@ -238,7 +341,7 @@ TEST(LimbsTest, DividesNumbersOfEveryLength) {
   }
 }
 
-TEST(LimbsTest, DividesNumbersNextToAMultipleOfTheDivisor) {
+TEST_P(LongNumberTest, DividesNumbersNextToAMultipleOfTheDivisor) {
   Numbers numbers{4};
   for (size_t round = 0; round != 6000; ++round) {
     const size_t longest = round % 20 == 0 ? 200 : 8;
@@ -248,6 +351,12 @@ TEST(LimbsTest, DividesNumbersNextToAMultipleOfTheDivisor) {
       quotient = numbers.Next(quotient.size());
     }
     ASSERT_NO_FATAL_FAILURE(CheckDivideAround(quotient, divisor));
+  }
+  for (const size_t quotient : {1, 2, 19, 63, 64, 100, 200}) {
+    for (const size_t divisor : {1, 2, 3, 20, 64, 65, 130, 300}) {
+      ASSERT_NO_FATAL_FAILURE(CheckDivideAround(Limbs(quotient, ~uint64_t{0}),
+                                                Limbs(divisor, ~uint64_t{0})));
+    }
   }
 }
 
@@ -260,47 +369,45 @@ TEST(LimbsTest, DividesByOneLimbNextToAPowerOfTwo) {
   }
 }
 
-TEST(LimbsTest, ConvertsToDecimalPartsAndBack) {
+TEST_P(LongNumberTest, ConvertsToDecimalPartsAndBack) {
   Numbers numbers{6};
   limbs::DecimalConverter converter{nullptr};
-  std::vector<size_t> sizes{500, 1000, 160, 161};
+  std::vector<size_t> sizes{500, 1000, 6000, 20'000, 160, 161};
   for (size_t size = 1; size != 160; ++size) {
     sizes.push_back(size);
   }
   for (const auto size : sizes) {
     const auto number = numbers.Next(size);
-    const auto count = limbs::DecimalParts(size);
-    Limbs parts(count);
-    auto rest = number;
-    converter.Split(parts.data(), count, rest);
-    ASSERT_EQ(DecimalPartsOf(number, count), parts) << size;
+    auto parts = Split(converter, number);
+    ASSERT_NE(0, parts.back()) << size;
+    ASSERT_GT(limbs::kDecimalBase, std::ranges::max(parts)) << size;
+    if (size <= 1000) {
+      ASSERT_EQ(number, OfDecimalParts(parts)) << size;
+    }
     for (const size_t zeros : {0, 1, 200}) {
-      parts.resize(count + zeros);
-      Limbs joined(parts.size());
-      joined.resize(converter.Join(joined.data(), parts));
-      ASSERT_EQ(number, joined) << size;
+      parts.resize(parts.size() + zeros);
+      ASSERT_EQ(number, Joined(converter, parts)) << size;
     }
   }
 }
 
-TEST(LimbsTest, ConvertsZeroAndTheLargestNumberOfAPartCount) {
+TEST_P(LongNumberTest, ConvertsRunsOfZerosAndNines) {
+  Numbers numbers{10};
   limbs::DecimalConverter converter{nullptr};
-  Limbs nothing(100);
-  Limbs parts(150, 1);
-  converter.Split(parts.data(), parts.size(), nothing);
-  ASSERT_EQ(Limbs(150), parts);
-  ASSERT_EQ(0, converter.Join(nothing.data(), Limbs(100)));
-
-  for (const size_t count : {1, 2, 39, 40, 64, 65, 200}) {
-    Limbs nines(count, limbs::kDecimalBase - 1);
-    Limbs number(count);
-    number.resize(converter.Join(number.data(), nines));
-    Limbs split(limbs::DecimalParts(number.size()));
-    ASSERT_LE(count, split.size());
-    converter.Split(split.data(), split.size(), number);
-    nines.resize(split.size());
-    ASSERT_EQ(nines, split);
+  for (size_t count = 1; count != 140; ++count) {
+    std::vector<Limbs> all{Limbs(count, limbs::kDecimalBase - 1), Limbs(count)};
+    all.back().back() = 1;
+    for (int round = 0; round != 20; ++round) {
+      all.push_back(numbers.NextParts(count));
+    }
+    for (const auto& parts : all) {
+      const auto number = OfDecimalParts(parts);
+      ASSERT_EQ(parts, Split(converter, number)) << count;
+      ASSERT_EQ(number, Joined(converter, parts)) << count;
+    }
   }
+  ASSERT_EQ(Limbs{}, Split(converter, Limbs(100)));
+  ASSERT_EQ(Limbs{}, Joined(converter, Limbs(100)));
 }
 
 TEST(LimbsTest, CountsWithoutLeadingZeros) {

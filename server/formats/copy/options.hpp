@@ -157,6 +157,7 @@ struct CsvOptionValue {
   FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 };
 
+void AddDefaultDelimiter(identifier_map_t<std::vector<Value>>& options);
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value);
 
 struct ReadCsvOptionView {

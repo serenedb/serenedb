@@ -32,6 +32,7 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace duckdb::bignum {
 namespace {
@@ -52,6 +53,14 @@ size_t SignificantBytes(uint64_t limb) {
   return (static_cast<size_t>(std::bit_width(limb)) + 7) / 8;
 }
 
+IRS_FORCE_INLINE uint64_t LimbAt(const char* end, size_t i) {
+  return absl::big_endian::Load64(end - 8 * (i + 1));
+}
+
+IRS_FORCE_INLINE void PutLimb(char* end, size_t i, uint64_t limb) {
+  absl::big_endian::Store64(end - 8 * (i + 1), limb);
+}
+
 class Stored {
  public:
   explicit Stored(const bignum_t& value)
@@ -64,7 +73,7 @@ class Stored {
   uint64_t Sign() const { return _sign; }
 
   IRS_FORCE_INLINE uint64_t Limb(size_t i) const {
-    return absl::big_endian::Load64(_begin + _bytes - 8 * (i + 1));
+    return LimbAt(_begin + _bytes, i);
   }
 
   uint64_t Head() const { return absl::big_endian::Load64(_begin) ^ _sign; }
@@ -72,6 +81,15 @@ class Stored {
   uint64_t Top() const {
     const auto bytes = _bytes - 8 * (Size() - 1);
     return Head() >> (64 - 8 * bytes) ^ _sign;
+  }
+
+  void CopyFrom(size_t first_limb, char* end) const {
+    const auto last = Size() - 1;
+    for (auto i = first_limb; i != last; ++i) {
+      PutLimb(end, i, Limb(i));
+    }
+    PutLimb(end, last, Top());
+    PutLimb(end, last + 1, _sign);
   }
 
   void Load(uint64_t* out, uint64_t flip) const {
@@ -96,23 +114,9 @@ void ExtendCarry(uint64_t* out, size_t i, size_t size, uint64_t sign,
   }
 }
 
-uint64_t AddTo(uint64_t* out, size_t size, const Stored& value, uint64_t flip,
-               uint64_t first_carry) {
-  const auto stored = value;
-  const auto last = stored.Size() - 1;
-  unsigned long long carry = limbs::WithCarry(
-    last, first_carry,
-    [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
-      out[i] = __builtin_addcll(out[i], stored.Limb(i) ^ flip, carry, &carry);
-    });
-  out[last] = __builtin_addcll(out[last], stored.Top() ^ flip, carry, &carry);
-  ExtendCarry(out, last + 1, size, stored.Sign() ^ flip, carry);
-  return carry;
-}
-
 template<typename Limbs>
 IRS_FORCE_INLINE bignum_t EncodeLong(ArenaAllocator& arena, size_t last,
-                                     uint64_t sign, Limbs&& stored) {
+                                     uint64_t sign, Limbs&& stored, char* end) {
   const auto top = stored(last) ^ sign;
   SDB_ASSERT(last > 1 && top != 0);
   const auto missing = static_cast<size_t>(std::countl_zero(top)) / 8;
@@ -120,24 +124,27 @@ IRS_FORCE_INLINE bignum_t EncodeLong(ArenaAllocator& arena, size_t last,
   if (bytes > kMaxBytes) [[unlikely]] {
     ThrowTooLong(bytes, sign);
   }
-  auto* const out = char_ptr_cast(arena.Allocate(kHeaderBytes + bytes));
-  auto* const end = out + kHeaderBytes + bytes;
-  for (size_t i = 0; i != last; ++i) {
-    absl::big_endian::Store64(end - 8 * (i + 1), stored(i));
+  if (!end) {
+    end = char_ptr_cast(arena.Allocate(kHeaderBytes + bytes)) + kHeaderBytes +
+          bytes;
+    for (size_t i = 0; i != last; ++i) {
+      PutLimb(end, i, stored(i));
+    }
   }
   const auto next = stored(last - 1) ^ sign;
   const auto payload = top << (8 * missing) | next >> 1 >> (63 - 8 * missing);
-  return FromHead(out, static_cast<uint32_t>(bytes), sign, payload ^ sign);
+  return FromHead(end - bytes - kHeaderBytes, static_cast<uint32_t>(bytes),
+                  sign, payload ^ sign);
 }
 
 template<typename Limbs>
 bignum_t Encode(ArenaAllocator& arena, size_t size, uint64_t sign,
-                Limbs&& stored) {
+                Limbs&& stored, char* end = nullptr) {
   while (size > 2 && stored(size - 1) == sign) {
     --size;
   }
   if (size > 2) {
-    return EncodeLong(arena, size - 1, sign, stored);
+    return EncodeLong(arena, size - 1, sign, stored, end);
   }
   const uhugeint_t magnitude{size == 2 ? stored(1) ^ sign : 0,
                              stored(0) ^ sign};
@@ -329,13 +336,11 @@ char* Text::WriteLong(const bignum_t& value, char* out) {
   const auto size = stored.Size();
   auto* const number = irs::RoomFor(_limbs, size);
   stored.Load(number, stored.Sign());
-  const auto count = limbs::DecimalParts(size);
-  auto* const parts = irs::RoomFor(_parts, count);
-  _converter.Split(parts, count, {number, size});
+  auto* const parts = irs::RoomFor(_parts, limbs::DecimalParts(size));
+  const auto count = _converter.Split(parts, {number, size});
   static_assert(NumberText::PART_DIGITS == limbs::kDecimalDigits);
   *out = '-';
-  return NumberText::WriteParts({parts, limbs::Significant({parts, count})},
-                                out + (stored.Sign() & 1));
+  return NumberText::WriteParts({parts, count}, out + (stored.Sign() & 1));
 }
 
 TextFailure Text::Read(const string_t& text, ArenaAllocator& arena,
@@ -436,25 +441,44 @@ std::string ToString(const bignum_t& value) {
 
 bignum_t Arithmetic::Add(const bignum_t& left, const bignum_t& right,
                          bool is_subtract) {
-  Stored longer{left};
-  Stored shorter{right};
-  uint64_t longer_flip = 0;
-  auto shorter_flip = uint64_t{0} - is_subtract;
-  if (longer.Size() < shorter.Size()) {
-    std::swap(longer, shorter);
-    std::swap(longer_flip, shorter_flip);
+  if (left.data.GetSize() < right.data.GetSize()) {
+    return is_subtract ? Add(Negate(_arena, right), left, false)
+                       : Add(right, left, false);
   }
+  const Stored longer{left};
+  const Stored shorter{right};
   const auto size = longer.Size() + 1;
+  const auto last = shorter.Size() - 1;
+  const auto sign = shorter.Sign();
   _budget.Spend(size);
-  auto* const sum = irs::RoomFor(_room, size);
-  longer.Load(sum, longer_flip);
-  sum[size - 1] = longer.Sign() ^ longer_flip;
-  auto carry = AddTo(sum, size, shorter, shorter_flip, 0);
-  for (auto* limb = sum; carry != 0; ++limb) {
-    carry = ++*limb == 0;
-  }
-  return Encode(_arena, size, SignOfTop(sum[size - 1]),
-                [&](size_t i) IRS_FORCE_INLINE { return sum[i]; });
+  const auto room = kHeaderBytes + 8 * size;
+  auto* const end = char_ptr_cast(_arena.Allocate(room)) + room;
+  longer.CopyFrom(last, end);
+  irs::Resolve(is_subtract, [&]<bool IsSubtract> {
+    const auto add = [&](size_t i, uint64_t to, uint64_t limb,
+                         unsigned long long& carry) IRS_FORCE_INLINE {
+      if constexpr (IsSubtract) {
+        PutLimb(end, i, __builtin_subcll(to, limb, carry, &carry));
+      } else {
+        PutLimb(end, i, __builtin_addcll(to, limb, carry, &carry));
+      }
+    };
+    unsigned long long carry = limbs::WithCarry(
+      last, 0, [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
+        add(i, longer.Limb(i), shorter.Limb(i), carry);
+      });
+    add(last, LimbAt(end, last), shorter.Top(), carry);
+    add(last + 1, LimbAt(end, last + 1), sign, carry);
+    for (auto i = last + 2; i != size && carry != (sign & 1); ++i) {
+      add(i, LimbAt(end, i), sign, carry);
+    }
+    add(0, LimbAt(end, 0), 0, carry);
+    for (size_t i = 1; carry != 0; ++i) {
+      add(i, LimbAt(end, i), 0, carry);
+    }
+  });
+  const auto stored = [&](size_t i) IRS_FORCE_INLINE { return LimbAt(end, i); };
+  return Encode(_arena, size, SignOfTop(stored(size - 1)), stored, end);
 }
 
 bignum_t Arithmetic::Multiply(const bignum_t& left, const bignum_t& right) {
@@ -468,7 +492,7 @@ bignum_t Arithmetic::Multiply(const bignum_t& left, const bignum_t& right) {
   const auto first_size = first.Size();
   const auto second_size = second.Size();
   const auto size = first_size + second_size;
-  const auto room = limbs::MultiplyRoom(first_size, second_size);
+  const auto room = limbs::MultiplyRoom(size);
   auto* const factors = irs::RoomFor(_room, 2 * size + room);
   first.Load(factors, first.Sign());
   second.Load(factors + first_size, second.Sign());
@@ -509,7 +533,7 @@ bignum_t Arithmetic::Divide(const bignum_t& left, const bignum_t& right,
   number.Load(magnitude, number.Sign());
   auto* const quotient = magnitude + size;
   auto* const remainder = quotient + quotient_size;
-  divisor.Divide(quotient, remainder, {magnitude, size},
+  divisor.Divide(quotient, is_modulo ? remainder : nullptr, {magnitude, size},
                  {remainder + divisor.Size(), room}, _budget);
   return is_modulo
            ? FromLimbs(_arena, {remainder, divisor.Size()}, number.Sign())
@@ -533,8 +557,17 @@ const limbs::Divisor& Arithmetic::DivisorOf(const bignum_t& value) {
 
 void AddLong(ArenaAllocator& arena, Sum& sum, const bignum_t& value) {
   const Stored stored{value};
-  Reserve(arena, sum, stored.Size() + 1);
-  AddTo(sum.limbs, sum.size, stored, 0, stored.Sign() & 1);
+  const auto last = stored.Size() - 1;
+  const auto sign = stored.Sign();
+  Reserve(arena, sum, last + 2);
+  auto* const to = sum.limbs;
+  unsigned long long carry = limbs::WithCarry(
+    last, sign & 1, [&](size_t i, unsigned long long& carry) IRS_FORCE_INLINE {
+      to[i] = __builtin_addcll(to[i], stored.Limb(i), carry, &carry);
+    });
+  to[last] = __builtin_addcll(to[last], stored.Top(), carry, &carry);
+  to[last + 1] = __builtin_addcll(to[last + 1], sign, carry, &carry);
+  ExtendCarry(to, last + 2, sum.size, sign, carry);
 }
 
 void AddRepeated(ArenaAllocator& arena, Sum& sum, const bignum_t& value,

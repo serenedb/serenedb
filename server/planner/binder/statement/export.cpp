@@ -180,10 +180,7 @@ class Exporter final {
     read->is_from = true;
     auto& options = read->options;
     if (IsCsv()) {
-      if (!options.contains("delim") && !options.contains("sep") &&
-          !options.contains("separator")) {
-        options.try_emplace("delimiter", std::vector{Value{","}});
-      }
+      AddDefaultDelimiter(options);
       options.try_emplace("quote", std::vector{Value{"\""}});
     }
     for (const auto& [format, option] : kOnlyWritten) {

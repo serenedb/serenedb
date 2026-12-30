@@ -37,51 +37,87 @@ namespace irs::limbs {
 
 template<typename Step>
 IRS_FORCE_INLINE uint64_t WithCarry(size_t size, uint64_t first, Step&& step) {
-  constexpr size_t kBlock = 8;
   unsigned long long carry = first;
   size_t i = 0;
-  for (; i + kBlock <= size; i += kBlock) {
+  const auto run = [&]<size_t N> IRS_FORCE_INLINE {
 #pragma clang loop unroll(full)
-    for (size_t j = 0; j != kBlock; ++j) {
+    for (size_t j = 0; j != N; ++j) {
       step(i + j, carry);
     }
+    i += N;
+  };
+  for (auto blocks = size / 16; blocks != 0; --blocks) {
+    run.template operator()<16>();
   }
-  for (; i != size; ++i) {
-    step(i, carry);
+  if (size & 8) {
+    run.template operator()<8>();
+  }
+  if (size & 4) {
+    run.template operator()<4>();
+  }
+  if (size & 2) {
+    run.template operator()<2>();
+  }
+  if (size & 1) {
+    run.template operator()<1>();
   }
   return carry;
 }
 
 size_t Significant(std::span<const uint64_t> number);
 
+enum class RowUse : uint8_t {
+  Store,
+  Add,
+  Subtract,
+};
+
+template<RowUse Use, size_t N>
+IRS_FORCE_INLINE uint64_t MultiplyLimbs(uint64_t* out, const uint64_t* left,
+                                        uint64_t factor, uint64_t carry) {
+  std::array<uint64_t, N> lows;
+  std::array<uint64_t, N> highs;
+#pragma clang loop unroll(full)
+  for (size_t i = 0; i != N; ++i) {
+    const auto product = absl::uint128{left[i]} * factor;
+    lows[i] = absl::Uint128Low64(product);
+    highs[i] = absl::Uint128High64(product);
+  }
+  unsigned long long up = 0;
+#pragma clang loop unroll(full)
+  for (size_t i = 0; i != N; ++i) {
+    lows[i] = __builtin_addcll(lows[i], i == 0 ? carry : highs[i - 1], up, &up);
+  }
+  carry = highs[N - 1] + up;
+  up = 0;
+#pragma clang loop unroll(full)
+  for (size_t i = 0; i != N; ++i) {
+    if constexpr (Use == RowUse::Store) {
+      out[i] = lows[i];
+    } else if constexpr (Use == RowUse::Add) {
+      out[i] = __builtin_addcll(out[i], lows[i], up, &up);
+    } else {
+      out[i] = __builtin_subcll(out[i], lows[i], up, &up);
+    }
+  }
+  return carry + up;
+}
+
 template<size_t N, size_t M>
 IRS_FORCE_INLINE std::array<uint64_t, N + M> Multiply(
   std::span<const uint64_t, N> left, std::span<const uint64_t, M> right) {
-  std::array<uint64_t, N + M> out{};
+  std::array<uint64_t, N + M> out;
+  out[N] =
+    MultiplyLimbs<RowUse::Store, N>(out.data(), left.data(), right[0], 0);
 #pragma clang loop unroll(full)
-  for (size_t row = 0; row != M; ++row) {
-    std::array<uint64_t, N> products;
-    unsigned long long carry = 0;
-    uint64_t high = 0;
-#pragma clang loop unroll(full)
-    for (size_t i = 0; i != N; ++i) {
-      const auto product = absl::uint128{left[i]} * right[row];
-      products[i] =
-        __builtin_addcll(absl::Uint128Low64(product), high, carry, &carry);
-      high = absl::Uint128High64(product);
-    }
-    high += carry;
-    carry = 0;
-#pragma clang loop unroll(full)
-    for (size_t i = 0; i != N; ++i) {
-      out[row + i] = __builtin_addcll(out[row + i], products[i], carry, &carry);
-    }
-    out[row + N] = high + carry;
+  for (size_t row = 1; row != M; ++row) {
+    out[N + row] = MultiplyLimbs<RowUse::Add, N>(out.data() + row, left.data(),
+                                                 right[row], 0);
   }
   return out;
 }
 
-size_t MultiplyRoom(size_t left, size_t right);
+size_t MultiplyRoom(size_t limbs);
 void Multiply(uint64_t* out, std::span<const uint64_t> left,
               std::span<const uint64_t> right, std::span<uint64_t> room,
               InterruptBudget& budget);
@@ -117,7 +153,7 @@ class DecimalConverter {
     : _budget{context} {}
   DecimalConverter(const DecimalConverter&) = delete;
 
-  void Split(uint64_t* parts, size_t count, std::span<uint64_t> number);
+  size_t Split(uint64_t* parts, std::span<uint64_t> number);
   size_t Join(uint64_t* out, std::span<const uint64_t> parts);
 
  private:
@@ -128,8 +164,8 @@ class DecimalConverter {
   };
 
   const Power& PowerAt(size_t level);
-  void SplitInto(uint64_t* parts, size_t count, std::span<uint64_t> number,
-                 std::span<uint64_t> room);
+  size_t SplitInto(uint64_t* parts, size_t most, std::span<uint64_t> number,
+                   std::span<uint64_t> room);
   size_t JoinInto(uint64_t* out, std::span<const uint64_t> parts,
                   std::span<uint64_t> room);
 

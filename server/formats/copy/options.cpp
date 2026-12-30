@@ -751,9 +751,17 @@ void ApplyCopyOption(CopyFormatOptions& options, const CsvOptionValue& option) {
 
 }  // namespace
 
+void AddDefaultDelimiter(identifier_map_t<std::vector<Value>>& options) {
+  if (absl::c_none_of(options, [](const auto& option) {
+        return IsDelimiterKey(option.first);
+      })) {
+    options.emplace("delimiter", std::vector{Value{","}});
+  }
+}
+
 CsvOptionValue ParseReadCsvOption(const Identifier& key, const Value& value) {
   CsvOptionValue option;
-  if (key.StartsWith("delim") || key.StartsWith("sep")) {
+  if (IsDelimiterKey(key)) {
     option =
       TextOption(CopyOptionId::DELIMITER,
                  ParseDelimiter(CopyFormat::CSV, CopyOptionString(value, key)));

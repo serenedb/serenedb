@@ -74,6 +74,10 @@ EXPORT DATABASE '${__TEST_DIR__}/eiw_tabs' (FORMAT csv, SEPARATOR '\t');
 
 
 statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_semicolons' (FORMAT csv, SEP ';');
+
+
+statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eiw_encoded' (FORMAT json, ENCODING 'utf-8');
 
 
@@ -81,7 +85,16 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eiw_packed' (FORMAT arrow, COMPRESSION 'zstd', COMPRESSION_LEVEL 3);
 
 
-foreach export quoted commented mac_lines dos_lines pipes tabs encoded packed
+# An export replaces the files that an older one left in its directory.
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_replaced' (FORMAT csv, DELIMITER '||');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_replaced' (FORMAT csv, DELIM '^');
+
+
+foreach export quoted commented mac_lines dos_lines pipes tabs semicolons encoded packed replaced
 
 statement ok
 CREATE DATABASE eiw_${export}_${__DATABASE__};
@@ -132,6 +145,13 @@ DETAIL: IMPORT DATABASE could not read the files back.
 
 statement error
 EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, HEADER false, PREFIX '[', SUFFIX ']');
+----
+db error: ERROR: cannot export with PREFIX and SUFFIX
+DETAIL: IMPORT DATABASE could not read the files back.
+
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/eiw_unreadable' (FORMAT csv, HEADER false, SUFFIX ']');
 ----
 db error: ERROR: cannot export with PREFIX and SUFFIX
 DETAIL: IMPORT DATABASE could not read the files back.

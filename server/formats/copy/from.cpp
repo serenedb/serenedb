@@ -21,6 +21,7 @@
 #include "server/formats/copy/from.hpp"
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/planner/binder.hpp"
@@ -54,14 +55,7 @@ void DuckDBDefaults(CopyInfo& info) {
   if (info.is_format_auto_detected || options.contains("auto_detect")) {
     return;
   }
-  bool delimiter_given = false;
-  for (auto& option : options) {
-    delimiter_given |=
-      option.first.StartsWith("delim") || option.first.StartsWith("sep");
-  }
-  if (!delimiter_given) {
-    options.emplace("delimiter", std::vector<Value>{Value(",")});
-  }
+  AddDefaultDelimiter(options);
   auto quote =
     options.try_emplace("quote", std::vector<Value>{Value("\"")}).first->second;
   options.try_emplace("escape", std::move(quote));

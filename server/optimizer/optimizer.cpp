@@ -629,8 +629,10 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = fn_pushdown.Optimize(std::move(plan));
   });
 
-  RunOptimizer(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN,
-               [&] { PushdownCounts(*plan); });
+  if (!becomes_sql) {
+    RunOptimizer(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN,
+                 [&] { PushdownCounts(*plan); });
+  }
   RunOptimizer(OptimizerType::SPATIAL_JOIN,
                [&] { SpatialJoinOptimizer::Optimize(input, plan); });
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,

@@ -126,7 +126,7 @@ static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
   if (options.sql_types_per_column.empty()) {
     return idx < options.sql_type_list.size();
   }
-  return options.sql_types_per_column.contains(bind_data.columns[idx].name);
+  return options.TypesByName(bind_data.names)[idx].IsValid();
 }
 
 static bool PushdownProjectionExpression(
